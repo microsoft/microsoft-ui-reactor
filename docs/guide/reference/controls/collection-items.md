@@ -108,7 +108,7 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 One node of a node-mode `TreeView(params TreeViewNodeData[])`. The node shows `Content` as text. For rich per-node visuals, use the typed `TreeView<T>(items, keySelector, childrenSelector, viewBuilder)` overload.
 
 ```csharp
-public record TreeViewNodeData(string Content, TreeViewNodeData[]? Children = null) : IBindableCustomPropertyImplementation
+public record TreeViewNodeData(string Content, TreeViewNodeData[]? Children = null)
 ```
 
 Namespace: `Microsoft.UI.Reactor.Core`.
