@@ -418,3 +418,20 @@ Coverage notes
 The final stdout block is the *only* user-visible output. Do not narrate the
 process, do not summarize what each sub-agent did, do not apologize for noise.
 The Coverage table already conveys what ran.
+
+## Running unattended (always-on)
+
+The `PR review (always-on)` workflow ([`.github/workflows/pr-review.md`](../../workflows/pr-review.md),
+operating notes in [`docs/contributing/always-on-pr-review.md`](../../../docs/contributing/always-on-pr-review.md))
+runs this skill on every PR push and posts the result as a COMMENT review on that head SHA. It
+reads this file and `dimensions/` from the base branch, so edits here change the automatic review
+once they merge. The workflow's prompt adapts the steps above for an unattended run:
+
+- The scope is fixed to the PR's merge base...head, and the host captures the diff before the
+  agent starts (step 1 is skipped). Generated files are already removed.
+- There is no user: no `ask_user`, and the gate job applies the size guardrail.
+- The fan-out is the same, through named sub-agents with pinned models (seven primaries on one
+  family, the cross-check on another).
+- Findings already raised in an unresolved PR thread are dropped.
+- Instead of printing the report, it writes it to the run summary and, in `comment` mode, posts
+  it as one review with an inline comment per critical, high and medium finding.
