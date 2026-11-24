@@ -1,0 +1,93 @@
+# Weekly engineering outcome report.
+#
+# Measures how the agent-driven workflow performs (lead time, change failures,
+# escaped defects, time to fix, gate health), not how much it produces. PR count
+# appears only as context. Definitions: tests/engineering_metrics/ci/README.md.
+#
+# Read-only by design: the report goes to the job summary plus an artifact
+# (report.md, metrics.json, and raw.json, which replays offline with
+# `Measure-EngineeringMetrics.ps1 -RawSnapshot raw.json`). Nothing is posted to issues
+# or PRs, so the token never needs write scopes.
+name: Engineering metrics
+
+on:
+  schedule:
+    # Mondays 07:23 UTC, after the weekend's nightly CI has run on main.
+    - cron: '23 7 * * 1'
+  workflow_dispatch:
+    inputs:
+      as_of:
+        description: 'End of the current window (ISO 8601, e.g. 2026-11-24T00:00:00Z). Empty = now.'
+        required: false
+        type: string
+      current_days:
+        description: 'Current window length in days'
+        required: false
+        default: '28'
+        type: string
+      baseline_days:
+        description: 'Baseline window length in days (the period right before the current window)'
+        required: false
+        default: '84'
+        type: string
+
+concurrency:
+  group: engineering-metrics
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  actions: read
+
+jobs:
+  report:
+    name: Outcome report
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          # Full history and tags: each release's shipped commits come from
+          # `git rev-list <previous tag>..<tag>`.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test metric scripts
+        shell: pwsh
+        run: |
+          ./tests/engineering_metrics/ci/EngineeringMetricsLib.Tests.ps1
+          ./tests/engineering_metrics/ci/Measure-EngineeringMetrics.Tests.ps1
+
+      - name: Measure
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Inputs go through env, never inline, so they cannot inject script.
+          AS_OF: ${{ github.event.inputs.as_of }}
+          CURRENT_DAYS: ${{ github.event.inputs.current_days || '28' }}
+          BASELINE_DAYS: ${{ github.event.inputs.baseline_days || '84' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          foreach ($v in @($env:CURRENT_DAYS, $env:BASELINE_DAYS)) {
+            if ($v -notmatch '^[1-9][0-9]{0,3}$') { throw "Window length '$v' must be a positive whole number of days." }
+          }
+          ./tests/engineering_metrics/ci/Measure-EngineeringMetrics.ps1 `
+            -Repo $env:GITHUB_REPOSITORY `
+            -AsOf $env:AS_OF `
+            -CurrentDays ([int]$env:CURRENT_DAYS) `
+            -BaselineDays ([int]$env:BASELINE_DAYS) `
+            -OutDir eng-metrics-out `
+            -RunUrl $env:RUN_URL
+          Get-Content -Raw eng-metrics-out/report.md | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engineering-metrics
+          path: eng-metrics-out/
+          if-no-files-found: warn
+          retention-days: 90
