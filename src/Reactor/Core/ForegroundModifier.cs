@@ -106,6 +106,7 @@ internal static class ForegroundModifier
                 InteractionStateApplier.UpdateInteractionForegroundRestoreValue(fe, DependencyProperty.UnsetValue);
             fe.ClearValue(property);
             ClearApplied(fe);
+            ThemeBindingApplier.RestoreSuppressedThemeBinding(fe, "Foreground");
         }
     }
 

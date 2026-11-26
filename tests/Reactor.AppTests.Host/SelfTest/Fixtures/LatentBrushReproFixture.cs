@@ -309,8 +309,10 @@ internal static class LatentBrushReproFixture
             };
 
             // `expected` null means the property must hold no local value (the theme or style shows through).
+            // With `themeKey`, a ThemeRef shows through instead: it is a live SetThemeResourceBinding, which is a
+            // local value, so the property must show what WinUI resolves for that key.
             void Run(string pair, string name, Element initial, Element next, global::Windows.UI.Color? mountedExpected,
-                global::Windows.UI.Color? expected, bool hover = false, bool holdsHover = false)
+                global::Windows.UI.Color? expected, bool hover = false, bool holdsHover = false, string? themeKey = null)
             {
                 using var reconciler = new Reconciler();
                 var control = (Microsoft.UI.Xaml.FrameworkElement)reconciler.Mount(initial, static () => { })!;
@@ -336,7 +338,10 @@ internal static class LatentBrushReproFixture
                         InteractionStateApplier.SimulatePointerOverForTests(control, false);
                     }
                     var local = control.ReadLocalValue(property);
-                    ok &= expected is { } color ? Read() == color : ReferenceEquals(local, DependencyProperty.UnsetValue);
+                    ok &= expected is { } color ? Read() == color
+                        : themeKey is not null
+                            ? Read() == ColorOf(ThemeRef.Resolve(themeKey, control.ActualTheme == ElementTheme.Dark))
+                            : ReferenceEquals(local, DependencyProperty.UnsetValue);
                     H.Check($"LatentBrush_{kind}_{pair}_{name}", ok,
                         $"mounted={mounted} midHover={midHover} updated={Read()} local={(ReferenceEquals(local, DependencyProperty.UnsetValue) ? "unset" : "set")}");
                 }
@@ -390,7 +395,8 @@ internal static class LatentBrushReproFixture
                 Run(pair, "ModifierRemovalShowsRecord", Make(pair, 0, true), Make(pair, 0, false), redColor, blue);
                 Run(pair, "ModifierRemovalNoRecordReleases", Make(pair, -1, true), Make(pair, -1, false), redColor, null);
                 Run(pair, "RecordRemovalKeepsModifier", Make(pair, 0, true), Make(pair, -1, true), redColor, redColor);
-                Run(pair, "RecordRemovalReleasesToTheme", Make(pair, 0, false, theme: true), Make(pair, -1, false, theme: true), blue, null);
+                Run(pair, "RecordRemovalReleasesToTheme", Make(pair, 0, false, theme: true), Make(pair, -1, false, theme: true), blue, null,
+                    themeKey: pair == "BorderBrush" ? "CardStrokeColorDefaultBrush" : "CardBackgroundFillColorDefaultBrush");
                 Run(pair, "ModifierAddedOverRecordWins", Make(pair, 0, false), Make(pair, 0, true), blue, redColor);
                 foreach (var retained in new[] { false, true })
                 {
