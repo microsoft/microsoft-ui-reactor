@@ -113,6 +113,22 @@ const cases = [
   ["a custom domain miss inside latest does not loop",
     `${CUSTOM}/latest/nope/`,
     null, "/latest/"],
+
+  ["an old capitalized reference page retries in lowercase (#1731)",
+    `${PAGES}/microsoft-ui-reactor/latest/reference/hooks/Pending?q=1#top`,
+    "/microsoft-ui-reactor/latest/reference/hooks/pending?q=1#top", null],
+
+  ["a lowercase miss does not retry, so the case fallback cannot loop",
+    `${PAGES}/microsoft-ui-reactor/latest/reference/hooks/nope`,
+    null, "/microsoft-ui-reactor/latest/"],
+
+  ["an unversioned capitalized link goes to latest first, case kept",
+    `${PAGES}/microsoft-ui-reactor/reference/hooks/Pending`,
+    "/microsoft-ui-reactor/latest/reference/hooks/Pending", null],
+
+  ["a custom domain capitalized miss retries in lowercase",
+    `${CUSTOM}/main/reference/hooks/Pending`,
+    "/main/reference/hooks/pending", null],
 ];
 
 let failures = 0;

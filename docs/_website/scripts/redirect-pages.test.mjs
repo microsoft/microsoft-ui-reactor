@@ -5,8 +5,9 @@ import path from "node:path";
 import { after, describe, test } from "node:test";
 import vm from "node:vm";
 
-import { legacyFragmentScript } from "./legacy-fragments.mjs";
+import { GET_STARTED, legacyFragmentScript, MOVED_FRAGMENTS } from "./legacy-fragments.mjs";
 import { keepFragment, keepFragments } from "./redirect-pages.mjs";
+import { headingIds } from "./sync.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "reactor-docs-redirects-test-"));
 after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -65,7 +66,7 @@ describe("redirect pages", () => {
 
 describe("legacy home-page fragments", () => {
   const BASE = "/microsoft-ui-reactor/latest";
-  const script = legacyFragmentScript(`${BASE}/get-started`, `${BASE}/`);
+  const script = legacyFragmentScript((route) => BASE + route);
 
   // One browser tab: the client router keeps globals and listeners across page swaps.
   const tab = ({ pathname = `${BASE}/`, hash = "", search = "", ids = [] } = {}) => {
@@ -85,21 +86,62 @@ describe("legacy home-page fragments", () => {
   };
 
   test("a section the home page lacks goes to the same section on /get-started", () => {
+    const page = tab({ hash: "#tips", search: "?q=1" });
+    assert.equal(page.went, `${BASE}/get-started?q=1#tips`);
+  });
+
+  test("a section that moved goes to its new page, keeping the query (#1731)", () => {
     const page = tab({ hash: "#minimal-project-setup", search: "?q=1" });
-    assert.equal(page.went, `${BASE}/get-started?q=1#minimal-project-setup`);
+    assert.equal(page.went, `${BASE}/get-started/install?q=1#minimal-project-setup`);
+  });
+
+  test("a renamed section goes to its new anchor", () => {
+    assert.equal(tab({ hash: "#why-reactor" }).went, `${BASE}/get-started#why-pick-reactor`);
+    assert.equal(tab({ hash: "#quick-look" }).went, `${BASE}/get-started#a-first-look`);
+  });
+
+  test("a section that is gone goes to the page without a dead fragment", () => {
+    assert.equal(tab({ hash: "#documentation", search: "?q=1" }).went, `${BASE}/get-started?q=1`);
+    assert.equal(tab({ hash: "#how-it-works_1" }).went, `${BASE}/get-started`);
+  });
+
+  test("an inherited object key is not mistaken for a moved section", () => {
+    assert.equal(tab({ hash: "#constructor" }).went, `${BASE}/get-started#constructor`);
+  });
+
+  test("every moved section's target heading exists on its page", () => {
+    const guide = path.resolve(import.meta.dirname, "..", "..", "guide");
+    const pages = { [GET_STARTED]: "index.md", [`${GET_STARTED}/install`]: "install.md" };
+    for (const [from, { route, id }] of Object.entries(MOVED_FRAGMENTS)) {
+      assert.ok(pages[route], `${from}: no guide page known for ${route}`);
+      if (!id) continue;
+      const lines = fs.readFileSync(path.join(guide, pages[route]), "utf8").replace(/\r\n?/g, "\n").split("\n");
+      const ids = new Set([...headingIds(lines).values()].map((h) => h.id));
+      assert.ok(ids.has(id), `${from}: ${pages[route]} has no #${id} heading`);
+    }
+  });
+
+  test("the old anchors that still exist on /get-started are not in the moved table", () => {
+    const guide = path.resolve(import.meta.dirname, "..", "..", "guide");
+    const lines = fs.readFileSync(path.join(guide, "index.md"), "utf8").replace(/\r\n?/g, "\n").split("\n");
+    const ids = new Set([...headingIds(lines).values()].map((h) => h.id));
+    for (const id of ["how-it-works", "tips", "prefer-rust", "next-steps"]) {
+      assert.ok(ids.has(id), `index.md lost #${id}; add it to MOVED_FRAGMENTS`);
+      assert.ok(!Object.hasOwn(MOVED_FRAGMENTS, id), `#${id} is still on /get-started`);
+    }
   });
 
   test("the home page's own anchors and a bare root stay put", () => {
     assert.equal(tab({ hash: "#guides-title", ids: ["guides-title"] }).went, null);
     assert.equal(tab({ hash: "" }).went, null);
-    assert.equal(tab({ pathname: BASE, hash: "#why-reactor" }).went, `${BASE}/get-started#why-reactor`);
+    assert.equal(tab({ pathname: BASE, hash: "#prefer-rust" }).went, `${BASE}/get-started#prefer-rust`);
   });
 
   test("a fragment set after the page loaded is forwarded too", () => {
     const page = tab();
-    page.location.hash = "#why-reactor";
+    page.location.hash = "#next-steps";
     page.fire("hashchange");
-    assert.equal(page.went, `${BASE}/get-started#why-reactor`);
+    assert.equal(page.went, `${BASE}/get-started#next-steps`);
   });
 
   test("home, then a guide, then a legacy home link through the client router", () => {
@@ -116,7 +158,7 @@ describe("legacy home-page fragments", () => {
     page.ids = [];
     page.run(); // the router skips an inline script that already ran; this must stay a no-op
     page.fire("astro:page-load");
-    assert.equal(page.went, `${BASE}/get-started#minimal-project-setup`);
+    assert.equal(page.went, `${BASE}/get-started/install#minimal-project-setup`);
     assert.equal(page.listeners.hashchange.length, 1, "listeners are registered once");
   });
 });
