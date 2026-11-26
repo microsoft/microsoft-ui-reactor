@@ -631,6 +631,9 @@ public sealed partial class Reconciler
         // Outer Flyout layers can also write common foreground on the shared target.
         ApplyBackgroundAndForegroundModifiers(fe, oldM, m, keepRemovedBackground, foregroundUpdate,
             preserveInteractionBrushes || _retainsFlyoutInteractionStates);
+        // An explicit brush modifier owns its property, even over a ThemeRef that an inner
+        // layer sharing this control (a Memo, a flyout target) bound earlier in the pass.
+        ThemeBindingApplier.SuppressModifierOwnedThemeBindings(fe, m);
         ApplyAutomationAndFocusModifiers(fe, oldM, m);
 
         // ── Accessibility — Tier 2/3 (lazy sub-record) ─────────────
@@ -886,6 +889,10 @@ public sealed partial class Reconciler
                 borderTracker.NormalBorderBrush = m.BorderBrush;
                 borderTracker.NormalBorderBrushHasLocalValue = m.BorderBrush is not null;
                 borderTracker.BorderBrushRestorePrepared = keepBorderBrush;
+                borderTracker.NormalBorderBrushThemeBound = false;
+                // A removed modifier hands a theme binding it suppressed back to hover-out's restore.
+                if (m.BorderBrush is null)
+                    ThemeBindingApplier.UnsuppressThemeBinding(fe, "BorderBrush");
             }
         }
         else if (borderTracker is { BorderBrushOverrideApplied: true } && !keepRemovedBorderBrush)
@@ -910,6 +917,7 @@ public sealed partial class Reconciler
             else if (fe is WinUI.Grid bbGrid) bbGrid.ClearValue(WinUI.Grid.BorderBrushProperty);
             else if (fe is WinUI.StackPanel bbStack) bbStack.ClearValue(WinUI.StackPanel.BorderBrushProperty);
             else if (fe is WinUI.RelativePanel bbRelative) bbRelative.ClearValue(WinUI.RelativePanel.BorderBrushProperty);
+            ThemeBindingApplier.RestoreSuppressedThemeBinding(fe, "BorderBrush");
         }
         // Apply physical border thickness, then overlay logical (BiDi-aware) inline border
         var resolvedBorder = m.BorderThickness;
@@ -957,6 +965,7 @@ public sealed partial class Reconciler
             if (fe is WinUI.Panel panel) panel.ClearValue(WinUI.Panel.BackgroundProperty);
             else if (fe is WinUI.Control ctrl2) ctrl2.ClearValue(WinUI.Control.BackgroundProperty);
             else if (fe is WinUI.Border bdr) bdr.ClearValue(WinUI.Border.BackgroundProperty);
+            ThemeBindingApplier.RestoreSuppressedThemeBinding(fe, "Background");
         }
 
         ForegroundModifier.Apply(fe, oldM, m, foregroundUpdate, this, preserveInteractionBrushes);
