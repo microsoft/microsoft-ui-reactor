@@ -521,10 +521,8 @@ internal static class ModifierEmitter
         var declared = new Dictionary<string, (ModifierReceiver Receiver, string Owner)>(StringComparer.Ordinal);
         foreach (var slot in ModifierSchema.Slots)
         {
-            foreach (var receiver in slot.ReceiversWith(ReceiverRole.Apply))
+            foreach (var receiver in slot.ReceiversWith(ReceiverRole.Apply).Where(r => r.Pool != PoolReset.NotReset))
             {
-                if (receiver.Pool == PoolReset.NotReset)
-                    continue;
                 var owner = receiver.Type == ModifierSchema.FrameworkElement ? receiver.DpOwner : receiver.Type;
                 declared.TryAdd(PoolKey(receiver), (receiver, owner));
             }
