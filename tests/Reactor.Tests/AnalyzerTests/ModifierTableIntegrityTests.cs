@@ -179,6 +179,30 @@ public class ModifierTableIntegrityTests
         Assert.All(ModifierTable.VisualOwningModifiers, row => Assert.False(string.IsNullOrWhiteSpace(row.Value)));
     }
 
+    // Spec 067 §6.2: layer 6 builds the five transform rows from the schema and keeps the rest
+    // hand-written. This literal pins every key, so neither half can drop a REACTOR_ANIM_004
+    // trigger. A row added on purpose (spec 066 §9.1) is added here in the same change.
+    private static readonly string[] VisualOwningModifierKeys =
+    [
+        "Animate", "InteractionStates", "Transition", "Keyframes", "LayoutAnimation",
+        "SpringLayoutAnimation", "ScrollLinked",
+        "OpacityTransition", "ScaleTransition", "RotationTransition", "TranslationTransition",
+        "Scale", "Rotation", "Translation", "CenterPoint", "TransformOrigin",
+    ];
+
+    [Fact]
+    public void Visual_Owning_Modifier_Keys_Match_The_Snapshot()
+    {
+        var actual = ModifierTable.VisualOwningModifiers.Keys.ToHashSet(StringComparer.Ordinal);
+        var missing = VisualOwningModifierKeys.Where(key => !actual.Contains(key)).ToList();
+        var extra = actual.Except(VisualOwningModifierKeys, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+
+        Assert.True(
+            missing.Count == 0 && extra.Count == 0,
+            $"ModifierTable.VisualOwningModifiers drifted from the snapshot. Missing: [{string.Join(", ", missing)}]. " +
+            $"Unexpected: [{string.Join(", ", extra)}].");
+    }
+
     [Fact]
     public void ANIM_004_Members_Are_Never_Mapped_For_MOD_002()
     {
