@@ -133,12 +133,13 @@
   </PropertyGroup>
 
   <!--
-    In CI we never need the GitHub.Copilot.SDK native CLI (copilot.exe), which the
+    Most CI jobs do not need the GitHub.Copilot.SDK native CLI (copilot.exe), which the
     SDK's build targets fetch from the github/copilot-cli GitHub releases via an
     unauthenticated MSBuild DownloadFile task. That download can fail in restricted CI
     environments and cannot use an authenticated feed. The binary is purely a RUNTIME artifact: it is
-    not needed to compile the framework, pack the NuGets, or run unit tests, and CI
-    never executes a code path that starts it. Deriving the skip from $(CI) is reliable
+    not needed to compile the framework, pack the NuGets, or run unit tests. The
+    bootstrap workflow explicitly opts back in to verify the packaged runtime
+    (issue #1507). Deriving the default skip from $(CI) is reliable
     because $(CI) is set as an explicit MSBuild global property by the build pipeline
     and is honored in every project evaluation.
 
