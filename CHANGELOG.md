@@ -297,6 +297,9 @@ Conventions for contributors:
 
 ### Fixed
 
+- `bootstrap.ps1` preserves the downloaded Copilot runtime's dot-files when packing
+  `mur`, instead of failing Release packaging with NU5119 (issue #1507).
+
 - Theme brushes that Reactor resolves itself now follow a Windows contrast theme being turned
   on or off while the app runs: `.Resources(...)` overrides with `Theme` tokens,
   `ThemeRef.Resolve` in a render, and validation styling, memoized subtrees included. Each
