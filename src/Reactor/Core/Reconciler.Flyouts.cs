@@ -28,13 +28,13 @@ public sealed partial class Reconciler
     /// Sets or updates the flyout on a control. On first mount, creates a new flyout.
     /// On update, reconciles the content inside the existing flyout to keep it open.
     /// </summary>
-    private void ApplyFlyoutAttachment(FrameworkElement fe, Element? oldFlyoutEl, Element newFlyoutEl, Action requestRerender)
+    private void ApplyFlyoutAttachment(FrameworkElement fe, Element? oldFlyoutEl, Element newFlyoutEl, bool ownsControl, Action requestRerender)
     {
         if (TryGetReactorState(fe, out var state) && state.ModifierFlyout is { } installed)
         {
             // One .WithFlyout layer owns the control's modifier flyout: the first to install it.
             // Another layer on the same control (a keyed Memo's modifiers over its body's) yields.
-            if (!OwnsModifierFlyout(state, oldFlyoutEl)) return;
+            if (!OwnsModifierFlyout(state, oldFlyoutEl, ownsControl)) return;
             // Patch the flyout this layer installed, even when another writer (a button's own
             // flyout: argument, a flyout decorator) has since taken the slot. That writer's flyout
             // is left alone, and this content stays reconciled until it is released (#1753).
@@ -56,16 +56,22 @@ public sealed partial class Reconciler
         installedState.ModifierFlyout = flyout;
         installedState.ModifierFlyoutSource = newFlyoutEl;
         installedState.ModifierDisplacedFlyout = displaced;
+        installedState.ModifierFlyoutByControlOwner = ownsControl;
     }
 
     /// <summary>
     /// Whether the <c>.WithFlyout(...)</c> layer whose previous declaration was
-    /// <paramref name="declared"/> installed the tracked modifier flyout. Compared by value, since a
-    /// skipped render may hand back an equal element instance rather than the one recorded.
+    /// <paramref name="declared"/> installed the tracked modifier flyout. The control's owning
+    /// element is matched by role: a keyed Memo's refresh re-runs its factory, so that layer's
+    /// declaration is rebuilt and need not equal the recorded one. A layer over the control is
+    /// matched by value, since a skipped render may hand back an equal element rather than the
+    /// recorded instance.
     /// </summary>
-    private static bool OwnsModifierFlyout(ReactorState state, Element? declared) =>
+    private static bool OwnsModifierFlyout(ReactorState state, Element? declared, bool ownsControl) =>
         declared is not null
-        && (ReferenceEquals(state.ModifierFlyoutSource, declared) || Equals(state.ModifierFlyoutSource, declared));
+        && (state.ModifierFlyoutByControlOwner
+            ? ownsControl
+            : ReferenceEquals(state.ModifierFlyoutSource, declared) || Equals(state.ModifierFlyoutSource, declared));
 
     /// <summary>
     /// Updates the content inside an existing flyout without replacing the flyout object.
@@ -212,16 +218,17 @@ public sealed partial class Reconciler
     /// Another writer, such as a flyout decorator or a changed <c>flyout:</c> argument, may have
     /// replaced the modifier's flyout, and that writer's flyout is left alone.
     /// </summary>
-    private bool UnmountFlyoutAttachmentContent(FrameworkElement fe, Element? dropped, out WinPrim.FlyoutBase? displaced)
+    private bool UnmountFlyoutAttachmentContent(FrameworkElement fe, Element? dropped, bool ownsControl, out WinPrim.FlyoutBase? displaced)
     {
         displaced = null;
         if (!TryGetReactorState(fe, out var state) || state.ModifierFlyout is not { } flyout) return false;
         // A drop releases only what that layer installed; an unmount (no layer) releases it all.
-        if (dropped is not null && !OwnsModifierFlyout(state, dropped)) return false;
+        if (dropped is not null && !OwnsModifierFlyout(state, dropped, ownsControl)) return false;
         displaced = state.ModifierDisplacedFlyout;
         state.ModifierFlyout = null;
         state.ModifierFlyoutSource = null;
         state.ModifierDisplacedFlyout = null;
+        state.ModifierFlyoutByControlOwner = false;
         if (flyout is WinUI.Flyout contentFlyout) UnmountFlyoutContent(contentFlyout);
         return ReferenceEquals(GetFlyoutOnControl(fe), flyout);
     }
@@ -241,7 +248,7 @@ public sealed partial class Reconciler
     /// </summary>
     private void ReleaseFlyoutAttachment(FrameworkElement fe)
     {
-        if (UnmountFlyoutAttachmentContent(fe, dropped: null, out var displaced)) RestoreFlyoutSlot(fe, displaced);
+        if (UnmountFlyoutAttachmentContent(fe, dropped: null, ownsControl: false, out var displaced)) RestoreFlyoutSlot(fe, displaced);
     }
 
     /// <summary>

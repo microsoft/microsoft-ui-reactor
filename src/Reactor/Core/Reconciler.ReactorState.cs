@@ -78,6 +78,10 @@ public sealed partial class Reconciler
         internal WinPrim.FlyoutBase? ModifierFlyout;
         // The .WithFlyout element of the layer that installed ModifierFlyout, as of its last update.
         internal Element? ModifierFlyoutSource;
+        // Whether the control's owning element (not a keyed Memo or flyout decorator layered over
+        // it) installed ModifierFlyout. That layer is matched by role, since a keyed Memo's refresh
+        // re-runs its factory and hands the body a rebuilt, unequal .WithFlyout element.
+        internal bool ModifierFlyoutByControlOwner;
         // What ModifierFlyout replaced in the slot, put back when the modifier is released.
         internal WinPrim.FlyoutBase? ModifierDisplacedFlyout;
         // Composition and animation bookkeeping, allocated by the first composition feature the
@@ -788,6 +792,8 @@ public sealed partial class Reconciler
             // the previous renter's flyout to the next renter's unmount (#1753).
             state.ModifierFlyout = null;
             state.ModifierDisplacedFlyout = null;
+        state.ModifierFlyoutByControlOwner = false;
+            state.ModifierFlyoutByControlOwner = false;
             state.ModifierFlyoutSource = null;
         }
     }
@@ -826,6 +832,7 @@ public sealed partial class Reconciler
         state.DeclaredOpacity = default;
         state.ModifierFlyout = null;
         state.ModifierDisplacedFlyout = null;
+        state.ModifierFlyoutByControlOwner = false;
         state.ModifierFlyoutSource = null;
         if (state.Composition is { } composition)
         {
