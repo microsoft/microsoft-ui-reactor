@@ -455,11 +455,10 @@ modifier whenever one exists:</p>
 update, so set properties idempotently — don’t accumulate event
 handlers. Use <code>.OnMount(...)</code> instead when you need a one-shot
 attachment.</p>
-<p><code>.Set</code> bypasses the property-diff path in reconciliation — the
-reconciler doesn’t know about state you write through the callback, so
-the next render that touches a real modifier will not unwind it. Treat
-<code>.Set</code> as one-way: you’re driving the control, not letting Reactor
-manage it.</p>
+<p><code>.Set(...)</code> writes directly to the control, outside Reactor’s property
+diff. Removing the callback leaves its previous writes in place. A
+declarative modifier can still overwrite or clear the same property
+during reconciliation.</p>
 <h2 id="optionalt-and-authority"><a class="blume-heading-anchor" href="#optionalt-and-authority"><code>Optional&lt;T&gt;</code> and authority</a></h2>
 <p><code>Optional&lt;T&gt;</code> is Reactor’s authority marker for controlled props. A
 controlled element property such as <code>SliderElement.Value</code> is not just a
@@ -916,11 +915,11 @@ control-backed element inside that child’s own <code>Render</code>.)</p>
 <span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Button</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"Save"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, onSave).</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Set</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">c</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =&gt;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> c.RequestedTheme </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ElementTheme.Dark);</span></span></code></pre>
 <p>The modifier participates in property diffing — the next render that
 removes the modifier clears the local value, handing the property back
-to whatever the style (or inheritance) supplies. <code>.Set</code> is
-imperative and one-way; the next render won’t undo it. Prefer the
-modifier when one exists; reserve <code>.Set</code> for properties Reactor
-genuinely doesn’t expose. The <code>REACTOR_THEME_003</code> analyzer catches this
-specific case for <code>RequestedTheme</code>; the same shape applies broadly.</p>
+to whatever the style (or inheritance) supplies. Dropping a <code>.Set(...)</code>
+callback alone leaves its write in place. A declarative modifier can
+still overwrite or clear the same property. Reserve <code>.Set(...)</code> for
+properties without a modifier. The <code>REACTOR_THEME_003</code> analyzer catches
+this specific case for <code>RequestedTheme</code>.</p>
 <h2 id="tips"><a class="blume-heading-anchor" href="#tips">Tips</a></h2>
 <p><strong>Wrap third-party components in <code>ErrorBoundary</code>.</strong> If a plugin or
 marketplace component throws during render, the boundary stops it from

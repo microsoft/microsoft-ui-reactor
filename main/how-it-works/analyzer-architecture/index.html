@@ -528,7 +528,7 @@ sibling <code>src/Reactor.Analyzers.Internal/</code> project instead; see
 <tr>
 <td><code>REACTOR_MOD_002</code></td>
 <td>Info</td>
-<td>.Set assigns a property that has a first-class fluent modifier; the write re-runs every render, is never unwound, and pins the element to the update path (ships a chain-rewrite fix)</td>
+<td><code>.Set(...)</code> assigns a property with a first-class fluent modifier. Callbacks run during mount and update. Reusing an element or its setter array can still allow structural skipping. Removing the callback alone leaves its write in place, while a declarative modifier can overwrite or clear the property (ships a chain-rewrite fix).</td>
 <td><code>PoolResetSetAnalyzer.cs</code></td>
 </tr>
 <tr>

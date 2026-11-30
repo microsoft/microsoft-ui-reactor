@@ -640,8 +640,9 @@ leaf. The right shape is the per-element scope pattern above.</p>
 <span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Button</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"Save"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, onSave).</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Set</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">c</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =&gt;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> c.RequestedTheme </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ElementTheme.Dark);</span></span></code></pre>
 <p>The <code>.RequestedTheme(...)</code> modifier participates in property diffing —
 the next render that removes the modifier walks the property back to
-default. <code>.Set</code> is imperative and one-way; the next render won’t undo
-it. The <code>REACTOR_THEME_003</code> analyzer catches this specific case with a
+default. Dropping a <code>.Set(...)</code> callback alone leaves its write in place.
+The modifier can still overwrite or clear the same property. The
+<code>REACTOR_THEME_003</code> analyzer catches this specific case with a
 code-fix to the modifier. See <a href="/microsoft-ui-reactor/main/guides/advanced">advanced</a> for the broader
 <code>.Set</code> discussion.</p>
 <h2 id="roslyn-analyzers"><a class="blume-heading-anchor" href="#roslyn-analyzers">Roslyn analyzers</a></h2>

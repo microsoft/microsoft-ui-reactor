@@ -14223,11 +14223,10 @@ update, so set properties idempotently — don't accumulate event
 handlers. Use `.OnMount(...)` instead when you need a one-shot
 attachment.
 
-`.Set` bypasses the property-diff path in reconciliation — the
-reconciler doesn't know about state you write through the callback, so
-the next render that touches a real modifier will not unwind it. Treat
-`.Set` as one-way: you're driving the control, not letting Reactor
-manage it.
+`.Set(...)` writes directly to the control, outside Reactor's property
+diff. Removing the callback leaves its previous writes in place. A
+declarative modifier can still overwrite or clear the same property
+during reconciliation.
 
 ## `Optional<T>` and authority [#optionalt-and-authority]
 
@@ -14760,11 +14759,11 @@ Button("Save", onSave).Set(c => c.RequestedTheme = ElementTheme.Dark);
 
 The modifier participates in property diffing — the next render that
 removes the modifier clears the local value, handing the property back
-to whatever the style (or inheritance) supplies. `.Set` is
-imperative and one-way; the next render won't undo it. Prefer the
-modifier when one exists; reserve `.Set` for properties Reactor
-genuinely doesn't expose. The `REACTOR_THEME_003` analyzer catches this
-specific case for `RequestedTheme`; the same shape applies broadly.
+to whatever the style (or inheritance) supplies. Dropping a `.Set(...)`
+callback alone leaves its write in place. A declarative modifier can
+still overwrite or clear the same property. Reserve `.Set(...)` for
+properties without a modifier. The `REACTOR_THEME_003` analyzer catches
+this specific case for `RequestedTheme`.
 
 ## Tips [#tips]
 
@@ -28401,8 +28400,9 @@ Button("Save", onSave).Set(c => c.RequestedTheme = ElementTheme.Dark);
 
 The `.RequestedTheme(...)` modifier participates in property diffing —
 the next render that removes the modifier walks the property back to
-default. `.Set` is imperative and one-way; the next render won't undo
-it. The `REACTOR_THEME_003` analyzer catches this specific case with a
+default. Dropping a `.Set(...)` callback alone leaves its write in place.
+The modifier can still overwrite or clear the same property. The
+`REACTOR_THEME_003` analyzer catches this specific case with a
 code-fix to the modifier. See [advanced](/microsoft-ui-reactor/main/guides/advanced) for the broader
 `.Set` discussion.
 
@@ -31044,7 +31044,7 @@ sibling `src/Reactor.Analyzers.Internal/` project instead; see
 | `REACTOR_NAV_001` | Warning | UseNavigation handle captured into a static field or property outlives the page and pins its dispatcher | `StaticNavigationHandleAnalyzer.cs` |
 | `REACTOR_DIALOG_001` | Warning | Imperative ContentDialog.ShowAsync escapes the render tree; use the controlled ContentDialog(...) element with IsOpen | `ImperativeContentDialogAnalyzer.cs` |
 | `REACTOR_MOD_001` | Info | Same atomic-replace placement modifier (.Grid/.Canvas/.RelativePanel/.Flex) applied twice in one chain; last-wins overwrite drops earlier args (ships a merge fix) | `DuplicateAtomicModifierAnalyzer.cs` |
-| `REACTOR_MOD_002` | Info | .Set assigns a property that has a first-class fluent modifier; the write re-runs every render, is never unwound, and pins the element to the update path (ships a chain-rewrite fix) | `PoolResetSetAnalyzer.cs` |
+| `REACTOR_MOD_002` | Info | `.Set(...)` assigns a property with a first-class fluent modifier. Callbacks run during mount and update. Reusing an element or its setter array can still allow structural skipping. Removing the callback alone leaves its write in place, while a declarative modifier can overwrite or clear the property (ships a chain-rewrite fix). | `PoolResetSetAnalyzer.cs` |
 | `REACTOR_MOD_003` | Warning | The selected generic modifier overload compiles, but the reconciler discards its value on the mounted control. For example, `.Background(...)` on a `Rectangle` has no effect. The rule offers a fix to `.Fill(...)` or `.Stroke(...)` for shapes. | `NoOpModifierAnalyzer.cs` |
 | `REACTOR_MEDIA_001` | Info | WebView2 is a direct child of an auto-layout stack (HStack/VStack/FlexRow/FlexColumn) without explicit .Width/.Height | `UnsizedWebViewInStackAnalyzer.cs` |
 | `REACTOR_ANIM_003` | Warning | async lambda to WithAnimation loses the ThreadStatic scope after await | `AnimationScopeAsyncAnalyzer.cs` |
@@ -103301,8 +103301,10 @@ them into one call.
 
 #### REACTOR_MOD_002 [#reactor_mod_002]
 
-`.Set(...)` writes a property that has a Reactor modifier. `.Set` runs on
-every render and is never undone. Use the modifier instead.
+`.Set(...)` writes a property that has a Reactor modifier. Its callback runs
+during mount and update. Removing the callback alone leaves previous writes
+in place. A declarative modifier can still overwrite or clear the same
+property during reconciliation. Use the modifier instead.
 
 #### REACTOR_MOD_003 [#reactor_mod_003]
 

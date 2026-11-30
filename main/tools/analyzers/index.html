@@ -763,8 +763,10 @@ recycle rows. Move the modifiers inside the factory.</p>
 more than once in one chain. The last call replaces the earlier ones. Merge
 them into one call.</p>
 <h4 id="reactor_mod_002"><a class="blume-heading-anchor" href="#reactor_mod_002">REACTOR_MOD_002</a></h4>
-<p><code>.Set(...)</code> writes a property that has a Reactor modifier. <code>.Set</code> runs on
-every render and is never undone. Use the modifier instead.</p>
+<p><code>.Set(...)</code> writes a property that has a Reactor modifier. Its callback runs
+during mount and update. Removing the callback alone leaves previous writes
+in place. A declarative modifier can still overwrite or clear the same
+property during reconciliation. Use the modifier instead.</p>
 <h4 id="reactor_mod_003"><a class="blume-heading-anchor" href="#reactor_mod_003">REACTOR_MOD_003</a></h4>
 <p>The modifier does nothing on this control type. For example, <code>.Background</code>
 has no effect on a <code>Rectangle</code>, because shapes use <code>.Fill</code>. Use the
