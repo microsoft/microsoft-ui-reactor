@@ -96,7 +96,7 @@ If your network blocks the public NuGet feed, add a package mirror to your user 
 ./bootstrap.ps1 -NuGetConfig <path>
 ```
 
-Keep credentials in your user NuGet config. The script never writes them to the repository. Feed URLs must use HTTPS (a loopback feed for local development is the exception), and must not contain credentials, a query string or a fragment.
+Keep credentials in your user NuGet config. The script never writes them to the repository. For the template install, it copies a `-NuGetConfig` file to a temporary folder and deletes that folder afterwards. Feed URLs must use HTTPS (a loopback feed for local development is the exception), and must not contain credentials, a query string or a fragment.
 
 `src/Reactor.Cli` and two samples use `GitHub.Copilot.SDK`. When you build, run or test them, the SDK downloads a native `copilot` CLI from the [github/copilot-cli releases](https://github.com/github/copilot-cli/releases) and checks it against the release's `SHA256SUMS.txt`. If your network blocks that download, you have two options:
 

@@ -284,38 +284,78 @@ try {
         'no selected feed creates no template install folder'
     Assert-Equal 0 @(Get-ChildItem $templateRoot).Count 'no selected feed leaves nothing behind'
 
+    # NuGet merges every config from the working directory up. This parent
+    # config stands in for the user's: it adds nuget.org, disables the mirror's
+    # key and maps every package to a source the template folder lacks. Each of
+    # those reaches the folder unless its section is cleared there.
+    $mirror = 'https://packagefeedproxy.microsoft.io/nuget/v3/index.json'
+    $mirrorKey = 'azure & default'
+    Set-Content (Join-Path $templateRoot 'nuget.config') @'
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <add key="inherited-nuget-org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+  <disabledPackageSources>
+    <add key="azure &amp; default" value="true" />
+  </disabledPackageSources>
+  <packageSourceMapping>
+    <packageSource key="inherited-nuget-org">
+      <package pattern="*" />
+    </packageSource>
+  </packageSourceMapping>
+</configuration>
+'@
+
+    $hasDotnet = [bool](Get-Command dotnet -ErrorAction SilentlyContinue)
+    if (-not $hasDotnet) {
+        if ($env:CI) { Assert-True $false 'dotnet is required in CI for the NuGet source checks' }
+        else { Write-Host '  [skip] dotnet not found: NuGet source checks did not run' -ForegroundColor Yellow }
+    }
+    function Get-NuGetSourceListing {
+        param([string]$Directory)
+        Push-Location -LiteralPath $Directory
+        try { return (& dotnet nuget list source --format short 2>&1 | Out-String) }
+        finally { Pop-Location }
+    }
+
     $fakeGlobalJson = Join-Path $tmp 'global.json'
     Set-Content $fakeGlobalJson '{ "sdk": { "rollForward": "latestMajor" } }'
-    $mirror = 'https://packagefeedproxy.microsoft.io/nuget/v3/index.json'
+    if ($hasDotnet) {
+        # Positive control: the inherited config is visible where nothing clears it.
+        $inherited = Get-NuGetSourceListing $templateRoot
+        Assert-True ($inherited -match 'api\.nuget\.org') "parent config is visible to NuGet: $inherited"
+    }
+
     $mirrorDir = New-ReactorTemplateInstallDirectory `
-        -NuGetSource $mirror -SourceKey 'azure & default' -GlobalJson $fakeGlobalJson -Root $templateRoot
+        -NuGetSource $mirror -SourceKey $mirrorKey -GlobalJson $fakeGlobalJson -Root $templateRoot
     try {
         Assert-True ($mirrorDir.StartsWith($templateRoot)) 'template install folder is created under the requested root'
         Assert-Equal (Get-Content $fakeGlobalJson -Raw) (Get-Content (Join-Path $mirrorDir 'global.json') -Raw) `
             'template install folder pins the repo SDK through a global.json copy'
         [xml]$mirrorXml = Get-Content (Join-Path $mirrorDir 'nuget.config') -Raw
-        Assert-Equal 1 @($mirrorXml.SelectNodes('/configuration/packageSources/clear')).Count `
-            'generated config clears inherited sources'
+        foreach ($section in 'packageSources', 'disabledPackageSources', 'packageSourceMapping') {
+            $first = $mirrorXml.SelectSingleNode("/configuration/$section/*[1]")
+            Assert-Equal 'clear' $(if ($first) { $first.Name }) `
+                "generated config clears inherited $section first"
+        }
         $mirrorAdds = @($mirrorXml.SelectNodes('/configuration/packageSources/add'))
         Assert-Equal 1 $mirrorAdds.Count 'generated config names exactly one source'
-        Assert-Equal 'azure & default' $mirrorAdds[0].GetAttribute('key') 'generated config keeps the user source key, escaped'
+        Assert-Equal $mirrorKey $mirrorAdds[0].GetAttribute('key') 'generated config keeps the user source key, escaped'
         Assert-Equal $mirror $mirrorAdds[0].GetAttribute('value') 'generated config names the selected mirror'
 
-        # NuGet's own view of the folder: only the mirror is enabled, whatever
-        # the machine's user config contains.
-        if (Get-Command dotnet -ErrorAction SilentlyContinue) {
-            Push-Location -LiteralPath $mirrorDir
-            try {
-                Remove-Item (Join-Path $mirrorDir 'global.json')
-                $listed = (& dotnet nuget list source --format short 2>&1 | Out-String)
-            } finally { Pop-Location }
-            Assert-True ($listed -match [regex]::Escape($mirror)) "NuGet sees the mirror in the template folder: $listed"
-            Assert-True ($listed -notmatch 'api\.nuget\.org') "NuGet sees no nuget.org in the template folder: $listed"
+        if ($hasDotnet) {
+            $listed = Get-NuGetSourceListing $mirrorDir
+            Assert-True ($listed -match ('(?m)^\s*E\s+' + [regex]::Escape($mirror))) `
+                "NuGet sees the mirror enabled in the template folder: $listed"
+            Assert-True ($listed -notmatch 'api\.nuget\.org') "NuGet sees no inherited source in the template folder: $listed"
         }
     } finally {
         if ($mirrorDir) { Remove-Item -LiteralPath $mirrorDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
+    # An explicit config without <clear/> must still mean "only this file", as
+    # -p:RestoreConfigFile and --configfile do in the other steps.
     $explicitDir = Join-Path $tmp 'explicit-config'
     New-Item -ItemType Directory -Path $explicitDir | Out-Null
     $explicitConfig = Join-Path $explicitDir 'custom.config'
@@ -326,30 +366,140 @@ try {
     <add key="globalPackagesFolder" value="pkgs" />
   </config>
   <packageSources>
-    <clear />
     <add key="local" value="feed\sub" />
     <add key="mirror" value="https://mirror.example.test/v3/index.json" />
+    <add key="file-uri" value="file:///C:/feeds/uri" />
+    <add key="drive" value="C:\feeds\abs" />
+    <add key="unc" value="\\server\share\feed" />
+    <add key="env" value="%USERPROFILE%\feed" />
   </packageSources>
+  <fallbackPackageFolders>
+    <add key="fallback" value="fallback" />
+  </fallbackPackageFolders>
+  <packageSourceMapping>
+    <packageSource key="mirror">
+      <package pattern="*" />
+    </packageSource>
+  </packageSourceMapping>
 </configuration>
 '@
     $copiedDir = New-ReactorTemplateInstallDirectory -NuGetConfig $explicitConfig -NuGetSource $mirror -Root $templateRoot
     try {
         [xml]$copiedXml = Get-Content (Join-Path $copiedDir 'nuget.config') -Raw
-        Assert-Equal (Join-Path $explicitDir 'feed\sub') `
-            $copiedXml.SelectSingleNode("//packageSources/add[@key='local']").GetAttribute('value') `
+        function Get-CopiedSource([string]$Key) {
+            return $copiedXml.SelectSingleNode("/configuration/packageSources/add[@key='$Key']").GetAttribute('value')
+        }
+        Assert-Equal (Join-Path $explicitDir 'feed\sub') (Get-CopiedSource 'local') `
             'explicit config: a relative local source resolves against the original config folder'
-        Assert-Equal 'https://mirror.example.test/v3/index.json' `
-            $copiedXml.SelectSingleNode("//packageSources/add[@key='mirror']").GetAttribute('value') `
+        Assert-Equal 'https://mirror.example.test/v3/index.json' (Get-CopiedSource 'mirror') `
             'explicit config: URL sources are copied unchanged'
+        Assert-Equal 'file:///C:/feeds/uri' (Get-CopiedSource 'file-uri') 'explicit config: file URIs are copied unchanged'
+        Assert-Equal 'C:\feeds\abs' (Get-CopiedSource 'drive') 'explicit config: drive paths are copied unchanged'
+        Assert-Equal '\\server\share\feed' (Get-CopiedSource 'unc') 'explicit config: UNC paths are copied unchanged'
+        Assert-Equal '%USERPROFILE%\feed' (Get-CopiedSource 'env') `
+            'explicit config: paths NuGet expands from environment variables are copied unchanged'
         Assert-Equal (Join-Path $explicitDir 'pkgs') `
-            $copiedXml.SelectSingleNode("//config/add[@key='globalPackagesFolder']").GetAttribute('value') `
+            $copiedXml.SelectSingleNode("/configuration/config/add[@key='globalPackagesFolder']").GetAttribute('value') `
             'explicit config: a relative globalPackagesFolder resolves against the original config folder'
+        Assert-Equal (Join-Path $explicitDir 'fallback') `
+            $copiedXml.SelectSingleNode('/configuration/fallbackPackageFolders/add').GetAttribute('value') `
+            'explicit config: a relative fallback package folder resolves against the original config folder'
+        foreach ($section in 'packageSources', 'disabledPackageSources', 'packageSourceMapping') {
+            $first = $copiedXml.SelectSingleNode("/configuration/$section/*[1]")
+            Assert-Equal 'clear' $(if ($first) { $first.Name }) `
+                "explicit config: inherited $section are cleared first"
+        }
+        Assert-Equal 'mirror' `
+            $copiedXml.SelectSingleNode('/configuration/packageSourceMapping/packageSource').GetAttribute('key') `
+            "explicit config: the file's own package source mapping is kept after the clear"
         Assert-True ($null -eq $copiedXml.SelectSingleNode("//add[@value='$mirror']")) `
             'explicit config wins over a selected source'
         Assert-True (-not (Test-Path (Join-Path $copiedDir 'global.json'))) 'no global.json is written when none is given'
+
+        if ($hasDotnet) {
+            $copiedListing = Get-NuGetSourceListing $copiedDir
+            Assert-True ($copiedListing -match 'mirror\.example\.test') "NuGet sees the explicit config's sources: $copiedListing"
+            Assert-True ($copiedListing -notmatch 'api\.nuget\.org') `
+                "NuGet sees no inherited source next to an explicit config without <clear/>: $copiedListing"
+        }
     } finally {
         if ($copiedDir) { Remove-Item -LiteralPath $copiedDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
+
+    # The wrapper bootstrap's template step calls.
+    $here = (Get-Location).Path
+    $script:RanIn = $null
+    $wrapperExit = 0
+    Invoke-ReactorInTemplateInstallDirectory -NuGetSource $mirror -SourceKey $mirrorKey -Root $templateRoot `
+        -ExitCode ([ref]$wrapperExit) -Action {
+            $script:RanIn = (Get-Location).Path
+            & $env:ComSpec /d /c 'exit 7'
+        }
+    Assert-True ($script:RanIn.StartsWith((Join-Path $templateRoot 'reactor-templates-'))) `
+        "with a selected feed the action runs in the template folder: $script:RanIn"
+    Assert-Equal 7 $wrapperExit 'the action exit code is captured'
+    Assert-Equal $here (Get-Location).Path 'the previous location is restored'
+    Assert-True (-not (Test-Path -LiteralPath $script:RanIn)) 'the template folder is deleted afterwards'
+
+    $script:RanIn = $null
+    Invoke-ReactorInTemplateInstallDirectory -Root $templateRoot -ExitCode ([ref]$wrapperExit) `
+        -Action { $script:RanIn = (Get-Location).Path; & $env:ComSpec /d /c 'exit 0' }
+    Assert-Equal $here $script:RanIn 'with no selected feed the action runs where it did before'
+    Assert-Equal 0 $wrapperExit 'a zero exit code is captured too'
+
+    # A folder that can't be prepared must not end bootstrap: warn, run as before.
+    $script:RanIn = $null
+    $missing = Join-Path $tmp 'missing\nuget.config'
+    $fallbackOutput = ''
+    try {
+        $fallbackOutput = Invoke-ReactorInTemplateInstallDirectory -NuGetConfig $missing -Root $templateRoot `
+            -ExitCode ([ref]$wrapperExit) -Action { $script:RanIn = (Get-Location).Path; & $env:ComSpec /d /c 'exit 0' } 6>&1 |
+            Out-String
+    } catch {
+        Assert-True $false "a folder that cannot be prepared must not throw: $($_.Exception.Message)"
+    }
+    Assert-Equal $here $script:RanIn 'a folder that cannot be prepared falls back to the current location'
+    Assert-True ($fallbackOutput -match 'Could not prepare a folder') "the fallback is reported: $fallbackOutput"
+
+    # A delete that fails is reported: the folder may hold a copy of credentials.
+    $script:Held = $null
+    try {
+        $cleanupOutput = Invoke-ReactorInTemplateInstallDirectory -NuGetSource $mirror -Root $templateRoot `
+            -ExitCode ([ref]$wrapperExit) -Action {
+                $script:RanIn = (Get-Location).Path
+                $script:Held = [IO.File]::Open((Join-Path $script:RanIn 'nuget.config'), 'Open', 'Read', 'None')
+                & $env:ComSpec /d /c 'exit 0'
+            } 6>&1 | Out-String
+        Assert-True ($cleanupOutput -match 'Could not delete') "a failed delete is reported: $cleanupOutput"
+    } finally {
+        if ($script:Held) { $script:Held.Dispose() }
+        if ($script:RanIn) { Remove-Item -LiteralPath $script:RanIn -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    Assert-True ($null -ne $script:Held) 'the delete-failure case held the file open (positive control)'
+
+    # bootstrap.ps1 must hand the wrapper the selected feed, not the raw parameters.
+    $bootstrapAst = [System.Management.Automation.Language.Parser]::ParseInput(
+        [IO.File]::ReadAllText((Join-Path $repoRoot 'bootstrap.ps1'), [Text.Encoding]::UTF8), [ref]$null, [ref]$null)
+    $calls = @($bootstrapAst.FindAll({
+                param($n)
+                $n -is [System.Management.Automation.Language.CommandAst] -and
+                $n.GetCommandName() -eq 'Invoke-ReactorInTemplateInstallDirectory'
+            }, $true))
+    Assert-Equal 1 $calls.Count 'bootstrap.ps1 calls Invoke-ReactorInTemplateInstallDirectory once'
+    $callArgs = @{}
+    if ($calls.Count -eq 1) {
+        $elements = $calls[0].CommandElements
+        for ($i = 1; $i -lt $elements.Count - 1; $i++) {
+            if ($elements[$i] -is [System.Management.Automation.Language.CommandParameterAst]) {
+                $callArgs[$elements[$i].ParameterName] = $elements[$i + 1].Extent.Text
+            }
+        }
+    }
+    Assert-Equal '$effectiveNuGetConfig' $callArgs['NuGetConfig'] 'bootstrap passes the selected explicit config'
+    Assert-Equal '$effectiveNuGetSource' $callArgs['NuGetSource'] 'bootstrap passes the selected source'
+    Assert-True ([string]$callArgs['SourceKey'] -match '\$nugetSelection\.SourceKey') 'bootstrap passes the user source key'
+    Assert-Equal '([ref]$templatesExit)' $callArgs['ExitCode'] 'bootstrap reads the template exit code from the wrapper'
+    Assert-True ([string]$callArgs['Action'] -match '&\s*\$winAppExe\s+@winAppNewArgs') 'the wrapped action runs winapp'
 }
 finally {
     $env:RestoreConfigFile = $originalRestoreConfig
