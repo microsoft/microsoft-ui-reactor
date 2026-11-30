@@ -34,7 +34,7 @@ public sealed partial class Reconciler
         {
             // One .WithFlyout layer owns the control's modifier flyout: the first to install it.
             // Another layer on the same control (a keyed Memo's modifiers over its body's) yields.
-            if (!OwnsModifierFlyout(state, oldFlyoutEl, ownsControl)) return;
+            if (!OwnsModifierFlyout(state, oldFlyoutEl, newFlyoutEl, ownsControl)) return;
             // Patch the flyout this layer installed, even when another writer (a button's own
             // flyout: argument, a flyout decorator) has since taken the slot. That writer's flyout
             // is left alone, and this content stays reconciled until it is released (#1753).
@@ -70,17 +70,21 @@ public sealed partial class Reconciler
 
     /// <summary>
     /// Whether the <c>.WithFlyout(...)</c> layer whose previous declaration was
-    /// <paramref name="declared"/> installed the tracked modifier flyout. The control's owner and a
-    /// keyed Memo are matched by identity: a keyed Memo's refresh re-runs its factory, so the layers
-    /// inside it declare rebuilt elements that need not equal the recorded one. Any other layer is
-    /// matched by value, since a skipped render may hand back an equal element rather than the
-    /// recorded instance.
+    /// <paramref name="declared"/> (and whose current one is <paramref name="current"/>, null when it
+    /// drops the modifier) installed the tracked modifier flyout. The layer must be the one recorded
+    /// at install, and its previous declaration must be the recorded one, by value, since a skipped
+    /// render may hand back an equal element rather than the recorded instance. A keyed Memo's
+    /// refresh re-runs its factory and re-walks the rebuilt layers inside it as both old and new,
+    /// so for those the recorded layer alone decides. A flyout another kind of layer installed has no
+    /// recorded layer and is matched by value only.
     /// </summary>
-    private bool OwnsModifierFlyout(ReactorState state, Element? declared, bool ownsControl) =>
-        declared is not null
-        && (state.ModifierFlyoutLayer is { } layer
-            ? Equals(layer, FlyoutLayer(ownsControl))
-            : ReferenceEquals(state.ModifierFlyoutSource, declared) || Equals(state.ModifierFlyoutSource, declared));
+    private bool OwnsModifierFlyout(ReactorState state, Element? declared, Element? current, bool ownsControl)
+    {
+        if (declared is null) return false;
+        bool sameDeclaration = ReferenceEquals(state.ModifierFlyoutSource, declared) || Equals(state.ModifierFlyoutSource, declared);
+        if (state.ModifierFlyoutLayer is not { } layer) return sameDeclaration;
+        return Equals(layer, FlyoutLayer(ownsControl)) && (sameDeclaration || ReferenceEquals(declared, current));
+    }
 
     /// <summary>
     /// Updates the content inside an existing flyout without replacing the flyout object.
@@ -232,7 +236,7 @@ public sealed partial class Reconciler
         displaced = null;
         if (!TryGetReactorState(fe, out var state) || state.ModifierFlyout is not { } flyout) return false;
         // A drop releases only what that layer installed; an unmount (no layer) releases it all.
-        if (dropped is not null && !OwnsModifierFlyout(state, dropped, ownsControl)) return false;
+        if (dropped is not null && !OwnsModifierFlyout(state, dropped, current: null, ownsControl)) return false;
         displaced = state.ModifierDisplacedFlyout;
         state.ModifierFlyout = null;
         state.ModifierFlyoutSource = null;

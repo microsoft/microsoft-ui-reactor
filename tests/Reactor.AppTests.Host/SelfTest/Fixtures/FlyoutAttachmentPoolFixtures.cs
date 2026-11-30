@@ -383,6 +383,38 @@ public static class FlyoutAttachmentPoolFixtures
         }
     }
 
+    // Two nested keyed Memos with the same key share one layer identity. The inner one installs the
+    // flyout; dropping only the outer one's .WithFlyout (its key unchanged) must not release it,
+    // because the dropped declaration isn't the one that installed the flyout.
+    internal class EqualKeyNestedMemoWithFlyout(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var innerUnmounts = 0;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (dropped, set) = ctx.UseState(false);
+                var memo = Memo("flyout-same-key", () => Memo("flyout-same-key", static () => TextBlock("flyout-same-key-carrier"))
+                    .WithFlyout(TextBlock("flyout-same-key-inner").OnUnmount(_ => innerUnmounts++)));
+                return VStack(
+                    Button("DropOuterSameKeyFlyout", () => set(true)),
+                    dropped ? memo : memo.WithFlyout(TextBlock("flyout-same-key-outer")));
+            });
+
+            await Harness.Render();
+            var carrier = H.FindText("flyout-same-key-carrier");
+            H.Check("SameKeyFlyout_Phase0_InnerHoldsSlot",
+                carrier is not null && WinPrim.FlyoutBase.GetAttachedFlyout(carrier) is WinUI.Flyout { Content: WinUI.TextBlock { Text: "flyout-same-key-inner" } });
+
+            H.ClickButton("DropOuterSameKeyFlyout");
+            await Harness.Render();
+            H.Check("SameKeyFlyout_Phase1_SameControl", ReferenceEquals(carrier, H.FindText("flyout-same-key-carrier")));
+            H.Check("SameKeyFlyout_Phase1_InnerKept",
+                carrier is not null && WinPrim.FlyoutBase.GetAttachedFlyout(carrier) is WinUI.Flyout { Content: WinUI.TextBlock { Text: "flyout-same-key-inner" } });
+            H.Check("SameKeyFlyout_Phase1_InnerStillMounted", innerUnmounts == 0);
+        }
+    }
     // A resource refresh re-runs a keyed Memo's factory, so the .WithFlyout of every layer inside it
     // is rebuilt and its array-backed VStack content is unequal to the declaration recorded at
     // install. The layer that installed the flyout must still patch it, or the content's Theme.Ref
@@ -446,13 +478,16 @@ public static class FlyoutAttachmentPoolFixtures
             }
         }
 
-        private static WinUI.TextBlock? FindText(DependencyObject root, string text)
+        // Walks the logical tree: the host's visual tree may not be realized yet when it isn't the
+        // only content on screen.
+        private static WinUI.TextBlock? FindText(object? node, string text) => node switch
         {
-            if (root is WinUI.TextBlock { Text: var t } tb && t == text) return tb;
-            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-                if (FindText(VisualTreeHelper.GetChild(root, i), text) is { } found) return found;
-            return null;
-        }
+            WinUI.TextBlock { Text: var t } tb when t == text => tb,
+            WinUI.ContentControl cc => FindText(cc.Content, text),
+            WinUI.Border b => FindText(b.Child, text),
+            WinUI.Panel p => p.Children.Select(child => FindText(child, text)).FirstOrDefault(found => found is not null),
+            _ => null,
+        };
 
         // Null when another layer's content took the flyout over, as well as when nothing is there.
         private static global::Windows.UI.Color? ProbeColor(WinUI.Flyout? flyout)
