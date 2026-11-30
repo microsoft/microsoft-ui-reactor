@@ -57,6 +57,7 @@ internal static class PoolResetExpectations
         ("FrameworkElement.Visibility", "Unset"),
         ("FrameworkElement.RequestedTheme", "Unset"),
         ("FrameworkElement.ContextFlyout", "Unset"),
+        ("FrameworkElement.FlyoutBase.AttachedFlyout", "Unset"),
         ("FrameworkElement.AutomationProperties.Name", "Unset"),
         ("FrameworkElement.AutomationProperties.AutomationId", "Unset"),
         ("FrameworkElement.AutomationProperties.HelpText", "Unset"),

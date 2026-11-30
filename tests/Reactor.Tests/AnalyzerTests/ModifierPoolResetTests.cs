@@ -139,16 +139,6 @@ public class ModifierPoolResetTests
         Assert.True(problems.Count == 0, string.Join("\n", problems));
     }
 
-    [Fact]
-    public void Attached_Flyout_Has_No_Pool_Reset_Yet()
-    {
-        // Issue #1753: WithFlyout's FlyoutBase.AttachedFlyout has no schema receiver and CleanElement
-        // never clears it on non-Button pooled types. When #1753 adds that clear, give the slot a
-        // receiver and its PoolResetExpectations row, so both oracles pin it, and delete this fact.
-        var slot = ModifierSchema.Slots.Single(s => s.Name == "AttachedFlyout");
-        Assert.Empty(slot.ReceiversWith(ReceiverRole.Apply));
-        Assert.DoesNotContain(CleanElementScan.Resets, r => r.Property == "AttachedFlyout");
-    }
     private static string Simple(string fullName) => fullName[(fullName.LastIndexOf('.') + 1)..];
 
     private static Type WinUiType(string simpleName)

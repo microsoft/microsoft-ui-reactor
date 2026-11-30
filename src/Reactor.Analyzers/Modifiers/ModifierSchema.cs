@@ -45,6 +45,7 @@ internal static class ModifierSchema
     private const string IconElement = "Microsoft.UI.Xaml.Controls.IconElement";
     private const string AutomationProperties = "Microsoft.UI.Xaml.Automation.AutomationProperties";
     private const string ToolTipService = "Microsoft.UI.Xaml.Controls.ToolTipService";
+    private const string FlyoutBase = "Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase";
     private const string TitleBar = "Microsoft.UI.Xaml.Controls.TitleBar";
 
     private const string Thickness = "Microsoft.UI.Xaml.Thickness";
@@ -196,7 +197,8 @@ internal static class ModifierSchema
         S("ToolTipPlacement", ModifierBucket.Root, "Microsoft.UI.Xaml.Controls.Primitives.PlacementMode", ModifierFamily.ToolTip, ApplyShape.Attached)
             .AttachedTo(ToolTipService, "Placement"),
         S("AttachedFlyout", ModifierBucket.Root, ElementType, ModifierFamily.Flyout, ApplyShape.HandCoded)
-            .Method("ApplyFlyoutAttachment").Equality(SkipEquality.BlocksSkipWhenSet, WriteEquality.Reference).Fluent("WithFlyout")
+            .Method("ApplyFlyoutAttachment").On(ReceiverRole.Apply, FrameworkElement, "AttachedFlyout", FlyoutBase)
+            .Equality(SkipEquality.BlocksSkipWhenSet, WriteEquality.Reference).Fluent("WithFlyout")
             .Report(handWritten: true),
         S("ContextFlyout", ModifierBucket.Root, ElementType, ModifierFamily.Flyout, ApplyShape.HandCoded)
             .Method("ApplyFlyoutModifiers").On(ReceiverRole.Apply, FrameworkElement, "ContextFlyout", UIElement)
