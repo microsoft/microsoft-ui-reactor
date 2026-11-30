@@ -721,7 +721,8 @@ internal static class ModifierTable
     /// <para>
     /// The analyzer confirms each match through the semantic model (a Reactor extension method),
     /// so a user method of the same name does not trigger it. <c>ModifierTableIntegrityTests</c>
-    /// checks every row names a real <c>ElementExtensions</c> modifier.
+    /// checks every row names a real <c>ElementExtensions</c> modifier, and pins the full key set
+    /// in <c>VisualOwningModifierKeys</c>: add or remove the key there in the same change.
     /// </para>
     /// </remarks>
     public static readonly IReadOnlyDictionary<string, string> VisualOwningModifiers =
