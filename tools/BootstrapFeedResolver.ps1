@@ -251,6 +251,77 @@ function Get-ReactorToolArguments {
     return @($arguments)
 }
 
+# Working directory for `winapp new --list`, whose `dotnet new install` reads NuGet
+# configuration from its current directory upward. From the repo root that is the
+# repo nuget.config (<clear/> + nuget.org), and RestoreConfigFile/RestoreSources do
+# not reach `dotnet new install`, so a selected feed is ignored there (issue #1508).
+#
+# When a feed is selected this creates a folder outside the repo holding:
+#   * a copy of the repo global.json, so dotnet resolves the same SDK as at the root;
+#   * a nuget.config: the explicit config copied with relative paths made absolute,
+#     or <clear/> plus the selected source under the user's own key, so a user
+#     packageSourceMapping or credential entry keyed by that name still applies.
+# Returns $null when nothing is selected: the caller keeps running at the repo root.
+# The caller deletes the returned folder.
+function New-ReactorTemplateInstallDirectory {
+    param(
+        [string]$NuGetConfig,
+        [string]$NuGetSource,
+        [string]$SourceKey,
+        [string]$GlobalJson,
+        [string]$Root = [IO.Path]::GetTempPath()
+    )
+
+    $hasConfig = -not [string]::IsNullOrWhiteSpace($NuGetConfig)
+    $hasSource = -not [string]::IsNullOrWhiteSpace($NuGetSource)
+    if (-not $hasConfig -and -not $hasSource) { return $null }
+
+    $dir = Join-Path $Root ('reactor-templates-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    try {
+        if (-not [string]::IsNullOrWhiteSpace($GlobalJson) -and (Test-Path -LiteralPath $GlobalJson -PathType Leaf)) {
+            Copy-Item -LiteralPath $GlobalJson -Destination (Join-Path $dir 'global.json')
+        }
+
+        $target = Join-Path $dir 'nuget.config'
+        if ($hasConfig) {
+            $configDir = Split-Path -Parent (Resolve-Path -LiteralPath $NuGetConfig).Path
+            $xml = New-Object System.Xml.XmlDocument
+            $xml.PreserveWhitespace = $true
+            $xml.Load((Resolve-Path -LiteralPath $NuGetConfig).Path)
+            $pathEntries = @($xml.SelectNodes('//packageSources/add')) +
+                @($xml.SelectNodes("//config/add[@key='globalPackagesFolder' or @key='repositoryPath']"))
+            foreach ($entry in $pathEntries) {
+                $value = $entry.GetAttribute('value')
+                if ([string]::IsNullOrWhiteSpace($value)) { continue }
+                $uri = $null
+                if ([Uri]::TryCreate($value, [UriKind]::Absolute, [ref]$uri) -and -not $uri.IsFile) { continue }
+                if ([IO.Path]::IsPathRooted($value)) { continue }
+                $entry.SetAttribute('value', [IO.Path]::GetFullPath((Join-Path $configDir $value)))
+            }
+            $xml.Save($target)
+        } else {
+            $key = if ([string]::IsNullOrWhiteSpace($SourceKey)) { 'reactor-selected-feed' } else { $SourceKey }
+            $xml = New-Object System.Xml.XmlDocument
+            $xml.AppendChild($xml.CreateXmlDeclaration('1.0', 'utf-8', $null)) | Out-Null
+            $configuration = $xml.AppendChild($xml.CreateElement('configuration'))
+            $sources = $configuration.AppendChild($xml.CreateElement('packageSources'))
+            $sources.AppendChild($xml.CreateElement('clear')) | Out-Null
+            $add = $sources.AppendChild($xml.CreateElement('add'))
+            $add.SetAttribute('key', $key)
+            $add.SetAttribute('value', $NuGetSource)
+            $disabled = $configuration.AppendChild($xml.CreateElement('disabledPackageSources'))
+            $disabled.AppendChild($xml.CreateElement('clear')) | Out-Null
+            $xml.Save($target)
+        }
+    } catch {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        throw
+    }
+
+    return $dir
+}
+
 function Invoke-ReactorWithRestoreEnvironment {
     param(
         [string]$NuGetConfig,

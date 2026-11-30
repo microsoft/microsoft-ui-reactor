@@ -304,6 +304,12 @@ Conventions for contributors:
   re-renders then. Before, a window without a chart never re-rendered for it, and an embedded
   host re-rendered on the system notification, before WinUI had switched (#1506).
 
+- `bootstrap.ps1` now installs the Windows App SDK template pack from the NuGet mirror or
+  `-NuGetConfig` it selected, like its other steps. Before, the template step ran from the repo
+  root, where `dotnet new install` reads the repo `nuget.config` (nuget.org only), so it failed
+  on networks that block nuget.org. With a selected feed the step now runs from a temporary
+  folder outside the repo; without one nothing changes (#1508).
+
 - Rebuilding an equivalent normal foreground brush preserves an unchanged active interaction
   foreground on Flyout targets while its tracker survives the update, and updates the brush
   restored when the state ends (#1727).

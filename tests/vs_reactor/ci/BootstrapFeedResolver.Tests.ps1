@@ -275,6 +275,81 @@ try {
     Assert-Equal 7 $nativeExit 'native command exit code is captured through the restore environment wrapper'
     Assert-Equal 'before.config' $env:RestoreConfigFile 'restore config environment is restored after the command'
     Assert-Equal 'before-source' $env:RestoreSources 'restore sources environment is restored after the command'
+
+    # Template install folder (issue #1508). With no selected feed there is no
+    # folder, so a machine without a mirror keeps installing from the repo root.
+    $templateRoot = Join-Path $tmp 'template-roots'
+    New-Item -ItemType Directory -Path $templateRoot | Out-Null
+    Assert-True ($null -eq (New-ReactorTemplateInstallDirectory -Root $templateRoot)) `
+        'no selected feed creates no template install folder'
+    Assert-Equal 0 @(Get-ChildItem $templateRoot).Count 'no selected feed leaves nothing behind'
+
+    $fakeGlobalJson = Join-Path $tmp 'global.json'
+    Set-Content $fakeGlobalJson '{ "sdk": { "rollForward": "latestMajor" } }'
+    $mirror = 'https://packagefeedproxy.microsoft.io/nuget/v3/index.json'
+    $mirrorDir = New-ReactorTemplateInstallDirectory `
+        -NuGetSource $mirror -SourceKey 'azure & default' -GlobalJson $fakeGlobalJson -Root $templateRoot
+    try {
+        Assert-True ($mirrorDir.StartsWith($templateRoot)) 'template install folder is created under the requested root'
+        Assert-Equal (Get-Content $fakeGlobalJson -Raw) (Get-Content (Join-Path $mirrorDir 'global.json') -Raw) `
+            'template install folder pins the repo SDK through a global.json copy'
+        [xml]$mirrorXml = Get-Content (Join-Path $mirrorDir 'nuget.config') -Raw
+        Assert-Equal 1 @($mirrorXml.SelectNodes('/configuration/packageSources/clear')).Count `
+            'generated config clears inherited sources'
+        $mirrorAdds = @($mirrorXml.SelectNodes('/configuration/packageSources/add'))
+        Assert-Equal 1 $mirrorAdds.Count 'generated config names exactly one source'
+        Assert-Equal 'azure & default' $mirrorAdds[0].GetAttribute('key') 'generated config keeps the user source key, escaped'
+        Assert-Equal $mirror $mirrorAdds[0].GetAttribute('value') 'generated config names the selected mirror'
+
+        # NuGet's own view of the folder: only the mirror is enabled, whatever
+        # the machine's user config contains.
+        if (Get-Command dotnet -ErrorAction SilentlyContinue) {
+            Push-Location -LiteralPath $mirrorDir
+            try {
+                Remove-Item (Join-Path $mirrorDir 'global.json')
+                $listed = (& dotnet nuget list source --format short 2>&1 | Out-String)
+            } finally { Pop-Location }
+            Assert-True ($listed -match [regex]::Escape($mirror)) "NuGet sees the mirror in the template folder: $listed"
+            Assert-True ($listed -notmatch 'api\.nuget\.org') "NuGet sees no nuget.org in the template folder: $listed"
+        }
+    } finally {
+        if ($mirrorDir) { Remove-Item -LiteralPath $mirrorDir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    $explicitDir = Join-Path $tmp 'explicit-config'
+    New-Item -ItemType Directory -Path $explicitDir | Out-Null
+    $explicitConfig = Join-Path $explicitDir 'custom.config'
+    Set-Content $explicitConfig @'
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <config>
+    <add key="globalPackagesFolder" value="pkgs" />
+  </config>
+  <packageSources>
+    <clear />
+    <add key="local" value="feed\sub" />
+    <add key="mirror" value="https://mirror.example.test/v3/index.json" />
+  </packageSources>
+</configuration>
+'@
+    $copiedDir = New-ReactorTemplateInstallDirectory -NuGetConfig $explicitConfig -NuGetSource $mirror -Root $templateRoot
+    try {
+        [xml]$copiedXml = Get-Content (Join-Path $copiedDir 'nuget.config') -Raw
+        Assert-Equal (Join-Path $explicitDir 'feed\sub') `
+            $copiedXml.SelectSingleNode("//packageSources/add[@key='local']").GetAttribute('value') `
+            'explicit config: a relative local source resolves against the original config folder'
+        Assert-Equal 'https://mirror.example.test/v3/index.json' `
+            $copiedXml.SelectSingleNode("//packageSources/add[@key='mirror']").GetAttribute('value') `
+            'explicit config: URL sources are copied unchanged'
+        Assert-Equal (Join-Path $explicitDir 'pkgs') `
+            $copiedXml.SelectSingleNode("//config/add[@key='globalPackagesFolder']").GetAttribute('value') `
+            'explicit config: a relative globalPackagesFolder resolves against the original config folder'
+        Assert-True ($null -eq $copiedXml.SelectSingleNode("//add[@value='$mirror']")) `
+            'explicit config wins over a selected source'
+        Assert-True (-not (Test-Path (Join-Path $copiedDir 'global.json'))) 'no global.json is written when none is given'
+    } finally {
+        if ($copiedDir) { Remove-Item -LiteralPath $copiedDir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
 }
 finally {
     $env:RestoreConfigFile = $originalRestoreConfig

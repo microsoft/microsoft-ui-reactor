@@ -725,9 +725,30 @@ if ($SkipTemplates) {
         # Invoke the resolved path, not a bare `winapp`: Get-WinAppCliPath also
         # accepts the app-execution alias, which exists on disk without always
         # being resolvable through this process's PATH.
-        Write-Dbg "$winAppExe $($winAppNewArgs -join ' ')"
-        & $winAppExe @winAppNewArgs | Out-Null
-        $templatesExit = $LASTEXITCODE
+        #
+        # `dotnet new install` (run by winapp) reads NuGet config from its working
+        # directory, so from the repo root it would use the repo nuget.config and
+        # ignore the selected feed (issue #1508). With a selected feed, run it from
+        # a folder outside the repo whose nuget.config names that feed.
+        $templateInstallDir = New-ReactorTemplateInstallDirectory `
+            -NuGetConfig $effectiveNuGetConfig `
+            -NuGetSource $effectiveNuGetSource `
+            -SourceKey $(if ($nugetSelection) { $nugetSelection.SourceKey } else { $null }) `
+            -GlobalJson (Join-Path $repoRoot 'global.json')
+        try {
+            if ($templateInstallDir) {
+                Write-Dbg "Installing templates from $templateInstallDir so the selected NuGet feed applies"
+                Push-Location -LiteralPath $templateInstallDir
+            }
+            Write-Dbg "$winAppExe $($winAppNewArgs -join ' ')"
+            & $winAppExe @winAppNewArgs | Out-Null
+            $templatesExit = $LASTEXITCODE
+        } finally {
+            if ($templateInstallDir) {
+                Pop-Location
+                Remove-Item -LiteralPath $templateInstallDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
     }
     # Exit 2 is bootstrap's own "winapp unavailable" marker above. Treat it the
     # same way as an installed-but-unusable pack: not an install failure, because
