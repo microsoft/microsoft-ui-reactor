@@ -293,8 +293,12 @@ previous component’s captured closure into the next mount.</p>
 <h2 id="tips"><a class="blume-heading-anchor" href="#tips">Tips</a></h2>
 <p><strong>The pool is opt-in by type.</strong> Adding a custom control to the pool
 means adding it to <code>ElementPool.PoolableTypes</code> <em>and</em> extending
-<code>CleanElement</code> with a switch arm that resets every property the
-control might have carried. Skipping the second step leaks state.</p>
+<code>CleanElement</code> with a switch arm that resets the control’s own content
+and state. The common modifiers’ properties are reset by helpers
+generated from the modifier schema, so a receiver type the schema
+declares <code>NotReset</code> because it was never pooled needs its declaration
+changed and <code>tools/Reactor.ModifierGen</code> re-run. Skipping either step
+leaks state.</p>
 <p><strong>Compositor features pool too.</strong> A list item with <code>.Animate()</code>,
 <code>.Transition()</code> or <code>.LayoutAnimation()</code> returns to the visual lane and
 the next such item reuses it, so it pays the visual reset instead of a
