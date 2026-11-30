@@ -393,6 +393,22 @@ public class ModifierSchemaTests
         Assert.Equal(frozenTransforms.Append("Opacity").Order(StringComparer.Ordinal), restorable.Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    public void ClearRemovedTransformModifiers_Releases_Every_Visual_Taking_Slot()
+    {
+        // Hand-written because it releases TransformOrigin after CenterPoint, the reverse of schema
+        // order (spec 067 §4.4), so pin its field set instead. Its remaining-owner lambdas read `m.X`.
+        var released = ReconcilerSource.Methods("ClearRemovedTransformModifiers").Single()
+            .DescendantNodes().OfType<MemberAccessExpressionSyntax>()
+            .Where(a => a.Expression is IdentifierNameSyntax { Identifier.Text: "m" })
+            .Select(a => a.Name.Identifier.Text)
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.Equal(
+            ModifierSchema.Slots.Where(s => s.TakesVisualAtMount).Select(s => s.Name).Order(StringComparer.Ordinal),
+            released.Order(StringComparer.Ordinal));
+    }
+
     // ── Fluent API (spec 067 §4.4) ──────────────────────────────────────
 
     [Fact]

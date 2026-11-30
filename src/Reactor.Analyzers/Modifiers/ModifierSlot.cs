@@ -288,8 +288,18 @@ internal sealed class ModifierSlot
         return this;
     }
 
+    /// <summary>
+    /// Declares a composition slot a shared target records its edge for. With
+    /// <paramref name="takesVisualAtMount"/>, a non-identity value also takes the visual at mount,
+    /// which needs the <paramref name="identity"/> literal and the analyzer row's
+    /// <paramref name="visualOwningReason"/>.
+    /// </summary>
     internal ModifierSlot Restorable(bool takesVisualAtMount = false, string? identity = null, string? visualOwningReason = null)
     {
+        if (takesVisualAtMount != (identity is not null) || takesVisualAtMount != !string.IsNullOrWhiteSpace(visualOwningReason))
+            throw new System.InvalidOperationException(takesVisualAtMount
+                ? $"{Name}: takesVisualAtMount needs the identity literal DeclaresTransform compares with, and the visualOwningReason of its VisualOwningModifiers row."
+                : $"{Name}: identity and visualOwningReason only apply with takesVisualAtMount.");
         RestorableOwner = true;
         TakesVisualAtMount = takesVisualAtMount;
         IdentityValue = identity;

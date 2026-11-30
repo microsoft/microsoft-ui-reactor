@@ -723,14 +723,15 @@ internal static class ModifierTable
     /// <see cref="ModifierSlot.TakesVisualAtMount"/>, keyed by their fluent names, with
     /// <see cref="ModifierSlot.VisualOwningReason"/> as the value (spec 067 §6.2, layer 6). The same
     /// flag generates <c>Reconciler.DeclaresTransform</c>, so a common modifier that starts taking
-    /// the visual at mount is one schema change. The other rows are not common modifiers and stay
-    /// hand-written here.
+    /// the visual at mount is declared once, in its slot; the frozen sets named below change with
+    /// it. The other rows are not common modifiers and stay hand-written here.
     /// </para>
     /// <para>
     /// The analyzer confirms each match through the semantic model (a Reactor extension method),
     /// so a user method of the same name does not trigger it. <c>ModifierTableIntegrityTests</c>
     /// checks every row names a real <c>ElementExtensions</c> modifier, and pins the full key set
-    /// in <c>VisualOwningModifierKeys</c>: add or remove the key there in the same change.
+    /// in <c>VisualOwningModifierKeys</c>: add or remove the key there in the same change, and the
+    /// transform's name in <c>ModifierSchemaTests.Composition_Flags_Match_The_Frozen_Sets</c>.
     /// </para>
     /// </remarks>
     public static readonly IReadOnlyDictionary<string, string> VisualOwningModifiers = BuildVisualOwningModifiers();
