@@ -306,6 +306,8 @@ Conventions for contributors:
   `.WithFlyout(element)`, with no code fix (`REACTOR_MOD_002` on a control the pool doesn't
   recycle). Builds using `TreatWarningsAsErrors` may need to move those writes to
   `.WithFlyout(...)` (issue #1753).
+- `bootstrap.ps1` preserves the downloaded Copilot runtime's dot-files when packing
+  `mur`, instead of failing Release packaging with NU5119 (issue #1507).
 
 - Theme brushes that Reactor resolves itself now follow a Windows contrast theme being turned
   on or off while the app runs: `.Resources(...)` overrides with `Theme` tokens,
