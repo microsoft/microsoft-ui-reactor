@@ -83,7 +83,8 @@ the caller falls through to <code>new TextBlock()</code> / <code>new WinUI.Butto
 The exclusions are deliberate — the live-previewer can flip
 <code>Pool.Enabled = false</code> when recycled controls with stale property
 state would cause visual glitches, and the poolable type set is a
-hardcoded <code>HashSet&lt;Type&gt;</code> because pooling a type the cleanup pass
+fixed <code>HashSet&lt;Type&gt;</code>, generated from the modifier schema’s poolable
+list, because pooling a type the cleanup pass
 doesn’t know about would leak property state into the next user.</p>
 <div class="blume-table-scroll" tabindex="0"><table>
 <thead>
@@ -291,14 +292,14 @@ correctly. The <code>SECURITY (TASK-060)</code> comment above that call in
 delegates on return is what stops a pooled control from firing the
 previous component’s captured closure into the next mount.</p>
 <h2 id="tips"><a class="blume-heading-anchor" href="#tips">Tips</a></h2>
-<p><strong>The pool is opt-in by type.</strong> Adding a custom control to the pool
-means adding it to <code>ElementPool.PoolableTypes</code> <em>and</em> extending
-<code>CleanElement</code> with a switch arm that resets the control’s own content
-and state. The common modifiers’ properties are reset by helpers
-generated from the modifier schema, so a receiver type the schema
-declares <code>NotReset</code> because it was never pooled needs its declaration
-changed and <code>tools/Reactor.ModifierGen</code> re-run. Skipping either step
-leaks state.</p>
+<p><strong>The pool is opt-in by type.</strong> Pooling another built-in control
+means adding it to <code>ModifierSchema.PoolableTypeNames</code>, which
+<code>tools/Reactor.ModifierGen</code> turns into <code>ElementPool.PoolableTypes</code>, <em>and</em>
+extending <code>CleanElement</code> with a switch arm that resets the control’s own
+content and state. The common modifiers’ properties are reset by helpers
+generated from the same schema, so a receiver type it declares <code>NotReset</code>
+because it was never pooled needs that declaration changed before you
+regenerate. Skipping any step leaks state.</p>
 <p><strong>Compositor features pool too.</strong> A list item with <code>.Animate()</code>,
 <code>.Transition()</code> or <code>.LayoutAnimation()</code> returns to the visual lane and
 the next such item reuses it, so it pays the visual reset instead of a

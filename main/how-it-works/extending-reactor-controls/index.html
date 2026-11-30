@@ -1024,6 +1024,13 @@ the multi-event control patterns (<code>TextBox</code>’s <code>Text</code> +
 <p><strong>Keep the element record minimal.</strong> Every field is a public
 contract — once consumers depend on it, you cannot drop or rename it
 without churn. Add fields as components need them, not preemptively.</p>
+<p><strong>Leave the common modifiers to the framework.</strong> Don’t add <code>Padding</code>,
+<code>Foreground</code>, <code>IsEnabled</code> or similar fields to your element record, and
+don’t write them in your descriptor. Consumers chain <code>.Padding(...)</code>,
+<code>.Foreground(...)</code> and the rest on any element, and the reconciler applies,
+diffs and releases them for you. Those modifiers are declared once in
+Reactor’s modifier schema, so adding a new one is a change to Reactor
+itself, not to a control.</p>
 <p><strong>Test the round trip with the existing fixture harness.</strong> Add a
 fixture in <code>tests/Reactor.AppTests.Host/SelfTest/Fixtures/</code> that
 drives your control via an automation peer
