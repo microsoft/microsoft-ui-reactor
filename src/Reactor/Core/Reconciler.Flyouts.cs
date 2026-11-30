@@ -56,21 +56,30 @@ public sealed partial class Reconciler
         installedState.ModifierFlyout = flyout;
         installedState.ModifierFlyoutSource = newFlyoutEl;
         installedState.ModifierDisplacedFlyout = displaced;
-        installedState.ModifierFlyoutByControlOwner = ownsControl;
+        installedState.ModifierFlyoutLayer = FlyoutLayer(ownsControl);
     }
+
+    private static readonly object s_controlOwnerFlyoutLayer = new();
+
+    /// <summary>
+    /// The identity of the layer applying modifiers to the control: its owning element, or a keyed
+    /// Memo over it by <see cref="KeyedMemoElement.MemoKey"/>. Null for any other layer.
+    /// </summary>
+    private object? FlyoutLayer(bool ownsControl) =>
+        ownsControl ? s_controlOwnerFlyoutLayer : (_reconcilingElement as KeyedMemoElement)?.MemoKey;
 
     /// <summary>
     /// Whether the <c>.WithFlyout(...)</c> layer whose previous declaration was
-    /// <paramref name="declared"/> installed the tracked modifier flyout. The control's owning
-    /// element is matched by role: a keyed Memo's refresh re-runs its factory, so that layer's
-    /// declaration is rebuilt and need not equal the recorded one. A layer over the control is
+    /// <paramref name="declared"/> installed the tracked modifier flyout. The control's owner and a
+    /// keyed Memo are matched by identity: a keyed Memo's refresh re-runs its factory, so the layers
+    /// inside it declare rebuilt elements that need not equal the recorded one. Any other layer is
     /// matched by value, since a skipped render may hand back an equal element rather than the
     /// recorded instance.
     /// </summary>
-    private static bool OwnsModifierFlyout(ReactorState state, Element? declared, bool ownsControl) =>
+    private bool OwnsModifierFlyout(ReactorState state, Element? declared, bool ownsControl) =>
         declared is not null
-        && (state.ModifierFlyoutByControlOwner
-            ? ownsControl
+        && (state.ModifierFlyoutLayer is { } layer
+            ? Equals(layer, FlyoutLayer(ownsControl))
             : ReferenceEquals(state.ModifierFlyoutSource, declared) || Equals(state.ModifierFlyoutSource, declared));
 
     /// <summary>
@@ -228,7 +237,7 @@ public sealed partial class Reconciler
         state.ModifierFlyout = null;
         state.ModifierFlyoutSource = null;
         state.ModifierDisplacedFlyout = null;
-        state.ModifierFlyoutByControlOwner = false;
+        state.ModifierFlyoutLayer = null;
         if (flyout is WinUI.Flyout contentFlyout) UnmountFlyoutContent(contentFlyout);
         return ReferenceEquals(GetFlyoutOnControl(fe), flyout);
     }

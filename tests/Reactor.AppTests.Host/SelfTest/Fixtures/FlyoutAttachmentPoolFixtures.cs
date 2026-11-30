@@ -383,14 +383,18 @@ public static class FlyoutAttachmentPoolFixtures
         }
     }
 
-    // A resource refresh re-runs a keyed Memo's factory, so the body's .WithFlyout is rebuilt and
-    // its array-backed VStack content is unequal to the declaration recorded at install. The body
-    // still owns the flyout and must patch it, or the content's Theme.Ref values stay stale. The
-    // Memo's own .WithFlyout, layered over the body, keeps yielding. The plain re-render is the
-    // negative control: only the refresh picks the resource edit up.
+    // A resource refresh re-runs a keyed Memo's factory, so the .WithFlyout of every layer inside it
+    // is rebuilt and its array-backed VStack content is unequal to the declaration recorded at
+    // install. The layer that installed the flyout must still patch it, or the content's Theme.Ref
+    // values stay stale. Two installers: a Memo body (the control's owner), and an inner keyed Memo
+    // inside an outer Memo's factory. A Memo's .WithFlyout over an installing body keeps yielding.
+    // The plain re-render is the negative control: only the refresh picks the resource edit up.
     internal class KeyedMemoWithFlyoutResourceRefresh(Harness h) : SelfTestFixtureBase(h)
     {
         private const string AppKey = "ReactorSelfTestFlyoutRefreshBrush";
+
+        private static Element ProbeContent() =>
+            VStack(TextBlock("flyout-refresh-probe").Foreground(Theme.Ref(AppKey)), TextBlock("flyout-refresh-tail"));
 
         public override async Task RunAsync()
         {
@@ -404,29 +408,35 @@ public static class FlyoutAttachmentPoolFixtures
             {
                 var (tick, set) = ctx.UseState(0);
                 setTick = set;
-                return Memo("flyout-refresh", static () => TextBlock("flyout-refresh-carrier")
-                        .WithFlyout(VStack(TextBlock("flyout-refresh-probe").Foreground(Theme.Ref(AppKey)), TextBlock("flyout-refresh-tail"))))
-                    .WithFlyout(TextBlock($"flyout-refresh-outer-{tick}"));
+                return VStack(
+                    Memo("flyout-refresh", static () => TextBlock("flyout-refresh-owner").WithFlyout(ProbeContent()))
+                        .WithFlyout(TextBlock($"flyout-refresh-outer-{tick}")),
+                    Memo("flyout-refresh-wrap", static () => Memo("flyout-refresh-inner", static () => TextBlock("flyout-refresh-nested"))
+                        .WithFlyout(ProbeContent())));
             });
             H.SetContent(new WinUI.Border { Child = host });
             using var isolation = ThemeResourceListeners.IsolateForTest(host);
             try
             {
                 await host.WaitForIdleAsync();
-                var carrier = host.Content as WinUI.TextBlock;
-                var flyout = carrier is null ? null : WinPrim.FlyoutBase.GetAttachedFlyout(carrier) as WinUI.Flyout;
-                H.Check("WithFlyoutRefresh_InitialRed", ProbeColor(flyout) == Colors.Red, $"color={ProbeColor(flyout)}");
+                var carriers = new[] { "flyout-refresh-owner", "flyout-refresh-nested" }
+                    .Select(text => FindText(host, text)).ToArray();
+                var flyouts = carriers
+                    .Select(carrier => carrier is null ? null : WinPrim.FlyoutBase.GetAttachedFlyout(carrier) as WinUI.Flyout).ToArray();
+                string Describe() => string.Join(",", flyouts.Select(f => ProbeColor(f)?.ToString() ?? "none"));
+                H.Check("WithFlyoutRefresh_InitialRed", flyouts.All(f => ProbeColor(f) == Colors.Red), Describe());
 
                 resources[AppKey] = new SolidColorBrush(Colors.Blue);
                 setTick!(1);
                 await host.WaitForIdleAsync();
-                H.Check("WithFlyoutRefresh_RerenderAloneIsStale", ProbeColor(flyout) == Colors.Red, $"color={ProbeColor(flyout)}");
+                H.Check("WithFlyoutRefresh_RerenderAloneIsStale", flyouts.All(f => ProbeColor(f) == Colors.Red), Describe());
 
                 Theme.NotifyResourcesChanged();
                 await host.WaitForIdleAsync();
-                H.Check("WithFlyoutRefresh_SameFlyout",
-                    carrier is not null && ReferenceEquals(WinPrim.FlyoutBase.GetAttachedFlyout(carrier), flyout));
-                H.Check("WithFlyoutRefresh_NotifiedIsBlue", ProbeColor(flyout) == Colors.Blue, $"color={ProbeColor(flyout)}");
+                H.Check("WithFlyoutRefresh_SameFlyouts", carriers.Zip(flyouts).All(p =>
+                    p.First is not null && ReferenceEquals(WinPrim.FlyoutBase.GetAttachedFlyout(p.First), p.Second)));
+                H.Check("WithFlyoutRefresh_OwnerNotifiedIsBlue", ProbeColor(flyouts[0]) == Colors.Blue, Describe());
+                H.Check("WithFlyoutRefresh_NestedMemoNotifiedIsBlue", ProbeColor(flyouts[1]) == Colors.Blue, Describe());
             }
             finally
             {
@@ -436,11 +446,18 @@ public static class FlyoutAttachmentPoolFixtures
             }
         }
 
-        // Null when the outer layer's content took the flyout over, as well as when nothing is there.
+        private static WinUI.TextBlock? FindText(DependencyObject root, string text)
+        {
+            if (root is WinUI.TextBlock { Text: var t } tb && t == text) return tb;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+                if (FindText(VisualTreeHelper.GetChild(root, i), text) is { } found) return found;
+            return null;
+        }
+
+        // Null when another layer's content took the flyout over, as well as when nothing is there.
         private static global::Windows.UI.Color? ProbeColor(WinUI.Flyout? flyout)
             => flyout?.Content is WinUI.Panel { Children.Count: > 0 } panel
                && panel.Children[0] is WinUI.TextBlock { Text: "flyout-refresh-probe", Foreground: SolidColorBrush brush }
                 ? brush.Color
                 : null;
-    }
-}
+    }}
