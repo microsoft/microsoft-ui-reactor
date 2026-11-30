@@ -206,6 +206,12 @@ internal sealed class ModifierSlot
     public string? IdentityValue { get; private set; }
 
     /// <summary>
+    /// With <see cref="TakesVisualAtMount"/>: where the reconciler takes the visual, the value of the
+    /// slot's <c>ModifierTable.VisualOwningModifiers</c> row (editorial, spec 066 §9.1).
+    /// </summary>
+    public string? VisualOwningReason { get; private set; }
+
+    /// <summary>
     /// <c>AppliedModifierMap</c> target for a write that is not a DP on a receiver, e.g.
     /// <c>Visual.RotationAngle</c> for <c>Rotation</c>. Null reports each Apply receiver.
     /// </summary>
@@ -282,11 +288,12 @@ internal sealed class ModifierSlot
         return this;
     }
 
-    internal ModifierSlot Restorable(bool takesVisualAtMount = false, string? identity = null)
+    internal ModifierSlot Restorable(bool takesVisualAtMount = false, string? identity = null, string? visualOwningReason = null)
     {
         RestorableOwner = true;
         TakesVisualAtMount = takesVisualAtMount;
         IdentityValue = identity;
+        VisualOwningReason = visualOwningReason;
         return this;
     }
 

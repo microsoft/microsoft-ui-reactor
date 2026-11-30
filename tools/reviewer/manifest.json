@@ -1381,6 +1381,7 @@
       "files": [
         "src/Reactor/Core/Reconciler.ReactorState.cs",
         "src/Reactor/Core/Reconciler.Pooling.cs",
+        "src/Reactor/Core/Reconciler.Pooling.Generated.cs",
         "src/Reactor/Core/Reconciler.Unmount.cs",
         "src/Reactor/Core/Reconciler.ErrorBoundary.cs",
         "src/Reactor/Core/Reconciler.Context.cs",

@@ -100,16 +100,14 @@ public sealed partial class Reconciler
 
     private static bool HasRestorableModifier(Element target, List<(Element Parent, Element Target)>? targets)
     {
-        static bool Declares(ElementModifiers? modifiers) => modifiers?.Visual is { } v
-            && (v.Opacity.HasValue || v.Scale.HasValue || v.Rotation.HasValue
-                || v.Translation.HasValue || v.CenterPoint.HasValue || v.TransformOrigin.HasValue);
-
+        // DeclaresRestorableModifier is generated from the schema's RestorableOwner slots
+        // (Reconciler.Pooling.Generated.cs, spec 067 §6.2).
         while (target is ModifiedElement wrapped)
         {
-            if (Declares(wrapped.Modifiers) || Declares(wrapped.WrappedModifiers)) return true;
+            if (DeclaresRestorableModifier(wrapped.Modifiers) || DeclaresRestorableModifier(wrapped.WrappedModifiers)) return true;
             target = wrapped.Inner;
         }
-        if (Declares(target.Modifiers)) return true;
+        if (DeclaresRestorableModifier(target.Modifiers)) return true;
         if (targets is not null)
             foreach (var entry in targets)
                 if (ReferenceEquals(entry.Parent, target)) return true;
