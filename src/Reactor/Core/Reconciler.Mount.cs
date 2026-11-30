@@ -87,6 +87,10 @@ public sealed partial class Reconciler
         var outerVisualLaneRental = _visualLaneRental;
         _visualLaneRental = null;
         FrameworkElement? visualLaneRental = null;
+        // A keyed Memo mounts its factory output one layer deeper on the same control; anything
+        // else starts the elements it mounts at depth 0 (see FlyoutLayer).
+        int memoLayerDepth = _memoLayerDepth;
+        _memoLayerDepth = element is KeyedMemoElement ? memoLayerDepth + 1 : 0;
         try
         {
         // The innermost element being mounted owns any virtualized-host context capture
@@ -157,6 +161,7 @@ public sealed partial class Reconciler
         // Composition primitives mount their own Border wrapper; a keyed memo is transparent.
         ownsControl = element is ErrorBoundaryElement or ComponentElement or FuncElement or MemoElement;
         }
+        _memoLayerDepth = memoLayerDepth;
 
         if (control is not null)
         {
@@ -312,6 +317,7 @@ public sealed partial class Reconciler
         finally
         {
             _reconcilingElement = prevReconcilingElement;
+            _memoLayerDepth = memoLayerDepth;
             _rentContext = outerRent;
             visualLaneRental = _visualLaneRental;
             _visualLaneRental = outerVisualLaneRental;

@@ -78,9 +78,9 @@ public sealed partial class Reconciler
         internal WinPrim.FlyoutBase? ModifierFlyout;
         // The .WithFlyout element of the layer that installed ModifierFlyout, as of its last update.
         internal Element? ModifierFlyoutSource;
-        // The layer that installed ModifierFlyout: the control's owning element or a keyed Memo over
-        // it (by MemoKey), or null for another layer, which is matched by its .WithFlyout value. A
-        // keyed Memo's refresh re-runs its factory and hands the layers inside it a rebuilt, unequal
+        // The layer that installed ModifierFlyout (see Reconciler.FlyoutLayer): the control's owning
+        // element or a keyed Memo over it, or null for another layer, matched by its .WithFlyout value.
+        // A keyed Memo's refresh re-runs its factory and hands the layers inside it a rebuilt, unequal
         // .WithFlyout element, so those layers can't be matched by value.
         internal object? ModifierFlyoutLayer;
         // What ModifierFlyout replaced in the slot, put back when the modifier is released.

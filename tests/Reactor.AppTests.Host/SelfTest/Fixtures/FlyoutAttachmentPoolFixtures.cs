@@ -383,43 +383,53 @@ public static class FlyoutAttachmentPoolFixtures
         }
     }
 
-    // Two nested keyed Memos with the same key share one layer identity. The inner one installs the
-    // flyout; dropping only the outer one's .WithFlyout (its key unchanged) must not release it,
-    // because the dropped declaration isn't the one that installed the flyout.
+    // Two nested keyed Memos with the same key, each declaring .WithFlyout. The inner one installs
+    // the flyout. The outer one reuses one .WithFlyout element across renders, so its previous and
+    // current declarations are the same instance: a re-render must not let it claim the inner
+    // one's flyout, and dropping only its .WithFlyout (its key unchanged) must not release it.
     internal class EqualKeyNestedMemoWithFlyout(Harness h) : SelfTestFixtureBase(h)
     {
+        private static readonly Element s_outer = TextBlock("flyout-same-key-outer");
+
         public override async Task RunAsync()
         {
             var innerUnmounts = 0;
             var host = H.CreateHost();
             host.Mount(ctx =>
             {
-                var (dropped, set) = ctx.UseState(false);
+                var (phase, set) = ctx.UseState(0);
                 var memo = Memo("flyout-same-key", () => Memo("flyout-same-key", static () => TextBlock("flyout-same-key-carrier"))
                     .WithFlyout(TextBlock("flyout-same-key-inner").OnUnmount(_ => innerUnmounts++)));
                 return VStack(
-                    Button("DropOuterSameKeyFlyout", () => set(true)),
-                    dropped ? memo : memo.WithFlyout(TextBlock("flyout-same-key-outer")));
+                    Button("RerenderSameKeyFlyout", () => set(1)),
+                    Button("DropOuterSameKeyFlyout", () => set(2)),
+                    TextBlock($"same-key-phase-{phase}"),
+                    phase < 2 ? memo.WithFlyout(s_outer) : memo);
             });
 
             await Harness.Render();
             var carrier = H.FindText("flyout-same-key-carrier");
-            H.Check("SameKeyFlyout_Phase0_InnerHoldsSlot",
-                carrier is not null && WinPrim.FlyoutBase.GetAttachedFlyout(carrier) is WinUI.Flyout { Content: WinUI.TextBlock { Text: "flyout-same-key-inner" } });
+            bool InnerHoldsSlot() => carrier is not null
+                && WinPrim.FlyoutBase.GetAttachedFlyout(carrier) is WinUI.Flyout { Content: WinUI.TextBlock { Text: "flyout-same-key-inner" } };
+            H.Check("SameKeyFlyout_Phase0_InnerHoldsSlot", InnerHoldsSlot());
+
+            H.ClickButton("RerenderSameKeyFlyout");
+            await Harness.Render();
+            H.Check("SameKeyFlyout_Phase1_Rerendered", H.FindText("same-key-phase-1") is not null);
+            H.Check("SameKeyFlyout_Phase1_InnerKept", InnerHoldsSlot());
 
             H.ClickButton("DropOuterSameKeyFlyout");
             await Harness.Render();
-            H.Check("SameKeyFlyout_Phase1_SameControl", ReferenceEquals(carrier, H.FindText("flyout-same-key-carrier")));
-            H.Check("SameKeyFlyout_Phase1_InnerKept",
-                carrier is not null && WinPrim.FlyoutBase.GetAttachedFlyout(carrier) is WinUI.Flyout { Content: WinUI.TextBlock { Text: "flyout-same-key-inner" } });
-            H.Check("SameKeyFlyout_Phase1_InnerStillMounted", innerUnmounts == 0);
+            H.Check("SameKeyFlyout_Phase2_SameControl", ReferenceEquals(carrier, H.FindText("flyout-same-key-carrier")));
+            H.Check("SameKeyFlyout_Phase2_InnerKept", InnerHoldsSlot());
+            H.Check("SameKeyFlyout_Phase2_InnerStillMounted", innerUnmounts == 0);
         }
     }
     // A resource refresh re-runs a keyed Memo's factory, so the .WithFlyout of every layer inside it
     // is rebuilt and its array-backed VStack content is unequal to the declaration recorded at
     // install. The layer that installed the flyout must still patch it, or the content's Theme.Ref
-    // values stay stale. Two installers: a Memo body (the control's owner), and an inner keyed Memo
-    // inside an outer Memo's factory. A Memo's .WithFlyout over an installing body keeps yielding.
+    // values stay stale. Three installers: a Memo body (the control's owner), an inner keyed Memo
+    // inside an outer Memo's factory, and one under an outer Memo with the same key. A Memo's .WithFlyout over an installing body keeps yielding.
     // The plain re-render is the negative control: only the refresh picks the resource edit up.
     internal class KeyedMemoWithFlyoutResourceRefresh(Harness h) : SelfTestFixtureBase(h)
     {
@@ -444,14 +454,18 @@ public static class FlyoutAttachmentPoolFixtures
                     Memo("flyout-refresh", static () => TextBlock("flyout-refresh-owner").WithFlyout(ProbeContent()))
                         .WithFlyout(TextBlock($"flyout-refresh-outer-{tick}")),
                     Memo("flyout-refresh-wrap", static () => Memo("flyout-refresh-inner", static () => TextBlock("flyout-refresh-nested"))
-                        .WithFlyout(ProbeContent())));
+                        .WithFlyout(ProbeContent())),
+                    // Equal keys: the refresh re-walks the outer one too, which must keep yielding.
+                    Memo("flyout-refresh-wrap-2", static () => Memo("flyout-refresh-same", static () =>
+                            Memo("flyout-refresh-same", static () => TextBlock("flyout-refresh-same-key")).WithFlyout(ProbeContent()))
+                        .WithFlyout(TextBlock("flyout-refresh-same-outer"))));
             });
             H.SetContent(new WinUI.Border { Child = host });
             using var isolation = ThemeResourceListeners.IsolateForTest(host);
             try
             {
                 await host.WaitForIdleAsync();
-                var carriers = new[] { "flyout-refresh-owner", "flyout-refresh-nested" }
+                var carriers = new[] { "flyout-refresh-owner", "flyout-refresh-nested", "flyout-refresh-same-key" }
                     .Select(text => FindText(host, text)).ToArray();
                 var flyouts = carriers
                     .Select(carrier => carrier is null ? null : WinPrim.FlyoutBase.GetAttachedFlyout(carrier) as WinUI.Flyout).ToArray();
@@ -469,6 +483,7 @@ public static class FlyoutAttachmentPoolFixtures
                     p.First is not null && ReferenceEquals(WinPrim.FlyoutBase.GetAttachedFlyout(p.First), p.Second)));
                 H.Check("WithFlyoutRefresh_OwnerNotifiedIsBlue", ProbeColor(flyouts[0]) == Colors.Blue, Describe());
                 H.Check("WithFlyoutRefresh_NestedMemoNotifiedIsBlue", ProbeColor(flyouts[1]) == Colors.Blue, Describe());
+                H.Check("WithFlyoutRefresh_EqualKeyNotifiedIsBlue", ProbeColor(flyouts[2]) == Colors.Blue, Describe());
             }
             finally
             {
