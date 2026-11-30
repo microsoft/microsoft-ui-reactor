@@ -300,11 +300,13 @@ function New-ReactorTemplateInstallDirectory {
                 $value = $entry.GetAttribute('value')
                 if ([string]::IsNullOrWhiteSpace($value)) { continue }
                 # Only a relative path depends on where the config lives. URLs, file:
-                # URIs, drive and UNC paths, and %VAR% paths NuGet expands to an
-                # absolute path all mean the same thing from the copy.
+                # URIs, drive and UNC paths all mean the same thing from the copy,
+                # including when they come from a %VAR% NuGet expands, so classify
+                # the expanded value but keep the original text.
+                $expanded = [Environment]::ExpandEnvironmentVariables($value)
                 $uri = $null
-                if ([Uri]::TryCreate($value, [UriKind]::Absolute, [ref]$uri)) { continue }
-                if ([IO.Path]::IsPathRooted([Environment]::ExpandEnvironmentVariables($value))) { continue }
+                if ([Uri]::TryCreate($expanded, [UriKind]::Absolute, [ref]$uri)) { continue }
+                if ([IO.Path]::IsPathRooted($expanded)) { continue }
                 $entry.SetAttribute('value', [IO.Path]::GetFullPath((Join-Path $configDir $value)))
             }
         } else {

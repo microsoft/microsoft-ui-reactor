@@ -372,6 +372,7 @@ try {
     <add key="drive" value="C:\feeds\abs" />
     <add key="unc" value="\\server\share\feed" />
     <add key="env" value="%USERPROFILE%\feed" />
+    <add key="env-url" value="%REACTOR_TEST_FEED_URL%" />
   </packageSources>
   <fallbackPackageFolders>
     <add key="fallback" value="fallback" />
@@ -383,7 +384,12 @@ try {
   </packageSourceMapping>
 </configuration>
 '@
-    $copiedDir = New-ReactorTemplateInstallDirectory -NuGetConfig $explicitConfig -NuGetSource $mirror -Root $templateRoot
+    $env:REACTOR_TEST_FEED_URL = 'https://env.example.test/v3/index.json'
+    try {
+        $copiedDir = New-ReactorTemplateInstallDirectory -NuGetConfig $explicitConfig -NuGetSource $mirror -Root $templateRoot
+    } finally {
+        Remove-Item Env:\REACTOR_TEST_FEED_URL -ErrorAction SilentlyContinue
+    }
     try {
         [xml]$copiedXml = Get-Content (Join-Path $copiedDir 'nuget.config') -Raw
         function Get-CopiedSource([string]$Key) {
@@ -398,6 +404,8 @@ try {
         Assert-Equal '\\server\share\feed' (Get-CopiedSource 'unc') 'explicit config: UNC paths are copied unchanged'
         Assert-Equal '%USERPROFILE%\feed' (Get-CopiedSource 'env') `
             'explicit config: paths NuGet expands from environment variables are copied unchanged'
+        Assert-Equal '%REACTOR_TEST_FEED_URL%' (Get-CopiedSource 'env-url') `
+            'explicit config: a variable that expands to a URL is copied unchanged'
         Assert-Equal (Join-Path $explicitDir 'pkgs') `
             $copiedXml.SelectSingleNode("/configuration/config/add[@key='globalPackagesFolder']").GetAttribute('value') `
             'explicit config: a relative globalPackagesFolder resolves against the original config folder'
