@@ -346,7 +346,19 @@ jobs:
           New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 2 -Force | Out-Null
 
       - name: Test
+        # Issue #1718: the host dumps itself if its loopback warm-up or a network fixture's
+        # server start stalls; the step after this one prints the stacks.
+        env:
+          REACTOR_SELFTEST_DIAG_DIR: ${{ runner.temp }}\loopback-stall-dumps
         run: dotnet test tests/Reactor.PackagedTests/Reactor.PackagedTests.csproj --no-restore -p:Platform=x64
+
+      # Diagnostic only, and the dump never leaves the runner (see the step above).
+      - name: Print loopback stall stacks
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./tests/Reactor.AppTests.Host/Show-LoopbackStallDumps.ps1 -DumpDir (Join-Path $env:RUNNER_TEMP 'loopback-stall-dumps')
 
       # Diagnostic only: it cannot change the job's result, and a missing debugger or a symbol
       # server outage just leaves a warning. `!analyze -v` follows a stowed exception

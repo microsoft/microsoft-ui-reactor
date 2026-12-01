@@ -34,21 +34,6 @@ internal static class DevtoolsFixtures
     /// </summary>
     internal sealed class McpHarness : IDisposable
     {
-        /// <summary>
-        /// Longer than the server's longest dispatcher bound (<c>screenshot</c>, 10 s), so a
-        /// slow tool reaches the fixture as the server's structured timeout error rather than
-        /// a client-side <see cref="TaskCanceledException"/>. Issue #1718.
-        /// </summary>
-        internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
-
-        /// <summary>
-        /// How long the harness's server start and requests may take, counted from the start of
-        /// the fixture. It ends before the runner's default 30 s <c>FixtureTimeout</c>, so a
-        /// stall fails its own fixture (<c>_CRASH</c>) instead of a <c>_TIMEOUT</c>, which
-        /// aborts the rest of the shard. Issue #1718.
-        /// </summary>
-        internal static readonly TimeSpan FixtureBudget = TimeSpan.FromSeconds(25);
-
         public DevtoolsMcpServer Server { get; }
         public WindowRegistry Windows { get; }
         public NodeRegistry Nodes { get; }
@@ -67,8 +52,8 @@ internal static class DevtoolsFixtures
         /// <summary>
         /// Builds the server and starts it on the thread pool, as the devtools host does, so
         /// the UI thread stays free and a slow first use of the network stack can't stall the
-        /// dispatcher. Each step is bounded by <see cref="FixtureBudget"/>. Tool registration
-        /// stays on the UI thread.
+        /// dispatcher. Each step is bounded by <see cref="LoopbackHttp.FixtureBudget"/>. Tool
+        /// registration stays on the UI thread.
         /// </summary>
         public static async Task<McpHarness> CreateAsync(
             Window window,
@@ -80,22 +65,12 @@ internal static class DevtoolsFixtures
         {
             var stages = StageClock.ForHarness();
             var dispatcherQueue = window.DispatcherQueue;
-            var construct = Task.Run(() => new DevtoolsMcpServer(dispatcherQueue, window, logger: logger));
-            try
-            {
-                await stages.WithinBudget(construct, "server construction");
-            }
-            catch (TimeoutException)
-            {
-                _ = construct.ContinueWith(
-                    t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); },
-                    TaskScheduler.Default);
-                throw;
-            }
-            var server = await construct;
+            var server = await stages.WithinBudget(
+                () => new DevtoolsMcpServer(dispatcherQueue, window, logger: logger),
+                "server construction",
+                s => s.Dispose());
             stages.Mark("server constructed");
 
-            Task? start = null;
             try
             {
                 var windows = new WindowRegistry(server.BuildTag);
@@ -118,19 +93,15 @@ internal static class DevtoolsFixtures
                 DevtoolsFireTool.Register(server, rootComponent);
                 stages.Mark("tools registered");
 
-                start = Task.Run(server.Start);
-                await stages.WithinBudget(start, "server start");
+                await stages.WithinBudget(() => { server.Start(); return server; }, "server start", s => s.Dispose());
                 stages.Mark("server started");
                 return new McpHarness(server, windows, nodes, CreateTimedLoopbackClient(server.Port, stages), stages);
             }
-            catch
+            catch (Exception ex) when (ex is not LoopbackStallException)
             {
-                // Dispose takes the lock Start holds: wait for a late Start on the thread pool,
-                // never on the UI thread.
-                if (start is { IsCompleted: false })
-                    _ = start.ContinueWith(_ => server.Dispose(), TaskScheduler.Default);
-                else
-                    server.Dispose();
+                // A stalled Start is disposed when it finishes, on the thread pool: Dispose
+                // takes the lock Start holds, so it must never wait on the UI thread.
+                server.Dispose();
                 throw;
             }
         }
@@ -146,7 +117,7 @@ internal static class DevtoolsFixtures
             req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Server.AuthToken);
             var remaining = _stages.RemainingBudget;
-            var limit = remaining < RequestTimeout ? remaining : RequestTimeout;
+            var limit = remaining < LoopbackHttp.RequestTimeout ? remaining : LoopbackHttp.RequestTimeout;
             if (limit <= TimeSpan.Zero)
                 throw _stages.BudgetExceeded($"'{method}' request");
             // ResponseHeadersRead so the headers stage is reached before the body is buffered;
@@ -167,7 +138,7 @@ internal static class DevtoolsFixtures
             {
                 throw new TimeoutException(
                     $"Devtools MCP '{method}' got no response within {limit.TotalMilliseconds:0} ms " +
-                    $"(request timeout {RequestTimeout.TotalSeconds:0} s, fixture budget {FixtureBudget.TotalSeconds:0} s, t={_stages.ElapsedMs} ms).",
+                    $"(request timeout {LoopbackHttp.RequestTimeout.TotalSeconds:0} s, fixture budget {LoopbackHttp.FixtureBudget.TotalSeconds:0} s, t={_stages.ElapsedMs} ms).",
                     ex);
             }
         }
@@ -180,55 +151,30 @@ internal static class DevtoolsFixtures
     }
 
     /// <summary>
-    /// The fixtures' client for a devtools server on <c>127.0.0.1</c>: no system proxy
-    /// (so no WinHTTP auto-proxy lookup in the request path) and a timeout of
-    /// <see cref="McpHarness.RequestTimeout"/>. Issue #1718.
+    /// <see cref="LoopbackHttp.CreateClient"/> plus stage marks around the TCP connect. They
+    /// split "sending → response headers" into client setup (the first request on a handler
+    /// builds it on the thread pool), the connect itself, and server time. Issue #1718.
     /// </summary>
-    internal static HttpClient CreateLoopbackClient(int port)
-    {
-        var client = LoopbackHttpClient.Create(McpHarness.RequestTimeout);
-        client.BaseAddress = new Uri($"http://127.0.0.1:{port}/");
-        return client;
-    }
-
-    /// <summary>
-    /// <see cref="CreateLoopbackClient"/> with the same handler settings, plus stage marks
-    /// around the TCP connect. They split "sending → response headers" into client setup
-    /// (the first request on a handler builds it on the thread pool), the connect itself,
-    /// and server time. Issue #1718: on CI the first request took 1.7 s with no proxy.
-    /// </summary>
-    private static HttpClient CreateTimedLoopbackClient(int port, StageClock stages)
-    {
-        var handler = new SocketsHttpHandler
+    private static HttpClient CreateTimedLoopbackClient(int port, StageClock stages) =>
+        LoopbackHttp.CreateClient(port, connect: async (context, ct) =>
         {
-            UseProxy = false,
-            AllowAutoRedirect = false,
-            ConnectCallback = async (context, ct) =>
+            stages.Mark("connecting");
+            var socket = new global::System.Net.Sockets.Socket(
+                global::System.Net.Sockets.SocketType.Stream, global::System.Net.Sockets.ProtocolType.Tcp)
+            { NoDelay = true };
+            var connected = false;
+            try
             {
-                stages.Mark("connecting");
-                var socket = new global::System.Net.Sockets.Socket(
-                    global::System.Net.Sockets.SocketType.Stream, global::System.Net.Sockets.ProtocolType.Tcp)
-                { NoDelay = true };
-                var connected = false;
-                try
-                {
-                    await socket.ConnectAsync(context.DnsEndPoint, ct);
-                    connected = true;
-                }
-                finally
-                {
-                    if (!connected) socket.Dispose();
-                }
-                stages.Mark("connected");
-                return new global::System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
-            },
-        };
-        return new HttpClient(handler)
-        {
-            BaseAddress = new Uri($"http://127.0.0.1:{port}/"),
-            Timeout = McpHarness.RequestTimeout,
-        };
-    }
+                await socket.ConnectAsync(context.DnsEndPoint, ct);
+                connected = true;
+            }
+            finally
+            {
+                if (!connected) socket.Dispose();
+            }
+            stages.Mark("connected");
+            return new global::System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+        });
 
     /// <summary>
     /// Per-stage timings for the MCP fixtures, as TAP comments (issue #1718). The first
@@ -254,14 +200,14 @@ internal static class DevtoolsFixtures
         private readonly Lock _gate = new();
         private readonly bool _verbose;
         private long _lastMs;
-        private Counters _last = Counters.Now();
+        private ProcessCounters _last = ProcessCounters.Now();
 
         private StageClock(bool verbose) => _verbose = verbose;
 
         internal long ElapsedMs => _clock.ElapsedMilliseconds;
 
-        /// <summary>What is left of <see cref="McpHarness.FixtureBudget"/>; zero or less when spent.</summary>
-        internal TimeSpan RemainingBudget => McpHarness.FixtureBudget - _clock.Elapsed;
+        /// <summary>What is left of <see cref="LoopbackHttp.FixtureBudget"/>; zero or less when spent.</summary>
+        internal TimeSpan RemainingBudget => LoopbackHttp.FixtureBudget - _clock.Elapsed;
 
         private static StageClock Start()
         {
@@ -269,7 +215,7 @@ internal static class DevtoolsFixtures
             if (verbose)
             {
                 Console.WriteLine(
-                    $"# Devtools stage: first MCP fixture in process, system proxy {DescribeSystemProxy()}, {DescribeRuntime()}");
+                    $"# Devtools stage: first MCP fixture in process, system proxy {ProcessCounters.DescribeSystemProxy()}, {ProcessCounters.DescribeRuntime()}");
             }
             return new StageClock(verbose);
         }
@@ -296,32 +242,31 @@ internal static class DevtoolsFixtures
         }
 
         /// <summary>
-        /// Awaits <paramref name="work"/> for what is left of the fixture budget. Throws
-        /// <see cref="TimeoutException"/> if it runs out; the work keeps running.
+        /// Runs <paramref name="work"/> off the UI thread within what is left of the fixture
+        /// budget (see <see cref="LoopbackHttp.RunWithinAsync{T}"/>).
         /// </summary>
-        internal async Task WithinBudget(Task work, string stage)
+        internal async Task<T> WithinBudget<T>(Func<T> work, string stage, Action<T> disposeIfLate)
         {
-            var remaining = RemainingBudget;
             try
             {
-                await work.WaitAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+                return await LoopbackHttp.RunWithinAsync(work, RemainingBudget, $"Devtools MCP {stage}", disposeIfLate);
             }
-            catch (TimeoutException) when (!work.IsCompleted)
+            catch (LoopbackStallException)
             {
                 Mark($"{stage} still running");
-                throw BudgetExceeded(stage);
+                throw;
             }
         }
 
         internal TimeoutException BudgetExceeded(string stage) => new(
-            $"Devtools MCP {stage} did not finish within the {McpHarness.FixtureBudget.TotalSeconds:0} s fixture budget (t={ElapsedMs} ms).");
+            $"Devtools MCP {stage} did not finish within the {LoopbackHttp.FixtureBudget.TotalSeconds:0} s fixture budget (t={ElapsedMs} ms).");
 
         internal void Mark(string stage)
         {
             var nowMs = _clock.ElapsedMilliseconds;
-            var now = Counters.Now();
+            var now = ProcessCounters.Now();
             long deltaMs;
-            Counters last;
+            ProcessCounters last;
             lock (_gate)
             {
                 deltaMs = nowMs - _lastMs;
@@ -332,69 +277,6 @@ internal static class DevtoolsFixtures
             if (!_verbose && deltaMs < SlowStageMs) return;
             Console.WriteLine($"# Devtools stage: {stage} +{deltaMs}ms (t={nowMs}ms) {now.Since(last)}");
             Console.Out.Flush();
-        }
-
-        private readonly record struct Counters(
-            TimeSpan Cpu, long JitMethods, TimeSpan JitTime, int Assemblies, TimeSpan GcPause, int PoolThreads, long PoolPending)
-        {
-            internal static Counters Now() => new(
-                Environment.CpuUsage.TotalTime,
-                global::System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: false),
-                global::System.Runtime.JitInfo.GetCompilationTime(currentThread: false),
-                AppDomain.CurrentDomain.GetAssemblies().Length,
-                GC.GetTotalPauseDuration(),
-                ThreadPool.ThreadCount,
-                ThreadPool.PendingWorkItemCount);
-
-            internal string Since(Counters before) =>
-                $"cpu=+{(Cpu - before.Cpu).TotalMilliseconds:0}ms " +
-                $"jit=+{JitMethods - before.JitMethods}/+{(JitTime - before.JitTime).TotalMilliseconds:0}ms " +
-                $"asm=+{Assemblies - before.Assemblies} " +
-                $"gc=+{(GcPause - before.GcPause).TotalMilliseconds:0}ms " +
-                $"tp={PoolThreads}/{PoolPending}";
-        }
-
-        /// <summary>
-        /// Whether a CLR profiler is attached (the Coverage lane's <c>dotnet-coverage collect</c>
-        /// sets <c>CORECLR_ENABLE_PROFILING</c>), whether this assembly's JIT optimizer is off
-        /// (Debug), and whether code is JIT-compiled at all (not under NativeAOT).
-        /// </summary>
-        private static string DescribeRuntime()
-        {
-            var profiler = Environment.GetEnvironmentVariable("CORECLR_ENABLE_PROFILING") == "1" ? "on" : "off";
-            var debuggable = Attribute.GetCustomAttribute(
-                typeof(StageClock).Assembly, typeof(global::System.Diagnostics.DebuggableAttribute))
-                as global::System.Diagnostics.DebuggableAttribute;
-            var optimized = debuggable?.IsJITOptimizerDisabled == true ? "off" : "on";
-            var jit = global::System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeCompiled ? "on" : "off";
-            return $"profiler={profiler} optimizer={optimized} jit={jit}";
-        }
-
-        /// <summary>
-        /// The per-user settings .NET's system proxy reads: an <c>autoDetect</c> or
-        /// <c>pac</c> of on makes every request call <c>WinHttpGetProxyForUrl</c>, loopback
-        /// included. Read from the registry, not <c>HttpClient.DefaultProxy</c>, whose first
-        /// access can itself block.
-        /// </summary>
-        private static string DescribeSystemProxy()
-        {
-            try
-            {
-                using var key = global::Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
-                    @"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
-                using var connections = key?.OpenSubKey("Connections");
-                // Byte 8 of DefaultConnectionSettings holds the PROXY_TYPE_* flags; 0x08 is AUTO_DETECT.
-                var autoDetect = connections?.GetValue("DefaultConnectionSettings") is byte[] { Length: > 8 } settings
-                    ? ((settings[8] & 0x08) != 0 ? "on" : "off")
-                    : "unset";
-                var pac = string.IsNullOrEmpty(key?.GetValue("AutoConfigURL") as string) ? "off" : "on";
-                var manual = key?.GetValue("ProxyEnable") is int enabled && enabled != 0 ? "on" : "off";
-                return $"autoDetect={autoDetect} pac={pac} manual={manual}";
-            }
-            catch (Exception ex) when (ex is global::System.Security.SecurityException or UnauthorizedAccessException or IOException)
-            {
-                return $"unknown ({ex.GetType().Name})";
-            }
         }
     }
 
@@ -1929,7 +1811,7 @@ internal static class DevtoolsFixtures
                     new McpEmptyObject(),
                     new McpClientInfo("reactor-selftest", "1.0")));
             var body = JsonSerializer.Serialize(envelope, DevtoolsFixtureJsonContext.Default.McpInitializeEnvelope);
-            using var client = CreateLoopbackClient(mcp.Server.Port);
+            using var client = LoopbackHttp.CreateClient(mcp.Server.Port);
             using var req = new HttpRequestMessage(HttpMethod.Post, "mcp")
             { Content = new StringContent(body, Encoding.UTF8, "application/json") };
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", mcp.Server.AuthToken);
@@ -1977,7 +1859,7 @@ internal static class DevtoolsFixtures
                 active.Token == server.AuthToken &&
                 active.Port == server.Port);
 
-            using var client = CreateLoopbackClient(server.Port);
+            using var client = LoopbackHttp.CreateClient(server.Port);
 
             using var optionsReq = new HttpRequestMessage(HttpMethod.Options, "mcp");
             using var options = await client.SendAsync(optionsReq);

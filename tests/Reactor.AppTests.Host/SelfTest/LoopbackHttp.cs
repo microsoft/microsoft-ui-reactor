@@ -1,0 +1,313 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Runtime.CompilerServices;
+
+namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest;
+
+/// <summary>
+/// Shared plumbing for the selftests that run a loopback HTTP server (the devtools MCP
+/// server and the preview capture server). Issue #1718: the first use of that path in a
+/// JIT-compiled host has stalled for up to 53 s on hosted runners, synchronously on the UI
+/// thread, which turned one fixture into a <c>_TIMEOUT</c> or <c>HANG_DETECTED</c> that
+/// aborted the whole shard.
+/// </summary>
+internal static class LoopbackHttp
+{
+    /// <summary>
+    /// Client timeout for a fixture's request. Longer than the devtools server's longest
+    /// dispatcher bound (<c>screenshot</c>, 10 s), so a slow tool reaches the fixture as the
+    /// server's structured error rather than a client-side <see cref="TaskCanceledException"/>.
+    /// </summary>
+    internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// How long a fixture's server bring-up and requests may take in total. It ends before
+    /// the runner's default 30 s <c>FixtureTimeout</c>, so a stall fails its own fixture
+    /// (<c>_CRASH</c>) instead of a <c>_TIMEOUT</c>, which aborts the rest of the shard.
+    /// </summary>
+    internal static readonly TimeSpan FixtureBudget = TimeSpan.FromSeconds(25);
+
+    /// <summary>
+    /// A client for a server on <c>127.0.0.1</c> that skips the system proxy (the hosted
+    /// image has proxy auto-detect on, which puts a WinHTTP lookup in every request's path)
+    /// and follows no redirects.
+    /// </summary>
+    internal static HttpClient CreateClient(
+        int port,
+        TimeSpan? timeout = null,
+        Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>>? connect = null)
+    {
+        var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
+        if (connect is not null) handler.ConnectCallback = connect;
+        return new HttpClient(handler)
+        {
+            BaseAddress = new Uri($"http://127.0.0.1:{port}/"),
+            Timeout = timeout ?? RequestTimeout,
+        };
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> on the thread pool and waits at most
+    /// <paramref name="budget"/> for it, so a stall can neither block the UI thread nor
+    /// outlast the fixture. On timeout it throws <see cref="LoopbackStallException"/>; the
+    /// work keeps running and, if it later succeeds, <paramref name="disposeIfLate"/> gets
+    /// its result on the thread pool. A stall past <see cref="StallDump.Threshold"/> also
+    /// takes the process's one stall dump when one is configured.
+    /// </summary>
+    internal static async Task<T> RunWithinAsync<T>(Func<T> work, TimeSpan budget, string what, Action<T>? disposeIfLate = null)
+    {
+        var started = Stopwatch.GetTimestamp();
+        var task = Task.Run(work);
+        using var dump = StallDump.Arm(what);
+        try
+        {
+            return await task.WaitAsync(budget > TimeSpan.Zero ? budget : TimeSpan.Zero);
+        }
+        catch (TimeoutException) when (!task.IsCompleted)
+        {
+            _ = task.ContinueWith(
+                t =>
+                {
+                    if (t.IsCompletedSuccessfully) disposeIfLate?.Invoke(t.Result);
+                    else _ = t.Exception; // observed, so it never surfaces as an unobserved task exception
+                },
+                TaskScheduler.Default);
+            throw new LoopbackStallException(
+                $"{what} did not finish within {budget.TotalMilliseconds:0} ms " +
+                $"(fixture budget {FixtureBudget.TotalSeconds:0} s, waited {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms).");
+        }
+    }
+
+    /// <inheritdoc cref="RunWithinAsync{T}"/>
+    internal static Task RunWithinAsync(Action work, TimeSpan budget, string what) =>
+        RunWithinAsync<object?>(() => { work(); return null; }, budget, what);
+
+    /// <summary>
+    /// Starts <paramref name="server"/> with <see cref="RunWithinAsync{T}"/> and returns it.
+    /// If the start fails, the server is disposed here; if it stalls, it is disposed on the
+    /// thread pool once the start finishes, because a server's <c>Dispose</c> takes the lock
+    /// its <c>Start</c> holds and must never wait on the UI thread.
+    /// </summary>
+    internal static async Task<T> StartWithinAsync<T>(T server, Action<T> start, TimeSpan budget, string what)
+        where T : IDisposable
+    {
+        try
+        {
+            return await RunWithinAsync(() => { start(server); return server; }, budget, what, s => s.Dispose());
+        }
+        catch (Exception ex) when (ex is not LoopbackStallException)
+        {
+            server.Dispose();
+            throw;
+        }
+    }
+}
+
+/// <summary>
+/// A loopback server step outlived its budget. The step is still running on the thread pool.
+/// </summary>
+internal sealed class LoopbackStallException(string message) : TimeoutException(message);
+
+/// <summary>
+/// What the process did between two points: <c>cpu</c> (process CPU time, all threads),
+/// <c>jit</c> (methods compiled / time compiling, all threads; zero under NativeAOT),
+/// <c>asm</c> (assemblies loaded), <c>gc</c> (GC pause time) and <c>tp</c> (thread-pool
+/// threads / queued work items, at the later point). A span that is mostly <c>jit</c> is
+/// paying for first use; one with little <c>cpu</c> was waiting.
+/// </summary>
+internal readonly record struct ProcessCounters(
+    TimeSpan Cpu, long JitMethods, TimeSpan JitTime, int Assemblies, TimeSpan GcPause, int PoolThreads, long PoolPending)
+{
+    internal static ProcessCounters Now() => new(
+        Environment.CpuUsage.TotalTime,
+        global::System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: false),
+        global::System.Runtime.JitInfo.GetCompilationTime(currentThread: false),
+        AppDomain.CurrentDomain.GetAssemblies().Length,
+        GC.GetTotalPauseDuration(),
+        ThreadPool.ThreadCount,
+        ThreadPool.PendingWorkItemCount);
+
+    internal string Since(ProcessCounters before) =>
+        $"cpu=+{(Cpu - before.Cpu).TotalMilliseconds:0}ms " +
+        $"jit=+{JitMethods - before.JitMethods}/+{(JitTime - before.JitTime).TotalMilliseconds:0}ms " +
+        $"asm=+{Assemblies - before.Assemblies} " +
+        $"gc=+{(GcPause - before.GcPause).TotalMilliseconds:0}ms " +
+        $"tp={PoolThreads}/{PoolPending}";
+
+    /// <summary>
+    /// Whether a CLR profiler is attached (the Coverage lane's <c>dotnet-coverage collect</c>
+    /// sets <c>CORECLR_ENABLE_PROFILING</c>), whether this assembly's JIT optimizer is off
+    /// (Debug), and whether code is JIT-compiled at all (not under NativeAOT).
+    /// </summary>
+    internal static string DescribeRuntime()
+    {
+        var profiler = Environment.GetEnvironmentVariable("CORECLR_ENABLE_PROFILING") == "1" ? "on" : "off";
+        var debuggable = Attribute.GetCustomAttribute(
+            typeof(ProcessCounters).Assembly, typeof(DebuggableAttribute)) as DebuggableAttribute;
+        var optimized = debuggable?.IsJITOptimizerDisabled == true ? "off" : "on";
+        var jit = RuntimeFeature.IsDynamicCodeCompiled ? "on" : "off";
+        return $"profiler={profiler} optimizer={optimized} jit={jit}";
+    }
+
+    /// <summary>
+    /// The per-user settings .NET's system proxy reads: an <c>autoDetect</c> or <c>pac</c> of
+    /// on makes every request through a default handler call <c>WinHttpGetProxyForUrl</c>,
+    /// loopback included. Read from the registry, not <c>HttpClient.DefaultProxy</c>, whose
+    /// first access can itself block.
+    /// </summary>
+    internal static string DescribeSystemProxy()
+    {
+        try
+        {
+            using var key = global::Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
+            using var connections = key?.OpenSubKey("Connections");
+            // Byte 8 of DefaultConnectionSettings holds the PROXY_TYPE_* flags; 0x08 is AUTO_DETECT.
+            var autoDetect = connections?.GetValue("DefaultConnectionSettings") is byte[] { Length: > 8 } settings
+                ? ((settings[8] & 0x08) != 0 ? "on" : "off")
+                : "unset";
+            var pac = string.IsNullOrEmpty(key?.GetValue("AutoConfigURL") as string) ? "off" : "on";
+            var manual = key?.GetValue("ProxyEnable") is int enabled && enabled != 0 ? "on" : "off";
+            return $"autoDetect={autoDetect} pac={pac} manual={manual}";
+        }
+        catch (Exception ex) when (ex is global::System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return $"unknown ({ex.GetType().Name})";
+        }
+    }
+}
+
+/// <summary>
+/// Takes at most one full dump of the host per process while a loopback step is stalled, so
+/// the stalled stack can be read afterwards (issue #1718: the cause of the stall is unknown).
+/// Off unless <see cref="DirVariable"/> names a directory; CI sets it in the lanes that have
+/// stalled, and prints the dump's stacks on the runner without publishing it
+/// (<c>Show-LoopbackStallDumps.ps1</c>). NativeAOT has no diagnostics server, and that lane
+/// has never stalled.
+/// </summary>
+internal static class StallDump
+{
+    internal const string DirVariable = "REACTOR_SELFTEST_DIAG_DIR";
+    internal const string Marker = "# Loopback stall: ";
+
+    /// <summary>How long a step must have been running before the dump is taken.</summary>
+    internal static readonly TimeSpan Threshold = TimeSpan.FromSeconds(10);
+
+    private static int s_taken;
+
+    /// <summary>
+    /// Starts a timer that takes the dump if the returned handle isn't disposed within
+    /// <see cref="Threshold"/>.
+    /// </summary>
+    internal static IDisposable Arm(string what)
+    {
+        var dir = Environment.GetEnvironmentVariable(DirVariable);
+        if (string.IsNullOrWhiteSpace(dir) || Volatile.Read(ref s_taken) != 0) return NoOp.Instance;
+        var cts = new CancellationTokenSource();
+        _ = Task.Delay(Threshold, cts.Token).ContinueWith(
+            _ => Take(dir, what),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnRanToCompletion,
+            TaskScheduler.Default);
+        return new Disarm(cts);
+    }
+
+    private sealed class Disarm(CancellationTokenSource cts) : IDisposable
+    {
+        public void Dispose()
+        {
+            cts.Cancel();
+            cts.Dispose();
+        }
+    }
+
+    private static void Take(string dir, string what)
+    {
+        if (Interlocked.Exchange(ref s_taken, 1) != 0) return;
+        var prefix = $"{Marker}{what} still running after {Threshold.TotalSeconds:0} s; ";
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            Console.WriteLine(prefix + "NativeAOT has no diagnostics server, so no dump.");
+            return;
+        }
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var path = Path.GetFullPath(Path.Combine(dir, $"loopback-stall-{Environment.ProcessId}.dmp"));
+            var result = RequestDump(path);
+            Console.WriteLine(result == 0 && File.Exists(path)
+                ? prefix + $"dump written to {path}"
+                : prefix + $"the runtime refused the dump (0x{result:X8}).");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
+        {
+            Console.WriteLine(prefix + $"taking the dump failed: {ex.GetType().Name}: {ex.Message}");
+        }
+        Console.Out.Flush();
+    }
+
+    /// <summary>
+    /// Asks this process's own runtime for a dump through its diagnostics server, the
+    /// <c>Dump/CreateCoreDump</c> command <c>dotnet-dump collect</c> sends
+    /// (dotnet/diagnostics, <c>documentation/design-docs/ipc-protocol.md</c>). The runtime
+    /// launches <c>createdump</c> itself, which since .NET 9 no longer accepts a pid from
+    /// anyone else. Returns the runtime's HRESULT.
+    /// </summary>
+    private static uint RequestDump(string path)
+    {
+        const byte DumpCommandSet = 0x01, CreateCoreDump = 0x01, ServerCommandSet = 0xFF, ServerOk = 0x00;
+        const uint WithHeap = 2;
+
+        var payload = new MemoryStream();
+        using (var w = new BinaryWriter(payload, global::System.Text.Encoding.Unicode, leaveOpen: true))
+        {
+            w.Write((uint)(path.Length + 1));
+            w.Write(path.ToCharArray());
+            w.Write('\0');
+            w.Write(WithHeap);
+            w.Write(0u); // diagnostics: off
+        }
+        var message = new MemoryStream();
+        using (var w = new BinaryWriter(message))
+        {
+            w.Write("DOTNET_IPC_V1\0"u8);
+            w.Write((ushort)(20 + payload.Length));
+            w.Write(DumpCommandSet);
+            w.Write(CreateCoreDump);
+            w.Write((ushort)0);
+            w.Write(payload.ToArray());
+        }
+
+        using var pipe = new global::System.IO.Pipes.NamedPipeClientStream(
+            ".", $"dotnet-diagnostic-{Environment.ProcessId}", global::System.IO.Pipes.PipeDirection.InOut);
+        pipe.Connect(5_000);
+        pipe.Write(message.ToArray());
+        pipe.Flush();
+
+        // Response: 20-byte header, then a uint32 HRESULT for both OK and error.
+        var response = new byte[24];
+        var read = 0;
+        var readTask = Task.Run(() =>
+        {
+            while (read < response.Length)
+            {
+                var n = pipe.Read(response, read, response.Length - read);
+                if (n == 0) break;
+                read += n;
+            }
+        });
+        if (!readTask.Wait(TimeSpan.FromSeconds(120)))
+            throw new TimeoutException("The runtime did not answer the dump request within 120 s.");
+        if (read < response.Length)
+            throw new IOException($"The runtime closed the diagnostics pipe after {read} bytes.");
+        var hresult = BitConverter.ToUInt32(response, 20);
+        return response[16] == ServerCommandSet && response[17] == ServerOk ? hresult : (hresult == 0 ? 0x80004005u : hresult);
+    }
+
+    private sealed class NoOp : IDisposable
+    {
+        internal static readonly NoOp Instance = new();
+        public void Dispose() { }
+    }
+}

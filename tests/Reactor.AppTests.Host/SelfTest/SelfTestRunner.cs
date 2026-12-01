@@ -479,6 +479,11 @@ internal static class SelfTestRunner
                     // out of budget" from "this fixture broke".
                     var suiteStart = Stopwatch.GetTimestamp();
 
+                    // Issue #1718: pay the loopback HTTP path's one-time first-use cost here, off
+                    // the UI thread and outside any fixture's timeout, instead of inside whichever
+                    // network fixture runs first. Never fails the run.
+                    await LoopbackWarmup.RunAsync();
+
                     int testIndex = 0;
                     bool isAot = !RuntimeFeature.IsDynamicCodeSupported;
                     var aotSkipPatterns = GetAotSkipPatterns();
