@@ -297,6 +297,13 @@ Conventions for contributors:
 
 ### Fixed
 
+- Samples built from source now compile Reactor source mapping whenever an app using the
+  package would, which by default means Debug builds, so DevTools shows the C# line that
+  created each element (spec 010). `samples/Directory.Build.targets` wires
+  `Reactor.SourceMap.Generator` and `REACTOR_SOURCEMAP` for every sample. Before, only
+  ReactorGallery and source-map-explorer wired them, so `winapp devtools inspect` recorded no
+  C# locations for the other samples.
+
 - `mur` builds from source without network access. When the Copilot runtime download
   fails, the build skips it with warning `REACTORCLI001` instead of failing with `MSB3923`.
   `mur loc translate` no longer needs the bundled runtime either, which the release builds
