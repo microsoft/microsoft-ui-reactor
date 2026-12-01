@@ -31,7 +31,7 @@ internal static class LayeredModifierPrecedenceFixture
             }
         }
 
-        private enum Layering { Flyout, NestedFlyout, Memo }
+        private enum Layering { Flyout, NestedFlyout, Memo, FlyoutOverMemo }
 
         private static readonly SolidColorBrush[] Brushes =
         [
@@ -70,6 +70,8 @@ internal static class LayeredModifierPrecedenceFixture
                 Layering.Flyout => Flyout(target, TextBlock("flyout")),
                 // The middle layer declares nothing, so the outer layer's declarations reach the target through it.
                 Layering.NestedFlyout => Flyout(Flyout(target, TextBlock("inner flyout")), TextBlock("outer flyout")),
+                // The flyout's drop has to reach the button through a same-key Memo that declares nothing.
+                Layering.FlyoutOverMemo => Flyout(Memo("stable", () => target), TextBlock("flyout")),
                 _ => Memo("stable", () => target),
             };
             return outer is { } v ? shape.Declare(wrapper, v) : wrapper;
@@ -81,14 +83,54 @@ internal static class LayeredModifierPrecedenceFixture
             {
                 CheckInnerChangeKeepsWrapper(shape, Layering.Flyout);
                 CheckInnerChangeKeepsWrapper(shape, Layering.NestedFlyout);
+                CheckInnerRemovalKeepsWrapper(shape, Layering.Flyout);
+                CheckInnerRemovalKeepsWrapper(shape, Layering.NestedFlyout);
                 CheckWrapperRemovalRestoresInner(shape, Layering.Flyout);
                 CheckWrapperRemovalRestoresInner(shape, Layering.NestedFlyout);
                 // A same-key Memo never re-runs its factory for an inner change, so only removal applies.
                 CheckWrapperRemovalRestoresInner(shape, Layering.Memo);
+                CheckWrapperRemovalRestoresInner(shape, Layering.FlyoutOverMemo);
             }
             CheckHoveredWrapperDropsStatesWhileTargetChanges();
             CheckMixedMarginFamily();
+            CheckRecordBaseUnderInlineEdges();
             return Task.CompletedTask;
+        }
+
+        // A Border's record thickness is the base both layers' inline edges overlay, as at mount.
+        private void CheckRecordBaseUnderInlineEdges()
+        {
+            static Element Render(int i) => Flyout(
+                (Border(TextBlock("child")) with { BorderThickness = 20 + i }).BorderInlineStart(new Thickness(3)),
+                TextBlock("flyout")).BorderInlineStart(new Thickness(4));
+            using var reconciler = new Reconciler();
+            var initial = Render(0);
+            var border = (WinUI.Border)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                var mounted = border.BorderThickness;
+                reconciler.Update(initial, Render(1), border, static () => { });
+                H.Check("LayeredPrecedence_RecordBaseUnderInlineEdges",
+                    mounted == new Thickness(4, 20, 20, 20) && border.BorderThickness == new Thickness(4, 21, 21, 21),
+                    $"mounted={mounted} updated={border.BorderThickness}");
+            }
+            finally { reconciler.UnmountChild(border); }
+        }
+
+        private void CheckInnerRemovalKeepsWrapper(Shape shape, Layering layering)
+        {
+            var wrapper = Expected(shape, 2);
+            using var reconciler = new Reconciler();
+            var initial = Layered(shape, layering, inner: 0, outer: 2);
+            var control = (FrameworkElement)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                reconciler.Update(initial, Layered(shape, layering, inner: null, outer: 2), control, static () => { });
+                var updated = shape.Read(control);
+                H.Check($"LayeredPrecedence_{layering}_{shape.Name}_InnerRemovalKeepsWrapper", updated == wrapper,
+                    $"wrapper={wrapper} updated={updated}");
+            }
+            finally { reconciler.UnmountChild(control); }
         }
 
         // Within a composite family, mount lets the wrapper's physical Margin replace the target's

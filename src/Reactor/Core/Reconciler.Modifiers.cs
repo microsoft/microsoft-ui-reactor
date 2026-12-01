@@ -168,18 +168,15 @@ public sealed partial class Reconciler
     // at mount, so its value wins. On update each layer applies its bags without the property fields
     // a layer above declares in either render, a layer above rewrites (and never clears) a field an
     // inner layer declares, and a layer whose wrapper dropped a field declines the shallow skip so
-    // the declaration underneath is written. Both are null outside a shared target, so ordinary
-    // updates pay two field writes.
+    // the declaration underneath is written. All three are null outside a shared target, so ordinary
+    // updates pay three field writes.
     private (ElementModifiers? Old, ElementModifiers? New) _sharedLayersAbove;
+    // What the layers below declared in this update's new and old renders.
     private ElementModifiers? _sharedLayersBelow;
-    // The composite families the layers below declared in either render.
-    private ModifierFamilies _sharedFamiliesBelow;
+    private ElementModifiers? _sharedLayersBelowOld;
 
     private static ElementModifiers? UnionDeclared(ElementModifiers? a, ElementModifiers? b) =>
         a is null ? b : b is null ? a : a.Merge(b);
-
-    private static ModifierFamilies FamiliesOf(ElementModifiers? oldModifiers, ElementModifiers? modifiers) =>
-        (oldModifiers?.DeclaredFamilies() ?? ModifierFamilies.None) | (modifiers?.DeclaredFamilies() ?? ModifierFamilies.None);
 
     /// <summary>
     /// The old and new modifiers this layer applies on a shared target (issue #1784), and the composite
@@ -189,29 +186,45 @@ public sealed partial class Reconciler
         ElementModifiers? modifiers, (ElementModifiers? Old, ElementModifiers? New) layersAbove)
     {
         var above = UnionDeclared(layersAbove.Old, layersAbove.New);
-        var familiesBelow = _sharedFamiliesBelow;
-        if (above is null && _sharedLayersBelow is null && familiesBelow == ModifierFamilies.None)
+        var belowNew = _sharedLayersBelow;
+        var belowOld = _sharedLayersBelowOld;
+        if (above is null && belowNew is null && belowOld is null)
             return (oldModifiers, modifiers, ModifierFamilies.None);
 
-        // A composite family's inline edge overlays whatever base an inner layer wrote, so a family
-        // two layers declare is rebuilt as mount builds it: the deepest declaring layer releases it,
-        // then every layer writes its declaration again, inner first.
-        var own = FamiliesOf(oldModifiers, modifiers);
-        var contested = ((above?.DeclaredFamilies() ?? ModifierFamilies.None) & (own | familiesBelow)) | (own & familiesBelow);
-
+        var release = ModifierFamilies.None;
         // A field a layer above declares in either render is that layer's to write or clear.
         if (above is not null)
         {
             if (oldModifiers is not null) oldModifiers = oldModifiers.WithoutPropertiesOf(above);
             if (layersAbove.New is { } aboveNew && modifiers is not null) modifiers = modifiers.WithoutPropertiesOf(aboveNew);
+            // A composite family's inline edge overlays whatever base is on the control (issue #965), so
+            // a wrapper that drops part of a family this layer declares leaves its value under or over
+            // this layer's. This layer writes its whole declaration again, after releasing the family
+            // as dropping its modifier would when it declares only inline edges and is the deepest.
+            if (modifiers is not null && layersAbove.Old is { } aboveOld
+                && (aboveOld.FamiliesNotCoveredBy(layersAbove.New) & modifiers.DeclaredFamilies()) is var rebuild
+                && rebuild != ModifierFamilies.None)
+            {
+                if (oldModifiers is not null) oldModifiers = oldModifiers.WithoutFamilies(rebuild);
+                release = rebuild & ~modifiers.PhysicalFamilies() & ~(belowNew?.DeclaredFamilies() ?? ModifierFamilies.None);
+            }
         }
-        // A field an inner layer declares is either kept (this layer dropped it) or written again
-        // over whatever the inner layer's descriptor or arm put there (this layer still declares it).
-        if (_sharedLayersBelow is { } below && oldModifiers is not null)
-            oldModifiers = oldModifiers.WithoutPropertiesOf(below);
-        if (contested != ModifierFamilies.None && oldModifiers is not null)
-            oldModifiers = oldModifiers.WithoutFamilies(contested);
-        return (oldModifiers, modifiers, contested & own & ~familiesBelow);
+        // A field an inner layer declares is either kept (this layer dropped it) or written again over
+        // whatever the inner layer's descriptor or arm put there (this layer still declares it). So is a
+        // field an inner layer dropped this update, when this layer still declares it. A composite
+        // family counts as a whole, since an inner write of any field rewrites the native property.
+        if (oldModifiers is not null)
+        {
+            var families = belowNew?.DeclaredFamilies() ?? ModifierFamilies.None;
+            if (belowNew is not null) oldModifiers = oldModifiers.WithoutPropertiesOf(belowNew);
+            if (belowOld is not null && modifiers is not null)
+            {
+                oldModifiers = oldModifiers.WithoutPropertiesOf(belowOld, modifiers);
+                families |= belowOld.DeclaredFamilies() & modifiers.DeclaredFamilies();
+            }
+            oldModifiers = oldModifiers.WithoutFamilies(families);
+        }
+        return (oldModifiers, modifiers, release);
     }
 
     private static readonly ElementModifiers s_noModifiers = new();

@@ -948,13 +948,45 @@ internal static class ModifierEmitter
             $"({FieldOf("this", s, nullableBag: false)} is not null && {NoneDeclared(s, "other", nullableBag: true)})")));
         sb.Append(";\n\n");
 
-        // Composite families: a family more than one layer declares is rebuilt from scratch.
+        // Composite families: a family a wrapper partly drops is rebuilt by the layers underneath.
         var families = ModifierSchema.Slots.Where(s => s.CompositeFamily is not null && IsLayeredProperty(s))
             .GroupBy(s => s.CompositeFamily!).ToList();
+
+        sb.Append("    /// <summary>\n");
+        sb.Append("    /// This bag without the property fields both <paramref name=\"declared\"/> and <paramref name=\"stillDeclared\"/> set:\n");
+        sb.Append("    /// the fields a layer below declared that this layer still declares, so it writes them again.\n");
+        sb.Append("    /// </summary>\n");
+        sb.Append("    internal ElementModifiers WithoutPropertiesOf(ElementModifiers declared, ElementModifiers stillDeclared)\n    {\n");
+        foreach (var (name, slots) in new[] { ("Layout", layout), ("Visual", visual), ("Accessibility", accessibility) })
+        {
+            sb.Append("        var ").Append(name.ToLowerInvariant()).Append(" = ").Append(name).Append(" is null ? null : ").Append(name).Append(" with\n        {\n");
+            foreach (var slot in slots.Where(IsLayeredProperty))
+                sb.Append("            ").Append(slot.Name).Append(" = ").Append(FieldOf("declared", slot, nullableBag: false)).Append(" is null || ")
+                    .Append(FieldOf("stillDeclared", slot, nullableBag: false)).Append(" is null ? ").Append(name).Append('.').Append(slot.Name).Append(" : null,\n");
+            sb.Append("        };\n");
+        }
+        sb.Append("        return this with\n        {\n");
+        sb.Append("            Layout = layout,\n            Visual = visual,\n            Accessibility = accessibility,\n");
+        foreach (var slot in root.Where(IsLayeredProperty))
+            sb.Append("            ").Append(slot.Name).Append(" = declared.").Append(slot.Name).Append(" is null || stillDeclared.").Append(slot.Name)
+                .Append(" is null ? ").Append(slot.Name).Append(" : null,\n");
+        sb.Append("        };\n    }\n\n");
+
         sb.Append("    /// <summary>The composite families this bag sets any field of (spec 067 §6.3).</summary>\n");
         sb.Append("    internal ModifierFamilies DeclaredFamilies() =>\n        ");
         sb.Append(string.Join("\n        | ", families.Select(g =>
             "(" + string.Join(" || ", g.Select(s => $"{FieldOf("this", s, nullableBag: false)} is not null"))
+            + $" ? ModifierFamilies.{g.Key} : ModifierFamilies.None)")));
+        sb.Append(";\n\n");
+        sb.Append("    /// <summary>The composite families whose physical field (Margin, Padding, BorderThickness) this bag sets.</summary>\n");
+        sb.Append("    internal ModifierFamilies PhysicalFamilies() =>\n        ");
+        sb.Append(string.Join("\n        | ", families.Select(g =>
+            $"({FieldOf("this", g.Single(IsFamilyBase), nullableBag: false)} is not null ? ModifierFamilies.{g.Key} : ModifierFamilies.None)")));
+        sb.Append(";\n\n");
+        sb.Append("    /// <summary>The composite families with a field this bag sets that <paramref name=\"other\"/> does not cover.</summary>\n");
+        sb.Append("    internal ModifierFamilies FamiliesNotCoveredBy(ElementModifiers? other) =>\n        ");
+        sb.Append(string.Join("\n        | ", families.Select(g =>
+            "(" + string.Join(" || ", g.Select(s => $"({FieldOf("this", s, nullableBag: false)} is not null && {NoneDeclared(s, "other", nullableBag: true)})"))
             + $" ? ModifierFamilies.{g.Key} : ModifierFamilies.None)")));
         sb.Append(";\n\n");
         sb.Append("    /// <summary>This bag without any field of <paramref name=\"families\"/>.</summary>\n");

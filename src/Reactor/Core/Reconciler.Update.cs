@@ -298,12 +298,12 @@ public sealed partial class Reconciler
         bool ownsControl = false;
         var savedLayersAbove = _sharedLayersAbove;
         var savedLayersBelow = _sharedLayersBelow;
-        var savedFamiliesBelow = _sharedFamiliesBelow;
+        var savedLayersBelowOld = _sharedLayersBelowOld;
         try
         {
         _sharedLayersAbove = (UnionDeclared(layersAbove.Old, oldModifiers), UnionDeclared(layersAbove.New, modifiers));
         _sharedLayersBelow = null;
-        _sharedFamiliesBelow = ModifierFamilies.None;
+        _sharedLayersBelowOld = null;
         // Publish the effective theme for the subtree now that we're committed to the
         // non-skip path — INSIDE the try so the finally restores it on every exit
         // (including an exception in the recursion below). Children recursed inside
@@ -522,9 +522,9 @@ public sealed partial class Reconciler
             // subtree instead.
             (KeyedMemoElement, KeyedMemoElement memo, _) when _resourceRefreshActive || IsOnDirtyAncestorPath(control)
                 => UpdateKeyedMemoTowardDirtyDescendant(memo, control, requestRerender),
-            // Issue #1784: a Memo dropping a property hands it to the element it wraps, so that
-            // element is reconciled (and declines its skip) to write and report what it declares.
-            (KeyedMemoElement oldMemo, KeyedMemoElement memo, _) when oldModifiers?.DeclaresPropertiesNotIn(modifiers) == true
+            // Issue #1784: a Memo (or a layer above it) dropping a property hands it to the element the
+            // Memo wraps, so that element is reconciled (and declines its skip) to write what it declares.
+            (KeyedMemoElement oldMemo, KeyedMemoElement memo, _) when _sharedLayersAbove.Old?.DeclaresPropertiesNotIn(_sharedLayersAbove.New) == true
                 => UpdateKeyedMemoForDroppedModifiers(oldMemo, memo, control, requestRerender),
             (KeyedMemoElement, KeyedMemoElement, _) => null,
             _ => Mount(newEl, requestRerender),
@@ -732,12 +732,12 @@ public sealed partial class Reconciler
             ModifierUpdate = previousModifierUpdate;
             // Report this layer's declarations, and those below it, to the layer above on the same control.
             var declaredBelow = _sharedLayersBelow;
-            var familiesBelow = _sharedFamiliesBelow;
+            var declaredBelowOld = _sharedLayersBelowOld;
             _sharedLayersAbove = savedLayersAbove;
             _sharedLayersBelow = modifierParent is null ? savedLayersBelow
                 : UnionDeclared(savedLayersBelow, UnionDeclared(declaredBelow, modifiers));
-            _sharedFamiliesBelow = modifierParent is null ? savedFamiliesBelow
-                : savedFamiliesBelow | familiesBelow | FamiliesOf(oldModifiers, modifiers);
+            _sharedLayersBelowOld = modifierParent is null ? savedLayersBelowOld
+                : UnionDeclared(savedLayersBelowOld, UnionDeclared(declaredBelowOld, oldModifiers));
             _retainsFlyoutInteractionStates = previouslyRetainedInteractionStates;
             _updatingInteractionStates = previousInteractionStates;
             _implicitSlot = previousImplicitSlot;

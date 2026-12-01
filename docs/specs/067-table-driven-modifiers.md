@@ -607,19 +607,24 @@ since at mount it replaces them. A layer above strips from its old bag every fie
 layer declares (inner layers report their declarations upward), so it never clears one and
 rewrites the ones it still declares over whatever the inner layer's descriptor or arm wrote. A
 layer whose layer above dropped a field declines the shallow skip, so the declaration underneath
-is written (`DeclaresPropertiesNotIn`), and a same-key keyed Memo dropping a field reconciles the
-element it wraps for the same reason, through its recorded shared edge when it has one and by
-running the factory once more otherwise. The composition fields are layered too; the
-remaining-owner walk above still releases a departing value before handlers and setters run, and
-restores the declaration underneath, so they don't decline the skip.
+is written (`DeclaresPropertiesNotIn`), and a same-key keyed Memo under such a drop, its own or a
+layer's above it, reconciles the element it wraps for the same reason. It uses its recorded shared
+edge when it has one and runs the factory once more otherwise, and either way the wrapped element's
+setters run again. A layer above also writes again a field an inner layer dropped this update
+while it still declares it, since the inner layer's descriptor may have cleared the property. The
+composition fields are layered too; the remaining-owner walk above still releases a departing
+value before handlers and setters run, and restores the declaration underneath, so they don't
+decline the skip.
 
-A composite family two layers declare is different, because an inline edge overlays whatever base
-is already on the control (issue #965): `Flyout(Button().Margin(2), …).MarginInlineStart(8)` mounts
-as `8,2,2,2`. No field-by-field rule can undo that composition, so such a family is rebuilt as
-mount builds it. The deepest layer that declares it releases it through the arm's own removal path,
-then every layer writes its declaration again, inner first, with the family left out of its old bag
-(`DeclaredFamilies`, `WithoutFamilies`). That costs a release and a rewrite per update, and only on a
-shared target where two layers declare the same family.
+A composite family is different, because an inline edge overlays whatever base is already on the
+control (issue #965): `Flyout(Button().Margin(2), …).MarginInlineStart(8)` mounts as `8,2,2,2`.
+While both layers keep their declarations the field rules give the mount result, with the outer
+layer writing its family again over every inner write (the family counts as a whole in the layer
+below's report). When a wrapper drops part of a family the layer underneath declares, the old
+composition can't be undone field by field, so that layer writes its whole declaration again
+(`FamiliesNotCoveredBy`, `WithoutFamilies`). If it declares only inline edges and no deeper layer
+declares the family, it first releases the family through the arm's removal path, as dropping its
+own modifier would, so its edges land on the property's released value.
 
 One mixed case is not resolved. A text `ToolTip` and a `RichToolTip` on different layers both write
 `ToolTipService.ToolTip`, but the rich tooltip is per-layer content.

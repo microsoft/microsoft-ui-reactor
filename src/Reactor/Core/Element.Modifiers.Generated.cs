@@ -388,11 +388,104 @@ public partial record ElementModifiers
         || (this.Accessibility?.TabFocusNavigation is not null && other?.Accessibility?.TabFocusNavigation is null)
         || (this.Accessibility?.LabeledBy is not null && other?.Accessibility?.LabeledBy is null);
 
+    /// <summary>
+    /// This bag without the property fields both <paramref name="declared"/> and <paramref name="stillDeclared"/> set:
+    /// the fields a layer below declared that this layer still declares, so it writes them again.
+    /// </summary>
+    internal ElementModifiers WithoutPropertiesOf(ElementModifiers declared, ElementModifiers stillDeclared)
+    {
+        var layout = Layout is null ? null : Layout with
+        {
+            RequestedTheme = declared.Layout?.RequestedTheme is null || stillDeclared.Layout?.RequestedTheme is null ? Layout.RequestedTheme : null,
+            Margin = declared.Layout?.Margin is null || stillDeclared.Layout?.Margin is null ? Layout.Margin : null,
+            MarginInlineStart = declared.Layout?.MarginInlineStart is null || stillDeclared.Layout?.MarginInlineStart is null ? Layout.MarginInlineStart : null,
+            MarginInlineEnd = declared.Layout?.MarginInlineEnd is null || stillDeclared.Layout?.MarginInlineEnd is null ? Layout.MarginInlineEnd : null,
+            Padding = declared.Layout?.Padding is null || stillDeclared.Layout?.Padding is null ? Layout.Padding : null,
+            PaddingInlineStart = declared.Layout?.PaddingInlineStart is null || stillDeclared.Layout?.PaddingInlineStart is null ? Layout.PaddingInlineStart : null,
+            PaddingInlineEnd = declared.Layout?.PaddingInlineEnd is null || stillDeclared.Layout?.PaddingInlineEnd is null ? Layout.PaddingInlineEnd : null,
+            Width = declared.Layout?.Width is null || stillDeclared.Layout?.Width is null ? Layout.Width : null,
+            Height = declared.Layout?.Height is null || stillDeclared.Layout?.Height is null ? Layout.Height : null,
+            MinWidth = declared.Layout?.MinWidth is null || stillDeclared.Layout?.MinWidth is null ? Layout.MinWidth : null,
+            MinHeight = declared.Layout?.MinHeight is null || stillDeclared.Layout?.MinHeight is null ? Layout.MinHeight : null,
+            MaxWidth = declared.Layout?.MaxWidth is null || stillDeclared.Layout?.MaxWidth is null ? Layout.MaxWidth : null,
+            MaxHeight = declared.Layout?.MaxHeight is null || stillDeclared.Layout?.MaxHeight is null ? Layout.MaxHeight : null,
+            HorizontalAlignment = declared.Layout?.HorizontalAlignment is null || stillDeclared.Layout?.HorizontalAlignment is null ? Layout.HorizontalAlignment : null,
+            VerticalAlignment = declared.Layout?.VerticalAlignment is null || stillDeclared.Layout?.VerticalAlignment is null ? Layout.VerticalAlignment : null,
+            HorizontalContentAlignment = declared.Layout?.HorizontalContentAlignment is null || stillDeclared.Layout?.HorizontalContentAlignment is null ? Layout.HorizontalContentAlignment : null,
+            VerticalContentAlignment = declared.Layout?.VerticalContentAlignment is null || stillDeclared.Layout?.VerticalContentAlignment is null ? Layout.VerticalContentAlignment : null,
+            IsVisible = declared.Layout?.IsVisible is null || stillDeclared.Layout?.IsVisible is null ? Layout.IsVisible : null,
+            BorderInlineStart = declared.Layout?.BorderInlineStart is null || stillDeclared.Layout?.BorderInlineStart is null ? Layout.BorderInlineStart : null,
+        };
+        var visual = Visual is null ? null : Visual with
+        {
+            Opacity = declared.Visual?.Opacity is null || stillDeclared.Visual?.Opacity is null ? Visual.Opacity : null,
+            Scale = declared.Visual?.Scale is null || stillDeclared.Visual?.Scale is null ? Visual.Scale : null,
+            Rotation = declared.Visual?.Rotation is null || stillDeclared.Visual?.Rotation is null ? Visual.Rotation : null,
+            Translation = declared.Visual?.Translation is null || stillDeclared.Visual?.Translation is null ? Visual.Translation : null,
+            TransformOrigin = declared.Visual?.TransformOrigin is null || stillDeclared.Visual?.TransformOrigin is null ? Visual.TransformOrigin : null,
+            CenterPoint = declared.Visual?.CenterPoint is null || stillDeclared.Visual?.CenterPoint is null ? Visual.CenterPoint : null,
+            CornerRadius = declared.Visual?.CornerRadius is null || stillDeclared.Visual?.CornerRadius is null ? Visual.CornerRadius : null,
+            BorderBrush = declared.Visual?.BorderBrush is null || stillDeclared.Visual?.BorderBrush is null ? Visual.BorderBrush : null,
+            BorderThickness = declared.Visual?.BorderThickness is null || stillDeclared.Visual?.BorderThickness is null ? Visual.BorderThickness : null,
+            Background = declared.Visual?.Background is null || stillDeclared.Visual?.Background is null ? Visual.Background : null,
+            Foreground = declared.Visual?.Foreground is null || stillDeclared.Visual?.Foreground is null ? Visual.Foreground : null,
+        };
+        var accessibility = Accessibility is null ? null : Accessibility with
+        {
+            HelpText = declared.Accessibility?.HelpText is null || stillDeclared.Accessibility?.HelpText is null ? Accessibility.HelpText : null,
+            FullDescription = declared.Accessibility?.FullDescription is null || stillDeclared.Accessibility?.FullDescription is null ? Accessibility.FullDescription : null,
+            LandmarkType = declared.Accessibility?.LandmarkType is null || stillDeclared.Accessibility?.LandmarkType is null ? Accessibility.LandmarkType : null,
+            AccessibilityView = declared.Accessibility?.AccessibilityView is null || stillDeclared.Accessibility?.AccessibilityView is null ? Accessibility.AccessibilityView : null,
+            IsRequiredForForm = declared.Accessibility?.IsRequiredForForm is null || stillDeclared.Accessibility?.IsRequiredForForm is null ? Accessibility.IsRequiredForForm : null,
+            LiveSetting = declared.Accessibility?.LiveSetting is null || stillDeclared.Accessibility?.LiveSetting is null ? Accessibility.LiveSetting : null,
+            PositionInSet = declared.Accessibility?.PositionInSet is null || stillDeclared.Accessibility?.PositionInSet is null ? Accessibility.PositionInSet : null,
+            SizeOfSet = declared.Accessibility?.SizeOfSet is null || stillDeclared.Accessibility?.SizeOfSet is null ? Accessibility.SizeOfSet : null,
+            Level = declared.Accessibility?.Level is null || stillDeclared.Accessibility?.Level is null ? Accessibility.Level : null,
+            ItemStatus = declared.Accessibility?.ItemStatus is null || stillDeclared.Accessibility?.ItemStatus is null ? Accessibility.ItemStatus : null,
+            TabFocusNavigation = declared.Accessibility?.TabFocusNavigation is null || stillDeclared.Accessibility?.TabFocusNavigation is null ? Accessibility.TabFocusNavigation : null,
+            LabeledBy = declared.Accessibility?.LabeledBy is null || stillDeclared.Accessibility?.LabeledBy is null ? Accessibility.LabeledBy : null,
+        };
+        return this with
+        {
+            Layout = layout,
+            Visual = visual,
+            Accessibility = accessibility,
+            ToolTip = declared.ToolTip is null || stillDeclared.ToolTip is null ? ToolTip : null,
+            ToolTipPlacement = declared.ToolTipPlacement is null || stillDeclared.ToolTipPlacement is null ? ToolTipPlacement : null,
+            IsEnabled = declared.IsEnabled is null || stillDeclared.IsEnabled is null ? IsEnabled : null,
+            AutomationName = declared.AutomationName is null || stillDeclared.AutomationName is null ? AutomationName : null,
+            AutomationId = declared.AutomationId is null || stillDeclared.AutomationId is null ? AutomationId : null,
+            IsDragRegion = declared.IsDragRegion is null || stillDeclared.IsDragRegion is null ? IsDragRegion : null,
+            ElementSoundMode = declared.ElementSoundMode is null || stillDeclared.ElementSoundMode is null ? ElementSoundMode : null,
+            HeadingLevel = declared.HeadingLevel is null || stillDeclared.HeadingLevel is null ? HeadingLevel : null,
+            IsTabStop = declared.IsTabStop is null || stillDeclared.IsTabStop is null ? IsTabStop : null,
+            IsHitTestVisible = declared.IsHitTestVisible is null || stillDeclared.IsHitTestVisible is null ? IsHitTestVisible : null,
+            TabIndex = declared.TabIndex is null || stillDeclared.TabIndex is null ? TabIndex : null,
+            AccessKey = declared.AccessKey is null || stillDeclared.AccessKey is null ? AccessKey : null,
+            XYFocusKeyboardNavigation = declared.XYFocusKeyboardNavigation is null || stillDeclared.XYFocusKeyboardNavigation is null ? XYFocusKeyboardNavigation : null,
+            FontFamily = declared.FontFamily is null || stillDeclared.FontFamily is null ? FontFamily : null,
+            FontSize = declared.FontSize is null || stillDeclared.FontSize is null ? FontSize : null,
+            FontWeight = declared.FontWeight is null || stillDeclared.FontWeight is null ? FontWeight : null,
+        };
+    }
+
     /// <summary>The composite families this bag sets any field of (spec 067 §6.3).</summary>
     internal ModifierFamilies DeclaredFamilies() =>
         (this.Layout?.Margin is not null || this.Layout?.MarginInlineStart is not null || this.Layout?.MarginInlineEnd is not null ? ModifierFamilies.Margin : ModifierFamilies.None)
         | (this.Layout?.Padding is not null || this.Layout?.PaddingInlineStart is not null || this.Layout?.PaddingInlineEnd is not null ? ModifierFamilies.Padding : ModifierFamilies.None)
         | (this.Visual?.BorderThickness is not null || this.Layout?.BorderInlineStart is not null ? ModifierFamilies.Border : ModifierFamilies.None);
+
+    /// <summary>The composite families whose physical field (Margin, Padding, BorderThickness) this bag sets.</summary>
+    internal ModifierFamilies PhysicalFamilies() =>
+        (this.Layout?.Margin is not null ? ModifierFamilies.Margin : ModifierFamilies.None)
+        | (this.Layout?.Padding is not null ? ModifierFamilies.Padding : ModifierFamilies.None)
+        | (this.Visual?.BorderThickness is not null ? ModifierFamilies.Border : ModifierFamilies.None);
+
+    /// <summary>The composite families with a field this bag sets that <paramref name="other"/> does not cover.</summary>
+    internal ModifierFamilies FamiliesNotCoveredBy(ElementModifiers? other) =>
+        ((this.Layout?.Margin is not null && other?.Layout?.Margin is null) || (this.Layout?.MarginInlineStart is not null && other?.Layout?.MarginInlineStart is null && other?.Layout?.Margin is null) || (this.Layout?.MarginInlineEnd is not null && other?.Layout?.MarginInlineEnd is null && other?.Layout?.Margin is null) ? ModifierFamilies.Margin : ModifierFamilies.None)
+        | ((this.Layout?.Padding is not null && other?.Layout?.Padding is null) || (this.Layout?.PaddingInlineStart is not null && other?.Layout?.PaddingInlineStart is null && other?.Layout?.Padding is null) || (this.Layout?.PaddingInlineEnd is not null && other?.Layout?.PaddingInlineEnd is null && other?.Layout?.Padding is null) ? ModifierFamilies.Padding : ModifierFamilies.None)
+        | ((this.Visual?.BorderThickness is not null && other?.Visual?.BorderThickness is null) || (this.Layout?.BorderInlineStart is not null && other?.Layout?.BorderInlineStart is null && other?.Visual?.BorderThickness is null) ? ModifierFamilies.Border : ModifierFamilies.None);
 
     /// <summary>This bag without any field of <paramref name="families"/>.</summary>
     internal ElementModifiers WithoutFamilies(ModifierFamilies families)
