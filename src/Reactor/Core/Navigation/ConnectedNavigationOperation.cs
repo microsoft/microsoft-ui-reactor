@@ -205,6 +205,7 @@ internal sealed class ConnectedNavigationOperation : IDisposable
                 if (_finished) return;
                 // The app selects page motion independently of the shared card.
                 StartPageAnimation();
+                if (!_finished) _reconciler.ConnectedNavigationStartedForTests?.Invoke();
                 return;
             }
         }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Navigation;
 using Microsoft.UI.Xaml.Controls;
@@ -155,10 +156,13 @@ internal static class ConnectedNavigationFixtures
         public override async Task RunAsync()
         {
             // Both pages live only until the native card AND the page motion finish.
-            // With no page motion (an empty batch) that is the card's own duration,
-            // so a single slow Render pass after TryStart could outlive it and
-            // observe the old page already finalized. Pin the (Gravity-respected)
-            // card duration well beyond one pass so the two-page window is observable.
+            // With no page motion (an empty batch) that is the card's own duration.
+            // Pinning it to 2s keeps the window open across later polls, but only
+            // while Windows animations are on: with them off (CI runners) WinUI
+            // shortens native connected motion far below DefaultDuration (~40-250ms
+            // measured), so the window can close before the next poll (issue #1771). The
+            // start-moment checks below therefore read a snapshot taken synchronously
+            // when the operation starts, which is deterministic either way.
             var service = Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView();
             var previousDuration = service.DefaultDuration;
             service.DefaultDuration = TimeSpan.FromSeconds(2);
@@ -182,37 +186,86 @@ internal static class ConnectedNavigationFixtures
             H.Check("ConnectedNav_OptionsNoInitialScale",
                 ElementCompositionPreview.GetElementVisual(pages.Children[0]).TryGetAnimationController("Scale") is null);
             var baseline = host.Reconciler.ConnectedAnimationStartCount;
-            nav.Navigate("detail", new()
+            StartSnapshot? atStart = null;
+            Stopwatch? cardClock = null;
+            long? cardMs = null;
+            Microsoft.UI.Xaml.Media.Animation.ConnectedAnimation? native = null;
+            void OnNativeCompleted(Microsoft.UI.Xaml.Media.Animation.ConnectedAnimation _, object args) =>
+                cardMs ??= cardClock?.ElapsedMilliseconds;
+            host.Reconciler.ConnectedNavigationStartedForTests = () =>
             {
-                Transition = hostDefault ? null : pageTransition,
-                ConnectedAnimationKey = "hero",
-            });
-            H.Check("ConnectedNav_OptionsNativeCardStarts", await Harness.WaitFor(() =>
-                host.Reconciler.ConnectedAnimationStartCount == baseline + 1));
-            var operation = host.Reconciler._navigationHostNodes.TryGetValue(pages, out var node)
-                ? node.ConnectedOperation : null;
-            H.Check("ConnectedNav_OptionsBothPagesPresent", pages.Children.Count == 2,
-                $"children={pages.Children.Count} operationInFlight={operation is { IsCompleted: false }}");
-            H.Check("ConnectedNav_OptionsPageOpacityMatchesSelection", pages.Children.All(page =>
-                (ElementCompositionPreview.GetElementVisual(page).TryGetAnimationController("Opacity") is not null)
-                == (pageTransition is not SuppressTransition)));
-            H.Check("ConnectedNav_OptionsPageScaleMatchesSelection", pages.Children.All(page =>
-                (ElementCompositionPreview.GetElementVisual(page).TryGetAnimationController("Scale") is not null)
-                == (pageTransition is DrillInTransition)));
-            H.Check("ConnectedNav_OptionsPageOffsetMatchesSelection", pages.Children.All(page =>
-                (ElementCompositionPreview.GetElementVisual(page).TryGetAnimationController("Offset") is not null)
-                == (pageTransition is SlideTransition)));
-            var oldPage = pages.Children[0];
-            H.Check("ConnectedNav_OptionsSettles", await Harness.WaitFor(() => pages.Children.Count == 1, 200, 20));
-            H.Check("ConnectedNav_OptionsRestoresInput", oldPage.IsHitTestVisible && pages.Children[0].IsHitTestVisible);
-            H.Check("ConnectedNav_OptionsReleasesProperties", new[] { oldPage, pages.Children[0] }.All(page =>
+                if (atStart is not null) return;
+                var started = host.Reconciler._navigationHostNodes.TryGetValue(pages, out var startNode)
+                    ? startNode.ConnectedOperation : null;
+                atStart = new StartSnapshot(pages.Children.ToArray(), started is { IsCompleted: false },
+                    pages.Children.Select(page => ElementCompositionPreview.GetElementVisual(page)).Select(visual => (
+                        visual.TryGetAnimationController("Opacity") is not null,
+                        visual.TryGetAnimationController("Scale") is not null,
+                        visual.TryGetAnimationController("Offset") is not null)).ToArray());
+                cardClock = Stopwatch.StartNew();
+                native = started?.NativeAnimationKey is { } key
+                    ? Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView().GetAnimation(key)
+                    : null;
+                if (native is not null) native.Completed += OnNativeCompleted;
+            };
+            try
             {
-                var visual = ElementCompositionPreview.GetElementVisual(page);
-                return visual.TryGetAnimationController("Opacity") is null
-                    && visual.TryGetAnimationController("Scale") is null
-                    && visual.TryGetAnimationController("Offset") is null;
-            }));
+                nav.Navigate("detail", new()
+                {
+                    Transition = hostDefault ? null : pageTransition,
+                    ConnectedAnimationKey = "hero",
+                });
+                H.Check("ConnectedNav_OptionsNativeCardStarts", await Harness.WaitFor(() =>
+                    host.Reconciler.ConnectedAnimationStartCount == baseline + 1));
+                var operation = host.Reconciler._navigationHostNodes.TryGetValue(pages, out var node)
+                    ? node.ConnectedOperation : null;
+                var childrenAfterWait = pages.Children.Count;
+                var inFlightAfterWait = operation is { IsCompleted: false };
+                H.Check("ConnectedNav_OptionsBothPagesPresent", atStart is { Pages.Length: 2, OperationInFlight: true },
+                    atStart is null
+                        ? "operation start was not observed"
+                        : $"children={atStart.Pages.Length} operationInFlight={atStart.OperationInFlight}");
+                var controllers = atStart?.Controllers ?? [];
+                H.Check("ConnectedNav_OptionsPageOpacityMatchesSelection", controllers.Length == 2
+                    && controllers.All(c => c.Opacity == (pageTransition is not SuppressTransition)));
+                H.Check("ConnectedNav_OptionsPageScaleMatchesSelection", controllers.Length == 2
+                    && controllers.All(c => c.Scale == (pageTransition is DrillInTransition)));
+                H.Check("ConnectedNav_OptionsPageOffsetMatchesSelection", controllers.Length == 2
+                    && controllers.All(c => c.Offset == (pageTransition is SlideTransition)));
+
+                // After the start, only page motion or real (OS-enabled) card motion keeps the
+                // window open; a polled observation is guaranteed only then.
+                var systemAnimations = new global::Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+                if (systemAnimations || pageTransition is not SuppressTransition)
+                    H.Check("ConnectedNav_OptionsBothPagesOutliveStart", childrenAfterWait == 2 && inFlightAfterWait,
+                        $"children={childrenAfterWait} operationInFlight={inFlightAfterWait}");
+                else
+                    Console.WriteLine("# ConnectedNav_OptionsBothPagesOutliveStart not asserted: Windows animations are off "
+                        + $"and there is no page motion, so nothing holds the window open (children={childrenAfterWait})");
+
+                var oldPage = atStart is { Pages.Length: 2 } ? atStart.Pages[0] : pages.Children[0];
+                H.Check("ConnectedNav_OptionsSettles", await Harness.WaitFor(() => pages.Children.Count == 1, 200, 20));
+                Console.WriteLine($"# ConnectedNav_Options: systemAnimations={systemAnimations} cardMs="
+                    + (cardMs?.ToString(global::System.Globalization.CultureInfo.InvariantCulture)
+                        ?? (native is null ? "unavailable" : "pending")));
+                H.Check("ConnectedNav_OptionsRestoresInput", oldPage.IsHitTestVisible && pages.Children[0].IsHitTestVisible);
+                H.Check("ConnectedNav_OptionsReleasesProperties", new[] { oldPage, pages.Children[0] }.All(page =>
+                {
+                    var visual = ElementCompositionPreview.GetElementVisual(page);
+                    return visual.TryGetAnimationController("Opacity") is null
+                        && visual.TryGetAnimationController("Scale") is null
+                        && visual.TryGetAnimationController("Offset") is null;
+                }));
+            }
+            finally
+            {
+                host.Reconciler.ConnectedNavigationStartedForTests = null;
+                if (native is not null) native.Completed -= OnNativeCompleted;
+            }
         }
+
+        private sealed record StartSnapshot(Microsoft.UI.Xaml.UIElement[] Pages, bool OperationInFlight,
+            (bool Opacity, bool Scale, bool Offset)[] Controllers);
     }
 
     internal sealed class Teardown(Harness h, bool prepared = false) : SelfTestFixtureBase(h)
