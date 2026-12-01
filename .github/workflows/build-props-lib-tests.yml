@@ -1,6 +1,7 @@
 # Headless tests for the repo's dependency on GitHub.Copilot.SDK's MSBuild
 # contract (tests/build_props/ci/CopilotSdkContract.Tests.ps1): the reviewed SDK
-# version, and the CI-only CopilotSkipCliDownload default in Directory.Build.props.
+# version, the CI-only CopilotSkipCliDownload default in Directory.Build.props, and
+# the offline fallback in src/Reactor.Cli/CopilotRuntime.targets.
 #
 # This workflow exists because nothing else can catch that contract breaking. The
 # ordinary matrix runs with the native CLI download already skipped, so it stays
@@ -19,6 +20,8 @@ on:
       # A GitHub.Copilot.SDK version bump can change or drop the MSBuild contract
       # Directory.Build.props depends on, and no other job would notice.
       - 'Directory.Packages.props'
+      - 'src/Reactor.Cli/CopilotRuntime.targets'
+      - 'src/Reactor.Cli/Reactor.Cli.csproj'
       - 'tests/build_props/ci/**'
       - '.github/workflows/build-props-lib-tests.yml'
   pull_request:
@@ -27,6 +30,8 @@ on:
       # A GitHub.Copilot.SDK version bump can change or drop the MSBuild contract
       # Directory.Build.props depends on, and no other job would notice.
       - 'Directory.Packages.props'
+      - 'src/Reactor.Cli/CopilotRuntime.targets'
+      - 'src/Reactor.Cli/Reactor.Cli.csproj'
       - 'tests/build_props/ci/**'
       - '.github/workflows/build-props-lib-tests.yml'
 

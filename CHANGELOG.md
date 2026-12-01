@@ -297,6 +297,15 @@ Conventions for contributors:
 
 ### Fixed
 
+- `mur` builds from source without network access. When the Copilot runtime download
+  fails, the build skips it with warning `REACTORCLI001` instead of failing with `MSB3923`.
+  `mur loc translate` no longer needs the bundled runtime either, which the release builds
+  of `mur` never included: it uses the full path in `COPILOT_CLI_PATH` or a Copilot CLI
+  installed with `winget install GitHub.Copilot`. If it has no runtime, or the runtime
+  fails to start, it reports that once with how to fix it, instead of failing every batch.
+  `COPILOT_CLI_PATH` must now be a full path. `mur doctor` shows which runtime the command
+  uses (issue #1133).
+
 - A pooled `TextBlock`, `Border`, `Grid`, `StackPanel`, `Image` or other non-Button control
   no longer keeps the previous renter's `.WithFlyout(...)` flyout. On any control, including a
   `Button`, dropping `.WithFlyout(...)` on an update now removes the flyout instead of leaving it
@@ -306,6 +315,7 @@ Conventions for contributors:
   `.WithFlyout(element)`, with no code fix (`REACTOR_MOD_002` on a control the pool doesn't
   recycle). Builds using `TreatWarningsAsErrors` may need to move those writes to
   `.WithFlyout(...)` (issue #1753).
+
 - `bootstrap.ps1` preserves the downloaded Copilot runtime's dot-files when packing
   `mur`, instead of failing Release packaging with NU5119 (issue #1507).
 
