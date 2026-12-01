@@ -440,7 +440,7 @@ public static class FlyoutAttachmentPoolFixtures
     // is rebuilt and its array-backed VStack content is unequal to the declaration recorded at
     // install. The layer that installed the flyout must still patch it, or the content's Theme.Ref
     // values stay stale. Three installers: a Memo body (the control's owner), an inner keyed Memo
-    // inside an outer Memo's factory, and one under an outer Memo with the same key. A Memo's .WithFlyout over an installing body keeps yielding.
+    // inside an outer Memo's factory, one under an outer Memo with the same key, and a flyout decorator's own .WithFlyout. A Memo's .WithFlyout over an installing body keeps yielding.
     // The plain re-render is the negative control: only the refresh picks the resource edit up.
     internal class KeyedMemoWithFlyoutResourceRefresh(Harness h) : SelfTestFixtureBase(h)
     {
@@ -469,14 +469,17 @@ public static class FlyoutAttachmentPoolFixtures
                     // Equal keys: the refresh re-walks the outer one too, which must keep yielding.
                     Memo("flyout-refresh-wrap-2", static () => Memo("flyout-refresh-same", static () =>
                             Memo("flyout-refresh-same", static () => TextBlock("flyout-refresh-same-key")).WithFlyout(ProbeContent()))
-                        .WithFlyout(TextBlock("flyout-refresh-same-outer"))));
+                        .WithFlyout(TextBlock("flyout-refresh-same-outer"))),
+                    // A flyout decorator's own .WithFlyout, on the target control it shares.
+                    Memo("flyout-refresh-decorated", static () => Flyout(TextBlock("flyout-refresh-decorated"), TextBlock("flyout-refresh-popup"))
+                        .WithFlyout(ProbeContent())));
             });
             H.SetContent(new WinUI.Border { Child = host });
             using var isolation = ThemeResourceListeners.IsolateForTest(host);
             try
             {
                 await host.WaitForIdleAsync();
-                var carriers = new[] { "flyout-refresh-owner", "flyout-refresh-nested", "flyout-refresh-same-key" }
+                var carriers = new[] { "flyout-refresh-owner", "flyout-refresh-nested", "flyout-refresh-same-key", "flyout-refresh-decorated" }
                     .Select(text => FindText(host, text)).ToArray();
                 var flyouts = carriers
                     .Select(carrier => carrier is null ? null : WinPrim.FlyoutBase.GetAttachedFlyout(carrier) as WinUI.Flyout).ToArray();
@@ -490,11 +493,14 @@ public static class FlyoutAttachmentPoolFixtures
 
                 Theme.NotifyResourcesChanged();
                 await host.WaitForIdleAsync();
-                H.Check("WithFlyoutRefresh_SameFlyouts", carriers.Zip(flyouts).All(p =>
+                // The decorator writes its own flyout to the slot it shares with the modifier, so the
+                // decorated carrier is checked through the modifier flyout it captured instead.
+                H.Check("WithFlyoutRefresh_SameFlyouts", carriers.Zip(flyouts).Take(3).All(p =>
                     p.First is not null && ReferenceEquals(WinPrim.FlyoutBase.GetAttachedFlyout(p.First), p.Second)));
                 H.Check("WithFlyoutRefresh_OwnerNotifiedIsBlue", ProbeColor(flyouts[0]) == Colors.Blue, Describe());
                 H.Check("WithFlyoutRefresh_NestedMemoNotifiedIsBlue", ProbeColor(flyouts[1]) == Colors.Blue, Describe());
                 H.Check("WithFlyoutRefresh_EqualKeyNotifiedIsBlue", ProbeColor(flyouts[2]) == Colors.Blue, Describe());
+                H.Check("WithFlyoutRefresh_DecoratorLayerNotifiedIsBlue", ProbeColor(flyouts[3]) == Colors.Blue, Describe());
             }
             finally
             {

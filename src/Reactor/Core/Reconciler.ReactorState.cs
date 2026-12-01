@@ -76,12 +76,8 @@ public sealed partial class Reconciler
         // The flyout a .WithFlyout(...) modifier installed, whichever element layer declared it, so a
         // drop or unmount releases that flyout and not one another writer put in the slot (#1753).
         internal WinPrim.FlyoutBase? ModifierFlyout;
-        // The .WithFlyout element of the layer that installed ModifierFlyout, as of its last update.
-        internal Element? ModifierFlyoutSource;
-        // The layer that installed ModifierFlyout (see Reconciler.FlyoutLayer): the control's owning
-        // element or a keyed Memo over it, or null for another layer, matched by its .WithFlyout value.
-        // A keyed Memo's refresh re-runs its factory and hands the layers inside it a rebuilt, unequal
-        // .WithFlyout element, so those layers can't be matched by value.
+        // The identity of the element layer that installed ModifierFlyout (see Reconciler.FlyoutLayer).
+        // A drop or update from any other layer on the control leaves the flyout alone.
         internal object? ModifierFlyoutLayer;
         // What ModifierFlyout replaced in the slot, put back when the modifier is released.
         internal WinPrim.FlyoutBase? ModifierDisplacedFlyout;
@@ -794,7 +790,6 @@ public sealed partial class Reconciler
             state.ModifierFlyout = null;
             state.ModifierDisplacedFlyout = null;
             state.ModifierFlyoutLayer = null;
-            state.ModifierFlyoutSource = null;
         }
     }
 
@@ -833,7 +828,6 @@ public sealed partial class Reconciler
         state.ModifierFlyout = null;
         state.ModifierDisplacedFlyout = null;
         state.ModifierFlyoutLayer = null;
-        state.ModifierFlyoutSource = null;
         if (state.Composition is { } composition)
         {
             if (composition.ImplicitClaims is not null) Animation.ImplicitAnimationSlots.ReleaseAll(fe);

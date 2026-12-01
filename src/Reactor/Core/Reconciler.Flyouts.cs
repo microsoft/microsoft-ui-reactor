@@ -39,7 +39,6 @@ public sealed partial class Reconciler
             // flyout: argument, a flyout decorator) has since taken the slot. That writer's flyout
             // is left alone, and this content stays reconciled until it is released (#1753).
             UpdateFlyoutInPlace(installed, oldFlyoutEl!, newFlyoutEl, requestRerender);
-            state.ModifierFlyoutSource = newFlyoutEl;
             return;
         }
 
@@ -54,7 +53,6 @@ public sealed partial class Reconciler
         SetFlyoutOnControl(fe, flyout);
         var installedState = GetOrCreateReactorState(fe);
         installedState.ModifierFlyout = flyout;
-        installedState.ModifierFlyoutSource = newFlyoutEl;
         installedState.ModifierDisplacedFlyout = displaced;
         installedState.ModifierFlyoutLayer = FlyoutLayer(ownsControl);
     }
@@ -72,29 +70,23 @@ public sealed partial class Reconciler
     private static bool WrapsSharedLayer(Element element) => element is KeyedMemoElement || IsFlyoutDecorator(element);
 
     /// <summary>
-    /// The identity of the layer applying modifiers to the control: its owning element, or a keyed
-    /// Memo over it by its <see cref="KeyedMemoElement.MemoKey"/> and depth, which tells apart nested
-    /// Memos that share a key, with or without a flyout decorator between them. Null for any other
-    /// layer (a flyout decorator), which is matched by its <c>.WithFlyout</c> value instead.
+    /// The identity of the layer applying modifiers to the control: its owning element, or a layer
+    /// over it (a keyed Memo, a flyout decorator, a forwarding registered type) by its element type,
+    /// its <see cref="KeyedMemoElement.MemoKey"/> when it is a keyed Memo, and its depth. The depth
+    /// tells apart nested layers that share a type and key, with or without others between them.
+    /// All three are properties of the element tree, so they hold across a keyed Memo's resource
+    /// refresh, which rebuilds the layers' <c>.WithFlyout</c> elements.
     /// </summary>
-    private object? FlyoutLayer(bool ownsControl) =>
+    private object FlyoutLayer(bool ownsControl) =>
         ownsControl ? s_controlOwnerFlyoutLayer
-        : _reconcilingElement is KeyedMemoElement memo ? (memo.MemoKey, _sharedLayerDepth)
-        : null;
+        : (_reconcilingElement?.GetType(), (_reconcilingElement as KeyedMemoElement)?.MemoKey, _sharedLayerDepth);
 
     /// <summary>
     /// Whether the <c>.WithFlyout(...)</c> layer whose previous declaration was
-    /// <paramref name="declared"/> installed the tracked modifier flyout. The control's owner and a
-    /// keyed Memo are matched by identity: a keyed Memo's resource refresh re-runs its factory, so
-    /// the layers inside it declare rebuilt elements that need not equal the recorded one. A flyout
-    /// another kind of layer installed has no recorded identity and is matched by value, since a
-    /// skipped render may hand back an equal element rather than the recorded instance.
+    /// <paramref name="declared"/> is the one that installed the tracked modifier flyout.
     /// </summary>
     private bool OwnsModifierFlyout(ReactorState state, Element? declared, bool ownsControl) =>
-        declared is not null
-        && (state.ModifierFlyoutLayer is { } layer
-            ? Equals(layer, FlyoutLayer(ownsControl))
-            : ReferenceEquals(state.ModifierFlyoutSource, declared) || Equals(state.ModifierFlyoutSource, declared));
+        declared is not null && Equals(state.ModifierFlyoutLayer, FlyoutLayer(ownsControl));
     /// <summary>
     /// Updates the content inside an existing flyout without replacing the flyout object.
     /// This keeps the flyout open while its content changes.
@@ -248,7 +240,6 @@ public sealed partial class Reconciler
         if (dropped is not null && !OwnsModifierFlyout(state, dropped, ownsControl)) return false;
         displaced = state.ModifierDisplacedFlyout;
         state.ModifierFlyout = null;
-        state.ModifierFlyoutSource = null;
         state.ModifierDisplacedFlyout = null;
         state.ModifierFlyoutLayer = null;
         if (flyout is WinUI.Flyout contentFlyout) UnmountFlyoutContent(contentFlyout);
