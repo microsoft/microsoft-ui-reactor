@@ -110,11 +110,14 @@ internal static class CopilotRuntimeLocator
         var rid = osArchitecture == Architecture.Arm64 ? "win-arm64" : "win-x64";
         var native = System.IO.Path.Join(baseDirectory, "runtimes", rid, "native");
         searched.Add(native);
-        var hasRuntimePair = fileExists(System.IO.Path.Join(native, RuntimeWrapper))
-            && fileExists(System.IO.Path.Join(native, RuntimeNode));
-        var hasExplicitCli = fileExists(System.IO.Path.Join(native, ExplicitCliMarker))
+        var hasWrapper = fileExists(System.IO.Path.Join(native, RuntimeWrapper));
+        var hasRuntimeNode = fileExists(System.IO.Path.Join(native, RuntimeNode));
+        // The SDK launches the marked explicit CLI only when neither runtime-pair file exists;
+        // with just one of them it fails on the incomplete pair instead.
+        var hasExplicitCli = !hasWrapper && !hasRuntimeNode
+            && fileExists(System.IO.Path.Join(native, ExplicitCliMarker))
             && fileExists(System.IO.Path.Join(native, CliBinary));
-        if (hasRuntimePair || hasExplicitCli)
+        if ((hasWrapper && hasRuntimeNode) || hasExplicitCli)
             return new(CopilotRuntimeSource.Bundled, native, searched);
 
         foreach (var candidate in InstalledCliPaths(localAppData, programFiles))

@@ -60,16 +60,32 @@
                   Condition="'$(_ReactorCopilotCached)' != 'true'" />
     <PropertyGroup Condition="'$(_ReactorCopilotCached)' != 'true'">
       <_ReactorCopilotProbeResult>$(MSBuildLastTaskResult)</_ReactorCopilotProbeResult>
+      <_ReactorCopilotAssetName>github-copilot-$(CopilotCliVersion)-$(_CopilotPlatform).tgz</_ReactorCopilotAssetName>
+      <_ReactorCopilotAssetNameRegex>$([System.Text.RegularExpressions.Regex]::Escape('$(_ReactorCopilotAssetName)'))</_ReactorCopilotAssetNameRegex>
+    </PropertyGroup>
+    <!-- The SDK fails the build unless the checksums list exactly one entry for this
+         platform's archive, so a mirror without it is skipped the same way. -->
+    <ReadLinesFromFile File="$(_ReactorCopilotProbeDir)\SHA256SUMS.txt" Condition="'$(_ReactorCopilotProbeResult)' == 'true'">
+      <Output TaskParameter="Lines" ItemName="_ReactorCopilotChecksumLine" />
+    </ReadLinesFromFile>
+    <ItemGroup Condition="'$(_ReactorCopilotProbeResult)' == 'true'">
+      <_ReactorCopilotChecksumMatch Include="@(_ReactorCopilotChecksumLine)"
+                                    Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '^[0-9a-fA-F]{64}[\t ]+\*?$(_ReactorCopilotAssetNameRegex)[\t ]*$'))" />
+    </ItemGroup>
+    <PropertyGroup Condition="'$(_ReactorCopilotProbeResult)' == 'true' And '@(_ReactorCopilotChecksumMatch->Count())' != '1'">
+      <_ReactorCopilotProbeResult>false</_ReactorCopilotProbeResult>
+      <_ReactorCopilotProbeFailure>'$(_ReactorCopilotProbeUrl)' does not list exactly one checksum for $(_ReactorCopilotAssetName)</_ReactorCopilotProbeFailure>
     </PropertyGroup>
     <RemoveDir Directories="$(_ReactorCopilotProbeDir)" ContinueOnError="true" />
 
     <PropertyGroup Condition="'$(_ReactorCopilotProbeResult)' == 'false'">
       <CopilotSkipCliDownload>true</CopilotSkipCliDownload>
+      <_ReactorCopilotProbeFailure Condition="'$(_ReactorCopilotProbeFailure)' == ''">Could not download '$(_ReactorCopilotProbeUrl)' (the MSB3923 warning above says why)</_ReactorCopilotProbeFailure>
       <_ReactorCopilotProbeAdvice>To bundle it, rebuild with network access, point CopilotCliReleaseBaseUrl at a mirror, or set CopilotCliBinaryPath to a downloaded binary.</_ReactorCopilotProbeAdvice>
       <_ReactorCopilotProbeAdvice Condition="'$(_ReactorCopilotMirrorSet)' == 'true'">To bundle it, check the CopilotCliReleaseBaseUrl (or COPILOT_CLI_DOWNLOAD_BASE_URL) mirror, or set CopilotCliBinaryPath to a downloaded binary.</_ReactorCopilotProbeAdvice>
     </PropertyGroup>
     <Warning Condition="'$(_ReactorCopilotProbeResult)' == 'false'"
              Code="REACTORCLI001"
-             Text="Could not download '$(_ReactorCopilotProbeUrl)' (the MSB3923 warning above says why), so the Copilot runtime is not bundled with mur. Every other command works as usual; `mur loc translate` uses COPILOT_CLI_PATH or an installed Copilot CLI (winget install GitHub.Copilot) instead. $(_ReactorCopilotProbeAdvice) Set CopilotSkipCliDownload=false to make this an error." />
+             Text="$(_ReactorCopilotProbeFailure), so the Copilot runtime is not bundled with mur. Every other command works as usual; `mur loc translate` uses COPILOT_CLI_PATH or an installed Copilot CLI (winget install GitHub.Copilot) instead. $(_ReactorCopilotProbeAdvice) Set CopilotSkipCliDownload=false to make this an error." />
   </Target>
 </Project>

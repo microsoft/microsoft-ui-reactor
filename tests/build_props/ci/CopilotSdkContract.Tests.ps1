@@ -126,9 +126,15 @@ Set-Content -LiteralPath $runtimeProbe -Encoding UTF8 -Value @"
 </Project>
 "@
 
-# Serves SHA256SUMS.txt for the releases in $served and 404 for anything else, so the
+# Serves a SHA256SUMS.txt for the releases in $served and 404 for anything else, so the
 # probe's success and HTTP-error branches run without touching the network.
-$served = @('/v9.9.9/SHA256SUMS.txt', '/runtime-1.0.0-unstable.r1.gabcdef0/SHA256SUMS.txt')
+# 7.7.7 lists only another platform's archive, which the SDK would reject.
+$sum = '0' * 64
+$served = @{
+    '/v9.9.9/SHA256SUMS.txt' = "$sum  github-copilot-9.9.9-win32-x64.tgz`n$sum  github-copilot-9.9.9-linux-x64.tgz`n"
+    '/runtime-1.0.0-unstable.r1.gabcdef0/SHA256SUMS.txt' = "$sum *github-copilot-1.0.0-unstable.r1.gabcdef0-win32-x64.tgz`n"
+    '/v7.7.7/SHA256SUMS.txt' = "$sum  github-copilot-7.7.7-linux-x64.tgz`n"
+}
 $requests = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
 $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
 $listener.Start()
@@ -144,8 +150,8 @@ $null = $server.AddScript({
             $path = ($reader.ReadLine() -split ' ')[1]
             while ($reader.ReadLine()) { }
             $requests.Enqueue($path)
-            $status = if ($served -contains $path) { '200 OK' } else { '404 Not Found' }
-            $body = [Text.Encoding]::ASCII.GetBytes("probe`n")
+            $status = if ($served.ContainsKey($path)) { '200 OK' } else { '404 Not Found' }
+            $body = [Text.Encoding]::ASCII.GetBytes($(if ($served.ContainsKey($path)) { $served[$path] } else { 'not found' }))
             $head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $status`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
             $stream.Write($head, 0, $head.Length)
             $stream.Write($body, 0, $body.Length)
@@ -211,6 +217,11 @@ try {
     $out = Invoke-RuntimeProbe -Properties @("-p:CopilotCliReleaseBaseUrl=$mirror", '-p:CopilotCliVersion=1.0.0-unstable.r1.gabcdef0')
     Assert-Equal $false ($out -match 'REACTORCLI001') 'an unstable runtime is probed under its runtime-<version> tag'
     Assert-Equal '/runtime-1.0.0-unstable.r1.gabcdef0/SHA256SUMS.txt' ((Get-Requests) -join ',') 'the unstable tag matches the SDK'
+
+    $out = Invoke-RuntimeProbe -Properties @("-p:CopilotCliReleaseBaseUrl=$mirror", '-p:CopilotCliVersion=7.7.7')
+    $null = Get-Requests
+    Assert-Equal 'true' (Get-Marker $out 'SKIP') "checksums that don't list this platform's archive skip the download"
+    Assert-Equal $true ($out -match 'does not list exactly one checksum for github-copilot-7\.7\.7-win32-x64\.tgz') 'REACTORCLI001 names the missing checksum'
 
     $out = Invoke-RuntimeProbe -Properties @("-p:CopilotCliReleaseBaseUrl=$mirror", '-p:CopilotCliVersion=8.8.8')
     $null = Get-Requests

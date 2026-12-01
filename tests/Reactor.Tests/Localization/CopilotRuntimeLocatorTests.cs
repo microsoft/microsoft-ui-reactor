@@ -62,6 +62,22 @@ public class CopilotRuntimeLocatorTests
         Assert.Equal(CopilotRuntimeSource.Bundled, result.Source);
     }
 
+    [Theory]
+    [InlineData("copilot-runtime.exe")]
+    [InlineData("runtime.node")]
+    public void ExplicitCliNextToHalfARuntimePair_IsNotBundled(string halfOfPair)
+    {
+        // The SDK would fail on the incomplete pair, so a usable installed CLI must win.
+        var result = Resolve([
+            global::System.IO.Path.Join(NativeX64, ".copilot-explicit-cli"),
+            global::System.IO.Path.Join(NativeX64, "copilot.exe"),
+            global::System.IO.Path.Join(NativeX64, halfOfPair),
+            WinGetUser,
+        ]);
+
+        Assert.Equal(CopilotRuntimeSource.Installed, result.Source);
+    }
+
     [Fact]
     public void IncompleteBundle_FallsBackToAnInstalledCli()
     {
@@ -218,17 +234,17 @@ public class DoctorTranslateRuntimeCheckTests
 [Collection("ConsoleTests")]
 public class TranslateCommandRuntimeTests : IDisposable
 {
-    private readonly string _root = global::System.IO.Path.Combine(
+    private readonly string _root = global::System.IO.Path.Join(
         global::System.IO.Path.GetTempPath(), "mur-translate-" + Guid.NewGuid().ToString("N"));
     private readonly string _source;
 
     public TranslateCommandRuntimeTests()
     {
-        _source = global::System.IO.Path.Combine(_root, "Strings", "en-US");
+        _source = global::System.IO.Path.Join(_root, "Strings", "en-US");
         Directory.CreateDirectory(_source);
         foreach (var ns in new[] { "Resources", "Errors" })
         {
-            File.WriteAllText(global::System.IO.Path.Combine(_source, ns + ".resw"), """
+            File.WriteAllText(global::System.IO.Path.Join(_source, ns + ".resw"), """
                 <?xml version="1.0" encoding="utf-8"?>
                 <root>
                   <data name="Greeting" xml:space="preserve"><value>Hello</value></data>
@@ -239,7 +255,9 @@ public class TranslateCommandRuntimeTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+        // Best-effort cleanup of a temp folder: a leftover one must not fail the test.
+        try { Directory.Delete(_root, recursive: true); }
+        catch (IOException ex) { TestContext.Current.SendDiagnosticMessage($"Could not delete {_root}: {ex.Message}"); }
     }
 
     [Fact]
@@ -252,7 +270,7 @@ public class TranslateCommandRuntimeTests : IDisposable
 
         Assert.Equal(1, exitCode);
         Assert.Contains("none was found", stderr);
-        Assert.False(Directory.Exists(global::System.IO.Path.Combine(_root, "Strings", "fr-FR")));
+        Assert.False(Directory.Exists(global::System.IO.Path.Join(_root, "Strings", "fr-FR")));
     }
 
     [Fact]
@@ -268,7 +286,7 @@ public class TranslateCommandRuntimeTests : IDisposable
         var sourceFiles = ReswReader.ReadLocale(_source);
 
         var (exitCode, _, stderr) = Capture(() => TranslateCommand.RunAsync(
-            provider, sourceFiles, "en-US", ["fr-FR", "de-DE"], global::System.IO.Path.Combine(_root, "Strings"),
+            provider, sourceFiles, "en-US", ["fr-FR", "de-DE"], global::System.IO.Path.Join(_root, "Strings"),
             missingOnly: false, installed).GetAwaiter().GetResult());
 
         Assert.Equal(1, exitCode);
@@ -298,7 +316,7 @@ public class TranslateCommandRuntimeTests : IDisposable
     [Fact]
     public async Task Provider_WrapsAFailedStart_AndLaunchesTheCliItWasGiven()
     {
-        var missingCli = global::System.IO.Path.Combine(_root, "no-such-dir", "copilot.exe");
+        var missingCli = global::System.IO.Path.Join(_root, "no-such-dir", "copilot.exe");
         var provider = new CopilotTranslationProvider(cliPath: missingCli);
         var batch = new TranslationBatch
         {
@@ -315,18 +333,18 @@ public class TranslateCommandRuntimeTests : IDisposable
     public void StartFailureAfterABatchRan_KeepsTheFinishedTranslations()
     {
         // 26 keys make two batches in one namespace; the second fails to start.
-        var bigSource = global::System.IO.Path.Combine(_root, "Big", "en-US");
+        var bigSource = global::System.IO.Path.Join(_root, "Big", "en-US");
         Directory.CreateDirectory(bigSource);
         var data = string.Concat(Enumerable.Range(0, 26).Select(i =>
             $"<data name=\"Key{i:00}\" xml:space=\"preserve\"><value>Text {i}</value></data>"));
-        File.WriteAllText(global::System.IO.Path.Combine(bigSource, "Resources.resw"),
+        File.WriteAllText(global::System.IO.Path.Join(bigSource, "Resources.resw"),
             $"<?xml version=\"1.0\" encoding=\"utf-8\"?><root>{data}</root>");
         var calls = 0;
         var flaky = new MockTranslationProvider(batch => ++calls == 1
             ? new TranslationResult { Translations = batch.Entries.ToDictionary(e => e.Key, e => "fr " + e.Value) }
             : throw new CopilotRuntimeStartException(new InvalidOperationException("spawn timed out")));
         var bundled = new CopilotRuntimeResolution(CopilotRuntimeSource.Bundled, @"C:\mur", []);
-        var stringsDir = global::System.IO.Path.Combine(_root, "Big");
+        var stringsDir = global::System.IO.Path.Join(_root, "Big");
 
         var (exitCode, _, stderr) = Capture(() => TranslateCommand.RunAsync(
             flaky, ReswReader.ReadLocale(bigSource), "en-US", ["fr-FR"], stringsDir,
@@ -336,7 +354,7 @@ public class TranslateCommandRuntimeTests : IDisposable
         Assert.Equal(2, calls);
         Assert.DoesNotContain("could not start the Copilot runtime", stderr);
         Assert.Contains("spawn timed out", stderr);
-        var written = ReswReader.ReadLocale(global::System.IO.Path.Combine(stringsDir, "fr-FR"));
+        var written = ReswReader.ReadLocale(global::System.IO.Path.Join(stringsDir, "fr-FR"));
         Assert.Equal(25, Assert.Single(written).Entries.Count);
     }
 
