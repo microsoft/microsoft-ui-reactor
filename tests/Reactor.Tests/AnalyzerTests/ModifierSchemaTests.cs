@@ -116,7 +116,7 @@ public class ModifierSchemaTests
             .GetRoot(TestContext.Current.CancellationToken)
             .DescendantNodes().OfType<MethodDeclarationSyntax>().Where(m => m.Identifier.Text == "Apply");
         var methods = ReconcilerSource.ApplyModifiersFamily()
-            .Concat(ReconcilerSource.Methods("ApplyAccessibilityModifiers"))
+            .Concat(ReconcilerSource.ApplyAccessibilityFamily())
             .Concat(foreground);
 
         // `m` is the ElementModifiers bag, `a` the accessibility bag (ApplyAccessibilityModifiers).

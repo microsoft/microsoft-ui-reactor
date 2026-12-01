@@ -1157,10 +1157,12 @@ public class ModifierUnsetClearValueTests
     /// (<see cref="ReconcilerSource.ApplyModifiersFamily"/>) and its floors count arms across
     /// every helper; any other name is the method itself.
     /// </summary>
-    private static List<MethodDeclarationSyntax> ScannedMethodBodies(string methodName) =>
-        methodName == ReconcilerSource.ApplyModifiersName
-            ? ReconcilerSource.ApplyModifiersFamily()
-            : ReconcilerSource.Methods(methodName);
+    private static List<MethodDeclarationSyntax> ScannedMethodBodies(string methodName) => methodName switch
+    {
+        ReconcilerSource.ApplyModifiersName => ReconcilerSource.ApplyModifiersFamily(),
+        ReconcilerSource.ApplyAccessibilityModifiersName => ReconcilerSource.ApplyAccessibilityFamily(),
+        _ => ReconcilerSource.Methods(methodName),
+    };
 
     /// <summary>
     /// Methods the <c>ApplyModifiers</c> family hands the modifier bags to that are deliberately
