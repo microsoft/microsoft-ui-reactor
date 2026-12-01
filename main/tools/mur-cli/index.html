@@ -260,6 +260,17 @@ subscription and a signed-in <code>gh</code> CLI. The default model is <code>gpt
 You can also set it with the <code>COPILOT_MODEL</code> environment variable. Each
 translation is marked as an AI draft that needs review. See
 <a href="/microsoft-ui-reactor/main/guides/localization">Localization</a> for the full workflow.</p>
+<p><code>mur loc translate</code> also needs the Copilot runtime. The <code>mur</code> in the release
+skill kit doesn’t include it, and neither does a <code>mur</code> you build from source
+without network access. For those, install the Copilot CLI with
+<code>winget install GitHub.Copilot</code>. The command looks for a runtime in this order:</p>
+<ol>
+<li>The full path in <code>COPILOT_CLI_PATH</code>, if that variable is set.</li>
+<li>The runtime bundled with <code>mur</code>.</li>
+<li>A Copilot CLI installed with WinGet or by the GitHub CLI.</li>
+</ol>
+<p>An installed CLI must be a version that works with the runtime <code>mur</code> was built
+for. <code>mur doctor</code> shows which runtime the command uses.</p>
 <h2 id="help-for-ai-agents"><a class="blume-heading-anchor" href="#help-for-ai-agents">Help for AI agents</a></h2>
 <div class="blume-table-scroll" tabindex="0"><table>
 <thead>
@@ -311,7 +322,7 @@ with an error when you run them anywhere else.</p>
 </tr>
 <tr>
 <td><code>mur doctor</code></td>
-<td>Check the .NET SDK, <code>mur</code>, the local packages, the template pack, and the agent plugin. Add <code>--verbose</code> for more detail.</td>
+<td>Check the .NET SDK, <code>mur</code>, the local packages, the template pack, the Copilot runtime that <code>mur loc translate</code> uses, and the agent plugin. Add <code>--verbose</code> for more detail.</td>
 </tr>
 </tbody>
 </table></div>
