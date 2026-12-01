@@ -176,6 +176,10 @@ public sealed partial class Reconciler
     // What the layers below declared in this update's new and old renders.
     private ElementModifiers? _sharedLayersBelow;
     private ElementModifiers? _sharedLayersBelowOld;
+    // Whether a Border under this layer had its descriptor write Background this update. The descriptor
+    // writes its record brush (else its modifier) itself, outside the masked modifiers, so the layer
+    // above that declares Background writes its own again.
+    private bool _sharedBackgroundWrittenBelow;
 
     // Steady-state renders declare equal bags in both renders, so the merge usually costs nothing.
     private static ElementModifiers? UnionDeclared(ElementModifiers? a, ElementModifiers? b) =>
@@ -195,7 +199,7 @@ public sealed partial class Reconciler
         var above = UnionDeclared(layersAbove.Old, layersAbove.New);
         var belowNew = _sharedLayersBelow;
         var belowOld = _sharedLayersBelowOld;
-        if (above is null && belowNew is null && belowOld is null)
+        if (above is null && belowNew is null && belowOld is null && !_sharedBackgroundWrittenBelow)
             return (oldModifiers, modifiers, ModifierFamilies.None);
 
         var release = ModifierFamilies.None;
@@ -219,31 +223,23 @@ public sealed partial class Reconciler
                 release = rebuild & ~modifiers.PhysicalFamilies() & ~(belowNew?.DeclaredFamilies() ?? ModifierFamilies.None);
             }
         }
-        // A field an inner layer declares is kept when this layer dropped it, and written again where an
-        // inner layer changed it (its descriptor or arm wrote it) while this layer still declares it; a
-        // field the inner layers declare unchanged was not written underneath, so this layer leaves it
-        // (and any interaction override on it) alone. So is a field an inner layer dropped this update,
-        // when this layer still declares it. A composite family counts as a whole, since an inner write
-        // of any field rewrites the native property.
+        // A field an inner layer declares is kept when this layer dropped it. A field this layer still
+        // declares was masked underneath, so no inner arm wrote it and this layer leaves it (and any
+        // interaction override on it) alone, except a Background a Border's descriptor wrote itself. A
+        // composite family counts as a whole, since an inner write of any field rewrites the native
+        // property, and so does a family an inner layer dropped this update while this layer still
+        // declares it.
         if (oldModifiers is not null)
         {
             var belowFamilies = belowNew?.DeclaredFamilies() ?? ModifierFamilies.None;
             var families = belowFamilies;
-            if (belowNew is not null)
-            {
-                // Only a field this layer stopped writing is handed back, so a layer that dropped nothing skips it.
-                var handedBack = modifiers is null ? belowNew
-                    : oldModifiers.Equals(modifiers) ? null : belowNew.WithoutPropertiesOf(modifiers);
-                if (UnionDeclared(handedBack, belowNew.ChangedPropertiesSince(belowOld)) is { } strip)
-                    oldModifiers = oldModifiers.WithoutPropertiesOf(strip);
-            }
+            // Only a field this layer stopped writing is handed back, so a layer that dropped nothing skips it.
+            if (belowNew is not null && (modifiers is null || !oldModifiers.Equals(modifiers)))
+                oldModifiers = oldModifiers.WithoutPropertiesOf(modifiers is null ? belowNew : belowNew.WithoutPropertiesOf(modifiers));
+            if (_sharedBackgroundWrittenBelow && oldModifiers.Visual is { Background: not null } oldVisual)
+                oldModifiers = oldModifiers with { Visual = oldVisual with { Background = null } };
             if (belowOld is not null && modifiers is not null)
             {
-                // Only what the inner layers dropped: a field they still declare is the rule above's.
-                var droppedBelow = belowNew is null ? belowOld
-                    : belowOld.Equals(belowNew) ? null : belowOld.WithoutPropertiesOf(belowNew);
-                if (droppedBelow is not null)
-                    oldModifiers = oldModifiers.WithoutPropertiesOf(droppedBelow, modifiers);
                 var dropped = belowOld.DeclaredFamilies() & modifiers.DeclaredFamilies();
                 families |= dropped;
                 // No layer below declares the family any more, and the inner removal may have been masked,

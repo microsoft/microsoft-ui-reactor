@@ -523,7 +523,7 @@ public class ModifierSchemaTests
             .ToHashSet(StringComparer.Ordinal);
         Assert.Contains("Width", layered);        // positive controls: a bucket field and a root field
         Assert.Contains("IsEnabled", layered);
-        Assert.Empty(perLayer.Where(name => ModifierSchema.Find(name) is null));
+        Assert.DoesNotContain(perLayer, name => ModifierSchema.Find(name) is null);
         Assert.True(expected.SetEquals(layered),
             $"Layered by the generator but not expected: [{string.Join(", ", layered.Except(expected))}]; "
             + $"expected but not layered: [{string.Join(", ", expected.Except(layered))}].");

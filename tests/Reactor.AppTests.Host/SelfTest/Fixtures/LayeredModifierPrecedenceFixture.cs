@@ -95,6 +95,7 @@ internal static class LayeredModifierPrecedenceFixture
             CheckMixedMarginFamily();
             CheckFamilyTransitionsMatchFreshMount();
             CheckHoveredWrapperBackgroundSurvivesTargetChange();
+            CheckWrapperBackgroundOverBorderRecordChange();
             CheckRecordBaseUnderInlineEdges();
             return Task.CompletedTask;
         }
@@ -213,23 +214,60 @@ internal static class LayeredModifierPrecedenceFixture
         // The wrapper's active hover background survives an update that changes only the target.
         private void CheckHoveredWrapperBackgroundSurvivesTargetChange()
         {
-            using var reconciler = new Reconciler();
             var orange = new SolidColorBrush(Microsoft.UI.Colors.Orange);
-            Element Render(double width) => Flyout(Button("target", static () => { }).Background(Brushes[0]).Width(width),
-                    TextBlock("flyout")).Background(Brushes[2])
-                .InteractionStates(s => s.PointerOver(background: orange));
-            var initial = Render(100);
-            var button = (WinUI.Button)reconciler.Mount(initial, static () => { })!;
-            try
+            // Width-only, a masked change of the target's own background, and a fresh target brush every render
+            // while the wrapper drops an unrelated Width.
+            Run("WidthOnly", i => Flyout(Button("target", static () => { }).Background(Brushes[0]).Width(100 + 20.0 * i),
+                TextBlock("flyout")).Background(Brushes[2]));
+            Run("MaskedTargetBackground", i => Flyout(Button("target", static () => { }).Background(Brushes[i]),
+                TextBlock("flyout")).Background(Brushes[2]));
+            Run("FreshTargetBrushWrapperDropsWidth", i =>
             {
-                InteractionStateApplier.SimulatePointerOverForTests(button, true);
-                var entered = ColorOf(button.Background);
-                reconciler.Update(initial, Render(120), button, static () => { });
-                H.Check("LayeredPrecedence_HoveredWrapperBackground_SurvivesTargetChange",
-                    entered == orange.Color.ToString() && ColorOf(button.Background) == orange.Color.ToString(),
-                    $"entered={entered} updated={ColorOf(button.Background)}");
+                Element wrapper = Flyout(Button("target", static () => { }).Background("Red"), TextBlock("flyout")).Background(Brushes[2]);
+                return i == 0 ? wrapper.Width(120) : wrapper;
+            });
+
+            void Run(string name, Func<int, Element> render)
+            {
+                Element Hovered(int i) => render(i).InteractionStates(s => s.PointerOver(background: orange));
+                using var reconciler = new Reconciler();
+                var initial = Hovered(0);
+                var button = (WinUI.Button)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(button, true);
+                    var entered = ColorOf(button.Background);
+                    reconciler.Update(initial, Hovered(1), button, static () => { });
+                    H.Check($"LayeredPrecedence_HoveredWrapperBackground_{name}",
+                        entered == orange.Color.ToString() && ColorOf(button.Background) == orange.Color.ToString(),
+                        $"entered={entered} updated={ColorOf(button.Background)}");
+                }
+                finally { reconciler.UnmountChild(button); }
             }
-            finally { reconciler.UnmountChild(button); }
+        }
+
+        // A Border's descriptor writes its record Background itself, so the wrapper's background is written again over it.
+        private void CheckWrapperBackgroundOverBorderRecordChange()
+        {
+            void Run(string name, Func<Element, Element> inner)
+            {
+                Element Render(int i) => Flyout(inner(i == 0 ? Border(TextBlock("child")) : Border(TextBlock("child")) with { Background = Brushes[1] }),
+                    TextBlock("flyout")).Background(Brushes[2]);
+                using var reconciler = new Reconciler();
+                var initial = Render(0);
+                var border = (WinUI.Border)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    var mounted = ColorOf(border.Background);
+                    reconciler.Update(initial, Render(1), border, static () => { });
+                    H.Check($"LayeredPrecedence_WrapperBackgroundOverBorderRecord_{name}",
+                        mounted == Brushes[2].Color.ToString() && ColorOf(border.Background) == Brushes[2].Color.ToString(),
+                        $"mounted={mounted} updated={ColorOf(border.Background)}");
+                }
+                finally { reconciler.UnmountChild(border); }
+            }
+            Run("NoTargetModifier", static b => b);
+            Run("TargetModifier", static b => b.Background(Brushes[0]));
         }
 
         private string Expected(Shape shape, int value)

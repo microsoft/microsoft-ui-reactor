@@ -300,6 +300,7 @@ public sealed partial class Reconciler
         var savedLayerOwn = _sharedLayerOwn;
         var savedLayersBelow = _sharedLayersBelow;
         var savedLayersBelowOld = _sharedLayersBelowOld;
+        var savedBackgroundWrittenBelow = _sharedBackgroundWrittenBelow;
         try
         {
         // Merged only when a layer under this one reads it (SharedLayersDeclared).
@@ -307,6 +308,7 @@ public sealed partial class Reconciler
         _sharedLayerOwn = (oldModifiers, modifiers);
         _sharedLayersBelow = null;
         _sharedLayersBelowOld = null;
+        _sharedBackgroundWrittenBelow = false;
         // Publish the effective theme for the subtree now that we're committed to the
         // non-skip path — INSIDE the try so the finally restores it on every exit
         // (including an exception in the recursion below). Children recursed inside
@@ -743,6 +745,12 @@ public sealed partial class Reconciler
                 : UnionDeclared(savedLayersBelow, UnionDeclared(declaredBelow, modifiers));
             _sharedLayersBelowOld = modifierParent is null ? savedLayersBelowOld
                 : UnionDeclared(savedLayersBelowOld, UnionDeclared(declaredBelowOld, oldModifiers));
+            // BorderElement's descriptor writes Background from its record and its own (unmasked) modifier.
+            _sharedBackgroundWrittenBelow = modifierParent is null ? savedBackgroundWrittenBelow
+                : savedBackgroundWrittenBelow || _sharedBackgroundWrittenBelow
+                    || (oldEl is BorderElement oldBorderLayer && newEl is BorderElement newBorderLayer
+                        && (!ReferenceEquals(oldBorderLayer.Background, newBorderLayer.Background)
+                            || !ReferenceEquals(oldBorderLayer.Modifiers?.Background, newBorderLayer.Modifiers?.Background)));
             _retainsFlyoutInteractionStates = previouslyRetainedInteractionStates;
             _updatingInteractionStates = previousInteractionStates;
             _implicitSlot = previousImplicitSlot;
