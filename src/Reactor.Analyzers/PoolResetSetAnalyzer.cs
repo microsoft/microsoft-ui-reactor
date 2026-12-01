@@ -60,14 +60,14 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
         "Use .IsVisible(...) modifier instead of imperative .Set(Visibility = ...)";
 
     private static readonly LocalizableString VisibilityMessageFormat =
-        "'.Set(c => c.Visibility = ...)' is imperative and not reconciled; the value is lost on the next render or on pool reuse. Use the '.IsVisible(bool)' modifier instead.";
+        "'.Set(c => c.Visibility = ...)' is imperative and not reconciled; removing the callback does not undo the write, and '.IsVisible(...)' can overwrite it. Use the '.IsVisible(bool)' modifier instead.";
 
     private static readonly LocalizableString VisibilityDescription =
-        "Setting Visibility through '.Set(...)' bypasses the declarative modifier chain " +
-        "the reconciler re-applies each render, so the " +
-        "value survives the first render but disappears on the next reconcile or when the " +
-        "pooled control is reused. Use the '.IsVisible(bool)' modifier (or conditional " +
-        "inclusion) so visibility is reconciled every render.";
+        "Setting Visibility through '.Set(...)' bypasses the declarative modifier chain. " +
+        "The callback writes on mount and on updates, but removing it does not undo the " +
+        "write, and a declarative '.IsVisible(...)' can overwrite or clear the value. Use the " +
+        "'.IsVisible(bool)' modifier (or conditional inclusion) so visibility is reconciled " +
+        "every render.";
 
     private static readonly DiagnosticDescriptor VisibilityRule = new(
         VisibilityDiagnosticId,

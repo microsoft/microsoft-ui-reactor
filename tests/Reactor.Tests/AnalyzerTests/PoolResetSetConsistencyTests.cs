@@ -25,9 +25,9 @@ namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
 ///   3. <c>src/Reactor.Analyzers/ModifierTable.cs</c> — the common-modifier rows of
 ///      <c>Properties</c> and <c>AttachedProperties</c>.
 ///
-/// Two directions. Every common-modifier and attached row the analyzer maps must be cleared by
-/// <c>CleanElement</c>, so a pooled control never hands a modifier-written value to its next
-/// renter. And every property <c>CleanElement</c> clears that has a modifier must be classified,
+/// Two directions. Every attached row the analyzer maps must be cleared by <c>CleanElement</c>,
+/// so a pooled control never hands a modifier-written value to its next renter (the instance
+/// rows are covered by <c>ModifierUnsetClearValueTests.Every_Pool_Reset_Modifier_Is_Cleared_By_CleanElement</c>). And every property <c>CleanElement</c> clears that has a modifier must be classified,
 /// so <c>.Set(fe => fe.NewProp = ...)</c> is offered the modifier at edit time.
 /// </summary>
 /// <remarks>
@@ -89,29 +89,6 @@ public class PoolResetSetConsistencyTests
         ModifierTable.Properties
             .Where(entry => Microsoft.UI.Reactor.Analyzers.Modifiers.ModifierSchema.Find(entry.Key) is not null)
             .ToDictionary(entry => entry.Key, entry => entry.Value.Modifier, StringComparer.Ordinal);
-
-    [Fact]
-    public void Every_Common_Modifier_Row_Is_Reset_In_CleanElement()
-    {
-        var resetProps = ReadResetProperties();
-        var rows = CommonModifierRows();
-
-        // Non-vacuity floor: the 18 rows that used to report REACTOR_POOL_001 plus the
-        // content-alignment pair, IsHitTestVisible and the four fonts.
-        Assert.True(rows.Count >= 25, $"Only {rows.Count} common-modifier row(s) found in ModifierTable.Properties.");
-
-        var missing = rows.Keys
-            .Where(prop => !resetProps.Contains(prop))
-            .OrderBy(prop => prop, StringComparer.Ordinal)
-            .ToList();
-
-        Assert.True(
-            missing.Count == 0,
-            $"These ModifierTable.Properties rows are common modifiers but are NOT reset in " +
-            $"ElementPool.CleanElement: [{string.Join(", ", missing)}]. A pooled control would " +
-            "hand the modifier-written value to its next renter. Declare the receiver's pool reset " +
-            "in ModifierSchema and run tools/Reactor.ModifierGen.");
-    }
 
     [Fact]
     public void Every_Common_Modifier_Row_Has_A_Matching_Modifier()

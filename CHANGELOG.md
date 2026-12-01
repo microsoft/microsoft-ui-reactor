@@ -286,7 +286,9 @@ Conventions for contributors:
   `Background`, `IsEnabled` and the `AutomationProperties.*` setters, now report
   `REACTOR_MOD_002` (Info), with the same modifier suggestion and code fix. A build that treated
   the old warning as an error no longer fails on these writes. Suppressions of
-  `REACTOR_POOL_001` can be removed.
+  `REACTOR_POOL_001` can be removed. To keep failing the build on them, raise
+  `dotnet_diagnostic.REACTOR_MOD_002.severity` instead, which also covers the writes that already
+  reported `REACTOR_MOD_002`.
 
 - **`PathDataParser` is removed.** It only handled the absolute `M L A Q C Z` and relative
   `h v` commands that D3's `PathBuilder` emits, and silently skipped anything else. For that
@@ -310,11 +312,9 @@ Conventions for contributors:
   no longer keeps the previous renter's `.WithFlyout(...)` flyout. On any control, including a
   `Button`, dropping `.WithFlyout(...)` on an update now removes the flyout instead of leaving it
   attached, and when the control unmounts the flyout's content is unmounted with it, so
-  components inside it run their effect cleanups. `REACTOR_POOL_001` now also reports
-  `.Set(c => FlyoutBase.SetAttachedFlyout(c, ...))` on a pooled non-Button control and suggests
-  `.WithFlyout(element)`, with no code fix (`REACTOR_MOD_002` on a control the pool doesn't
-  recycle). Builds using `TreatWarningsAsErrors` may need to move those writes to
-  `.WithFlyout(...)` (issue #1753).
+  components inside it run their effect cleanups. `REACTOR_MOD_002` now also reports
+  `.Set(c => FlyoutBase.SetAttachedFlyout(c, ...))` on a non-Button control and suggests
+  `.WithFlyout(element)`, with no code fix (issue #1753).
 - `bootstrap.ps1` preserves the downloaded Copilot runtime's dot-files when packing
   `mur`, instead of failing Release packaging with NU5119 (issue #1507).
 

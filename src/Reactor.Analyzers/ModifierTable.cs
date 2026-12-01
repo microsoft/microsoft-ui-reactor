@@ -238,8 +238,8 @@ internal static class ModifierTable
     // The common modifiers' gate groups live in Modifiers/ModifierSchema.cs since spec 067 layer 1,
     // with each slot's controlGate written there. Each name is its receiver list
     // concatenated, which makes set inclusion equivalent to string inclusion: a superset gate
-    // *necessarily* has a name containing the narrower one (ControlBorderGridStack is a prefix of
-    // ControlBorderGridStackRelative, which is a prefix of the ...Text form).
+    // *necessarily* has a name containing the narrower one (ControlBorderGridStackRelative is a
+    // prefix of the ...Text form).
     //
     // So: compare what a gate CONTAINS, not what it is CALLED. Read ModifierInfo.ControlGate
     // and compare the type sets — that is what every check in

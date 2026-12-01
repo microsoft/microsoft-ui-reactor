@@ -135,7 +135,7 @@ internal static class SetLambdaHelpers
     /// <remarks>
     /// The invocation counterpart of <see cref="GetLambdaAssignments"/>, and deliberately
     /// scoped the same way: top-level statements only. An attached write nested inside an
-    /// <c>if</c> or a loop is equally lost on pool reuse, but matching those would report a
+    /// <c>if</c> or a loop equally has a modifier, but matching those would report a
     /// diagnostic on a body no code fix can convert, and the enclosing statement is where a
     /// reader would look anyway.
     /// </remarks>

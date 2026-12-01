@@ -42,8 +42,8 @@ public class ModifierGateIdentifierTests
         var groups = ModifierGateSource.DeclaredGroups;
         var slots = ModifierGateSource.GateSlots;
 
-        // Floors measured on ModifierTable.cs + ModifierSchema.cs: 10 declared string[] groups (one is
-        // the poolable-type mirror, which no gate references), 9 gate arguments across
+        // Floors measured on ModifierTable.cs + ModifierSchema.cs: 11 declared string[] groups (the
+        // poolable-type mirror and AppliedReportOrder are not gates), 9 gate arguments across
         // 5 distinct identifiers (14 across 7 until spec 067 §13 Q4 removed the poolResetGate slot).
         // They are a non-vacuity guard, not a target — raise them when the table grows, never lower
         // them to make a stalled reader pass.

@@ -422,8 +422,9 @@ order. This is a small allocation saving, not a bug. See
 
 #### REACTOR_VIS_001
 
-`.Set(c => c.Visibility = ...)` is not tracked, so the value is lost on the
-next render or when the control is reused. Use `.IsVisible(bool)`.
+`.Set(c => c.Visibility = ...)` is not tracked. Removing the callback does
+not undo the write, and `.IsVisible(...)` can overwrite it. Use
+`.IsVisible(bool)`.
 
 #### REACTOR_EVENT_001
 
