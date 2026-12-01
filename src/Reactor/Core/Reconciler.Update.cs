@@ -435,9 +435,9 @@ public sealed partial class Reconciler
                 && entry is V1Protocol.V1HandlerAdapter<CanvasElement, WinUI.Canvas> canvasAdapter
                 && canvasAdapter.IsBackedByDescriptor(CanvasElement.Descriptor))
                 InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(canvas, background);
-            if (oldForeground is not null || foreground is not null || preserveInteractionBrushes)
+            if (oldForeground is not null || foreground is not null || refreshesRestoreValues)
                 foregroundUpdate = ForegroundModifier.PrepareUpdate(entry, control, oldEl, newEl, oldForeground, foreground,
-                    preserveInteractionBrushes);
+                    refreshesRestoreValues);
             bool hasDeferredRelease = ReferenceEquals(_pendingFlyoutForegroundRelease.Control, control);
             UIElement v1Result;
             if (sharedFlyout && restoresOwnInteractionForeground && !hasDeferredRelease)

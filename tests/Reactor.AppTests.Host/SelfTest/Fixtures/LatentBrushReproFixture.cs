@@ -93,6 +93,24 @@ internal static class LatentBrushReproFixture
                 }
                 finally { reconciler.UnmountChild(text); }
             }
+            using (var reconciler = new Reconciler())
+            {
+                Element Rich(Brush typed, bool states) => Flyout(states
+                    ? RichTextBlock("target").Foreground(typed).InteractionStates(s => s.PointerOver(foreground: green))
+                    : RichTextBlock("target").Foreground(typed), TextBlock("flyout"));
+                var initial = Rich(Solid(Microsoft.UI.Colors.Black), states: true);
+                var rich = (WinUI.RichTextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(rich, true);
+                    var aliased = Rich(green, states: true);
+                    reconciler.Update(initial, aliased, rich, static () => { });
+                    reconciler.Update(aliased, Rich(green, states: false), rich, static () => { });
+                    H.Check("LatentBrush_FlyoutRichTextTypedAliasesHover_StatesDropped_KeepsDeclared", ReferenceEquals(rich.Foreground, green),
+                        $"foreground={ColorOf(rich.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(rich); }
+            }
         }
 
         // The target and the wrapper both declare a foreground; the wrapper's wins at mount. When the
