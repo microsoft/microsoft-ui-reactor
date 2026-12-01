@@ -110,13 +110,15 @@ jobs:
           # Issue #959: the spec 044 swallowed-error audit is a Markdown file
           # whose summary table is derived from its own rows and gated by
           # Reactor.Tests. An audit-only edit is pure .md, so it sets
-          # non-md=false and would skip every test job above — skipping the one
-          # gate that change type exists for. This output re-arms it.
+          # non-md=false and would skip unit-tests. This output re-arms the audit
+          # check in md-doc-gates.
           if echo "$files" | grep -qE '^docs/specs/044/swallowed-error-audit\.md$'; then
             echo "audit-ledger=true" >> "$GITHUB_OUTPUT"
           else
             echo "audit-ledger=false" >> "$GITHUB_OUTPUT"
           fi
+          # Issue #1167: edits to the CI build instructions can be Markdown-only
+          # and skip unit-tests. Run the reproduction check in md-doc-gates.
           if echo "$files" | grep -qE '^(\.github/PULL_REQUEST_TEMPLATE|CONTRIBUTING|AGENTS)\.md$'; then
             echo "ci-build-docs=true" >> "$GITHUB_OUTPUT"
           else
@@ -209,12 +211,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet test tests/ToolkitCompatibility.HeadlessTests/ToolkitCompatibility.HeadlessTests.csproj --no-restore
 
-  audit-ledger:
-    name: Audit ledger gate
+  md-doc-gates:
+    name: Markdown-only docs gates
     needs: changes
-    # Only when the audit doc changed *and* the full unit-test job was skipped
-    # for being Markdown-only — otherwise unit-tests already ran these facts.
-    if: needs.changes.outputs.audit-ledger == 'true' && needs.changes.outputs.non-md == 'false'
+    # The full unit-test job already runs both checks on non-Markdown changes.
+    if: >-
+      needs.changes.outputs.non-md == 'false' &&
+      (needs.changes.outputs.audit-ledger == 'true' || needs.changes.outputs.ci-build-docs == 'true')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -228,31 +231,19 @@ jobs:
 
       - name: Restore
         run: dotnet restore tests/Reactor.Tests/Reactor.Tests.csproj -p:Platform=x64
+
+      - name: Build test project
+        id: build
+        run: dotnet build tests/Reactor.Tests/Reactor.Tests.csproj --no-restore -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true
 
       - name: Test (swallowed-error audit ledger)
-        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-restore -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true --filter-class "*SwallowedErrorAudit*"
-
-  ci-build-docs:
-    name: CI build reproduction docs
-    needs: changes
-    # The full unit-test job already runs this check for non-Markdown changes.
-    if: needs.changes.outputs.ci-build-docs == 'true' && needs.changes.outputs.non-md == 'false'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: |
-            10.0.x
-            11.0.x
-
-      - name: Restore
-        run: dotnet restore tests/Reactor.Tests/Reactor.Tests.csproj -p:Platform=x64
+        if: needs.changes.outputs.audit-ledger == 'true'
+        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-build -p:Platform=x64 --filter-class "*SwallowedErrorAudit*"
 
       - name: Test (CI build reproduction docs)
-        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-restore -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true --filter-class "*CiBuildReproductionTests*"
+        # An audit test failure should still let this check report its result.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.ci-build-docs == 'true' }}
+        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-build -p:Platform=x64 --filter-class "*CiBuildReproductionTests*"
 
   integration-tests:
     name: Integration Tests

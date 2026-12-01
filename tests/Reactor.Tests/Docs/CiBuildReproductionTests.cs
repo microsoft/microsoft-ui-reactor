@@ -9,15 +9,20 @@ public sealed class CiBuildReproductionTests
 {
     private const string WorkflowPath = ".github/workflows/ci.yml";
 
+    private static readonly string[] ReproductionDocuments =
+    [
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        "CONTRIBUTING.md",
+        "AGENTS.md",
+    ];
+
+    public static TheoryData<string> DocumentPaths() => new(ReproductionDocuments);
+
     [Theory]
-    [InlineData(".github/PULL_REQUEST_TEMPLATE.md")]
-    [InlineData("CONTRIBUTING.md")]
-    [InlineData("AGENTS.md")]
+    [MemberData(nameof(DocumentPaths))]
     public void Documented_commands_match_the_build_solution_job(string path)
     {
-        var root = RepoRootFinder.FindRepoRoot();
-        Assert.NotNull(root);
-
+        var root = FindRepoRoot();
         var expected = ReadCiCommands(root).Select(NormalizeCommand).ToArray();
         var markdown = File.ReadAllText(Path.Combine(root, path)).ReplaceLineEndings("\n");
         var documented = path == "CONTRIBUTING.md"
@@ -27,45 +32,125 @@ public sealed class CiBuildReproductionTests
         Assert.Equal(expected, documented.Select(NormalizeCommand).ToArray());
     }
 
-    private static string[] ReadCiCommands(string root)
+    [Fact]
+    public void Workflow_runs_the_gate_for_markdown_only_changes_to_the_recipes()
+    {
+        var jobs = ReadCiJobs(FindRepoRoot());
+        var changes = Assert.IsType<YamlMappingNode>(jobs["changes"]);
+        var outputs = Assert.IsType<YamlMappingNode>(changes["outputs"]);
+        Assert.Equal("${{ steps.filter.outputs.ci-build-docs }}", RequiredScalar(outputs, "ci-build-docs"));
+        Assert.Equal("${{ steps.filter.outputs.audit-ledger }}", RequiredScalar(outputs, "audit-ledger"));
+
+        var filter = Assert.Single(ReadSteps(changes), step => Scalar(step, "id") == "filter");
+        var filterScript = RequiredScalar(filter, "run").ReplaceLineEndings("\n");
+        var pathFilter = Regex.Match(filterScript,
+            """(?m)^[ \t]*if echo "\$files" \| grep -qE '(?<pattern>[^'\n]+)'; then[ \t]*\n""" +
+            """[ \t]*echo "ci-build-docs=true" >> "\$GITHUB_OUTPUT"[ \t]*\n[ \t]*else[ \t]*\n""" +
+            """[ \t]*echo "ci-build-docs=false" >> "\$GITHUB_OUTPUT"[ \t]*$""");
+        Assert.True(pathFilter.Success, "The change filter must set ci-build-docs from a path match.");
+        var pattern = pathFilter.Groups["pattern"].Value;
+        foreach (var path in ReproductionDocuments)
+        {
+            Assert.Matches(pattern, path);
+        }
+        Assert.DoesNotMatch(pattern, "README.md");
+
+        var job = Assert.IsType<YamlMappingNode>(jobs["md-doc-gates"]);
+        Assert.Equal("changes", RequiredScalar(job, "needs"));
+        Assert.Equal(
+            "needs.changes.outputs.non-md == 'false' && " +
+            "(needs.changes.outputs.audit-ledger == 'true' || needs.changes.outputs.ci-build-docs == 'true')",
+            ReadCondition(job));
+
+        var steps = ReadSteps(job).ToArray();
+        var build = Assert.Single(steps, step => Scalar(step, "id") == "build");
+        Assert.StartsWith("dotnet build tests/Reactor.Tests/Reactor.Tests.csproj ", RequiredScalar(build, "run"));
+        var testSteps = steps[(Array.IndexOf(steps, build) + 1)..];
+        AssertGateStep(testSteps, "Test (swallowed-error audit ledger)",
+            "needs.changes.outputs.audit-ledger == 'true'", "SwallowedErrorAudit");
+        AssertGateStep(testSteps, "Test (CI build reproduction docs)",
+            "!cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.ci-build-docs == 'true'",
+            nameof(CiBuildReproductionTests));
+    }
+
+    private static string FindRepoRoot()
+    {
+        var root = RepoRootFinder.FindRepoRoot();
+        Assert.NotNull(root);
+        return root;
+    }
+
+    private static YamlMappingNode ReadCiJobs(string root)
     {
         using var reader = File.OpenText(Path.Combine(root, WorkflowPath));
         var workflow = new YamlStream();
         workflow.Load(reader);
 
         var workflowRoot = Assert.IsType<YamlMappingNode>(workflow.Documents.Single().RootNode);
-        var jobs = Assert.IsType<YamlMappingNode>(workflowRoot["jobs"]);
+        return Assert.IsType<YamlMappingNode>(workflowRoot["jobs"]);
+    }
+
+    private static string[] ReadCiCommands(string root)
+    {
+        var jobs = ReadCiJobs(root);
         var buildJob = Assert.IsType<YamlMappingNode>(jobs["build-solution"]);
-        var steps = Assert.IsType<YamlSequenceNode>(buildJob["steps"])
-            .Children.Select(step => Assert.IsType<YamlMappingNode>(step))
-            .ToArray();
+        var steps = ReadSteps(buildJob).ToArray();
         var buildSteps = steps
-            .Where(step => StepName(step) is "Restore" or "Build")
+            .Where(step => Scalar(step, "name") is "Restore" or "Build")
             .ToArray();
 
-        Assert.Equal(["Restore", "Build"], buildSteps.Select(StepName).ToArray());
+        Assert.Equal(["Restore", "Build"], buildSteps.Select(step => Scalar(step, "name")).ToArray());
 
         var interveningRuns = steps
-            .SkipWhile(step => StepName(step) != "Restore")
+            .SkipWhile(step => Scalar(step, "name") != "Restore")
             .Skip(1)
-            .TakeWhile(step => StepName(step) != "Build")
+            .TakeWhile(step => Scalar(step, "name") != "Build")
             .Where(step => step.Children.ContainsKey("run"))
-            .Select(step => StepName(step) ?? "(unnamed step)")
+            .Select(step => Scalar(step, "name") ?? "(unnamed step)")
             .ToArray();
         Assert.True(interveningRuns.Length == 0,
             $"Unexpected run step(s) between Restore and Build in {WorkflowPath} ({string.Join(", ", interveningRuns)}).");
 
         return buildSteps.Select(step =>
         {
-            var run = Assert.IsType<YamlScalarNode>(step["run"]).Value?.Trim();
-            Assert.True(!string.IsNullOrEmpty(run) && !run.Contains('\r') && !run.Contains('\n'),
-                $"Expected a single command in {WorkflowPath}, build-solution → {StepName(step)}.");
-            return run!;
+            var run = RequiredScalar(step, "run").Trim();
+            Assert.True(run.Length > 0 && !run.Contains('\r') && !run.Contains('\n'),
+                $"Expected a single command in {WorkflowPath}, build-solution → {Scalar(step, "name")}.");
+            return run;
         }).ToArray();
     }
 
-    private static string? StepName(YamlMappingNode step) =>
-        step.Children.TryGetValue("name", out var name) ? (name as YamlScalarNode)?.Value : null;
+    private static IEnumerable<YamlMappingNode> ReadSteps(YamlMappingNode job) =>
+        Assert.IsType<YamlSequenceNode>(job["steps"]).Children.Select(step => Assert.IsType<YamlMappingNode>(step));
+
+    private static string? Scalar(YamlMappingNode node, string key) =>
+        node.Children.TryGetValue(key, out var value) ? (value as YamlScalarNode)?.Value : null;
+
+    private static string RequiredScalar(YamlMappingNode node, string key)
+    {
+        var value = Scalar(node, key);
+        Assert.True(value is not null, $"Expected a scalar '{key}' in {WorkflowPath}.");
+        return value;
+    }
+
+    private static string ReadCondition(YamlMappingNode node)
+    {
+        var condition = RequiredScalar(node, "if").Trim();
+        if (condition.StartsWith("${{", StringComparison.Ordinal) && condition.EndsWith("}}", StringComparison.Ordinal))
+        {
+            condition = condition[3..^2];
+        }
+        return Regex.Replace(condition.Trim(), @"\s+", " ");
+    }
+
+    private static void AssertGateStep(YamlMappingNode[] steps, string name, string condition, string filterClass)
+    {
+        var step = Assert.Single(steps, step => Scalar(step, "name") == name);
+        Assert.Equal(condition, ReadCondition(step));
+        var command = RequiredScalar(step, "run");
+        Assert.StartsWith("dotnet test tests/Reactor.Tests/Reactor.Tests.csproj ", command);
+        Assert.Matches($"""(?:^|\s)--filter-class\s+"\*{filterClass}\*"(?:\s|$)""", command);
+    }
 
     private static IEnumerable<string> ReadInlineCommands(string markdown, string path)
     {
@@ -90,8 +175,11 @@ public sealed class CiBuildReproductionTests
 
     private static IEnumerable<string> ReadFencedCommands(string markdown)
     {
-        var section = Regex.Match(markdown, @"(?m)^### Reproducing the CI build gate[ \t]*\n([\s\S]*?)(?=^#{1,3} |\z)");
-        var block = Regex.Match(section.Groups[1].Value, @"(?m)^```[^\n]*\n([\s\S]*?)^```[ \t]*$");
+        // Stop at the next heading only while looking for the opening fence.
+        var block = Regex.Match(markdown,
+            @"(?m)^### Reproducing the CI build gate[ \t]*\n" +
+            @"(?:^(?!#{1,3}[ \t]|```)[^\n]*\n)*" +
+            @"^```[^\n]*\n([\s\S]*?)^```[ \t]*$");
         Assert.True(block.Success, "Could not find the CI build reproduction code block in CONTRIBUTING.md.");
         return block.Groups[1].Value.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Where(line => !line.StartsWith('#'));
