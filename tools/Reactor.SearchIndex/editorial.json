@@ -367,7 +367,7 @@
     "keywords": ["expandable settings", "settings group", "nested settings", "preferences page", "windows settings", "community toolkit"],
     "relatedControls": ["SettingsCard", "Expander"],
     "nugetPackage": "Microsoft.UI.Reactor.Advanced",
-    "usings": ["Microsoft.UI.Reactor.Advanced.Factories"],
+    "usings": ["Microsoft.UI.Reactor.Advanced", "Microsoft.UI.Reactor.Advanced.Factories"],
     "docs": [
       { "title": "Settings cards guide", "uri": "https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/guide/settings-cards.md#settings-expanders" }
     ]

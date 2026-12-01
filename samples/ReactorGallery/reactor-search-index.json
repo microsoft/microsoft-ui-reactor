@@ -2717,6 +2717,7 @@
       "apiNamespace": "Microsoft.UI.Reactor",
       "nugetPackage": "Microsoft.UI.Reactor.Advanced",
       "usings": [
+        "Microsoft.UI.Reactor.Advanced",
         "Microsoft.UI.Reactor.Advanced.Factories"
       ],
       "galleryRoute": "settings-expander",

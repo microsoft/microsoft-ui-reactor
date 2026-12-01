@@ -1821,6 +1821,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     sb.AppendLine($"                    if (ReferenceEquals({prop}, __owned)) {clear};");
                 sb.AppendLine("                    return;");
                 sb.AppendLine("                }");
+                // An empty element mounted nothing but wrote null; release that local null.
+                sb.AppendLine($"                if (__o.{slot.Name} is not null && {prop} is null) {clear};");
                 if (slot.TextProp is { } text)
                 {
                     // Text-or-element: with no element the text is a native string. An empty

@@ -55,13 +55,15 @@ internal static class ToolkitSettingsTestKit
     };
 
     internal static void Noop() { }
+}
 
-    internal sealed class RelayCommand(Action run) : global::System.Windows.Input.ICommand
-    {
-        public event EventHandler? CanExecuteChanged { add { } remove { } }
-        public bool CanExecute(object? parameter) => true;
-        public void Execute(object? parameter) => run();
-    }
+// Partial and top-level so CsWinRT generates its WinRT wrapper under NativeAOT: it is passed to
+// ButtonBase.Command.
+internal sealed partial class ToolkitSettingsRelayCommand(Action run) : global::System.Windows.Input.ICommand
+{
+    public event EventHandler? CanExecuteChanged { add { } remove { } }
+    public bool CanExecute(object? parameter) => true;
+    public void Execute(object? parameter) => run();
 }
 
 /// <summary>A card mounts the Toolkit template, keeps a string header and description native,
@@ -206,6 +208,18 @@ internal sealed class ToolkitSettingsCardHeaderOwnershipFixture(Harness h) : Sel
             H.Check("ToolkitSettings_Ownership_EmptyToNullRestoresText",
                 emptyHidesText && card.Header as string == "Kept", $"empty={emptyHidesText} header={card.Header}");
 
+            // With no text, unsetting the empty element releases its local null, so a styled
+            // header shows again.
+            var styled = new Style(typeof(Wct.SettingsCard));
+            styled.Setters.Add(new Setter(Wct.SettingsCard.HeaderProperty, "Styled"));
+            card.Style = styled;
+            await Update(current with { HeaderContent = Empty(), Header = null });
+            var emptyHidesStyle = card.Header is null;
+            await Update(current with { HeaderContent = null, Header = null });
+            H.Check("ToolkitSettings_Ownership_EmptyToUnsetReleasesTheStyle",
+                emptyHidesStyle && card.Header as string == "Styled", $"empty={emptyHidesStyle} header={card.Header}");
+            card.ClearValue(FrameworkElement.StyleProperty);
+
             // The action icon follows the same rule: a foreign icon is neither reconciled nor
             // unmounted, and removing the owned icon leaves the foreign one in place.
             int foreignIconCleanups = 0;
@@ -325,7 +339,7 @@ internal sealed class ToolkitSettingsCardClickableFixture(Harness h) : SelfTestF
 
             // A native command set through .Set(...) runs on Invoke as it does on a click.
             var nativeRuns = 0;
-            var nativeCommand = new ToolkitSettingsTestKit.RelayCommand(() => nativeRuns++);
+            var nativeCommand = new ToolkitSettingsRelayCommand(() => nativeRuns++);
             int finalClicks = 0;
             await Update((current with { OnClick = () => finalClicks++ }).IsEnabled(true).Set(c => c.Command = nativeCommand));
             ToolkitSettingsTestKit.Invoker(card)?.Invoke();
