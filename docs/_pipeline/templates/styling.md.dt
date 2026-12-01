@@ -109,7 +109,8 @@ On `Border`, `with { Background = brush }` overrides `.Background(Theme.X)`.
 Changing that record value back to `null` restores the themed brush, including
 on reused controls, or restores a still-present `.Background(brush)` modifier.
 Likewise, removing a `.Background(brush)` modifier restores a record brush that
-is still set.
+is still set. While both are set, the concrete `.Background(brush)` modifier wins
+over the record value, on mount and on every update.
 A native `.Set(b => b.Background = brush)` also overrides the themed brush.
 
 ## Signal colors

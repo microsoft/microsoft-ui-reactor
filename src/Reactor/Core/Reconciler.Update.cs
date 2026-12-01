@@ -419,7 +419,7 @@ public sealed partial class Reconciler
                 if (!Equals(oldBorder.Background, newBorder.Background)
                     || !Equals(oldBorder.Modifiers?.Background, newBorder.Modifiers?.Background))
                     InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(border,
-                        (object?)newBorder.Background ?? newBorder.Modifiers?.Background ?? DependencyProperty.UnsetValue);
+                        (object?)newBorder.Modifiers?.Background ?? newBorder.Background ?? DependencyProperty.UnsetValue);
                 // The conditional BorderBrush entry only writes non-null values.
                 if (newBorder.BorderBrush is { } borderBrush && !Equals(oldBorder.BorderBrush, borderBrush))
                     InteractionStateApplier.UpdateInteractionBorderBrushRestoreValue(border, borderBrush);
@@ -685,7 +685,7 @@ public sealed partial class Reconciler
         if (newEl.InteractionStates is not null)
             InteractionStateApplier.ApplyInteractionStates(target, newEl.InteractionStates);
         else if (clearsInteractionStates)
-            InteractionStateApplier.ClearInteractionStates(target);
+            InteractionStateApplier.ClearInteractionStatesForUpdate(target, modifiers);
         else if (outerRetainsInteractionStates && !replacedControl)
             InteractionStateApplier.PreserveUpdatedBorderBrush(target);
 

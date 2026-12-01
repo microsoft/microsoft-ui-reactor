@@ -4652,11 +4652,12 @@ public partial record BorderElement(Element? Child) : Element
         => d.OneWay<(Brush? Record, Brush? Modifier)>(
             // The modifier is part of the value so removing it (or the record) rewrites the
             // remaining brush here, before native setters run. ApplyModifiers skips unchanged
-            // brushes and leaves the clear of a modifier this entry saw to it.
+            // brushes and leaves the clear of a modifier this entry saw to it. A `.Background()`
+            // modifier wins over the record's Background, as it does at mount.
             static e => e.Background is null && e.Modifiers?.Background is null
                 ? Optional<(Brush? Record, Brush? Modifier)>.Unset
                 : (e.Background, e.Modifiers?.Background),
-            static (border, brushes) => border.Background = brushes.Record ?? brushes.Modifier,
+            static (border, brushes) => border.Background = brushes.Modifier ?? brushes.Record,
             WinUI.Border.BackgroundProperty)
         // Tell the reconciler the removed modifier was handled here, so ApplyModifiers keeps the
         // brush this entry restored. A custom handler for BorderElement never marks it.

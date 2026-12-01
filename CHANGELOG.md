@@ -308,6 +308,22 @@ Conventions for contributors:
 
 ### Fixed
 
+- **Reusing a brush instance no longer leaves a hover brush on screen, and a `Border`'s
+  `.Background()` modifier always wins over its record `Background` (issue #1780).** The modifier
+  apply arms skip a brush that is the same instance as last render, so these bugs only showed up
+  for a cached brush, not a fluent `.Background("Blue")`:
+  - Removing `.InteractionStates()` while hovered left the hover `Background` or `BorderBrush`
+    in place. `ClearInteractionStates` now puts the declared or captured normal brush back on any
+    brush still showing the state's brush.
+  - The same happened to the foreground of a flyout's target when only the target dropped its
+    states and the flyout wrapper declared `.Foreground(brush)`.
+  - `Border(child).Background(brush) with { Background = record }` mounted with the modifier
+    colour, but an unrelated update could switch it to the record colour.
+
+  **Contract change:** while both are set, the concrete `.Background(brush)` modifier now wins
+  over the record `Background` on every update, as it already did at mount. Before, whichever had
+  changed last won.
+
 - Samples built from source now compile Reactor source mapping whenever an app using the
   package would, which by default means Debug builds, so DevTools shows the C# line that
   created each element (spec 010). `samples/Directory.Build.targets` wires

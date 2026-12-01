@@ -159,6 +159,14 @@ internal static class InteractionStateApplier
         _ => null,
     };
 
+    private static DependencyProperty? GetBackgroundProperty(FrameworkElement element) => element switch
+    {
+        WinUI.Panel => WinUI.Panel.BackgroundProperty,
+        WinUI.Control => WinUI.Control.BackgroundProperty,
+        WinUI.Border => WinUI.Border.BackgroundProperty,
+        _ => null,
+    };
+
     /// <summary>
     /// Sets up or updates InteractionStates on an element. Registers pointer event handlers
     /// on first setup; updates cached config on subsequent calls.
@@ -191,16 +199,31 @@ internal static class InteractionStateApplier
     /// </summary>
     internal static void ClearInteractionStates(UIElement uie, bool restoreBrushes = false)
     {
-        if (Reconciler.GetCompositionState(uie) is not { InteractionTracker: { } tracker } composition) return;
-        composition.InteractionTracker = null;
-        Interlocked.Decrement(ref s_interactionTrackerCount);
+        if (DetachInteractionTracker(uie) is not { } tracker) return;
 
         // A control unmounted mid-hover still carries the state's brushes. Put the normal ones back,
-        // so a pooled control does not hand a hover color to its next renter. Not on an update that
-        // drops the states: ApplyModifiers has already written that update's brushes.
+        // so a pooled control does not hand a hover color to its next renter.
         if (restoreBrushes && uie is FrameworkElement fe)
             ApplyInteractionBrushes(fe, tracker, values: null);
+    }
 
+    /// <summary>
+    /// Removes InteractionStates on an update that drops them. ApplyModifiers has written every brush
+    /// whose declaration changed, but one it skipped (the same instance as last render, or declared on
+    /// another layer of a shared flyout target) can still show the state's brush, so this puts the
+    /// <paramref name="declared"/> brush, or the captured normal one, back there.
+    /// </summary>
+    internal static void ClearInteractionStatesForUpdate(UIElement uie, ElementModifiers? declared)
+    {
+        if (DetachInteractionTracker(uie) is { } tracker && uie is FrameworkElement fe)
+            RestoreCoveredBrushes(fe, tracker, declared);
+    }
+
+    private static InteractionStateTracker? DetachInteractionTracker(UIElement uie)
+    {
+        if (Reconciler.GetCompositionState(uie) is not { InteractionTracker: { } tracker } composition) return null;
+        composition.InteractionTracker = null;
+        Interlocked.Decrement(ref s_interactionTrackerCount);
         uie.PointerEntered -= OnInteractionPointerEntered;
         uie.PointerExited -= OnInteractionPointerExited;
         uie.PointerPressed -= OnInteractionPointerPressed;
@@ -208,6 +231,38 @@ internal static class InteractionStateApplier
         uie.PointerCaptureLost -= OnInteractionPointerCaptureLost;
         uie.GotFocus -= OnInteractionGotFocus;
         uie.LostFocus -= OnInteractionLostFocus;
+        return tracker;
+    }
+
+    // Only a property that still shows the state's active brush is touched: anything else on it was
+    // written after the state took over and stands.
+    private static void RestoreCoveredBrushes(FrameworkElement fe, InteractionStateTracker tracker, ElementModifiers? declared)
+    {
+        if (tracker.BackgroundOverrideApplied && GetBackgroundProperty(fe) is { } background)
+            RestoreCoveredBrush(fe, background, declared?.Background, ref tracker.NormalBackground, ref tracker.ActiveBackground,
+                ref tracker.BackgroundOverrideApplied);
+        if (tracker.ForegroundOverrideApplied && ForegroundModifier.GetProperty(fe) is { } foreground)
+            RestoreCoveredBrush(fe, foreground, declared?.Foreground, ref tracker.NormalForeground, ref tracker.ActiveForeground,
+                ref tracker.ForegroundOverrideApplied);
+        if (tracker.BorderBrushOverrideApplied && GetBorderBrushProperty(fe) is { } border
+            && ReferenceEquals(fe.ReadLocalValue(border), tracker.ActiveBorderBrush))
+        {
+            if (declared?.BorderBrush is { } declaredBorder)
+                fe.SetValue(border, declaredBorder);
+            else if (tracker.NormalBorderBrushHasLocalValue)
+                fe.SetValue(border, tracker.NormalBorderBrush);
+            else
+                fe.ClearValue(border);
+        }
+    }
+
+    private static void RestoreCoveredBrush(FrameworkElement fe, DependencyProperty dp, Brush? declared,
+        ref object? normalLocal, ref Brush? activeBrush, ref bool overrideApplied)
+    {
+        if (declared is not null && ReferenceEquals(fe.ReadLocalValue(dp), activeBrush))
+            fe.SetValue(dp, declared);
+        else
+            ApplyInteractionBrush(fe, dp, stateBrush: null, ref normalLocal, ref activeBrush, ref overrideApplied);
     }
 
     private static void OnInteractionPointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
@@ -323,13 +378,7 @@ internal static class InteractionStateApplier
     /// </summary>
     private static void ApplyInteractionBrushes(FrameworkElement fe, InteractionStateTracker tracker, InteractionStateValues? values)
     {
-        var backgroundProperty = fe switch
-        {
-            WinUI.Panel => WinUI.Panel.BackgroundProperty,
-            WinUI.Control => WinUI.Control.BackgroundProperty,
-            WinUI.Border => WinUI.Border.BackgroundProperty,
-            _ => null,
-        };
+        var backgroundProperty = GetBackgroundProperty(fe);
         if (backgroundProperty is not null)
             ApplyInteractionBrush(fe, backgroundProperty, values?.Background,
                 ref tracker.NormalBackground, ref tracker.ActiveBackground, ref tracker.BackgroundOverrideApplied);

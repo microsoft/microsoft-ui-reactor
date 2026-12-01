@@ -6,9 +6,11 @@ using WinUI = Microsoft.UI.Xaml.Controls;
 namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 
 /// <summary>
-/// Repro for the spec 067 §13 Q5 investigation: the brush apply arms skip a reference-equal brush, so an
-/// author who passes the same brush instance every render hits the paths that rely on a fresh brush being
-/// written. Each case runs with a shared instance (the suspected bug) and with fresh brushes (the control).
+/// Issue #1780: the brush apply arms skip a brush that is the same instance as last render, so an
+/// author who reuses one brush instance hits every path that relied on a fresh brush being written:
+/// removing hovered states, a flyout target dropping its states under a wrapper's foreground, and a
+/// Border's record Background against its modifier. Each case runs with a shared instance (the
+/// regression) and with fresh brushes (the control, which passed before the fix too).
 /// </summary>
 internal static class LatentBrushReproFixture
 {
@@ -22,8 +24,31 @@ internal static class LatentBrushReproFixture
                 CheckPanelStatesRemovedWhileHovered(kind, shared);
                 CheckTextStatesRemovedWhileHovered(kind, shared);
                 CheckBorderRecordAndModifier(kind, shared);
+                CheckFlyoutTargetDropsStates(kind, shared);
             }
             return Task.CompletedTask;
+        }
+
+        // Only the flyout's target owns the states and only the wrapper declares the foreground. The
+        // target's update clears its tracker before the wrapper's modifiers run on the same control.
+        private void CheckFlyoutTargetDropsStates(string kind, bool shared)
+        {
+            using var reconciler = new Reconciler();
+            var black = Solid(Microsoft.UI.Colors.Black);
+            Brush Normal() => shared ? black : Solid(Microsoft.UI.Colors.Black);
+            var initial = Flyout(TextBlock("target").InteractionStates(s => s.PointerOver(foreground: Solid(Microsoft.UI.Colors.Green))),
+                TextBlock("flyout")).Foreground(Normal());
+            var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                InteractionStateApplier.SimulatePointerOverForTests(text, true);
+                H.Check($"LatentBrush_{kind}_FlyoutTargetHoverEntered", ColorOf(text.Foreground) == Microsoft.UI.Colors.Green,
+                    $"foreground={ColorOf(text.Foreground)}");
+                reconciler.Update(initial, Flyout(TextBlock("target"), TextBlock("flyout")).Foreground(Normal()), text, static () => { });
+                H.Check($"LatentBrush_{kind}_FlyoutTargetDropsStates_ForegroundBack", ColorOf(text.Foreground) == Microsoft.UI.Colors.Black,
+                    $"foreground={ColorOf(text.Foreground)}");
+            }
+            finally { reconciler.UnmountChild(text); }
         }
 
         private static SolidColorBrush Solid(global::Windows.UI.Color color) => new(color);
