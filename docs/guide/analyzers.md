@@ -86,7 +86,6 @@ which rules have a code fix. Select an ID to read more about it.
 | [REACTOR_PERF_001](#reactor_perf_001) | Reactor.Performance | Info | Yes | `.Width(...)` and `.Height(...)` are chained where one `.Size(...)` call would do. |
 | [REACTOR_PERF_FUNCREF](#reactor_perf_funcref) | Reactor.Performance | Info | Yes | A `Command` is created in `Render` without `UseMemo`. |
 | [REACTOR_PERSIST_001](#reactor_persist_001) | Reactor.Persistence | Warning | Yes | `UsePersisted` has no explicit scope. |
-| [REACTOR_POOL_001](#reactor_pool_001) | Reactor.Pool | Warning | Yes | `.Set(...)` writes a property that is reset when the control is pooled. |
 | [REACTOR_REF_001](#reactor_ref_001) | Reactor.Reference | Warning | | `ElementRef.Current` is read to set a reference property. |
 | [REACTOR_STATE_001](#reactor_state_001) | Reactor.State | Warning | | A component implements `INotifyPropertyChanged`, which Reactor ignores. |
 | [REACTOR_THEME_001](#reactor_theme_001) | Reactor.Style | Warning | Yes | A color is hard-coded instead of using a theme token. |
@@ -402,6 +401,11 @@ during mount and update. Removing the callback alone leaves previous writes
 in place. A declarative modifier can still overwrite or clear the same
 property during reconciliation. Use the modifier instead.
 
+This rule replaces `REACTOR_POOL_001`, which reported the same writes as a
+Warning on pooled controls. That rule is retired: returning a control to
+the pool does not lose a `.Set` write, because the next mount runs the
+callback again.
+
 #### REACTOR_MOD_003
 
 The modifier does nothing on this control type. For example, `.Background`
@@ -416,16 +420,11 @@ The code fix makes the change and keeps the arguments in their original
 order. This is a small allocation saving, not a bug. See
 [Analyzer architecture](analyzer-architecture.md#combined-sizing-without-extra-copies).
 
-#### REACTOR_POOL_001
-
-`.Set(...)` writes a property that Reactor resets when it returns the
-control to the pool. The value is lost on a later render. Use the matching
-modifier. See [Element pooling](element-pool.md).
-
 #### REACTOR_VIS_001
 
-`.Set(c => c.Visibility = ...)` is not tracked, so the value is lost on the
-next render or when the control is reused. Use `.IsVisible(bool)`.
+`.Set(c => c.Visibility = ...)` is not tracked. Removing the callback does
+not undo the write, and `.IsVisible(...)` can overwrite it. Use
+`.IsVisible(bool)`.
 
 #### REACTOR_EVENT_001
 

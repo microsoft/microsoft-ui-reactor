@@ -22,7 +22,7 @@ namespace Microsoft.UI.Reactor.Analyzers.Modifiers;
 /// </para>
 /// <para>
 /// The analyzer facts (<see cref="ModifierSlot.AnalyzerControlGate"/>,
-/// <see cref="ModifierSlot.GateOnlyInReconcilerReason"/>, <see cref="ModifierSlot.AnalyzerPoolResetGate"/>)
+/// <see cref="ModifierSlot.GateOnlyInReconcilerReason"/>)
 /// are editorial, copied from the table this replaced, and are <b>not</b> a function of the apply
 /// receivers (spec 067 §4.5): <c>IsEnabled</c> is Control-gated in the reconciler but has no
 /// analyzer gate, and the content-alignment pair is gated with neither a gate nor a
@@ -64,19 +64,10 @@ internal static class ModifierSchema
     internal static readonly string[] ControlOrTextBlock = { "Control", "TextBlock" };
     internal static readonly string[] ForegroundControlGate = { "Control", "TextBlock", "RichTextBlock", "IconElement" };
 
-    // The two groups above minus RelativePanel, which ApplyModifiers writes to but ElementPool
-    // never recycles. Used as poolResetGate, never as controlGate.
-    internal static readonly string[] ControlBorderGridStackText = { "Control", "Border", "Grid", "StackPanel", "TextBlock" };
-    internal static readonly string[] ControlBorderGridStack = { "Control", "Border", "Grid", "StackPanel" };
-
-    // Single-receiver poolResetGate: CleanElement clears IsEnabled under `if (fe is Control …)`.
-    internal static readonly string[] ControlOnly = { "Control" };
-
     /// <summary>
     /// The exact WinUI control types <c>ElementPool</c> recycles, all in
     /// <c>Microsoft.UI.Xaml.Controls</c>. <c>tools/Reactor.ModifierGen</c> generates
-    /// <c>ElementPool.PoolableTypes</c> from this list (spec 067 layer 5), and the analyzer reads it
-    /// directly through <c>ModifierTable.IsPoolableTypeName</c>, so the two can't drift.
+    /// <c>ElementPool.PoolableTypes</c> from this list (spec 067 layer 5).
     /// </summary>
     /// <remarks>
     /// Membership is exact-type: a subclass of a listed type is not pooled, so <c>CheckBox</c> and
@@ -145,7 +136,7 @@ internal static class ModifierSchema
             .Composite("Margin", "ApplyMarginModifiers").OnFrameworkElement("Margin"),
         BoxReceivers(S("Padding", ModifierBucket.Layout, Thickness, ModifierFamily.Box, ApplyShape.Composite)
             .Composite("Padding", "ApplyPaddingModifiers"), "Padding", text: true)
-            .Analyzer(controlGate: ControlBorderGridStackRelativeText, poolResetGate: ControlBorderGridStackText),
+            .Analyzer(controlGate: ControlBorderGridStackRelativeText),
         BoxReceivers(S("PaddingInlineStart", ModifierBucket.Layout, "double", ModifierFamily.Box, ApplyShape.Composite)
             .Composite("Padding", "ApplyPaddingModifiers"), "Padding", text: true)
             .Analyzer(gateOnlyInReconciler: "Reactor-only BiDi logical modifier; folds into the Padding write and inherits its Control/Border/Grid/StackPanel/RelativePanel/TextBlock gate. Not a WinUI property name, so it has no home in Properties (which is keyed on those). REACTOR_MOD_003 coverage needs a modifier-keyed table."),
@@ -225,20 +216,19 @@ internal static class ModifierSchema
         S("IsEnabled", ModifierBucket.Root, "bool", ModifierFamily.ControlState).On(ReceiverRole.Apply, Control)
             .Fluent("IsEnabled", "Disabled")
             .Analyzer(
-                gateOnlyInReconciler: "Control-gated in ApplyModifiers. Mapped with a null ControlGate because WinUI declares IsEnabled on Control only, so a .Set lambda that compiles already qualifies. REACTOR_MOD_003 therefore does not report .IsEnabled(...) — declaring the gate here would be the way to turn that on.",
-                poolResetGate: ControlOnly),
+                gateOnlyInReconciler: "Control-gated in ApplyModifiers. Mapped with a null ControlGate because WinUI declares IsEnabled on Control only, so a .Set lambda that compiles already qualifies. REACTOR_MOD_003 therefore does not report .IsEnabled(...) — declaring the gate here would be the way to turn that on."),
 
         // ── Border ──
         BoxReceivers(S("CornerRadius", ModifierBucket.Visual, CornerRadius, ModifierFamily.Border), "CornerRadius", text: false)
-            .Analyzer(controlGate: ControlBorderGridStackRelative, poolResetGate: ControlBorderGridStack),
+            .Analyzer(controlGate: ControlBorderGridStackRelative),
         // Hand-coded: a hovered control keeps its interaction brush (spec 067 §6.5).
         BoxReceivers(S("BorderBrush", ModifierBucket.Visual, Brush, ModifierFamily.Brush, ApplyShape.HandCoded)
                 .Method("ApplyBorderModifiers"), "BorderBrush", text: false, ReceiverRole.Apply | ReceiverRole.Theme)
             .Equality(SkipEquality.BrushValue, WriteEquality.Reference)
-            .Analyzer(controlGate: ControlBorderGridStackRelative, poolResetGate: ControlBorderGridStack),
+            .Analyzer(controlGate: ControlBorderGridStackRelative),
         BoxReceivers(S("BorderThickness", ModifierBucket.Visual, Thickness, ModifierFamily.Border, ApplyShape.Composite)
                 .Composite("Border", "ApplyBorderModifiers"), "BorderThickness", text: false)
-            .Analyzer(controlGate: ControlBorderGridStackRelative, poolResetGate: ControlBorderGridStack),
+            .Analyzer(controlGate: ControlBorderGridStackRelative),
         BoxReceivers(S("BorderInlineStart", ModifierBucket.Layout, Thickness, ModifierFamily.Border, ApplyShape.Composite)
                 .Composite("Border", "ApplyBorderModifiers"), "BorderThickness", text: false)
             .Analyzer(gateOnlyInReconciler: "Reactor-only BiDi logical modifier; folds into the BorderThickness write and inherits its Control/Border/Grid/StackPanel/RelativePanel gate. Not a WinUI property name — same reasoning as PaddingInlineStart. (There is no BorderInlineEnd modifier.)"),

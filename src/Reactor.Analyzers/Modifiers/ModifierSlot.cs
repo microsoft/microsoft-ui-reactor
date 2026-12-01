@@ -193,9 +193,6 @@ internal sealed class ModifierSlot
     /// <summary>Non-null puts the slot in <c>ModifierTable.GateOnlyInReconciler</c> with this reason.</summary>
     public string? GateOnlyInReconcilerReason { get; private set; }
 
-    /// <summary><c>ModifierInfo.PoolResetGate</c>, pinned from today's assignability derivation.</summary>
-    public string[]? AnalyzerPoolResetGate { get; private set; }
-
     /// <summary>Presence records a shared edge for remaining-owner restore (<c>HasRestorableModifier</c>).</summary>
     public bool RestorableOwner { get; private set; }
 
@@ -280,11 +277,10 @@ internal sealed class ModifierSlot
 
     internal ModifierSlot Callback() { CallbackSlot = true; Skip = SkipEquality.Reference; Write = WriteEquality.Reference; return this; }
 
-    internal ModifierSlot Analyzer(string[]? controlGate = null, string? gateOnlyInReconciler = null, string[]? poolResetGate = null)
+    internal ModifierSlot Analyzer(string[]? controlGate = null, string? gateOnlyInReconciler = null)
     {
         AnalyzerControlGate = controlGate;
         GateOnlyInReconcilerReason = gateOnlyInReconciler;
-        AnalyzerPoolResetGate = poolResetGate;
         return this;
     }
 

@@ -16,9 +16,9 @@ namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
 /// <summary>
 /// Keeps <see cref="ModifierTable"/> honest.
 /// <para>
-/// <see cref="PoolResetSetConsistencyTests"/> already guards the pool-reset half of the
-/// table against <c>ElementPool.CleanElement</c> drift. These tests cover the other half —
-/// the "a modifier exists, prefer it over <c>.Set</c>" entries — where the failure mode is
+/// <see cref="PoolResetSetConsistencyTests"/> already guards the table against
+/// <c>ElementPool.CleanElement</c> drift. These tests cover the DSL side —
+/// the "a modifier exists, prefer it over <c>.Set</c>" claim — where the failure mode is
 /// different: the table silently falls behind the DSL as modifiers are added, which is
 /// exactly how the original 12-entry list went stale while ~144 <c>.Set</c> sites with
 /// modifiers went undiagnosed.
