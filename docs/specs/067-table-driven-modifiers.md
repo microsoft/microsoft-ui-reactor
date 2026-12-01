@@ -595,9 +595,17 @@ a behaviour change. Layer 6 generates each list from its own flag.
 
 Decorators, keyed memos and flyout decorators can share one control. Composition modifiers
 resolve the surviving declaration across that chain (`FindRemainingModifierOwner`,
-`Reconciler.Modifiers.cs:136`, spec 066 §6). This is row F logic and stays hand-coded. Rows A–D
-have no remaining-owner semantics today, and the generated arms keep it that way. Giving them
-remaining-owner semantics would be a behaviour change.
+`Reconciler.Modifiers.cs:136`, spec 066 §6). This is row F logic and stays hand-coded.
+
+Every other property field follows the same rule since issue #1784: the outermost layer that
+declares a field owns it, as it does at mount, where it applies last. On update, each layer applies
+its old and new bags without the property fields a layer above declares in that render
+(`WithoutPropertiesOf`, generated from the schema for every slot that writes a property: not
+behaviours, callbacks, reference edges or the presence-compared flyout and tooltip slots). A layer
+above keeps a field an inner layer still declares instead of clearing it (inner layers report their
+declarations upward). A layer whose layer above dropped a field declines the shallow skip, so the
+declaration underneath is written (`DeclaresPropertiesNotIn`). The arms themselves stay as they
+are; only the bags they compare change, and only on a shared target.
 
 ### §6.4 Theme bindings
 

@@ -308,6 +308,16 @@ Conventions for contributors:
 
 ### Fixed
 
+- **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
+  (spec 067 §6.3, issue #1784).** A flyout decorator or keyed Memo wraps the control of the element
+  inside it, and both can declare the same modifier. The wrapper applies last at mount, so its value
+  showed. But an update that changed only the inner value wrote it over the wrapper's unchanged one:
+  `Flyout(TextBlock(t).Width(100 → 200), …).Width(50)` went from 50 to 200. Removing the wrapper's
+  value cleared the property instead of bringing back the inner one. This applied to every
+  property modifier (layout, alignment, opacity, corner radius, typography, automation,
+  accessibility, brushes). Composition transforms already resolved it. Each layer now skips the
+  property fields a wrapper declares, and a field the wrapper drops is written from the layer
+  underneath. Handlers, callbacks and flyout or tooltip content still apply per layer.
 - Samples built from source now compile Reactor source mapping whenever an app using the
   package would, which by default means Debug builds, so DevTools shows the C# line that
   created each element (spec 010). `samples/Directory.Build.targets` wires

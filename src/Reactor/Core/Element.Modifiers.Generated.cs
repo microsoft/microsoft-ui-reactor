@@ -246,3 +246,164 @@ public partial record AccessibilityModifiers
         FlowsFromRefs = other.FlowsFromRefs ?? FlowsFromRefs,
     };
 }
+
+public partial record ElementModifiers
+{
+    /// <summary>This bag without the property fields <paramref name="declared"/> sets. Handlers, callbacks,
+    /// reference edges and flyout or tooltip content are kept: every layer of a shared target applies its own.</summary>
+    internal ElementModifiers WithoutPropertiesOf(ElementModifiers declared) => this with
+    {
+        Layout = Layout is null || declared.Layout is null ? Layout : Layout.WithoutPropertiesOf(declared.Layout),
+        Visual = Visual is null || declared.Visual is null ? Visual : Visual.WithoutPropertiesOf(declared.Visual),
+        ToolTip = declared.ToolTip is null ? ToolTip : null,
+        ToolTipPlacement = declared.ToolTipPlacement is null ? ToolTipPlacement : null,
+        IsEnabled = declared.IsEnabled is null ? IsEnabled : null,
+        AutomationName = declared.AutomationName is null ? AutomationName : null,
+        AutomationId = declared.AutomationId is null ? AutomationId : null,
+        IsDragRegion = declared.IsDragRegion is null ? IsDragRegion : null,
+        ElementSoundMode = declared.ElementSoundMode is null ? ElementSoundMode : null,
+        HeadingLevel = declared.HeadingLevel is null ? HeadingLevel : null,
+        IsTabStop = declared.IsTabStop is null ? IsTabStop : null,
+        IsHitTestVisible = declared.IsHitTestVisible is null ? IsHitTestVisible : null,
+        TabIndex = declared.TabIndex is null ? TabIndex : null,
+        AccessKey = declared.AccessKey is null ? AccessKey : null,
+        XYFocusKeyboardNavigation = declared.XYFocusKeyboardNavigation is null ? XYFocusKeyboardNavigation : null,
+        FontFamily = declared.FontFamily is null ? FontFamily : null,
+        FontSize = declared.FontSize is null ? FontSize : null,
+        FontWeight = declared.FontWeight is null ? FontWeight : null,
+        Accessibility = Accessibility is null || declared.Accessibility is null ? Accessibility : Accessibility.WithoutPropertiesOf(declared.Accessibility),
+    };
+
+    /// <summary>Whether this bag sets a property field <paramref name="other"/> does not.</summary>
+    internal bool DeclaresPropertiesNotIn(ElementModifiers? other) =>
+        (ToolTip is not null && other?.ToolTip is null)
+        || (ToolTipPlacement is not null && other?.ToolTipPlacement is null)
+        || (IsEnabled is not null && other?.IsEnabled is null)
+        || (AutomationName is not null && other?.AutomationName is null)
+        || (AutomationId is not null && other?.AutomationId is null)
+        || (IsDragRegion is not null && other?.IsDragRegion is null)
+        || (ElementSoundMode is not null && other?.ElementSoundMode is null)
+        || (HeadingLevel is not null && other?.HeadingLevel is null)
+        || (IsTabStop is not null && other?.IsTabStop is null)
+        || (IsHitTestVisible is not null && other?.IsHitTestVisible is null)
+        || (TabIndex is not null && other?.TabIndex is null)
+        || (AccessKey is not null && other?.AccessKey is null)
+        || (XYFocusKeyboardNavigation is not null && other?.XYFocusKeyboardNavigation is null)
+        || (FontFamily is not null && other?.FontFamily is null)
+        || (FontSize is not null && other?.FontSize is null)
+        || (FontWeight is not null && other?.FontWeight is null)
+        || (Layout is not null && Layout.DeclaresPropertiesNotIn(other?.Layout))
+        || (Visual is not null && Visual.DeclaresPropertiesNotIn(other?.Visual))
+        || (Accessibility is not null && Accessibility.DeclaresPropertiesNotIn(other?.Accessibility));
+}
+
+public partial record LayoutModifiers
+{
+    internal LayoutModifiers WithoutPropertiesOf(LayoutModifiers declared) => this with
+    {
+        RequestedTheme = declared.RequestedTheme is null ? RequestedTheme : null,
+        Margin = declared.Margin is null ? Margin : null,
+        MarginInlineStart = declared.MarginInlineStart is null ? MarginInlineStart : null,
+        MarginInlineEnd = declared.MarginInlineEnd is null ? MarginInlineEnd : null,
+        Padding = declared.Padding is null ? Padding : null,
+        PaddingInlineStart = declared.PaddingInlineStart is null ? PaddingInlineStart : null,
+        PaddingInlineEnd = declared.PaddingInlineEnd is null ? PaddingInlineEnd : null,
+        Width = declared.Width is null ? Width : null,
+        Height = declared.Height is null ? Height : null,
+        MinWidth = declared.MinWidth is null ? MinWidth : null,
+        MinHeight = declared.MinHeight is null ? MinHeight : null,
+        MaxWidth = declared.MaxWidth is null ? MaxWidth : null,
+        MaxHeight = declared.MaxHeight is null ? MaxHeight : null,
+        HorizontalAlignment = declared.HorizontalAlignment is null ? HorizontalAlignment : null,
+        VerticalAlignment = declared.VerticalAlignment is null ? VerticalAlignment : null,
+        HorizontalContentAlignment = declared.HorizontalContentAlignment is null ? HorizontalContentAlignment : null,
+        VerticalContentAlignment = declared.VerticalContentAlignment is null ? VerticalContentAlignment : null,
+        IsVisible = declared.IsVisible is null ? IsVisible : null,
+        BorderInlineStart = declared.BorderInlineStart is null ? BorderInlineStart : null,
+    };
+
+    internal bool DeclaresPropertiesNotIn(LayoutModifiers? other) =>
+        (RequestedTheme is not null && other?.RequestedTheme is null)
+        || (Margin is not null && other?.Margin is null)
+        || (MarginInlineStart is not null && other?.MarginInlineStart is null)
+        || (MarginInlineEnd is not null && other?.MarginInlineEnd is null)
+        || (Padding is not null && other?.Padding is null)
+        || (PaddingInlineStart is not null && other?.PaddingInlineStart is null)
+        || (PaddingInlineEnd is not null && other?.PaddingInlineEnd is null)
+        || (Width is not null && other?.Width is null)
+        || (Height is not null && other?.Height is null)
+        || (MinWidth is not null && other?.MinWidth is null)
+        || (MinHeight is not null && other?.MinHeight is null)
+        || (MaxWidth is not null && other?.MaxWidth is null)
+        || (MaxHeight is not null && other?.MaxHeight is null)
+        || (HorizontalAlignment is not null && other?.HorizontalAlignment is null)
+        || (VerticalAlignment is not null && other?.VerticalAlignment is null)
+        || (HorizontalContentAlignment is not null && other?.HorizontalContentAlignment is null)
+        || (VerticalContentAlignment is not null && other?.VerticalContentAlignment is null)
+        || (IsVisible is not null && other?.IsVisible is null)
+        || (BorderInlineStart is not null && other?.BorderInlineStart is null);
+}
+
+public partial record VisualModifiers
+{
+    internal VisualModifiers WithoutPropertiesOf(VisualModifiers declared) => this with
+    {
+        Opacity = declared.Opacity is null ? Opacity : null,
+        Scale = declared.Scale is null ? Scale : null,
+        Rotation = declared.Rotation is null ? Rotation : null,
+        Translation = declared.Translation is null ? Translation : null,
+        TransformOrigin = declared.TransformOrigin is null ? TransformOrigin : null,
+        CenterPoint = declared.CenterPoint is null ? CenterPoint : null,
+        CornerRadius = declared.CornerRadius is null ? CornerRadius : null,
+        BorderBrush = declared.BorderBrush is null ? BorderBrush : null,
+        BorderThickness = declared.BorderThickness is null ? BorderThickness : null,
+        Background = declared.Background is null ? Background : null,
+        Foreground = declared.Foreground is null ? Foreground : null,
+    };
+
+    internal bool DeclaresPropertiesNotIn(VisualModifiers? other) =>
+        (Opacity is not null && other?.Opacity is null)
+        || (Scale is not null && other?.Scale is null)
+        || (Rotation is not null && other?.Rotation is null)
+        || (Translation is not null && other?.Translation is null)
+        || (TransformOrigin is not null && other?.TransformOrigin is null)
+        || (CenterPoint is not null && other?.CenterPoint is null)
+        || (CornerRadius is not null && other?.CornerRadius is null)
+        || (BorderBrush is not null && other?.BorderBrush is null)
+        || (BorderThickness is not null && other?.BorderThickness is null)
+        || (Background is not null && other?.Background is null)
+        || (Foreground is not null && other?.Foreground is null);
+}
+
+public partial record AccessibilityModifiers
+{
+    internal AccessibilityModifiers WithoutPropertiesOf(AccessibilityModifiers declared) => this with
+    {
+        HelpText = declared.HelpText is null ? HelpText : null,
+        FullDescription = declared.FullDescription is null ? FullDescription : null,
+        LandmarkType = declared.LandmarkType is null ? LandmarkType : null,
+        AccessibilityView = declared.AccessibilityView is null ? AccessibilityView : null,
+        IsRequiredForForm = declared.IsRequiredForForm is null ? IsRequiredForForm : null,
+        LiveSetting = declared.LiveSetting is null ? LiveSetting : null,
+        PositionInSet = declared.PositionInSet is null ? PositionInSet : null,
+        SizeOfSet = declared.SizeOfSet is null ? SizeOfSet : null,
+        Level = declared.Level is null ? Level : null,
+        ItemStatus = declared.ItemStatus is null ? ItemStatus : null,
+        TabFocusNavigation = declared.TabFocusNavigation is null ? TabFocusNavigation : null,
+        LabeledBy = declared.LabeledBy is null ? LabeledBy : null,
+    };
+
+    internal bool DeclaresPropertiesNotIn(AccessibilityModifiers? other) =>
+        (HelpText is not null && other?.HelpText is null)
+        || (FullDescription is not null && other?.FullDescription is null)
+        || (LandmarkType is not null && other?.LandmarkType is null)
+        || (AccessibilityView is not null && other?.AccessibilityView is null)
+        || (IsRequiredForForm is not null && other?.IsRequiredForForm is null)
+        || (LiveSetting is not null && other?.LiveSetting is null)
+        || (PositionInSet is not null && other?.PositionInSet is null)
+        || (SizeOfSet is not null && other?.SizeOfSet is null)
+        || (Level is not null && other?.Level is null)
+        || (ItemStatus is not null && other?.ItemStatus is null)
+        || (TabFocusNavigation is not null && other?.TabFocusNavigation is null)
+        || (LabeledBy is not null && other?.LabeledBy is null);
+}

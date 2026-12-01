@@ -872,7 +872,47 @@ internal static class ModifierEmitter
         EmitBucketMerge(sb, "LayoutModifiers", layout);
         EmitBucketMerge(sb, "VisualModifiers", visual);
         EmitBucketMerge(sb, "AccessibilityModifiers", accessibility);
+
+        // ── Shared-target layering (issue #1784) ──
+        var rootProperties = root.Where(IsLayeredProperty).ToList();
+        sb.Append("\npublic partial record ElementModifiers\n{\n");
+        sb.Append("    /// <summary>This bag without the property fields <paramref name=\"declared\"/> sets. Handlers, callbacks,\n");
+        sb.Append("    /// reference edges and flyout or tooltip content are kept: every layer of a shared target applies its own.</summary>\n");
+        sb.Append("    internal ElementModifiers WithoutPropertiesOf(ElementModifiers declared) => this with\n    {\n");
+        sb.Append("        Layout = Layout is null || declared.Layout is null ? Layout : Layout.WithoutPropertiesOf(declared.Layout),\n");
+        sb.Append("        Visual = Visual is null || declared.Visual is null ? Visual : Visual.WithoutPropertiesOf(declared.Visual),\n");
+        foreach (var slot in rootProperties) sb.Append("        ").Append(WithoutLine(slot)).Append('\n');
+        sb.Append("        Accessibility = Accessibility is null || declared.Accessibility is null ? Accessibility : Accessibility.WithoutPropertiesOf(declared.Accessibility),\n");
+        sb.Append("    };\n\n");
+        sb.Append("    /// <summary>Whether this bag sets a property field <paramref name=\"other\"/> does not.</summary>\n");
+        sb.Append("    internal bool DeclaresPropertiesNotIn(ElementModifiers? other) =>\n        ");
+        var terms2 = rootProperties.Select(s => $"({s.Name} is not null && other?.{s.Name} is null)").ToList();
+        terms2.Add("(Layout is not null && Layout.DeclaresPropertiesNotIn(other?.Layout))");
+        terms2.Add("(Visual is not null && Visual.DeclaresPropertiesNotIn(other?.Visual))");
+        terms2.Add("(Accessibility is not null && Accessibility.DeclaresPropertiesNotIn(other?.Accessibility))");
+        sb.Append(string.Join("\n        || ", terms2)).Append(";\n}\n");
+        EmitBucketLayering(sb, "LayoutModifiers", layout);
+        EmitBucketLayering(sb, "VisualModifiers", visual);
+        EmitBucketLayering(sb, "AccessibilityModifiers", accessibility);
         return sb.ToString();
+    }
+
+    // A field whose apply arm writes a property, so on a shared target only the outermost declaring layer writes it.
+    private static bool IsLayeredProperty(ModifierSlot slot) =>
+        slot.Shape is not (ApplyShape.Behavior or ApplyShape.ReferenceEdge) && !slot.CallbackSlot && slot.Skip != SkipEquality.BlocksSkipWhenSet;
+
+    private static string WithoutLine(ModifierSlot slot) => $"{slot.Name} = declared.{slot.Name} is null ? {slot.Name} : null,";
+
+    private static void EmitBucketLayering(StringBuilder sb, string record, List<ModifierSlot> slots)
+    {
+        var properties = slots.Where(IsLayeredProperty).ToList();
+        sb.Append("\npublic partial record ").Append(record).Append("\n{\n");
+        sb.Append("    internal ").Append(record).Append(" WithoutPropertiesOf(").Append(record).Append(" declared) => this with\n    {\n");
+        foreach (var slot in properties) sb.Append("        ").Append(WithoutLine(slot)).Append('\n');
+        sb.Append("    };\n\n");
+        sb.Append("    internal bool DeclaresPropertiesNotIn(").Append(record).Append("? other) =>\n        ");
+        sb.Append(properties.Count == 0 ? "false" : string.Join("\n        || ", properties.Select(s => $"({s.Name} is not null && other?.{s.Name} is null)")));
+        sb.Append(";\n}\n");
     }
 
     private static void EmitBucketMerge(StringBuilder sb, string record, List<ModifierSlot> slots)

@@ -161,13 +161,17 @@ public sealed partial class Reconciler
         // be skipped (e.g. ShallowEquals false) never pay for the subtree traversal,
         // and HasActiveContextValues short-circuits it away entirely when no provider
         // is on the stack.
+        // Issue #1784: what the layers above this one on a shared target declare (old and new render).
+        var layersAbove = modifierParent is null ? default : _sharedLayersAbove;
         bool shallowEqual = Element.ShallowEquals(oldEl, newEl);
         if (shallowEqual
             && Element.ModifiersEqual(oldModifiers, modifiers)
             && oldEl.HasCallbacks == newEl.HasCallbacks
             && !ForceRenderThroughWrapper(newEl)
             && !IsOnDirtyAncestorPath(control)
-            && !ShouldDeclineSkip(control))
+            && !ShouldDeclineSkip(control)
+            // A layer above dropped a property: one declared here (or below) takes it over and must be written.
+            && !(layersAbove.Old is { } releasedFrom && releasedFrom.DeclaresPropertiesNotIn(layersAbove.New)))
         {
             DebugElementsSkipped++;
             // Refresh live callbacks and native flyout ownership. Inert display
@@ -289,8 +293,12 @@ public sealed partial class Reconciler
         bool registeredType = false;
         // Issue #965 — whether the control was created for this element (see ApplyModifiers).
         bool ownsControl = false;
+        var savedLayersAbove = _sharedLayersAbove;
+        var savedLayersBelow = _sharedLayersBelow;
         try
         {
+        _sharedLayersAbove = (UnionDeclared(layersAbove.Old, oldModifiers), UnionDeclared(layersAbove.New, modifiers));
+        _sharedLayersBelow = null;
         // Publish the effective theme for the subtree now that we're committed to the
         // non-skip path — INSIDE the try so the finally restores it on every exit
         // (including an exception in the recursion below). Children recursed inside
@@ -593,8 +601,9 @@ public sealed partial class Reconciler
         // Background modifier before native setters ran; clearing here would discard both.
         var keepRemovedBackground = _backgroundRemovalHandled.Count > 0
             && _backgroundRemovalHandled.Remove(control) && ReferenceEquals(target, control);
-        if ((modifiers is not null || oldModifiers is not null) && target is FrameworkElement fe)
-            ApplyModifiers(fe, oldModifiers, modifiers ?? new ElementModifiers(), requestRerender, keepRemovedBackground,
+        var (applyOld, applyNew) = LayeredModifiers(oldModifiers, modifiers, layersAbove);
+        if ((applyNew is not null || applyOld is not null) && target is FrameworkElement fe)
+            ApplyModifiers(fe, applyOld, applyNew ?? new ElementModifiers(), requestRerender, keepRemovedBackground,
                 ownsControl: ownsControl && result is null,
                 foregroundUpdate: ReferenceEquals(target, control) ? foregroundUpdate : ForegroundModifier.UpdateAction.NewTarget,
                 preserveInteractionBrushes: result is null && outerRetainsInteractionStates && newEl.InteractionStates is null);
@@ -710,6 +719,10 @@ public sealed partial class Reconciler
         finally
         {
             ModifierUpdate = previousModifierUpdate;
+            // Report this layer's declarations, and those below it, to the layer above on the same control.
+            var declaredHereOrBelow = UnionDeclared(_sharedLayersBelow, modifiers);
+            _sharedLayersAbove = savedLayersAbove;
+            _sharedLayersBelow = modifierParent is null ? savedLayersBelow : UnionDeclared(savedLayersBelow, declaredHereOrBelow);
             _retainsFlyoutInteractionStates = previouslyRetainedInteractionStates;
             _updatingInteractionStates = previousInteractionStates;
             _implicitSlot = previousImplicitSlot;
