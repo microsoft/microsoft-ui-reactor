@@ -920,22 +920,8 @@ internal static class ModifierEmitter
         sb.Append("    /// callbacks, reference edges and the rich tooltip and flyout content stay: every layer of a shared target\n");
         sb.Append("    /// applies its own.\n");
         sb.Append("    /// </summary>\n");
-        sb.Append("    internal ElementModifiers WithoutPropertiesOf(ElementModifiers declared)\n    {\n");
-        foreach (var (name, slots) in new[] { ("Layout", layout), ("Visual", visual), ("Accessibility", accessibility) })
-        {
-            var properties = slots.Where(IsLayeredProperty).ToList();
-            sb.Append("        var ").Append(name.ToLowerInvariant()).Append(" = ").Append(name).Append(" is null ? null : ").Append(name).Append(" with\n        {\n");
-            foreach (var slot in properties)
-                sb.Append("            ").Append(slot.Name).Append(" = ").Append(NoneDeclared(slot, "declared", nullableBag: false))
-                    .Append(" ? ").Append(name).Append('.').Append(slot.Name).Append(" : null,\n");
-            sb.Append("        };\n");
-        }
-        sb.Append("        return this with\n        {\n");
-        sb.Append("            Layout = layout,\n            Visual = visual,\n            Accessibility = accessibility,\n");
-        foreach (var slot in root.Where(IsLayeredProperty))
-            sb.Append("            ").Append(slot.Name).Append(" = ").Append(NoneDeclared(slot, "declared", nullableBag: false))
-                .Append(" ? ").Append(slot.Name).Append(" : null,\n");
-        sb.Append("        };\n    }\n\n");
+        sb.Append("    internal ElementModifiers WithoutPropertiesOf(ElementModifiers declared)\n");
+        EmitFiltered(sb, root, layout, visual, accessibility, (slot, _) => NoneDeclared(slot, "declared", nullableBag: false), nullWhenEmpty: false);
 
         // One term per field: this bag sets it and `other` sets none of the fields that cover it. A
         // restorable composition field is left out: the remaining-owner walk already restores the
@@ -956,46 +942,22 @@ internal static class ModifierEmitter
         sb.Append("    /// This bag without the property fields both <paramref name=\"declared\"/> and <paramref name=\"stillDeclared\"/> set:\n");
         sb.Append("    /// the fields a layer below declared that this layer still declares, so it writes them again.\n");
         sb.Append("    /// </summary>\n");
-        sb.Append("    internal ElementModifiers WithoutPropertiesOf(ElementModifiers declared, ElementModifiers stillDeclared)\n    {\n");
-        foreach (var (name, slots) in new[] { ("Layout", layout), ("Visual", visual), ("Accessibility", accessibility) })
-        {
-            sb.Append("        var ").Append(name.ToLowerInvariant()).Append(" = ").Append(name).Append(" is null ? null : ").Append(name).Append(" with\n        {\n");
-            foreach (var slot in slots.Where(IsLayeredProperty))
-                sb.Append("            ").Append(slot.Name).Append(" = ").Append(FieldOf("declared", slot, nullableBag: false)).Append(" is null || ")
-                    .Append(FieldOf("stillDeclared", slot, nullableBag: false)).Append(" is null ? ").Append(name).Append('.').Append(slot.Name).Append(" : null,\n");
-            sb.Append("        };\n");
-        }
-        sb.Append("        return this with\n        {\n");
-        sb.Append("            Layout = layout,\n            Visual = visual,\n            Accessibility = accessibility,\n");
-        foreach (var slot in root.Where(IsLayeredProperty))
-            sb.Append("            ").Append(slot.Name).Append(" = declared.").Append(slot.Name).Append(" is null || stillDeclared.").Append(slot.Name)
-                .Append(" is null ? ").Append(slot.Name).Append(" : null,\n");
-        sb.Append("        };\n    }\n\n");
+        sb.Append("    internal ElementModifiers WithoutPropertiesOf(ElementModifiers declared, ElementModifiers stillDeclared)\n");
+        EmitFiltered(sb, root, layout, visual, accessibility,
+            (slot, _) => $"{FieldOf("declared", slot, nullableBag: false)} is null || {FieldOf("stillDeclared", slot, nullableBag: false)} is null",
+            nullWhenEmpty: false);
 
         // The fields an inner layer could have written this update: a field is only ever written when its value
         // changed, compared as its apply arm compares it.
-        string Changed(ModifierSlot slot, string current, string previous) => slot.Write == WriteEquality.Reference
-            ? $"!ReferenceEquals({current}, {previous})"
-            : $"{current} != {previous}";
+        string Changed(ModifierSlot slot, string current) => slot.Write == WriteEquality.Reference
+            ? $"!ReferenceEquals({current}, {FieldOf("old", slot, nullableBag: true)})"
+            : $"{current} != {FieldOf("old", slot, nullableBag: true)}";
         sb.Append("    /// <summary>\n");
         sb.Append("    /// This bag's property fields whose value differs from <paramref name=\"old\"/>'s, compared as the apply arms\n");
-        sb.Append("    /// compare them: the fields a layer below can have written this update.\n");
+        sb.Append("    /// compare them: the fields a layer below can have written this update. Null when none changed.\n");
         sb.Append("    /// </summary>\n");
-        sb.Append("    internal ElementModifiers ChangedPropertiesSince(ElementModifiers? old)\n    {\n");
-        foreach (var (name, slots) in new[] { ("Layout", layout), ("Visual", visual), ("Accessibility", accessibility) })
-        {
-            sb.Append("        var ").Append(name.ToLowerInvariant()).Append(" = ").Append(name).Append(" is null ? null : ").Append(name).Append(" with\n        {\n");
-            foreach (var slot in slots.Where(IsLayeredProperty))
-                sb.Append("            ").Append(slot.Name).Append(" = ").Append(Changed(slot, $"{name}.{slot.Name}", FieldOf("old", slot, nullableBag: true)))
-                    .Append(" ? ").Append(name).Append('.').Append(slot.Name).Append(" : null,\n");
-            sb.Append("        };\n");
-        }
-        sb.Append("        return this with\n        {\n");
-        sb.Append("            Layout = layout,\n            Visual = visual,\n            Accessibility = accessibility,\n");
-        foreach (var slot in root.Where(IsLayeredProperty))
-            sb.Append("            ").Append(slot.Name).Append(" = ").Append(Changed(slot, slot.Name, FieldOf("old", slot, nullableBag: true)))
-                .Append(" ? ").Append(slot.Name).Append(" : null,\n");
-        sb.Append("        };\n    }\n\n");
+        sb.Append("    internal ElementModifiers? ChangedPropertiesSince(ElementModifiers? old)\n");
+        EmitFiltered(sb, root, layout, visual, accessibility, Changed, nullWhenEmpty: true);
 
         sb.Append("    /// <summary>The composite families this bag sets any field of (spec 067 §6.3).</summary>\n");
         sb.Append("    internal ModifierFamilies DeclaredFamilies() =>\n        ");
@@ -1016,7 +978,7 @@ internal static class ModifierEmitter
         sb.Append(";\n\n");
         sb.Append("    /// <summary>This bag without any field of <paramref name=\"families\"/>.</summary>\n");
         sb.Append("    internal ElementModifiers WithoutFamilies(ModifierFamilies families)\n    {\n");
-        sb.Append("        if (families == ModifierFamilies.None) return this;\n");
+        sb.Append("        if ((families & DeclaredFamilies()) == ModifierFamilies.None) return this;\n");
         foreach (var (name, slots) in new[] { ("Layout", layout), ("Visual", visual), ("Accessibility", accessibility) })
         {
             var members = slots.Where(s => s.CompositeFamily is not null && IsLayeredProperty(s)).ToList();
@@ -1041,6 +1003,52 @@ internal static class ModifierEmitter
             sb.Append("    ").Append(families[i].Key).Append(" = ").Append(1 << i).Append(",\n");
         sb.Append("}\n");
     }
+    // A copy of this bag keeping only the layered property fields `keep` holds for (an expression over the
+    // field's current value), with everything else untouched. Returns `this` when it would keep every field it
+    // has, and rebuilds only the buckets that lose a field, so the common no-overlap case allocates nothing.
+    // With nullWhenEmpty it returns null when it would keep no field at all.
+    private static void EmitFiltered(StringBuilder sb, List<ModifierSlot> root, List<ModifierSlot> layout, List<ModifierSlot> visual,
+        List<ModifierSlot> accessibility, Func<ModifierSlot, string, string> keep, bool nullWhenEmpty)
+    {
+        var buckets = new[] { ("Layout", layout), ("Visual", visual), ("Accessibility", accessibility) };
+        var rootProperties = root.Where(IsLayeredProperty).ToList();
+        string Drops(ModifierSlot slot, string current) => $"({current} is not null && !({keep(slot, current)}))";
+        sb.Append("    {\n");
+        if (nullWhenEmpty)
+        {
+            var kept = buckets.SelectMany(b => b.Item2.Where(IsLayeredProperty)
+                    .Select(s => $"({b.Item1}?.{s.Name} is not null && {keep(s, $"{b.Item1}?.{s.Name}")})"))
+                .Concat(rootProperties.Select(s => $"({s.Name} is not null && {keep(s, s.Name)})"));
+            sb.Append("        if (!(").Append(string.Join("\n            || ", kept)).Append("))\n            return null;\n");
+        }
+        foreach (var (name, slots) in buckets)
+        {
+            var properties = slots.Where(IsLayeredProperty).ToList();
+            var local = name.ToLowerInvariant();
+            if (properties.Count == 0)
+            {
+                sb.Append("        var ").Append(local).Append(" = ").Append(name).Append(";\n");
+                continue;
+            }
+            sb.Append("        var ").Append(local).Append(" = ").Append(name).Append(" is null || !(")
+                .Append(string.Join("\n            || ", properties.Select(s => Drops(s, $"{name}.{s.Name}"))))
+                .Append(")\n            ? ").Append(name).Append("\n            : ").Append(name).Append(" with\n            {\n");
+            foreach (var slot in properties)
+                sb.Append("                ").Append(slot.Name).Append(" = ").Append(keep(slot, $"{name}.{slot.Name}"))
+                    .Append(" ? ").Append(name).Append('.').Append(slot.Name).Append(" : null,\n");
+            sb.Append("            };\n");
+        }
+        sb.Append("        if (ReferenceEquals(layout, Layout) && ReferenceEquals(visual, Visual) && ReferenceEquals(accessibility, Accessibility)");
+        if (rootProperties.Count > 0)
+            sb.Append("\n            && !(").Append(string.Join("\n                || ", rootProperties.Select(s => Drops(s, s.Name)))).Append(')');
+        sb.Append(")\n            return this;\n");
+        sb.Append("        return this with\n        {\n");
+        sb.Append("            Layout = layout,\n            Visual = visual,\n            Accessibility = accessibility,\n");
+        foreach (var slot in rootProperties)
+            sb.Append("            ").Append(slot.Name).Append(" = ").Append(keep(slot, slot.Name)).Append(" ? ").Append(slot.Name).Append(" : null,\n");
+        sb.Append("        };\n    }\n\n");
+    }
+
     private static void EmitBucketMerge(StringBuilder sb, string record, List<ModifierSlot> slots)
     {
         sb.Append("\npublic partial record ").Append(record).Append("\n{\n");

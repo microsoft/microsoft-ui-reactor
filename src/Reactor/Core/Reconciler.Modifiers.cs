@@ -168,15 +168,22 @@ public sealed partial class Reconciler
     // at mount, so its value wins. On update each layer applies its bags without the property fields
     // a layer above declares in either render, a layer above rewrites (and never clears) a field an
     // inner layer declares, and a layer whose wrapper dropped a field declines the shallow skip so
-    // the declaration underneath is written. All three are null outside a shared target, so ordinary
-    // updates pay three field writes.
+    // the declaration underneath is written. All of these are null outside a shared target, so ordinary
+    // updates pay a few field writes.
     private (ElementModifiers? Old, ElementModifiers? New) _sharedLayersAbove;
+    // The current layer's own old and new modifiers, merged into the above set only when a layer under it reads it.
+    private (ElementModifiers? Old, ElementModifiers? New) _sharedLayerOwn;
     // What the layers below declared in this update's new and old renders.
     private ElementModifiers? _sharedLayersBelow;
     private ElementModifiers? _sharedLayersBelowOld;
 
+    // Steady-state renders declare equal bags in both renders, so the merge usually costs nothing.
     private static ElementModifiers? UnionDeclared(ElementModifiers? a, ElementModifiers? b) =>
-        a is null ? b : b is null ? a : a.Merge(b);
+        a is null ? b : b is null ? a : ReferenceEquals(a, b) || a.Equals(b) ? b : a.Merge(b);
+
+    // What the current layer and every layer above it on this shared target declare.
+    private (ElementModifiers? Old, ElementModifiers? New) SharedLayersDeclared() =>
+        (UnionDeclared(_sharedLayersAbove.Old, _sharedLayerOwn.Old), UnionDeclared(_sharedLayersAbove.New, _sharedLayerOwn.New));
 
     /// <summary>
     /// The old and new modifiers this layer applies on a shared target (issue #1784), and the composite
@@ -224,14 +231,19 @@ public sealed partial class Reconciler
             var families = belowFamilies;
             if (belowNew is not null)
             {
-                var handedBack = modifiers is null ? belowNew : belowNew.WithoutPropertiesOf(modifiers);
-                oldModifiers = oldModifiers.WithoutPropertiesOf(UnionDeclared(handedBack, belowNew.ChangedPropertiesSince(belowOld))!);
+                // Only a field this layer stopped writing is handed back, so a layer that dropped nothing skips it.
+                var handedBack = modifiers is null ? belowNew
+                    : oldModifiers.Equals(modifiers) ? null : belowNew.WithoutPropertiesOf(modifiers);
+                if (UnionDeclared(handedBack, belowNew.ChangedPropertiesSince(belowOld)) is { } strip)
+                    oldModifiers = oldModifiers.WithoutPropertiesOf(strip);
             }
             if (belowOld is not null && modifiers is not null)
             {
                 // Only what the inner layers dropped: a field they still declare is the rule above's.
-                var droppedBelow = belowNew is null ? belowOld : belowOld.WithoutPropertiesOf(belowNew);
-                oldModifiers = oldModifiers.WithoutPropertiesOf(droppedBelow, modifiers);
+                var droppedBelow = belowNew is null ? belowOld
+                    : belowOld.Equals(belowNew) ? null : belowOld.WithoutPropertiesOf(belowNew);
+                if (droppedBelow is not null)
+                    oldModifiers = oldModifiers.WithoutPropertiesOf(droppedBelow, modifiers);
                 var dropped = belowOld.DeclaredFamilies() & modifiers.DeclaredFamilies();
                 families |= dropped;
                 // No layer below declares the family any more, and the inner removal may have been masked,

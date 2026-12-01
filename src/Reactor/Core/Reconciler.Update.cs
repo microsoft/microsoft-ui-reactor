@@ -162,7 +162,7 @@ public sealed partial class Reconciler
         // and HasActiveContextValues short-circuits it away entirely when no provider
         // is on the stack.
         // Issue #1784: what the layers above this one on a shared target declare (old and new render).
-        var layersAbove = modifierParent is null ? default : _sharedLayersAbove;
+        var layersAbove = modifierParent is null ? default : SharedLayersDeclared();
         // The foreground this layer writes, as LayeredModifiers will hand it to ApplyModifiers.
         var ownOldForeground = layersAbove.Old?.Foreground is null && layersAbove.New?.Foreground is null ? oldModifiers?.Foreground : null;
         var ownForeground = layersAbove.New?.Foreground is null ? modifiers?.Foreground : null;
@@ -297,11 +297,14 @@ public sealed partial class Reconciler
         // Issue #965 — whether the control was created for this element (see ApplyModifiers).
         bool ownsControl = false;
         var savedLayersAbove = _sharedLayersAbove;
+        var savedLayerOwn = _sharedLayerOwn;
         var savedLayersBelow = _sharedLayersBelow;
         var savedLayersBelowOld = _sharedLayersBelowOld;
         try
         {
-        _sharedLayersAbove = (UnionDeclared(layersAbove.Old, oldModifiers), UnionDeclared(layersAbove.New, modifiers));
+        // Merged only when a layer under this one reads it (SharedLayersDeclared).
+        _sharedLayersAbove = layersAbove;
+        _sharedLayerOwn = (oldModifiers, modifiers);
         _sharedLayersBelow = null;
         _sharedLayersBelowOld = null;
         // Publish the effective theme for the subtree now that we're committed to the
@@ -524,7 +527,8 @@ public sealed partial class Reconciler
                 => UpdateKeyedMemoTowardDirtyDescendant(memo, control, requestRerender),
             // Issue #1784: a Memo (or a layer above it) dropping a property hands it to the element the
             // Memo wraps, so that element is reconciled (and declines its skip) to write what it declares.
-            (KeyedMemoElement oldMemo, KeyedMemoElement memo, _) when _sharedLayersAbove.Old?.DeclaresPropertiesNotIn(_sharedLayersAbove.New) == true
+            (KeyedMemoElement oldMemo, KeyedMemoElement memo, _) when SharedLayersDeclared() is var declared
+                && declared.Old?.DeclaresPropertiesNotIn(declared.New) == true
                 => UpdateKeyedMemoForDroppedModifiers(oldMemo, memo, control, requestRerender),
             (KeyedMemoElement, KeyedMemoElement, _) => null,
             _ => Mount(newEl, requestRerender),
@@ -734,6 +738,7 @@ public sealed partial class Reconciler
             var declaredBelow = _sharedLayersBelow;
             var declaredBelowOld = _sharedLayersBelowOld;
             _sharedLayersAbove = savedLayersAbove;
+            _sharedLayerOwn = savedLayerOwn;
             _sharedLayersBelow = modifierParent is null ? savedLayersBelow
                 : UnionDeclared(savedLayersBelow, UnionDeclared(declaredBelow, modifiers));
             _sharedLayersBelowOld = modifierParent is null ? savedLayersBelowOld
