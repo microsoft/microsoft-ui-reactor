@@ -37,9 +37,9 @@ public sealed partial class Reconciler
 
     // Test-only seam, same visibility: runs synchronously when a navigation's connected
     // operation has started its native card and page motion, before anything can finish
-    // it. With Windows animations off WinUI shortens the card far below DefaultDuration
-    // (~40-250ms measured), so with no page motion the operation can complete before a
-    // selftest's next poll and it cannot reliably see both pages (issue #1771).
+    // it. With Windows animations off the card ignores DefaultDuration and completed
+    // 40-250ms after it started in local runs, so with no page motion the operation can
+    // complete before a selftest's next poll and it cannot reliably see both pages (issue #1771).
     internal Action? ConnectedNavigationStartedForTests { get; set; }
 
     // Test-only seam, same visibility: counts unmounting sources that were NOT prepared
