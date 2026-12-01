@@ -20,6 +20,18 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 /// </summary>
 internal static class HostingCoverageFixtures
 {
+    /// <summary>
+    /// A client for the preview capture server on <c>127.0.0.1</c> that skips the system
+    /// proxy, so no WinHTTP auto-proxy lookup sits in the request path, and follows no
+    /// redirects. Issue #1718.
+    /// </summary>
+    private static HttpClient CreateLoopbackClient(int port) =>
+        new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
+        {
+            BaseAddress = new Uri($"http://127.0.0.1:{port}/"),
+            Timeout = TimeSpan.FromSeconds(10),
+        };
+
     // ════════════════════════════════════════════════════════════════════════
     //  1. ReactorHostControl — mount component, render, verify content
     //     Targets: ReactorHostControl constructor, Mount(Component), Render, Dispose
@@ -557,7 +569,7 @@ internal static class HostingCoverageFixtures
             };
             server.Start();
 
-            using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{server.Port}/") };
+            using var client = CreateLoopbackClient(server.Port);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", server.AuthToken);
 
             using var status = await client.GetAsync("status");
@@ -605,7 +617,7 @@ internal static class HostingCoverageFixtures
             using var missingPath = await client.GetAsync("missing");
             H.Check("Preview_MissingPath404", missingPath.StatusCode == HttpStatusCode.NotFound);
 
-            using var noAuth = new HttpClient { BaseAddress = client.BaseAddress };
+            using var noAuth = CreateLoopbackClient(server.Port);
             using var unauthorized = await noAuth.GetAsync("status");
             H.Check("Preview_Unauthorized401", unauthorized.StatusCode == HttpStatusCode.Unauthorized);
 

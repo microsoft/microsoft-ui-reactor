@@ -31,6 +31,9 @@
        below remains for legacy PATH-based installs. -->
   <PropertyGroup>
     <PackAsTool>true</PackAsTool>
+    <!-- Preserve the Copilot runtime's dot-files (including plugin metadata)
+         instead of dropping them with NU5119 during tool packing (issue #1507). -->
+    <NoDefaultExcludes>true</NoDefaultExcludes>
     <ToolCommandName>mur</ToolCommandName>
     <PackageId>Microsoft.UI.Reactor.Cli</PackageId>
     <Description>Microsoft.UI.Reactor CLI — scaffolding, find, check, localization, and Roslyn analyzer host.</Description>

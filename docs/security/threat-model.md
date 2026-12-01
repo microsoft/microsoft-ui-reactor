@@ -146,7 +146,7 @@ The in-app MCP server, its stdio variant and its per-project lockfile have been 
 **Endpoints:**
 
 - `GET /frame` — returns the latest JPEG-encoded screenshot of the WinUI window (captured via `PrintWindow`).
-- `GET /status` — fps/port introspection.
+- `GET /status` — fps/port introspection, plus `renderError`: the source, component name, exception type and message of the first render error that replaced content since the last component switch (no stack trace). This includes errors whose text an app's `RenderErrorHandler` keeps off screen; like every endpoint here it needs the per-launch bearer token on loopback.
 - `GET /components` — list of registered preview components.
 - `GET /references` — the reference-graph overlay of the live tree (node ids, edges, diagnostics).
 - `POST /focus` — brings the developer's app window to foreground.

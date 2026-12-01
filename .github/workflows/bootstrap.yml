@@ -114,6 +114,10 @@ jobs:
 
       - name: Run bootstrap.ps1 (non-interactive)
         shell: pwsh
+        # Exercise the developer's real runtime payload, including Copilot's
+        # dot-files. Other CI jobs keep the download disabled (issue #1507).
+        env:
+          CopilotSkipCliDownload: 'false'
         run: |
           ./bootstrap.ps1 -InstallWinAppSdk -SkipPlugin
           if ($LASTEXITCODE -ne 0) { throw "bootstrap.ps1 exited $LASTEXITCODE" }
@@ -193,6 +197,19 @@ jobs:
           $cliPkgs = @(Get-ChildItem local-nupkgs -Filter 'Microsoft.UI.Reactor.Cli.*.nupkg')
           if ($cliPkgs.Count -eq 0) { throw "No Microsoft.UI.Reactor.Cli.*.nupkg found in local-nupkgs/" }
           Write-Host "  [ok] CLI tool nupkg: $($cliPkgs[0].Name)"
+
+      # The Copilot runtime ships dot-files (e.g. plugins/*/.release-target).
+      # NuGet drops them unless Reactor.Cli sets NoDefaultExcludes (issue #1507).
+      - name: Verify Copilot runtime and its dot-files are packaged
+        shell: pwsh
+        run: |
+          $pkg = Get-ChildItem local-nupkgs -Filter 'Microsoft.UI.Reactor.Cli.*.nupkg' | Select-Object -First 1
+          $zip = [IO.Compression.ZipFile]::OpenRead($pkg.FullName)
+          try { $native = @($zip.Entries.FullName -match '/runtimes/[^/]+/native/') } finally { $zip.Dispose() }
+          if (-not ($native -match '/copilot\.exe$')) { throw 'copilot.exe is not in the mur package (was the download skipped?)' }
+          $dotFiles = @($native -match '/\.[^/]+$')
+          if ($dotFiles.Count -eq 0) { throw 'No Copilot runtime dot-files in the mur package' }
+          $dotFiles | ForEach-Object { Write-Host "  [ok] $_" }
 
       - name: Verify dotnet new reactor templates registered
         shell: pwsh

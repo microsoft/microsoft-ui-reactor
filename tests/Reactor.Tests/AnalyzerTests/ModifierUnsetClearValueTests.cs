@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -110,8 +109,7 @@ public class ModifierUnsetClearValueTests
         };
 
     /// <summary>
-    /// Direct <c>fe.PROP = …</c> writes allowed to remain in <c>CleanElement</c>'s FE-common
-    /// block, with the reason each one is not a styled-DP restore.
+    /// Direct <c>fe.PROP = …</c> writes allowed to remain in <c>CleanElement</c>, with the reason each one is not a styled-DP restore.
     /// </summary>
     private static readonly Dictionary<string, string> CleanElementAssignmentExceptions =
         new(StringComparer.Ordinal)
@@ -233,13 +231,15 @@ public class ModifierUnsetClearValueTests
     /// Scoped to <em>diff-guarded</em> set arms — conditions that name both <c>bag.X</c> and
     /// <c>oldBag.X</c>. That is the shape of "write this property when present, compared
     /// against the previous render", and it is precisely the shape that owes a reset. It
-    /// deliberately does not try to read the three arms that compute a local first
-    /// (<c>Margin</c>, <c>Padding</c>, <c>BorderThickness</c> overlay their BiDi-aware inline
-    /// variants into <c>resolvedX</c>): their conditions never name <c>m.X</c>, and
-    /// <c>Padding</c>'s reset is guarded by <c>wantsPadding</c>/<c>hadPadding</c> rather than
-    /// by the bag at all, so matching them loosely enough to see the set arm would report a
-    /// missing reset that is right there. Those three are covered behaviourally by
-    /// <c>ModifierEvent_InlineDropRestoresPhysical</c> instead.
+    /// deliberately does not try to read the arm that computes a local first (<c>Margin</c>
+    /// overlays its BiDi-aware inline variants into <c>resolvedMargin</c>): its condition never
+    /// names <c>m.Margin</c>, so matching it loosely enough to see the set arm would report a
+    /// missing reset that is right there. It is covered behaviourally by
+    /// <c>ModifierEvent_InlineDropRestoresPhysical</c> instead. <c>Padding</c>'s and
+    /// <c>BorderThickness</c>'s writes and releases are generated into
+    /// <c>ApplyResolved&lt;X&gt;Modifier</c> (spec 067 layer 4): each write names the inline slots
+    /// against <c>oldM</c> and each release names the bag, so the inline slots are read here. The
+    /// physical set arms still compare <c>resolved</c>, not <c>m.X</c>, so they stay behavioural.
     /// </remarks>
     [Fact]
     public void Every_Diff_Guarded_Modifier_Has_An_Unset_Arm()
@@ -460,7 +460,8 @@ public class ModifierUnsetClearValueTests
             "stays pinned on the control forever once the modifier is dropped from the chain " +
             $"(issue #986): [{string.Join(", ", unreleased)}]. Restore the unset arm. If you " +
             "reached this after resolving a Reconciler.Modifiers.cs merge conflict, the resolution dropped " +
-            "the whole arm — reapply it rather than deleting the write.");
+            "the whole arm — reapply it rather than deleting the write. An arm in Reconciler.Modifiers.Generated.cs " +
+            "is fixed in tools/Reactor.ModifierGen (or its ModifierSchema slot) and regenerated, never edited.");
 
         Assert.True(
             offenders.Count == 0,
@@ -471,7 +472,8 @@ public class ModifierUnsetClearValueTests
             "`else if (fe is WinUI.<Type> v) v.ClearValue(WinUI.<Type>.<Prop>Property);` " +
             "branch to the unset arm. If you reached this after resolving a Reconciler.Modifiers.cs " +
             "merge conflict, the conflict resolution dropped the clear branch — reapply it " +
-            "rather than deleting the write.");
+            "rather than deleting the write. An arm in Reconciler.Modifiers.Generated.cs is fixed in " +
+            "tools/Reactor.ModifierGen (or its ModifierSchema slot) and regenerated, never edited.");
     }
 
     /// <summary>
@@ -694,7 +696,8 @@ public class ModifierUnsetClearValueTests
     }
 
     /// <summary>
-    /// Dependency properties <c>CleanElement</c>'s FE-common block must release. Absence of a
+    /// Dependency properties <c>CleanElement</c> must release, directly or through its generated
+    /// <c>Reset*Modifiers</c> helpers. Absence of a
     /// default-value assignment is not enough on its own: deleting a <c>ClearValue</c> line
     /// outright leaves no offender to find, so the block is also pinned positively. Every
     /// entry corresponds to a common modifier whose <c>ApplyModifiers</c> unset arm clears
@@ -719,7 +722,9 @@ public class ModifierUnsetClearValueTests
         "UIElement.IsTabStop",
         "FrameworkElement.RenderTransform",
         "FrameworkElement.FlowDirection",
-        // Issue #985 — the receiver-gated chain that mirrors ApplyModifiers' Padding /
+        // Issue #1717 — the one modifier-backed FrameworkElement DP the pool used to miss.
+        "FrameworkElement.RequestedTheme",
+        // Issue #985 — the per-receiver resets of ApplyModifiers' Padding /
         // CornerRadius / BorderThickness / BorderBrush / Background / IsEnabled writes.
         // Pinned per receiver, not per property: dropping only the Border or only the Panel
         // arm would leave the Control arm to satisfy a property-name-keyed list, and the leak
@@ -787,7 +792,7 @@ public class ModifierUnsetClearValueTests
 
         Assert.True(
             offenders.Count == 0,
-            "ElementPool.CleanElement's FE-common block resets these properties by assigning a " +
+            "ElementPool.CleanElement resets these properties by assigning a " +
             "default instead of calling ClearValue. A pooled control handed back with a local " +
             "value can never show its default style's value for that property, which defeats the " +
             $"pool's 'indistinguishable from a fresh control' contract (issue #952): [{string.Join(", ", offenders)}]");
@@ -867,7 +872,7 @@ public class ModifierUnsetClearValueTests
 
         Assert.True(
             missing.Count == 0,
-            "ElementPool.CleanElement's FE-common block no longer releases these dependency " +
+            "ElementPool.CleanElement (with its generated Reset*Modifiers helpers) no longer releases these dependency " +
             "properties, so a recycled control carries the previous renter's local value into " +
             $"its next mount (issue #952): [{string.Join(", ", missing)}]. If a reset was moved " +
             "or intentionally dropped, update CleanElementRequiredClears with the reason.");
@@ -940,9 +945,8 @@ public class ModifierUnsetClearValueTests
         var poolableNames = poolable.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
 
         // The next two asserts are the vacuity defence for this test, not preamble to the real
-        // one below: emptying PoolableTypes with ReadPoolableTypes' own empty check deleted
-        // still fails here, so these are the checks that stop a collapsed derivation reading as
-        // green. Neither is redundant with that check, which only improves the message.
+        // one below: an emptied PoolableTypes fails here, so these are the checks that stop a
+        // collapsed derivation reading as green.
         var derivedBySubclass = required
             .Where(pair => !poolableNames.Contains(pair[..pair.IndexOf('.')]))
             .ToList();
@@ -967,14 +971,15 @@ public class ModifierUnsetClearValueTests
             "ElementPool.CleanElement does not release these dependency properties, even though " +
             "ModifierTable's control gate writes each one to a receiver the pool recycles — so " +
             "the next renter inherits the previous renter's local value, which outranks every " +
-            $"Style setter (issue #985): [{string.Join(", ", missing)}]. Add the ClearValue to " +
-            "CleanElement's FE-common block. This obligation is derived from the gate and the " +
+            $"Style setter (issue #985): [{string.Join(", ", missing)}]. Declare the receiver in ModifierSchema " +
+            "(its pool reset defaults to ClearValue) and run tools/Reactor.ModifierGen, which generates the " +
+            "clear into ElementPool.Generated.cs. Never hand-write it in CleanElement. This obligation is derived from the gate and the " +
             "poolable set, so it cannot be silenced by editing a list.");
     }
 
     /// <summary>
     /// Every modifier <c>ModifierTable</c> declares <c>poolReset: true</c> must be released
-    /// somewhere in <c>CleanElement</c>'s FE-common block. Derived from the table, so it has no
+    /// somewhere in <c>CleanElement</c> or its generated <c>Reset*Modifiers</c> helpers. Derived from the table, so it has no
     /// list to edit and cannot be silenced by deleting a row.
     /// </summary>
     /// <remarks>
@@ -1030,9 +1035,9 @@ public class ModifierUnsetClearValueTests
 
         Assert.True(
             missing.Count == 0,
-            "ModifierTable declares these modifiers pool-reset, but CleanElement's FE-common " +
-            $"block never releases them: [{string.Join(", ", missing)}]. Either add the " +
-            "ClearValue, or drop poolReset from the row — REACTOR_POOL_001 tells users the value " +
+            "ModifierTable declares these modifiers pool-reset, but CleanElement and its generated " +
+            $"Reset*Modifiers helpers never release them: [{string.Join(", ", missing)}]. Either fix the " +
+            "receiver's .Pool(...) in ModifierSchema and run tools/Reactor.ModifierGen, or drop poolReset from the row — REACTOR_POOL_001 tells users the value " +
             "is reset on pool return, so leaving them disagreeing makes the analyzer state " +
             "something false about the pool.");
     }
@@ -1111,97 +1116,10 @@ public class ModifierUnsetClearValueTests
             info => info.PoolReset && info.PoolResetGate is not null);
     }
 
-    /// <summary>
-    /// The analyzer's poolable-type mirror equals <c>ElementPool.PoolableTypes</c>.
-    /// </summary>
-    /// <remarks>
-    /// <c>Reactor.Analyzers</c> targets <c>netstandard2.0</c> and cannot reference
-    /// <c>src/Reactor</c>, so the poolable set has to be copied. Both drift directions are
-    /// checked because they fail in opposite ways and only one is loud: a name in the mirror
-    /// that the pool does not recycle makes REACTOR_POOL_001 assert "reset on pool return" of a
-    /// receiver that is never pooled — a false Warning, and a build break under
-    /// <c>TreatWarningsAsErrors</c> — while a name the pool recycles and the mirror omits
-    /// downgrades a genuine pooling hazard to Info, where nobody sees it.
-    /// </remarks>
-    [Fact]
-    public void Analyzer_Poolable_Type_Mirror_Matches_ElementPool()
-    {
-        var actual = ReadPoolableTypes().Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
-        var mirrored = ModifierTable.PoolableTypeNames.ToHashSet(StringComparer.Ordinal);
-
-        var missing = actual.Except(mirrored, StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
-        var extra = mirrored.Except(actual, StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
-
-        Assert.True(
-            extra.Count == 0,
-            $"ModifierTable's poolable mirror names [{string.Join(", ", extra)}], which " +
-            "ElementPool.PoolableTypes does not contain. REACTOR_POOL_001 would fire on those " +
-            "receivers claiming the write is unwound on pool return, at Warning severity, for a " +
-            "control that is never pooled. Remove them from the mirror, or add them to " +
-            "ElementPool.PoolableTypes if they really should be recycled.");
-
-        Assert.True(
-            missing.Count == 0,
-            $"ElementPool recycles [{string.Join(", ", missing)}] but ModifierTable's mirror omits " +
-            "them, so a .Set write that really is dropped on pool reuse reports as REACTOR_MOD_002 " +
-            "(Info) instead of REACTOR_POOL_001 (Warning). Add them to the mirror.");
-    }
-
     // ── Source-scanning helpers ─────────────────────────────────────────────
 
-    /// <summary>
-    /// <c>ElementPool.PoolableTypes</c>, read reflectively because it is private.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Throws on every failure path rather than returning an empty set, so a rename or a type
-    /// change fails here, naming the member, instead of surfacing downstream as a claim that
-    /// the gate intersection regressed to name equality — which misdescribes the cause.
-    /// </para>
-    /// <para>
-    /// This is fail-fast diagnosis, not the vacuity defence, and the distinction matters when
-    /// deciding what may be simplified away. Deleting the empty check and emptying the set
-    /// still reddens all three callers, because
-    /// <c>Every_Poolable_Gated_Receiver_Is_Released_By_CleanElement</c> asserts its own
-    /// derivation is non-degenerate before asserting anything about it. Those two checks, not
-    /// this one, are what stop an empty poolable set reading as green.
-    /// </para>
-    /// </remarks>
-    private static IReadOnlyList<Type> ReadPoolableTypes()
-    {
-        const string fieldName = "PoolableTypes";
-
-        var field = typeof(ElementPool).GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Static)
-                    ?? typeof(ElementPool).GetField(fieldName, BindingFlags.Public | BindingFlags.Static);
-
-        if (field is null)
-        {
-            throw new InvalidOperationException(
-                $"ElementPool.{fieldName} was not found. It has been renamed or moved — point this " +
-                "test at the new member. The callers' own non-degeneracy asserts would catch the " +
-                "resulting empty set, but they would report it as a collapsed gate intersection, " +
-                "which names the wrong cause and sends the reader to the wrong file.");
-        }
-
-        if (field.GetValue(null) is not IEnumerable<Type> types)
-        {
-            throw new InvalidOperationException(
-                $"ElementPool.{fieldName} is no longer an IEnumerable<Type>, so the poolable " +
-                "receivers can no longer be read and this test cannot check anything.");
-        }
-
-        var poolable = types.ToList();
-
-        if (poolable.Count == 0)
-        {
-            throw new InvalidOperationException(
-                $"ElementPool.{fieldName} is empty. Every receiver obligation is derived from it, " +
-                "so the cause is reported here rather than downstream, where the callers' " +
-                "non-degeneracy asserts would describe it as a collapsed gate intersection.");
-        }
-
-        return poolable;
-    }
+    /// <summary><c>ElementPool.PoolableTypes</c>, generated from <c>ModifierSchema.PoolableTypeNames</c> (spec 067 layer 5).</summary>
+    private static IReadOnlyList<Type> ReadPoolableTypes() => ElementPool.PoolableTypes.ToList();
 
     /// <summary>
     /// Every type some poolable type is assignable to — each pooled type's own base chain.
@@ -1479,9 +1397,9 @@ public class ModifierUnsetClearValueTests
             if (AbsentNow(text, bag, name) && PresentBefore(text, oldBag, name)) return name;
         }
 
-        // Padding and BorderThickness are computed into a local first (to overlay the
-        // BiDi-aware inline variants), so the absent-now half reads `!resolvedPadding.HasValue`
-        // rather than `!m.Padding.HasValue`. Match on the oldM half and the local's shape.
+        // Margin is computed into a local first (to overlay the
+        // BiDi-aware inline variants), so the absent-now half reads `!resolvedMargin.HasValue`
+        // rather than `!m.Margin.HasValue`. Match on the oldM half and the local's shape.
         var resolved = Regex.Match(text, @"!\s*(resolved\w+)\.HasValue");
         if (resolved.Success)
         {
