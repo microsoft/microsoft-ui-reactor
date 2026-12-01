@@ -82,33 +82,40 @@ internal static class TranslateCommand
         var sourceLocale = Path.GetFileName(sourcePath);
         var stringsDir = Path.GetDirectoryName(sourcePath)!;
 
-        // Resolve once, before any batch: without it every batch would fail with the
-        // same SDK error instead of one message that says how to fix it.
-        var runtime = resolveRuntime();
-        if (runtime.Source == CopilotRuntimeSource.Missing)
-        {
-            Console.Error.WriteLine(CopilotRuntimeLocator.FormatMissing(runtime));
-            return 1;
-        }
-
         createProvider ??= (model, cliPath) => new CopilotTranslationProvider(model, cliPath);
-        var provider = createProvider(model, runtime.ExplicitCliPath);
-        Console.WriteLine($"Using provider: {provider.Name}, runtime: {runtime.Describe()}");
 
         // Run async translation
-        return RunAsync(provider, sourceFiles, sourceLocale, targets, stringsDir, missingOnly, runtime)
+        return RunAsync(
+                resolveRuntime,
+                runtime => createProvider(model, runtime.ExplicitCliPath),
+                sourceFiles, sourceLocale, targets, stringsDir, missingOnly)
             .GetAwaiter().GetResult();
     }
 
-    internal static async Task<int> RunAsync(
+    internal static Task<int> RunAsync(
         ITranslationProvider provider,
         List<ReswFileData> sourceFiles,
         string sourceLocale,
         string[] targets,
         string stringsDir,
         bool missingOnly,
-        CopilotRuntimeResolution runtime)
+        CopilotRuntimeResolution runtime) =>
+        RunAsync(() => runtime, _ => provider, sourceFiles, sourceLocale, targets, stringsDir, missingOnly);
+
+    internal static async Task<int> RunAsync(
+        Func<CopilotRuntimeResolution> resolveRuntime,
+        Func<CopilotRuntimeResolution, ITranslationProvider> createProvider,
+        List<ReswFileData> sourceFiles,
+        string sourceLocale,
+        string[] targets,
+        string stringsDir,
+        bool missingOnly)
     {
+        // Resolved at the first batch that needs translating, so a run with nothing to
+        // translate succeeds without a runtime, and a missing one is reported once rather
+        // than as the same SDK error for every batch.
+        CopilotRuntimeResolution? runtime = null;
+        ITranslationProvider? provider = null;
         int totalTranslated = 0;
         // Once a batch has run, the runtime is known to start, so a later start failure is
         // a one-off and must not throw away the translations already collected.
@@ -189,6 +196,19 @@ internal static class TranslateCommand
                         ExistingTranslations = existingKeys,
                     };
 
+                    if (provider is null)
+                    {
+                        runtime = resolveRuntime();
+                        if (runtime.Source == CopilotRuntimeSource.Missing)
+                        {
+                            Console.WriteLine();
+                            Console.Error.WriteLine(CopilotRuntimeLocator.FormatMissing(runtime));
+                            return 1;
+                        }
+                        provider = createProvider(runtime);
+                        Console.Write($" (provider: {provider.Name}, runtime: {runtime.Describe()})");
+                    }
+
                     try
                     {
                         var result = await provider.TranslateAsync(batch);
@@ -204,7 +224,7 @@ internal static class TranslateCommand
                     {
                         Console.WriteLine();
                         Console.Error.WriteLine(CopilotRuntimeLocator.FormatStartFailure(
-                            runtime, ex, CopilotRuntimeLocator.ExpectedVersion));
+                            runtime!, ex, CopilotRuntimeLocator.ExpectedVersion));
                         return 1;
                     }
                     catch (Exception ex)

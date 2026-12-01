@@ -261,16 +261,40 @@ public class TranslateCommandRuntimeTests : IDisposable
     }
 
     [Fact]
-    public void MissingRuntime_FailsBeforeTranslatingAnything()
+    public void MissingRuntime_FailsOnceBeforeTranslatingAnything()
     {
         var missing = new CopilotRuntimeResolution(CopilotRuntimeSource.Missing, null, [@"C:\nowhere"]);
+        var created = 0;
 
-        var (exitCode, _, stderr) = Capture(() =>
-            TranslateCommand.Run(["--source", _source, "--target", "fr-FR"], () => missing));
+        var (exitCode, _, stderr) = Capture(() => TranslateCommand.Run(
+            ["--source", _source, "--target", "fr-FR,de-DE"], () => missing,
+            (_, _) => { created++; return new MockTranslationProvider(); }));
 
         Assert.Equal(1, exitCode);
-        Assert.Contains("none was found", stderr);
-        Assert.False(Directory.Exists(global::System.IO.Path.Join(_root, "Strings", "fr-FR")));
+        Assert.Equal(0, created);
+        Assert.Single(stderr.Split('\n'), line => line.Contains("none was found"));
+        Assert.DoesNotContain(
+            Directory.GetFiles(global::System.IO.Path.Join(_root, "Strings"), "*.resw", SearchOption.AllDirectories),
+            f => !f.StartsWith(_source, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void NothingToTranslate_SucceedsWithoutARuntime()
+    {
+        // A no-op run (here --missing-only against a fully translated locale) never needs Copilot.
+        var target = global::System.IO.Path.Join(_root, "Strings", "fr-FR");
+        Directory.CreateDirectory(target);
+        foreach (var file in Directory.GetFiles(_source))
+            File.Copy(file, global::System.IO.Path.Join(target, global::System.IO.Path.GetFileName(file)));
+        var resolved = 0;
+
+        var (exitCode, _, stderr) = Capture(() => TranslateCommand.Run(
+            ["--source", _source, "--target", "fr-FR", "--missing-only"],
+            () => { resolved++; return new CopilotRuntimeResolution(CopilotRuntimeSource.Missing, null, []); }));
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(0, resolved);
+        Assert.DoesNotContain("none was found", stderr);
     }
 
     [Fact]
