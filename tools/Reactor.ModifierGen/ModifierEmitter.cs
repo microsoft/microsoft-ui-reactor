@@ -17,6 +17,9 @@ internal static class ModifierEmitter
     internal const string AppliedModifierMapPath = "src/Reactor/Core/Diagnostics/AppliedModifierMap.Generated.cs";
     internal const string ThemeBindingsPath = "src/Reactor/Core/ThemeBindingApplier.Generated.cs";
     internal const string ReconcilerModifiersPath = "src/Reactor/Core/Reconciler.Modifiers.Generated.cs";
+    internal const string ElementPoolPath = "src/Reactor/Core/ElementPool.Generated.cs";
+    internal const string ReconcilerPoolingPath = "src/Reactor/Core/Reconciler.Pooling.Generated.cs";
+    internal const string AccessibilityApplierPath = "src/Reactor/Core/AccessibilityApplier.Generated.cs";
 
     /// <summary>Every generated file.</summary>
     internal static IReadOnlyList<(string RelativePath, string Content)> EmitAll() =>
@@ -26,6 +29,9 @@ internal static class ModifierEmitter
         (AppliedModifierMapPath, EmitAppliedModifierMap()),
         (ThemeBindingsPath, EmitThemeBindings()),
         (ReconcilerModifiersPath, EmitReconcilerModifiers()),
+        (ElementPoolPath, EmitElementPool()),
+        (ReconcilerPoolingPath, EmitReconcilerPooling()),
+        (AccessibilityApplierPath, EmitAccessibilityApplier()),
     ];
 
     /// <summary>One <c>ApplyModifiers</c> family helper layer 3 generates whole.</summary>
@@ -433,6 +439,289 @@ internal static class ModifierEmitter
         return sb.ToString();
     }
 
+    /// <summary>
+    /// One generated pool-reset helper (spec 067 §11 layer 5). <c>CleanElement</c> calls each where
+    /// the resets it holds were hand-written, so they keep their place relative to the hand-written
+    /// steps around them (the visual reset, the themed Style clear, the type arms).
+    /// </summary>
+    /// <param name="Name">The helper's name.</param>
+    /// <param name="Summary">Its doc summary: where <c>CleanElement</c> calls it.</param>
+    /// <param name="Resets">
+    /// The (receiver, DP) resets it makes, in order, keyed as <c>Receiver.[AttachedOwner.]Property</c>
+    /// like <c>PoolResetExpectations</c>. The order is the hand-written one: a reset can make the
+    /// control write another DP (a property-changed callback), so the order is behaviour.
+    /// </param>
+    internal sealed record PoolResetPhase(string Name, string Summary, string[] Resets);
+
+    /// <summary>
+    /// The pool-reset helpers, in call order. Every declared reset that isn't
+    /// <see cref="PoolReset.NotReset"/> must be in exactly one, so a new modifier's receiver is placed
+    /// here; most belong at the end of <c>ResetStateModifiers</c>.
+    /// </summary>
+    internal static readonly PoolResetPhase[] PoolResetPhases =
+    [
+        new("ResetLayoutModifiers", "Size, alignment, Opacity and Visibility. Called before the visual reset.",
+        [
+            "FrameworkElement.Margin", "FrameworkElement.Width", "FrameworkElement.Height", "FrameworkElement.MinWidth",
+            "FrameworkElement.MinHeight", "FrameworkElement.MaxWidth", "FrameworkElement.MaxHeight",
+            "FrameworkElement.HorizontalAlignment", "FrameworkElement.VerticalAlignment", "FrameworkElement.Opacity",
+            "FrameworkElement.Visibility",
+        ]),
+        new("ResetThemeAndFlyoutModifiers", "RequestedTheme, ContextFlyout and the .WithFlyout attached flyout (issue #1753). Called after the RenderTransform and FlowDirection clears.",
+        [
+            "FrameworkElement.RequestedTheme", "FrameworkElement.ContextFlyout", "FrameworkElement.FlyoutBase.AttachedFlyout",
+        ]),
+        new("ResetStateModifiers", "Automation, focus, tooltip and the per-receiver box, brush, font and state DPs. Called after the themed Style is cleared.",
+        [
+            "FrameworkElement.AutomationProperties.Name", "FrameworkElement.AutomationProperties.AutomationId",
+            "FrameworkElement.AutomationProperties.HelpText", "FrameworkElement.AutomationProperties.FullDescription",
+            "FrameworkElement.AutomationProperties.LandmarkType", "FrameworkElement.AutomationProperties.AccessibilityView",
+            "FrameworkElement.IsHitTestVisible", "FrameworkElement.IsTabStop", "FrameworkElement.XYFocusKeyboardNavigation",
+            "FrameworkElement.TabFocusNavigation",
+            "Control.Padding", "Control.CornerRadius", "Control.BorderThickness", "Control.BorderBrush", "Control.Background",
+            "Control.IsEnabled", "Control.HorizontalContentAlignment", "Control.VerticalContentAlignment", "Control.Foreground",
+            "Control.FontFamily", "Control.FontSize", "Control.FontWeight", "Control.TabIndex", "Control.ElementSoundMode",
+            "Border.Padding", "Border.CornerRadius", "Border.BorderThickness", "Border.BorderBrush", "Border.Background",
+            "Panel.Background",
+            "Grid.Padding", "Grid.CornerRadius", "Grid.BorderThickness", "Grid.BorderBrush",
+            "StackPanel.Padding", "StackPanel.CornerRadius", "StackPanel.BorderThickness", "StackPanel.BorderBrush",
+            "TextBlock.Padding", "TextBlock.Foreground",
+            "FrameworkElement.TitleBar.IsDragRegion", "FrameworkElement.AutomationProperties.IsRequiredForForm",
+            "FrameworkElement.AutomationProperties.LiveSetting", "FrameworkElement.AutomationProperties.PositionInSet",
+            "FrameworkElement.AutomationProperties.SizeOfSet", "FrameworkElement.AutomationProperties.Level",
+            "FrameworkElement.AutomationProperties.ItemStatus", "FrameworkElement.AutomationProperties.LabeledBy",
+            "FrameworkElement.AutomationProperties.DescribedBy", "FrameworkElement.AutomationProperties.FlowsTo",
+            "FrameworkElement.AutomationProperties.FlowsFrom",
+            "FrameworkElement.XYFocusUp", "FrameworkElement.XYFocusDown", "FrameworkElement.XYFocusLeft", "FrameworkElement.XYFocusRight",
+            "FrameworkElement.ToolTipService.ToolTip", "FrameworkElement.ToolTipService.Placement",
+            "FrameworkElement.ToolTipService.PlacementTarget", "FrameworkElement.AutomationProperties.HeadingLevel",
+            "FrameworkElement.AccessKey",
+        ]),
+        new("ResetTextBlockSizeAndWeight", "TextBlock FontSize and FontWeight. Called in CleanElement's TextBlock arm, after the text is cleared.",
+        [
+            "TextBlock.FontSize", "TextBlock.FontWeight",
+        ]),
+        new("ResetTextBlockFontFamily", "TextBlock FontFamily. Called at the end of CleanElement's TextBlock arm.",
+        [
+            "TextBlock.FontFamily",
+        ]),
+        new("ResetRichTextBlockForeground", "RichTextBlock Foreground. Called in CleanElement's RichTextBlock arm, after the blocks are cleared.",
+        [
+            "RichTextBlock.Foreground",
+        ]),
+    ];
+
+    /// <summary>
+    /// Spec 067 §11 layer 5: the <c>ElementPool</c> helpers that reset every (receiver, DP) a modifier
+    /// writes on a pooled type, one per <see cref="PoolResetPhases"/> entry. A
+    /// <c>FrameworkElement</c> receiver is reset on the element itself, through the DP's declaring
+    /// type. A run of resets on another receiver type shares one <c>if (fe is T poolT)</c> block, reset
+    /// through that type, as the hand-written arms were. A <see cref="PoolReset.WriteDefault"/>
+    /// receiver gets its literal back, and a <see cref="PoolReset.NotReset"/> one nothing. Several
+    /// slots writing one DP (a physical slot and its BiDi logical edges) reset it once.
+    /// </summary>
+    internal static string EmitElementPool()
+    {
+        var declared = new Dictionary<string, (ModifierReceiver Receiver, string Owner)>(StringComparer.Ordinal);
+        foreach (var slot in ModifierSchema.Slots)
+        {
+            foreach (var receiver in slot.ReceiversWith(ReceiverRole.Apply).Where(r => r.Pool != PoolReset.NotReset))
+            {
+                var owner = receiver.Type == ModifierSchema.FrameworkElement ? receiver.DpOwner : receiver.Type;
+                declared.TryAdd(PoolKey(receiver), (receiver, owner));
+            }
+        }
+        var placed = PoolResetPhases.SelectMany(phase => phase.Resets).ToList();
+        var duplicated = placed.GroupBy(key => key).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        var unplaced = declared.Keys.Except(placed).ToList();
+        var undeclared = placed.Except(declared.Keys).ToList();
+        if (duplicated.Count > 0 || unplaced.Count > 0 || undeclared.Count > 0)
+            throw new InvalidOperationException(
+                "ModifierEmitter.PoolResetPhases must place every declared pool reset once. "
+                + $"Not placed (add each to a phase, usually the end of ResetStateModifiers): [{string.Join(", ", unplaced)}]; "
+                + $"not a declared reset (remove it, or fix the receiver's .Pool(...) in ModifierSchema): [{string.Join(", ", undeclared)}]; "
+                + $"placed twice: [{string.Join(", ", duplicated)}].");
+
+        var sb = new StringBuilder();
+        sb.Append("// <auto-generated>\n");
+        sb.Append("// Generated by tools/Reactor.ModifierGen from src/Reactor.Analyzers/Modifiers/ModifierSchema.cs.\n");
+        sb.Append("// Do not edit. Regenerate with: dotnet run --project tools/Reactor.ModifierGen\n");
+        sb.Append("// </auto-generated>\n");
+        sb.Append("#nullable enable\n\n");
+        sb.Append("using Microsoft.UI.Xaml;\n");
+        sb.Append("using WinUI = Microsoft.UI.Xaml.Controls;\n\n");
+        sb.Append("namespace Microsoft.UI.Reactor.Core;\n\n");
+        sb.Append("public sealed partial class ElementPool\n{\n");
+        sb.Append("    /// <summary>\n");
+        sb.Append("    /// The exact runtime types <see cref=\"TryRent(global::System.Type, bool)\"/> and <see cref=\"Return\"/> recycle, from\n");
+        sb.Append("    /// <c>ModifierSchema.PoolableTypeNames</c>. Membership is exact-type, so a subclass of a listed type is not pooled.\n");
+        sb.Append("    /// </summary>\n");
+        sb.Append("    internal static readonly global::System.Collections.Generic.HashSet<global::System.Type> PoolableTypes = new()\n    {\n");
+        foreach (var name in ModifierSchema.PoolableTypeNames)
+            sb.Append("        typeof(WinUI.").Append(name).Append("),\n");
+        sb.Append("    };\n");
+        foreach (var phase in PoolResetPhases)
+        {
+            sb.Append("\n    /// <summary>").Append(phase.Summary).Append("</summary>\n");
+            sb.Append("    private static void ").Append(phase.Name).Append("(FrameworkElement fe)\n    {\n");
+            string? openType = null;
+            foreach (var key in phase.Resets)
+            {
+                var (receiver, owner) = declared[key];
+                if (receiver.Type != openType)
+                {
+                    if (openType is not null && openType != ModifierSchema.FrameworkElement)
+                        sb.Append("        }\n");
+                    if (receiver.Type != ModifierSchema.FrameworkElement)
+                        sb.Append("        if (fe is ").Append(TypeRef(receiver.Type)).Append(" pool").Append(Simple(receiver.Type)).Append(")\n        {\n");
+                    openType = receiver.Type;
+                }
+                var gated = receiver.Type != ModifierSchema.FrameworkElement;
+                var target = gated ? "pool" + Simple(receiver.Type) : "fe";
+                sb.Append(gated ? "            " : "        ").Append(receiver.Pool == PoolReset.WriteDefault
+                    ? $"{target}.{receiver.Property} = {receiver.PoolDefault};"
+                    : Clear(receiver, owner, target) + ";").Append('\n');
+            }
+            if (openType is not null && openType != ModifierSchema.FrameworkElement)
+                sb.Append("        }\n");
+            sb.Append("    }\n");
+        }
+        sb.Append("}\n");
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Spec 067 §6.2, layer 6: the composition metadata the visual lane and the remaining-owner
+    /// bookkeeping read. They are two flags on purpose. <c>DeclaresTransform</c> asks whether a
+    /// declared transform takes the visual at mount (<see cref="ModifierSlot.TakesVisualAtMount"/>,
+    /// compared with its <see cref="ModifierSlot.IdentityValue"/>). <c>DeclaresRestorableModifier</c>
+    /// asks whether a shared target records its edge (<see cref="ModifierSlot.RestorableOwner"/>, by
+    /// presence). Opacity is only the second, so <c>.Opacity(0.5)</c> is not visual-lane demand.
+    /// </summary>
+    internal static string EmitReconcilerPooling()
+    {
+        var transforms = ModifierSchema.Slots.Where(s => s.TakesVisualAtMount).ToList();
+        var restorable = ModifierSchema.Slots.Where(s => s.RestorableOwner).ToList();
+        if (transforms.Count == 0 || restorable.Count == 0)
+            throw new InvalidOperationException("No TakesVisualAtMount or RestorableOwner slots: the visual lane or the shared-edge record would never fire.");
+        var buckets = restorable.Select(s => s.Bucket).Distinct().ToList();
+        if (buckets is not [var bucket] || bucket is ModifierBucket.Root)
+            throw new InvalidOperationException(
+                $"The RestorableOwner slots span [{string.Join(", ", buckets)}]. DeclaresRestorableModifier reads one bucket record; teach the emitter the others first.");
+
+        var sb = new StringBuilder();
+        sb.Append("// <auto-generated>\n");
+        sb.Append("// Generated by tools/Reactor.ModifierGen from src/Reactor.Analyzers/Modifiers/ModifierSchema.cs.\n");
+        sb.Append("// Do not edit. Regenerate with: dotnet run --project tools/Reactor.ModifierGen\n");
+        sb.Append("// </auto-generated>\n");
+        sb.Append("#nullable enable\n\n");
+        sb.Append("using System.Numerics;\n\n");
+        sb.Append("namespace Microsoft.UI.Reactor.Core;\n\n");
+        sb.Append("public sealed partial class Reconciler\n{\n");
+        sb.Append("    /// <summary>\n");
+        sb.Append("    /// Whether a declared transform takes the composition visual at mount (spec 066 layers 4 and 5), from the\n");
+        sb.Append("    /// <c>TakesVisualAtMount</c> slots. An identity value doesn't (spec 066 §3 invariant 2). A rented control's\n");
+        sb.Append("    /// facades read identity, and setters block the lane anyway, so the declared value decides.\n");
+        sb.Append("    /// </summary>\n");
+        sb.Append("    private static bool DeclaresTransform(ElementModifiers? m)\n");
+        sb.Append("        => m is not null\n");
+        for (int i = 0; i < transforms.Count; i++)
+        {
+            var slot = transforms[i];
+            var local = char.ToLowerInvariant(slot.Name[0]) + slot.Name.Substring(1);
+            sb.Append(i == 0 ? "            && ((" : "                || (")
+                .Append("m.").Append(slot.Name).Append(" is { } ").Append(local)
+                .Append(" && ").Append(local).Append(" != ").Append(slot.IdentityValue).Append(')')
+                .Append(i == transforms.Count - 1 ? ");\n" : "\n");
+        }
+        sb.Append("\n    /// <summary>\n");
+        sb.Append("    /// Whether <paramref name=\"modifiers\"/> declares a composition modifier a shared target must record its edge\n");
+        sb.Append("    /// for, so the remaining owner can restore it (spec 066 §6), from the <c>RestorableOwner</c> slots, by presence.\n");
+        sb.Append("    /// </summary>\n");
+        sb.Append("    private static bool DeclaresRestorableModifier(ElementModifiers? modifiers)\n");
+        sb.Append("        => modifiers?.").Append(bucket).Append(" is { } v\n");
+        for (int i = 0; i < restorable.Count; i++)
+        {
+            sb.Append(i == 0 ? "            && (" : "                || ")
+                .Append("v.").Append(restorable[i].Name).Append(".HasValue")
+                .Append(i == restorable.Count - 1 ? ");\n" : "\n");
+        }
+        sb.Append("}\n");
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Spec 067 §11 layer 7: the mechanical arms of <c>AccessibilityApplier.ApplyAccessibilityModifiers</c>,
+    /// one per Simple or Attached slot of the accessibility bucket, in schema order. The bag itself may
+    /// be dropped, so every arm is null-tolerant on <c>a</c> (issue #986): the set arm guards with
+    /// <c>a is not null &amp;&amp; …</c> and the reset arm reads <c>a?.X</c>, so a dropped bag takes the same
+    /// <c>ClearValue</c> path as one dropped modifier. <c>LabeledBy</c> (deferred resolution) and the
+    /// reference-edge slots stay hand-written; any other shape in the bucket throws.
+    /// </summary>
+    internal static string EmitAccessibilityApplier() => EmitAccessibilityApplier(ModifierSchema.Slots);
+
+    /// <summary>Emits the arms of <paramref name="schema"/>'s accessibility slots; tests pass invalid slots to pin the validation.</summary>
+    internal static string EmitAccessibilityApplier(IReadOnlyList<ModifierSlot> schema)
+    {
+        var bucket = schema.Where(s => s.Bucket == ModifierBucket.Accessibility).ToList();
+        var unexpected = bucket.Where(s => s.Shape is not (ApplyShape.Simple or ApplyShape.Attached or ApplyShape.HandCoded or ApplyShape.ReferenceEdge)).ToList();
+        if (unexpected.Count > 0)
+            throw new InvalidOperationException($"Accessibility slots [{string.Join(", ", unexpected.Select(s => $"{s.Name} ({s.Shape})"))}] have a shape "
+                + "EmitAccessibilityApplier does not emit. Add it in the PR that generates them, or declare them HandCoded.");
+        var slots = bucket.Where(s => s.Shape is ApplyShape.Simple or ApplyShape.Attached).ToList();
+        if (slots.Count == 0)
+            throw new InvalidOperationException("No Simple or Attached accessibility slots: ApplyAccessibilityPropertyModifiers would write nothing.");
+        foreach (var slot in slots)
+        {
+            var receivers = slot.ReceiversWith(ReceiverRole.Apply).ToList();
+            if (receivers.Count != 1 || receivers[0].Type != ModifierSchema.FrameworkElement)
+                throw new InvalidOperationException($"{slot.Name}: an accessibility arm writes one ungated FrameworkElement receiver, but this slot declares "
+                    + $"[{string.Join(", ", receivers.Select(r => r.SimpleType))}]. Declare it HandCoded and write its arm in "
+                    + "AccessibilityApplier.ApplyAccessibilityModifiers, or teach EmitAccessibilityApplier the receiver shape.");
+            if (slot.Write != WriteEquality.Value || slot.Converter is not null)
+                throw new InvalidOperationException($"{slot.Name}: accessibility arms compare by value and write the value unconverted. Declare it HandCoded "
+                    + "and write its arm in AccessibilityApplier.ApplyAccessibilityModifiers, or teach EmitAccessibilityApplier the equality or converter.");
+        }
+
+        var sb = new StringBuilder();
+        sb.Append("// <auto-generated>\n");
+        sb.Append("// Generated by tools/Reactor.ModifierGen from src/Reactor.Analyzers/Modifiers/ModifierSchema.cs.\n");
+        sb.Append("// Do not edit. Regenerate with: dotnet run --project tools/Reactor.ModifierGen\n");
+        sb.Append("// </auto-generated>\n");
+        sb.Append("#nullable enable\n\n");
+        sb.Append("using Microsoft.UI.Xaml;\n\n");
+        sb.Append("namespace Microsoft.UI.Reactor.Core;\n\n");
+        sb.Append("internal static partial class AccessibilityApplier\n{\n");
+        sb.Append("    /// <summary>\n");
+        sb.Append("    /// The accessibility properties with a plain set/reset shape, ").Append(slots[0].Name).Append(" through ").Append(slots[^1].Name)
+            .Append(". Null-tolerant on\n");
+        sb.Append("    /// <paramref name=\"a\"/>, so a dropped bag resets them through <c>ClearValue</c> (issues #952, #986).\n");
+        sb.Append("    /// </summary>\n");
+        sb.Append("    private static void ApplyAccessibilityPropertyModifiers(FrameworkElement fe, AccessibilityModifiers? oldA, AccessibilityModifiers? a)\n    {\n");
+        for (var i = 0; i < slots.Count; i++)
+        {
+            var slot = slots[i];
+            var receiver = slot.ReceiversWith(ReceiverRole.Apply).Single();
+            var x = slot.Name;
+            var (set, unset, value) = ReferenceTypes.Contains(slot.ClrType)
+                ? ($"a is not null && a.{x} is not null && a.{x} != oldA?.{x}", $"a?.{x} is null && oldA?.{x} is not null", $"a.{x}")
+                : ($"a is not null && a.{x}.HasValue && a.{x} != oldA?.{x}", $"a?.{x}.HasValue != true && oldA?.{x}.HasValue == true", $"a.{x}.Value");
+            if (i > 0) sb.Append('\n');
+            sb.Append("        if (").Append(set).Append(")\n            ").Append(Write(slot, receiver, "fe", value)).Append(";\n");
+            sb.Append("        else if (").Append(unset).Append(")\n            ").Append(Clear(receiver, receiver.DpOwner, "fe")).Append(";\n");
+        }
+        sb.Append("    }\n}\n");
+        return sb.ToString();
+    }
+
+    // The key PoolResetExpectations and ModifierPoolResetTests use: the receiver, then the DP, with an
+    // attached DP's owner in between (FrameworkElement.AutomationProperties.Name).
+    private static string PoolKey(ModifierReceiver receiver)
+    {
+        var owner = Simple(receiver.DpOwner);
+        var attached = owner == receiver.SimpleType || owner is "FrameworkElement" or "UIElement" ? "" : owner + ".";
+        return receiver.SimpleType + "." + attached + receiver.Property;
+    }
     private static StringBuilder Header(string ns)
     {
         var sb = new StringBuilder();

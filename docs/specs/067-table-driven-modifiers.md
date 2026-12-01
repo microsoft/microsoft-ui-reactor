@@ -1,6 +1,8 @@
 # Spec 067 — Table-driven common modifiers
 
-> Status: **proposed** (2026-11-25). Design only. No product code changes with this spec.
+> Status: **implemented** (2026-11-30). Accepted with #1708. Every §11 layer is in: 0 (#1711, #1726,
+> the §14 fix #1719, and #1732), 1 (#1734, #1736), 2 (#1737, #1738), 3 (#1744–#1748), 4 (#1750,
+> #1752), 5 (#1756–#1758), 6 (#1765, #1768) and 7 (#1772).
 > Builds on #1706, which moved `ApplyModifiers` into `src/Reactor/Core/Reconciler.Modifiers.cs`.
 > File and line references are to `main` @ `4df0f6feb` unless noted.
 > Related: spec 034 (modifier buckets), spec 047 / 048 (control descriptors), spec 058 (wrapper
@@ -369,6 +371,7 @@ Rules the schema enforces about itself (unit tests over the data, §10.1):
 | `src/Reactor/Core/ThemeBindingApplier.Generated.cs` | the common-modifier rows of `GetDependencyPropertyName` (`GetModifierDependencyPropertyName`); `PaneBackground` stays hand-written | 2 |
 | `src/Reactor/Core/ElementPool.Generated.cs` | a `CleanModifierBackedProperties(fe)` helper that `CleanElement` calls, emitted from each receiver's declared `PoolReset` (§6.2) | 5 |
 | `src/Reactor/Core/Reconciler.Pooling.Generated.cs` | `DeclaresTransform` (from `TakesVisualAtMount`) and `HasRestorableModifier`'s field list (from `RestorableOwner`) | 6 |
+| `src/Reactor/Core/AccessibilityApplier.Generated.cs` | the Simple and Attached arms of `ApplyAccessibilityModifiers` (`ApplyAccessibilityPropertyModifiers`); `LabeledBy` stays hand-written | 7 |
 
 The emitter writes the code a careful human writes today. For a row A slot:
 
@@ -423,8 +426,9 @@ in `ElementPool.cs` (`CleanElementScan.cs:371-379`), so layer 5 widens it to fol
   lifecycle callbacks. The generated `ApplyModifiers` calls them at their declared positions.
 - **`ClearRemovedTransformModifiers`.** It runs before handlers, not inside `ApplyModifiers`
   (`Reconciler.Update.cs:316-317`), and its order is load-bearing (TransformOrigin after
-  CenterPoint, `Reconciler.Modifiers.cs:229-232`). Its field list can be generated in layer 6; its
-  body stays.
+  CenterPoint, `Reconciler.Modifiers.cs:229-232`). Its field list could be generated in layer 6,
+  but that order is the reverse of schema order, so layer 6 keeps it hand-written and a
+  `ModifierSchemaTests` parity check pins its field set to the `TakesVisualAtMount` slots.
 
 ### §4.5 The analyzer reads the same data
 
@@ -567,7 +571,8 @@ Event wiring on poolable controls goes through the one-time trampoline and
 for merge and equality only. Their apply code is untouched.
 
 The visual lane (spec 066 §7) and the remaining-owner bookkeeping read **different** field sets,
-and the schema keeps them apart:
+and the schema keeps them apart (line references are from before layer 6, which moved both lists
+into `Reconciler.Pooling.Generated.cs`):
 
 - `DeclaresTransform` (`Reconciler.Pooling.cs:128-133`) asks whether a transform takes the visual
   at mount: five fields, each compared with its identity value. `Opacity` is not one of them.
@@ -960,12 +965,96 @@ helper doesn't repeat the resolver's fields in the frozen order. 4a generates `P
 stays hand-coded). `Margin` has the single `FrameworkElement` receiver, so it has no receiver list
 to move, and that finishes layer 4.
 
+Layer 5a adds the pool facts to the schema before anything is generated from them. A
+`ModifierReceiver` now says how `CleanElement` resets it: `ClearValue` (the default),
+`WriteDefault` with the literal it writes back (TextBlock `FontSize`, which inherits, so it's
+reset to `14`), or `NotReset` with a reason (receivers on types the pool never recycles,
+like RelativePanel's box DPs and `IconElement.Foreground`). The facts live on the existing Apply
+receivers rather than in the `Pool` role and `None` value §4.2 sketched, because every pooled reset
+already has a matching Apply receiver. Two oracles pin the current hand-written reset.
+`ModifierPoolResetTests` reads `CleanElement` through `CleanElementScan` and checks every
+declaration against it. The `ModifierPoolReset` selftest uses its own frozen
+`PoolResetExpectations`, which doesn't read the schema: 82 declared (receiver, DP) resets, 77 reset
+and 5 not reset. It sets every DP the schema declares a receiver for on a fresh control of each of
+the 15 pooled types, runs `CleanElement`, and checks what each DP is left with. A headless fact keeps
+those expectations equal to the schema's declarations, so dropping any one reset fails both oracles.
+The fixture starts a ProgressRing with `IsIndeterminate` false, the state `CleanElement` leaves
+it in. Otherwise the pool's own `IsIndeterminate` write makes WinUI set `AccessibilityView`
+itself, and that check would pass with or without the clear. `WithFlyout`'s
+`FlyoutBase.AttachedFlyout` has no schema receiver, and `CleanElement` doesn't reset it on
+non-Button pooled types today. A headless fact pins that gap until issue #1753 adds the clear to
+the hand-written `CleanElement`. That change gives the slot a receiver and its expectations row, so
+layer 5b generates the reset with no behaviour change.
+
+Layer 5b generates the reset. `ModifierEmitter.EmitElementPool` writes one helper per
+`ModifierEmitter.PoolResetPhases` entry into `ElementPool.Generated.cs`, and `ElementPool` is now
+`partial`. Every declared receiver that isn't `NotReset` must be placed in exactly one phase, so the
+generator fails on a new receiver until it is placed. A run of resets on one receiver type shares an
+`if (fe is T poolT)` block, a `FrameworkElement` receiver is reset on the element through the DP's
+declaring type, and a DP several slots write (a physical slot and its BiDi edges) is reset once.
+`CleanElement` calls each helper where its resets used to be hand-written: `ResetLayoutModifiers`
+before the visual reset, `ResetThemeAndFlyoutModifiers` after the `FlowDirection` clear,
+`ResetStateModifiers` after the themed `Style` clear, and three small helpers inside the TextBlock
+and RichTextBlock arms. Each phase keeps the hand-written order too. The review cross-check pointed
+out why that matters: a reset can make the control write another DP through a property-changed
+callback (the case `ForegroundAppliedAfterBackgroundCallback` pins for the apply path), so clearing
+`Foreground` before the old Style is removed, or `IsEnabled` before `Background`, could leave the
+callback's write on the next renter. `Pool_Resets_Keep_The_Hand_Written_Order` checks the scanned
+order against `PoolResetExpectations`, which lists the resets in the hand-written order, plus
+anchors against the hand-written steps between the phases. What stays hand-written resets things
+no common modifier writes: `Tag`, the facades and `RenderTransform`, `FlowDirection`, `Clip`, the
+themed `Style`, the `FlexPanel` attached properties, the transitions, and each type's content and
+state. `CleanElementScan` splices each helper's body in right after its call, and fails unless
+`CleanElement` calls each helper exactly once as a statement, so every `CleanElementScan` consumer
+keeps running unchanged. `Every_Declared_Pool_Reset_Matches_CleanElement` now requires exactly one
+reset per declared (receiver, DP), so a hand-written duplicate of a generated reset fails. The
+TextBlock `FontSize` reset stays `= 14`, not a clear. A `TextBlockElement` renter clears it at mount
+anyway (#522), but another TextBlock renter whose mount doesn't clear it would otherwise inherit an
+ancestor's size, so changing it is a behaviour change for another PR. Generating `PoolableTypes`
+from the schema list, which deletes `Analyzer_Poolable_Type_Mirror_Matches_ElementPool`, is a
+separate step, and the full `AGENTS.md` field-note rewrite and the guide note below land with it.
+
+Layer 5c finishes layer 5. `ModifierEmitter.EmitElementPool` also writes `ElementPool.PoolableTypes`
+from `ModifierSchema.PoolableTypeNames`, the list the analyzer already reads through
+`ModifierTable.PoolableTypeNames`, so the two are one list and
+`Analyzer_Poolable_Type_Mirror_Matches_ElementPool` is deleted. The tests that read the pool's
+types by reflection keep doing so, now from the generated field. The `AGENTS.md` field note is
+rewritten as the schema-first recipe below, and `extending-reactor-controls` gains its "common
+modifiers" tip, in its template and its compiled page.
+
+Layer 6 generates the composition metadata. `ModifierEmitter.EmitReconcilerPooling` writes
+`Reconciler.Pooling.Generated.cs` with `DeclaresTransform`, from the `TakesVisualAtMount` slots and
+their `IdentityValue`, and `DeclaresRestorableModifier`, from the `RestorableOwner` slots. The
+hand-written `HasRestorableModifier` keeps its wrapper walk and calls the generated predicate for each
+modifier set it visits. The analyzer adds the five transform rows of `VisualOwningModifiers` from
+the same `TakesVisualAtMount` slots, keyed by fluent name. Each row's reason is now an editorial fact
+on its slot (`VisualOwningReason`), copied verbatim from the old rows, and the other eleven rows stay
+hand-written. Layer 6a added the literal key-set snapshot (`VisualOwningModifierKeys`) first, as §6.2
+requires. Once both sides come from the schema, the old reconciler-vs-schema check would only compare
+the schema with itself, so `Composition_Flags_Match_The_Frozen_Sets` now pins the field sets the
+generated predicates read. `ElementPoolLaneTests.Opacity_is_not_demand` pins the two-flag split.
+`ClearRemovedTransformModifiers` stays hand-written, against §4.4's "can be generated": it releases
+`TransformOrigin` after `CenterPoint`, the reverse of schema order, so `ModifierSchemaTests` checks
+that its field set equals the `TakesVisualAtMount` slots rather than emitting it. Apply stays
+hand-coded.
+
+Layer 7 generates the accessibility arms, which settles §13 Q2. `ModifierEmitter.EmitAccessibilityApplier`
+writes `AccessibilityApplier.Generated.cs` with `ApplyAccessibilityPropertyModifiers`: one arm per
+Simple or Attached slot of the accessibility bucket (HelpText through TabFocusNavigation, eleven), in
+schema order. Each arm is null-tolerant on the bag, as the hand-written ones were (#986), and the
+output is token-identical to the arms it replaces. `ApplyAccessibilityModifiers` calls it first and
+keeps `LabeledBy` (row F) hand-written; the reference-edge slots never lived there. The bucket's
+storage, equality and `Merge` were already generated in layer 2. Any other shape in the bucket makes
+the generator throw. `ReconcilerSource.ApplyAccessibilityFamily` follows the call, the same way
+`ApplyModifiersFamily` does, so the frozen accessibility order, the unset-arm scans and the
+write-equality check read the generated arms where they run.
+
 After layer 3, the `AGENTS.md:343` field note changes from "touches every seam" to "add a schema
 row, add the bucket property and its root shim, add the fluent overload, run
 `tools/Reactor.ModifierGen`". The contributor guide `extending-reactor-controls.md` gains a short
 "common modifiers" note at the same time, edited in its `docs/_pipeline/templates` source. 3e
 updates the field note's apply-arm part only (rows A–D are generated; place the slot in a
-`GeneratedHelpers` range). The full rewrite and the guide note wait for layer 5, because the pool
+`GeneratedHelpers` range). The full rewrite and the guide note wait for the end of layer 5, because the pool
 reset in `CleanElement` is still hand-written until then and the short recipe would leave it out.
 
 **Stop points.** Layers 0 and 1 are worth landing even if nothing after them does: layer 0 closes
@@ -1045,8 +1134,8 @@ bucket design that keeps the common case to one or two small records.
 1. **Schema location.** `src/Reactor.Analyzers/Modifiers/` (owned by the strictest consumer, as
    proposed) or a separate small `netstandard2.0` data project the analyzer references and packs.
    The second avoids `InternalsVisibleTo` for the tool but adds a DLL to the analyzer package.
-2. **Accessibility in scope for v1?** Layer 7 is optional. Its 11 mechanical fields have the same
-   shapes as rows A and D, so it is cheap, but the spec can ship without it.
+2. **Accessibility in scope for v1?** *Resolved.* Layer 7 generates the 11 mechanical arms
+   (`ApplyAccessibilityPropertyModifiers`); `LabeledBy` and the reference-edge slots stay hand-written.
 3. **Descriptor target DPs.** Descriptors do not expose the DP a `PropEntry` writes. Exposing it
    would let a schema test prove that no modifier targets a controlled prop (§6.1). Worth a small
    descriptor change, or is the current invariant documented enough?

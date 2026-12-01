@@ -297,12 +297,30 @@ Conventions for contributors:
 
 ### Fixed
 
+- A pooled `TextBlock`, `Border`, `Grid`, `StackPanel`, `Image` or other non-Button control
+  no longer keeps the previous renter's `.WithFlyout(...)` flyout. On any control, including a
+  `Button`, dropping `.WithFlyout(...)` on an update now removes the flyout instead of leaving it
+  attached, and when the control unmounts the flyout's content is unmounted with it, so
+  components inside it run their effect cleanups. `REACTOR_POOL_001` now also reports
+  `.Set(c => FlyoutBase.SetAttachedFlyout(c, ...))` on a pooled non-Button control and suggests
+  `.WithFlyout(element)`, with no code fix (`REACTOR_MOD_002` on a control the pool doesn't
+  recycle). Builds using `TreatWarningsAsErrors` may need to move those writes to
+  `.WithFlyout(...)` (issue #1753).
+- `bootstrap.ps1` preserves the downloaded Copilot runtime's dot-files when packing
+  `mur`, instead of failing Release packaging with NU5119 (issue #1507).
+
 - Theme brushes that Reactor resolves itself now follow a Windows contrast theme being turned
   on or off while the app runs: `.Resources(...)` overrides with `Theme` tokens,
   `ThemeRef.Resolve` in a render, and validation styling, memoized subtrees included. Each
   `ReactorHost` and `ReactorHostControl` now hears WinUI apply the contrast theme and
   re-renders then. Before, a window without a chart never re-rendered for it, and an embedded
   host re-rendered on the system notification, before WinUI had switched (#1506).
+
+- `bootstrap.ps1` now installs the Windows App SDK template pack from the NuGet mirror or
+  `-NuGetConfig` it selected, like its other steps. Before, the template step ran from the repo
+  root, where `dotnet new install` reads the repo `nuget.config` (nuget.org only), so it failed
+  on networks that block nuget.org. With a selected feed the step now runs from a temporary
+  folder outside the repo; without one nothing changes (#1508).
 
 - Rebuilding an equivalent normal foreground brush preserves an unchanged active interaction
   foreground on Flyout targets while its tracker survives the update, and updates the brush
@@ -344,6 +362,13 @@ Conventions for contributors:
   support common `.Foreground(brush)` modifiers and interaction-state foreground
   overrides. `.Foreground(ThemeRef)` uses the same receiver lookup, and
   `REACTOR_MOD_003` now accepts the supported `.Foreground(...)` calls (issue #1674).
+
+- Flyout, MenuFlyout, and CommandBarFlyout retain the shared interaction tracker
+  when their target removes its own states while the outer state remains active.
+  Foreground updates follow the same equivalent-brush and active-state checks as
+  plain targets. Saved `Foreground`, `Background`, and `BorderBrush` restore values
+  stay current, including typed brush writes, without changing setter order.
+  Releasing foreground overrides avoids restoring removed or replaced brushes (#1728).
 
 - Changing `.Opacity()` preserves playback progress when the current keyframe entry
   animates opacity and its trigger stays the same. Removing the looping entry or

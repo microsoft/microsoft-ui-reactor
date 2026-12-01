@@ -228,9 +228,10 @@ class C
             Assert.True(
                 resetAttached.Contains(key),
                 $"'{key}' is in ModifierTable.AttachedProperties but is NOT cleared in " +
-                "ElementPool.CleanElement's FE-common block. REACTOR_POOL_001 claims the " +
-                "write is lost on pool return; if it isn't, the diagnostic is wrong. Either " +
-                "drop the entry or add the ClearValue for it in CleanElement.");
+                "ElementPool.CleanElement or its generated Reset*Modifiers helpers. REACTOR_POOL_001 " +
+                "claims the write is lost on pool return; if it isn't, the diagnostic is wrong. Either " +
+                "drop the entry, or declare the modifier's receiver in ModifierSchema and run " +
+                "tools/Reactor.ModifierGen (a property no modifier writes gets a hand-written clear in CleanElement).");
         }
     }
 
@@ -683,15 +684,16 @@ using Microsoft.UI.Reactor;
 namespace Microsoft.UI.Xaml.Controls
 {{
     // The .Set receiver has to be a control ElementPool actually recycles: REACTOR_POOL_001
-    // claims the attached write is cleared on pool return, which is only true of one.
-    public class Button {{ }}
+    // claims the attached write is cleared on pool return, which is only true of one. Not a
+    // Button: AttachedModifierInfo.ExcludedReceivers drops the FlyoutBase row there.
+    public class TextBlock {{ }}
 }}
 
 namespace Microsoft.UI.Reactor
 {{
     public class FakeElement
     {{
-        public FakeElement Set(Action<Microsoft.UI.Xaml.Controls.Button> configure) {{ configure(new Microsoft.UI.Xaml.Controls.Button()); return this; }}
+        public FakeElement Set(Action<Microsoft.UI.Xaml.Controls.TextBlock> configure) {{ configure(new Microsoft.UI.Xaml.Controls.TextBlock()); return this; }}
     }}
 }}
 {declarations}

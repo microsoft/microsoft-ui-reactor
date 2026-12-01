@@ -45,6 +45,7 @@ internal static class ModifierSchema
     private const string IconElement = "Microsoft.UI.Xaml.Controls.IconElement";
     private const string AutomationProperties = "Microsoft.UI.Xaml.Automation.AutomationProperties";
     private const string ToolTipService = "Microsoft.UI.Xaml.Controls.ToolTipService";
+    private const string FlyoutBase = "Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase";
     private const string TitleBar = "Microsoft.UI.Xaml.Controls.TitleBar";
 
     private const string Thickness = "Microsoft.UI.Xaml.Thickness";
@@ -72,10 +73,19 @@ internal static class ModifierSchema
     internal static readonly string[] ControlOnly = { "Control" };
 
     /// <summary>
-    /// The exact WinUI control type names <c>ElementPool.PoolableTypes</c> recycles. Mirrored here
-    /// because the analyzer cannot reference Reactor; <c>Analyzer_Poolable_Type_Mirror_Matches_ElementPool</c>
-    /// keeps it honest until layer 5 generates both from this list.
+    /// The exact WinUI control types <c>ElementPool</c> recycles, all in
+    /// <c>Microsoft.UI.Xaml.Controls</c>. <c>tools/Reactor.ModifierGen</c> generates
+    /// <c>ElementPool.PoolableTypes</c> from this list (spec 067 layer 5), and the analyzer reads it
+    /// directly through <c>ModifierTable.IsPoolableTypeName</c>, so the two can't drift.
     /// </summary>
+    /// <remarks>
+    /// Membership is exact-type: a subclass of a listed type is not pooled, so <c>CheckBox</c> and
+    /// <c>RelativePanel</c>, which pass the <c>Control</c> and <c>Panel</c> gates, are not. The
+    /// interactive controls (<c>Button</c>, <c>TextBox</c>, <c>ToggleSwitch</c>) are safe to pool
+    /// because their event trampolines read the current element from attached state when they fire,
+    /// so a recycled control dispatches to its new element's callbacks. Adding a type here also
+    /// needs a <c>CleanElement</c> arm for its own content and state.
+    /// </remarks>
     internal static readonly string[] PoolableTypeNames =
     {
         "TextBlock", "RichTextBlock", "StackPanel", "Grid", "Border", "ScrollViewer",
@@ -100,12 +110,21 @@ internal static class ModifierSchema
     private static ModifierSlot BoxReceivers(ModifierSlot slot, string property, bool text, ReceiverRole roles = ReceiverRole.Apply)
     {
         slot.On(roles, Control, property).On(roles, Border, property);
-        return text
+        (text
             ? slot.On(roles, StackPanel, property).On(roles, Grid, property)
                 .On(roles, RelativePanel, property).On(roles, TextBlock, property)
             : slot.On(roles, Grid, property).On(roles, StackPanel, property)
-                .On(roles, RelativePanel, property);
+                .On(roles, RelativePanel, property)).Pool(RelativePanel, PoolReset.NotReset, NeverPooled);
+        return slot;
     }
+
+    // Spec 067 §6.2: every receiver's pool reset defaults to ClearValue. These are the exceptions,
+    // each copied from what ElementPool.CleanElement does today.
+    private const string NeverPooled =
+        "ElementPool never recycles this type (it is not in PoolableTypes), so no renter can inherit the value.";
+    private const string TextBlockFontSizeInherits =
+        "TextBlock.FontSize inherits, so a clear would let a recycled TextBlock pick up an ancestor's size; "
+        + "CleanElement writes the WinUI default instead (spec 067 §6.2).";
 
     private static ModifierSlot Automation(string name, string property, ModifierBucket bucket, string clrType)
         => S(name, bucket, clrType, bucket == ModifierBucket.Accessibility ? ModifierFamily.Accessibility : ModifierFamily.Automation, ApplyShape.Attached)
@@ -154,22 +173,30 @@ internal static class ModifierSchema
         S("Opacity", ModifierBucket.Visual, "double", ModifierFamily.Composition, ApplyShape.HandCoded)
             .Method("ApplyOpacityAndTransformModifiers").On(ReceiverRole.Apply, FrameworkElement, "Opacity", UIElement)
             .Restorable(),
+        // TakesVisualAtMount builds the slot's ModifierTable.VisualOwningModifiers row (spec 066
+        // layers 4 and 5) and its Reconciler.DeclaresTransform clause. Opacity is restorable but
+        // never takes the visual at mount, so it isn't visual-lane demand (spec 067 §6.2).
         S("Scale", ModifierBucket.Visual, "System.Numerics.Vector3", ModifierFamily.Composition, ApplyShape.HandCoded)
-            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector3.One")
+            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector3.One",
+                visualOwningReason: "AnimationHelper.SetOrAnimateVector3 writes Visual.Scale, taking the visual unless the value is the identity.")
             .Report(target: "Visual.Scale"),
         S("Rotation", ModifierBucket.Visual, "float", ModifierFamily.Composition, ApplyShape.HandCoded)
-            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "0")
+            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "0",
+                visualOwningReason: "AnimationHelper.SetOrAnimate writes Visual.RotationAngle, taking the visual unless the value is 0.")
             .Report(target: "Visual.RotationAngle"),
         S("Translation", ModifierBucket.Visual, "System.Numerics.Vector3", ModifierFamily.Composition, ApplyShape.HandCoded)
-            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector3.Zero")
+            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector3.Zero",
+                visualOwningReason: "AnimationHelper.SetOrAnimateVector3 enables translation and writes the visual's Translation, taking the visual unless the value is zero.")
             .Report(target: "Visual.Translation"),
         // Before CenterPoint (spec 066 §8.2).
         S("TransformOrigin", ModifierBucket.Visual, "System.Numerics.Vector2", ModifierFamily.Composition, ApplyShape.HandCoded)
-            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector2.Zero")
+            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector2.Zero",
+                visualOwningReason: "TransformOriginBinding.Apply starts the pivot expression on Visual.CenterPoint, taking the visual unless the origin is (0, 0).")
             // Spec 066 §8: an expression on Visual.CenterPoint fed by the visual's ReactorOrigin property.
             .Report(target: "Visual.CenterPoint"),
         S("CenterPoint", ModifierBucket.Visual, "System.Numerics.Vector3", ModifierFamily.Composition, ApplyShape.HandCoded)
-            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector3.Zero")
+            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector3.Zero",
+                visualOwningReason: "AnimationHelper.SetOrAnimateVector3 writes Visual.CenterPoint, taking the visual unless the value is zero.")
             .Report(target: "Visual.CenterPoint"),
 
         // ── Visibility (row C) ──
@@ -187,7 +214,8 @@ internal static class ModifierSchema
         S("ToolTipPlacement", ModifierBucket.Root, "Microsoft.UI.Xaml.Controls.Primitives.PlacementMode", ModifierFamily.ToolTip, ApplyShape.Attached)
             .AttachedTo(ToolTipService, "Placement"),
         S("AttachedFlyout", ModifierBucket.Root, ElementType, ModifierFamily.Flyout, ApplyShape.HandCoded)
-            .Method("ApplyFlyoutAttachment").Equality(SkipEquality.BlocksSkipWhenSet, WriteEquality.Reference).Fluent("WithFlyout")
+            .Method("ApplyFlyoutAttachment").On(ReceiverRole.Apply, FrameworkElement, "AttachedFlyout", FlyoutBase)
+            .Equality(SkipEquality.BlocksSkipWhenSet, WriteEquality.Reference).Fluent("WithFlyout")
             .Report(handWritten: true),
         S("ContextFlyout", ModifierBucket.Root, ElementType, ModifierFamily.Flyout, ApplyShape.HandCoded)
             .Method("ApplyFlyoutModifiers").On(ReceiverRole.Apply, FrameworkElement, "ContextFlyout", UIElement)
@@ -231,6 +259,7 @@ internal static class ModifierSchema
             .Method("ForegroundModifier.Apply")
             .On(ReceiverRole.Apply | ReceiverRole.Theme, Control).On(ReceiverRole.Apply | ReceiverRole.Theme, TextBlock)
             .On(ReceiverRole.Apply | ReceiverRole.Theme, RichTextBlock).On(ReceiverRole.Apply | ReceiverRole.Theme, IconElement)
+            .Pool(IconElement, PoolReset.NotReset, NeverPooled)
             .Equality(SkipEquality.BrushValue, WriteEquality.Reference)
             .Analyzer(controlGate: ForegroundControlGate),
 
@@ -278,7 +307,8 @@ internal static class ModifierSchema
             .Equality(SkipEquality.FontFamilyValue, WriteEquality.Reference)
             .Analyzer(controlGate: ControlOrTextBlock),
         S("FontSize", ModifierBucket.Root, "double", ModifierFamily.Typography)
-            .On(ReceiverRole.Apply, Control).On(ReceiverRole.Apply, TextBlock).Analyzer(controlGate: ControlOrTextBlock),
+            .On(ReceiverRole.Apply, Control).On(ReceiverRole.Apply, TextBlock).Analyzer(controlGate: ControlOrTextBlock)
+            .Pool(TextBlock, PoolReset.WriteDefault, TextBlockFontSizeInherits, poolDefault: "14"),
         S("FontWeight", ModifierBucket.Root, "Windows.UI.Text.FontWeight", ModifierFamily.Typography)
             .On(ReceiverRole.Apply, Control).On(ReceiverRole.Apply, TextBlock).Analyzer(controlGate: ControlOrTextBlock),
 
