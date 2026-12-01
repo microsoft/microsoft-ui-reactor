@@ -2,7 +2,9 @@
 
 The Windows Community Toolkit's SettingsCard and SettingsExpander, from the Microsoft.UI.Reactor.Advanced package.
 
-Each factory method returns an element record. These are on `Microsoft.UI.Reactor.Toolkit.Factories` in the `Microsoft.UI.Reactor.Advanced` package, so add `using static Microsoft.UI.Reactor.Toolkit.Factories;`.
+Each factory method returns an element record. These are on `Microsoft.UI.Reactor.Advanced.Factories` in the `Microsoft.UI.Reactor.Advanced` package, so add `using static Microsoft.UI.Reactor.Advanced.Factories;`.
+
+**Learn more:** [Settings Cards](../../settings-cards.md)
 
 ## `SettingsCard`
 
@@ -12,7 +14,7 @@ SettingsCardElement SettingsCard(Element header, Element? description = null, Ic
 SettingsCardElement SettingsCard(string header, string? description = null, IconData? icon = null, Element? content = null, Action? onClick = null)
 ```
 
-Declared in `Factories` (package `Microsoft.UI.Reactor.Advanced`). Call it through `using static Microsoft.UI.Reactor.Toolkit.Factories;`.
+Declared in `Factories` (package `Microsoft.UI.Reactor.Advanced`). Call it through `using static Microsoft.UI.Reactor.Advanced.Factories;`.
 
 | Overload | Description |
 | --- | --- |
@@ -47,7 +49,7 @@ SettingsExpanderElement SettingsExpander(Element header, Element? description = 
 SettingsExpanderElement SettingsExpander(string header, string? description = null, IconData? icon = null, Element? content = null, Optional<bool> isExpanded = default, Action<bool>? onIsExpandedChanged = null, Element[]? items = null)
 ```
 
-Declared in `Factories` (package `Microsoft.UI.Reactor.Advanced`). Call it through `using static Microsoft.UI.Reactor.Toolkit.Factories;`.
+Declared in `Factories` (package `Microsoft.UI.Reactor.Advanced`). Call it through `using static Microsoft.UI.Reactor.Advanced.Factories;`.
 
 | Overload | Description |
 | --- | --- |

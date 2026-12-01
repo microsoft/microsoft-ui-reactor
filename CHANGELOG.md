@@ -29,7 +29,7 @@ Conventions for contributors:
 ### Added
 
 - **`SettingsCard` and `SettingsExpander` ship in `Microsoft.UI.Reactor.Advanced` (spec 065,
-  issue #1505).** `using static Microsoft.UI.Reactor.Toolkit.Factories;` gives
+  issue #1505).** `using static Microsoft.UI.Reactor.Advanced.Factories;` gives
   `SettingsCard(header, description, icon, content, onClick)`, its `Element` and `Command`
   overloads, and `SettingsExpander(header, description, icon, content, isExpanded,
   onIsExpandedChanged, items)`, with `.ContentAlignment`, `.ActionIcon`, `.ActionIconToolTip`,

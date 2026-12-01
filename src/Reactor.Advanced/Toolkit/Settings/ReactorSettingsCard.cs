@@ -3,7 +3,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Wct = CommunityToolkit.WinUI.Controls;
 
-namespace Microsoft.UI.Reactor.Toolkit;
+namespace Microsoft.UI.Reactor.Advanced;
 
 /// <summary>
 /// The Toolkit's <c>SettingsCard</c> as Reactor mounts it. It dispatches clicks to the

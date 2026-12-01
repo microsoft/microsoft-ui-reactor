@@ -175,6 +175,7 @@
         { "file": "collections.md", "label": "Collections" },
         { "file": "text-and-media.md", "label": "Text and media" },
         { "file": "status-and-info.md", "label": "Status and info" },
+        { "file": "settings-cards.md", "label": "Settings cards" },
         { "file": "dialogs-and-flyouts.md", "label": "Dialogs and flyouts" },
         { "file": "data-system.md", "label": "Data system" },
         { "file": "charting.md", "label": "Charting" },

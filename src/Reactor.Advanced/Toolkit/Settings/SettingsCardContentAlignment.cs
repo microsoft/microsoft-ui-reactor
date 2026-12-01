@@ -1,4 +1,4 @@
-namespace Microsoft.UI.Reactor.Toolkit;
+namespace Microsoft.UI.Reactor.Advanced;
 
 /// <summary>
 /// Where a <see cref="SettingsCardElement"/> places its content (spec 065). Mirrors the

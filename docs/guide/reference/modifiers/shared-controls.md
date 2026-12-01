@@ -47,24 +47,24 @@ Declared in `ElementExtensions`.
 ## `Click`
 
 ```csharp
+SettingsCardElement Click(this SettingsCardElement el, Action? handler)
 ButtonElement Click(this ButtonElement el, Action? handler)
 HyperlinkButtonElement Click(this HyperlinkButtonElement el, Action? handler)
 RepeatButtonElement Click(this RepeatButtonElement el, Action? handler)
 SplitButtonElement Click(this SplitButtonElement el, Action? handler)
-SettingsCardElement Click(this SettingsCardElement el, Action? handler)
 ```
 
-Declared in `ElementExtensions`, `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Toolkit;`).
+Declared in `ElementExtensions`, `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
 
 | Overload | Description |
 | --- | --- |
+| `Click(SettingsCardElement, Action?)` | Wires the click handler (sets [`SettingsCardElement.OnClick`](../elements/settings.md#settingscardelement)), which makes the card clickable. Passing `null` clears it; a card made from a [`Command`](../input/Command.md) stays clickable through its command. |
 | `Click(ButtonElement, Action?)` | Wires a click handler (sets [`ButtonElement.OnClick`](../elements/buttons.md#buttonelement)). Passing `null` clears any existing handler. |
 | `Click(HyperlinkButtonElement, Action?)` | Wires a click handler (sets [`HyperlinkButtonElement.OnClick`](../elements/buttons.md#hyperlinkbuttonelement)). Passing `null` clears. |
 | `Click(RepeatButtonElement, Action?)` | Wires a click handler that fires repeatedly while held. Passing `null` clears. |
 | `Click(SplitButtonElement, Action?)` | Wires the primary-button click handler. Passing `null` clears. |
-| `Click(SettingsCardElement, Action?)` | Wires the click handler (sets [`SettingsCardElement.OnClick`](../elements/settings.md#settingscardelement)), which makes the card clickable. Passing `null` clears it; a card made from a [`Command`](../input/Command.md) stays clickable through its command. |
 
-**Applies to:** [`ButtonElement`](../elements/buttons.md#buttonelement), [`HyperlinkButtonElement`](../elements/buttons.md#hyperlinkbuttonelement), [`RepeatButtonElement`](../elements/buttons.md#repeatbuttonelement), [`SplitButtonElement`](../elements/buttons.md#splitbuttonelement), [`SettingsCardElement`](../elements/settings.md#settingscardelement).
+**Applies to:** [`SettingsCardElement`](../elements/settings.md#settingscardelement), [`ButtonElement`](../elements/buttons.md#buttonelement), [`HyperlinkButtonElement`](../elements/buttons.md#hyperlinkbuttonelement), [`RepeatButtonElement`](../elements/buttons.md#repeatbuttonelement), [`SplitButtonElement`](../elements/buttons.md#splitbuttonelement).
 
 **Parameters**
 
@@ -173,18 +173,18 @@ Declared in `ElementExtensions`.
 ## `IsExpandedChanged`
 
 ```csharp
-ExpanderElement IsExpandedChanged(this ExpanderElement el, Action<bool>? handler)
 SettingsExpanderElement IsExpandedChanged(this SettingsExpanderElement el, Action<bool>? handler)
+ExpanderElement IsExpandedChanged(this ExpanderElement el, Action<bool>? handler)
 ```
 
-Declared in `ElementExtensions`, `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Toolkit;`).
+Declared in `ElementExtensions`, `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
 
 | Overload | Description |
 | --- | --- |
-| `IsExpandedChanged(ExpanderElement, Action<bool>?)` | Wires the expand-state-changed handler. Passing `null` clears. |
 | `IsExpandedChanged(SettingsExpanderElement, Action<bool>?)` | Wires the expand-state-changed handler of a settings expander. Passing `null` clears. |
+| `IsExpandedChanged(ExpanderElement, Action<bool>?)` | Wires the expand-state-changed handler. Passing `null` clears. |
 
-**Applies to:** [`ExpanderElement`](../elements/layout.md#expanderelement), [`SettingsExpanderElement`](../elements/settings.md#settingsexpanderelement).
+**Applies to:** [`SettingsExpanderElement`](../elements/settings.md#settingsexpanderelement), [`ExpanderElement`](../elements/layout.md#expanderelement).
 
 **Parameters**
 

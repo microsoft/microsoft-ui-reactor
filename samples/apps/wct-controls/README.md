@@ -8,7 +8,7 @@ built-in factory.
 
 > **Shipping Settings controls.** `SettingsCard` and `SettingsExpander` also ship, with a
 > curated API (string or rich header, `IconData` icons, `Command` cards, a UI Automation Invoke
-> fix), in `Microsoft.UI.Reactor.Advanced` as `Microsoft.UI.Reactor.Toolkit.Factories.SettingsCard`
+> fix), in `Microsoft.UI.Reactor.Advanced` as `Microsoft.UI.Reactor.Advanced.Factories.SettingsCard`
 > / `SettingsExpander`. They are generated the same way, in descriptor-only mode. This sample keeps
 > its own full-wrapper versions because they show the generator's annotations, and the
 > `tests/ToolkitCompatibility` matrix checks their header-ownership rules.

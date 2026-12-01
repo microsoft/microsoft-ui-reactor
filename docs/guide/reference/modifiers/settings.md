@@ -4,6 +4,8 @@ Modifiers that only the controls in the Settings cards area have.
 
 Modifiers are extension methods that return a changed copy of the element, so you can chain them.
 
+**Learn more:** [Settings Cards](../../settings-cards.md)
+
 ## `ActionIcon`
 
 Sets the icon a clickable card shows on its right. `null` restores the default chevron.
@@ -12,7 +14,7 @@ Sets the icon a clickable card shows on its right. `null` restores the default c
 SettingsCardElement ActionIcon(this SettingsCardElement el, IconData? icon)
 ```
 
-Declared in `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Toolkit;`).
+Declared in `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
 
 **Applies to:** [`SettingsCardElement`](../elements/settings.md#settingscardelement).
 
@@ -30,7 +32,7 @@ Sets the tooltip of a clickable card's action icon.
 SettingsCardElement ActionIconToolTip(this SettingsCardElement el, string? toolTip)
 ```
 
-Declared in `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Toolkit;`).
+Declared in `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
 
 **Applies to:** [`SettingsCardElement`](../elements/settings.md#settingscardelement).
 
@@ -48,7 +50,7 @@ Shows or hides a clickable card's action icon. It is visible by default.
 SettingsCardElement ActionIconVisible(this SettingsCardElement el, bool visible)
 ```
 
-Declared in `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Toolkit;`).
+Declared in `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
 
 **Applies to:** [`SettingsCardElement`](../elements/settings.md#settingscardelement).
 
@@ -66,7 +68,7 @@ Sets where the card's content sits (spec 065): on the right (the default), on th
 SettingsCardElement ContentAlignment(this SettingsCardElement el, SettingsCardContentAlignment alignment)
 ```
 
-Declared in `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Toolkit;`).
+Declared in `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
 
 **Applies to:** [`SettingsCardElement`](../elements/settings.md#settingscardelement).
 
@@ -84,7 +86,7 @@ Sets content shown below the items, inside the expanding body.
 SettingsExpanderElement ItemsFooter(this SettingsExpanderElement el, Element? footer)
 ```
 
-Declared in `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Toolkit;`).
+Declared in `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
 
 **Applies to:** [`SettingsExpanderElement`](../elements/settings.md#settingsexpanderelement).
 
@@ -102,7 +104,7 @@ Sets content shown above the items, inside the expanding body.
 SettingsExpanderElement ItemsHeader(this SettingsExpanderElement el, Element? header)
 ```
 
-Declared in `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Toolkit;`).
+Declared in `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
 
 **Applies to:** [`SettingsExpanderElement`](../elements/settings.md#settingsexpanderelement).
 

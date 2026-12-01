@@ -1,8 +1,8 @@
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Reactor.Toolkit;
+using Microsoft.UI.Reactor.Advanced;
 using Xunit;
 using static Microsoft.UI.Reactor.Factories;
-using static Microsoft.UI.Reactor.Toolkit.Factories;
+using static Microsoft.UI.Reactor.Advanced.Factories;
 
 namespace Microsoft.UI.Reactor.Tests.Controls;
 

@@ -2,7 +2,7 @@ using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Wrappers;
 using Wct = CommunityToolkit.WinUI.Controls;
 
-namespace Microsoft.UI.Reactor.Toolkit;
+namespace Microsoft.UI.Reactor.Advanced;
 
 /// <summary>
 /// A settings card that expands to show more settings (spec 065). It renders the Windows

@@ -27,7 +27,7 @@
     <Version Condition="'$(Version)' == ''">0.0.0-local</Version>
     <Authors>Microsoft</Authors>
     <Company>Microsoft</Company>
-    <Description>Advanced Reactor components for WinUI 3 — the Win2D canvas, the D3 charting subsystem (Microsoft.UI.Reactor.Charting), the docking / dock-layout subsystem (Microsoft.UI.Reactor.Docking), the CommonMark markdown renderer (Microsoft.UI.Reactor.Markdown), the data grid (Microsoft.UI.Reactor.Controls DataGrid), and the Windows Community Toolkit's SettingsCard and SettingsExpander (Microsoft.UI.Reactor.Toolkit).</Description>
+    <Description>Advanced Reactor components for WinUI 3 — the Win2D canvas, the D3 charting subsystem (Microsoft.UI.Reactor.Charting), the docking / dock-layout subsystem (Microsoft.UI.Reactor.Docking), the CommonMark markdown renderer (Microsoft.UI.Reactor.Markdown), the data grid (Microsoft.UI.Reactor.Controls DataGrid), and the Windows Community Toolkit's SettingsCard and SettingsExpander.</Description>
         <PackageTags>WinUI;WinUI3;Windows App SDK;WinAppSDK;XAML;Windows;desktop;UI;declarative;Reactor;Win2D;canvas;graphics;charts;docking;dock-layout;markdown;commonmark;datagrid;grid;settings;SettingsCard;CommunityToolkit</PackageTags>
     <Copyright>© Microsoft Corporation. All rights reserved.</Copyright>
     <PackageIcon>Icon.png</PackageIcon>

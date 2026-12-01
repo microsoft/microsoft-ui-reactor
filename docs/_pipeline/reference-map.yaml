@@ -630,7 +630,7 @@ areas:
     summary: "The Windows Community Toolkit's SettingsCard and SettingsExpander, from the Microsoft.UI.Reactor.Advanced package."
     elements: ["SettingsCard", "SettingsExpander"]
     factories: ["SettingsCard", "SettingsExpander"]
-    guide-pages: [settings-page]
+    guide-pages: [settings-cards]
 
 modifier-areas:
   - id: layout-and-spacing

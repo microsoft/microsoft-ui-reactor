@@ -6602,7 +6602,7 @@ GetHashCode() → int
 ToString() → string
 
 # Optional package: Microsoft.UI.Reactor.Advanced
-# Advanced factories: using static Microsoft.UI.Reactor.Advanced.Factories; (and the subsystem Factories classes listed below)
+# Advanced factories: using static Microsoft.UI.Reactor.Advanced.Factories;
 
 ## Advanced factories
 # All in `Microsoft.UI.Reactor.Advanced.Factories` — `using static Microsoft.UI.Reactor.Advanced.Factories;`
@@ -6613,18 +6613,15 @@ DataGrid<T>(IDataSource<T> source, IReadOnlyList<FieldDescriptor> columns, TypeR
 DataGrid<T>(IDataSource<T> source, TypeRegistry registry, Func<FieldDescriptor, FieldDescriptor> columnOverrides = null, SelectionMode selectionMode = SelectionMode.None, Action<IReadOnlySet<RowKey>> onSelectionChanged = null, Func<RowKey, T, Task> onRowChanged = null, double? rowHeight = 40, bool editable = false, EditMode editMode = EditMode.Cell, Element loadingTemplate = null, Element emptyTemplate = null) → ComponentElement<DataGridElement<T>>
 Markdown(string markdown) → Element
 Markdown(string markdown, MarkdownOptions options) → Element
-Win2DAnimatedCanvas(Action<CanvasAnimatedUpdateEventArgs, object> onUpdate, Action<CanvasDrawingSession, CanvasAnimatedDrawEventArgs, object> onDraw, object drawState = null, bool isPaused = false) → Win2DAnimatedCanvasElement
-Win2DCanvas(Action<CanvasDrawingSession, CanvasDrawEventArgs> onDraw, Func<CanvasControl, Task> onCreateResources, object redrawKey = null) → Win2DCanvasElement
-Win2DCanvas(Action<CanvasDrawingSession, CanvasDrawEventArgs> onDraw, object redrawKey = null) → Win2DCanvasElement
-Win2DVirtualCanvas(Action<CanvasDrawingSession, Rect> onRegionDraw, Size contentSize) → Win2DVirtualCanvasElement
-
-# All in `Microsoft.UI.Reactor.Toolkit.Factories` — `using static Microsoft.UI.Reactor.Toolkit.Factories;`
-
 SettingsCard(Command command) → SettingsCardElement
 SettingsCard(Element header, Element description = null, IconData icon = null, Element content = null, Action onClick = null) → SettingsCardElement
 SettingsCard(string header, string description = null, IconData icon = null, Element content = null, Action onClick = null) → SettingsCardElement
 SettingsExpander(Element header, Element description = null, IconData icon = null, Element content = null, Optional<bool> isExpanded = default, Action<bool> onIsExpandedChanged = null, Element[] items = null) → SettingsExpanderElement
 SettingsExpander(string header, string description = null, IconData icon = null, Element content = null, Optional<bool> isExpanded = default, Action<bool> onIsExpandedChanged = null, Element[] items = null) → SettingsExpanderElement
+Win2DAnimatedCanvas(Action<CanvasAnimatedUpdateEventArgs, object> onUpdate, Action<CanvasDrawingSession, CanvasAnimatedDrawEventArgs, object> onDraw, object drawState = null, bool isPaused = false) → Win2DAnimatedCanvasElement
+Win2DCanvas(Action<CanvasDrawingSession, CanvasDrawEventArgs> onDraw, Func<CanvasControl, Task> onCreateResources, object redrawKey = null) → Win2DCanvasElement
+Win2DCanvas(Action<CanvasDrawingSession, CanvasDrawEventArgs> onDraw, object redrawKey = null) → Win2DCanvasElement
+Win2DVirtualCanvas(Action<CanvasDrawingSession, Rect> onRegionDraw, Size contentSize) → Win2DVirtualCanvasElement
 
 ## Advanced modifiers (extension methods on Element)
 # Fluent — preserves concrete element type. Type-specific sugar (e.g. .Bold()
@@ -6689,6 +6686,7 @@ RenderContext.UsePane() → DockPaneInfo
 
 ## Advanced enums (public, under Microsoft.UI.Reactor.*)
 
+SettingsCardContentAlignment { Right, Left, Vertical }
 ChartAxisType { X, Y }
 DashStyle { Solid, Dash4_2, Dash2_2, Dash6_2_2_2, Dash8_4, Dash1_1 }
 MarkerShape { Circle, Square, Triangle, Diamond, Plus, Cross, Star, Hexagon }
@@ -6712,7 +6710,6 @@ MarkdownBlockType { Doc, Quote, Ul, Ol, Li, Hr, H, Code, Html, P, Table, Thead, 
 MarkdownParserFlags { None, DialectCommonMark, CollapseWhitespace, PermissiveAtxHeaders, PermissiveUrlAutolinks, PermissiveEmailAutolinks, NoIndentedCodeBlocks, NoHtmlBlocks, NoHtmlSpans, NoHtml, Tables, Strikethrough, PermissiveWwwAutolinks, PermissiveAutolinks, TaskLists, DialectGitHub, LatexMathSpans, WikiLinks, Underline, HardSoftBreaks }
 MarkdownSpanType { Em, Strong, A, Img, Code, Del, LatexMath, LatexMathDisplay, WikiLink, U }
 MarkdownTextType { Normal, NullChar, Br, SoftBr, Entity, Code, Html, LatexMath }
-SettingsCardContentAlignment { Right, Left, Vertical }
 
 ## Advanced public types (ctors / properties / methods / events)
 # Every public type not already covered above. Members alphabetized within

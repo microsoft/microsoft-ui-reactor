@@ -1,12 +1,12 @@
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Reactor.Toolkit;
+using Microsoft.UI.Reactor.Advanced;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Media;
 using static Microsoft.UI.Reactor.Factories;
-using static Microsoft.UI.Reactor.Toolkit.Factories;
+using static Microsoft.UI.Reactor.Advanced.Factories;
 using Wct = CommunityToolkit.WinUI.Controls;
 using WinUI = Microsoft.UI.Xaml.Controls;
 
@@ -158,6 +158,9 @@ internal sealed class ToolkitSettingsCardClickableFixture(Harness h) : SelfTestF
 {
     public override async Task RunAsync()
     {
+        // The raw Toolkit card below needs the Toolkit's XAML metadata, which the wrapper
+        // registers from its static constructor. A shard can run this fixture first.
+        global::System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(SettingsCardElement).TypeHandle);
         var plain = new Wct.SettingsCard { Header = "Plain Toolkit card", IsClickEnabled = true };
         H.SetContent(plain);
         await Harness.Render();

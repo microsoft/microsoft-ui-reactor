@@ -4,6 +4,8 @@ The Windows Community Toolkit's SettingsCard and SettingsExpander, from the Micr
 
 Element records are immutable descriptions of a control. You usually create them with a factory method and change them with modifiers.
 
+**Learn more:** [Settings Cards](../../settings-cards.md)
+
 ## `SettingsCardElement`
 
 A Windows 11 settings row (spec 065): an optional icon, a header, an optional description and a control. It renders the Windows Community Toolkit's `SettingsCard`, so it has the Toolkit's look, states, narrow layout, keyboard and UI Automation behavior. Create it with [`SettingsCard`](../factories/settings.md#settingscard).
@@ -12,7 +14,7 @@ A Windows 11 settings row (spec 065): an optional icon, a header, an optional de
 public sealed record SettingsCardElement(string? Header, string? Description = null, IconData? Icon = null, Element? Content = null, Action? OnClick = null) : Element
 ```
 
-Namespace: `Microsoft.UI.Reactor.Toolkit`. Package: `Microsoft.UI.Reactor.Advanced`. Inherits from [`Element`](Element.md).
+Namespace: `Microsoft.UI.Reactor.Advanced`. Package: `Microsoft.UI.Reactor.Advanced`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`SettingsCard`](../factories/settings.md#settingscard)
 
@@ -41,7 +43,7 @@ A settings card that expands to show more settings (spec 065). It renders the Wi
 public sealed record SettingsExpanderElement(string? Header, string? Description = null, IconData? Icon = null, Element? Content = null, Optional<bool> IsExpanded = default, Action<bool>? OnIsExpandedChanged = null, Element[]? Items = null) : Element
 ```
 
-Namespace: `Microsoft.UI.Reactor.Toolkit`. Package: `Microsoft.UI.Reactor.Advanced`. Inherits from [`Element`](Element.md).
+Namespace: `Microsoft.UI.Reactor.Advanced`. Package: `Microsoft.UI.Reactor.Advanced`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`SettingsExpander`](../factories/settings.md#settingsexpander)
 

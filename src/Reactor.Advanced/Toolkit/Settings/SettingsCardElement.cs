@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml;
 using WinUI = Microsoft.UI.Xaml.Controls;
 using Wct = CommunityToolkit.WinUI.Controls;
 
-namespace Microsoft.UI.Reactor.Toolkit;
+namespace Microsoft.UI.Reactor.Advanced;
 
 /// <summary>
 /// A Windows 11 settings row (spec 065): an optional icon, a header, an optional description
