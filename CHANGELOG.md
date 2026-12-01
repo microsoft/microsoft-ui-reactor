@@ -308,6 +308,13 @@ Conventions for contributors:
 
 ### Fixed
 
+- RichTextBlock scroll anchors expire after a bounded recovery wait, including when
+  layout goes quiet, so permanent content shrink cannot replay an old offset on later
+  growth. Deferred restores from an earlier mutation or pooled renter cannot alter a
+  newer arm's state or offset. A new arm refreshes its offset/extent baseline while
+  overlapping mutations retain clamp-filtered intent (issue #718). See the
+  [design and validation notes](docs/research/rich-text-scroll-anchor-hardening.md).
+
 - Samples built from source now compile Reactor source mapping whenever an app using the
   package would, which by default means Debug builds, so DevTools shows the C# line that
   created each element (spec 010). `samples/Directory.Build.targets` wires
