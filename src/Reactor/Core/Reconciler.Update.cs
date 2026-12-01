@@ -280,6 +280,10 @@ public sealed partial class Reconciler
         // Each control's outermost layer scopes the deferred releases of its whole chain.
         var previousImplicitDeferred = _implicitDeferred;
         if (modifierParent is null) _implicitDeferred = false;
+        // A keyed Memo or flyout decorator updates what it wraps one layer deeper on the same
+        // control; anything else starts the elements it updates at depth 0 (see FlyoutLayer).
+        int sharedLayerDepth = _sharedLayerDepth;
+        _sharedLayerDepth = WrapsSharedLayer(newEl) ? sharedLayerDepth + 1 : 0;
 
         UIElement? result;
         bool registeredType = false;
@@ -511,6 +515,7 @@ public sealed partial class Reconciler
         // Composition primitives own their Border wrapper; a keyed memo is transparent.
         ownsControl = newEl is ErrorBoundaryElement or ComponentElement or FuncElement or MemoElement;
         }
+        _sharedLayerDepth = sharedLayerDepth;
         if (result is null) opacityProbe.Complete();
 
         // A transparent layer (a keyed Memo, a flyout wrapping its target) shares its inner
@@ -721,6 +726,7 @@ public sealed partial class Reconciler
                 _implicitDeferred = previousImplicitDeferred;
             }
             _reconcilingElement = prevReconcilingElement;
+            _sharedLayerDepth = sharedLayerDepth;
             if (themeChanged)
                 ExitThemeChange();
             if (providerChanged)

@@ -47,8 +47,11 @@ public class ModifierSchemaTests
                 $"{slot.Name}: an empty GateOnlyInReconciler reason.");
             Assert.False(slot.GateOnlyInReconcilerReason is not null && slot.AnalyzerControlGate is not null,
                 $"{slot.Name}: declares an analyzer control gate AND a GateOnlyInReconciler reason. The gate wins, so the reason is dead.");
+            Assert.True(slot.TakesVisualAtMount == (slot.IdentityValue is not null)
+                    && slot.TakesVisualAtMount == !string.IsNullOrWhiteSpace(slot.VisualOwningReason),
+                $"{slot.Name}: an IdentityValue and a VisualOwningReason are declared exactly when TakesVisualAtMount is.");
             if (slot.TakesVisualAtMount)
-                Assert.True(slot.RestorableOwner && slot.IdentityValue is not null, $"{slot.Name}: TakesVisualAtMount needs RestorableOwner and an IdentityValue.");
+                Assert.True(slot.RestorableOwner, $"{slot.Name}: TakesVisualAtMount needs RestorableOwner.");
 
             // Each shape carries the data a generator needs for it.
             switch (slot.Shape)
@@ -369,10 +372,12 @@ public class ModifierSchemaTests
     // ── Composition (spec 066) ──────────────────────────────────────────
 
     [Fact]
-    public void Composition_Flags_Match_The_Reconciler()
+    public void Composition_Flags_Match_The_Frozen_Sets()
     {
-        // HasRestorableModifier's `Declares` reads `v.X.HasValue`; DeclaresTransform reads `m.X is { } …`.
-        var restorable = ReconcilerSource.Methods("HasRestorableModifier").Single()
+        // Both predicates are generated from the schema since layer 6, so pin what they read: a
+        // schema edit that moves a slot between the two sets is a behaviour change (spec 067 §6.2).
+        // DeclaresRestorableModifier reads `v.X.HasValue`; DeclaresTransform reads `m.X is { } …`.
+        var restorable = ReconcilerSource.Methods("DeclaresRestorableModifier").Single()
             .DescendantNodes().OfType<MemberAccessExpressionSyntax>()
             .Where(a => a.Expression is IdentifierNameSyntax { Identifier.Text: "v" })
             .Select(a => a.Name.Identifier.Text)
@@ -383,10 +388,25 @@ public class ModifierSchemaTests
             .Select(a => a.Name.Identifier.Text)
             .ToHashSet(StringComparer.Ordinal);
 
-        Assert.Equal(6, restorable.Count);
-        Assert.Equal(5, transform.Count);
-        Assert.Equal(restorable.Order(StringComparer.Ordinal), ModifierSchema.Slots.Where(s => s.RestorableOwner).Select(s => s.Name).Order(StringComparer.Ordinal));
-        Assert.Equal(transform.Order(StringComparer.Ordinal), ModifierSchema.Slots.Where(s => s.TakesVisualAtMount).Select(s => s.Name).Order(StringComparer.Ordinal));
+        string[] frozenTransforms = ["CenterPoint", "Rotation", "Scale", "TransformOrigin", "Translation"];
+        Assert.Equal(frozenTransforms, transform.Order(StringComparer.Ordinal));
+        Assert.Equal(frozenTransforms.Append("Opacity").Order(StringComparer.Ordinal), restorable.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void ClearRemovedTransformModifiers_Releases_Every_Visual_Taking_Slot()
+    {
+        // Hand-written because it releases TransformOrigin after CenterPoint, the reverse of schema
+        // order (spec 067 §4.4), so pin its field set instead. Its remaining-owner lambdas read `m.X`.
+        var released = ReconcilerSource.Methods("ClearRemovedTransformModifiers").Single()
+            .DescendantNodes().OfType<MemberAccessExpressionSyntax>()
+            .Where(a => a.Expression is IdentifierNameSyntax { Identifier.Text: "m" })
+            .Select(a => a.Name.Identifier.Text)
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.Equal(
+            ModifierSchema.Slots.Where(s => s.TakesVisualAtMount).Select(s => s.Name).Order(StringComparer.Ordinal),
+            released.Order(StringComparer.Ordinal));
     }
 
     // ── Fluent API (spec 067 §4.4) ──────────────────────────────────────

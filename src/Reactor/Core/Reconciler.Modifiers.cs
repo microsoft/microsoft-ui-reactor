@@ -100,16 +100,14 @@ public sealed partial class Reconciler
 
     private static bool HasRestorableModifier(Element target, List<(Element Parent, Element Target)>? targets)
     {
-        static bool Declares(ElementModifiers? modifiers) => modifiers?.Visual is { } v
-            && (v.Opacity.HasValue || v.Scale.HasValue || v.Rotation.HasValue
-                || v.Translation.HasValue || v.CenterPoint.HasValue || v.TransformOrigin.HasValue);
-
+        // DeclaresRestorableModifier is generated from the schema's RestorableOwner slots
+        // (Reconciler.Pooling.Generated.cs, spec 067 §6.2).
         while (target is ModifiedElement wrapped)
         {
-            if (Declares(wrapped.Modifiers) || Declares(wrapped.WrappedModifiers)) return true;
+            if (DeclaresRestorableModifier(wrapped.Modifiers) || DeclaresRestorableModifier(wrapped.WrappedModifiers)) return true;
             target = wrapped.Inner;
         }
-        if (Declares(target.Modifiers)) return true;
+        if (DeclaresRestorableModifier(target.Modifiers)) return true;
         if (targets is not null)
             foreach (var entry in targets)
                 if (ReferenceEquals(entry.Parent, target)) return true;
@@ -283,7 +281,7 @@ public sealed partial class Reconciler
         ApplyVisibilityModifier(fe, oldM, m);
         ApplyToolTipModifiers(fe, oldM, m, requestRerender);
         ApplyToolTipPlacementModifier(fe, oldM, m);
-        ApplyFlyoutModifiers(fe, oldM, m, requestRerender);
+        ApplyFlyoutModifiers(fe, oldM, m, ownsControl, requestRerender);
         ApplyIsEnabledAndCornerRadiusModifiers(fe, oldM, m);
         ApplyBorderModifiers(fe, oldM, m, ownsControl, preserveInteractionBrushes);
         // Outer Flyout layers can also write common foreground on the shared target.
@@ -483,10 +481,16 @@ public sealed partial class Reconciler
     }
 
     /// <summary>AttachedFlyout and ContextFlyout.</summary>
-    private void ApplyFlyoutModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, Action requestRerender)
+    private void ApplyFlyoutModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, bool ownsControl, Action requestRerender)
     {
         if (m.AttachedFlyout is not null)
-            ApplyFlyoutAttachment(fe, oldM?.AttachedFlyout, m.AttachedFlyout, requestRerender);
+            ApplyFlyoutAttachment(fe, oldM?.AttachedFlyout, m.AttachedFlyout, ownsControl, requestRerender);
+        else if (oldM?.AttachedFlyout is not null && UnmountFlyoutAttachmentContent(fe, oldM.AttachedFlyout, ownsControl, out var displaced))
+        {
+            fe.ClearValue(FlyoutSlotProperty(fe));
+            // A button's own flyout: argument the modifier displaced takes the slot back.
+            if (displaced is not null) SetFlyoutOnControl(fe, displaced);
+        }
 
         if (m.ContextFlyout is not null)
         {

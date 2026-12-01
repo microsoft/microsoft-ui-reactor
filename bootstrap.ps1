@@ -59,10 +59,12 @@
     CopilotCliBinaryPath at a pre-downloaded binary.
 
 .PARAMETER NuGetConfig
-    Use an explicit NuGet.Config for bootstrap restores. When omitted, bootstrap
-    uses a packagefeedproxy.microsoft.io source already present in the user's
-    NuGet.Config if it is reachable; otherwise the repo's public config remains
-    in effect.
+    Use an explicit NuGet.Config for bootstrap restores and the Windows App SDK
+    template install. When omitted, bootstrap uses a packagefeedproxy.microsoft.io
+    source already present in the user's NuGet.Config if it is reachable;
+    otherwise the repo's public config remains in effect. With either feed, the
+    template install runs from a temporary folder outside the repo, which holds a
+    copy of this config and is deleted afterwards.
 
 .PARAMETER WinAppSdkTemplatesVersion
     Pin the Windows App SDK template pack to an explicit version, passed through
@@ -739,9 +741,21 @@ if ($SkipTemplates) {
         # Invoke the resolved path, not a bare `winapp`: Get-WinAppCliPath also
         # accepts the app-execution alias, which exists on disk without always
         # being resolvable through this process's PATH.
-        Write-Dbg "$winAppExe $($winAppNewArgs -join ' ')"
-        & $winAppExe @winAppNewArgs | Out-Null
-        $templatesExit = $LASTEXITCODE
+        #
+        # `dotnet new install` (run by winapp) reads NuGet config from its working
+        # directory, so from the repo root it would use the repo nuget.config and
+        # ignore the selected feed (issue #1508). With a selected feed, run it from
+        # a folder outside the repo whose nuget.config names that feed.
+        Invoke-ReactorInTemplateInstallDirectory `
+            -NuGetConfig $effectiveNuGetConfig `
+            -NuGetSource $effectiveNuGetSource `
+            -SourceKey $(if ($nugetSelection) { $nugetSelection.SourceKey } else { $null }) `
+            -GlobalJson (Join-Path $repoRoot 'global.json') `
+            -ExitCode ([ref]$templatesExit) `
+            -Action {
+            Write-Dbg "$winAppExe $($winAppNewArgs -join ' ') (in $((Get-Location).Path))"
+            & $winAppExe @winAppNewArgs | Out-Null
+        }
     }
     # Exit 2 is bootstrap's own "winapp unavailable" marker above. Treat it the
     # same way as an installed-but-unusable pack: not an install failure, because

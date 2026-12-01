@@ -206,6 +206,12 @@ internal sealed class ModifierSlot
     public string? IdentityValue { get; private set; }
 
     /// <summary>
+    /// With <see cref="TakesVisualAtMount"/>: where the reconciler takes the visual, the value of the
+    /// slot's <c>ModifierTable.VisualOwningModifiers</c> row (editorial, spec 066 §9.1).
+    /// </summary>
+    public string? VisualOwningReason { get; private set; }
+
+    /// <summary>
     /// <c>AppliedModifierMap</c> target for a write that is not a DP on a receiver, e.g.
     /// <c>Visual.RotationAngle</c> for <c>Rotation</c>. Null reports each Apply receiver.
     /// </summary>
@@ -282,11 +288,22 @@ internal sealed class ModifierSlot
         return this;
     }
 
-    internal ModifierSlot Restorable(bool takesVisualAtMount = false, string? identity = null)
+    /// <summary>
+    /// Declares a composition slot a shared target records its edge for. With
+    /// <paramref name="takesVisualAtMount"/>, a non-identity value also takes the visual at mount,
+    /// which needs the <paramref name="identity"/> literal and the analyzer row's
+    /// <paramref name="visualOwningReason"/>.
+    /// </summary>
+    internal ModifierSlot Restorable(bool takesVisualAtMount = false, string? identity = null, string? visualOwningReason = null)
     {
+        if (takesVisualAtMount != (identity is not null) || takesVisualAtMount != !string.IsNullOrWhiteSpace(visualOwningReason))
+            throw new System.InvalidOperationException(takesVisualAtMount
+                ? $"{Name}: takesVisualAtMount needs the identity literal DeclaresTransform compares with, and the visualOwningReason of its VisualOwningModifiers row."
+                : $"{Name}: identity and visualOwningReason only apply with takesVisualAtMount.");
         RestorableOwner = true;
         TakesVisualAtMount = takesVisualAtMount;
         IdentityValue = identity;
+        VisualOwningReason = visualOwningReason;
         return this;
     }
 

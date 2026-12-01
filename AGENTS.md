@@ -367,7 +367,8 @@ point of return: stop and ship.
   4. Run `dotnet run --project tools/Reactor.ModifierGen`. It writes skip equality and the four
      `Merge` bodies, `AppliedModifierMap.Entries`, the ThemeRef rows, the row A–D arms, the
      composite families' receiver write, release and reader (their BiDi resolvers stay
-     hand-written), the typed matrix probes, `ElementPool.PoolableTypes` and the pool resets. Never
+        hand-written), the typed matrix probes, `ElementPool.PoolableTypes`, the pool resets, and the
+        composition predicates `DeclaresTransform` and `DeclaresRestorableModifier`. Never
      hand-edit a generated file; a stale one fails `ModifierMatrixSchemaAgreementTests`.
   5. Update the frozen oracles: `ModifierSkipPolicySnapshotTests.Frozen`,
      `AppliedModifierMapSnapshotTests.Frozen`, `ModifierApplyOrderTests.FrozenOrder`,
@@ -380,6 +381,13 @@ point of return: stop and ship.
      `ModifierFieldContractFixture`. If the analyzer should map the property's `.Set` form, add a
      `Common("<Name>", poolReset: …)` row to `ModifierTable.Properties`, which takes its gates
      from the slot.
+  A composition modifier declares `.Restorable()` when a shared target must record its edge for
+  remaining-owner restore. If a non-identity value takes the visual at mount, it also passes
+  `takesVisualAtMount: true` with its `identity` and a `visualOwningReason`. That one flag adds its
+  `DeclaresTransform` clause and its analyzer `VisualOwningModifiers` row (`REACTOR_ANIM_004`). Then
+  update `frozenTransforms` in `ModifierSchemaTests.Composition_Flags_Match_The_Frozen_Sets`,
+  `VisualOwningModifierKeys` in `ModifierTableIntegrityTests`, the `ElementPoolLaneTests.WithFeature`
+  arm, and the hand-written release in `ClearRemovedTransformModifiers`.
   `ModifierFieldContractTests`, `ModifierSchemaTests` and `ModifierPoolResetTests` then check the
   slot against the reconciler, the public extensions and the pool. Pooling a new control type is
   a schema edit too: add it to `ModifierSchema.PoolableTypeNames` (which generates

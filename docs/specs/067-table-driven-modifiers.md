@@ -423,8 +423,9 @@ in `ElementPool.cs` (`CleanElementScan.cs:371-379`), so layer 5 widens it to fol
   lifecycle callbacks. The generated `ApplyModifiers` calls them at their declared positions.
 - **`ClearRemovedTransformModifiers`.** It runs before handlers, not inside `ApplyModifiers`
   (`Reconciler.Update.cs:316-317`), and its order is load-bearing (TransformOrigin after
-  CenterPoint, `Reconciler.Modifiers.cs:229-232`). Its field list can be generated in layer 6; its
-  body stays.
+  CenterPoint, `Reconciler.Modifiers.cs:229-232`). Its field list could be generated in layer 6,
+  but that order is the reverse of schema order, so layer 6 keeps it hand-written and a
+  `ModifierSchemaTests` parity check pins its field set to the `TakesVisualAtMount` slots.
 
 ### §4.5 The analyzer reads the same data
 
@@ -567,7 +568,8 @@ Event wiring on poolable controls goes through the one-time trampoline and
 for merge and equality only. Their apply code is untouched.
 
 The visual lane (spec 066 §7) and the remaining-owner bookkeeping read **different** field sets,
-and the schema keeps them apart:
+and the schema keeps them apart (line references are from before layer 6, which moved both lists
+into `Reconciler.Pooling.Generated.cs`):
 
 - `DeclaresTransform` (`Reconciler.Pooling.cs:128-133`) asks whether a transform takes the visual
   at mount: five fields, each compared with its identity value. `Opacity` is not one of them.
@@ -1016,6 +1018,22 @@ from `ModifierSchema.PoolableTypeNames`, the list the analyzer already reads thr
 types by reflection keep doing so, now from the generated field. The `AGENTS.md` field note is
 rewritten as the schema-first recipe below, and `extending-reactor-controls` gains its "common
 modifiers" tip, in its template and its compiled page.
+
+Layer 6 generates the composition metadata. `ModifierEmitter.EmitReconcilerPooling` writes
+`Reconciler.Pooling.Generated.cs` with `DeclaresTransform`, from the `TakesVisualAtMount` slots and
+their `IdentityValue`, and `DeclaresRestorableModifier`, from the `RestorableOwner` slots. The
+hand-written `HasRestorableModifier` keeps its wrapper walk and calls the generated predicate for each
+modifier set it visits. The analyzer adds the five transform rows of `VisualOwningModifiers` from
+the same `TakesVisualAtMount` slots, keyed by fluent name. Each row's reason is now an editorial fact
+on its slot (`VisualOwningReason`), copied verbatim from the old rows, and the other eleven rows stay
+hand-written. Layer 6a added the literal key-set snapshot (`VisualOwningModifierKeys`) first, as §6.2
+requires. Once both sides come from the schema, the old reconciler-vs-schema check would only compare
+the schema with itself, so `Composition_Flags_Match_The_Frozen_Sets` now pins the field sets the
+generated predicates read. `ElementPoolLaneTests.Opacity_is_not_demand` pins the two-flag split.
+`ClearRemovedTransformModifiers` stays hand-written, against §4.4's "can be generated": it releases
+`TransformOrigin` after `CenterPoint`, the reverse of schema order, so `ModifierSchemaTests` checks
+that its field set equals the `TakesVisualAtMount` slots rather than emitting it. Apply stays
+hand-coded.
 
 After layer 3, the `AGENTS.md:343` field note changes from "touches every seam" to "add a schema
 row, add the bucket property and its root shim, add the fluent overload, run
