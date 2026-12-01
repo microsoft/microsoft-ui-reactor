@@ -78,6 +78,22 @@ public sealed class LoopbackHttpStallTests
     }
 
     [Fact]
+    public async Task StalledStartThatLaterFails_IsDisposedExactlyOnce()
+    {
+        using var gate = new ManualResetEventSlim();
+        var server = new FakeServer();
+
+        await Assert.ThrowsAsync<LoopbackStallException>(() => LoopbackHttp.StartWithinAsync(
+            server, _ => { gate.Wait(); throw new InvalidOperationException("bind failed late"); }, Short, "start"));
+
+        Assert.Equal(0, server.DisposeCount);
+        gate.Set();
+        await server.Disposed.Task.WaitAsync(Generous, TestContext.Current.CancellationToken);
+        await Task.Delay(Short, TestContext.Current.CancellationToken);
+        Assert.Equal(1, server.DisposeCount);
+    }
+
+    [Fact]
     public async Task DeadlineClient_ReportsARequestThatOutlivesTheFixtureBudget()
     {
         using var deadline = new FixtureDeadline(TimeSpan.FromMilliseconds(200));
@@ -179,9 +195,8 @@ public sealed class LoopbackHttpStallTests
 /// <summary>
 /// A stalled step that later faults must not surface as an unobserved task exception:
 /// several fixtures count <see cref="TaskScheduler.UnobservedTaskException"/>, so it would
-/// turn one stall into a failure in an unrelated fixture. (Today both
-/// <see cref="Task.WaitAsync(TimeSpan)"/> and the late-result continuation observe it; the
-/// test fails if neither does, e.g. after switching the wait to <c>Task.WhenAny</c>.)
+/// turn one stall into a failure in an unrelated fixture. The wait uses <c>Task.WhenAny</c>,
+/// which doesn't observe the fault, so the late-result continuation must.
 /// </summary>
 [Collection("UnobservedTaskException")]
 public sealed class LoopbackHttpLateFaultTests

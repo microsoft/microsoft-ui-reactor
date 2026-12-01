@@ -41,13 +41,17 @@ internal static class LoopbackWarmup
         var dump = StallDump.Arm("loopback warm-up");
         try
         {
-            await work.WaitAsync(Bound);
-        }
-        catch (TimeoutException) when (!work.IsCompleted)
-        {
-            Observe(work);
-            Report($"still running after {Bound.TotalSeconds:0} s, continuing without it; {steps}");
-            return;
+            // WhenAny, not WaitAsync: which task won decides it, so a timeout can't be misread
+            // when the warm-up completes while the timeout is being handled.
+            using var timer = new CancellationTokenSource();
+            if (await Task.WhenAny(work, Task.Delay(Bound, timer.Token)) != work)
+            {
+                Observe(work);
+                Report($"still running after {Bound.TotalSeconds:0} s, continuing without it; {steps}");
+                return;
+            }
+            timer.Cancel();
+            await work;
         }
         catch (Exception ex) when (IsNetworkFailure(ex))
         {

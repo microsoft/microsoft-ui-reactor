@@ -64,25 +64,28 @@ internal static class LoopbackHttp
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
-            HttpResponseMessage? response = null;
-            var buffered = false;
+            var awaiting = "response";
             try
             {
-                response = await base.SendAsync(request, linked.Token);
-                await response.Content.LoadIntoBufferAsync(linked.Token);
-                buffered = true;
+                var response = await base.SendAsync(request, linked.Token);
+                awaiting = "response body";
+                try
+                {
+                    await response.Content.LoadIntoBufferAsync(linked.Token);
+                }
+                catch
+                {
+                    // The caller gets the response only once its body is buffered.
+                    response.Dispose();
+                    throw;
+                }
                 return response;
             }
             catch (OperationCanceledException ex) when (deadline.Token.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
                 throw new LoopbackStallException(
-                    $"{request.Method} {request.RequestUri?.AbsolutePath} got no {(response is null ? "response" : "response body")} " +
+                    $"{request.Method} {request.RequestUri?.AbsolutePath} got no {awaiting} " +
                     $"before the {deadline.Budget.TotalSeconds:0} s fixture budget ran out (t={deadline.ElapsedMs} ms).", ex);
-            }
-            finally
-            {
-                // The caller gets the response only once its body is buffered.
-                if (!buffered) response?.Dispose();
             }
         }
     }
@@ -92,8 +95,10 @@ internal static class LoopbackHttp
     /// <paramref name="budget"/> for it, so a stall can neither block the UI thread nor
     /// outlast the fixture. On timeout it throws <see cref="LoopbackStallException"/>; the
     /// work keeps running and, if it later succeeds, <paramref name="disposeIfLate"/> gets
-    /// its result on the thread pool, while a late fault is observed. A budget that is
-    /// already spent throws a plain <see cref="TimeoutException"/> without starting the work.
+    /// its result on the thread pool, while a late fault is observed. Work that finishes just
+    /// as the budget runs out is treated as late, so its result is still disposed. A budget
+    /// that is already spent throws a plain <see cref="TimeoutException"/> without starting
+    /// the work.
     /// </summary>
     internal static async Task<T> RunWithinAsync<T>(Func<T> work, TimeSpan budget, string what, Action<T>? disposeIfLate = null)
     {
@@ -101,45 +106,58 @@ internal static class LoopbackHttp
             throw new TimeoutException($"{what} was not started: the fixture budget is already spent.");
         var started = Stopwatch.GetTimestamp();
         var task = Task.Run(work);
-        try
+        using var timer = new CancellationTokenSource();
+        // WhenAny, not WaitAsync: which task won decides it, so a timeout can't be misread
+        // when the work completes while the timeout is being handled.
+        if (await Task.WhenAny(task, Task.Delay(budget, timer.Token)) == task)
         {
-            return await task.WaitAsync(budget);
+            timer.Cancel();
+            return await task;
         }
-        catch (TimeoutException) when (!task.IsCompleted)
-        {
-            _ = task.ContinueWith(
-                t =>
-                {
-                    if (t.IsCompletedSuccessfully) disposeIfLate?.Invoke(t.Result);
-                    // WaitAsync already observes a late fault; this keeps that true if the wait
-                    // above ever changes (LoopbackHttpLateFaultTests).
-                    else _ = t.Exception;
-                },
-                TaskScheduler.Default);
-            throw new LoopbackStallException(
-                $"{what} did not finish within {budget.TotalMilliseconds:0} ms " +
-                $"(fixture budget {FixtureBudget.TotalSeconds:0} s, waited {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms).");
-        }
+        _ = task.ContinueWith(
+            t =>
+            {
+                if (t.IsCompletedSuccessfully) disposeIfLate?.Invoke(t.Result);
+                else _ = t.Exception; // observed, so it can't fail an unrelated fixture (LoopbackHttpLateFaultTests)
+            },
+            TaskScheduler.Default);
+        throw new LoopbackStallException(
+            $"{what} did not finish within {budget.TotalMilliseconds:0} ms " +
+            $"(fixture budget {FixtureBudget.TotalSeconds:0} s, waited {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms).");
     }
 
     /// <summary>
     /// Starts <paramref name="server"/> with <see cref="RunWithinAsync{T}"/> and returns it.
-    /// If the start fails, the server is disposed here; if it stalls, it is disposed on the
-    /// thread pool once the start finishes, because a server's <c>Dispose</c> takes the lock
-    /// its <c>Start</c> holds and must never wait on the UI thread.
+    /// The server is disposed exactly once on every path other than success: right away if
+    /// the budget is already spent, by the worker if <c>Start</c> throws (in time or late),
+    /// and on the thread pool if a stalled <c>Start</c> later succeeds. A server's
+    /// <c>Dispose</c> takes the lock its <c>Start</c> holds, so it never waits on the UI thread.
     /// </summary>
     internal static async Task<T> StartWithinAsync<T>(T server, Action<T> start, TimeSpan budget, string what)
         where T : IDisposable
     {
-        try
-        {
-            return await RunWithinAsync(() => { start(server); return server; }, budget, what, s => s.Dispose());
-        }
-        catch (Exception ex) when (ex is not LoopbackStallException)
+        if (budget <= TimeSpan.Zero)
         {
             server.Dispose();
-            throw;
+            throw new TimeoutException($"{what} was not started: the fixture budget is already spent.");
         }
+        return await RunWithinAsync(
+            () =>
+            {
+                try
+                {
+                    start(server);
+                }
+                catch
+                {
+                    server.Dispose();
+                    throw;
+                }
+                return server;
+            },
+            budget,
+            what,
+            s => s.Dispose());
     }
 }
 
@@ -400,8 +418,16 @@ internal static class StallDump
                 read += n;
             }
         });
-        if (!readTask.Wait(TimeSpan.FromSeconds(120)))
+        try
+        {
+            // An awaiter, not Task.Wait: a failed read surfaces as its own IOException (which
+            // Take reports) rather than an AggregateException.
+            readTask.WaitAsync(TimeSpan.FromSeconds(120)).GetAwaiter().GetResult();
+        }
+        catch (TimeoutException) when (!readTask.IsCompleted)
+        {
             throw new TimeoutException("The runtime did not answer the dump request within 120 s.");
+        }
         if (read < response.Length)
             throw new IOException($"The runtime closed the diagnostics pipe after {read} bytes.");
         var hresult = BitConverter.ToUInt32(response, 20);

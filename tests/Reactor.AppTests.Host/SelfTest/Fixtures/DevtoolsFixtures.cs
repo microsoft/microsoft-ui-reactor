@@ -71,10 +71,12 @@ internal static class DevtoolsFixtures
                 s => s.Dispose());
             stages.Mark("server constructed");
 
+            WindowRegistry windows;
+            NodeRegistry nodes;
             try
             {
-                var windows = new WindowRegistry(server.BuildTag);
-                var nodes = new NodeRegistry();
+                windows = new WindowRegistry(server.BuildTag);
+                nodes = new NodeRegistry();
                 windows.Attach(window, isMain: true);
 
                 var available = components ?? new[] { currentComponent };
@@ -91,19 +93,20 @@ internal static class DevtoolsFixtures
                 DevtoolsUiaTools.RegisterUiaTools(server, nodes, windows);
                 DevtoolsStateTool.Register(server, rootComponent);
                 DevtoolsFireTool.Register(server, rootComponent);
-                stages.Mark("tools registered");
-
-                await stages.WithinBudget(() => { server.Start(); return server; }, "server start", s => s.Dispose());
-                stages.Mark("server started");
-                return new McpHarness(server, windows, nodes, CreateTimedLoopbackClient(server.Port, stages), stages);
             }
-            catch (Exception ex) when (ex is not LoopbackStallException)
+            catch
             {
-                // A stalled Start is disposed when it finishes, on the thread pool: Dispose
-                // takes the lock Start holds, so it must never wait on the UI thread.
+                // Not started yet, so disposing here can't wait on Start's lock.
                 server.Dispose();
                 throw;
             }
+            stages.Mark("tools registered");
+
+            // From here StartWithinAsync owns disposal on every failure path, including a
+            // stalled Start that later fails.
+            await stages.StartWithinBudget(server, "server start");
+            stages.Mark("server started");
+            return new McpHarness(server, windows, nodes, CreateTimedLoopbackClient(server.Port, stages), stages);
         }
 
         public Task<JsonElement> CallAsync(string method, CallArgs? args = null)
@@ -260,6 +263,24 @@ internal static class DevtoolsFixtures
             try
             {
                 return await LoopbackHttp.RunWithinAsync(work, RemainingBudget, $"Devtools MCP {stage}", disposeIfLate);
+            }
+            catch (LoopbackStallException)
+            {
+                Mark($"{stage} still running");
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Starts <paramref name="server"/> off the UI thread within what is left of the
+        /// fixture budget (see <see cref="LoopbackHttp.StartWithinAsync{T}"/>, which owns its
+        /// disposal on every failure path).
+        /// </summary>
+        internal async Task StartWithinBudget(DevtoolsMcpServer server, string stage)
+        {
+            try
+            {
+                await LoopbackHttp.StartWithinAsync(server, s => s.Start(), RemainingBudget, $"Devtools MCP {stage}");
             }
             catch (LoopbackStallException)
             {
