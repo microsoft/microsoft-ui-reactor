@@ -21,6 +21,7 @@ on:
       # Directory.Build.props depends on, and no other job would notice.
       - 'Directory.Packages.props'
       - 'src/Reactor.Cli/CopilotRuntime.targets'
+      - 'src/Reactor.Cli/Reactor.Cli.csproj'
       - 'tests/build_props/ci/**'
       - '.github/workflows/build-props-lib-tests.yml'
   pull_request:
@@ -30,6 +31,7 @@ on:
       # Directory.Build.props depends on, and no other job would notice.
       - 'Directory.Packages.props'
       - 'src/Reactor.Cli/CopilotRuntime.targets'
+      - 'src/Reactor.Cli/Reactor.Cli.csproj'
       - 'tests/build_props/ci/**'
       - '.github/workflows/build-props-lib-tests.yml'
 

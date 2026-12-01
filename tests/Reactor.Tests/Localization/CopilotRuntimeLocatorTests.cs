@@ -42,8 +42,9 @@ public class CopilotRuntimeLocatorTests
     }
 
     [Fact]
-    public void BundledRuntime_FollowsTheProcessArchitecture()
+    public void BundledRuntime_FollowsTheOsArchitecture()
     {
+        // Resolve() passes RuntimeInformation.OSArchitecture, matching the SDK's GetPortableRid.
         var nativeArm64 = global::System.IO.Path.Join(BaseDir, "runtimes", "win-arm64", "native");
 
         Assert.Equal(CopilotRuntimeSource.Bundled, Resolve(BundledPair(nativeArm64), architecture: CpuArchitecture.Arm64).Source);
@@ -104,9 +105,32 @@ public class CopilotRuntimeLocatorTests
     }
 
     [Fact]
-    public void BlankEnvironmentVariable_CountsAsUnset()
+    public void EmptyEnvironmentVariable_CountsAsUnset()
     {
-        Assert.Equal(CopilotRuntimeSource.Bundled, Resolve(BundledPair(NativeX64), environmentPath: "   ").Source);
+        Assert.Equal(CopilotRuntimeSource.Bundled, Resolve(BundledPair(NativeX64), environmentPath: "").Source);
+    }
+
+    [Fact]
+    public void BlankEnvironmentVariable_IsReported()
+    {
+        // The SDK treats only an empty value as unset and would try to launch "   ".
+        var result = Resolve([.. BundledPair(NativeX64), WinGetUser], environmentPath: "   ");
+
+        Assert.Equal(CopilotRuntimeSource.Missing, result.Source);
+        Assert.Contains("blank", result.Problem);
+    }
+
+    [Theory]
+    [InlineData("copilot.exe")]
+    [InlineData(@"tools\copilot.exe")]
+    [InlineData("copilot")]
+    public void RelativeEnvironmentVariable_IsReported_EvenWhenItExists(string relative)
+    {
+        // Relative to the project being localized, so a checked-in copilot.exe could be launched.
+        var result = Resolve([relative, .. BundledPair(NativeX64)], environmentPath: relative);
+
+        Assert.Equal(CopilotRuntimeSource.Missing, result.Source);
+        Assert.Contains("not a full path", result.Problem);
     }
 
     [Fact]
@@ -129,6 +153,61 @@ public class CopilotRuntimeLocatorTests
     {
         // Stamped from the SDK's $(CopilotCliVersion) by Reactor.Cli.csproj.
         Assert.Matches(@"^\d+\.\d+\.\d+", CopilotRuntimeLocator.ExpectedVersion);
+    }
+
+    [Fact]
+    public void StartFailureAdvice_DependsOnWhereTheRuntimeCameFrom()
+    {
+        var error = new InvalidOperationException("protocol version mismatch");
+        string Advice(CopilotRuntimeSource source) => CopilotRuntimeLocator.FormatStartFailure(
+            new CopilotRuntimeResolution(source, @"C:\cli\copilot.exe", []), error, "1.2.3");
+
+        // COPILOT_CLI_PATH overrides the bundled runtime, so rebuilding mur cannot help.
+        Assert.Contains("unset it", Advice(CopilotRuntimeSource.Environment));
+        Assert.DoesNotContain("rebuild", Advice(CopilotRuntimeSource.Environment), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Copilot CLI 1.2.3", Advice(CopilotRuntimeSource.Installed));
+        Assert.Contains("If you build mur from source", Advice(CopilotRuntimeSource.Installed));
+        Assert.DoesNotContain("1.2.3", Advice(CopilotRuntimeSource.Bundled));
+    }
+}
+
+/// <summary>The <c>mur doctor</c> line for the runtime <c>mur loc translate</c> uses (issue #1133).</summary>
+public class DoctorTranslateRuntimeCheckTests
+{
+    [Fact]
+    public void Missing_WarnsWithAFix()
+    {
+        var (ok, detail) = Microsoft.UI.Reactor.Cli.Doctor.DoctorCommand.TranslateRuntimeCheck(
+            new CopilotRuntimeResolution(CopilotRuntimeSource.Missing, null, []), "1.2.3");
+
+        Assert.False(ok);
+        Assert.Contains("winget install GitHub.Copilot", detail);
+    }
+
+    [Fact]
+    public void BadEnvironmentVariable_WarnsWithTheProblemAndAFix()
+    {
+        var (ok, detail) = Microsoft.UI.Reactor.Cli.Doctor.DoctorCommand.TranslateRuntimeCheck(
+            new CopilotRuntimeResolution(CopilotRuntimeSource.Missing, null, [], "COPILOT_CLI_PATH is set to 'x'."), "1.2.3");
+
+        Assert.False(ok);
+        Assert.StartsWith("COPILOT_CLI_PATH is set to 'x'.", detail);
+        Assert.Contains("unset it", detail);
+    }
+
+    [Fact]
+    public void InstalledCli_NamesTheVersionMurWasBuiltFor_BundledDoesNot()
+    {
+        var installed = Microsoft.UI.Reactor.Cli.Doctor.DoctorCommand.TranslateRuntimeCheck(
+            new CopilotRuntimeResolution(CopilotRuntimeSource.Installed, @"C:\cli\copilot.exe", []), "1.2.3");
+        var bundled = Microsoft.UI.Reactor.Cli.Doctor.DoctorCommand.TranslateRuntimeCheck(
+            new CopilotRuntimeResolution(CopilotRuntimeSource.Bundled, @"C:\mur\runtimes\win-x64\native", []), "1.2.3");
+
+        Assert.True(installed.Ok);
+        Assert.Contains(@"C:\cli\copilot.exe", installed.Detail);
+        Assert.Contains("built for Copilot runtime 1.2.3", installed.Detail);
+        Assert.True(bundled.Ok);
+        Assert.DoesNotContain("1.2.3", bundled.Detail);
     }
 }
 
@@ -197,6 +276,68 @@ public class TranslateCommandRuntimeTests : IDisposable
         Assert.Single(stderr.Split('\n'), line => line.Contains("could not start the Copilot runtime"));
         Assert.Contains("protocol version mismatch", stderr);
         Assert.Contains(CopilotRuntimeLocator.EnvironmentVariable, stderr);
+    }
+
+    [Theory]
+    [InlineData("Installed", @"C:\cli\copilot.exe", @"C:\cli\copilot.exe")]
+    [InlineData("Environment", @"D:\copilot.exe", @"D:\copilot.exe")]
+    [InlineData("Bundled", @"C:\mur\runtimes\win-x64\native", null)]
+    public void ProviderIsGivenTheResolvedCli_OnlyWhenNotBundled(string source, string path, string? expected)
+    {
+        var resolution = new CopilotRuntimeResolution(Enum.Parse<CopilotRuntimeSource>(source), path, []);
+        string? given = "unset";
+
+        var (exitCode, _, _) = Capture(() => TranslateCommand.Run(
+            ["--source", _source, "--target", "fr-FR"], () => resolution,
+            (_, cliPath) => { given = cliPath; return new MockTranslationProvider(); }));
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(expected, given);
+    }
+
+    [Fact]
+    public async Task Provider_WrapsAFailedStart_AndLaunchesTheCliItWasGiven()
+    {
+        var missingCli = global::System.IO.Path.Combine(_root, "no-such-dir", "copilot.exe");
+        var provider = new CopilotTranslationProvider(cliPath: missingCli);
+        var batch = new TranslationBatch
+        {
+            SourceLocale = "en-US",
+            TargetLocale = "fr-FR",
+            Entries = [new TranslationEntry { Key = "Greeting", Value = "Hello" }],
+        };
+
+        var ex = await Assert.ThrowsAsync<CopilotRuntimeStartException>(() => provider.TranslateAsync(batch, TestContext.Current.CancellationToken));
+        Assert.Contains(missingCli, ex.InnerException!.ToString());
+    }
+
+    [Fact]
+    public void StartFailureAfterABatchRan_KeepsTheFinishedTranslations()
+    {
+        // 26 keys make two batches in one namespace; the second fails to start.
+        var bigSource = global::System.IO.Path.Combine(_root, "Big", "en-US");
+        Directory.CreateDirectory(bigSource);
+        var data = string.Concat(Enumerable.Range(0, 26).Select(i =>
+            $"<data name=\"Key{i:00}\" xml:space=\"preserve\"><value>Text {i}</value></data>"));
+        File.WriteAllText(global::System.IO.Path.Combine(bigSource, "Resources.resw"),
+            $"<?xml version=\"1.0\" encoding=\"utf-8\"?><root>{data}</root>");
+        var calls = 0;
+        var flaky = new MockTranslationProvider(batch => ++calls == 1
+            ? new TranslationResult { Translations = batch.Entries.ToDictionary(e => e.Key, e => "fr " + e.Value) }
+            : throw new CopilotRuntimeStartException(new InvalidOperationException("spawn timed out")));
+        var bundled = new CopilotRuntimeResolution(CopilotRuntimeSource.Bundled, @"C:\mur", []);
+        var stringsDir = global::System.IO.Path.Combine(_root, "Big");
+
+        var (exitCode, _, stderr) = Capture(() => TranslateCommand.RunAsync(
+            flaky, ReswReader.ReadLocale(bigSource), "en-US", ["fr-FR"], stringsDir,
+            missingOnly: false, bundled).GetAwaiter().GetResult());
+
+        Assert.Equal(1, exitCode);
+        Assert.Equal(2, calls);
+        Assert.DoesNotContain("could not start the Copilot runtime", stderr);
+        Assert.Contains("spawn timed out", stderr);
+        var written = ReswReader.ReadLocale(global::System.IO.Path.Combine(stringsDir, "fr-FR"));
+        Assert.Equal(25, Assert.Single(written).Entries.Count);
     }
 
     private sealed class ThrowingProvider(Func<TranslationResult> translate) : ITranslationProvider

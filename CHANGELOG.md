@@ -298,11 +298,13 @@ Conventions for contributors:
 ### Fixed
 
 - `mur` builds from source without network access. When the Copilot runtime download
-  can't reach its release host, the build skips it with warning `REACTORCLI001` instead of
-  failing with `MSB3923`. `mur loc translate` then uses `COPILOT_CLI_PATH` or an installed
-  Copilot CLI. If it has no runtime, or the runtime fails to start, it reports that once
-  with how to fix it, instead of failing every batch. `mur doctor` shows which runtime the
-  command uses (issue #1133).
+  fails, the build skips it with warning `REACTORCLI001` instead of failing with `MSB3923`.
+  `mur loc translate` no longer needs the bundled runtime either, which the release builds
+  of `mur` never included: it uses the full path in `COPILOT_CLI_PATH` or a Copilot CLI
+  installed with `winget install GitHub.Copilot`. If it has no runtime, or the runtime
+  fails to start, it reports that once with how to fix it, instead of failing every batch.
+  `COPILOT_CLI_PATH` must now be a full path. `mur doctor` shows which runtime the command
+  uses (issue #1133).
 
 - `bootstrap.ps1` preserves the downloaded Copilot runtime's dot-files when packing
   `mur`, instead of failing Release packaging with NU5119 (issue #1507).

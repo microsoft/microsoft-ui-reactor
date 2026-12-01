@@ -134,13 +134,17 @@ You can also set it with the `COPILOT_MODEL` environment variable. Each
 translation is marked as an AI draft that needs review. See
 [Localization](localization.md) for the full workflow.
 
-`mur loc translate` also needs the Copilot runtime. If `COPILOT_CLI_PATH` is
-set, it uses the `copilot.exe` that variable points to. Otherwise it uses the
-runtime bundled with `mur`. If `mur` was built without that runtime (for example
-on a machine without network access), it uses a Copilot CLI installed with
-`winget install GitHub.Copilot`. A CLI used this way must be a version that works
-with the runtime `mur` was built for. `mur doctor` shows which runtime the
-command uses.
+`mur loc translate` also needs the Copilot runtime. The `mur` in the release
+skill kit doesn't include it, and neither does a `mur` you build from source
+without network access. For those, install the Copilot CLI with
+`winget install GitHub.Copilot`. The command looks for a runtime in this order:
+
+1. The full path in `COPILOT_CLI_PATH`, if that variable is set.
+2. The runtime bundled with `mur`.
+3. A Copilot CLI installed with WinGet or by the GitHub CLI.
+
+An installed CLI must be a version that works with the runtime `mur` was built
+for. `mur doctor` shows which runtime the command uses.
 
 ## Help for AI agents
 
@@ -164,7 +168,7 @@ with an error when you run them anywhere else.
 | `mur pack-local` | Pack the framework from your working tree into `<repo>/local-nupkgs/`. Options: `--version` (default `0.0.0-local`), `--configuration` (default `Debug`). |
 | `mur clean-local` | Remove the local packages, their NuGet cache entries, and old local templates. |
 | `mur upgrade` | After `git pull`: pack the framework again, install the template pack if it is missing, and refresh the agent plugin and the Visual Studio extension. Options: `--skip-plugin`, `--skip-vs-extension`. |
-| `mur doctor` | Check the .NET SDK, `mur`, the local packages, the template pack, and the agent plugin. Add `--verbose` for more detail. |
+| `mur doctor` | Check the .NET SDK, `mur`, the local packages, the template pack, the Copilot runtime that `mur loc translate` uses, and the agent plugin. Add `--verbose` for more detail. |
 
 `mur upgrade` does not update `mur` itself, because a running program can't
 replace its own file. Run `./bootstrap.ps1` again for that.

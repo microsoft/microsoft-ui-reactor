@@ -103,9 +103,9 @@ Keep credentials in your user NuGet config. The script never writes them to the 
 - Point the download at a mirror of the release files with the `CopilotCliReleaseBaseUrl` MSBuild property or the `COPILOT_CLI_DOWNLOAD_BASE_URL` environment variable.
 - Use a binary you downloaded yourself with `CopilotCliBinaryPath`.
 
-`src/Reactor.Cli` doesn't need either one to build. If it can't reach the release host, it skips the download with warning `REACTORCLI001` and builds anyway. Every `mur` command works except `mur loc translate`, which then uses a Copilot CLI you install (`winget install GitHub.Copilot`) or point `COPILOT_CLI_PATH` at. `mur doctor` shows which runtime that command uses. Pass `-p:CopilotSkipCliDownload=false` to make a failed download an error again.
+`src/Reactor.Cli` doesn't need either one to build. If it can't download the runtime, it skips it with warning `REACTORCLI001` (the `MSB3923` warning before it gives the reason) and builds anyway. All of `mur` works; `mur loc translate` then uses the full path in `COPILOT_CLI_PATH` or a Copilot CLI you install with `winget install GitHub.Copilot`, and `mur doctor` shows which one. Pass `-p:CopilotSkipCliDownload=false` to make a failed download an error again. `CopilotRuntimeProbeTimeoutSeconds` (default 30) bounds the check.
 
-`CopilotSkipCliDownload=true` also gets the build going, but only to compile. It leaves out the native binary, and `mur loc translate` and the two Copilot SDK samples need that binary at run time. CI sets it because CI never runs those paths.
+`CopilotSkipCliDownload=true` also gets the build going, but only to compile. It leaves out the native binary, so `mur loc translate` falls back the same way, and the two Copilot SDK samples need that binary or their own fallback at run time. CI sets it because CI never runs those paths.
 
 ### After `git pull`
 

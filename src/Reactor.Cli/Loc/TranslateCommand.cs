@@ -12,7 +12,10 @@ internal static class TranslateCommand
 
     public static int Run(string[] args) => Run(args, CopilotRuntimeLocator.Resolve);
 
-    internal static int Run(string[] args, Func<CopilotRuntimeResolution> resolveRuntime)
+    internal static int Run(
+        string[] args,
+        Func<CopilotRuntimeResolution> resolveRuntime,
+        Func<string?, string?, ITranslationProvider>? createProvider = null)
     {
         string? sourcePath = null;
         string? targetLocales = null;
@@ -88,7 +91,8 @@ internal static class TranslateCommand
             return 1;
         }
 
-        ITranslationProvider provider = new CopilotTranslationProvider(model, runtime.ExplicitCliPath);
+        createProvider ??= (model, cliPath) => new CopilotTranslationProvider(model, cliPath);
+        var provider = createProvider(model, runtime.ExplicitCliPath);
         Console.WriteLine($"Using provider: {provider.Name}, runtime: {runtime.Describe()}");
 
         // Run async translation
@@ -106,6 +110,9 @@ internal static class TranslateCommand
         CopilotRuntimeResolution runtime)
     {
         int totalTranslated = 0;
+        // Once a batch has run, the runtime is known to start, so a later start failure is
+        // a one-off and must not throw away the translations already collected.
+        bool runtimeStarted = false;
         int totalErrors = 0;
 
         foreach (var targetLocale in targets)
@@ -185,6 +192,7 @@ internal static class TranslateCommand
                     try
                     {
                         var result = await provider.TranslateAsync(batch);
+                        runtimeStarted = true;
 
                         foreach (var (key, value) in result.Translations)
                             allTranslations[key] = value;
@@ -192,7 +200,7 @@ internal static class TranslateCommand
                         foreach (var (key, error) in result.Errors)
                             allErrors[key] = error;
                     }
-                    catch (CopilotRuntimeStartException ex)
+                    catch (CopilotRuntimeStartException ex) when (!runtimeStarted)
                     {
                         Console.WriteLine();
                         Console.Error.WriteLine(CopilotRuntimeLocator.FormatStartFailure(

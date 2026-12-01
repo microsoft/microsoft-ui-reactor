@@ -52,6 +52,10 @@ internal sealed record CopilotRuntimeResolution(
 /// bundled runtime, then a standalone Copilot CLI in its fixed install locations. <c>PATH</c> is
 /// never searched, so an unrelated <c>copilot.exe</c> earlier on <c>PATH</c> cannot be launched.
 /// </para>
+/// <para>
+/// samples/apps/widget-creator/Services/CopilotSdkClient.cs has its own copy of the install
+/// locations; keep the two in step when the SDK's layout or the Copilot CLI's install paths change.
+/// </para>
 /// </remarks>
 internal static class CopilotRuntimeLocator
 {
@@ -66,7 +70,9 @@ internal static class CopilotRuntimeLocator
     public static CopilotRuntimeResolution Resolve() => Resolve(
         AppContext.BaseDirectory,
         System.Environment.GetEnvironmentVariable(EnvironmentVariable),
-        RuntimeInformation.ProcessArchitecture,
+        // The SDK's GetPortableRid picks the bundled folder from the OS architecture, not the
+        // process's, so an x64 mur under emulation on ARM64 still looks in win-arm64.
+        RuntimeInformation.OSArchitecture,
         System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
         System.Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFiles),
         File.Exists);
@@ -74,24 +80,34 @@ internal static class CopilotRuntimeLocator
     internal static CopilotRuntimeResolution Resolve(
         string baseDirectory,
         string? environmentPath,
-        Architecture architecture,
+        Architecture osArchitecture,
         string? localAppData,
         string? programFiles,
         Func<string, bool> fileExists)
     {
         // An explicit COPILOT_CLI_PATH is the user's choice, so a wrong one is reported
-        // rather than silently replaced by whatever else happens to be installed.
-        if (!string.IsNullOrWhiteSpace(environmentPath))
+        // rather than silently replaced by whatever else happens to be installed. Only an
+        // empty value counts as unset, as in the SDK, which would otherwise launch it as-is.
+        if (!string.IsNullOrEmpty(environmentPath))
         {
             var path = environmentPath.Trim();
-            return fileExists(path)
+            string? problem = null;
+            if (path.Length == 0)
+                problem = $"{EnvironmentVariable} is set but blank.";
+            // A relative value would resolve against the project being localized, so a
+            // copilot.exe checked into that project could be launched.
+            else if (!System.IO.Path.IsPathFullyQualified(path))
+                problem = $"{EnvironmentVariable} is set to '{path}', which is not a full path.";
+            else if (!fileExists(path))
+                problem = $"{EnvironmentVariable} is set to '{path}', which does not exist.";
+
+            return problem is null
                 ? new(CopilotRuntimeSource.Environment, path, [path])
-                : new(CopilotRuntimeSource.Missing, null, [path],
-                    $"{EnvironmentVariable} is set to '{path}', which does not exist.");
+                : new(CopilotRuntimeSource.Missing, null, [path], problem);
         }
 
         var searched = new List<string>();
-        var rid = architecture == Architecture.Arm64 ? "win-arm64" : "win-x64";
+        var rid = osArchitecture == Architecture.Arm64 ? "win-arm64" : "win-x64";
         var native = System.IO.Path.Join(baseDirectory, "runtimes", rid, "native");
         searched.Add(native);
         var hasRuntimePair = fileExists(System.IO.Path.Join(native, RuntimeWrapper))
@@ -133,12 +149,20 @@ internal static class CopilotRuntimeLocator
         {
             $"Error: could not start the Copilot runtime ({resolution.Describe()}): {error.Message}",
         };
-        if (resolution.Source != CopilotRuntimeSource.Bundled)
+        var version = expectedVersion is null ? "" : $" {expectedVersion}";
+        switch (resolution.Source)
         {
-            var version = expectedVersion is null ? "" : $" {expectedVersion}";
-            lines.Add($"  This mur was built for Copilot runtime{version}, and a Copilot CLI of another");
-            lines.Add("  version may not be compatible. Rebuild mur with network access so the matching");
-            lines.Add($"  runtime is bundled, or set {EnvironmentVariable} to a Copilot CLI{version}.");
+            case CopilotRuntimeSource.Environment:
+                lines.Add($"  This mur was built for Copilot runtime{version}, and a Copilot CLI of another");
+                lines.Add($"  version may not be compatible. Point {EnvironmentVariable} at a Copilot CLI{version},");
+                lines.Add("  or unset it to use the runtime bundled with mur or an installed Copilot CLI.");
+                break;
+            case CopilotRuntimeSource.Installed:
+                lines.Add($"  This mur was built for Copilot runtime{version}, and a Copilot CLI of another");
+                lines.Add($"  version may not be compatible. Set {EnvironmentVariable} to the full path of a");
+                lines.Add($"  Copilot CLI{version}. If you build mur from source, rebuilding it with network");
+                lines.Add("  access bundles the matching runtime.");
+                break;
         }
         return string.Join(System.Environment.NewLine, lines);
     }
@@ -160,15 +184,16 @@ internal static class CopilotRuntimeLocator
         if (resolution.Problem is not null)
         {
             lines.Add($"  {resolution.Problem}");
-            lines.Add($"  Point {EnvironmentVariable} at a copilot.exe, or unset it to use the bundled or installed runtime.");
+            lines.Add($"  Set {EnvironmentVariable} to the full path of a copilot.exe, or unset it to use the");
+            lines.Add("  runtime bundled with mur or an installed Copilot CLI.");
         }
         else
         {
-            lines.Add("  This mur was built without the bundled runtime (for example offline, or with");
-            lines.Add("  CopilotSkipCliDownload=true). Fix it with one of:");
+            lines.Add("  Release builds of mur don't bundle it, and neither does a mur built from source");
+            lines.Add("  without network access. Fix it with one of:");
             lines.Add("    - Install the GitHub Copilot CLI: winget install GitHub.Copilot");
-            lines.Add($"    - Set {EnvironmentVariable} to a copilot.exe");
-            lines.Add("    - Rebuild mur with network access so the runtime is bundled");
+            lines.Add($"    - Set {EnvironmentVariable} to the full path of a copilot.exe");
+            lines.Add("    - If you build mur from source, rebuild it with network access to bundle the runtime");
         }
         lines.Add("  Looked in:");
         lines.AddRange(resolution.Searched.Select(p => $"    {p}"));
