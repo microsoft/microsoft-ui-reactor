@@ -122,7 +122,7 @@ public class AdvancedInternalSurfaceTests
         "member: Microsoft.UI.Reactor.Core.Element::SetAttached",
         "member: Microsoft.UI.Reactor.ElementExtensions::OnUpdateAdd",
 
-        // ── Toolkit settings cards (spec 065) ─────────────────────────────────
+        // ── Toolkit settings cards (issue #1505) ─────────────────────────────────
         // SettingsCard(Element header, ...) renders a plain TextBlock("x") as the native
         // string header (so the Toolkit names the card and its content from it). Telling
         // "plain" from styled text needs the TextBlock prop diff and the call-site-only

@@ -19,6 +19,8 @@ namespace Microsoft.UI.Reactor.Wrappers.Generator;
 /// The same holds for <c>TextProperty</c>.</item>
 /// <item>REACTORGEN017 — a <c>TextProperty</c> writes a string into the control property,
 /// so that property must be <c>object</c>-typed.</item>
+/// <item>REACTORGEN018 — a <c>TextProperty</c> must name a <c>string</c> member other than the
+/// slot (a descriptor-only record must declare it).</item>
 /// </list>
 /// Applies under both <c>[GenerateReactorWrapper]</c> and <c>[GenerateReactorDescriptor]</c>.
 /// </summary>
@@ -56,13 +58,21 @@ public sealed class WrapElementSlotAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor TextNeedsObject = new(
         id: "REACTORGEN017",
         title: "WrapElementSlot TextProperty needs an object-typed control property",
-        messageFormat: "WrapElementSlot TextProperty '{0}' writes a string to '{1}' on control '{2}', whose type '{3}' is not object",
+        messageFormat: "WrapElementSlot TextProperty '{0}' writes a string to '{1}' on control '{2}', whose type '{3}' is not object; remove TextProperty, or point ControlProperty at an object-typed property",
+        category: "Reactor.Wrappers",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor TextNotAString = new(
+        id: "REACTORGEN018",
+        title: "WrapElementSlot TextProperty must name a separate string property",
+        messageFormat: "WrapElementSlot TextProperty '{0}' on '{1}' {2}; it must name a string? property other than the slot",
         category: "Reactor.Wrappers",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        ImmutableArray.Create(UnknownProperty, NotElementTyped, InvalidSlotName, TextNeedsObject);
+        ImmutableArray.Create(UnknownProperty, NotElementTyped, InvalidSlotName, TextNeedsObject, TextNotAString);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -76,6 +86,7 @@ public sealed class WrapElementSlotAnalyzer : DiagnosticAnalyzer
         var type = (INamedTypeSymbol)ctx.Symbol;
 
         INamedTypeSymbol? control = null;
+        var descriptorOnly = false;
         var slots = new List<AttributeData>();
         foreach (var a in type.GetAttributes())
         {
@@ -83,7 +94,10 @@ public sealed class WrapElementSlotAnalyzer : DiagnosticAnalyzer
             if ((name == WrapperAttrFqn || name == DescriptorAttrFqn) &&
                 a.ConstructorArguments.Length >= 1 &&
                 a.ConstructorArguments[0].Value is INamedTypeSymbol c)
+            {
                 control = c;
+                descriptorOnly = name == DescriptorAttrFqn;
+            }
             else if (name == SlotAttrFqn)
                 slots.Add(a);
         }
@@ -112,6 +126,11 @@ public sealed class WrapElementSlotAnalyzer : DiagnosticAnalyzer
                 ctx.ReportDiagnostic(Diagnostic.Create(InvalidSlotName, loc, textProp));
                 continue;
             }
+            if (textProp is not null && TextPropertyProblem(type, slotName, textProp, descriptorOnly) is { } problem)
+            {
+                ctx.ReportDiagnostic(Diagnostic.Create(TextNotAString, loc, textProp, type.Name, problem));
+                continue;
+            }
 
             var prop = FindSettableProperty(control, controlProp);
             if (prop is null)
@@ -126,6 +145,19 @@ public sealed class WrapElementSlotAnalyzer : DiagnosticAnalyzer
                 ctx.ReportDiagnostic(Diagnostic.Create(
                     TextNeedsObject, loc, textProp, controlProp, control.Name, prop.Type.ToDisplayString()));
         }
+    }
+
+    // The generator writes `e.{TextProperty}` into an object-typed control property, so it must be a
+    // string member distinct from the slot. Full wrappers declare it when the author has not.
+    private static string? TextPropertyProblem(INamedTypeSymbol record, string slotName, string textProp, bool descriptorOnly)
+    {
+        if (textProp == slotName) return "is the slot itself";
+        ISymbol? member = null;
+        for (var t = record; t is not null && member is null; t = t.BaseType)
+            member = t.GetMembers(textProp).FirstOrDefault(m => m is IPropertySymbol or IFieldSymbol);
+        if (member is null) return descriptorOnly ? "is not declared on the record" : null;
+        var memberType = member is IPropertySymbol p ? p.Type : ((IFieldSymbol)member).Type;
+        return memberType.SpecialType == SpecialType.System_String ? null : $"is '{memberType.ToDisplayString()}', not string";
     }
 
     // The slot name becomes a generated init-property / member identifier; reject

@@ -8,7 +8,7 @@ using Wct = CommunityToolkit.WinUI.Controls;
 namespace Microsoft.UI.Reactor.Advanced;
 
 /// <summary>
-/// A Windows 11 settings row (spec 065): an optional icon, a header, an optional description
+/// A Windows 11 settings row (issue #1505): an optional icon, a header, an optional description
 /// and a control. It renders the Windows Community Toolkit's <c>SettingsCard</c>, so it has the
 /// Toolkit's look, states, narrow layout, keyboard and UI Automation behavior. Create it with
 /// <see cref="Factories.SettingsCard(string, string?, IconData?, Element?, Action?)"/>.
@@ -20,7 +20,7 @@ namespace Microsoft.UI.Reactor.Advanced;
 /// <param name="Content">The control on the right of the card, or below the header in a narrow
 /// card and with <see cref="SettingsCardContentAlignment.Vertical"/>. Content without its own
 /// UI Automation name gets the header text as its name, as in the Toolkit: that includes a check
-/// box, radio button or hyperlink button that shows its own text, so give those
+/// box or radio button that shows its own text, so give those
 /// <c>.AutomationName(...)</c> when the header is not the right name.</param>
 /// <param name="OnClick">Makes the card clickable. A clickable card is a button: it shows a
 /// chevron and hover and pressed states, takes keyboard focus, and runs this callback on a
@@ -103,9 +103,9 @@ public sealed partial record SettingsCardElement(
             SettingsCardContentAlignment.Vertical => Wct.ContentAlignment.Vertical,
             _ => Wct.ContentAlignment.Right,
         })
-        // A command that cannot run disables the card, as Button(Command) does, and the card
-        // keeps it disabled against a later .IsEnabled(true). Once the command can run again,
-        // IsEnabled goes back to the .IsEnabled(...) modifier, or to the default.
+        // A command that cannot run disables the card, as Button(Command) does. Unlike Button, the
+        // card keeps it disabled against a later .IsEnabled(true), as #1531's design did. Once the
+        // command can run again, IsEnabled goes back to the .IsEnabled(...) modifier, or to the default.
         .ImperativeBridged(
             mount: static (ctx, c, e) => c.CommandBlocked = e.Command is { IsEnabled: false },
             update: static (ctx, c, o, n) =>

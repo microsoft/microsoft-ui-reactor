@@ -6,7 +6,7 @@ namespace Microsoft.UI.Reactor.Advanced;
 /// <summary>Fluent modifiers for <see cref="SettingsCardElement"/> and <see cref="SettingsExpanderElement"/>.</summary>
 public static class SettingsElementExtensions
 {
-    /// <summary>Sets where the card's content sits (spec 065): on the right (the default),
+    /// <summary>Sets where the card's content sits (issue #1505): on the right (the default),
     /// on the left with the header hidden, or below the header.</summary>
     public static SettingsCardElement ContentAlignment(this SettingsCardElement el, SettingsCardContentAlignment alignment)
         => el with { ContentAlignment = alignment };

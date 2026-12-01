@@ -41,6 +41,11 @@ public class WrapperMetadataRegistrationTests
             public class TestControl : Microsoft.UI.Xaml.Controls.Control {}
             {{providers}}
             """);
+        return Emitted(compilation);
+    }
+
+    private static MetadataReference Emitted(CSharpCompilation compilation)
+    {
         using var stream = new MemoryStream();
         var emitted = compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -189,6 +194,59 @@ public class WrapperMetadataRegistrationTests
         Assert.Contains("RegisterControlAssembly(new global::Lib.Provider())", source);
         Assert.DoesNotContain("TryRegisterControlAssembly", source);
         Assert.Contains("internal static readonly", source);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void SourceSubclass_SkipsACodeOnlyIntermediateLibrary()
+    {
+        var toolkit = Library("Lib", "public class Provider " + ProviderBody);
+        var middle = Emitted(Compilation("Middle", "namespace Middle; public class MiddleControl : Lib.TestControl {}", toolkit));
+        var result = Run("""
+            internal sealed class LocalControl : Middle.MiddleControl {}
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(LocalControl), RegisterAssembly = true)]
+            public partial record DescriptorElement : Microsoft.UI.Reactor.Core.Element
+            {
+                internal Action<LocalControl>[] Setters { get; init; } = [];
+            }
+            """, toolkit, middle);
+
+        Assert.Contains("RegisterControlAssembly(new global::Lib.Provider())", Descriptor(result, "DescriptorElement"));
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void SourceSubclass_ReportsAndProbesTheBaseLibraryWhenItsProvidersAreAmbiguous()
+    {
+        var result = Run("""
+            internal sealed class LocalControl : Ambiguous.TestControl {}
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(LocalControl), RegisterAssembly = true)]
+            public partial record DescriptorElement : Microsoft.UI.Reactor.Core.Element
+            {
+                internal Action<LocalControl>[] Setters { get; init; } = [];
+            }
+            """, Library("Ambiguous", "public class One " + ProviderBody + " public class Two " + ProviderBody));
+
+        Assert.Contains("TryRegisterControlAssembly(typeof(global::Ambiguous.TestControl).Assembly)", Descriptor(result, "DescriptorElement"));
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("REACTORGEN016", diagnostic.Id);
+        Assert.Contains("'Ambiguous'", diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public void FullWrapper_TextSlot_Compiles()
+    {
+        // The generated text property, factory parameter and text-or-element bridge must compile
+        // against the real Reactor and WinUI surfaces, not just read right.
+        var result = Run("""
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Slots.BannerControl), RegisterAssembly = false)]
+            [Microsoft.UI.Reactor.Wrappers.WrapElementSlot("BannerContent", ControlProperty = "Banner", TextProperty = "BannerText")]
+            public partial record BannerElement;
+            """, Library("Slots", "public class BannerControl : Microsoft.UI.Xaml.Controls.Control { public object? Banner { get; set; } }"));
+
+        var source = Wrapper(result, "BannerElement");
+        Assert.Contains("public string? BannerText { get; init; }", source);
+        Assert.Contains("string? bannerText = null", source);
         Assert.Empty(result.Diagnostics);
     }
 

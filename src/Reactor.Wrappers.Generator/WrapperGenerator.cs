@@ -91,6 +91,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         context.RegisterSourceOutput(descriptorModels, static (spc, model) =>
         {
             if (model!.Diagnostic is { } d) spc.ReportDiagnostic(d);
+            if (model.MetadataRegistrationDiagnostic is { } metadataDiagnostic) spc.ReportDiagnostic(metadataDiagnostic);
             if (model.Source is { } src) spc.AddSource(model.HintName!, SourceText.From(src, Encoding.UTF8));
         });
 
@@ -355,7 +356,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     : null;
                 // Full-wrapper mode declares the text property unless the author already did.
                 var declareText = textProp is not null && !descriptorOnly && !authorDeclared.Contains(textProp);
-                elementSlots.Add(new ElementSlotInfo(sp, controlProp, slotTypeFqn, textProp, declareText));
+                elementSlots.Add(new ElementSlotInfo(sp, controlProp, slotTypeFqn, textProp, declareText,
+                    FindDependencyPropertyMember(control, controlProp)));
             }
         }
         // Keep both the element-facing name and the target control property out of value-prop
@@ -531,22 +533,28 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         var metadataProvider = registerAssembly
             ? FindMetadataProvider(control.ContainingAssembly, compilation)
             : default;
+        // The type whose assembly the registration (and REACTORGEN016) is about.
+        INamedTypeSymbol metadataSource = control;
         // A library's own subclass of a third-party control has no XAML of its own: its default
-        // style comes from the base control's assembly, so register that assembly's provider.
+        // style comes from the nearest base library that has a provider, so register that one.
+        // Code-only libraries in between are skipped; WinUI's own metadata is always loaded.
         if (registerAssembly && metadataProvider.TypeName is null && !metadataProvider.Unsupported &&
             SymbolEqualityComparer.Default.Equals(control.ContainingAssembly, compilation.Assembly))
         {
             for (var b = control.BaseType; b is not null; b = b.BaseType)
             {
                 if (SymbolEqualityComparer.Default.Equals(b.ContainingAssembly, compilation.Assembly)) continue;
-                if (b.ContainingAssembly.Name != "Microsoft.WinUI")
-                    metadataProvider = FindMetadataProvider(b.ContainingAssembly, compilation);
+                if (b.ContainingAssembly.Name == "Microsoft.WinUI") break;
+                var found = FindMetadataProvider(b.ContainingAssembly, compilation);
+                if (found.TypeName is null && !found.Unsupported) continue;
+                metadataProvider = found;
+                metadataSource = b;
                 break;
             }
         }
         var metadataDiagnostic = metadataProvider.Unsupported
             ? Diagnostic.Create(UnsupportedMetadataRegistration, element.Locations.FirstOrDefault(),
-                control.ContainingAssembly.Name)
+                metadataSource.ContainingAssembly.Name)
             : null;
         // The generated Descriptor field names the control type, so it can only be public when the
         // control is: a library may wrap its own internal subclass of a public control.
@@ -562,7 +570,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             panelPerChild, panelAfterAll, lifecycleMount, lifecycleUnmount,
             contentPropTypeFqn, elementSlots, writableItems: CanAssignItems(control), factoryParameters: factoryParameters,
             metadataProviderFqn: metadataProvider.TypeName, itemsMayBeNull: itemsMayBeNull,
-            controlIsPublic: controlIsPublic);
+            controlIsPublic: controlIsPublic,
+            metadataSourceFqn: metadataSource.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
         var factory = factoryParameters is null
             ? null
             : new WrapperFactory(
@@ -1421,7 +1430,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         List<string>? factoryParameters = null,
         string? metadataProviderFqn = null,
         bool itemsMayBeNull = false,
-        bool controlIsPublic = true)
+        bool controlIsPublic = true,
+        string? metadataSourceFqn = null)
     {
         const string Element = "global::Microsoft.UI.Reactor.Core.Element";
         const string Action = "global::System.Action";
@@ -1573,6 +1583,19 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         }
 
         // ── Descriptor ────────────────────────────────────────────────────
+        // Each [WrapElementSlot] remembers the child it mounted on the control itself, so
+        // its update and teardown never act on a value someone else put in the property.
+        if (elementSlots is not null)
+            foreach (var slot in elementSlots)
+            {
+                sb.AppendLine($"    private sealed class __{slot.Name}Slot");
+                sb.AppendLine("    {");
+                sb.AppendLine("        internal static readonly global::Microsoft.UI.Xaml.DependencyProperty Owned =");
+                sb.AppendLine("            global::Microsoft.UI.Xaml.DependencyProperty.RegisterAttached(");
+                sb.AppendLine($"                \"ReactorOwned{slot.Name}\", typeof(object), typeof(__{slot.Name}Slot), new global::Microsoft.UI.Xaml.PropertyMetadata(null));");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+            }
         sb.AppendLine($"    /// <summary>The descriptor the engine interprets for every <see cref=\"{elementName}\"/>.</summary>");
         sb.AppendLine($"    {(controlIsPublic ? "public" : "internal")} static readonly {descType} Descriptor =");
         // When the author declares [WrapManual], route the auto-built descriptor
@@ -1623,7 +1646,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         {
             sb.AppendLine($"            Children = new {itemsHost}(");
             sb.AppendLine(itemsMayBeNull
-                ? "                GetItems:      static e => e.Items ?? global::System.Array.Empty<object>(),"
+                ? "                GetItems:      static e => (global::System.Collections.Generic.IReadOnlyList<object>?)e.Items ?? global::System.Array.Empty<object>(),"
                 : "                GetItems:      static e => e.Items,");
             if (writableItems)
             {
@@ -1743,6 +1766,12 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // down-cast to the control property's type only when it is narrower than UIElement
         // (object/UIElement assign directly). These write DEDICATED control properties, so
         // their position in the post-Customize auto chain is order-independent.
+        //
+        // The slot tracks the child it mounted in its own attached property rather than
+        // reading the control property back: code outside Reactor (a .Set(...) setter, an
+        // OnUnmount callback) may replace or clear that property, and the slot must then
+        // neither reconcile nor unmount the foreign value, nor leak its own child. The
+        // property is cleared only while it still holds the slot's own value.
         if (elementSlots is not null)
             foreach (var slot in elementSlots)
             {
@@ -1752,59 +1781,60 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 // genuine type mismatch throws InvalidCastException instead of silently nulling
                 // the child. The `!` only suppresses the UIElement? nullability of MountChild /
                 // ReconcileChild — casting an actual null reference still yields null (no throw).
-                var mountExpr = narrow
-                    ? $"({slot.ControlPropTypeFqn})ctx.MountChild(e.{slot.Name})!"
-                    : $"ctx.MountChild(e.{slot.Name})!";
-                var nextExpr = narrow ? $"({slot.ControlPropTypeFqn})__next!" : "__next!";
+                string Cast(string expr) => narrow ? $"({slot.ControlPropTypeFqn}){expr}!" : $"{expr}!";
+                var owned = $"__{slot.Name}Slot.Owned";
+                var prop = $"c.{slot.ControlProp}";
+                var clear = slot.ClearDp is not null ? $"c.ClearValue({slot.ClearDp})" : $"{prop} = null!";
                 sb.AppendLine();
                 sb.AppendLine("        .ImperativeBridged(");
-                if (slot.TextProp is { } text)
-                {
-                    // Text-or-element: the element wins; otherwise the text is written as a
-                    // native string. `existing` is only the slot's own child — a string (or a
-                    // control nobody mounted here) is never handed to the reconciler.
-                    sb.AppendLine($"            mount: static (ctx, c, e) =>");
-                    sb.AppendLine("            {");
-                    sb.AppendLine($"                if (e.{slot.Name} is not null) c.{slot.ControlProp} = {mountExpr};");
-                    sb.AppendLine($"                else if (e.{text} is not null) c.{slot.ControlProp} = e.{text};");
-                    sb.AppendLine("            },");
-                    sb.AppendLine("            update: static (ctx, c, __o, __n) =>");
-                    sb.AppendLine("            {");
-                    sb.AppendLine($"                if (__n.{slot.Name} is not null)");
-                    sb.AppendLine("                {");
-                    sb.AppendLine($"                    var __existing = __o.{slot.Name} is null ? null : c.{slot.ControlProp} as {UIElement};");
-                    sb.AppendLine($"                    var __next = ctx.ReconcileChild(__o.{slot.Name}, __n.{slot.Name}, __existing);");
-                    sb.AppendLine($"                    if (!ReferenceEquals(c.{slot.ControlProp}, __next)) c.{slot.ControlProp} = {nextExpr};");
-                    sb.AppendLine("                    return;");
-                    sb.AppendLine("                }");
-                    sb.AppendLine($"                if (__o.{slot.Name} is not null) ctx.ReconcileChild(__o.{slot.Name}, null, c.{slot.ControlProp} as {UIElement});");
-                    sb.AppendLine($"                else if (__o.{text} == __n.{text}) return;");
-                    sb.AppendLine($"                c.{slot.ControlProp} = __n.{text}!;");
-                    sb.AppendLine("            },");
-                }
-                else
-                {
-                sb.AppendLine($"            mount: static (ctx, c, e) => {{ if (e.{slot.Name} is not null) c.{slot.ControlProp} = {mountExpr}; }},");
+                sb.AppendLine("            mount: static (ctx, c, e) =>");
+                sb.AppendLine("            {");
+                sb.AppendLine($"                if (e.{slot.Name} is not null)");
+                sb.AppendLine("                {");
+                sb.AppendLine($"                    var __child = ctx.MountChild(e.{slot.Name});");
+                sb.AppendLine($"                    c.SetValue({owned}, __child);");
+                sb.AppendLine($"                    {prop} = {Cast("__child")};");
+                sb.AppendLine("                }");
+                if (slot.TextProp is { } mountText)
+                    sb.AppendLine($"                else if (e.{mountText} is not null) {prop} = e.{mountText};");
+                sb.AppendLine("            },");
                 sb.AppendLine("            update: static (ctx, c, __o, __n) =>");
                 sb.AppendLine("            {");
-                sb.AppendLine($"                if (__o.{slot.Name} is null && __n.{slot.Name} is null) return;");
-                sb.AppendLine($"                if (__n.{slot.Name} is null)");
+                sb.AppendLine($"                var __owned = c.GetValue({owned}) as {UIElement};");
+                sb.AppendLine($"                if (__n.{slot.Name} is not null)");
                 sb.AppendLine("                {");
-                sb.AppendLine($"                    if (__o.{slot.Name} is not null) ctx.ReconcileChild(__o.{slot.Name}, null, c.{slot.ControlProp} as {UIElement});");
-                sb.AppendLine($"                    c.{slot.ControlProp} = null!;");
+                sb.AppendLine($"                    var __next = ctx.ReconcileChild(__owned is null ? null : __o.{slot.Name}, __n.{slot.Name}, __owned);");
+                sb.AppendLine($"                    if (!ReferenceEquals(__owned, __next)) c.SetValue({owned}, __next);");
+                sb.AppendLine($"                    if (!ReferenceEquals({prop}, __next)) {prop} = {Cast("__next")};");
                 sb.AppendLine("                    return;");
                 sb.AppendLine("                }");
-                sb.AppendLine($"                var __existing = c.{slot.ControlProp} as {UIElement};");
-                sb.AppendLine($"                var __next = ctx.ReconcileChild(__o.{slot.Name}, __n.{slot.Name}, __existing);");
-                sb.AppendLine($"                if (!ReferenceEquals(__existing, __next)) c.{slot.ControlProp} = {nextExpr};");
-                sb.AppendLine("            },");
+                sb.AppendLine("                if (__owned is not null)");
+                sb.AppendLine("                {");
+                sb.AppendLine($"                    ctx.ReconcileChild(__o.{slot.Name}, null, __owned);");
+                sb.AppendLine($"                    c.ClearValue({owned});");
+                if (slot.TextProp is { } swapText)
+                {
+                    sb.AppendLine($"                    if (__n.{swapText} is not null) {prop} = __n.{swapText};");
+                    sb.AppendLine($"                    else if (ReferenceEquals({prop}, __owned)) {clear};");
                 }
+                else
+                    sb.AppendLine($"                    if (ReferenceEquals({prop}, __owned)) {clear};");
+                sb.AppendLine("                    return;");
+                sb.AppendLine("                }");
+                if (slot.TextProp is { } text)
+                {
+                    // Text-or-element: with no element the text is a native string.
+                    sb.AppendLine($"                if (__o.{text} == __n.{text}) return;");
+                    sb.AppendLine($"                if (__n.{text} is not null) {prop} = __n.{text};");
+                    sb.AppendLine($"                else if ({prop} is string __text && __text == __o.{text}) {clear};");
+                }
+                sb.AppendLine("            },");
                 sb.AppendLine("            unmount: static (ctx, c) =>");
                 sb.AppendLine("            {");
-                sb.AppendLine($"                if ({Reconciler}.GetElementTag(c) is not {elementName} {{ {slot.Name}: not null }}) return;");
-                sb.AppendLine($"                var __child = c.{slot.ControlProp} as {UIElement};");
-                sb.AppendLine("                if (__child is not null) ctx.Reconciler.UnmountChild(__child);");
-                sb.AppendLine($"                c.{slot.ControlProp} = null!;");
+                sb.AppendLine($"                if (c.GetValue({owned}) is not {UIElement} __owned) return;");
+                sb.AppendLine($"                c.ClearValue({owned});");
+                sb.AppendLine("                ctx.Reconciler.UnmountChild(__owned);");
+                sb.AppendLine($"                if (ReferenceEquals({prop}, __owned)) {clear};");
                 sb.Append("            })");
             }
         sb.AppendLine(";");
@@ -1840,7 +1870,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             if (metadataProviderFqn is not null)
                 sb.AppendLine($"        global::Microsoft.UI.Reactor.ReactorApp.RegisterControlAssembly(new {metadataProviderFqn}());");
             else
-                sb.AppendLine($"        global::Microsoft.UI.Reactor.ReactorApp.TryRegisterControlAssembly(typeof({controlFqn}).Assembly);");
+                sb.AppendLine($"        global::Microsoft.UI.Reactor.ReactorApp.TryRegisterControlAssembly(typeof({metadataSourceFqn ?? controlFqn}).Assembly);");
         }
         sb.AppendLine($"        {ControlRegistry}.Register<{elementName}, {controlFqn}>(");
         sb.AppendLine($"            static () => new {handlerType}(Descriptor));");
@@ -1993,7 +2023,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     // TextProp names the sibling string written while the slot is null; DeclareText says
     // the generator declares it (full-wrapper mode, not author-declared).
     private sealed record ElementSlotInfo(string Name, string ControlProp, string? ControlPropTypeFqn,
-        string? TextProp = null, bool DeclareText = false);
+        string? TextProp = null, bool DeclareText = false, string? ClearDp = null);
 
     private sealed record WrapperModel(string? HintName, string? Source, Diagnostic? Diagnostic)
     {

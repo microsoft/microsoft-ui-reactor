@@ -467,7 +467,7 @@ The generator emits `REACTORGEN001` when a target isn't a non-static `FrameworkE
 ## §13 Open questions
 
 1. For two-way inference, is `{Prop}Changed` a strong enough convention, or do we require `[WrapControlled]` to avoid surprises? (Q3)
-2. Should `object`-typed props (`Header`, `Description`) accept a Reactor `Element` (templated content) in addition to text? Toolkit `Header` is often a control.
+2. Should `object`-typed props (`Header`, `Description`) accept a Reactor `Element` (templated content) in addition to text? Toolkit `Header` is often a control. **Resolved: yes**: `[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]` takes an element and falls back to a native string (issue #1505).
 3. How do we want shipped `*.Reactor` companion packages to version against the control library they wrap?
 4. Do we surface a `mur` CLI command to scaffold the annotation + sample for a given control?
 5. Resolved: yes — the partial-fill model (Q2) means authors can override a single generated entry by declaring it in their own partial, and the generator skips members it sees already written.

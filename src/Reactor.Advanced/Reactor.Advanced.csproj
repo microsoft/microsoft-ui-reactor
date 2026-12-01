@@ -45,7 +45,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Graphics.Win2D" />
-    <!-- Spec 065 / issue #1505: the Toolkit's SettingsCard and SettingsExpander, wrapped as
+    <!-- Issue #1505: the Toolkit's SettingsCard and SettingsExpander, wrapped as
          Reactor elements in Toolkit/Settings. Core must never take a CommunityToolkit dependency. -->
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" />
   </ItemGroup>

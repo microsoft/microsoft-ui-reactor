@@ -20,7 +20,7 @@ Declared in `Factories` (package `Microsoft.UI.Reactor.Advanced`). Call it throu
 | --- | --- |
 | `SettingsCard(Command)` | Creates a clickable settings card driven by a [`Command`](../input/Command.md): the command's label, description and icon fill the header, description and icon, a click runs the command, and the card is disabled while the command cannot run. The command's accelerator and access key are not applied to the card; bind the command to a button, a menu item or the window for its shortcut. |
 | `SettingsCard(Element, Element?, IconData?, Element?, Action?)` | Creates a settings card whose header and description are elements, for rich content such as text with a link. A plain text element renders exactly like the string overload. An element header does not name the card or its content for UI Automation: give a clickable card, and the content, `.AutomationName(...)`. See [`SettingsCard`](#settingscard). |
-| `SettingsCard(string, string?, IconData?, Element?, Action?)` | Creates a settings card (spec 065): a Windows 11 settings row with a header, an optional description and icon, and a control on the right. It renders the Windows Community Toolkit's `SettingsCard`, with its look in light, dark and high contrast, its narrow layout, and its keyboard and UI Automation behavior. |
+| `SettingsCard(string, string?, IconData?, Element?, Action?)` | Creates a settings card (issue #1505): a Windows 11 settings row with a header, an optional description and icon, and a control on the right. It renders the Windows Community Toolkit's `SettingsCard`, with its look in light, dark and high contrast, its narrow layout, and its keyboard and UI Automation behavior. |
 
 **Returns:** [`SettingsCardElement`](../elements/settings.md#settingscardelement).
 
@@ -32,7 +32,7 @@ Declared in `Factories` (package `Microsoft.UI.Reactor.Advanced`). Call it throu
 | `header` | [`Element`](../elements/Element.md) or `string` |  | The header text. |
 | `description` | [`Element?`](../elements/Element.md) or `string?` | `null` | The description below the header. |
 | `icon` | [`IconData?`](../controls/icons.md#icondata) | `null` | The icon on the left, for example `FontIcon("\uE7E7")`. |
-| `content` | [`Element?`](../elements/Element.md) | `null` | The control on the right, for example a `ToggleSwitch`. When the card is narrower than 476 pixels it moves below the header. Content without its own UI Automation name gets the header as its name, as in the Toolkit: that includes a check box, radio button or hyperlink button that shows its own text, so give those `.AutomationName(...)` when the header is not the right name. |
+| `content` | [`Element?`](../elements/Element.md) | `null` | The control on the right, for example a `ToggleSwitch`. When the card is narrower than 476 pixels it moves below the header. Content without its own UI Automation name gets the header as its name, as in the Toolkit: that includes a check box, radio button that shows its own text, so give those `.AutomationName(...)` when the header is not the right name. |
 | `onClick` | `Action?` | `null` | Makes the card clickable. A clickable card is a button: it shows a chevron and hover and pressed states, can be focused with Tab, and runs `onClick` on a click, on Enter or Space, and on a UI Automation Invoke. Narrator reads it as a button named after the header. |
 
 **Example**
@@ -54,7 +54,7 @@ Declared in `Factories` (package `Microsoft.UI.Reactor.Advanced`). Call it throu
 | Overload | Description |
 | --- | --- |
 | `SettingsExpander(Element, Element?, IconData?, Element?, Optional<bool>, Action<bool>?, Element[]?)` | Creates a settings expander whose header and description are elements, for rich content such as text with a link. A plain text element renders exactly like the string overload. An element header does not name the expander or its header-row content for UI Automation: give them `.AutomationName(...)`. See [`SettingsExpander`](#settingsexpander). |
-| `SettingsExpander(string, string?, IconData?, Element?, Optional<bool>, Action<bool>?, Element[]?)` | Creates a settings expander (spec 065): a settings card that expands to show more settings. It renders the Windows Community Toolkit's `SettingsExpander`. |
+| `SettingsExpander(string, string?, IconData?, Element?, Optional<bool>, Action<bool>?, Element[]?)` | Creates a settings expander (issue #1505): a settings card that expands to show more settings. It renders the Windows Community Toolkit's `SettingsExpander`. |
 
 **Returns:** [`SettingsExpanderElement`](../elements/settings.md#settingsexpanderelement).
 

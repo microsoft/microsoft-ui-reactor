@@ -2,13 +2,13 @@ using Microsoft.UI.Reactor.Core;
 
 namespace Microsoft.UI.Reactor.Advanced;
 
-// Spec 065 / issue #1505 — the Windows Community Toolkit's SettingsCard and SettingsExpander.
+// Issue #1505 — the Windows Community Toolkit's SettingsCard and SettingsExpander.
 // The elements live in Microsoft.UI.Reactor.Advanced (Toolkit/Settings) and register their generated
 // handlers, and the Toolkit's XAML metadata, from their own static constructors.
 public static partial class Factories
 {
     /// <summary>
-    /// Creates a settings card (spec 065): a Windows 11 settings row with a header, an optional
+    /// Creates a settings card (issue #1505): a Windows 11 settings row with a header, an optional
     /// description and icon, and a control on the right. It renders the Windows Community
     /// Toolkit's <c>SettingsCard</c>, with its look in light, dark and high contrast, its narrow
     /// layout, and its keyboard and UI Automation behavior.
@@ -19,7 +19,7 @@ public static partial class Factories
     /// <param name="content">The control on the right, for example a <c>ToggleSwitch</c>. When the
     /// card is narrower than 476 pixels it moves below the header. Content without its own UI
     /// Automation name gets the header as its name, as in the Toolkit: that includes a check box,
-    /// radio button or hyperlink button that shows its own text, so give those
+    /// radio button that shows its own text, so give those
     /// <c>.AutomationName(...)</c> when the header is not the right name.</param>
     /// <param name="onClick">Makes the card clickable. A clickable card is a button: it shows a
     /// chevron and hover and pressed states, can be focused with Tab, and runs
@@ -76,7 +76,7 @@ public static partial class Factories
     }
 
     /// <summary>
-    /// Creates a settings expander (spec 065): a settings card that expands to show more
+    /// Creates a settings expander (issue #1505): a settings card that expands to show more
     /// settings. It renders the Windows Community Toolkit's <c>SettingsExpander</c>.
     /// </summary>
     /// <param name="header">The header text.</param>

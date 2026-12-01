@@ -28,24 +28,33 @@ Conventions for contributors:
 
 ### Added
 
-- **`SettingsCard` and `SettingsExpander` ship in `Microsoft.UI.Reactor.Advanced` (spec 065,
-  issue #1505).** `using static Microsoft.UI.Reactor.Advanced.Factories;` gives
+- **`SettingsCard` and `SettingsExpander` ship in `Microsoft.UI.Reactor.Advanced` (issue
+  #1505).** `using static Microsoft.UI.Reactor.Advanced.Factories;` gives
   `SettingsCard(header, description, icon, content, onClick)`, its `Element` and `Command`
   overloads, and `SettingsExpander(header, description, icon, content, isExpanded,
   onIsExpandedChanged, items)`, with `.ContentAlignment`, `.ActionIcon`, `.ActionIconToolTip`,
   `.ActionIconVisible`, `.Click`, `.ItemsHeader`, `.ItemsFooter`, `.IsExpandedChanged` and `.Set`.
   They render the Windows Community Toolkit's own controls, so `Microsoft.UI.Reactor.Advanced` now
-  depends on `CommunityToolkit.WinUI.Controls.SettingsControls`; the core package does not. A
+  depends on `CommunityToolkit.WinUI.Controls.SettingsControls` 8.3.260402-preview2 or later (a
+  Toolkit preview; apps that reference the Toolkit's 8.2 packages must move to 8.3). The core
+  package does not depend on the Toolkit. A
   clickable card also gets the UI Automation Invoke pattern the Toolkit's peer is missing
   (CommunityToolkit/Windows#391). The elements are generated with `[GenerateReactorDescriptor]`.
 
 - **Wrapper generator: text-or-element slots and descriptor-mode metadata registration (spec 058).**
   `[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]` writes the
   string while the element is null, so an `object` property such as a Toolkit `Header` keeps its
-  native string behavior (`REACTORGEN017` rejects a non-`object` target).
-  `[GenerateReactorDescriptor(..., RegisterAssembly = true)]` registers a third-party control's XAML
-  metadata, including for a library's own subclass of that control. A descriptor for a non-public
-  control is generated `internal`, and a nullable `Items` record member maps to an empty list.
+  native string behavior (`REACTORGEN017` rejects a non-`object` target, `REACTORGEN018` a missing
+  or non-`string` text member). `[GenerateReactorDescriptor(..., RegisterAssembly = true)]` registers
+  a third-party control's XAML metadata, including for a library's own subclass of that control. A
+  descriptor for a non-public control is generated `internal`, and a nullable `Items` record member
+  maps to an empty list.
+
+- **Wrapper generator: element slots track the child they mounted.** A `[WrapElementSlot]` now
+  reconciles, unmounts and clears only the child it put in the control property. A value written
+  there by a `.Set(...)` setter or an `OnUnmount` callback is left alone, and the slot's own child
+  is still torn down. A slot whose control property is a dependency property is released with
+  `ClearValue`, so a style value comes back.
 
 - **`.TransformOrigin(x, y)` sets a size-relative pivot for `.Scale()` and `.Rotation()` (spec 066
   §8, issue #773).** `(0.5f, 0.5f)` is the centre. The pivot is a compositor expression on the

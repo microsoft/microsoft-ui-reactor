@@ -282,12 +282,12 @@ Invoke pattern on a clickable card:
 
 A non-clickable card stays unnamed because Narrator reaches its content
 directly, and the content takes the header as its name: the toggle switch
-in a "Notifications" card is named "Notifications". A `Button` or a text
-block keeps its own name, as does content you name yourself with
-`.AutomationName(...)`. As in the Toolkit, a check box, radio button or
-hyperlink button takes the header as its name even though it shows its
-own text, so name it yourself when the header is not the right name, as
-the `Left` example above does.
+in a "Notifications" card is named "Notifications". A button (including a
+hyperlink button) or a text block keeps its own name, as does content you
+name yourself with `.AutomationName(...)`. As in the Toolkit, a check box
+or radio button takes the header as its name even though it shows its own
+text, so name it yourself when the header is not the right name, as the
+`Left` example above does.
 
 Only a text header names anything. With an element header, give a
 clickable card, an expander and their content `.AutomationName(...)`.

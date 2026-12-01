@@ -7,7 +7,7 @@ using static Microsoft.UI.Reactor.Advanced.Factories;
 namespace Microsoft.UI.Reactor.Tests.Controls;
 
 /// <summary>
-/// Spec 065 — the pure parts of the Toolkit SettingsCard and SettingsExpander wrappers in
+/// Issue #1505 — the pure parts of the Toolkit SettingsCard and SettingsExpander wrappers in
 /// Microsoft.UI.Reactor.Advanced: the factory overloads, the text-or-element split, command
 /// mapping and the modifiers. Mounting, the Toolkit template and UI Automation run against live
 /// controls in the <c>ToolkitSettings_*</c> selftests. Adapted from the tests in PR #1531.
@@ -71,6 +71,21 @@ public sealed class ToolkitSettingsTests
             "TextWrapping" => TextBlock("Version 1.2.3") with { TextWrapping = global::Microsoft.UI.Xaml.TextWrapping.NoWrap },
             _ => TextBlock("Version 1.2.3") with { TextDecorations = global::Windows.UI.Text.TextDecorations.Underline },
         };
+
+        var card = SettingsCard("About", description: text);
+
+        Assert.Null(card.Description);
+        Assert.Same(text, card.DescriptionContent);
+    }
+
+    [Fact]
+    public void ElementOverload_TextWithBehavioralExtrasIsRichContent()
+    {
+        // An attached layout value lives in the extras bucket, not the props or modifiers, so
+        // only the extras check keeps this text an element.
+        var text = TextBlock("Version 1.2.3").Grid(row: 1);
+        Assert.Null(text.Modifiers);
+        Assert.True(Element.HasBehavioralExtras(text));
 
         var card = SettingsCard("About", description: text);
 

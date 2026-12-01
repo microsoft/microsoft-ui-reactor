@@ -12,7 +12,7 @@ using WinUI = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 
-// Spec 065 / issue #1505 — the Toolkit SettingsCard and SettingsExpander wrappers in
+// Issue #1505 — the Toolkit SettingsCard and SettingsExpander wrappers in
 // Microsoft.UI.Reactor.Advanced against live controls: the Toolkit template and its parts, the
 // text-or-element header and description, the icon slots, the clickable card and its UI Automation
 // Invoke, Command cards, content alignment and the expander. Adapted from PR #1531's fixtures
@@ -141,6 +141,76 @@ internal sealed class ToolkitSettingsCardMountFixture(Harness h) : SelfTestFixtu
         H.SetContent(null);
         H.Check("ToolkitSettings_Card_UntaggedRichHeaderTornDown", mounted && headerCleanups == 1,
             $"mounted={mounted} cleanups={headerCleanups}");
+
+        async Task Update(SettingsCardElement next)
+        {
+            reconciler.Reconcile(current, next, card, ToolkitSettingsTestKit.Noop);
+            current = next;
+            await Harness.Render();
+        }
+    }
+}
+
+/// <summary>The generated rich-header slot owns only the child it mounted: a header written by
+/// someone else is neither reconciled nor unmounted, and the slot's own child is still torn
+/// down when an <c>OnUnmount</c> callback clears the header first.</summary>
+internal sealed class ToolkitSettingsCardHeaderOwnershipFixture(Harness h) : SelfTestFixtureBase(h)
+{
+    public override async Task RunAsync()
+    {
+        var reconciler = new Reconciler();
+        int ownedCleanups = 0, foreignCleanups = 0;
+        Element Rich(string text) => TextBlock(text).Bold().OnUnmount(_ => ownedCleanups++);
+        var current = new SettingsCardElement(null) { HeaderContent = Rich("Owned") };
+        var card = (Wct.SettingsCard)reconciler.Mount(current, ToolkitSettingsTestKit.Noop)!;
+        H.SetContent(card);
+        var foreignOwner = new Reconciler();
+        var foreign = (FrameworkElement)foreignOwner.Mount(TextBlock("Foreign").OnUnmount(_ => foreignCleanups++), ToolkitSettingsTestKit.Noop)!;
+        try
+        {
+            await Harness.Render();
+            var owned = card.Header as WinUI.TextBlock;
+
+            // Someone else replaces the header; the next render reconciles the owned child and
+            // puts it back, without touching the foreign value.
+            card.Header = foreign;
+            await Update(current with { HeaderContent = Rich("Owned 2") });
+            H.Check("ToolkitSettings_Ownership_ForeignHeaderNotUnmounted",
+                ReferenceEquals(card.Header, owned) && owned?.Text == "Owned 2" && foreignCleanups == 0 && ownedCleanups == 0,
+                $"header={card.Header?.GetType().Name} owned={owned?.Text} foreign={foreignCleanups} owned={ownedCleanups}");
+
+            // Rich to text while a foreign value sits in the property: the owned child is torn
+            // down and the text is written; the foreign value is never unmounted.
+            card.Header = foreign;
+            await Update(current with { HeaderContent = null, Header = "Text" });
+            H.Check("ToolkitSettings_Ownership_RichToTextUnmountsOnlyTheOwnedChild",
+                card.Header as string == "Text" && ownedCleanups == 1 && foreignCleanups == 0,
+                $"owned={ownedCleanups} foreign={foreignCleanups}");
+
+            // Text to unset releases the native value.
+            await Update(current with { HeaderContent = null, Header = null });
+            H.Check("ToolkitSettings_Ownership_TextToUnsetClearsTheValue",
+                card.ReadLocalValue(Wct.SettingsCard.HeaderProperty) == DependencyProperty.UnsetValue);
+        }
+        finally
+        {
+            reconciler.UnmountChild(card);
+            H.SetContent(null);
+        }
+
+        // An OnUnmount callback that clears the header runs before the slot's teardown; the
+        // owned child must still be unmounted exactly once.
+        ownedCleanups = 0;
+        var cleared = new SettingsCardElement(null) { HeaderContent = Rich("Owned") }
+            .OnUnmountAdd(control => control.ClearValue(Wct.SettingsCard.HeaderProperty));
+        var clearedCard = (Wct.SettingsCard)reconciler.Mount(cleared, ToolkitSettingsTestKit.Noop)!;
+        H.SetContent(clearedCard);
+        await Harness.Render();
+        reconciler.UnmountChild(clearedCard);
+        H.SetContent(null);
+        foreignOwner.UnmountChild(foreign);
+        H.Check("ToolkitSettings_Ownership_OwnedChildTornDownAfterOnUnmountClear",
+            ownedCleanups == 1 && foreignCleanups == 1, $"owned={ownedCleanups} foreign={foreignCleanups}");
 
         async Task Update(SettingsCardElement next)
         {
@@ -459,13 +529,22 @@ internal sealed class ToolkitSettingsExpanderFixture(Harness h) : SelfTestFixtur
             H.Check("ToolkitSettings_Expander_HeaderUpdatesAndSlotsClear",
                 expander.Header as string == "Screen" && expander.ItemsHeader is null && expander.ItemsFooter is null
                 && H.FindText("Items header") is null);
+
+            // No items (the factory default) is an empty list, and back.
+            var cleanupsBefore = itemCleanups;
+            await Update(current with { Items = null });
+            var emptied = expander.Items.Count == 0 && itemCleanups == cleanupsBefore + 1;
+            await Update(current with { Items = Items("Brightness", "Night light") });
+            H.Check("ToolkitSettings_Expander_NullItemsIsEmpty",
+                emptied && expander.Items.Count == 2,
+                $"emptied={emptied} count={expander.Items.Count} cleanups={itemCleanups - cleanupsBefore}");
         }
         finally
         {
             reconciler.UnmountChild(expander);
             H.SetContent(null);
         }
-        H.Check("ToolkitSettings_Expander_UnmountTearsDownSlots", headerContentCleanups == 1 && itemCleanups == 2,
+        H.Check("ToolkitSettings_Expander_UnmountTearsDownSlots", headerContentCleanups == 1 && itemCleanups == 4,
             $"header={headerContentCleanups} items={itemCleanups}");
 
         async Task Update(SettingsExpanderElement next)

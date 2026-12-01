@@ -6,7 +6,7 @@ using static Microsoft.UI.Reactor.Advanced.Factories;
 namespace Microsoft.UI.Reactor.AppTests.Host.Fixtures;
 
 /// <summary>
-/// E2E fixture for spec 065 / issue #1505 — the Toolkit SettingsCard and SettingsExpander
+/// E2E fixture for issue #1505 — the Toolkit SettingsCard and SettingsExpander
 /// wrappers (Microsoft.UI.Reactor.Advanced) under real input and a cross-process UI Automation
 /// client. Adapted from PR #1531.
 ///

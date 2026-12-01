@@ -8,7 +8,7 @@ Element records are immutable descriptions of a control. You usually create them
 
 ## `SettingsCardElement`
 
-A Windows 11 settings row (spec 065): an optional icon, a header, an optional description and a control. It renders the Windows Community Toolkit's `SettingsCard`, so it has the Toolkit's look, states, narrow layout, keyboard and UI Automation behavior. Create it with [`SettingsCard`](../factories/settings.md#settingscard).
+A Windows 11 settings row (issue #1505): an optional icon, a header, an optional description and a control. It renders the Windows Community Toolkit's `SettingsCard`, so it has the Toolkit's look, states, narrow layout, keyboard and UI Automation behavior. Create it with [`SettingsCard`](../factories/settings.md#settingscard).
 
 ```csharp
 public sealed record SettingsCardElement(string? Header, string? Description = null, IconData? Icon = null, Element? Content = null, Action? OnClick = null) : Element
@@ -25,7 +25,7 @@ Namespace: `Microsoft.UI.Reactor.Advanced`. Package: `Microsoft.UI.Reactor.Advan
 | `ActionIcon` | [`IconData?`](../controls/icons.md#icondata) |  | The icon a clickable card shows on its right. `null` keeps the default chevron. |
 | `ActionIconToolTip` | `string?` |  | The tooltip of the action icon. |
 | `Command` | [`Command?`](../input/Command.md) |  | The command that drives a card made with [`SettingsCard`](../factories/settings.md#settingscard). Its label, description and icon fill the header, description and icon; a click runs its action (an [`SettingsCardElement.OnClick`](#settingscardelement) callback takes precedence); and its [`Command.IsEnabled`](../input/Command.md#isenabled) sets the card's enabled state. A command without an action does not make the card clickable. |
-| `Content` | [`Element?`](Element.md) | `null` | The control on the right of the card, or below the header in a narrow card and with `SettingsCardContentAlignment.Vertical`. Content without its own UI Automation name gets the header text as its name, as in the Toolkit: that includes a check box, radio button or hyperlink button that shows its own text, so give those `.AutomationName(...)` when the header is not the right name. |
+| `Content` | [`Element?`](Element.md) | `null` | The control on the right of the card, or below the header in a narrow card and with `SettingsCardContentAlignment.Vertical`. Content without its own UI Automation name gets the header text as its name, as in the Toolkit: that includes a check box or radio button that shows its own text, so give those `.AutomationName(...)` when the header is not the right name. |
 | `ContentAlignment` | `SettingsCardContentAlignment` |  | Where the content sits. See `SettingsCardContentAlignment`. |
 | `Description` | `string?` | `null` | The description below the header. [`SettingsCardElement.DescriptionContent`](#settingscardelement), when set, is shown instead. |
 | `DescriptionContent` | [`Element?`](Element.md) |  | Rich description content, such as text with a link. Shown instead of [`SettingsCardElement.Description`](#settingscardelement). |
@@ -37,7 +37,7 @@ Namespace: `Microsoft.UI.Reactor.Advanced`. Package: `Microsoft.UI.Reactor.Advan
 
 ## `SettingsExpanderElement`
 
-A settings card that expands to show more settings (spec 065). It renders the Windows Community Toolkit's `SettingsExpander`. Create it with [`SettingsExpander`](../factories/settings.md#settingsexpander).
+A settings card that expands to show more settings (issue #1505). It renders the Windows Community Toolkit's `SettingsExpander`. Create it with [`SettingsExpander`](../factories/settings.md#settingsexpander).
 
 ```csharp
 public sealed record SettingsExpanderElement(string? Header, string? Description = null, IconData? Icon = null, Element? Content = null, Optional<bool> IsExpanded = default, Action<bool>? OnIsExpandedChanged = null, Element[]? Items = null) : Element

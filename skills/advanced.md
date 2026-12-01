@@ -69,7 +69,7 @@ The Particle Storm sample (`samples/apps/particle-storm/`) is the canonical patt
 
 ## Settings cards
 
-`Microsoft.UI.Reactor.Advanced` also ships the Windows Community Toolkit's `SettingsCard` and `SettingsExpander` (spec 065). Import `using Microsoft.UI.Reactor.Advanced;` and `using static Microsoft.UI.Reactor.Advanced.Factories;`.
+`Microsoft.UI.Reactor.Advanced` also ships the Windows Community Toolkit's `SettingsCard` and `SettingsExpander` (issue #1505). Import `using Microsoft.UI.Reactor.Advanced;` and `using static Microsoft.UI.Reactor.Advanced.Factories;`.
 
 ```csharp
 SettingsExpander("Display", description: "Brightness and scale", icon: FontIcon("\uE7F4"),

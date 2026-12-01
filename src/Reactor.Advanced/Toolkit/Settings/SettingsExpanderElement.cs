@@ -5,7 +5,7 @@ using Wct = CommunityToolkit.WinUI.Controls;
 namespace Microsoft.UI.Reactor.Advanced;
 
 /// <summary>
-/// A settings card that expands to show more settings (spec 065). It renders the Windows
+/// A settings card that expands to show more settings (issue #1505). It renders the Windows
 /// Community Toolkit's <c>SettingsExpander</c>. Create it with
 /// <see cref="Factories.SettingsExpander(string, string, IconData, Element, Optional{bool}, Action{bool}, Element[])"/>.
 /// </summary>

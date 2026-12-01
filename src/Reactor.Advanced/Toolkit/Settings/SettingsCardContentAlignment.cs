@@ -1,7 +1,7 @@
 namespace Microsoft.UI.Reactor.Advanced;
 
 /// <summary>
-/// Where a <see cref="SettingsCardElement"/> places its content (spec 065). Mirrors the
+/// Where a <see cref="SettingsCardElement"/> places its content (issue #1505). Mirrors the
 /// Windows Community Toolkit's <c>SettingsCard.ContentAlignment</c>.
 /// </summary>
 public enum SettingsCardContentAlignment

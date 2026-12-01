@@ -20,6 +20,10 @@ handler, or registration code.**
 
 ## The whole feature in one example
 
+> `SettingsCard` and `SettingsExpander` already ship in `Microsoft.UI.Reactor.Advanced`
+> (`using static Microsoft.UI.Reactor.Advanced.Factories;`): use those rather than wrapping them
+> again. The example below shows the generator on the same control.
+
 ```csharp
 using Microsoft.UI.Reactor.Wrappers;   // the [Wrap*] authoring attributes
 

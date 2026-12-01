@@ -115,8 +115,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Windows Community Toolkit controls (wct-controls sample) -->
+    <!-- Shipped dependency of Microsoft.UI.Reactor.Advanced (SettingsCard / SettingsExpander, issue #1505),
+         also used by the wct-controls sample. It must stay on 8.3+: 8.2 depends on the
+         Microsoft.WindowsAppSDK 1.6 metapackage, 8.3 on the Microsoft.WindowsAppSDK.WinUI package
+         Reactor uses. Bumping it changes what the Advanced package depends on. -->
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.3.260402-preview2" />
+    <!-- Windows Community Toolkit controls (wct-controls sample) -->
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.RadialGauge" Version="8.3.260402-preview2" />
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.Segmented" Version="8.3.260402-preview2" />
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.CameraPreview" Version="8.3.260402-preview2" />

@@ -4,7 +4,7 @@ using Microsoft.UI.Reactor.AppTests.Infrastructure;
 namespace Microsoft.UI.Reactor.AppTests.Tests;
 
 /// <summary>
-/// E2E coverage for spec 065 / issue #1505 — the Toolkit SettingsCard and SettingsExpander
+/// E2E coverage for issue #1505 — the Toolkit SettingsCard and SettingsExpander
 /// wrappers in Microsoft.UI.Reactor.Advanced under real input and an out-of-process UI
 /// Automation client. Adapted from PR #1531.
 ///

@@ -651,6 +651,12 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
                     return "header";
             }
         }
+
+        // Microsoft.UI.Reactor.Advanced ships the Toolkit SettingsCard and SettingsExpander (whose
+        // header row is a SettingsCard); a string header names their content the same way.
+        if (method.Name is "SettingsCard" or "SettingsExpander"
+            && method.ContainingType?.ToDisplayString() == "Microsoft.UI.Reactor.Advanced.Factories")
+            return "header";
         return null;
     }
 

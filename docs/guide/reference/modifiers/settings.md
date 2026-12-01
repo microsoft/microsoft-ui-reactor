@@ -62,7 +62,7 @@ Declared in `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`
 
 ## `ContentAlignment`
 
-Sets where the card's content sits (spec 065): on the right (the default), on the left with the header hidden, or below the header.
+Sets where the card's content sits (issue #1505): on the right (the default), on the left with the header hidden, or below the header.
 
 ```csharp
 SettingsCardElement ContentAlignment(this SettingsCardElement el, SettingsCardContentAlignment alignment)
