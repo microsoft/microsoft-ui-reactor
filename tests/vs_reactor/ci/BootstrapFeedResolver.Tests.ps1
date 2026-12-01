@@ -373,6 +373,7 @@ try {
     <add key="unc" value="\\server\share\feed" />
     <add key="env" value="%USERPROFILE%\feed" />
     <add key="env-url" value="%REACTOR_TEST_FEED_URL%" />
+    <add key="env-relative" value="%REACTOR_TEST_RELATIVE_FEED%\..\packages" />
   </packageSources>
   <fallbackPackageFolders>
     <add key="fallback" value="fallback" />
@@ -385,10 +386,12 @@ try {
 </configuration>
 '@
     $env:REACTOR_TEST_FEED_URL = 'https://env.example.test/v3/index.json'
+    $env:REACTOR_TEST_RELATIVE_FEED = 'cache\mirror'
     try {
         $copiedDir = New-ReactorTemplateInstallDirectory -NuGetConfig $explicitConfig -NuGetSource $mirror -Root $templateRoot
     } finally {
         Remove-Item Env:\REACTOR_TEST_FEED_URL -ErrorAction SilentlyContinue
+        Remove-Item Env:\REACTOR_TEST_RELATIVE_FEED -ErrorAction SilentlyContinue
     }
     try {
         [xml]$copiedXml = Get-Content (Join-Path $copiedDir 'nuget.config') -Raw
@@ -406,6 +409,8 @@ try {
             'explicit config: paths NuGet expands from environment variables are copied unchanged'
         Assert-Equal '%REACTOR_TEST_FEED_URL%' (Get-CopiedSource 'env-url') `
             'explicit config: a variable that expands to a URL is copied unchanged'
+        Assert-Equal (Join-Path $explicitDir 'cache\packages') (Get-CopiedSource 'env-relative') `
+            'explicit config: a relative variable path is resolved after expansion, so ..\ keeps its meaning'
         Assert-Equal (Join-Path $explicitDir 'pkgs') `
             $copiedXml.SelectSingleNode("/configuration/config/add[@key='globalPackagesFolder']").GetAttribute('value') `
             'explicit config: a relative globalPackagesFolder resolves against the original config folder'

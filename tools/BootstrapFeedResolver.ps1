@@ -302,12 +302,13 @@ function New-ReactorTemplateInstallDirectory {
                 # Only a relative path depends on where the config lives. URLs, file:
                 # URIs, drive and UNC paths all mean the same thing from the copy,
                 # including when they come from a %VAR% NuGet expands, so classify
-                # the expanded value but keep the original text.
+                # the expanded value but keep the original text. A relative value is
+                # resolved after expansion, so `%VAR%\..\x` keeps its meaning.
                 $expanded = [Environment]::ExpandEnvironmentVariables($value)
                 $uri = $null
                 if ([Uri]::TryCreate($expanded, [UriKind]::Absolute, [ref]$uri)) { continue }
                 if ([IO.Path]::IsPathRooted($expanded)) { continue }
-                $entry.SetAttribute('value', [IO.Path]::GetFullPath((Join-Path $configDir $value)))
+                $entry.SetAttribute('value', [IO.Path]::GetFullPath((Join-Path $configDir $expanded)))
             }
         } else {
             $key = if ([string]::IsNullOrWhiteSpace($SourceKey)) { 'reactor-selected-feed' } else { $SourceKey }
