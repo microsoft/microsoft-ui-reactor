@@ -10,7 +10,12 @@ internal static class TranslateCommand
 {
     private const int BatchSize = 25;
 
-    public static int Run(string[] args)
+    public static int Run(string[] args) => Run(args, CopilotRuntimeLocator.Resolve);
+
+    internal static int Run(
+        string[] args,
+        Func<CopilotRuntimeResolution> resolveRuntime,
+        Func<string?, string?, ITranslationProvider>? createProvider = null)
     {
         string? sourcePath = null;
         string? targetLocales = null;
@@ -77,23 +82,44 @@ internal static class TranslateCommand
         var sourceLocale = Path.GetFileName(sourcePath);
         var stringsDir = Path.GetDirectoryName(sourcePath)!;
 
-        ITranslationProvider provider = new CopilotTranslationProvider(model);
-        Console.WriteLine($"Using provider: {provider.Name}");
+        createProvider ??= (model, cliPath) => new CopilotTranslationProvider(model, cliPath);
 
         // Run async translation
-        return RunAsync(provider, sourceFiles, sourceLocale, targets, stringsDir, missingOnly)
+        return RunAsync(
+                resolveRuntime,
+                runtime => createProvider(model, runtime.ExplicitCliPath),
+                sourceFiles, sourceLocale, targets, stringsDir, missingOnly)
             .GetAwaiter().GetResult();
     }
 
-    private static async Task<int> RunAsync(
+    internal static Task<int> RunAsync(
         ITranslationProvider provider,
+        List<ReswFileData> sourceFiles,
+        string sourceLocale,
+        string[] targets,
+        string stringsDir,
+        bool missingOnly,
+        CopilotRuntimeResolution runtime) =>
+        RunAsync(() => runtime, _ => provider, sourceFiles, sourceLocale, targets, stringsDir, missingOnly);
+
+    internal static async Task<int> RunAsync(
+        Func<CopilotRuntimeResolution> resolveRuntime,
+        Func<CopilotRuntimeResolution, ITranslationProvider> createProvider,
         List<ReswFileData> sourceFiles,
         string sourceLocale,
         string[] targets,
         string stringsDir,
         bool missingOnly)
     {
+        // Resolved at the first batch that needs translating, so a run with nothing to
+        // translate succeeds without a runtime, and a missing one is reported once rather
+        // than as the same SDK error for every batch.
+        CopilotRuntimeResolution? runtime = null;
+        ITranslationProvider? provider = null;
         int totalTranslated = 0;
+        // Once a batch has run, the runtime is known to start, so a later start failure is
+        // a one-off and must not throw away the translations already collected.
+        bool runtimeStarted = false;
         int totalErrors = 0;
 
         foreach (var targetLocale in targets)
@@ -170,15 +196,36 @@ internal static class TranslateCommand
                         ExistingTranslations = existingKeys,
                     };
 
+                    if (provider is null)
+                    {
+                        runtime = resolveRuntime();
+                        if (runtime.Source == CopilotRuntimeSource.Missing)
+                        {
+                            Console.WriteLine();
+                            Console.Error.WriteLine(CopilotRuntimeLocator.FormatMissing(runtime));
+                            return 1;
+                        }
+                        provider = createProvider(runtime);
+                        Console.Write($" (provider: {provider.Name}, runtime: {runtime.Describe()})");
+                    }
+
                     try
                     {
                         var result = await provider.TranslateAsync(batch);
+                        runtimeStarted = true;
 
                         foreach (var (key, value) in result.Translations)
                             allTranslations[key] = value;
 
                         foreach (var (key, error) in result.Errors)
                             allErrors[key] = error;
+                    }
+                    catch (CopilotRuntimeStartException ex) when (!runtimeStarted)
+                    {
+                        Console.WriteLine();
+                        Console.Error.WriteLine(CopilotRuntimeLocator.FormatStartFailure(
+                            runtime!, ex, CopilotRuntimeLocator.ExpectedVersion));
+                        return 1;
                     }
                     catch (Exception ex)
                     {
@@ -295,5 +342,9 @@ internal static class TranslateCommand
         Console.WriteLine();
         Console.WriteLine("Requires GitHub CLI (gh) to be installed and authenticated with a");
         Console.WriteLine("Copilot-enabled GitHub account.");
+        Console.WriteLine();
+        Console.WriteLine("Runtime: the copilot.exe in COPILOT_CLI_PATH if set, else the Copilot");
+        Console.WriteLine("runtime bundled with mur, else an installed Copilot CLI");
+        Console.WriteLine("(winget install GitHub.Copilot). `mur doctor` shows which one is used.");
     }
 }

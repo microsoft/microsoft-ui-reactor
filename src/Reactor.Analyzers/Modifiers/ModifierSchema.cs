@@ -45,6 +45,7 @@ internal static class ModifierSchema
     private const string IconElement = "Microsoft.UI.Xaml.Controls.IconElement";
     private const string AutomationProperties = "Microsoft.UI.Xaml.Automation.AutomationProperties";
     private const string ToolTipService = "Microsoft.UI.Xaml.Controls.ToolTipService";
+    private const string FlyoutBase = "Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase";
     private const string TitleBar = "Microsoft.UI.Xaml.Controls.TitleBar";
 
     private const string Thickness = "Microsoft.UI.Xaml.Thickness";
@@ -172,22 +173,30 @@ internal static class ModifierSchema
         S("Opacity", ModifierBucket.Visual, "double", ModifierFamily.Composition, ApplyShape.HandCoded)
             .Method("ApplyOpacityAndTransformModifiers").On(ReceiverRole.Apply, FrameworkElement, "Opacity", UIElement)
             .Restorable(),
+        // TakesVisualAtMount builds the slot's ModifierTable.VisualOwningModifiers row (spec 066
+        // layers 4 and 5) and its Reconciler.DeclaresTransform clause. Opacity is restorable but
+        // never takes the visual at mount, so it isn't visual-lane demand (spec 067 §6.2).
         S("Scale", ModifierBucket.Visual, "System.Numerics.Vector3", ModifierFamily.Composition, ApplyShape.HandCoded)
-            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector3.One")
+            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector3.One",
+                visualOwningReason: "AnimationHelper.SetOrAnimateVector3 writes Visual.Scale, taking the visual unless the value is the identity.")
             .Report(target: "Visual.Scale"),
         S("Rotation", ModifierBucket.Visual, "float", ModifierFamily.Composition, ApplyShape.HandCoded)
-            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "0")
+            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "0",
+                visualOwningReason: "AnimationHelper.SetOrAnimate writes Visual.RotationAngle, taking the visual unless the value is 0.")
             .Report(target: "Visual.RotationAngle"),
         S("Translation", ModifierBucket.Visual, "System.Numerics.Vector3", ModifierFamily.Composition, ApplyShape.HandCoded)
-            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector3.Zero")
+            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector3.Zero",
+                visualOwningReason: "AnimationHelper.SetOrAnimateVector3 enables translation and writes the visual's Translation, taking the visual unless the value is zero.")
             .Report(target: "Visual.Translation"),
         // Before CenterPoint (spec 066 §8.2).
         S("TransformOrigin", ModifierBucket.Visual, "System.Numerics.Vector2", ModifierFamily.Composition, ApplyShape.HandCoded)
-            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector2.Zero")
+            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector2.Zero",
+                visualOwningReason: "TransformOriginBinding.Apply starts the pivot expression on Visual.CenterPoint, taking the visual unless the origin is (0, 0).")
             // Spec 066 §8: an expression on Visual.CenterPoint fed by the visual's ReactorOrigin property.
             .Report(target: "Visual.CenterPoint"),
         S("CenterPoint", ModifierBucket.Visual, "System.Numerics.Vector3", ModifierFamily.Composition, ApplyShape.HandCoded)
-            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector3.Zero")
+            .Method("ApplyOpacityAndTransformModifiers").Restorable(takesVisualAtMount: true, identity: "Vector3.Zero",
+                visualOwningReason: "AnimationHelper.SetOrAnimateVector3 writes Visual.CenterPoint, taking the visual unless the value is zero.")
             .Report(target: "Visual.CenterPoint"),
 
         // ── Visibility (row C) ──
@@ -205,7 +214,8 @@ internal static class ModifierSchema
         S("ToolTipPlacement", ModifierBucket.Root, "Microsoft.UI.Xaml.Controls.Primitives.PlacementMode", ModifierFamily.ToolTip, ApplyShape.Attached)
             .AttachedTo(ToolTipService, "Placement"),
         S("AttachedFlyout", ModifierBucket.Root, ElementType, ModifierFamily.Flyout, ApplyShape.HandCoded)
-            .Method("ApplyFlyoutAttachment").Equality(SkipEquality.BlocksSkipWhenSet, WriteEquality.Reference).Fluent("WithFlyout")
+            .Method("ApplyFlyoutAttachment").On(ReceiverRole.Apply, FrameworkElement, "AttachedFlyout", FlyoutBase)
+            .Equality(SkipEquality.BlocksSkipWhenSet, WriteEquality.Reference).Fluent("WithFlyout")
             .Report(handWritten: true),
         S("ContextFlyout", ModifierBucket.Root, ElementType, ModifierFamily.Flyout, ApplyShape.HandCoded)
             .Method("ApplyFlyoutModifiers").On(ReceiverRole.Apply, FrameworkElement, "ContextFlyout", UIElement)

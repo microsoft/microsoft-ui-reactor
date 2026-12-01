@@ -90,6 +90,14 @@ public class ElementPoolLaneTests
     }
 
     [Fact]
+    public void Opacity_is_not_demand()
+    {
+        // Opacity records a shared edge (RestorableOwner) but writes UIElement.Opacity, so it
+        // never takes the visual at mount (spec 067 §6.2): its own flag keeps it out of the lane.
+        Assert.False(For(Target().Opacity(0.5)).VisualLane);
+    }
+
+    [Fact]
     public void Setters_and_mount_callbacks_block_the_visual_lane()
     {
         Assert.False(For(Target().Set(static b => b.Rotation = 10).Animate(Curve.Linear(100))).VisualLane);

@@ -90,20 +90,22 @@ The `Microsoft.UI.Reactor.ProjectTemplates` package, which used to provide `dotn
 
 ### On a restricted network
 
-If your network blocks the public NuGet feed, add a package mirror to your user NuGet.Config. The bootstrap script looks there for a known mirror. If the mirror works without credentials, the script uses it for this run only, including the optional Visual Studio extension build. Without one, the script uses the public feed, as before. To choose a mirror yourself, pass its config file:
+If your network blocks the public NuGet feed, add a package mirror to your user NuGet.Config. The bootstrap script looks there for a known mirror. If the mirror works without credentials, the script uses it for this run only, including the Windows App SDK template install and the optional Visual Studio extension build. Without one, the script uses the public feed, as before. To choose a mirror yourself, pass its config file:
 
 ```powershell
 ./bootstrap.ps1 -NuGetConfig <path>
 ```
 
-Keep credentials in your user NuGet config. The script never writes them to the repository. Feed URLs must use HTTPS (a loopback feed for local development is the exception), and must not contain credentials, a query string or a fragment.
+Keep credentials in your user NuGet config. The script never writes them to the repository. For the template install, it copies a `-NuGetConfig` file to a temporary folder and deletes that folder afterwards. Feed URLs must use HTTPS (a loopback feed for local development is the exception), and must not contain credentials, a query string or a fragment.
 
 `src/Reactor.Cli` and two samples use `GitHub.Copilot.SDK`. When you build, run or test them, the SDK downloads a native `copilot` CLI from the [github/copilot-cli releases](https://github.com/github/copilot-cli/releases) and checks it against the release's `SHA256SUMS.txt`. If your network blocks that download, you have two options:
 
 - Point the download at a mirror of the release files with the `CopilotCliReleaseBaseUrl` MSBuild property or the `COPILOT_CLI_DOWNLOAD_BASE_URL` environment variable.
 - Use a binary you downloaded yourself with `CopilotCliBinaryPath`.
 
-`CopilotSkipCliDownload=true` also gets the build going, but only to compile. It leaves out the native binary, and `mur loc translate` and the two Copilot SDK samples need that binary at run time. CI sets it because CI never runs those paths.
+`src/Reactor.Cli` doesn't need either one to build. If it can't download the runtime, it skips it with warning `REACTORCLI001` (the `MSB3923` warning before it gives the reason) and builds anyway. All of `mur` works; `mur loc translate` then uses the full path in `COPILOT_CLI_PATH` or a Copilot CLI you install with `winget install GitHub.Copilot`, and `mur doctor` shows which one. Pass `-p:CopilotSkipCliDownload=false` to make a failed download an error again. `CopilotRuntimeProbeTimeoutSeconds` (default 30) bounds the check.
+
+`CopilotSkipCliDownload=true` also gets the build going, but only to compile. It leaves out the native binary, so `mur loc translate` falls back the same way, and the two Copilot SDK samples need that binary or their own fallback at run time. CI sets it because CI never runs those paths.
 
 ### After `git pull`
 

@@ -366,6 +366,25 @@ Conventions for contributors:
   `--devtools run` / `--preview`, instead of a `MissingMethodException`. The version check moved from
   the package into `Microsoft.UI.Reactor`, because an older package can fail before its own check runs.
 
+- `mur` builds from source without network access. When the Copilot runtime download
+  fails, the build skips it with warning `REACTORCLI001` instead of failing with `MSB3923`.
+  `mur loc translate` no longer needs the bundled runtime either, which the release builds
+  of `mur` never included: it uses the full path in `COPILOT_CLI_PATH` or a Copilot CLI
+  installed with `winget install GitHub.Copilot`. If it has no runtime, or the runtime
+  fails to start, it reports that once with how to fix it, instead of failing every batch.
+  `COPILOT_CLI_PATH` must now be a full path. `mur doctor` shows which runtime the command
+  uses (issue #1133).
+
+- A pooled `TextBlock`, `Border`, `Grid`, `StackPanel`, `Image` or other non-Button control
+  no longer keeps the previous renter's `.WithFlyout(...)` flyout. On any control, including a
+  `Button`, dropping `.WithFlyout(...)` on an update now removes the flyout instead of leaving it
+  attached, and when the control unmounts the flyout's content is unmounted with it, so
+  components inside it run their effect cleanups. `REACTOR_POOL_001` now also reports
+  `.Set(c => FlyoutBase.SetAttachedFlyout(c, ...))` on a pooled non-Button control and suggests
+  `.WithFlyout(element)`, with no code fix (`REACTOR_MOD_002` on a control the pool doesn't
+  recycle). Builds using `TreatWarningsAsErrors` may need to move those writes to
+  `.WithFlyout(...)` (issue #1753).
+
 - `bootstrap.ps1` preserves the downloaded Copilot runtime's dot-files when packing
   `mur`, instead of failing Release packaging with NU5119 (issue #1507).
 
@@ -375,6 +394,12 @@ Conventions for contributors:
   `ReactorHost` and `ReactorHostControl` now hears WinUI apply the contrast theme and
   re-renders then. Before, a window without a chart never re-rendered for it, and an embedded
   host re-rendered on the system notification, before WinUI had switched (#1506).
+
+- `bootstrap.ps1` now installs the Windows App SDK template pack from the NuGet mirror or
+  `-NuGetConfig` it selected, like its other steps. Before, the template step ran from the repo
+  root, where `dotnet new install` reads the repo `nuget.config` (nuget.org only), so it failed
+  on networks that block nuget.org. With a selected feed the step now runs from a temporary
+  folder outside the repo; without one nothing changes (#1508).
 
 - Rebuilding an equivalent normal foreground brush preserves an unchanged active interaction
   foreground on Flyout targets while its tracker survives the update, and updates the brush

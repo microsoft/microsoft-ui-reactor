@@ -149,7 +149,8 @@ internal sealed class AttachedModifierInfo
         string? setter = null,
         string? fixValueType = null,
         string? modifierUsage = null,
-        string[]? receiverConflicts = null)
+        string[]? receiverConflicts = null,
+        string[]? excludedReceivers = null)
     {
         Owner = owner;
         OwnerNamespace = ownerNamespace;
@@ -160,6 +161,7 @@ internal sealed class AttachedModifierInfo
         FixValueType = fixValueType;
         ModifierUsage = modifierUsage ?? "." + modifier + "(...)";
         ReceiverConflicts = receiverConflicts;
+        ExcludedReceivers = excludedReceivers;
     }
 
     /// <summary>Simple name of the type declaring the attached property.</summary>
@@ -234,6 +236,17 @@ internal sealed class AttachedModifierInfo
     /// <c>.AccessibilityHidden()</c> is shorthand for <c>.AccessibilityView(Raw)</c>.
     /// </remarks>
     public string[]? ReceiverConflicts { get; }
+
+    /// <summary>
+    /// Simple names of <c>Microsoft.UI.Xaml.Controls</c> receiver types, including their subclasses,
+    /// where the modifier writes a different property than this setter, so suggesting it would
+    /// change behaviour. The write is not reported on them.
+    /// </summary>
+    /// <remarks>
+    /// <c>.WithFlyout</c> puts the flyout in <c>Button.Flyout</c> on a Button, which opens on click,
+    /// not in <c>FlyoutBase.AttachedFlyout</c>, which only <c>ShowAttachedFlyout</c> opens.
+    /// </remarks>
+    public string[]? ExcludedReceivers { get; }
 
     /// <summary>Table key / diagnostic message subject, e.g. <c>AutomationProperties.Name</c>.</summary>
     public string Key => Owner + "." + Property;
@@ -719,14 +732,26 @@ internal static class ModifierTable
     /// until it does.
     /// </para>
     /// <para>
+    /// The transform rows come from the <see cref="ModifierSchema"/> slots that declare
+    /// <see cref="ModifierSlot.TakesVisualAtMount"/>, keyed by their fluent names, with
+    /// <see cref="ModifierSlot.VisualOwningReason"/> as the value (spec 067 §6.2, layer 6). The same
+    /// flag generates <c>Reconciler.DeclaresTransform</c>, so a common modifier that starts taking
+    /// the visual at mount is declared once, in its slot; the frozen sets named below change with
+    /// it. The other rows are not common modifiers and stay hand-written here.
+    /// </para>
+    /// <para>
     /// The analyzer confirms each match through the semantic model (a Reactor extension method),
     /// so a user method of the same name does not trigger it. <c>ModifierTableIntegrityTests</c>
     /// checks every row names a real <c>ElementExtensions</c> modifier, and pins the full key set
-    /// in <c>VisualOwningModifierKeys</c>: add or remove the key there in the same change.
+    /// in <c>VisualOwningModifierKeys</c>: add or remove the key there in the same change, and the
+    /// transform's name in <c>ModifierSchemaTests.Composition_Flags_Match_The_Frozen_Sets</c>.
     /// </para>
     /// </remarks>
-    public static readonly IReadOnlyDictionary<string, string> VisualOwningModifiers =
-        new Dictionary<string, string>(System.StringComparer.Ordinal)
+    public static readonly IReadOnlyDictionary<string, string> VisualOwningModifiers = BuildVisualOwningModifiers();
+
+    private static Dictionary<string, string> BuildVisualOwningModifiers()
+    {
+        var map = new Dictionary<string, string>(System.StringComparer.Ordinal)
         {
             ["Animate"] = "Reconciler.ApplyPropertyAnimation takes the visual to install its implicit animations.",
             ["InteractionStates"] = "InteractionStateApplier.TransitionToState takes the visual on the first state change to animate it.",
@@ -741,23 +766,22 @@ internal static class ModifierTable
             ["ScaleTransition"] = "Reconciler.ApplyImplicitTransitions takes the visual to install its Scale implicit key.",
             ["RotationTransition"] = "Reconciler.ApplyImplicitTransitions takes the visual to install its RotationAngle implicit key.",
             ["TranslationTransition"] = "Reconciler.ApplyImplicitTransitions takes the visual, and AnimationHelper animates Translation writes on it.",
-            // Spec 066 layer 4: the transforms always write the visual, so a non-identity value
-            // takes it at mount. An identity value on a fresh control doesn't (§3 invariant 2),
-            // which FacadeTransformSetAnalyzer honours for constant arguments.
-            ["Scale"] = "AnimationHelper.SetOrAnimateVector3 writes Visual.Scale, taking the visual unless the value is the identity.",
-            ["Rotation"] = "AnimationHelper.SetOrAnimate writes Visual.RotationAngle, taking the visual unless the value is 0.",
-            ["Translation"] = "AnimationHelper.SetOrAnimateVector3 enables translation and writes the visual's Translation, taking the visual unless the value is zero.",
-            ["CenterPoint"] = "AnimationHelper.SetOrAnimateVector3 writes Visual.CenterPoint, taking the visual unless the value is zero.",
-            // Spec 066 layer 5: an origin other than (0, 0) starts its pivot expression on the visual at mount.
-            ["TransformOrigin"] = "TransformOriginBinding.Apply starts the pivot expression on Visual.CenterPoint, taking the visual unless the origin is (0, 0).",
         };
-
+        // Spec 066 layers 4 and 5: the transforms always write the visual, so a non-identity value
+        // takes it at mount. An identity value on a fresh control doesn't (§3 invariant 2), which
+        // FacadeTransformSetAnalyzer honours for constant arguments.
+        foreach (var slot in ModifierSchema.Slots.Where(s => s.TakesVisualAtMount))
+            foreach (var name in slot.FluentNames)
+                map.Add(name, slot.VisualOwningReason!);
+        return map;
+    }
     // ── Attached properties ──────────────────────────────────────────────────
     //
     // Namespaces, named once. Pinned against the resolved method symbol so an unrelated
     // user type sharing the simple name cannot trigger the rule.
     private const string AutomationNs = "Microsoft.UI.Xaml.Automation";
     private const string ControlsNs = "Microsoft.UI.Xaml.Controls";
+    private const string PrimitivesNs = "Microsoft.UI.Xaml.Controls.Primitives";
     private const string LayoutNs = "Microsoft.UI.Reactor.Layout";
 
     /// <summary>
@@ -828,6 +852,14 @@ internal static class ModifierTable
 
             // ── TitleBar (spec 059) ──────────────────────────────────────────
             new AttachedModifierInfo("TitleBar", ControlsNs, "IsDragRegion", "IsDragRegion"),
+
+            // ── FlyoutBase (issue #1753) ─────────────────────────────────────
+            // Diagnostic only: SetAttachedFlyout takes a FlyoutBase; .WithFlyout takes the
+            // Reactor element to show in it. Not reported on Button-family receivers, where
+            // .WithFlyout fills the control's own Flyout slot instead (Reconciler.ResolveFlyoutSlot).
+            new AttachedModifierInfo("FlyoutBase", PrimitivesNs, "AttachedFlyout", "WithFlyout",
+                autoFix: false, modifierUsage: ".WithFlyout(element)",
+                excludedReceivers: new[] { "Button", "SplitButton" }),
 
             // ── FlexPanel — all eleven funnel into one .Flex(...) ────────────
             // Diagnostic only: .Flex(...) is a single SetAttached(FlexAttached) that replaces
