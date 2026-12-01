@@ -60,21 +60,22 @@
 <p><code>mur</code> is not published to NuGet.org. Get it in one of two ways.</p>
 <p><strong>From a release.</strong> Download <code>reactor-skill-kit-&lt;version&gt;.zip</code> from the
 <a href="https://github.com/microsoft/microsoft-ui-reactor/releases">GitHub releases</a>.
-It contains the agent skills and <code>mur</code> builds for x64 and Arm64. Extract it,
-then run:</p>
+It contains the agent skills and <code>mur</code> builds for x64 and Arm64. The installer
+replaces the entire destination directory if it already exists. Back up local
+edits before reinstalling, or pass <code>-Path &lt;new-folder&gt;</code> to use a fresh
+destination. Before running the script, make sure <code>dotnet.exe</code> is on PATH
+and the .NET 10 runtime is installed (<code>winget install Microsoft.DotNet.Runtime.10</code>).
+Extract the ZIP and run the installer.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="powershell"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">cd reactor</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\install-skill</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">-</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">kit.ps1</span></span></code></pre>
-<p>The script copies the kit to <code>~/.claude/skills/reactor</code> and adds the
-<code>bin\&lt;arch&gt;</code> folder to your user <code>PATH</code>. Pass <code>-Path &lt;folder&gt;</code> to install
-somewhere else, or <code>-SkipPath</code> to leave <code>PATH</code> alone. This <code>mur</code> needs the
-.NET 10 runtime. If you don’t have it, install it with
-<code>winget install Microsoft.DotNet.Runtime.10</code>. Open a new terminal, then check:</p>
-<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="powershell"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">mur </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">--</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">version</span></span></code></pre>
-<p><strong>From source.</strong> In a clone of the repository, run <code>./bootstrap.ps1</code>. It packs
-the CLI into <code>local-nupkgs/</code> and installs it as a .NET global tool
-(<code>Microsoft.UI.Reactor.Cli</code>). Pass <code>-SkipMurInstall</code> to pack it without
-installing it. The manual steps are in
-<a href="https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#manual-setup">CONTRIBUTING.md</a>.</p>
+<p>The default destination is <code>~/.claude/skills/reactor</code>. The script adds the
+<code>bin\&lt;arch&gt;</code> folder to your user <code>PATH</code>. Pass <code>-SkipPath</code> to leave <code>PATH</code> alone.
+To verify the kit, open its installed <code>bin\&lt;arch&gt;</code> folder and run
+<code>.\mur.exe --version</code>. If you let the installer configure PATH, open a new
+terminal and check that <code>Get-Command mur</code> points to the same folder.</p>
+<p><strong>From source.</strong> Follow the <a href="https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout">source checkout setup</a>
+to install the source-built global tool and configure PATH if you also use the
+release kit.</p>
 <h2 id="create-a-project"><a class="blume-heading-anchor" href="#create-a-project">Create a project</a></h2>
 <p>For most apps, use a project template, not <code>mur</code>:</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="powershell"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">winapp new </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">-</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">t reactor </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">-</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">n MyApp</span></span></code></pre>
@@ -327,7 +328,8 @@ with an error when you run them anywhere else.</p>
 </tbody>
 </table></div>
 <p><code>mur upgrade</code> does not update <code>mur</code> itself, because a running program can’t
-replace its own file. Run <code>./bootstrap.ps1</code> again for that.</p>
+replace its own file. To update the source-built CLI, see the
+<a href="https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout">contributor setup</a>.</p>
 <p>The docs build is not part of <code>mur</code>. <code>mur docs</code> prints the new command and
 exits. See the
 <a href="https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/contributing/doc-pipeline.md">doc pipeline guide</a>.</p>

@@ -10,7 +10,7 @@ sidebar:
 | Tool | What it does | Where you get it | Details |
 |---|---|---|---|
 | Project templates | Create a new Reactor app | Windows App SDK template pack, through `winapp new` or `dotnet new` | [Install Reactor](/microsoft-ui-reactor/main/get-started/install) |
-| `mur` CLI | Create, check, inspect, and localize from the terminal | .NET tool `Microsoft.UI.Reactor.Cli`, or the skill kit zip | [mur CLI](/microsoft-ui-reactor/main/tools/mur-cli) |
+| `mur` CLI | Create, check, inspect, and localize from the terminal | Skill kit zip from GitHub Releases, or [contributor setup](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout) for a source checkout | [mur CLI](/microsoft-ui-reactor/main/tools/mur-cli) |
 | Hot reload | Apply code edits to a running app and keep its state | Built into `Microsoft.UI.Reactor`; run with `dotnet watch` | [Hot reload](/microsoft-ui-reactor/main/tools/hot-reload) |
 | Devtools | In-app dev menu, overlays, and a local MCP server | NuGet package `Microsoft.UI.Reactor.Devtools` | [Devtools](/microsoft-ui-reactor/main/tools/devtools) |
 | Visual Studio extension | Live preview inside Visual Studio 2026 | `Reactor.VsExtension.vsix` on the GitHub release | [Extensions](/microsoft-ui-reactor/main/tools/vs-extension) |
