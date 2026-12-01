@@ -61,21 +61,25 @@ public sealed partial class Reconciler
 
     private static readonly object s_controlOwnerFlyoutLayer = new();
 
-    // How many keyed Memos directly enclose the element being mounted or updated, all sharing its
-    // control. Set around each Mount/Update dispatch: a keyed Memo adds one for its factory output,
-    // and any other element resets it for the elements it reconciles. It is a property of the
-    // element tree, so every mount, update and resource refresh sees the same value for a layer.
-    private int _memoLayerDepth;
+    // How many keyed Memos and flyout decorators directly enclose the element being mounted or
+    // updated. Set around each Mount/Update dispatch: a keyed Memo or flyout decorator adds one for
+    // what it wraps (a decorator's flyout content included, which it reconciles in the same
+    // dispatch), and any other element resets it for the elements it reconciles. It is a property
+    // of the element tree, so every mount, update and resource refresh sees the same value for a
+    // layer.
+    private int _sharedLayerDepth;
+
+    private static bool WrapsSharedLayer(Element element) => element is KeyedMemoElement || IsFlyoutDecorator(element);
 
     /// <summary>
     /// The identity of the layer applying modifiers to the control: its owning element, or a keyed
     /// Memo over it by its <see cref="KeyedMemoElement.MemoKey"/> and depth, which tells apart nested
-    /// Memos that share a key. Null for any other layer (a flyout decorator), which is matched by its
-    /// <c>.WithFlyout</c> value instead.
+    /// Memos that share a key, with or without a flyout decorator between them. Null for any other
+    /// layer (a flyout decorator), which is matched by its <c>.WithFlyout</c> value instead.
     /// </summary>
     private object? FlyoutLayer(bool ownsControl) =>
         ownsControl ? s_controlOwnerFlyoutLayer
-        : _reconcilingElement is KeyedMemoElement memo ? (memo.MemoKey, _memoLayerDepth)
+        : _reconcilingElement is KeyedMemoElement memo ? (memo.MemoKey, _sharedLayerDepth)
         : null;
 
     /// <summary>

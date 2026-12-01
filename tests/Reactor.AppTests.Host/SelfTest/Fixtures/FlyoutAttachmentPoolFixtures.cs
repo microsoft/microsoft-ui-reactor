@@ -386,7 +386,8 @@ public static class FlyoutAttachmentPoolFixtures
     // Two nested keyed Memos with the same key, each declaring .WithFlyout. The inner one installs
     // the flyout. The outer one reuses one .WithFlyout element across renders, so its previous and
     // current declarations are the same instance: a re-render must not let it claim the inner
-    // one's flyout, and dropping only its .WithFlyout (its key unchanged) must not release it.
+    // one's flyout, and dropping only its .WithFlyout (its key unchanged) must not release it. The
+    // second pair has a Flyout decorator between the Memos, which hold the same control through it.
     internal class EqualKeyNestedMemoWithFlyout(Harness h) : SelfTestFixtureBase(h)
     {
         private static readonly Element s_outer = TextBlock("flyout-same-key-outer");
@@ -394,17 +395,23 @@ public static class FlyoutAttachmentPoolFixtures
         public override async Task RunAsync()
         {
             var innerUnmounts = 0;
+            var decoratedInnerUnmounts = 0;
             var host = H.CreateHost();
             host.Mount(ctx =>
             {
                 var (phase, set) = ctx.UseState(0);
                 var memo = Memo("flyout-same-key", () => Memo("flyout-same-key", static () => TextBlock("flyout-same-key-carrier"))
                     .WithFlyout(TextBlock("flyout-same-key-inner").OnUnmount(_ => innerUnmounts++)));
+                var decorated = Memo("flyout-same-key-decorated", () => Flyout(
+                    Memo("flyout-same-key-decorated", static () => TextBlock("flyout-same-key-decorated-carrier"))
+                        .WithFlyout(TextBlock("flyout-same-key-decorated-inner").OnUnmount(_ => decoratedInnerUnmounts++)),
+                    TextBlock("flyout-same-key-popup")));
                 return VStack(
                     Button("RerenderSameKeyFlyout", () => set(1)),
                     Button("DropOuterSameKeyFlyout", () => set(2)),
                     TextBlock($"same-key-phase-{phase}"),
-                    phase < 2 ? memo.WithFlyout(s_outer) : memo);
+                    phase < 2 ? memo.WithFlyout(s_outer) : memo,
+                    phase < 2 ? decorated.WithFlyout(s_outer) : decorated);
             });
 
             await Harness.Render();
@@ -423,6 +430,10 @@ public static class FlyoutAttachmentPoolFixtures
             H.Check("SameKeyFlyout_Phase2_SameControl", ReferenceEquals(carrier, H.FindText("flyout-same-key-carrier")));
             H.Check("SameKeyFlyout_Phase2_InnerKept", InnerHoldsSlot());
             H.Check("SameKeyFlyout_Phase2_InnerStillMounted", innerUnmounts == 0);
+            var decoratedCarrier = H.FindText("flyout-same-key-decorated-carrier");
+            H.Check("SameKeyFlyout_Phase2_DecoratorFlyoutKept", decoratedCarrier is not null
+                && WinPrim.FlyoutBase.GetAttachedFlyout(decoratedCarrier) is WinUI.Flyout { Content: WinUI.TextBlock { Text: "flyout-same-key-popup" } });
+            H.Check("SameKeyFlyout_Phase2_DecoratedInnerStillMounted", decoratedInnerUnmounts == 0);
         }
     }
     // A resource refresh re-runs a keyed Memo's factory, so the .WithFlyout of every layer inside it
