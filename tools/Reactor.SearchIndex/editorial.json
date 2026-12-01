@@ -356,6 +356,7 @@
   "settings-card": {
     "keywords": ["settings row", "preferences page", "options page", "windows settings", "toggle row", "community toolkit"],
     "relatedControls": ["SettingsExpander", "ToggleSwitch", "Card"],
+    "apiNamespace": "Microsoft.UI.Reactor.Advanced",
     "nugetPackage": "Microsoft.UI.Reactor.Advanced",
     "usings": ["Microsoft.UI.Reactor.Advanced", "Microsoft.UI.Reactor.Advanced.Factories"],
     "docs": [
@@ -366,6 +367,7 @@
   "settings-expander": {
     "keywords": ["expandable settings", "settings group", "nested settings", "preferences page", "windows settings", "community toolkit"],
     "relatedControls": ["SettingsCard", "Expander"],
+    "apiNamespace": "Microsoft.UI.Reactor.Advanced",
     "nugetPackage": "Microsoft.UI.Reactor.Advanced",
     "usings": ["Microsoft.UI.Reactor.Advanced", "Microsoft.UI.Reactor.Advanced.Factories"],
     "docs": [

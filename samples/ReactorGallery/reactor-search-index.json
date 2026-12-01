@@ -2662,7 +2662,7 @@
         "ToggleSwitch",
         "Card"
       ],
-      "apiNamespace": "Microsoft.UI.Reactor",
+      "apiNamespace": "Microsoft.UI.Reactor.Advanced",
       "nugetPackage": "Microsoft.UI.Reactor.Advanced",
       "usings": [
         "Microsoft.UI.Reactor.Advanced",
@@ -2714,7 +2714,7 @@
         "SettingsCard",
         "Expander"
       ],
-      "apiNamespace": "Microsoft.UI.Reactor",
+      "apiNamespace": "Microsoft.UI.Reactor.Advanced",
       "nugetPackage": "Microsoft.UI.Reactor.Advanced",
       "usings": [
         "Microsoft.UI.Reactor.Advanced",
