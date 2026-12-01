@@ -2,7 +2,7 @@
 
 > Status: **implemented** (2026-11-30). Accepted with #1708. Every §11 layer is in: 0 (#1711, #1726,
 > the §14 fix #1719, and #1732), 1 (#1734, #1736), 2 (#1737, #1738), 3 (#1744–#1748), 4 (#1750,
-> #1752), 5 (#1756–#1758), 6 (#1765, #1768) and 7 (LAYER7PR).
+> #1752), 5 (#1756–#1758), 6 (#1765, #1768) and 7 (#1772).
 > Builds on #1706, which moved `ApplyModifiers` into `src/Reactor/Core/Reconciler.Modifiers.cs`.
 > File and line references are to `main` @ `4df0f6feb` unless noted.
 > Related: spec 034 (modifier buckets), spec 047 / 048 (control descriptors), spec 058 (wrapper
