@@ -29,6 +29,7 @@ jobs:
       compiled-docs: ${{ steps.filter.outputs.compiled-docs }}
       devtools-trim: ${{ steps.filter.outputs.devtools-trim }}
       audit-ledger: ${{ steps.filter.outputs.audit-ledger }}
+      ci-build-docs: ${{ steps.filter.outputs.ci-build-docs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,12 +45,13 @@ jobs:
         run: |
           set +e
           ZERO_SHA="0000000000000000000000000000000000000000"
+          # Include both paths of a rename so a moved file still triggers its old path's gate.
           if [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
             # Three-dot mirrors GitHub's PR diff (merge-base..head).
-            files=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+            files=$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
             rc=$?
           elif [ -n "$PUSH_BEFORE" ] && [ -n "$PUSH_SHA" ] && [ "$PUSH_BEFORE" != "$ZERO_SHA" ]; then
-            files=$(git diff --name-only "$PUSH_BEFORE" "$PUSH_SHA")
+            files=$(git diff --no-renames --name-only "$PUSH_BEFORE" "$PUSH_SHA")
             rc=$?
           else
             echo "No valid diff range; defaulting all change filters to true"
@@ -58,6 +60,7 @@ jobs:
             echo "compiled-docs=true" >> "$GITHUB_OUTPUT"
             echo "devtools-trim=true" >> "$GITHUB_OUTPUT"
             echo "audit-ledger=true" >> "$GITHUB_OUTPUT"
+            echo "ci-build-docs=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$rc" -ne 0 ]; then
@@ -67,6 +70,7 @@ jobs:
             echo "compiled-docs=true" >> "$GITHUB_OUTPUT"
             echo "devtools-trim=true" >> "$GITHUB_OUTPUT"
             echo "audit-ledger=true" >> "$GITHUB_OUTPUT"
+            echo "ci-build-docs=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "Changed files:"
@@ -106,12 +110,19 @@ jobs:
           # Issue #959: the spec 044 swallowed-error audit is a Markdown file
           # whose summary table is derived from its own rows and gated by
           # Reactor.Tests. An audit-only edit is pure .md, so it sets
-          # non-md=false and would skip every test job above — skipping the one
-          # gate that change type exists for. This output re-arms it.
+          # non-md=false and would skip unit-tests. This output re-arms the audit
+          # check in md-doc-gates.
           if echo "$files" | grep -qE '^docs/specs/044/swallowed-error-audit\.md$'; then
             echo "audit-ledger=true" >> "$GITHUB_OUTPUT"
           else
             echo "audit-ledger=false" >> "$GITHUB_OUTPUT"
+          fi
+          # Issue #1167: edits to the CI build instructions can be Markdown-only
+          # and skip unit-tests. Run the reproduction check in md-doc-gates.
+          if echo "$files" | grep -qE '^(\.github/PULL_REQUEST_TEMPLATE|CONTRIBUTING|AGENTS)\.md$'; then
+            echo "ci-build-docs=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ci-build-docs=false" >> "$GITHUB_OUTPUT"
           fi
 
   unit-tests:
@@ -200,12 +211,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet test tests/ToolkitCompatibility.HeadlessTests/ToolkitCompatibility.HeadlessTests.csproj --no-restore
 
-  audit-ledger:
-    name: Audit ledger gate
+  md-doc-gates:
+    name: Markdown-only docs gates
     needs: changes
-    # Only when the audit doc changed *and* the full unit-test job was skipped
-    # for being Markdown-only — otherwise unit-tests already ran these facts.
-    if: needs.changes.outputs.audit-ledger == 'true' && needs.changes.outputs.non-md == 'false'
+    # The full unit-test job already runs both checks on non-Markdown changes.
+    if: >-
+      needs.changes.outputs.non-md == 'false' &&
+      (needs.changes.outputs.audit-ledger == 'true' || needs.changes.outputs.ci-build-docs == 'true')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -220,8 +232,18 @@ jobs:
       - name: Restore
         run: dotnet restore tests/Reactor.Tests/Reactor.Tests.csproj -p:Platform=x64
 
+      - name: Build test project
+        id: build
+        run: dotnet build tests/Reactor.Tests/Reactor.Tests.csproj --no-restore -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true
+
       - name: Test (swallowed-error audit ledger)
-        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-restore -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true --filter-class "*SwallowedErrorAudit*"
+        if: needs.changes.outputs.audit-ledger == 'true'
+        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-build -p:Platform=x64 --filter-class "*SwallowedErrorAudit*"
+
+      - name: Test (CI build reproduction docs)
+        # An audit test failure should still let this check report its result.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.ci-build-docs == 'true' }}
+        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-build -p:Platform=x64 --filter-class "*CiBuildReproductionTests*"
 
   integration-tests:
     name: Integration Tests
@@ -346,7 +368,19 @@ jobs:
           New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 2 -Force | Out-Null
 
       - name: Test
+        # Issue #1718: the host dumps itself if its loopback warm-up stalls; the step after
+        # this one prints the stacks.
+        env:
+          REACTOR_SELFTEST_DIAG_DIR: ${{ runner.temp }}\loopback-stall-dumps
         run: dotnet test tests/Reactor.PackagedTests/Reactor.PackagedTests.csproj --no-restore -p:Platform=x64
+
+      # Diagnostic only, and the dump never leaves the runner (see the step above).
+      - name: Print loopback stall stacks
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./tests/Reactor.AppTests.Host/Show-LoopbackStallDumps.ps1 -DumpDir (Join-Path $env:RUNNER_TEMP 'loopback-stall-dumps')
 
       # Diagnostic only: it cannot change the job's result, and a missing debugger or a symbol
       # server outage just leaves a warning. `!analyze -v` follows a stowed exception

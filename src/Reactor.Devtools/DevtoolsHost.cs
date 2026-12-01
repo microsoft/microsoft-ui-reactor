@@ -275,6 +275,16 @@ internal sealed class DevtoolsHost : IReactorDevtoolsHost
                     return true;
                 }
 
+                // Reject duplicates before the preview server announces its capture port.
+                var projectId = options.ProjectIdentifier ?? DeriveProjectIdentifier();
+                if (projectId is not null && DevtoolsMcpServer.IsAnotherSessionActive(projectId, out var existing))
+                {
+                    Console.Error.WriteLine(
+                        $"[devtools] another session for this project is active at {existing!.Endpoint} (pid {existing.Pid}); stop it first");
+                    Environment.Exit(3);
+                    return;
+                }
+
                 if (vscodeMode)
                 {
                     var server = new PreviewCaptureServer(
@@ -320,14 +330,6 @@ internal sealed class DevtoolsHost : IReactorDevtoolsHost
                     DevtoolsLogger.DefaultDirectory(),
                     global::System.Diagnostics.Process.GetCurrentProcess().Id,
                     DevtoolsLogger.ParseLevel(options.LogLevel));
-                var projectId = options.ProjectIdentifier ?? DeriveProjectIdentifier();
-                if (projectId is not null && DevtoolsMcpServer.IsAnotherSessionActive(projectId, out var existing))
-                {
-                    Console.Error.WriteLine(
-                        $"[devtools] another session for this project is active at {existing!.Endpoint} (pid {existing.Pid}); stop it first");
-                    Environment.Exit(3);
-                    return;
-                }
 
                 var mcp = new DevtoolsMcpServer(
                     host.Window.DispatcherQueue,

@@ -279,6 +279,17 @@ Conventions for contributors:
 
 ### Removed
 
+- **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
+  `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
+  the pool clears a control when it is returned, and the next mount and every update run the
+  `.Set` callback again. The writes it reported, such as `Margin`, `Width`, `Padding`,
+  `Background`, `IsEnabled` and the `AutomationProperties.*` setters, now report
+  `REACTOR_MOD_002` (Info), with the same modifier suggestion and code fix. A build that treated
+  the old warning as an error no longer fails on these writes. Suppressions of
+  `REACTOR_POOL_001` can be removed. To keep failing the build on them, raise
+  `dotnet_diagnostic.REACTOR_MOD_002.severity` instead, which also covers the writes that already
+  reported `REACTOR_MOD_002`.
+
 - **`PathDataParser` is removed.** It only handled the absolute `M L A Q C Z` and relative
   `h v` commands that D3's `PathBuilder` emits, and silently skipped anything else. For that
   subset, WinUI's native converter produces the same geometry. To build a `Geometry` from
@@ -297,12 +308,45 @@ Conventions for contributors:
 
 ### Fixed
 
+- Samples built from source now compile Reactor source mapping whenever an app using the
+  package would, which by default means Debug builds, so DevTools shows the C# line that
+  created each element (spec 010). `samples/Directory.Build.targets` wires
+  `Reactor.SourceMap.Generator` and `REACTOR_SOURCEMAP` for every sample. Before, only
+  ReactorGallery and source-map-explorer wired them, so `winapp devtools inspect` recorded no
+  C# locations for the other samples.
+
+- `mur` builds from source without network access. When the Copilot runtime download
+  fails, the build skips it with warning `REACTORCLI001` instead of failing with `MSB3923`.
+  `mur loc translate` no longer needs the bundled runtime either, which the release builds
+  of `mur` never included: it uses the full path in `COPILOT_CLI_PATH` or a Copilot CLI
+  installed with `winget install GitHub.Copilot`. If it has no runtime, or the runtime
+  fails to start, it reports that once with how to fix it, instead of failing every batch.
+  `COPILOT_CLI_PATH` must now be a full path. `mur doctor` shows which runtime the command
+  uses (issue #1133).
+
+- A pooled `TextBlock`, `Border`, `Grid`, `StackPanel`, `Image` or other non-Button control
+  no longer keeps the previous renter's `.WithFlyout(...)` flyout. On any control, including a
+  `Button`, dropping `.WithFlyout(...)` on an update now removes the flyout instead of leaving it
+  attached, and when the control unmounts the flyout's content is unmounted with it, so
+  components inside it run their effect cleanups. `REACTOR_MOD_002` now also reports
+  `.Set(c => FlyoutBase.SetAttachedFlyout(c, ...))` on a non-Button control and suggests
+  `.WithFlyout(element)`, with no code fix (issue #1753).
+
+- `bootstrap.ps1` preserves the downloaded Copilot runtime's dot-files when packing
+  `mur`, instead of failing Release packaging with NU5119 (issue #1507).
+
 - Theme brushes that Reactor resolves itself now follow a Windows contrast theme being turned
   on or off while the app runs: `.Resources(...)` overrides with `Theme` tokens,
   `ThemeRef.Resolve` in a render, and validation styling, memoized subtrees included. Each
   `ReactorHost` and `ReactorHostControl` now hears WinUI apply the contrast theme and
   re-renders then. Before, a window without a chart never re-rendered for it, and an embedded
   host re-rendered on the system notification, before WinUI had switched (#1506).
+
+- `bootstrap.ps1` now installs the Windows App SDK template pack from the NuGet mirror or
+  `-NuGetConfig` it selected, like its other steps. Before, the template step ran from the repo
+  root, where `dotnet new install` reads the repo `nuget.config` (nuget.org only), so it failed
+  on networks that block nuget.org. With a selected feed the step now runs from a temporary
+  folder outside the repo; without one nothing changes (#1508).
 
 - Rebuilding an equivalent normal foreground brush preserves an unchanged active interaction
   foreground on Flyout targets while its tracker survives the update, and updates the brush
@@ -340,10 +384,22 @@ Conventions for contributors:
   read as stale and the CLI deleted its lockfile. These clients now connect directly, and only to
   loopback.
 
+- A second DevTools launch targeting the same lockfile now exits with code `3` while the
+  first HTTP session is active, preserving its lockfile. VS Code and Visual Studio previews
+  check for conflicts before announcing a capture port and show the active session's address
+  and PID so you can close it before retrying (spec 025 §6, issue #1743).
+
 - `RichTextBlock` and all `IconElement` types, including `AnimatedIcon`, now
   support common `.Foreground(brush)` modifiers and interaction-state foreground
   overrides. `.Foreground(ThemeRef)` uses the same receiver lookup, and
   `REACTOR_MOD_003` now accepts the supported `.Foreground(...)` calls (issue #1674).
+
+- Flyout, MenuFlyout, and CommandBarFlyout retain the shared interaction tracker
+  when their target removes its own states while the outer state remains active.
+  Foreground updates follow the same equivalent-brush and active-state checks as
+  plain targets. Saved `Foreground`, `Background`, and `BorderBrush` restore values
+  stay current, including typed brush writes, without changing setter order.
+  Releasing foreground overrides avoids restoring removed or replaced brushes (#1728).
 
 - Changing `.Opacity()` preserves playback progress when the current keyframe entry
   animates opacity and its trigger stays the same. Removing the looping entry or

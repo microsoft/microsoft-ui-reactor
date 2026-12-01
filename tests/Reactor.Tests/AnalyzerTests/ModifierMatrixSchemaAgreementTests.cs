@@ -69,6 +69,32 @@ public class ModifierMatrixSchemaAgreementTests
     }
 
     [Theory]
+    [InlineData("unsupported shape", "have a shape EmitAccessibilityApplier does not emit")]
+    [InlineData("no arms", "No Simple or Attached accessibility slots")]
+    [InlineData("gated receiver", "an accessibility arm writes one ungated FrameworkElement receiver, but this slot declares [Control]")]
+    [InlineData("two receivers", "but this slot declares [FrameworkElement, Control]")]
+    [InlineData("reference write", "accessibility arms compare by value and write the value unconverted")]
+    [InlineData("converter", "accessibility arms compare by value and write the value unconverted")]
+    public void Accessibility_Emitter_Rejects_Undeclared_Shapes(string scenario, string expected)
+    {
+        const string control = "Microsoft.UI.Xaml.Controls.Control";
+        static ModifierSlot Slot(ApplyShape shape = ApplyShape.Simple) =>
+            new("X", ModifierBucket.Accessibility, "int", ModifierFamily.Accessibility, shape);
+        ModifierSlot[] schema = scenario switch
+        {
+            "unsupported shape" => [Slot(ApplyShape.Converted).Converted("ToX").OnFrameworkElement()],
+            "no arms" => [Slot(ApplyShape.HandCoded).Method("ApplyAccessibilityModifiers")],
+            "gated receiver" => [Slot().On(ReceiverRole.Apply, control)],
+            "two receivers" => [Slot().OnFrameworkElement().On(ReceiverRole.Apply, control)],
+            "reference write" => [Slot().OnFrameworkElement().Equality(SkipEquality.Value, WriteEquality.Reference)],
+            "converter" => [Slot().Converted("ToX").OnFrameworkElement()],
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
+        };
+        var ex = Assert.Throws<InvalidOperationException>(() => ModifierEmitter.EmitAccessibilityApplier(schema));
+        Assert.Contains(expected, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("inline out of order", "declare the physical slot, then its inline slots, as the schema orders them: [Padding, PaddingInlineStart, PaddingInlineEnd]")]
     [InlineData("inline missing", "declare the physical slot, then its inline slots, as the schema orders them: [Padding, PaddingInlineStart, PaddingInlineEnd]")]
     [InlineData("chain miscounted", "Padding has Apply receivers (Control, Border, StackPanel, Grid, RelativePanel, TextBlock)")]

@@ -117,8 +117,10 @@
         conditional block that adds the analyzer, and never on its own.
 
     In-repo projects do not go through this path; they consume Reactor by
-    project reference, so they add the generator ProjectReference and the
-    constant themselves. Only the handful that opt in get either.
+    project reference. Samples get the generator ProjectReference, the constant
+    and the interceptor namespace from samples/Directory.Build.targets, and the
+    other in-repo projects that need them (tests/Reactor.AppTests.Host,
+    tests/Reactor.SourceMap.Tests) add them themselves.
   -->
   <ItemGroup Condition="('$(ReactorSourceMap)' == 'true' or ('$(ReactorSourceMap)' == '' and '$(ReactorDiagnostics)' == 'true')) and Exists('$(MSBuildThisFileDirectory)sourcemap\Reactor.SourceMap.Generator.dll')">
     <Analyzer Include="$(MSBuildThisFileDirectory)sourcemap\Reactor.SourceMap.Generator.dll" />

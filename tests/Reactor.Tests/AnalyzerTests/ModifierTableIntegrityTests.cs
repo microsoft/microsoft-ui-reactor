@@ -16,9 +16,9 @@ namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
 /// <summary>
 /// Keeps <see cref="ModifierTable"/> honest.
 /// <para>
-/// <see cref="PoolResetSetConsistencyTests"/> already guards the pool-reset half of the
-/// table against <c>ElementPool.CleanElement</c> drift. These tests cover the other half —
-/// the "a modifier exists, prefer it over <c>.Set</c>" entries — where the failure mode is
+/// <see cref="PoolResetSetConsistencyTests"/> already guards the table against
+/// <c>ElementPool.CleanElement</c> drift. These tests cover the DSL side —
+/// the "a modifier exists, prefer it over <c>.Set</c>" claim — where the failure mode is
 /// different: the table silently falls behind the DSL as modifiers are added, which is
 /// exactly how the original 12-entry list went stale while ~144 <c>.Set</c> sites with
 /// modifiers went undiagnosed.
@@ -179,6 +179,30 @@ public class ModifierTableIntegrityTests
         Assert.All(ModifierTable.VisualOwningModifiers, row => Assert.False(string.IsNullOrWhiteSpace(row.Value)));
     }
 
+    // Spec 067 §6.2: layer 6 builds the five transform rows from the schema and keeps the rest
+    // hand-written. This literal pins every key, so neither half can drop a REACTOR_ANIM_004
+    // trigger. A row added on purpose (spec 066 §9.1) is added here in the same change.
+    private static readonly string[] VisualOwningModifierKeys =
+    [
+        "Animate", "InteractionStates", "Transition", "Keyframes", "LayoutAnimation",
+        "SpringLayoutAnimation", "ScrollLinked",
+        "OpacityTransition", "ScaleTransition", "RotationTransition", "TranslationTransition",
+        "Scale", "Rotation", "Translation", "CenterPoint", "TransformOrigin",
+    ];
+
+    [Fact]
+    public void Visual_Owning_Modifier_Keys_Match_The_Snapshot()
+    {
+        var actual = ModifierTable.VisualOwningModifiers.Keys.ToHashSet(StringComparer.Ordinal);
+        var missing = VisualOwningModifierKeys.Where(key => !actual.Contains(key)).ToList();
+        var extra = actual.Except(VisualOwningModifierKeys, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+
+        Assert.True(
+            missing.Count == 0 && extra.Count == 0,
+            $"ModifierTable.VisualOwningModifiers drifted from the snapshot. Missing: [{string.Join(", ", missing)}]. " +
+            $"Unexpected: [{string.Join(", ", extra)}].");
+    }
+
     [Fact]
     public void ANIM_004_Members_Are_Never_Mapped_For_MOD_002()
     {
@@ -300,6 +324,10 @@ public class ModifierTableIntegrityTests
                 setter => HasStaticTwoArgMethod(typeof(Microsoft.UI.Xaml.Controls.TitleBar), setter),
                 prop => HasDependencyPropertyField(typeof(Microsoft.UI.Xaml.Controls.TitleBar), prop),
                 setter => StaticTwoArgValueType(typeof(Microsoft.UI.Xaml.Controls.TitleBar), setter)),
+            ["Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase"] = (
+                setter => HasStaticTwoArgMethod(typeof(Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase), setter),
+                prop => HasDependencyPropertyField(typeof(Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase), prop),
+                setter => StaticTwoArgValueType(typeof(Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase), setter)),
             ["Microsoft.UI.Reactor.Layout.FlexPanel"] = (
                 setter => HasStaticTwoArgMethod(typeof(Microsoft.UI.Reactor.Layout.FlexPanel), setter),
                 prop => HasDependencyPropertyField(typeof(Microsoft.UI.Reactor.Layout.FlexPanel), prop),

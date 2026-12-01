@@ -182,7 +182,6 @@ sibling `src/Reactor.Analyzers.Internal/` project instead; see
 | `REACTOR_DOCK_001` | Warning | OnLiveLayoutChanged feeds the live layout back into state | `OnLiveLayoutRoundTripAnalyzer.cs` |
 | `REACTOR_DOC_001` | Warning | Public API missing XML doc summary | `XmlDocSummaryAnalyzer.cs` |
 | `REACTOR_EVENT_001` | Warning | Event wired via .Set(+=/-=) re-subscribes every render; use a declarative On* modifier or .OnMountAdd/.OnUnmountAdd | `SetEventSubscriptionAnalyzer.cs` |
-| `REACTOR_POOL_001` | Warning | `.Set` writes a property reset on pool return — either `fe.PROP = v` or `Owner.SetPROP(fe, v)`; use the surviving Reactor modifier | `PoolResetSetAnalyzer.cs` |
 | `REACTOR_ITEMS_001` | Warning | .Set(ItemsSource=...) on a Reactor-owned collection | `SetOwnedItemsSourceAnalyzer.cs` |
 | `REACTOR_ITEMS_002` | Warning | ItemsView viewBuilder returns a statically non-ItemContainer root (mount-time InvalidOperationException); wrap it with ItemContainer(...) | `ItemsViewContainerRootAnalyzer.cs` |
 | `REACTOR_CTRL_001` | Warning | .Set(SelectedItem/SelectedValue) fights controlled SelectedIndex | `SetSelectedItemAnalyzer.cs` |
@@ -212,7 +211,7 @@ sibling `src/Reactor.Analyzers.Internal/` project instead; see
 | `REACTOR_NAV_001` | Warning | UseNavigation handle captured into a static field or property outlives the page and pins its dispatcher | `StaticNavigationHandleAnalyzer.cs` |
 | `REACTOR_DIALOG_001` | Warning | Imperative ContentDialog.ShowAsync escapes the render tree; use the controlled ContentDialog(...) element with IsOpen | `ImperativeContentDialogAnalyzer.cs` |
 | `REACTOR_MOD_001` | Info | Same atomic-replace placement modifier (.Grid/.Canvas/.RelativePanel/.Flex) applied twice in one chain; last-wins overwrite drops earlier args (ships a merge fix) | `DuplicateAtomicModifierAnalyzer.cs` |
-| `REACTOR_MOD_002` | Info | .Set assigns a property that has a first-class fluent modifier; the write re-runs every render, is never unwound, and pins the element to the update path (ships a chain-rewrite fix) | `PoolResetSetAnalyzer.cs` |
+| `REACTOR_MOD_002` | Info | `.Set(...)` assigns a property with a first-class fluent modifier — either `fe.PROP = v` or `Owner.SetPROP(fe, v)`. Callbacks run during mount and update. Reusing an element or its setter array can still allow structural skipping. Removing the callback alone leaves its write in place, while a declarative modifier can overwrite or clear the property (ships a chain-rewrite fix). | `PoolResetSetAnalyzer.cs` |
 | `REACTOR_MOD_003` | Warning | The selected generic modifier overload compiles, but the reconciler discards its value on the mounted control. For example, `.Background(...)` on a `Rectangle` has no effect. The rule offers a fix to `.Fill(...)` or `.Stroke(...)` for shapes. | `NoOpModifierAnalyzer.cs` |
 | `REACTOR_MEDIA_001` | Info | WebView2 is a direct child of an auto-layout stack (HStack/VStack/FlexRow/FlexColumn) without explicit .Width/.Height | `UnsizedWebViewInStackAnalyzer.cs` |
 | `REACTOR_ANIM_003` | Warning | async lambda to WithAnimation loses the ThreadStatic scope after await | `AnimationScopeAsyncAnalyzer.cs` |
@@ -468,20 +467,18 @@ properties only. An attached-property write is a static call —
 was structurally invisible to the whole family:
 
 ```csharp
-// Both are lost when the pooled control is reused. Only the first one
-// was diagnosed before the attached shape was added.
+// Both have a modifier. Only the first one was diagnosed before the
+// attached shape was added.
 .Set(fe => fe.Margin = new Thickness(8))
 .Set(fe => AutomationProperties.SetName(fe, "Save"))
 ```
 
-`ElementPool.CleanElement` used to clear far more attached properties
-than instance ones, so this was the larger half of `REACTOR_POOL_001`'s
-subject matter — all of it in the "your write is silently discarded"
-class. Issue #985 has since closed the gap from the other side (the
-receiver-gated `Padding` / `CornerRadius` / `Border*` / `Background` /
-`IsEnabled` chain), so the two halves are now comparable in size. The
-failure is identical either way, so both shapes report the *same*
-diagnostic id rather than a new one; only the matching differs.
+The advice is identical either way — use the modifier — so both shapes
+report the *same* diagnostic id, `REACTOR_MOD_002`, rather than a new
+one; only the matching differs. (Both used to report the retired
+`REACTOR_POOL_001` on pooled controls, on the premise that the pool
+discards a `.Set` write. It does not: every mount and update re-runs
+the setters. See spec 067 §13.)
 
 **Keyed by owner, not by property name.** The instance table,
 `ModifierTable.Properties`, is keyed by the bare property name, and
