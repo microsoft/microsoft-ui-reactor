@@ -35,19 +35,42 @@ internal static class DevtoolsFixtures
     internal sealed class McpHarness : IDisposable
     {
         /// <summary>
-        /// A stuck request fails its own fixture (<c>_CRASH</c>) well inside the runner's
-        /// 30 s fixture timeout, whose <c>_TIMEOUT</c> would abort the rest of the shard.
+        /// Longer than the server's longest dispatcher bound (<c>screenshot</c>, 10 s), so a
+        /// slow tool reaches the fixture as the server's structured timeout error rather than
+        /// a client-side <see cref="TaskCanceledException"/>. Issue #1718.
         /// </summary>
-        internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
+        internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
+
+        /// <summary>
+        /// How long the harness's server start and requests may take, counted from the start of
+        /// the fixture. It ends before the runner's default 30 s <c>FixtureTimeout</c>, so a
+        /// stall fails its own fixture (<c>_CRASH</c>) instead of a <c>_TIMEOUT</c>, which
+        /// aborts the rest of the shard. Issue #1718.
+        /// </summary>
+        internal static readonly TimeSpan FixtureBudget = TimeSpan.FromSeconds(25);
 
         public DevtoolsMcpServer Server { get; }
         public WindowRegistry Windows { get; }
         public NodeRegistry Nodes { get; }
         private readonly HttpClient _client;
-        private readonly string _currentComponent;
         private readonly StageClock _stages;
 
-        public McpHarness(
+        private McpHarness(DevtoolsMcpServer server, WindowRegistry windows, NodeRegistry nodes, HttpClient client, StageClock stages)
+        {
+            Server = server;
+            Windows = windows;
+            Nodes = nodes;
+            _client = client;
+            _stages = stages;
+        }
+
+        /// <summary>
+        /// Builds the server and starts it on the thread pool, as the devtools host does, so
+        /// the UI thread stays free and a slow first use of the network stack can't stall the
+        /// dispatcher. Each step is bounded by <see cref="FixtureBudget"/>. Tool registration
+        /// stays on the UI thread.
+        /// </summary>
+        public static async Task<McpHarness> CreateAsync(
             Window window,
             Func<Component?> rootComponent,
             string currentComponent,
@@ -55,33 +78,61 @@ internal static class DevtoolsFixtures
             DevtoolsLogger? logger = null,
             Func<string, bool>? switchComponent = null)
         {
-            _stages = StageClock.ForHarness();
-            Server = new DevtoolsMcpServer(window.DispatcherQueue, window, logger: logger);
-            _stages.Mark("server constructed");
-            Windows = new WindowRegistry(Server.BuildTag);
-            Nodes = new NodeRegistry();
-            Windows.Attach(window, isMain: true);
-            _currentComponent = currentComponent;
-
-            var available = components ?? new[] { currentComponent };
-            DevtoolsTools.RegisterCore(Server, new DevtoolsTools.ToolHostContext
+            var stages = StageClock.ForHarness();
+            var dispatcherQueue = window.DispatcherQueue;
+            var construct = Task.Run(() => new DevtoolsMcpServer(dispatcherQueue, window, logger: logger));
+            try
             {
-                GetComponents = () => available,
-                GetCurrentComponent = () => _currentComponent,
-                SwitchComponent = switchComponent ?? (_ => false),
-                RequestReload = () => { /* reload is Appium-only; no-op here */ },
-                RequestShutdown = () => { /* shutdown is Appium-only; no-op here */ },
-                Windows = Windows,
-                Nodes = Nodes,
-            });
-            DevtoolsUiaTools.RegisterUiaTools(Server, Nodes, Windows);
-            DevtoolsStateTool.Register(Server, rootComponent);
-            DevtoolsFireTool.Register(Server, rootComponent);
-            _stages.Mark("tools registered");
+                await stages.WithinBudget(construct, "server construction");
+            }
+            catch (TimeoutException)
+            {
+                _ = construct.ContinueWith(
+                    t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); },
+                    TaskScheduler.Default);
+                throw;
+            }
+            var server = await construct;
+            stages.Mark("server constructed");
 
-            Server.Start();
-            _stages.Mark("server started");
-            _client = CreateTimedLoopbackClient(Server.Port, _stages);
+            Task? start = null;
+            try
+            {
+                var windows = new WindowRegistry(server.BuildTag);
+                var nodes = new NodeRegistry();
+                windows.Attach(window, isMain: true);
+
+                var available = components ?? new[] { currentComponent };
+                DevtoolsTools.RegisterCore(server, new DevtoolsTools.ToolHostContext
+                {
+                    GetComponents = () => available,
+                    GetCurrentComponent = () => currentComponent,
+                    SwitchComponent = switchComponent ?? (_ => false),
+                    RequestReload = () => { /* reload is Appium-only; no-op here */ },
+                    RequestShutdown = () => { /* shutdown is Appium-only; no-op here */ },
+                    Windows = windows,
+                    Nodes = nodes,
+                });
+                DevtoolsUiaTools.RegisterUiaTools(server, nodes, windows);
+                DevtoolsStateTool.Register(server, rootComponent);
+                DevtoolsFireTool.Register(server, rootComponent);
+                stages.Mark("tools registered");
+
+                start = Task.Run(server.Start);
+                await stages.WithinBudget(start, "server start");
+                stages.Mark("server started");
+                return new McpHarness(server, windows, nodes, CreateTimedLoopbackClient(server.Port, stages), stages);
+            }
+            catch
+            {
+                // Dispose takes the lock Start holds: wait for a late Start on the thread pool,
+                // never on the UI thread.
+                if (start is { IsCompleted: false })
+                    _ = start.ContinueWith(_ => server.Dispose(), TaskScheduler.Default);
+                else
+                    server.Dispose();
+                throw;
+            }
         }
 
         public async Task<JsonElement> CallAsync(string method, CallArgs? args = null)
@@ -94,17 +145,31 @@ internal static class DevtoolsFixtures
             };
             req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Server.AuthToken);
+            var remaining = _stages.RemainingBudget;
+            var limit = remaining < RequestTimeout ? remaining : RequestTimeout;
+            if (limit <= TimeSpan.Zero)
+                throw _stages.BudgetExceeded($"'{method}' request");
             // ResponseHeadersRead so the headers stage is reached before the body is buffered;
             // HttpClient.Timeout then stops at the headers, so one token bounds both reads.
-            using var cts = new CancellationTokenSource(RequestTimeout);
+            using var cts = new CancellationTokenSource(limit);
             _stages.Mark($"{method} sending");
-            using var resp = await _client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
-            _stages.Mark($"{method} response headers");
-            var text = await resp.Content.ReadAsStringAsync(cts.Token);
-            _stages.Mark($"{method} response body");
-            using var doc = JsonDocument.Parse(text);
-            // Clone so the element survives disposing the document.
-            return doc.RootElement.Clone();
+            try
+            {
+                using var resp = await _client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+                _stages.Mark($"{method} response headers");
+                var text = await resp.Content.ReadAsStringAsync(cts.Token);
+                _stages.Mark($"{method} response body");
+                using var doc = JsonDocument.Parse(text);
+                // Clone so the element survives disposing the document.
+                return doc.RootElement.Clone();
+            }
+            catch (OperationCanceledException ex)
+            {
+                throw new TimeoutException(
+                    $"Devtools MCP '{method}' got no response within {limit.TotalMilliseconds:0} ms " +
+                    $"(request timeout {RequestTimeout.TotalSeconds:0} s, fixture budget {FixtureBudget.TotalSeconds:0} s, t={_stages.ElapsedMs} ms).",
+                    ex);
+            }
         }
 
         public void Dispose()
@@ -172,6 +237,13 @@ internal static class DevtoolsFixtures
     /// at least <see cref="SlowStageMs"/>. Elapsed times are in the line itself because the
     /// packaged wrapper replays TAP without per-line timestamps.
     /// </summary>
+    /// <remarks>
+    /// Each line also carries what the process did during the stage: <c>cpu</c> (process CPU
+    /// time, all threads), <c>jit</c> (methods compiled / time compiling, all threads; always
+    /// zero under NativeAOT), <c>asm</c> (assemblies loaded), <c>gc</c> (GC pause time) and
+    /// <c>tp</c> (thread-pool threads / queued work items, at the mark). A stage whose time
+    /// is mostly <c>jit</c> is paying for first use; one with little <c>cpu</c> was waiting.
+    /// </remarks>
     internal sealed class StageClock
     {
         private const long SlowStageMs = 1000;
@@ -179,17 +251,25 @@ internal static class DevtoolsFixtures
         private static int s_clockCount;
 
         private readonly global::System.Diagnostics.Stopwatch _clock = global::System.Diagnostics.Stopwatch.StartNew();
+        private readonly Lock _gate = new();
         private readonly bool _verbose;
         private long _lastMs;
+        private Counters _last = Counters.Now();
 
         private StageClock(bool verbose) => _verbose = verbose;
+
+        internal long ElapsedMs => _clock.ElapsedMilliseconds;
+
+        /// <summary>What is left of <see cref="McpHarness.FixtureBudget"/>; zero or less when spent.</summary>
+        internal TimeSpan RemainingBudget => McpHarness.FixtureBudget - _clock.Elapsed;
 
         private static StageClock Start()
         {
             var verbose = Interlocked.Increment(ref s_clockCount) == 1;
             if (verbose)
             {
-                Console.WriteLine($"# Devtools stage: first MCP fixture in process, system proxy {DescribeSystemProxy()}");
+                Console.WriteLine(
+                    $"# Devtools stage: first MCP fixture in process, system proxy {DescribeSystemProxy()}, {DescribeRuntime()}");
             }
             return new StageClock(verbose);
         }
@@ -215,14 +295,79 @@ internal static class DevtoolsFixtures
             return stages;
         }
 
+        /// <summary>
+        /// Awaits <paramref name="work"/> for what is left of the fixture budget. Throws
+        /// <see cref="TimeoutException"/> if it runs out; the work keeps running.
+        /// </summary>
+        internal async Task WithinBudget(Task work, string stage)
+        {
+            var remaining = RemainingBudget;
+            try
+            {
+                await work.WaitAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+            }
+            catch (TimeoutException) when (!work.IsCompleted)
+            {
+                Mark($"{stage} still running");
+                throw BudgetExceeded(stage);
+            }
+        }
+
+        internal TimeoutException BudgetExceeded(string stage) => new(
+            $"Devtools MCP {stage} did not finish within the {McpHarness.FixtureBudget.TotalSeconds:0} s fixture budget (t={ElapsedMs} ms).");
+
         internal void Mark(string stage)
         {
             var nowMs = _clock.ElapsedMilliseconds;
-            var deltaMs = nowMs - _lastMs;
-            _lastMs = nowMs;
+            var now = Counters.Now();
+            long deltaMs;
+            Counters last;
+            lock (_gate)
+            {
+                deltaMs = nowMs - _lastMs;
+                _lastMs = nowMs;
+                last = _last;
+                _last = now;
+            }
             if (!_verbose && deltaMs < SlowStageMs) return;
-            Console.WriteLine($"# Devtools stage: {stage} +{deltaMs}ms (t={nowMs}ms)");
+            Console.WriteLine($"# Devtools stage: {stage} +{deltaMs}ms (t={nowMs}ms) {now.Since(last)}");
             Console.Out.Flush();
+        }
+
+        private readonly record struct Counters(
+            TimeSpan Cpu, long JitMethods, TimeSpan JitTime, int Assemblies, TimeSpan GcPause, int PoolThreads, long PoolPending)
+        {
+            internal static Counters Now() => new(
+                Environment.CpuUsage.TotalTime,
+                global::System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: false),
+                global::System.Runtime.JitInfo.GetCompilationTime(currentThread: false),
+                AppDomain.CurrentDomain.GetAssemblies().Length,
+                GC.GetTotalPauseDuration(),
+                ThreadPool.ThreadCount,
+                ThreadPool.PendingWorkItemCount);
+
+            internal string Since(Counters before) =>
+                $"cpu=+{(Cpu - before.Cpu).TotalMilliseconds:0}ms " +
+                $"jit=+{JitMethods - before.JitMethods}/+{(JitTime - before.JitTime).TotalMilliseconds:0}ms " +
+                $"asm=+{Assemblies - before.Assemblies} " +
+                $"gc=+{(GcPause - before.GcPause).TotalMilliseconds:0}ms " +
+                $"tp={PoolThreads}/{PoolPending}";
+        }
+
+        /// <summary>
+        /// Whether a CLR profiler is attached (the Coverage lane's <c>dotnet-coverage collect</c>
+        /// sets <c>CORECLR_ENABLE_PROFILING</c>), whether this assembly's JIT optimizer is off
+        /// (Debug), and whether code is JIT-compiled at all (not under NativeAOT).
+        /// </summary>
+        private static string DescribeRuntime()
+        {
+            var profiler = Environment.GetEnvironmentVariable("CORECLR_ENABLE_PROFILING") == "1" ? "on" : "off";
+            var debuggable = Attribute.GetCustomAttribute(
+                typeof(StageClock).Assembly, typeof(global::System.Diagnostics.DebuggableAttribute))
+                as global::System.Diagnostics.DebuggableAttribute;
+            var optimized = debuggable?.IsJITOptimizerDisabled == true ? "off" : "on";
+            var jit = global::System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeCompiled ? "on" : "off";
+            return $"profiler={profiler} optimizer={optimized} jit={jit}";
         }
 
         /// <summary>
@@ -311,7 +456,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             var resp = await mcp.CallAsync("version");
             var result = Result(resp) ?? throw new Exception("missing result");
 
@@ -331,7 +476,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot),
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot),
                 components: new[] { "Alpha", "Beta", nameof(DevtoolsFixtureRoot) });
             var resp = await mcp.CallAsync("components");
             var result = Result(resp) ?? throw new Exception("missing result");
@@ -351,7 +496,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             var resp = await mcp.CallAsync("windows");
             var result = Result(resp) ?? throw new Exception("missing result");
 
@@ -373,7 +518,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             var resp = await mcp.CallAsync("tree", new CallArgs());
             var result = Result(resp) ?? throw new Exception("missing result");
 
@@ -402,7 +547,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             var resp = await mcp.CallAsync("tree", new CallArgs { View = "full" });
             var result = Result(resp) ?? throw new Exception("missing result");
 
@@ -425,7 +570,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             var resp = await mcp.CallAsync("tree", new CallArgs { Selector = "#btn-increment" });
             var result = Result(resp) ?? throw new Exception("missing result");
 
@@ -446,7 +591,7 @@ internal static class DevtoolsFixtures
 
             H.Check("Devtools_Click_InitialCount", H.FindText("count:0") is not null);
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             var resp = await mcp.CallAsync("click", new CallArgs { Selector = "#btn-increment" });
             var result = Result(resp) ?? throw new Exception("missing result");
 
@@ -465,7 +610,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             var resp = await mcp.CallAsync("type", new CallArgs { Selector = "#txt-input", Text = "hello", Clear = true });
             var result = Result(resp) ?? throw new Exception("missing result");
 
@@ -490,7 +635,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             var resp = await mcp.CallAsync("focus", new CallArgs { Selector = "#btn-increment" });
             var result = Result(resp) ?? throw new Exception("missing result");
 
@@ -509,7 +654,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
 
             // Click the delayed button; it bumps count by 10 after ~120ms.
             _ = await mcp.CallAsync("click", new CallArgs { Selector = "#btn-delayed" });
@@ -535,7 +680,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             // Predicate can never become true (count starts at 0, no mutation scheduled).
             var resp = await mcp.CallAsync("waitFor", new CallArgs
             {
@@ -558,7 +703,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             var resp = await mcp.CallAsync("toggle", new CallArgs { Selector = "#chk-accept" });
             var result = Result(resp) ?? throw new Exception("missing result");
 
@@ -581,7 +726,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             var resp = await mcp.CallAsync("invoke", new CallArgs { Selector = "#btn-increment" });
             var result = Result(resp) ?? throw new Exception("missing result");
 
@@ -606,7 +751,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
 
             // Initial read — count is 0.
             var resp = await mcp.CallAsync("state");
@@ -639,15 +784,19 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            var sw = global::System.Diagnostics.Stopwatch.StartNew();
             var resp = await mcp.CallAsync("screenshot", new CallArgs());
             var result = Result(resp);
             if (result is null)
             {
-                // Some CI hosts (headless or off-screen) may refuse PrintWindow —
-                // record the condition instead of flapping the test. The response
-                // shape is still the expected JSON-RPC error envelope.
+                // Some CI hosts (headless or off-screen) may refuse PrintWindow, and on hosted
+                // runners the capture has blocked the UI thread past the server's 10 s dispatcher
+                // bound (issue #1718). Record the condition instead of flapping the test. The
+                // response shape is still the expected JSON-RPC error envelope.
                 var err = Error(resp) ?? throw new Exception("no result and no error");
+                var message = err.TryGetProperty("message", out var m) ? m.GetString() : null;
+                Console.WriteLine($"# Devtools screenshot returned an error after {sw.ElapsedMilliseconds}ms: {message}");
                 H.Check("Devtools_Screenshot_ErrorHasCode",
                     err.TryGetProperty("code", out _));
                 return;
@@ -700,7 +849,7 @@ internal static class DevtoolsFixtures
             host.Mount(root);
             await Harness.Render(50);
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(ScrollAndSelectRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(ScrollAndSelectRoot));
             var resp = await mcp.CallAsync("select", new CallArgs
             {
                 Selector = "#lv-items",
@@ -726,7 +875,7 @@ internal static class DevtoolsFixtures
             host.Mount(root);
             await Harness.Render(50);
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(ScrollAndSelectRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(ScrollAndSelectRoot));
 
             // "to" path — should scroll a far row into view. The selftest window
             // may be sized such that all rows already fit; in that case the
@@ -798,7 +947,7 @@ internal static class DevtoolsFixtures
                 "reactor-devtools-selftest",
                 Guid.NewGuid().ToString("N"));
             using var logger = new DevtoolsLogger(tempDir, pid: Environment.ProcessId, DevtoolsLogLevel.Call);
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot), logger: logger);
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot), logger: logger);
 
             // Spec §4.7: 100 tool calls produce 100 log lines with monotonic
             // timestamps and non-negative latencies. `version` is the cheapest
@@ -862,7 +1011,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             var resp = await mcp.CallAsync("click", new CallArgs { Selector = "#does-not-exist" });
             var err = Error(resp) ?? throw new Exception("expected error envelope");
 
@@ -888,7 +1037,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             var resp = await mcp.CallAsync("click", new CallArgs { Selector = "[name='Increment']" });
             var result = Result(resp) ?? throw new Exception("expected result; got " + resp);
 
@@ -930,7 +1079,7 @@ internal static class DevtoolsFixtures
             host.Mount(root);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(TwoTextBoxesRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(TwoTextBoxesRoot));
             var resp = await mcp.CallAsync("tree", new CallArgs());
             var result = Result(resp) ?? throw new Exception("missing result");
 
@@ -957,7 +1106,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
             var resp = await mcp.CallAsync("fire", new CallArgs
             {
                 Component = nameof(DevtoolsFixtureRoot),
@@ -989,7 +1138,7 @@ internal static class DevtoolsFixtures
                 "reactor-devtools-selftest",
                 Guid.NewGuid().ToString("N"));
             using var logger = new DevtoolsLogger(tempDir, pid: Environment.ProcessId, DevtoolsLogLevel.Call);
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot), logger: logger);
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot), logger: logger);
 
             var resp = await mcp.CallAsync("waitFor", new CallArgs
             {
@@ -1049,7 +1198,7 @@ internal static class DevtoolsFixtures
                 return false;
             }
 
-            using var mcp = new McpHarness(
+            using var mcp = await McpHarness.CreateAsync(
                 H.Window,
                 () => root,
                 nameof(DevtoolsFixtureRoot),
@@ -1117,7 +1266,7 @@ internal static class DevtoolsFixtures
             host.Mount(root);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(FireFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(FireFixtureRoot));
             var resp = await mcp.CallAsync("fire", new CallArgs
             {
                 Component = nameof(FireFixtureRoot),
@@ -1222,7 +1371,7 @@ internal static class DevtoolsFixtures
             H.SetContent(border);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => null, nameof(PropertyToolsRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => null, nameof(PropertyToolsRoot));
 
             H.Check("Devtools_PropButton_Found", button is not null);
 
@@ -1332,7 +1481,7 @@ internal static class DevtoolsFixtures
             H.SetContent(new Border { Child = button });
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => null, nameof(PropertyToolsRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => null, nameof(PropertyToolsRoot));
 
             // Each check reads its response through `is { }` rather than `?? throw`, so a
             // tool that regresses to an error envelope fails that one assertion instead
@@ -1772,7 +1921,7 @@ internal static class DevtoolsFixtures
             var root = MountRoot(H);
             await Harness.Render();
 
-            using var mcp = new McpHarness(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
 
             var envelope = new McpInitializeEnvelope("2.0", 1, "initialize",
                 new McpInitializeParams(
