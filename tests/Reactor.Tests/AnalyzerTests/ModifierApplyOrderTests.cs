@@ -225,8 +225,14 @@ public class ModifierApplyOrderTests
         return order;
     }
 
-    internal static List<string> ReadAccessibilityApplyOrder() =>
-        ReadFields(ReconcilerSource.Methods("ApplyAccessibilityModifiers").Single(), "a");
+    internal static List<string> ReadAccessibilityApplyOrder()
+    {
+        // The entry calls the generated ApplyAccessibilityPropertyModifiers first (spec 067 layer 7);
+        // the walk follows it in place, so its arms keep their position before LabeledBy.
+        var family = ReconcilerSource.ApplyAccessibilityFamily().ToDictionary(m => m.Identifier.Text, StringComparer.Ordinal);
+        return ReadOrder(family[ReconcilerSource.ApplyAccessibilityModifiersName], "a", family)
+            .Where(o => !o.StartsWith('→')).ToList();
+    }
 
     private static List<string> ReadFields(MethodDeclarationSyntax method, string bag)
     {
@@ -235,7 +241,7 @@ public class ModifierApplyOrderTests
         return order.Where(o => !o.StartsWith('→')).ToList();
     }
 
-    // Field reads are deduplicated per helper called from ApplyModifiers, including the helpers it
+    // Field reads are deduplicated per helper called from ApplyModifiers (or ApplyAccessibilityModifiers), including the helpers it
     // calls in turn (an arm reads its field several times, and a resolver hands its result to a
     // generated write helper that reads the same fields, spec 067 layer 4). Every call ApplyModifiers
     // makes and every handoff is recorded each time it happens, so a second call to a helper or
@@ -245,7 +251,7 @@ public class ModifierApplyOrderTests
         List<string> order, HashSet<string>? callerSeen = null)
     {
         var seen = callerSeen ?? new HashSet<string>(StringComparer.Ordinal);
-        var isEntry = method.Identifier.Text == ReconcilerSource.ApplyModifiersName;
+        var isEntry = method.Identifier.Text is ReconcilerSource.ApplyModifiersName or ReconcilerSource.ApplyAccessibilityModifiersName;
         var nestedCalls = new HashSet<string>(StringComparer.Ordinal);
         SyntaxNode body = (SyntaxNode?)method.Body ?? method.ExpressionBody!;
         bool ShouldDescend(SyntaxNode node) => !DeclaresParameter(node, bag);
