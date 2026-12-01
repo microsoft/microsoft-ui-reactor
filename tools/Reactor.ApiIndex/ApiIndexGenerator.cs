@@ -84,7 +84,7 @@ public static class ApiIndexGenerator
         if (advanced is not null)
         {
             sb.AppendLine("# Optional package: Microsoft.UI.Reactor.Advanced");
-            sb.AppendLine("# Advanced factories: using static Microsoft.UI.Reactor.Advanced.Factories;");
+            sb.AppendLine("# Advanced factories: using static Microsoft.UI.Reactor.Advanced.Factories; (and the subsystem Factories classes listed below)");
             sb.AppendLine();
             EmitFactories(advanced, sb, "Advanced factories");
             EmitModifiers(advanced, sb, "Advanced modifiers");
@@ -100,24 +100,46 @@ public static class ApiIndexGenerator
     [RequiresUnreferencedCode(ReflectionJustification)]
     static void EmitFactories(Assembly asm, StringBuilder sb, string heading = "Factories")
     {
-        var factories = asm.GetType(CoreFactoriesTypeFullName) ?? asm.GetType(AdvancedFactoriesTypeFullName);
-        if (factories is null) return;
+        var classes = FactoryClasses(asm);
+        if (classes.Count == 0) return;
 
         sb.AppendLine("## " + heading);
-        sb.AppendLine($"# All in `{factories.FullName}` — `using static {factories.FullName};`");
-        sb.AppendLine();
+        // A package can keep a subsystem's factories in their own class (Microsoft.UI.Reactor.Toolkit.Factories)
+        // so using them roots nothing else; each class gets its own import line.
+        foreach (var factories in classes)
+        {
+            sb.AppendLine($"# All in `{factories.FullName}` — `using static {factories.FullName};`");
+            sb.AppendLine();
 
-        var methods = factories
-            .GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Where(m => !m.IsSpecialName)
-            .Where(m => !IsObsolete(m))
-            .Select(FormatMethod)
-            .Distinct()
-            .OrderBy(s => s, StringComparer.Ordinal);
+            var methods = factories
+                .GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .Where(m => !m.IsSpecialName)
+                .Where(m => !IsObsolete(m))
+                .Select(FormatMethod)
+                .Distinct()
+                .OrderBy(s => s, StringComparer.Ordinal);
 
-        foreach (var line in methods) sb.AppendLine(line);
-        sb.AppendLine();
+            foreach (var line in methods) sb.AppendLine(line);
+            sb.AppendLine();
+        }
     }
+
+    // The core Factories class, or every public static `Factories` class of an extension package,
+    // its root Microsoft.UI.Reactor.Advanced.Factories first.
+    [RequiresUnreferencedCode(ReflectionJustification)]
+    static List<Type> FactoryClasses(Assembly asm)
+    {
+        if (asm.GetType(CoreFactoriesTypeFullName) is { } core) return [core];
+        return asm.GetExportedTypes()
+            .Where(IsFactoriesClass)
+            .OrderBy(t => t.FullName == AdvancedFactoriesTypeFullName ? 0 : 1)
+            .ThenBy(t => t.FullName, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    static bool IsFactoriesClass(Type t) =>
+        t is { Name: "Factories", IsClass: true, IsAbstract: true, IsSealed: true }
+        && t.Namespace?.StartsWith("Microsoft.UI.Reactor", StringComparison.Ordinal) == true;
 
     [RequiresUnreferencedCode(ReflectionJustification)]
     static void EmitModifiers(Assembly asm, StringBuilder sb, string heading = "Modifiers")
@@ -379,7 +401,7 @@ public static class ApiIndexGenerator
 
     static bool IsIndexablePublicType(Type t)
     {
-        if (t.FullName is CoreFactoriesTypeFullName or AdvancedFactoriesTypeFullName) return false;
+        if (IsFactoriesClass(t)) return false;
         if (t.IsEnum) return false;
         if (typeof(Delegate).IsAssignableFrom(t)) return false;
         if (t.Name.Contains('<') || t.Name.Contains('>')) return false; // compiler-generated

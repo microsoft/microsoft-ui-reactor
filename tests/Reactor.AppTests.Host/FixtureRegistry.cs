@@ -92,6 +92,9 @@ internal static class FixtureRegistry
         // re-render rebuild-clobber that collapsed expanded categories)
         ("NavigationView_Hierarchical", static ctx => NavigationViewE2EFixtures.HierarchicalNav(ctx)),
 
+        // Toolkit SettingsCard / SettingsExpander under real input (spec 065, issue #1505)
+        ("SettingsCard_E2E", static ctx => SettingsCardE2EFixtures.Scene(ctx)),
+
         // Observable
         ("Observable_UseObservable_Rerender", static ctx => ObservableFixtures.UseObservable_Rerender(ctx)),
         ("Observable_UseObservable_ExternalMutation", static ctx => ObservableFixtures.UseObservable_ExternalMutation(ctx)),

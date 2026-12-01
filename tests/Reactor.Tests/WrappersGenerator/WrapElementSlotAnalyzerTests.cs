@@ -33,6 +33,7 @@ namespace Microsoft.UI.Reactor.Wrappers
     {
         public WrapElementSlotAttribute(string property) { }
         public string? ControlProperty { get; set; }
+        public string? TextProperty { get; set; }
     }
 }
 namespace Microsoft.UI.Xaml { public class UIElement { } }
@@ -117,6 +118,27 @@ partial class HolderElement { }
     public Task Contextual_Keyword_Slot_Name_Is_Clean() => Verify(@"
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Microsoft.UI.Xaml.Controls.Holder))]
 [Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""value"", ControlProperty = ""HeaderIcon"")]
+partial class HolderElement { }
+");
+
+    [Fact]
+    public Task TextProperty_On_Object_Typed_Property_Is_Clean() => Verify(@"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(Microsoft.UI.Xaml.Controls.Holder))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""BannerContent"", ControlProperty = ""Banner"", TextProperty = ""BannerText"")]
+partial class HolderElement { }
+");
+
+    [Fact]
+    public Task TextProperty_On_Element_Typed_Property_Errors() => Verify(@"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Microsoft.UI.Xaml.Controls.Holder))]
+[{|REACTORGEN017:Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""HeaderIcon"", TextProperty = ""IconText"")|}]
+partial class HolderElement { }
+");
+
+    [Fact]
+    public Task Invalid_TextProperty_Name_Errors() => Verify(@"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Microsoft.UI.Xaml.Controls.Holder))]
+[{|REACTORGEN015:Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""BannerContent"", ControlProperty = ""Banner"", TextProperty = ""Bad-Name"")|}]
 partial class HolderElement { }
 ");
 }

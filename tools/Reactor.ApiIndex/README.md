@@ -11,7 +11,8 @@ is the sibling `tools/Reactor.SignaturesGen`, and `ApiIndexGeneratorTests` drive
 Core sections retain their existing ordering and signatures. The optional
 `Microsoft.UI.Reactor.Advanced` package has separate **Advanced factories, modifiers,
 hooks, enums and public types** sections. Advanced factories use
-`using static Microsoft.UI.Reactor.Advanced.Factories;`; Element and RenderContext
+`using static Microsoft.UI.Reactor.Advanced.Factories;`, except a subsystem that keeps its own
+`Factories` class (`Microsoft.UI.Reactor.Toolkit.Factories`), listed under its own import line; Element and RenderContext
 extensions belong to the modifier and hook sections rather than being duplicated
 under their declaring public types. The single-assembly `Generate(core)` overload
 still emits only the core index.

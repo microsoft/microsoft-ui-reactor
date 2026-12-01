@@ -45,6 +45,9 @@ public sealed class ApiIndexGeneratorTests
         Assert.Contains("# All in `Microsoft.UI.Reactor.Advanced.Factories` — `using static Microsoft.UI.Reactor.Advanced.Factories;`", factories);
         Assert.Contains("Markdown(string markdown) → Element", factories);
         Assert.Contains("Markdown(string markdown, MarkdownOptions options) → Element", factories);
+        // A subsystem with its own Factories class gets its own import line in the same section.
+        Assert.Contains("# All in `Microsoft.UI.Reactor.Toolkit.Factories` — `using static Microsoft.UI.Reactor.Toolkit.Factories;`", factories);
+        Assert.Contains("SettingsCard(Command command) → SettingsCardElement", factories);
         Assert.Contains("Win2DAnimatedCanvasElement.TargetFps(double fps) → Win2DAnimatedCanvasElement",
             SectionLines(output, "## Advanced modifiers", "## Advanced hooks"));
         Assert.Contains("RenderContext.UseDockHost() → DockHostModel",

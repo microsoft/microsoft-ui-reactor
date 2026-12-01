@@ -433,7 +433,8 @@
         { "file": "reference/elements/interop.md", "label": "Interop" },
         { "file": "reference/elements/data-grid.md", "label": "Data grid" },
         { "file": "reference/elements/docking.md", "label": "Docking" },
-        { "file": "reference/elements/win2d.md", "label": "Win2D canvas" }
+        { "file": "reference/elements/win2d.md", "label": "Win2D canvas" },
+        { "file": "reference/elements/settings.md", "label": "Settings cards" }
       ]
     },
     { "dir": "reference/03-elements/01-(types)", "title": "Types", "glob": "reference/elements/*.md" },
@@ -458,7 +459,8 @@
         { "file": "reference/factories/interop.md", "label": "Interop" },
         { "file": "reference/factories/data-grid.md", "label": "Data grid" },
         { "file": "reference/factories/markdown.md", "label": "Markdown" },
-        { "file": "reference/factories/win2d.md", "label": "Win2D canvas" }
+        { "file": "reference/factories/win2d.md", "label": "Win2D canvas" },
+        { "file": "reference/factories/settings.md", "label": "Settings cards" }
       ],
       "glob": "reference/factories/*.md"
     },
@@ -501,7 +503,8 @@
         { "file": "reference/modifiers/forms.md", "label": "Forms" },
         { "file": "reference/modifiers/interop.md", "label": "Interop" },
         { "file": "reference/modifiers/docking.md", "label": "Docking" },
-        { "file": "reference/modifiers/win2d.md", "label": "Win2D canvas" }
+        { "file": "reference/modifiers/win2d.md", "label": "Win2D canvas" },
+        { "file": "reference/modifiers/settings.md", "label": "Settings cards" }
       ]
     },
     { "dir": "reference/05-modifiers/03-(types)", "title": "Types", "glob": "reference/modifiers/*.md" },

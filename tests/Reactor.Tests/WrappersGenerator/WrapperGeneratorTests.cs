@@ -1952,4 +1952,79 @@ public partial record SlotControlElement;
 
         Assert.Empty(result.Diagnostics);
     }
+
+    [Fact]
+    public void WrapElementSlot_TextProperty_FullWrapper_Declares_Text_And_Writes_It_While_Slot_Is_Null()
+    {
+        // TextProperty shares the object-typed control property between a string and an
+        // element: the element wins, otherwise the string is written natively.
+        var result = Run(Stubs + SlotStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""BannerContent"", ControlProperty = ""Banner"", TextProperty = ""BannerText"")]
+public partial record SlotControlElement;
+");
+        var src = WrapperFor(result, "SlotControlElement");
+
+        Assert.Contains("public string? BannerText { get; init; }", src);
+        Assert.Contains("string? bannerText = null", src);
+        Assert.Contains("BannerText = bannerText", src);
+        Assert.Contains("if (e.BannerContent is not null) c.Banner = ctx.MountChild(e.BannerContent)!;", src);
+        Assert.Contains("else if (e.BannerText is not null) c.Banner = e.BannerText;", src);
+        // Text-only updates write only on change; a string in the slot is never treated as a child.
+        Assert.Contains("var __existing = __o.BannerContent is null ? null : c.Banner as global::Microsoft.UI.Xaml.UIElement;", src);
+        Assert.Contains("else if (__o.BannerText == __n.BannerText) return;", src);
+        Assert.Contains("c.Banner = __n.BannerText!;", src);
+        // Neither the text nor the slot target surfaces as a value prop.
+        Assert.DoesNotContain("c.Banner = v", src);
+        Assert.DoesNotContain("public object? Banner", src);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapElementSlot_TextProperty_DescriptorOnly_Uses_The_Record_Text()
+    {
+        var result = Run(Stubs + SlotStubs + @"
+namespace Microsoft.UI.Reactor.Core { public abstract record Element; }
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(App.SlotControl))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""BannerContent"", ControlProperty = ""Banner"", TextProperty = ""Banner"")]
+public partial record SlotControlElement(string? Banner) : Microsoft.UI.Reactor.Core.Element
+{
+    public Microsoft.UI.Reactor.Core.Element? Content { get; init; }
+    public Microsoft.UI.Reactor.Core.Element? BannerContent { get; init; }
+}
+");
+        var src = DescriptorFor(result, "SlotControlElement");
+
+        Assert.Contains("else if (e.Banner is not null) c.Banner = e.Banner;", src);
+        Assert.DoesNotContain("{ get; init; }", src);
+        // The record's string Banner is the slot's text, not an auto-mapped value prop.
+        Assert.DoesNotContain("OneWayConditional<string>(static e => e.Banner", src);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void DescriptorOnly_Nullable_Items_Coalesce_To_Empty()
+    {
+        var result = Run(Stubs + @"
+#nullable enable
+namespace Microsoft.UI.Reactor.Core { public abstract record Element; }
+namespace App
+{
+    public class ListControl : Microsoft.UI.Xaml.Controls.Control
+    {
+        public System.Collections.Generic.IList<object> Items { get; set; }
+    }
+}
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(App.ListControl))]
+public partial record ListControlElement(Microsoft.UI.Reactor.Core.Element[]? Items) : Microsoft.UI.Reactor.Core.Element;
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(App.ListControl))]
+public partial record StrictListElement(Microsoft.UI.Reactor.Core.Element[] Items) : Microsoft.UI.Reactor.Core.Element;
+");
+
+        Assert.Contains("GetItems:      static e => e.Items ?? global::System.Array.Empty<object>(),",
+            DescriptorFor(result, "ListControlElement"));
+        Assert.Contains("GetItems:      static e => e.Items,", DescriptorFor(result, "StrictListElement"));
+    }
 }

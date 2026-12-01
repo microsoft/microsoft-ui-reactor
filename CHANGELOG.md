@@ -28,6 +28,25 @@ Conventions for contributors:
 
 ### Added
 
+- **`SettingsCard` and `SettingsExpander` ship in `Microsoft.UI.Reactor.Advanced` (spec 065,
+  issue #1505).** `using static Microsoft.UI.Reactor.Toolkit.Factories;` gives
+  `SettingsCard(header, description, icon, content, onClick)`, its `Element` and `Command`
+  overloads, and `SettingsExpander(header, description, icon, content, isExpanded,
+  onIsExpandedChanged, items)`, with `.ContentAlignment`, `.ActionIcon`, `.ActionIconToolTip`,
+  `.ActionIconVisible`, `.Click`, `.ItemsHeader`, `.ItemsFooter`, `.IsExpandedChanged` and `.Set`.
+  They render the Windows Community Toolkit's own controls, so `Microsoft.UI.Reactor.Advanced` now
+  depends on `CommunityToolkit.WinUI.Controls.SettingsControls`; the core package does not. A
+  clickable card also gets the UI Automation Invoke pattern the Toolkit's peer is missing
+  (CommunityToolkit/Windows#391). The elements are generated with `[GenerateReactorDescriptor]`.
+
+- **Wrapper generator: text-or-element slots and descriptor-mode metadata registration (spec 058).**
+  `[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]` writes the
+  string while the element is null, so an `object` property such as a Toolkit `Header` keeps its
+  native string behavior (`REACTORGEN017` rejects a non-`object` target).
+  `[GenerateReactorDescriptor(..., RegisterAssembly = true)]` registers a third-party control's XAML
+  metadata, including for a library's own subclass of that control. A descriptor for a non-public
+  control is generated `internal`, and a nullable `Items` record member maps to an empty list.
+
 - **`.TransformOrigin(x, y)` sets a size-relative pivot for `.Scale()` and `.Rotation()` (spec 066
   §8, issue #773).** `(0.5f, 0.5f)` is the centre. The pivot is a compositor expression on the
   element's visual size, so it follows resizes, and hit-testing and UI Automation bounds honour it. It

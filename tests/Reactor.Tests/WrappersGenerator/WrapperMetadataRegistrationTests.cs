@@ -60,6 +60,10 @@ public class WrapperMetadataRegistrationTests
         result.GeneratedTrees.Single(t => Path.GetFileName(t.FilePath) == $"{name}.Wrapper.g.cs")
             .GetText(TestContext.Current.CancellationToken).ToString();
 
+    private static string Descriptor(GeneratorDriverRunResult result, string name) =>
+        result.GeneratedTrees.Single(t => Path.GetFileName(t.FilePath) == $"{name}.Descriptor.g.cs")
+            .GetText(TestContext.Current.CancellationToken).ToString();
+
     [Fact]
     public void ReferencedProviders_AreStaticallyConstructed_ForEachWrappersOwnLibrary()
     {
@@ -147,6 +151,44 @@ public class WrapperMetadataRegistrationTests
 
         Assert.All(result.GeneratedTrees, tree => Assert.DoesNotContain("RegisterControlAssembly",
             tree.GetText(TestContext.Current.CancellationToken).ToString()));
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void DescriptorOnly_RegisterAssemblyOptIn_RegistersTheControlsProvider()
+    {
+        var result = Run("""
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(Lib.TestControl), RegisterAssembly = true)]
+            public partial record DescriptorElement : Microsoft.UI.Reactor.Core.Element
+            {
+                public Action<Lib.TestControl>[] Setters { get; init; } = [];
+            }
+            """, Library("Lib", "public class Provider " + ProviderBody));
+
+        var source = Descriptor(result, "DescriptorElement");
+        Assert.Contains("RegisterControlAssembly(new global::Lib.Provider())", source);
+        Assert.Contains("public static readonly", source);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void SourceSubclass_RegistersItsBaseLibrarysProvider_AndKeepsTheDescriptorInternal()
+    {
+        // A library's internal subclass of a third-party control has no XAML of its own; the
+        // default style lives with the base control.
+        var result = Run("""
+            internal sealed class LocalControl : Lib.TestControl {}
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(LocalControl), RegisterAssembly = true)]
+            public partial record DescriptorElement : Microsoft.UI.Reactor.Core.Element
+            {
+                internal Action<LocalControl>[] Setters { get; init; } = [];
+            }
+            """, Library("Lib", "public class Provider " + ProviderBody));
+
+        var source = Descriptor(result, "DescriptorElement");
+        Assert.Contains("RegisterControlAssembly(new global::Lib.Provider())", source);
+        Assert.DoesNotContain("TryRegisterControlAssembly", source);
+        Assert.Contains("internal static readonly", source);
         Assert.Empty(result.Diagnostics);
     }
 

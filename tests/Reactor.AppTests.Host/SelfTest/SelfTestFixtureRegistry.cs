@@ -769,6 +769,12 @@ internal static class SelfTestFixtureRegistry
         ("WrapElementSlot_TabStripHeaderMountUpdateRemove", static harness => new WrapElementSlotFixtures.TabStripHeaderMountUpdateRemove(harness)),
         ("TabViewFill_ToggleFillContentArea", static harness => new TabViewFillContentAreaFixtures.ToggleFillContentArea(harness)),
         ("TabViewFill_ExplicitAlignmentWins", static harness => new TabViewFillContentAreaFixtures.ExplicitAlignmentWins(harness)),
+        // Spec 065 / issue #1505 — the Toolkit SettingsCard / SettingsExpander wrappers (Reactor.Advanced).
+        ("ToolkitSettings_CardMount", static harness => new ToolkitSettingsCardMountFixture(harness)),
+        ("ToolkitSettings_CardClickable", static harness => new ToolkitSettingsCardClickableFixture(harness)),
+        ("ToolkitSettings_CardCommand", static harness => new ToolkitSettingsCardCommandFixture(harness)),
+        ("ToolkitSettings_CardLayout", static harness => new ToolkitSettingsCardLayoutFixture(harness)),
+        ("ToolkitSettings_Expander", static harness => new ToolkitSettingsExpanderFixture(harness)),
         // Modifier and event handler tests
         ("ModifierEvent_EventHandlers", static harness => new ModifierEventFixtures.EventHandlerModifiers(harness)),
         ("ModifierEvent_Brushes", static harness => new ModifierEventFixtures.BrushModifiers(harness)),

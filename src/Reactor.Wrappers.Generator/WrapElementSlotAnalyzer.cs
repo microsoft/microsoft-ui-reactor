@@ -15,7 +15,10 @@ namespace Microsoft.UI.Reactor.Wrappers.Generator;
 /// <c>UIElement</c> (i.e. <c>object</c> or a <c>UIElement</c>-derived type); otherwise the
 /// generated assignment can never succeed.</item>
 /// <item>REACTORGEN015 — the element-facing slot property name (the attribute's first
-/// argument) must be a valid C# identifier, since it becomes a generated member name.</item>
+/// argument) must be a valid C# identifier, since it becomes a generated member name.
+/// The same holds for <c>TextProperty</c>.</item>
+/// <item>REACTORGEN017 — a <c>TextProperty</c> writes a string into the control property,
+/// so that property must be <c>object</c>-typed.</item>
 /// </list>
 /// Applies under both <c>[GenerateReactorWrapper]</c> and <c>[GenerateReactorDescriptor]</c>.
 /// </summary>
@@ -50,8 +53,16 @@ public sealed class WrapElementSlotAnalyzer : DiagnosticAnalyzer
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor TextNeedsObject = new(
+        id: "REACTORGEN017",
+        title: "WrapElementSlot TextProperty needs an object-typed control property",
+        messageFormat: "WrapElementSlot TextProperty '{0}' writes a string to '{1}' on control '{2}', whose type '{3}' is not object",
+        category: "Reactor.Wrappers",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        ImmutableArray.Create(UnknownProperty, NotElementTyped, InvalidSlotName);
+        ImmutableArray.Create(UnknownProperty, NotElementTyped, InvalidSlotName, TextNeedsObject);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -82,14 +93,23 @@ public sealed class WrapElementSlotAnalyzer : DiagnosticAnalyzer
         {
             var slotName = (string)a.ConstructorArguments[0].Value!;
             var controlProp = slotName;
-            foreach (var na in a.NamedArguments.Where(na => na.Key == "ControlProperty" && na.Value.Value is string))
-                controlProp = (string)na.Value.Value!;
+            string? textProp = null;
+            foreach (var na in a.NamedArguments)
+            {
+                if (na.Key == "ControlProperty" && na.Value.Value is string cp) controlProp = cp;
+                else if (na.Key == "TextProperty" && na.Value.Value is string tp) textProp = tp;
+            }
 
             var loc = a.ApplicationSyntaxReference?.GetSyntax(ctx.CancellationToken).GetLocation() ?? Location.None;
 
             if (!IsValidIdentifier(slotName))
             {
                 ctx.ReportDiagnostic(Diagnostic.Create(InvalidSlotName, loc, slotName));
+                continue;
+            }
+            if (textProp is not null && !IsValidIdentifier(textProp))
+            {
+                ctx.ReportDiagnostic(Diagnostic.Create(InvalidSlotName, loc, textProp));
                 continue;
             }
 
@@ -102,6 +122,9 @@ public sealed class WrapElementSlotAnalyzer : DiagnosticAnalyzer
             if (!IsElementAssignable(prop.Type))
                 ctx.ReportDiagnostic(Diagnostic.Create(
                     NotElementTyped, loc, controlProp, control.Name, prop.Type.ToDisplayString()));
+            else if (textProp is not null && prop.Type.SpecialType != SpecialType.System_Object)
+                ctx.ReportDiagnostic(Diagnostic.Create(
+                    TextNeedsObject, loc, textProp, controlProp, control.Name, prop.Type.ToDisplayString()));
         }
     }
 

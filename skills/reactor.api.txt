@@ -6602,7 +6602,7 @@ GetHashCode() → int
 ToString() → string
 
 # Optional package: Microsoft.UI.Reactor.Advanced
-# Advanced factories: using static Microsoft.UI.Reactor.Advanced.Factories;
+# Advanced factories: using static Microsoft.UI.Reactor.Advanced.Factories; (and the subsystem Factories classes listed below)
 
 ## Advanced factories
 # All in `Microsoft.UI.Reactor.Advanced.Factories` — `using static Microsoft.UI.Reactor.Advanced.Factories;`
@@ -6617,6 +6617,14 @@ Win2DAnimatedCanvas(Action<CanvasAnimatedUpdateEventArgs, object> onUpdate, Acti
 Win2DCanvas(Action<CanvasDrawingSession, CanvasDrawEventArgs> onDraw, Func<CanvasControl, Task> onCreateResources, object redrawKey = null) → Win2DCanvasElement
 Win2DCanvas(Action<CanvasDrawingSession, CanvasDrawEventArgs> onDraw, object redrawKey = null) → Win2DCanvasElement
 Win2DVirtualCanvas(Action<CanvasDrawingSession, Rect> onRegionDraw, Size contentSize) → Win2DVirtualCanvasElement
+
+# All in `Microsoft.UI.Reactor.Toolkit.Factories` — `using static Microsoft.UI.Reactor.Toolkit.Factories;`
+
+SettingsCard(Command command) → SettingsCardElement
+SettingsCard(Element header, Element description = null, IconData icon = null, Element content = null, Action onClick = null) → SettingsCardElement
+SettingsCard(string header, string description = null, IconData icon = null, Element content = null, Action onClick = null) → SettingsCardElement
+SettingsExpander(Element header, Element description = null, IconData icon = null, Element content = null, Optional<bool> isExpanded = default, Action<bool> onIsExpandedChanged = null, Element[] items = null) → SettingsExpanderElement
+SettingsExpander(string header, string description = null, IconData icon = null, Element content = null, Optional<bool> isExpanded = default, Action<bool> onIsExpandedChanged = null, Element[] items = null) → SettingsExpanderElement
 
 ## Advanced modifiers (extension methods on Element)
 # Fluent — preserves concrete element type. Type-specific sugar (e.g. .Bold()
@@ -6643,6 +6651,16 @@ DockManager.ToolWindowClosed(Action<DockToolWindowClosedEventArgs> handler) → 
 DockManager.ToolWindowClosing(Action<DockToolWindowClosingEventArgs> handler) → DockManager
 DockManager.ToolWindowHidden(Action<DockToolWindowHiddenEventArgs> handler) → DockManager
 DockManager.ToolWindowHiding(Action<DockToolWindowHidingEventArgs> handler) → DockManager
+SettingsCardElement.ActionIcon(IconData icon) → SettingsCardElement
+SettingsCardElement.ActionIconToolTip(string toolTip) → SettingsCardElement
+SettingsCardElement.ActionIconVisible(bool visible) → SettingsCardElement
+SettingsCardElement.Click(Action handler) → SettingsCardElement
+SettingsCardElement.ContentAlignment(SettingsCardContentAlignment alignment) → SettingsCardElement
+SettingsCardElement.Set(Action<SettingsCard> configure) → SettingsCardElement
+SettingsExpanderElement.IsExpandedChanged(Action<bool> handler) → SettingsExpanderElement
+SettingsExpanderElement.ItemsFooter(Element footer) → SettingsExpanderElement
+SettingsExpanderElement.ItemsHeader(Element header) → SettingsExpanderElement
+SettingsExpanderElement.Set(Action<SettingsExpander> configure) → SettingsExpanderElement
 Win2DAnimatedCanvasElement.ClearColor(Color color) → Win2DAnimatedCanvasElement
 Win2DAnimatedCanvasElement.Paused(bool paused = true) → Win2DAnimatedCanvasElement
 Win2DAnimatedCanvasElement.Set(Action<CanvasAnimatedControl> setter) → Win2DAnimatedCanvasElement
@@ -6694,6 +6712,7 @@ MarkdownBlockType { Doc, Quote, Ul, Ol, Li, Hr, H, Code, Html, P, Table, Thead, 
 MarkdownParserFlags { None, DialectCommonMark, CollapseWhitespace, PermissiveAtxHeaders, PermissiveUrlAutolinks, PermissiveEmailAutolinks, NoIndentedCodeBlocks, NoHtmlBlocks, NoHtmlSpans, NoHtml, Tables, Strikethrough, PermissiveWwwAutolinks, PermissiveAutolinks, TaskLists, DialectGitHub, LatexMathSpans, WikiLinks, Underline, HardSoftBreaks }
 MarkdownSpanType { Em, Strong, A, Img, Code, Del, LatexMath, LatexMathDisplay, WikiLink, U }
 MarkdownTextType { Normal, NullChar, Br, SoftBr, Entity, Code, Html, LatexMath }
+SettingsCardContentAlignment { Right, Left, Vertical }
 
 ## Advanced public types (ctors / properties / methods / events)
 # Every public type not already covered above. Members alphabetized within
@@ -8298,6 +8317,47 @@ int Depth { get; }
 int Height { get; }
 string Id { get; init; }
 string Label { get; set; }
+
+### record SettingsCardElement
+new(string Header, string Description = null, IconData Icon = null, Element Content = null, Action OnClick = null)
+Action OnClick { get; init; }
+Command Command { get; init; }
+Element Content { get; init; }
+Element DescriptionContent { get; init; }
+Element HeaderContent { get; init; }
+IconData ActionIcon { get; init; }
+IconData Icon { get; init; }
+SettingsCardContentAlignment ContentAlignment { get; init; }
+bool IsActionIconVisible { get; init; }
+string ActionIconToolTip { get; init; }
+string Description { get; init; }
+string Header { get; init; }
+Deconstruct(ref string Header, ref string Description, ref IconData Icon, ref Element Content, ref Action OnClick) → void
+Equals(Element other) → bool
+Equals(SettingsCardElement other) → bool
+Equals(object obj) → bool
+GetHashCode() → int
+ToString() → string
+
+### record SettingsExpanderElement
+new(string Header, string Description = null, IconData Icon = null, Element Content = null, Optional<bool> IsExpanded = default, Action<bool> OnIsExpandedChanged = null, Element[] Items = null)
+Action<bool> OnIsExpandedChanged { get; init; }
+Element Content { get; init; }
+Element DescriptionContent { get; init; }
+Element HeaderContent { get; init; }
+Element ItemsFooter { get; init; }
+Element ItemsHeader { get; init; }
+Element[] Items { get; init; }
+IconData Icon { get; init; }
+Optional<bool> IsExpanded { get; init; }
+string Description { get; init; }
+string Header { get; init; }
+Deconstruct(ref string Header, ref string Description, ref IconData Icon, ref Element Content, ref Optional<bool> IsExpanded, ref Action<bool> OnIsExpandedChanged, ref Element[] Items) → void
+Equals(Element other) → bool
+Equals(SettingsExpanderElement other) → bool
+Equals(object obj) → bool
+GetHashCode() → int
+ToString() → string
 
 ### static class StackGenerator
 Create<T>() → StackGenerator<T>

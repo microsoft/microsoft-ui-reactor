@@ -27,3 +27,4 @@ Add `using static Microsoft.UI.Reactor.Factories;` and call these methods to bui
 | [Data grid](data-grid.md) | The data grid and its column factories, from the Microsoft.UI.Reactor.Advanced package. |
 | [Markdown](markdown.md) | Rendered Markdown, from the Microsoft.UI.Reactor.Advanced package. |
 | [Win2D canvas](win2d.md) | Win2D drawing surfaces, from the Microsoft.UI.Reactor.Advanced package. |
+| [Settings cards](settings.md) | The Windows Community Toolkit's SettingsCard and SettingsExpander, from the Microsoft.UI.Reactor.Advanced package. |

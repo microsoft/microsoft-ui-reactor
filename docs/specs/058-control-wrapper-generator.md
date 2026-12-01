@@ -147,7 +147,7 @@ Mapping each `ControlDescriptor` capability to how the generator could produce i
 | `HandCodedEvent<TPayload,TDelegate>` | fire-and-forget events | ⚠️ partial | prototype handles `RoutedEventHandler`; generalize to `TypedEventHandler<,>` (§7 Q4) |
 | `CoercingOneWay<T>` | min/max coercion (Slider) | ❌ no | author annotation declaring the coerced sibling |
 | `SingleContent` | one content child | ✅ yes | by `Content` property (prototype) |
-| `ImperativeBridged` (secondary element slot) | a 2nd single-element child written to a *dedicated* control property (e.g. `SettingsCard.HeaderIcon`, `TabView.TabStripHeader`/`TabStripFooter`) | ⚠️ partial | author annotation `[WrapElementSlot("Prop", ControlProperty=…)]` → surfaces an `Element?` slot (+ factory param in full-wrapper mode) and emits mount (`ctx.MountChild`) / state-preserving update (`ctx.ReconcileChild`). The public `ReconcileChild` on `MountContext`/`UpdateContext` lets *external* wrappers (not just built-in descriptors) host stateful secondary slots. Validated by `WrapElementSlotAnalyzer` (REACTORGEN013/014/015). Slots sharing a control prop with a string fallback (e.g. `Expander.HeaderTemplate`→`Header`) stay hand-written. |
+| `ImperativeBridged` (secondary element slot) | a 2nd single-element child written to a *dedicated* control property (e.g. `SettingsCard.HeaderIcon`, `TabView.TabStripHeader`/`TabStripFooter`) | ⚠️ partial | author annotation `[WrapElementSlot("Prop", ControlProperty=…)]` → surfaces an `Element?` slot (+ factory param in full-wrapper mode) and emits mount (`ctx.MountChild`) / state-preserving update (`ctx.ReconcileChild`). The public `ReconcileChild` on `MountContext`/`UpdateContext` lets *external* wrappers (not just built-in descriptors) host stateful secondary slots. Validated by `WrapElementSlotAnalyzer` (REACTORGEN013/014/015). A slot sharing an `object` control prop with a string sets `TextProperty=` (text-or-element: the element wins, else the string is written natively; REACTORGEN017 requires an `object` target), as Microsoft.UI.Reactor.Advanced's `SettingsCard.Header`/`Description` do. |
 | `Panel` children | StackPanel/Grid/Canvas | ✅ yes (collection) | auto-detected by a public `Children` of type `UIElementCollection` → `Panel<…>` strategy + `params Element[]` factory. **Per-child attached-prop hints (Grid.Row, Canvas.Left) are NOT generated** — a separate capability. |
 | items-binder strategies | ListView/ComboBox/ListBox/RadioButtons/… | ✅ yes (collection) | auto-detected by a public `Items` getter whose type is/implements `IList<object>` (ItemsControl `ItemCollection` or bespoke `IList<object>`) → `ItemsHost<…>` strategy (`GetItems`/`GetCollection`) + `params object[] items` factory. Selection is the ordinary controlled-prop path (`[WrapControlled("SelectedIndex", Events=…)]`). **Typed/keyed virtualization (`ListView<T>` item templates) is NOT generated** — a separate capability. |
 | `PoolPolicy` / `Factory` | pooling, custom ctor | ❌ no | annotation; default `new()` |
@@ -439,8 +439,12 @@ multiple providers need explicit registration when XAML metadata is required.
 `REACTORGEN016` warns when visible candidates cannot be selected safely; no warning is
 issued merely because a code-only library has none. Application subclasses are not
 provider candidates. Use `RegisterAssembly = false` and the existing provider-instance
-overload for custom registration. Descriptor-only and decorator generation retain their
-existing registration behavior and do not gain automatic metadata registration.
+overload for custom registration. Decorator generation does not register metadata.
+Descriptor-only generation registers nothing by default (its built-in WinUI targets need
+nothing); a third-party descriptor opts in with `[GenerateReactorDescriptor(..., RegisterAssembly = true)]`.
+When the wrapped control is the compilation's own subclass of a library control (a code-only
+subclass has no provider of its own), the generator uses the nearest base type's library provider,
+as Microsoft.UI.Reactor.Advanced's `SettingsCard` does for its Invoke-capable subclass.
 
 ## §10 Diagnostics
 
