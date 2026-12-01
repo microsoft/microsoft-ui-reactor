@@ -629,6 +629,12 @@ own modifier would, so its edges land on the property's released value.
 One mixed case is not resolved. A text `ToolTip` and a `RichToolTip` on different layers both write
 `ToolTipService.ToolTip`, but the rich tooltip is per-layer content.
 
+Two composite-family cases behave as they did before #1784. An inline edge is resolved against the
+live property, and only the owning layer records the overlay it wrote (issue #965), so when two
+layers declare the same inline edge, flipping `FlowDirection` leaves the old edge on the other side.
+And the release in the drop transition clears the property as a single-layer removal does, so a
+Border record thickness written in that same update is lost with it (issue #1781).
+
 ### §6.4 Theme bindings
 
 The `ThemeRef` overloads of `Background`, `Foreground` and `BorderBrush` go through
