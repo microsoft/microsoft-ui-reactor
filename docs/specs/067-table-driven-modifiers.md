@@ -597,15 +597,32 @@ Decorators, keyed memos and flyout decorators can share one control. Composition
 resolve the surviving declaration across that chain (`FindRemainingModifierOwner`,
 `Reconciler.Modifiers.cs:136`, spec 066 §6). This is row F logic and stays hand-coded.
 
-Every other property field follows the same rule since issue #1784: the outermost layer that
-declares a field owns it, as it does at mount, where it applies last. On update, each layer applies
-its old and new bags without the property fields a layer above declares in that render
-(`WithoutPropertiesOf`, generated from the schema for every slot that writes a property: not
-behaviours, callbacks, reference edges or the presence-compared flyout and tooltip slots). A layer
-above keeps a field an inner layer still declares instead of clearing it (inner layers report their
-declarations upward). A layer whose layer above dropped a field declines the shallow skip, so the
-declaration underneath is written (`DeclaresPropertiesNotIn`). The arms themselves stay as they
-are; only the bags they compare change, and only on a shared target.
+Every property field follows the same rule since issue #1784: the outermost layer that declares a
+field owns it, as it does at mount, where it applies last. On update, each layer applies its old
+and new bags without the property fields a layer above declares in either render
+(`WithoutPropertiesOf`, generated from the schema for every slot but behaviours, callbacks,
+reference edges and the presence-compared rich tooltip and flyout slots). A composite family's
+physical field (`Margin`, `Padding`, `BorderThickness`) also covers the inline edges underneath it,
+since at mount it replaces them. A layer above strips from its old bag every field an inner
+layer declares (inner layers report their declarations upward), so it never clears one and
+rewrites the ones it still declares over whatever the inner layer's descriptor or arm wrote. A
+layer whose layer above dropped a field declines the shallow skip, so the declaration underneath
+is written (`DeclaresPropertiesNotIn`), and a same-key keyed Memo dropping a field reconciles the
+element it wraps for the same reason, through its recorded shared edge when it has one and by
+running the factory once more otherwise. The composition fields are layered too; the
+remaining-owner walk above still releases a departing value before handlers and setters run, and
+restores the declaration underneath, so they don't decline the skip.
+
+A composite family two layers declare is different, because an inline edge overlays whatever base
+is already on the control (issue #965): `Flyout(Button().Margin(2), …).MarginInlineStart(8)` mounts
+as `8,2,2,2`. No field-by-field rule can undo that composition, so such a family is rebuilt as
+mount builds it. The deepest layer that declares it releases it through the arm's own removal path,
+then every layer writes its declaration again, inner first, with the family left out of its old bag
+(`DeclaredFamilies`, `WithoutFamilies`). That costs a release and a rewrite per update, and only on a
+shared target where two layers declare the same family.
+
+One mixed case is not resolved. A text `ToolTip` and a `RichToolTip` on different layers both write
+`ToolTipService.ToolTip`, but the rich tooltip is per-layer content.
 
 ### §6.4 Theme bindings
 

@@ -69,34 +69,6 @@ public sealed partial class Reconciler
 
     private static bool WrapsSharedLayer(Element element) => element is KeyedMemoElement || IsFlyoutDecorator(element);
 
-    // Issue #1784: a shared target (a flyout decorator or keyed Memo over the control it wraps) has
-    // several layers declaring modifiers on one control. The outer layer applies last at mount, so
-    // its value wins. On update each layer skips the property fields a layer above declares, a
-    // layer above keeps a field an inner layer still declares instead of clearing it, and a field
-    // a layer above drops is written by the layer that declares it underneath. Both are null
-    // outside a shared target, so ordinary updates pay two field writes.
-    private (ElementModifiers? Old, ElementModifiers? New) _sharedLayersAbove;
-    private ElementModifiers? _sharedLayersBelow;
-
-    private static ElementModifiers? UnionDeclared(ElementModifiers? a, ElementModifiers? b) =>
-        a is null ? b : b is null ? a : a.Merge(b);
-
-    /// <summary>
-    /// The old and new modifiers this layer applies: without the property fields a layer above
-    /// declares (it writes them), and without clearing a field an inner layer still declares.
-    /// </summary>
-    private (ElementModifiers? Old, ElementModifiers? New) LayeredModifiers(ElementModifiers? oldModifiers, ElementModifiers? modifiers,
-        (ElementModifiers? Old, ElementModifiers? New) layersAbove)
-    {
-        if (layersAbove.Old is { } aboveOld && oldModifiers is not null)
-            oldModifiers = oldModifiers.WithoutPropertiesOf(aboveOld);
-        if (layersAbove.New is { } aboveNew && modifiers is not null)
-            modifiers = modifiers.WithoutPropertiesOf(aboveNew);
-        if (_sharedLayersBelow is { } below && oldModifiers is not null)
-            oldModifiers = oldModifiers.WithoutPropertiesOf(modifiers is null ? below : below.WithoutPropertiesOf(modifiers));
-        return (oldModifiers, modifiers);
-    }
-
     /// <summary>
     /// The identity of the layer applying modifiers to the control: its owning element, or a layer
     /// over it (a keyed Memo, a flyout decorator, a forwarding registered type) by its element type,

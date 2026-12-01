@@ -163,6 +163,9 @@ public sealed partial class Reconciler
         // is on the stack.
         // Issue #1784: what the layers above this one on a shared target declare (old and new render).
         var layersAbove = modifierParent is null ? default : _sharedLayersAbove;
+        // The foreground this layer writes, as LayeredModifiers will hand it to ApplyModifiers.
+        var ownOldForeground = layersAbove.Old?.Foreground is null && layersAbove.New?.Foreground is null ? oldModifiers?.Foreground : null;
+        var ownForeground = layersAbove.New?.Foreground is null ? modifiers?.Foreground : null;
         bool shallowEqual = Element.ShallowEquals(oldEl, newEl);
         if (shallowEqual
             && Element.ModifiersEqual(oldModifiers, modifiers)
@@ -295,10 +298,12 @@ public sealed partial class Reconciler
         bool ownsControl = false;
         var savedLayersAbove = _sharedLayersAbove;
         var savedLayersBelow = _sharedLayersBelow;
+        var savedFamiliesBelow = _sharedFamiliesBelow;
         try
         {
         _sharedLayersAbove = (UnionDeclared(layersAbove.Old, oldModifiers), UnionDeclared(layersAbove.New, modifiers));
         _sharedLayersBelow = null;
+        _sharedFamiliesBelow = ModifierFamilies.None;
         // Publish the effective theme for the subtree now that we're committed to the
         // non-skip path — INSIDE the try so the finally restores it on every exit
         // (including an exception in the recursion below). Children recursed inside
@@ -390,7 +395,7 @@ public sealed partial class Reconciler
         bool restoresOwnInteractionForeground = !outerRetainsInteractionStates && oldEl.InteractionStates is not null;
 
         bool WritesCommonForegroundAfterSetters() => foregroundUpdate == ForegroundModifier.UpdateAction.None
-            && !ReferenceEquals(oldModifiers?.Foreground, modifiers?.Foreground);
+            && !ReferenceEquals(ownOldForeground, ownForeground);
 
         void ReleaseDeferredTargetForeground() => ReleaseDeferredFlyoutForeground(control, WritesCommonForegroundAfterSetters(),
             restoresExplicitForeground: foregroundUpdate == ForegroundModifier.UpdateAction.RemovalRestorePrepared);
@@ -415,8 +420,8 @@ public sealed partial class Reconciler
             bool sharedFlyout = entry.PreservesTargetTag;
             if (sharedFlyout && oldEl.InteractionStates is not null && newEl.InteractionStates is not null)
                 _retainsFlyoutInteractionStates = true;
-            var oldForeground = oldModifiers?.Foreground;
-            var foreground = modifiers?.Foreground;
+            var oldForeground = ownOldForeground;
+            var foreground = ownForeground;
             bool preserveInteractionBrushes = outerRetainsInteractionStates && newEl.InteractionStates is null;
             if (preserveInteractionBrushes && control is WinUI.Border border
                 && oldEl is BorderElement oldBorder && newEl is BorderElement newBorder
@@ -517,6 +522,10 @@ public sealed partial class Reconciler
             // subtree instead.
             (KeyedMemoElement, KeyedMemoElement memo, _) when _resourceRefreshActive || IsOnDirtyAncestorPath(control)
                 => UpdateKeyedMemoTowardDirtyDescendant(memo, control, requestRerender),
+            // Issue #1784: a Memo dropping a property hands it to the element it wraps, so that
+            // element is reconciled (and declines its skip) to write and report what it declares.
+            (KeyedMemoElement oldMemo, KeyedMemoElement memo, _) when oldModifiers?.DeclaresPropertiesNotIn(modifiers) == true
+                => UpdateKeyedMemoForDroppedModifiers(oldMemo, memo, control, requestRerender),
             (KeyedMemoElement, KeyedMemoElement, _) => null,
             _ => Mount(newEl, requestRerender),
         };
@@ -601,7 +610,9 @@ public sealed partial class Reconciler
         // Background modifier before native setters ran; clearing here would discard both.
         var keepRemovedBackground = _backgroundRemovalHandled.Count > 0
             && _backgroundRemovalHandled.Remove(control) && ReferenceEquals(target, control);
-        var (applyOld, applyNew) = LayeredModifiers(oldModifiers, modifiers, layersAbove);
+        var (applyOld, applyNew, releaseFamilies) = LayeredModifiers(oldModifiers, modifiers, layersAbove);
+        if (releaseFamilies != ModifierFamilies.None && target is FrameworkElement releaseFe)
+            ReleaseModifierFamilies(releaseFe, releaseFamilies);
         if ((applyNew is not null || applyOld is not null) && target is FrameworkElement fe)
             ApplyModifiers(fe, applyOld, applyNew ?? new ElementModifiers(), requestRerender, keepRemovedBackground,
                 ownsControl: ownsControl && result is null,
@@ -720,9 +731,13 @@ public sealed partial class Reconciler
         {
             ModifierUpdate = previousModifierUpdate;
             // Report this layer's declarations, and those below it, to the layer above on the same control.
-            var declaredHereOrBelow = UnionDeclared(_sharedLayersBelow, modifiers);
+            var declaredBelow = _sharedLayersBelow;
+            var familiesBelow = _sharedFamiliesBelow;
             _sharedLayersAbove = savedLayersAbove;
-            _sharedLayersBelow = modifierParent is null ? savedLayersBelow : UnionDeclared(savedLayersBelow, declaredHereOrBelow);
+            _sharedLayersBelow = modifierParent is null ? savedLayersBelow
+                : UnionDeclared(savedLayersBelow, UnionDeclared(declaredBelow, modifiers));
+            _sharedFamiliesBelow = modifierParent is null ? savedFamiliesBelow
+                : savedFamiliesBelow | familiesBelow | FamiliesOf(oldModifiers, modifiers);
             _retainsFlyoutInteractionStates = previouslyRetainedInteractionStates;
             _updatingInteractionStates = previousInteractionStates;
             _implicitSlot = previousImplicitSlot;
@@ -2164,6 +2179,21 @@ public sealed partial class Reconciler
     {
         var inner = WithWrapperKey(memo.Factory() ?? EmptyElement.Instance, memo.Key);
         return inner is EmptyElement ? null : Update(inner, inner, control, requestRerender);
+    }
+
+    /// <summary>
+    /// Issue #1784: a same-key Memo that drops a property modifier hands the field to the element it
+    /// wraps, which has to write its own declaration. A recorded shared edge already names that
+    /// element; otherwise the factory runs once more (pure by contract, as on a resource refresh).
+    /// </summary>
+    private UIElement? UpdateKeyedMemoForDroppedModifiers(KeyedMemoElement oldMemo, KeyedMemoElement memo, UIElement control,
+        Action requestRerender)
+    {
+        if (_hasModifierTargets && control.GetValue(ReactorAttached.StateProperty) is ReactorState { ModifierTargets: { } targets })
+            foreach (var (parent, target) in targets)
+                if (ReferenceEquals(parent, oldMemo) || ReferenceEquals(parent, memo))
+                    return Update(target, target, control, requestRerender);
+        return UpdateKeyedMemoTowardDirtyDescendant(memo, control, requestRerender);
     }
 
     private static string Truncate(string s, int maxLen) =>

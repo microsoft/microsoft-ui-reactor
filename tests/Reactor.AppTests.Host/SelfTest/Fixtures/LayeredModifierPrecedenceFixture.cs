@@ -8,19 +8,30 @@ using WinUI = Microsoft.UI.Xaml.Controls;
 namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 
 /// <summary>
-/// Issue #1784: on a shared target (a flyout decorator over the control it wraps), the wrapper's
-/// modifier wins over the target's at mount, because the wrapper applies last. An update must keep
-/// that precedence: a change to the target's value alone must not show through while the wrapper
-/// still declares the field, and removing the wrapper's value must bring the target's value back.
-/// One modifier per apply shape; each value is a cached instance, so reference-compared fields
-/// see "unchanged" exactly as value-compared ones do.
+/// Issue #1784, spec 067 §6.3: on a shared target (a flyout decorator or keyed Memo over the control
+/// of the element it wraps), the wrapper's modifier wins over the target's at mount, because the
+/// wrapper applies last. An update must keep that precedence: a change to the target's value alone
+/// must not show through while the wrapper still declares the field, and removing the wrapper's
+/// value must bring the target's value back. One modifier per apply shape; each value is a cached
+/// instance, so reference-compared fields see "unchanged" exactly as value-compared ones do. The
+/// expected value is read from a single-layer mount of the declaration that should win.
 /// </summary>
 internal static class LayeredModifierPrecedenceFixture
 {
     internal sealed class Execution(Harness h) : SelfTestFixtureBase(h)
     {
-        // A modifier on the shared target: how to declare value i on an element, and how to read it back.
-        private sealed record Shape(string Name, Func<Element, int, Element> Declare, Func<WinUI.Button, string> Read);
+        // A modifier on the shared target: the target element, how to declare value i, and how to read it back.
+        private sealed record Shape(string Name, Func<Element, int, Element> Declare, Func<FrameworkElement, string> Read,
+            Func<Element>? MakeTarget = null)
+        {
+            public Element Target(int? value)
+            {
+                var target = MakeTarget?.Invoke() ?? Button("target", static () => { });
+                return value is { } v ? Declare(target, v) : target;
+            }
+        }
+
+        private enum Layering { Flyout, NestedFlyout, Memo }
 
         private static readonly SolidColorBrush[] Brushes =
         [
@@ -29,82 +40,159 @@ internal static class LayeredModifierPrecedenceFixture
 
         private static string ColorOf(Brush? brush) => brush is SolidColorBrush s ? s.Color.ToString() : "none";
 
+        // Center, Right, Left: the removal case expects Center, which is neither the default (Stretch) nor the Button style's Left.
+        private static HorizontalAlignment Alignment(int i) => (HorizontalAlignment)((i + 1) % 3);
+
         private static readonly Shape[] Shapes =
         [
-            new("Width", static (e, i) => e.Width(100 + 50 * i), static b => b.Width.ToString()),
-            new("Margin", static (e, i) => e.Margin(1 + i), static b => b.Margin.Left.ToString()),
-            new("HAlign", static (e, i) => e.HAlign((HorizontalAlignment)i), static b => b.HorizontalAlignment.ToString()),
-            new("Opacity", static (e, i) => e.Opacity(0.3 + 0.3 * i), static b => b.Opacity.ToString("F1")),
-            new("CornerRadius", static (e, i) => e.CornerRadius(2 + 2 * i), static b => b.CornerRadius.TopLeft.ToString()),
-            new("FontSize", static (e, i) => e.FontSize(10 + 4 * i), static b => b.FontSize.ToString()),
-            new("TabIndex", static (e, i) => e.TabIndex(1 + i), static b => b.TabIndex.ToString()),
-            new("AutomationName", static (e, i) => e.AutomationName("name" + i), static b => AutomationProperties.GetName(b)),
-            new("HelpText", static (e, i) => e.HelpText("help" + i), static b => AutomationProperties.GetHelpText(b)),
-            new("Background", static (e, i) => e.Background(Brushes[i]), static b => ColorOf(b.Background)),
-            new("Foreground", static (e, i) => e.Foreground(Brushes[i]), static b => ColorOf(b.Foreground)),
+            new("Width", static (e, i) => e.Width(100 + 50 * i), static c => c.Width.ToString()),
+            new("Margin", static (e, i) => e.Margin(1 + i), static c => c.Margin.ToString()),
+            new("MarginInlineStart", static (e, i) => e.MarginInlineStart(1 + i), static c => c.Margin.ToString()),
+            new("HAlign", static (e, i) => e.HAlign(Alignment(i)), static c => c.HorizontalAlignment.ToString()),
+            new("Opacity", static (e, i) => e.Opacity(0.3 + 0.3 * i), static c => c.Opacity.ToString("F1")),
+            new("CornerRadius", static (e, i) => e.CornerRadius(2 + 2 * i), static c => ((WinUI.Control)c).CornerRadius.TopLeft.ToString()),
+            new("FontSize", static (e, i) => e.FontSize(10 + 4 * i), static c => ((WinUI.Control)c).FontSize.ToString()),
+            new("TabIndex", static (e, i) => e.TabIndex(1 + i), static c => ((WinUI.Control)c).TabIndex.ToString()),
+            new("AutomationName", static (e, i) => e.AutomationName("name" + i), static c => AutomationProperties.GetName(c)),
+            new("HelpText", static (e, i) => e.HelpText("help" + i), static c => AutomationProperties.GetHelpText(c)),
+            new("Background", static (e, i) => e.Background(Brushes[i]), static c => ColorOf(((WinUI.Control)c).Background)),
+            new("Foreground", static (e, i) => e.Foreground(Brushes[i]), static c => ColorOf(((WinUI.Control)c).Foreground)),
+            // Border's descriptor writes its modifier Background itself, before ApplyModifiers.
+            new("BorderBackground", static (e, i) => e.Background(Brushes[i]), static c => ColorOf(((WinUI.Border)c).Background),
+                static () => Border(TextBlock("child"))),
         ];
 
-        private static Element Target(Shape shape, int? value)
+        private static Element Layered(Shape shape, Layering layering, int? inner, int? outer)
         {
-            Element button = Button("target", static () => { });
-            return value is { } v ? shape.Declare(button, v) : button;
-        }
-
-        private static Element Layered(Shape shape, int? inner, int? outer)
-        {
-            Element flyout = Flyout(Target(shape, inner), TextBlock("flyout"));
-            return outer is { } v ? shape.Declare(flyout, v) : flyout;
+            var target = shape.Target(inner);
+            Element wrapper = layering switch
+            {
+                Layering.Flyout => Flyout(target, TextBlock("flyout")),
+                // The middle layer declares nothing, so the outer layer's declarations reach the target through it.
+                Layering.NestedFlyout => Flyout(Flyout(target, TextBlock("inner flyout")), TextBlock("outer flyout")),
+                _ => Memo("stable", () => target),
+            };
+            return outer is { } v ? shape.Declare(wrapper, v) : wrapper;
         }
 
         public override Task RunAsync()
         {
             foreach (var shape in Shapes)
             {
-                CheckInnerChangeKeepsWrapper(shape);
-                CheckWrapperRemovalRestoresInner(shape);
+                CheckInnerChangeKeepsWrapper(shape, Layering.Flyout);
+                CheckInnerChangeKeepsWrapper(shape, Layering.NestedFlyout);
+                CheckWrapperRemovalRestoresInner(shape, Layering.Flyout);
+                CheckWrapperRemovalRestoresInner(shape, Layering.NestedFlyout);
+                // A same-key Memo never re-runs its factory for an inner change, so only removal applies.
+                CheckWrapperRemovalRestoresInner(shape, Layering.Memo);
             }
+            CheckHoveredWrapperDropsStatesWhileTargetChanges();
+            CheckMixedMarginFamily();
             return Task.CompletedTask;
+        }
+
+        // Within a composite family, mount lets the wrapper's physical Margin replace the target's
+        // inline edge, but lays the wrapper's inline edge over the target's physical Margin (issue
+        // #965). Updates must do the same in both directions.
+        private void CheckMixedMarginFamily()
+        {
+            static Element Target(Func<Element, Element> declare) => declare(Button("target", static () => { }));
+            void Run(string name, Func<int, Element> render, Element? removed, Thickness expectedUpdated, Thickness? expectedRemoved)
+            {
+                using var reconciler = new Reconciler();
+                var initial = render(0);
+                var control = (FrameworkElement)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    var next = render(1);
+                    reconciler.Update(initial, next, control, static () => { });
+                    H.Check($"LayeredPrecedence_MixedMargin_{name}_InnerChange", control.Margin == expectedUpdated, $"margin={control.Margin}");
+                    if (removed is null || expectedRemoved is not { } restored) return;
+                    reconciler.Update(next, removed, control, static () => { });
+                    H.Check($"LayeredPrecedence_MixedMargin_{name}_WrapperRemoval", control.Margin == restored, $"margin={control.Margin}");
+                }
+                finally { reconciler.UnmountChild(control); }
+            }
+
+            Run("PhysicalWrapperOverEdge",
+                i => Flyout(Target(e => e.MarginInlineStart(1 + i)), TextBlock("flyout")).Margin(5),
+                Flyout(Target(e => e.MarginInlineStart(2)), TextBlock("flyout")),
+                new Thickness(5), new Thickness(2, 0, 0, 0));
+            Run("EdgeWrapperOverPhysical",
+                i => Flyout(Target(e => e.Margin(1 + i)), TextBlock("flyout")).MarginInlineStart(8),
+                Flyout(Target(e => e.Margin(2)), TextBlock("flyout")),
+                new Thickness(8, 2, 2, 2), new Thickness(2));
         }
 
         private string Expected(Shape shape, int value)
         {
             using var reconciler = new Reconciler();
-            var button = (WinUI.Button)reconciler.Mount(Target(shape, value), static () => { })!;
-            try { return shape.Read(button); }
-            finally { reconciler.UnmountChild(button); }
+            var control = (FrameworkElement)reconciler.Mount(shape.Target(value), static () => { })!;
+            try { return shape.Read(control); }
+            finally { reconciler.UnmountChild(control); }
         }
 
-        private void CheckInnerChangeKeepsWrapper(Shape shape)
+        private void CheckInnerChangeKeepsWrapper(Shape shape, Layering layering)
         {
             var wrapper = Expected(shape, 2);
             using var reconciler = new Reconciler();
-            var initial = Layered(shape, inner: 0, outer: 2);
-            var button = (WinUI.Button)reconciler.Mount(initial, static () => { })!;
+            var initial = Layered(shape, layering, inner: 0, outer: 2);
+            var control = (FrameworkElement)reconciler.Mount(initial, static () => { })!;
             try
             {
-                var mounted = shape.Read(button);
-                reconciler.Update(initial, Layered(shape, inner: 1, outer: 2), button, static () => { });
-                var updated = shape.Read(button);
-                H.Check($"LayeredPrecedence_{shape.Name}_InnerChangeKeepsWrapper", mounted == wrapper && updated == wrapper,
+                var mounted = shape.Read(control);
+                reconciler.Update(initial, Layered(shape, layering, inner: 1, outer: 2), control, static () => { });
+                var updated = shape.Read(control);
+                H.Check($"LayeredPrecedence_{layering}_{shape.Name}_InnerChangeKeepsWrapper", mounted == wrapper && updated == wrapper,
                     $"wrapper={wrapper} mounted={mounted} updated={updated}");
             }
-            finally { reconciler.UnmountChild(button); }
+            finally { reconciler.UnmountChild(control); }
         }
 
-        private void CheckWrapperRemovalRestoresInner(Shape shape)
+        private void CheckWrapperRemovalRestoresInner(Shape shape, Layering layering)
         {
             var inner = Expected(shape, 0);
             using var reconciler = new Reconciler();
-            var initial = Layered(shape, inner: 0, outer: 2);
-            var button = (WinUI.Button)reconciler.Mount(initial, static () => { })!;
+            var initial = Layered(shape, layering, inner: 0, outer: 2);
+            var control = (FrameworkElement)reconciler.Mount(initial, static () => { })!;
             try
             {
-                reconciler.Update(initial, Layered(shape, inner: 0, outer: null), button, static () => { });
-                var updated = shape.Read(button);
-                H.Check($"LayeredPrecedence_{shape.Name}_WrapperRemovalRestoresInner", updated == inner,
+                reconciler.Update(initial, Layered(shape, layering, inner: 0, outer: null), control, static () => { });
+                var updated = shape.Read(control);
+                H.Check($"LayeredPrecedence_{layering}_{shape.Name}_WrapperRemovalRestoresInner", updated == inner,
                     $"inner={inner} updated={updated}");
             }
-            finally { reconciler.UnmountChild(button); }
+            finally { reconciler.UnmountChild(control); }
+        }
+
+        // The wrapper keeps its foreground and drops its hover state while the pointer is over the
+        // target and the target's own foreground changes. The target's change is not written (the
+        // wrapper owns the field), so releasing the hover must not count on that write.
+        private void CheckHoveredWrapperDropsStatesWhileTargetChanges()
+        {
+            using var reconciler = new Reconciler();
+            var outer = Brushes[2];
+            string? seenBySetter = null;
+            Element Render(int inner, bool states)
+            {
+                var wrapper = Flyout(TextBlock("target").Foreground(Brushes[inner]).Set(tb => seenBySetter = ColorOf(tb.Foreground)),
+                    TextBlock("flyout")).Foreground(outer);
+                return states ? wrapper.InteractionStates(s => s.PointerOver(foreground: new SolidColorBrush(Microsoft.UI.Colors.Orange))) : wrapper;
+            }
+            var initial = Render(0, states: true);
+            var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                InteractionStateApplier.SimulatePointerOverForTests(text, true);
+                H.Check("LayeredPrecedence_HoveredWrapperDropsStates_Entered", ColorOf(text.Foreground) == Microsoft.UI.Colors.Orange.ToString());
+                reconciler.Update(initial, Render(1, states: false), text, static () => { });
+                // The target writes no foreground (the wrapper owns it), so the hover is released before its setters run.
+                H.Check("LayeredPrecedence_HoveredWrapperDropsStates_SetterSeesRelease", seenBySetter == outer.Color.ToString(),
+                    $"seen={seenBySetter}");
+                H.Check("LayeredPrecedence_HoveredWrapperDropsStates_WrapperForeground", ReferenceEquals(text.Foreground, outer),
+                    $"foreground={ColorOf(text.Foreground)}");
+            }
+            finally { reconciler.UnmountChild(text); }
         }
     }
 }

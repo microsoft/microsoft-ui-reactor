@@ -495,6 +495,40 @@ public class ModifierSchemaTests
         Assert.Equal(wired, edges);
     }
 
+    [Fact]
+    public void Shared_Target_Layering_Covers_Every_Property_Slot_But_The_Frozen_Per_Layer_Set()
+    {
+        // Spec 067 §6.3, issue #1784: on a shared target a layer skips the property fields a layer
+        // above declares. These non-behaviour slots still apply per layer: element content mounted
+        // per layer and the reference edges wired once their target resolves.
+        string[] perLayer =
+        [
+            "RichToolTip", "AttachedFlyout", "ContextFlyout",
+            "XYFocusUpRef", "XYFocusDownRef", "XYFocusLeftRef", "XYFocusRightRef", "ToolTipPlacementTargetRef",
+            "LabeledByRef", "DescribedByRefs", "FlowsToRefs", "FlowsFromRefs",
+        ];
+        var root = Microsoft.UI.Reactor.Cli.Pack.RepoRootFinder.FindRepoRoot()!;
+        var generated = global::System.IO.File.ReadAllText(
+            global::System.IO.Path.Join(root, "src", "Reactor", "Core", "Element.Modifiers.Generated.cs"));
+        var start = generated.IndexOf("internal ElementModifiers WithoutPropertiesOf(", StringComparison.Ordinal);
+        Assert.True(start > 0, "WithoutPropertiesOf not found in Element.Modifiers.Generated.cs");
+        var end = generated.IndexOf("internal bool DeclaresPropertiesNotIn(", start, StringComparison.Ordinal);
+        var layered = global::System.Text.RegularExpressions.Regex
+            .Matches(generated[start..end], @"^\s+(\w+) = declared\.", global::System.Text.RegularExpressions.RegexOptions.Multiline)
+            .Select(m => m.Groups[1].Value)
+            .ToHashSet(StringComparer.Ordinal);
+        var expected = ModifierSchema.Slots
+            .Where(s => s.Shape != ApplyShape.Behavior && !perLayer.Contains(s.Name))
+            .Select(s => s.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("Width", layered);        // positive controls: a bucket field and a root field
+        Assert.Contains("IsEnabled", layered);
+        Assert.Empty(perLayer.Where(name => ModifierSchema.Find(name) is null));
+        Assert.True(expected.SetEquals(layered),
+            $"Layered by the generator but not expected: [{string.Join(", ", layered.Except(expected))}]; "
+            + $"expected but not layered: [{string.Join(", ", expected.Except(layered))}].");
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────
 
     private static readonly Assembly[] SearchAssemblies =

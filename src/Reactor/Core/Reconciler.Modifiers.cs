@@ -163,6 +163,71 @@ public sealed partial class Reconciler
         return null;
     }
 
+    // Issue #1784, spec 067 §6.3: a shared target (a flyout decorator or keyed Memo over the control
+    // it wraps) has several layers declaring modifiers on one control. The outer layer applies last
+    // at mount, so its value wins. On update each layer applies its bags without the property fields
+    // a layer above declares in either render, a layer above rewrites (and never clears) a field an
+    // inner layer declares, and a layer whose wrapper dropped a field declines the shallow skip so
+    // the declaration underneath is written. Both are null outside a shared target, so ordinary
+    // updates pay two field writes.
+    private (ElementModifiers? Old, ElementModifiers? New) _sharedLayersAbove;
+    private ElementModifiers? _sharedLayersBelow;
+    // The composite families the layers below declared in either render.
+    private ModifierFamilies _sharedFamiliesBelow;
+
+    private static ElementModifiers? UnionDeclared(ElementModifiers? a, ElementModifiers? b) =>
+        a is null ? b : b is null ? a : a.Merge(b);
+
+    private static ModifierFamilies FamiliesOf(ElementModifiers? oldModifiers, ElementModifiers? modifiers) =>
+        (oldModifiers?.DeclaredFamilies() ?? ModifierFamilies.None) | (modifiers?.DeclaredFamilies() ?? ModifierFamilies.None);
+
+    /// <summary>
+    /// The old and new modifiers this layer applies on a shared target (issue #1784), and the composite
+    /// families it releases before applying them.
+    /// </summary>
+    private (ElementModifiers? Old, ElementModifiers? New, ModifierFamilies Release) LayeredModifiers(ElementModifiers? oldModifiers,
+        ElementModifiers? modifiers, (ElementModifiers? Old, ElementModifiers? New) layersAbove)
+    {
+        var above = UnionDeclared(layersAbove.Old, layersAbove.New);
+        var familiesBelow = _sharedFamiliesBelow;
+        if (above is null && _sharedLayersBelow is null && familiesBelow == ModifierFamilies.None)
+            return (oldModifiers, modifiers, ModifierFamilies.None);
+
+        // A composite family's inline edge overlays whatever base an inner layer wrote, so a family
+        // two layers declare is rebuilt as mount builds it: the deepest declaring layer releases it,
+        // then every layer writes its declaration again, inner first.
+        var own = FamiliesOf(oldModifiers, modifiers);
+        var contested = ((above?.DeclaredFamilies() ?? ModifierFamilies.None) & (own | familiesBelow)) | (own & familiesBelow);
+
+        // A field a layer above declares in either render is that layer's to write or clear.
+        if (above is not null)
+        {
+            if (oldModifiers is not null) oldModifiers = oldModifiers.WithoutPropertiesOf(above);
+            if (layersAbove.New is { } aboveNew && modifiers is not null) modifiers = modifiers.WithoutPropertiesOf(aboveNew);
+        }
+        // A field an inner layer declares is either kept (this layer dropped it) or written again
+        // over whatever the inner layer's descriptor or arm put there (this layer still declares it).
+        if (_sharedLayersBelow is { } below && oldModifiers is not null)
+            oldModifiers = oldModifiers.WithoutPropertiesOf(below);
+        if (contested != ModifierFamilies.None && oldModifiers is not null)
+            oldModifiers = oldModifiers.WithoutFamilies(contested);
+        return (oldModifiers, modifiers, contested & own & ~familiesBelow);
+    }
+
+    private static readonly ElementModifiers s_noModifiers = new();
+    private static readonly ElementModifiers s_paddingDeclared = new() { Padding = default(Thickness) };
+    private static readonly ElementModifiers s_borderThicknessDeclared = new() { BorderThickness = default(Thickness) };
+
+    // Releases each family through the arm's own removal path, as dropping its modifier would.
+    private static void ReleaseModifierFamilies(FrameworkElement fe, ModifierFamilies families)
+    {
+        if ((families & ModifierFamilies.Margin) != 0) fe.ClearValue(FrameworkElement.MarginProperty);
+        if ((families & ModifierFamilies.Padding) != 0)
+            ApplyResolvedPaddingModifier(fe, s_paddingDeclared, s_noModifiers, null, false);
+        if ((families & ModifierFamilies.Border) != 0)
+            ApplyResolvedBorderThicknessModifier(fe, s_borderThicknessDeclared, s_noModifiers, null, false);
+    }
+
     private Func<UIElement, AnimateProperty, AnimationConfig?>? _channelAnimationLookup;
 
     // Passed to AnimationHelper so a modifier write resolves its channel's .Animate() declaration

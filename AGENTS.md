@@ -372,8 +372,11 @@ point of return: stop and ship.
      `Merge` bodies, `AppliedModifierMap.Entries`, the ThemeRef rows, the row A–D arms, the
      composite families' receiver write, release and reader (their BiDi resolvers stay
      hand-written), the typed matrix probes, `ElementPool.PoolableTypes`, the pool resets, the
-     composition predicates `DeclaresTransform` and `DeclaresRestorableModifier`, and the
-     accessibility arms. Never hand-edit a generated file; a stale one fails
+     composition predicates `DeclaresTransform` and `DeclaresRestorableModifier`, the
+     accessibility arms, and the shared-target layering (`WithoutPropertiesOf` /
+     `DeclaresPropertiesNotIn`, `DeclaredFamilies`, spec 067 §6.3), which covers every slot but
+     behaviours, callbacks, reference edges and the presence-compared rich tooltip and flyout
+     slots, and rebuilds a composite family two layers declare. Never hand-edit a generated file; a stale one fails
      `ModifierMatrixSchemaAgreementTests`.
   5. Update the frozen oracles: `ModifierSkipPolicySnapshotTests.Frozen`,
      `AppliedModifierMapSnapshotTests.Frozen`, `ModifierApplyOrderTests.FrozenOrder` (or
