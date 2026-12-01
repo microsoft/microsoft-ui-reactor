@@ -74,6 +74,10 @@
     <Compile Include="..\Reactor.AppTests.Host\SelfTest\ModifierMatrix\ModifierMatrixExpectations.cs" Link="ModifierMatrixExpectations.cs" />
     <!-- Spec 067 layer 5: the frozen pool resets the ModifierPoolReset selftest runs. -->
     <Compile Include="..\Reactor.AppTests.Host\SelfTest\ModifierMatrix\PoolResetExpectations.cs" Link="PoolResetExpectations.cs" />
+    <!-- Issue #1718: the stall budget the loopback selftests run under is pure managed code,
+         so its contract (stall exception, late dispose, observed late fault, deadline) is
+         tested here headless. -->
+    <Compile Include="..\Reactor.AppTests.Host\SelfTest\LoopbackHttp.cs" Link="SelfTestInfra\LoopbackHttp.cs" />
   </ItemGroup>
 
   <!--
