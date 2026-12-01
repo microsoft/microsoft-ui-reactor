@@ -161,6 +161,10 @@
     COPILOT_CLI_DOWNLOAD_BASE_URL environment variable), or point CopilotCliBinaryPath
     at a pre-downloaded binary. Anyone can still override CopilotSkipCliDownload
     explicitly when they genuinely only need a compile.
+
+    src/Reactor.Cli does not need any of that to build: src/Reactor.Cli/CopilotRuntime.targets
+    skips the download with warning REACTORCLI001 when the release host is unreachable, and
+    `mur loc translate` then falls back to an installed Copilot CLI (issue #1133).
   -->
   <PropertyGroup Condition="'$(CopilotSkipCliDownload)' == '' and '$(CI)' == 'true'">
     <CopilotSkipCliDownload>true</CopilotSkipCliDownload>

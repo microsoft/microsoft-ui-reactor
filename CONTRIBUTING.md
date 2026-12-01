@@ -103,6 +103,8 @@ Keep credentials in your user NuGet config. The script never writes them to the 
 - Point the download at a mirror of the release files with the `CopilotCliReleaseBaseUrl` MSBuild property or the `COPILOT_CLI_DOWNLOAD_BASE_URL` environment variable.
 - Use a binary you downloaded yourself with `CopilotCliBinaryPath`.
 
+`src/Reactor.Cli` doesn't need either one to build. If it can't reach the release host, it skips the download with warning `REACTORCLI001` and builds anyway. Every `mur` command works except `mur loc translate`, which then uses a Copilot CLI you install (`winget install GitHub.Copilot`) or point `COPILOT_CLI_PATH` at. `mur doctor` shows which runtime that command uses. Pass `-p:CopilotSkipCliDownload=false` to make a failed download an error again.
+
 `CopilotSkipCliDownload=true` also gets the build going, but only to compile. It leaves out the native binary, and `mur loc translate` and the two Copilot SDK samples need that binary at run time. CI sets it because CI never runs those paths.
 
 ### After `git pull`

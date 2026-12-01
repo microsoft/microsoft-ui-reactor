@@ -1,0 +1,68 @@
+<Project>
+  <!--
+    Keeps `mur` buildable without network access (issue #1133).
+
+    GitHub.Copilot.SDK downloads the native Copilot runtime from the github/copilot-cli
+    releases in a BeforeBuild target, and an unreachable host fails the whole build with a
+    bare MSB3923. Only `mur loc translate` uses that runtime, and it can also use an
+    installed Copilot CLI (Loc/CopilotRuntimeLocator.cs), so a build that cannot reach the
+    release host skips the download, says so in a warning, and carries on.
+
+    The probe only runs when the download would actually happen: CopilotSkipCliDownload is
+    unset, no CopilotCliBinaryPath is supplied, and the SDK's runtime cache is cold. An
+    explicit CopilotSkipCliDownload=false keeps the SDK's strict behaviour, so a build that
+    must bundle the runtime (the bootstrap workflow) still fails when the download does.
+
+    This file is imported from the project body, so its targets are declared before the
+    SDK's (imported from nuget.g.targets after the body) and run first on the same hooks.
+    MSBuild evaluates a target's Condition before its BeforeTargets run, so hooking
+    _DownloadCopilotCli itself would be too late; the probe sits on the same hooks as the
+    SDK targets that read CopilotSkipCliDownload instead.
+
+    The release URL shape and $(_CopilotPlatform) are the SDK's; the reviewed SDK version
+    is pinned in tests/build_props/ci/CopilotSdkContract.Tests.ps1.
+  -->
+  <PropertyGroup>
+    <CopilotRuntimeProbeTimeout Condition="'$(CopilotRuntimeProbeTimeout)' == ''">30</CopilotRuntimeProbeTimeout>
+    <!-- The probe's own failed download is reported by REACTORCLI001 below. The SDK's
+         DownloadFile has no ContinueOnError, so its failures stay errors. -->
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3923</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+
+  <Target Name="_ReactorProbeCopilotRuntime"
+          BeforeTargets="BeforeBuild;GetCopyToOutputDirectoryItems;GetCopyToPublishDirectoryItems"
+          Condition="'$(TargetFramework)' != '' And '$(CopilotSkipCliDownload)' == '' And '$(CopilotCliBinaryPath)' == '' And '$(_CopilotPlatform)' != '' And '$(CopilotCliVersion)' != ''">
+    <PropertyGroup>
+      <_ReactorCopilotCacheMarker>$(IntermediateOutputPath)copilot-cli\$(CopilotCliVersion)\$(_CopilotPlatform)\.copilot-runtime-complete</_ReactorCopilotCacheMarker>
+      <_ReactorCopilotProbeDir>$(IntermediateOutputPath)copilot-cli-probe</_ReactorCopilotProbeDir>
+      <_ReactorCopilotUnstable>$([System.Text.RegularExpressions.Regex]::IsMatch('$(CopilotCliVersion)', '-(?:[0-9]+\.)?unstable\.'))</_ReactorCopilotUnstable>
+      <_ReactorCopilotReleaseTag>v$(CopilotCliVersion)</_ReactorCopilotReleaseTag>
+      <_ReactorCopilotReleaseTag Condition="'$(_ReactorCopilotUnstable)' == 'true'">runtime-$(CopilotCliVersion)</_ReactorCopilotReleaseTag>
+      <_ReactorCopilotReleaseBase>$(CopilotCliReleaseBaseUrl)</_ReactorCopilotReleaseBase>
+      <_ReactorCopilotReleaseBase Condition="'$(_ReactorCopilotReleaseBase)' == '' And '$(_ReactorCopilotUnstable)' == 'true'">https://github.com/github/copilot-sdk/releases/download</_ReactorCopilotReleaseBase>
+      <_ReactorCopilotReleaseBase Condition="'$(_ReactorCopilotReleaseBase)' == ''">https://github.com/github/copilot-cli/releases/download</_ReactorCopilotReleaseBase>
+      <_ReactorCopilotProbeUrl>$(_ReactorCopilotReleaseBase.TrimEnd('/'))/$(_ReactorCopilotReleaseTag)/SHA256SUMS.txt</_ReactorCopilotProbeUrl>
+      <_ReactorCopilotProbeTimeoutMs>$([System.Convert]::ToInt32($([MSBuild]::Multiply($(CopilotRuntimeProbeTimeout), 1000))))</_ReactorCopilotProbeTimeoutMs>
+      <_ReactorCopilotProbeResult>cached</_ReactorCopilotProbeResult>
+    </PropertyGroup>
+
+    <DownloadFile SourceUrl="$(_ReactorCopilotProbeUrl)"
+                  DestinationFolder="$(_ReactorCopilotProbeDir)"
+                  DestinationFileName="SHA256SUMS.txt"
+                  Timeout="$(_ReactorCopilotProbeTimeoutMs)"
+                  Retries="0"
+                  ContinueOnError="true"
+                  Condition="!Exists('$(_ReactorCopilotCacheMarker)')" />
+    <PropertyGroup Condition="!Exists('$(_ReactorCopilotCacheMarker)')">
+      <_ReactorCopilotProbeResult>$(MSBuildLastTaskResult)</_ReactorCopilotProbeResult>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_ReactorCopilotProbeDir)" ContinueOnError="true" />
+
+    <PropertyGroup Condition="'$(_ReactorCopilotProbeResult)' == 'false'">
+      <CopilotSkipCliDownload>true</CopilotSkipCliDownload>
+    </PropertyGroup>
+    <Warning Condition="'$(_ReactorCopilotProbeResult)' == 'false'"
+             Code="REACTORCLI001"
+             Text="Could not reach '$(_ReactorCopilotProbeUrl)', so the Copilot runtime is not bundled with mur. Everything except `mur loc translate` works as usual; that command uses an installed Copilot CLI (winget install GitHub.Copilot) or COPILOT_CLI_PATH instead. To bundle the runtime, rebuild with network access, point CopilotCliReleaseBaseUrl at a mirror, or set CopilotCliBinaryPath to a downloaded binary. Set CopilotSkipCliDownload=false to make this an error." />
+  </Target>
+</Project>

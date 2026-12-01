@@ -144,6 +144,14 @@ You can also set it with the `COPILOT_MODEL` environment variable. Each
 translation is marked as an AI draft that needs review. See
 [Localization](localization.md) for the full workflow.
 
+`mur loc translate` also needs the Copilot runtime. If `COPILOT_CLI_PATH` is
+set, it uses the `copilot.exe` that variable points to. Otherwise it uses the
+runtime bundled with `mur`. If `mur` was built without that runtime (for example
+on a machine without network access), it uses a Copilot CLI installed with
+`winget install GitHub.Copilot`. A CLI used this way must be a version that works
+with the runtime `mur` was built for. `mur doctor` shows which runtime the
+command uses.
+
 ## Help for AI agents
 
 | Command | What it does |

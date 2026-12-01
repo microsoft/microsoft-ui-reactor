@@ -176,7 +176,28 @@ public static class DoctorCommand
             }
         }
 
-        // 5. Claude plugin (informational only — many devs don't use it)
+        // 5. Copilot runtime for `mur loc translate`. A mur built offline (or with
+        //    CopilotSkipCliDownload=true) has none bundled, and only that command
+        //    needs one — so this is a warning, never a failure (issue #1133).
+        var copilotRuntime = Loc.CopilotRuntimeLocator.Resolve();
+        if (copilotRuntime.Source == Loc.CopilotRuntimeSource.Missing)
+        {
+            Warn("loc translate runtime",
+                copilotRuntime.Problem
+                ?? "no Copilot runtime bundled with mur and no Copilot CLI installed, so `mur loc translate` will not run. " +
+                   $"Install one with `winget install GitHub.Copilot`, or set {Loc.CopilotRuntimeLocator.EnvironmentVariable}.");
+            warnings++;
+        }
+        else
+        {
+            var expected = Loc.CopilotRuntimeLocator.ExpectedVersion;
+            var detail = copilotRuntime.Source == Loc.CopilotRuntimeSource.Bundled || expected is null
+                ? copilotRuntime.Describe()
+                : $"{copilotRuntime.Describe()}; this mur was built for Copilot runtime {expected}";
+            Pass("loc translate runtime", detail);
+        }
+
+        // 6. Claude plugin (informational only — many devs don't use it)
         var claudePluginDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             ".claude", "plugins", "reactor");
