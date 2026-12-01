@@ -182,9 +182,9 @@ jobs:
 
       - name: Measure ${{ matrix.lane }} coverage
         shell: pwsh
-        # Issue #1718: the selftest host dumps itself if its loopback warm-up or a network
-        # fixture's server start stalls. The dump stays on the runner, outside the uploaded
-        # report; the next step prints its stacks.
+        # Issue #1718: the selftest host dumps itself if its loopback warm-up stalls. The
+        # dump stays on the runner, outside the uploaded report; the next step prints its
+        # stacks.
         env:
           REACTOR_SELFTEST_DIAG_DIR: ${{ runner.temp }}\loopback-stall-dumps
         run: |

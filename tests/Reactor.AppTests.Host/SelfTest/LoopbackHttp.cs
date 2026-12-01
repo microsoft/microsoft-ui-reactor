@@ -31,15 +31,19 @@ internal static class LoopbackHttp
     /// <summary>
     /// A client for a server on <c>127.0.0.1</c> that skips the system proxy (the hosted
     /// image has proxy auto-detect on, which puts a WinHTTP lookup in every request's path)
-    /// and follows no redirects.
+    /// and follows no redirects. Each request is bounded by <paramref name="timeout"/>
+    /// (default <see cref="RequestTimeout"/>) and, when given, by what is left of
+    /// <paramref name="deadline"/>, so a fixture's requests together can't outlast its budget.
     /// </summary>
     internal static HttpClient CreateClient(
         int port,
         TimeSpan? timeout = null,
-        Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>>? connect = null)
+        Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>>? connect = null,
+        FixtureDeadline? deadline = null)
     {
-        var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
-        if (connect is not null) handler.ConnectCallback = connect;
+        var sockets = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
+        if (connect is not null) sockets.ConnectCallback = connect;
+        HttpMessageHandler handler = deadline is null ? sockets : new DeadlineHandler(deadline, sockets);
         return new HttpClient(handler)
         {
             BaseAddress = new Uri($"http://127.0.0.1:{port}/"),
@@ -48,21 +52,45 @@ internal static class LoopbackHttp
     }
 
     /// <summary>
+    /// Cancels a request when its fixture's deadline passes and reports that as a
+    /// <see cref="LoopbackStallException"/> naming the request, instead of a bare
+    /// <see cref="TaskCanceledException"/>.
+    /// </summary>
+    private sealed class DeadlineHandler(FixtureDeadline deadline, HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+            try
+            {
+                return await base.SendAsync(request, linked.Token);
+            }
+            catch (OperationCanceledException ex) when (deadline.Token.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                throw new LoopbackStallException(
+                    $"{request.Method} {request.RequestUri?.AbsolutePath} got no response before the " +
+                    $"{deadline.Budget.TotalSeconds:0} s fixture budget ran out (t={deadline.ElapsedMs} ms).", ex);
+            }
+        }
+    }
+
+    /// <summary>
     /// Runs <paramref name="work"/> on the thread pool and waits at most
     /// <paramref name="budget"/> for it, so a stall can neither block the UI thread nor
     /// outlast the fixture. On timeout it throws <see cref="LoopbackStallException"/>; the
     /// work keeps running and, if it later succeeds, <paramref name="disposeIfLate"/> gets
-    /// its result on the thread pool. A stall past <see cref="StallDump.Threshold"/> also
-    /// takes the process's one stall dump when one is configured.
+    /// its result on the thread pool, while a late fault is observed. A budget that is
+    /// already spent throws a plain <see cref="TimeoutException"/> without starting the work.
     /// </summary>
     internal static async Task<T> RunWithinAsync<T>(Func<T> work, TimeSpan budget, string what, Action<T>? disposeIfLate = null)
     {
+        if (budget <= TimeSpan.Zero)
+            throw new TimeoutException($"{what} was not started: the fixture budget is already spent.");
         var started = Stopwatch.GetTimestamp();
         var task = Task.Run(work);
-        using var dump = StallDump.Arm(what);
         try
         {
-            return await task.WaitAsync(budget > TimeSpan.Zero ? budget : TimeSpan.Zero);
+            return await task.WaitAsync(budget);
         }
         catch (TimeoutException) when (!task.IsCompleted)
         {
@@ -70,7 +98,9 @@ internal static class LoopbackHttp
                 t =>
                 {
                     if (t.IsCompletedSuccessfully) disposeIfLate?.Invoke(t.Result);
-                    else _ = t.Exception; // observed, so it never surfaces as an unobserved task exception
+                    // WaitAsync already observes a late fault; this keeps that true if the wait
+                    // above ever changes (LoopbackHttpLateFaultTests).
+                    else _ = t.Exception;
                 },
                 TaskScheduler.Default);
             throw new LoopbackStallException(
@@ -78,10 +108,6 @@ internal static class LoopbackHttp
                 $"(fixture budget {FixtureBudget.TotalSeconds:0} s, waited {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms).");
         }
     }
-
-    /// <inheritdoc cref="RunWithinAsync{T}"/>
-    internal static Task RunWithinAsync(Action work, TimeSpan budget, string what) =>
-        RunWithinAsync<object?>(() => { work(); return null; }, budget, what);
 
     /// <summary>
     /// Starts <paramref name="server"/> with <see cref="RunWithinAsync{T}"/> and returns it.
@@ -107,7 +133,41 @@ internal static class LoopbackHttp
 /// <summary>
 /// A loopback server step outlived its budget. The step is still running on the thread pool.
 /// </summary>
-internal sealed class LoopbackStallException(string message) : TimeoutException(message);
+internal sealed class LoopbackStallException : TimeoutException
+{
+    internal LoopbackStallException(string message) : base(message) { }
+    internal LoopbackStallException(string message, Exception inner) : base(message, inner) { }
+}
+
+/// <summary>
+/// One fixture's share of <see cref="LoopbackHttp.FixtureBudget"/>, started when the fixture
+/// starts. Pass <see cref="Remaining"/> to each server step and the deadline to
+/// <see cref="LoopbackHttp.CreateClient"/>, so bring-up and requests together end before the
+/// runner's 30 s <c>FixtureTimeout</c>.
+/// </summary>
+internal sealed class FixtureDeadline : IDisposable
+{
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly CancellationTokenSource _cts;
+
+    internal FixtureDeadline(TimeSpan? budget = null)
+    {
+        Budget = budget ?? LoopbackHttp.FixtureBudget;
+        _cts = new CancellationTokenSource(Budget);
+    }
+
+    internal TimeSpan Budget { get; }
+
+    /// <summary>What is left of <see cref="Budget"/>; zero or less when spent.</summary>
+    internal TimeSpan Remaining => Budget - _clock.Elapsed;
+
+    internal long ElapsedMs => _clock.ElapsedMilliseconds;
+
+    /// <summary>Cancelled when <see cref="Budget"/> runs out.</summary>
+    internal CancellationToken Token => _cts.Token;
+
+    public void Dispose() => _cts.Dispose();
+}
 
 /// <summary>
 /// What the process did between two points: <c>cpu</c> (process CPU time, all threads),
@@ -179,10 +239,12 @@ internal readonly record struct ProcessCounters(
 }
 
 /// <summary>
-/// Takes at most one full dump of the host per process while a loopback step is stalled, so
-/// the stalled stack can be read afterwards (issue #1718: the cause of the stall is unknown).
-/// Off unless <see cref="DirVariable"/> names a directory; CI sets it in the lanes that have
-/// stalled, and prints the dump's stacks on the runner without publishing it
+/// Takes at most one heap dump of the host per process while the loopback warm-up is stalled,
+/// so the stalled stack can be read afterwards (issue #1718: the cause of the stall is
+/// unknown). Only the warm-up arms it: a dump suspends the process while it is written, and
+/// the warm-up is the one loopback step no fixture timeout is counting. Off unless
+/// <see cref="DirVariable"/> names a directory; CI sets it in the lanes that have stalled,
+/// and prints the dump's stacks on the runner without publishing it
 /// (<c>Show-LoopbackStallDumps.ps1</c>). NativeAOT has no diagnostics server, and that lane
 /// has never stalled.
 /// </summary>
@@ -248,11 +310,13 @@ internal static class StallDump
     }
 
     /// <summary>
-    /// Asks this process's own runtime for a dump through its diagnostics server, the
-    /// <c>Dump/CreateCoreDump</c> command <c>dotnet-dump collect</c> sends
-    /// (dotnet/diagnostics, <c>documentation/design-docs/ipc-protocol.md</c>). The runtime
-    /// launches <c>createdump</c> itself, which since .NET 9 no longer accepts a pid from
-    /// anyone else. Returns the runtime's HRESULT.
+    /// Asks this process's own runtime for a heap dump through its diagnostics server: the
+    /// <c>Dump</c> command set's <c>CreateCoreDump</c> command, which <c>dotnet-dump collect</c>
+    /// also sends. The message layout is the one in dotnet/diagnostics
+    /// <c>documentation/design-docs/ipc-protocol.md</c>. It goes through the runtime rather
+    /// than launching <c>createdump</c> directly because <c>createdump</c> from .NET 9 on
+    /// rejects a pid argument (it prints "The pid argument is no longer supported"). Returns
+    /// the runtime's HRESULT.
     /// </summary>
     private static uint RequestDump(string path)
     {

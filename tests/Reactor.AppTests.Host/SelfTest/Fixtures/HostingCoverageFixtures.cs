@@ -545,9 +545,14 @@ internal static class HostingCoverageFixtures
         {
             string? current = "Counter";
             // Issue #1718: the first loopback listener in a process has stalled for tens of
-            // seconds on hosted runners. Start it off the UI thread within the fixture budget,
-            // so a stall fails this fixture instead of hanging the dispatcher. The constructor
-            // stays here: it creates a dispatcher timer and reads the window handle.
+            // seconds on hosted runners. The runner's warm-up normally pays that cost; in case
+            // it couldn't, the port probe and Start run off the UI thread here, and they share
+            // one deadline with every request below, so a stall fails this fixture instead of
+            // hanging the dispatcher or outlasting the runner's 30 s fixture timeout. The
+            // constructor stays on the UI thread (it creates a dispatcher timer and reads the
+            // window handle); its own port probe is then warm.
+            using var deadline = new FixtureDeadline();
+            await LoopbackHttp.RunWithinAsync(LoopbackHttpListener.ProbeFreePort, deadline.Remaining, "Preview capture server port probe");
             using var server = await LoopbackHttp.StartWithinAsync(
                 new PreviewCaptureServer(H.Window.DispatcherQueue, H.Window, fps: 3)
                 {
@@ -561,10 +566,10 @@ internal static class HostingCoverageFixtures
                     },
                 },
                 s => s.Start(),
-                LoopbackHttp.FixtureBudget,
+                deadline.Remaining,
                 "Preview capture server start");
 
-            using var client = LoopbackHttp.CreateClient(server.Port);
+            using var client = LoopbackHttp.CreateClient(server.Port, deadline: deadline);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", server.AuthToken);
 
             using var status = await client.GetAsync("status");
@@ -612,7 +617,7 @@ internal static class HostingCoverageFixtures
             using var missingPath = await client.GetAsync("missing");
             H.Check("Preview_MissingPath404", missingPath.StatusCode == HttpStatusCode.NotFound);
 
-            using var noAuth = LoopbackHttp.CreateClient(server.Port);
+            using var noAuth = LoopbackHttp.CreateClient(server.Port, deadline: deadline);
             using var unauthorized = await noAuth.GetAsync("status");
             H.Check("Preview_Unauthorized401", unauthorized.StatusCode == HttpStatusCode.Unauthorized);
 

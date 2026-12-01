@@ -1842,18 +1842,34 @@ internal static class DevtoolsFixtures
         {
             var projectId = "reactor-selftest-" + Guid.NewGuid().ToString("N");
             var lockfilePath = LockfileRegistry.PathFor(projectId);
-            using var server = new DevtoolsMcpServer(
-                H.Window.DispatcherQueue,
-                H.Window,
-                projectIdentifier: projectId);
-            server.Tools.Register(
-                new McpToolDescriptor("selftest.echo", "Echoes a value", new SchemaNode("object")),
-                args => new global::System.Text.Json.Nodes.JsonObject
-                {
-                    ["ok"] = true,
-                    ["value"] = args is { } a && a.TryGetProperty("value", out var value) ? value.GetString() : null,
-                });
-            server.Start();
+            // Issue #1718: construct and start off the UI thread within one fixture deadline,
+            // which also bounds every request below. The server goes into a `using` only once
+            // Start has returned: a stalled Start is disposed on the thread pool when it ends.
+            using var deadline = new FixtureDeadline();
+            var dispatcherQueue = H.Window.DispatcherQueue;
+            var window = H.Window;
+            var constructed = await LoopbackHttp.RunWithinAsync(
+                () => new DevtoolsMcpServer(dispatcherQueue, window, projectIdentifier: projectId),
+                deadline.Remaining,
+                "Devtools MCP server construction",
+                s => s.Dispose());
+            try
+            {
+                constructed.Tools.Register(
+                    new McpToolDescriptor("selftest.echo", "Echoes a value", new SchemaNode("object")),
+                    args => new global::System.Text.Json.Nodes.JsonObject
+                    {
+                        ["ok"] = true,
+                        ["value"] = args is { } a && a.TryGetProperty("value", out var value) ? value.GetString() : null,
+                    });
+            }
+            catch
+            {
+                constructed.Dispose();
+                throw;
+            }
+            using var server = await LoopbackHttp.StartWithinAsync(
+                constructed, s => s.Start(), deadline.Remaining, "Devtools MCP server start");
             server.AnnounceReady();
 
             H.Check("Devtools_McpLockfileActive",
@@ -1862,7 +1878,7 @@ internal static class DevtoolsFixtures
                 active.Token == server.AuthToken &&
                 active.Port == server.Port);
 
-            using var client = LoopbackHttp.CreateClient(server.Port);
+            using var client = LoopbackHttp.CreateClient(server.Port, deadline: deadline);
 
             using var optionsReq = new HttpRequestMessage(HttpMethod.Options, "mcp");
             using var options = await client.SendAsync(optionsReq);

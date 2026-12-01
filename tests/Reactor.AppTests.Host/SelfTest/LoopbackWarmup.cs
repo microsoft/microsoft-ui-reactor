@@ -47,14 +47,12 @@ internal static class LoopbackWarmup
             catch (TimeoutException) when (!work.IsCompleted)
             {
                 Observe(work);
-                Console.WriteLine($"{Marker}still running after {Bound.TotalSeconds:0} s, continuing without it; {steps}");
-                Console.Out.Flush();
+                Report($"still running after {Bound.TotalSeconds:0} s, continuing without it; {steps}");
                 return;
             }
             catch (Exception ex) when (IsNetworkFailure(ex))
             {
-                Console.WriteLine($"{Marker}failed after {clock.ElapsedMilliseconds} ms: {ex.GetType().Name}: {ex.Message}; {steps}");
-                Console.Out.Flush();
+                Report($"failed after {clock.ElapsedMilliseconds} ms: {ex.GetType().Name}: {ex.Message}; {steps}");
                 return;
             }
         }
@@ -63,6 +61,20 @@ internal static class LoopbackWarmup
             $"{Marker}{ms} ms {ProcessCounters.Now().Since(before)}; {ProcessCounters.DescribeRuntime()}, " +
             $"system proxy {ProcessCounters.DescribeSystemProxy()}");
         if (ms >= SlowMs) Console.WriteLine($"{Marker}{steps}");
+        Console.Out.Flush();
+    }
+
+    /// <summary>
+    /// Prints a warm-up that did not finish. The run goes on, so on GitHub Actions it is also
+    /// a <c>::warning</c> annotation: a warm-up that fails on every run would otherwise only
+    /// show up as the #1718 flake coming back. The annotation reaches the run page in the
+    /// lanes that print the host's stdout directly (AOT, Coverage).
+    /// </summary>
+    private static void Report(string message)
+    {
+        Console.WriteLine(Marker + message);
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+            Console.WriteLine($"::warning title=Loopback warm-up (issue #1718)::{message}");
         Console.Out.Flush();
     }
 
@@ -85,12 +97,13 @@ internal static class LoopbackWarmup
 
     private static async Task WarmAsync(Steps steps)
     {
-        // The same calls the devtools MCP server and the preview capture server make.
+        // The calls the devtools MCP server and the preview capture server make, including
+        // the HTTP.sys timeouts both set on the listener before it starts.
         var port = LoopbackHttpListener.ProbeFreePort();
         steps.Mark("probe port");
         RandomNumberGenerator.Fill(new byte[32]);
         steps.Mark("token");
-        var (listener, bound) = LoopbackHttpListener.Start(port, pinned: false);
+        var (listener, bound) = LoopbackHttpListener.Start(port, pinned: false, ConfigureTimeouts);
         steps.Mark("listener started");
         var serve = Task.Run(async () =>
         {
@@ -110,6 +123,26 @@ internal static class LoopbackWarmup
             listener.Close();
             Observe(serve);
             steps.Mark("listener closed");
+        }
+    }
+
+    /// <summary>
+    /// The servers' <c>ConfigureTimeouts</c> (DevtoolsMcpServer.cs, PreviewCaptureServer.cs),
+    /// which are private: the same <see cref="HttpListener.TimeoutManager"/> values.
+    /// </summary>
+    private static void ConfigureTimeouts(HttpListener listener)
+    {
+        try
+        {
+            var tm = listener.TimeoutManager;
+            tm.HeaderWait = TimeSpan.FromSeconds(10);
+            tm.EntityBody = TimeSpan.FromSeconds(10);
+            tm.IdleConnection = TimeSpan.FromSeconds(15);
+            tm.RequestQueue = TimeSpan.FromSeconds(10);
+        }
+        catch (Exception ex) when (ex is HttpListenerException or PlatformNotSupportedException)
+        {
+            // As in the servers: HTTP.sys rejected a timeout property.
         }
     }
 

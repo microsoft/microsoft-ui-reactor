@@ -4,10 +4,9 @@
 
 .DESCRIPTION
     When REACTOR_SELFTEST_DIAG_DIR is set, the selftest host (SelfTest/LoopbackHttp.cs,
-    StallDump) takes one full dump of itself if its loopback warm-up or a network fixture's
-    server start has been running for more than 10 s. This script prints what the stalled
-    threads were doing: managed stacks through dotnet-dump, native stacks through cdb when
-    the runner has it.
+    StallDump) takes one heap dump of itself if its loopback warm-up has been running for
+    more than 10 s. This script prints what the stalled threads were doing: managed stacks
+    through dotnet-dump, native stacks through cdb when the runner has it.
 
     The dumps never leave the runner. Process memory published as an artifact can carry
     whatever the process held, so, as with the packaged host's crash dumps in ci.yml, only
@@ -33,7 +32,8 @@ Write-Host "::warning title=Loopback stall (issue #1718)::The selftest host took
 
 $dotnetDump = Get-Command dotnet-dump -ErrorAction SilentlyContinue
 if (-not $dotnetDump) {
-    dotnet tool install --global dotnet-dump 2>&1 | Write-Host
+    # Pinned, as release.yml pins its tools: this runs against a dump of process memory.
+    dotnet tool install --global dotnet-dump --version 10.0.750501 2>&1 | Write-Host
     $toolDir = Join-Path $HOME '.dotnet/tools'
     $dotnetDump = Get-Command (Join-Path $toolDir 'dotnet-dump') -ErrorAction SilentlyContinue
 }
