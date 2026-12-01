@@ -658,9 +658,12 @@ internal static class ModifierEmitter
     /// <c>ClearValue</c> path as one dropped modifier. <c>LabeledBy</c> (deferred resolution) and the
     /// reference-edge slots stay hand-written; any other shape in the bucket throws.
     /// </summary>
-    internal static string EmitAccessibilityApplier()
+    internal static string EmitAccessibilityApplier() => EmitAccessibilityApplier(ModifierSchema.Slots);
+
+    /// <summary>Emits the arms of <paramref name="schema"/>'s accessibility slots; tests pass invalid slots to pin the validation.</summary>
+    internal static string EmitAccessibilityApplier(IReadOnlyList<ModifierSlot> schema)
     {
-        var bucket = ModifierSchema.Slots.Where(s => s.Bucket == ModifierBucket.Accessibility).ToList();
+        var bucket = schema.Where(s => s.Bucket == ModifierBucket.Accessibility).ToList();
         var unexpected = bucket.Where(s => s.Shape is not (ApplyShape.Simple or ApplyShape.Attached or ApplyShape.HandCoded or ApplyShape.ReferenceEdge)).ToList();
         if (unexpected.Count > 0)
             throw new InvalidOperationException($"Accessibility slots [{string.Join(", ", unexpected.Select(s => $"{s.Name} ({s.Shape})"))}] have a shape "
@@ -673,9 +676,11 @@ internal static class ModifierEmitter
             var receivers = slot.ReceiversWith(ReceiverRole.Apply).ToList();
             if (receivers.Count != 1 || receivers[0].Type != ModifierSchema.FrameworkElement)
                 throw new InvalidOperationException($"{slot.Name}: an accessibility arm writes one ungated FrameworkElement receiver, but this slot declares "
-                    + $"[{string.Join(", ", receivers.Select(r => r.SimpleType))}].");
+                    + $"[{string.Join(", ", receivers.Select(r => r.SimpleType))}]. Declare it HandCoded and write its arm in "
+                    + "AccessibilityApplier.ApplyAccessibilityModifiers, or teach EmitAccessibilityApplier the receiver shape.");
             if (slot.Write != WriteEquality.Value || slot.Converter is not null)
-                throw new InvalidOperationException($"{slot.Name}: accessibility arms compare by value and write the value unconverted.");
+                throw new InvalidOperationException($"{slot.Name}: accessibility arms compare by value and write the value unconverted. Declare it HandCoded "
+                    + "and write its arm in AccessibilityApplier.ApplyAccessibilityModifiers, or teach EmitAccessibilityApplier the equality or converter.");
         }
 
         var sb = new StringBuilder();

@@ -241,7 +241,7 @@ public class ModifierApplyOrderTests
         return order.Where(o => !o.StartsWith('→')).ToList();
     }
 
-    // Field reads are deduplicated per helper called from ApplyModifiers, including the helpers it
+    // Field reads are deduplicated per helper called from ApplyModifiers (or ApplyAccessibilityModifiers), including the helpers it
     // calls in turn (an arm reads its field several times, and a resolver hands its result to a
     // generated write helper that reads the same fields, spec 067 layer 4). Every call ApplyModifiers
     // makes and every handoff is recorded each time it happens, so a second call to a helper or
@@ -251,7 +251,7 @@ public class ModifierApplyOrderTests
         List<string> order, HashSet<string>? callerSeen = null)
     {
         var seen = callerSeen ?? new HashSet<string>(StringComparer.Ordinal);
-        var isEntry = method.Identifier.Text == ReconcilerSource.ApplyModifiersName;
+        var isEntry = method.Identifier.Text is ReconcilerSource.ApplyModifiersName or ReconcilerSource.ApplyAccessibilityModifiersName;
         var nestedCalls = new HashSet<string>(StringComparer.Ordinal);
         SyntaxNode body = (SyntaxNode?)method.Body ?? method.ExpressionBody!;
         bool ShouldDescend(SyntaxNode node) => !DeclaresParameter(node, bag);

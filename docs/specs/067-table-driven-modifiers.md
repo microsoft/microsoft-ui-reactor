@@ -1,6 +1,8 @@
 # Spec 067 — Table-driven common modifiers
 
-> Status: **proposed** (2026-11-25). Design only. No product code changes with this spec.
+> Status: **implemented** (2026-11-30). Accepted with #1708. Every §11 layer is in: 0 (#1711, #1726,
+> the §14 fix #1719, and #1732), 1 (#1734, #1736), 2 (#1737, #1738), 3 (#1744–#1748), 4 (#1750,
+> #1752), 5 (#1756–#1758), 6 (#1765, #1768) and 7 (LAYER7PR).
 > Builds on #1706, which moved `ApplyModifiers` into `src/Reactor/Core/Reconciler.Modifiers.cs`.
 > File and line references are to `main` @ `4df0f6feb` unless noted.
 > Related: spec 034 (modifier buckets), spec 047 / 048 (control descriptors), spec 058 (wrapper
@@ -369,6 +371,7 @@ Rules the schema enforces about itself (unit tests over the data, §10.1):
 | `src/Reactor/Core/ThemeBindingApplier.Generated.cs` | the common-modifier rows of `GetDependencyPropertyName` (`GetModifierDependencyPropertyName`); `PaneBackground` stays hand-written | 2 |
 | `src/Reactor/Core/ElementPool.Generated.cs` | a `CleanModifierBackedProperties(fe)` helper that `CleanElement` calls, emitted from each receiver's declared `PoolReset` (§6.2) | 5 |
 | `src/Reactor/Core/Reconciler.Pooling.Generated.cs` | `DeclaresTransform` (from `TakesVisualAtMount`) and `HasRestorableModifier`'s field list (from `RestorableOwner`) | 6 |
+| `src/Reactor/Core/AccessibilityApplier.Generated.cs` | the Simple and Attached arms of `ApplyAccessibilityModifiers` (`ApplyAccessibilityPropertyModifiers`); `LabeledBy` stays hand-written | 7 |
 
 The emitter writes the code a careful human writes today. For a row A slot:
 
@@ -1131,8 +1134,8 @@ bucket design that keeps the common case to one or two small records.
 1. **Schema location.** `src/Reactor.Analyzers/Modifiers/` (owned by the strictest consumer, as
    proposed) or a separate small `netstandard2.0` data project the analyzer references and packs.
    The second avoids `InternalsVisibleTo` for the tool but adds a DLL to the analyzer package.
-2. **Accessibility in scope for v1?** Layer 7 is optional. Its 11 mechanical fields have the same
-   shapes as rows A and D, so it is cheap, but the spec can ship without it.
+2. **Accessibility in scope for v1?** *Resolved.* Layer 7 generates the 11 mechanical arms
+   (`ApplyAccessibilityPropertyModifiers`); `LabeledBy` and the reference-edge slots stay hand-written.
 3. **Descriptor target DPs.** Descriptors do not expose the DP a `PropEntry` writes. Exposing it
    would let a schema test prove that no modifier targets a controlled prop (§6.1). Worth a small
    descriptor change, or is the current invariant documented enough?
