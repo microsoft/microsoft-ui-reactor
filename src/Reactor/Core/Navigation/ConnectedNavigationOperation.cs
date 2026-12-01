@@ -172,6 +172,7 @@ internal sealed class ConnectedNavigationOperation : IDisposable
     private void OnRendering(object? sender, object args)
     {
         if (_finished || _started) return;
+        var startedNow = false;
         try
         {
             // Re-resolve while waiting: Loaded/effects can create or replace the
@@ -205,14 +206,19 @@ internal sealed class ConnectedNavigationOperation : IDisposable
                 if (_finished) return;
                 // The app selects page motion independently of the shared card.
                 StartPageAnimation();
-                if (!_finished) _reconciler.ConnectedNavigationStartedForTests?.Invoke();
-                return;
+                startedNow = true;
             }
         }
         catch (Exception ex) when (ex is COMException or ArgumentException)
         {
             Core.Diagnostics.DiagnosticLog.SwallowedError(
                 Core.Diagnostics.LogCategory.Navigation, "ConnectedNavigation.TryStart", ex);
+        }
+        if (startedNow)
+        {
+            // Outside the catch, so a failing test hook can't fall into the frame countdown.
+            if (!_finished) _reconciler.ConnectedNavigationStartedForTests?.Invoke();
+            return;
         }
         if (--_framesRemaining == 0) Finish(fallback: true);
     }
