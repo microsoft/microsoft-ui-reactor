@@ -31,13 +31,9 @@ To verify the kit, open its installed `bin\<arch>` folder and run
 `.\mur.exe --version`. If you let the installer configure PATH, open a new
 terminal and check that `Get-Command mur` points to the same folder.
 
-**From source.** In a clone of the repository, run `./bootstrap.ps1`. It packs
-the CLI into `local-nupkgs/` and installs it as a .NET global tool
-(`Microsoft.UI.Reactor.Cli`). Pass `-SkipMurInstall` to pack it without
-installing it. If the release kit's `mur` is already on PATH, see the
-[bootstrap steps for a source clone](https://github.com/microsoft/microsoft-ui-reactor/blob/main/SKILL.md#bootstrap-selfhost-fresh-clone)
-to give the source CLI precedence. The manual steps are in
-[CONTRIBUTING.md](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#manual-setup).
+**From source.** Follow the [source checkout setup](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout)
+to install the source-built global tool and configure PATH if you also use the
+release kit.
 
 ## Create a project
 
@@ -161,7 +157,8 @@ with an error when you run them anywhere else.
 | `mur doctor` | Check the .NET SDK, `mur`, the local packages, the template pack, and the agent plugin. Add `--verbose` for more detail. |
 
 `mur upgrade` does not update `mur` itself, because a running program can't
-replace its own file. Run `./bootstrap.ps1` again for that.
+replace its own file. To update the source-built CLI, see the
+[contributor setup](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout).
 
 The docs build is not part of `mur`. `mur docs` prints the new command and
 exits. See the

@@ -34,49 +34,18 @@ this SKILL.md). Two paths:
 
 | Mode | How to detect | Bootstrap |
 |---|---|---|
-| **Selfhost** — you're in a Reactor source clone (`src/Reactor/Reactor.csproj` exists) | The repo's `local-nupkgs/` folder is the package source — see `nuget.config` at repo root. | [Run bootstrap](#bootstrap-selfhost-fresh-clone) in a fresh clone. After framework changes, run `mur pack-local` to refresh the local packages. |
+| **Selfhost** — you're in a Reactor source clone (`src/Reactor/Reactor.csproj` exists) | The repo's `local-nupkgs/` folder is the package source — see `nuget.config` at repo root. | Follow the [contributor setup](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout) in a fresh clone. After framework changes, run `mur pack-local` to refresh the local packages. |
 | **Consumer** — you're in an app that depends on Microsoft.UI.Reactor | No `src/Reactor/` next to your project. | Nothing extra — the package already carries the analyzers and agent kit. If `mur` is on PATH, `mur --skill` and `mur --api` print the embedded docs. Otherwise read `<package-cache>/microsoft.ui.reactor/<version>/agentkit/`. |
 
-### Bootstrap (selfhost, fresh clone)
-
-If a release kit's `mur` is already on PATH, put the .NET global tool directory
-first in the current PowerShell session before running bootstrap.
-
-```powershell
-$env:Path = "$env:USERPROFILE\.dotnet\tools;$env:Path"
-```
-
-Run `./bootstrap.ps1` from the repository root. Bootstrap installs `mur` as a
-.NET global tool and populates `local-nupkgs/`.
-Once `mur` is installed, `mur pack-local` refreshes the framework packages and
-restores a missing `Microsoft.UI.Reactor.0.0.0-local.nupkg`.
-
-If bootstrap reports a `mur` revision mismatch after installing prerequisites,
-prepend the global tool directory again and rerun bootstrap. `Get-Command mur`
-shows which executable your shell resolves.
-
-After this, any project under the clone resolves
-`Microsoft.UI.Reactor 0.0.0-local` from `local-nupkgs/` automatically (the
-repo-level `nuget.config` configures it). A consumer **outside** the clone
-needs a project-local `nuget.config` pointing at the absolute path of
-`<repo>/local-nupkgs/`.
+Projects under the clone resolve `Microsoft.UI.Reactor 0.0.0-local` from
+`local-nupkgs/` through the repo-level `nuget.config`. To use those local
+packages outside the clone, add a project-local `nuget.config` that points to
+the absolute path of `<repo>/local-nupkgs/`.
 
 ## Install `mur`
 
-For a released version of Reactor, download `reactor-skill-kit-<version>.zip`
-from [GitHub Releases](https://github.com/microsoft/microsoft-ui-reactor/releases).
-The installer replaces the entire destination directory if it already exists.
-Back up local edits before reinstalling, or pass `-Path <new-folder>` to use a
-fresh destination. Install the .NET 10 runtime and ensure `dotnet.exe` is on
-PATH before running the script.
-
-Extract the ZIP and run `.\install-skill-kit.ps1` from the extracted `reactor/`
-directory. The default destination is `~/.claude/skills/reactor`. The script adds
-the matching Windows x64 or Arm64 `bin/<arch>` directory to your user PATH.
-Open a new terminal and use `Get-Command mur` to confirm it resolves to the
-kit, then run `mur --version`.
-
-If you contribute to Reactor, follow the [bootstrap steps for a source clone](#bootstrap-selfhost-fresh-clone).
+- [Install from the release skill kit](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/guide/mur-cli.md#install-mur) when building apps with Reactor.
+- [Set up a source checkout](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout) when contributing to Reactor.
 
 ## Where to find docs (`mur --skill`, `mur --api`)
 

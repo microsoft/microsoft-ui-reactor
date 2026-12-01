@@ -53,34 +53,27 @@ This project has adopted the [Microsoft Open Source Code of Conduct](https://ope
 
 ## Setting up a source checkout
 
-If you installed both the release skill kit and the source-built `mur`, put
-the .NET global-tool directory ahead of the kit's `bin\<arch>` in PATH. Run
-these commands in the same PowerShell session you will use to start bootstrap.
-
-```powershell
-$env:Path = "$env:USERPROFILE\.dotnet\tools;$env:Path"
-Get-Command mur
-```
-
-`Get-Command mur` should resolve to `~/.dotnet/tools/mur.exe`. This PATH change
-applies to the current session and the bootstrap process it starts.
-
-Clone the repository and run the bootstrap script once. The bootstrap command
-runs it in a child PowerShell process with an execution-policy override for
-that run.
+Clone the repository to a short path such as `C:\src\` and enter the checkout.
+If you already use the release skill kit, follow the [PATH setup below](#use-the-source-built-mur-alongside-the-release-kit) before running bootstrap.
 
 ```powershell
 git clone https://github.com/microsoft/microsoft-ui-reactor.git
 cd microsoft-ui-reactor
+```
+
+Run bootstrap from the checkout. This command starts a child PowerShell process
+with an execution-policy override for that run.
+
+```powershell
 & (Get-Process -Id $PID).Path -ExecutionPolicy Bypass -File .\bootstrap.ps1
 ```
 
-If bootstrap reports a `mur` revision mismatch after installing prerequisites,
-the prerequisite install may have refreshed PATH from Windows settings.
-Prepend the global-tool directory again, check `Get-Command mur`, and rerun
-bootstrap.
+If the source-built `mur` is unavailable in the terminal that launched
+bootstrap, [apply the session PATH setup below](#use-the-source-built-mur-alongside-the-release-kit).
 
-You can run the script again at any time. It keeps the tools and the template pack you already have, and repacks `mur` and the framework.
+Rerun bootstrap to rebuild and install `mur` from the current checkout and
+refresh the local framework packages. Pass `-SkipMurInstall` to pack the CLI
+without installing it.
 
 `bootstrap.ps1` does these steps, in order:
 
@@ -97,22 +90,52 @@ Apps created with `dotnet new reactor` reference the public `Microsoft.UI.Reacto
 
 The optional `Microsoft.UI.Reactor.Advanced` and `Microsoft.UI.Reactor.Devtools` packages always have the same version as `Microsoft.UI.Reactor` when we publish them. Release owners: read the [release runbook](docs/contributing/release-runbook.md) before you tag a new version.
 
-### Templates
+### Use the source-built `mur` alongside the release kit
 
-By default, the bootstrap script installs the template pack only when it is missing. To hold it at a version you know works, pin it:
+By default, the release kit installer prepends its `bin\<arch>` directory to
+your user PATH. To give the source-built `mur` precedence, put the .NET global
+tool directory first in the PowerShell session that will start bootstrap or run
+contributor commands.
 
 ```powershell
-./bootstrap.ps1 -WinAppSdkTemplatesVersion <version>
+$env:Path = "$env:USERPROFILE\.dotnet\tools;$env:Path"
+```
+
+Once the source-built tool is installed, run `Get-Command mur` and confirm
+that it resolves to `~/.dotnet/tools/mur.exe`. Use that check before running
+commands such as `mur pack-local`, `mur check`, or `mur --api` in a source
+checkout.
+
+The prepend is local to this session and its child processes. A fresh terminal
+opened independently uses your persistent PATH order and can resolve the
+release copy again. If you mainly work from source, follow the
+[release kit installation guide](docs/guide/mur-cli.md#install-mur) for a new
+kit install and pass `-SkipPath` to the installer. For an existing kit, remove
+its `bin\<arch>` entry from your user PATH if present. Keep
+`%USERPROFILE%\.dotnet\tools` on your user PATH and open a new terminal to check
+which `mur` resolves. You can run the release CLI directly from its installed
+`bin\<arch>` directory.
+
+Bootstrap can refresh PATH from Windows settings when it installs prerequisites.
+If it then reports a `mur` revision mismatch, reapply the prepend above,
+check `Get-Command mur`, and rerun bootstrap.
+
+### Templates
+
+By default, the bootstrap script installs the template pack only when it is missing. To pin it, replace `VERSION` in this example with the package version you want.
+
+```powershell
+& (Get-Process -Id $PID).Path -ExecutionPolicy Bypass -File .\bootstrap.ps1 -WinAppSdkTemplatesVersion 'VERSION'
 ```
 
 The `Microsoft.UI.Reactor.ProjectTemplates` package, which used to provide `dotnet new reactorapp`, was removed from this repository. Its versions on NuGet.org are deprecated. Use `dotnet new reactor` or `winapp new -t reactor` instead.
 
 ### On a restricted network
 
-If your network blocks the public NuGet feed, add a package mirror to your user NuGet.Config. The bootstrap script looks there for a known mirror. If the mirror works without credentials, the script uses it for this run only, including the optional Visual Studio extension build. Without one, the script uses the public feed, as before. To choose a mirror yourself, pass its config file:
+If your network blocks the public NuGet feed, add a package mirror to your user NuGet.Config. The bootstrap script looks there for a known mirror. If the mirror works without credentials, the script uses it for this run only, including the optional Visual Studio extension build. Without one, the script uses the public feed, as before. To choose a mirror, replace the example path with the path to its config file.
 
 ```powershell
-./bootstrap.ps1 -NuGetConfig <path>
+& (Get-Process -Id $PID).Path -ExecutionPolicy Bypass -File .\bootstrap.ps1 -NuGetConfig 'C:\feeds\Reactor Mirror\NuGet.Config'
 ```
 
 Keep credentials in your user NuGet config. The script never writes them to the repository. Feed URLs must use HTTPS (a loopback feed for local development is the exception), and must not contain credentials, a query string or a fragment.
@@ -130,7 +153,7 @@ A pull changes your source, but not the packages in `local-nupkgs/` or the insta
 
 ```powershell
 mur upgrade           # repacks the framework and refreshes the plugin and VS extension
-./bootstrap.ps1       # the same, plus a new `mur` global tool
+& (Get-Process -Id $PID).Path -ExecutionPolicy Bypass -File .\bootstrap.ps1
 ```
 
 `mur upgrade` is the faster option. Re-run `bootstrap.ps1` when `src/Reactor.Cli` changed, because a running `mur` process cannot replace its own binary.
@@ -201,11 +224,7 @@ dotnet tool install -g `
 # dotnet tool update -g --add-source ./local-nupkgs Microsoft.UI.Reactor.Cli --version $murVersion --no-cache --ignore-failed-sources
 ```
 
-`dotnet tool install -g` adds `~/.dotnet/tools` to the user PATH, but the current shell does not see that change. For this shell only, add it yourself so the next step finds `mur`. New shells pick it up on their own.
-
-```powershell
-$env:Path = "$env:USERPROFILE\.dotnet\tools;$env:Path"
-```
+Before packing the framework, [put the global tool directory first in this PowerShell session](#use-the-source-built-mur-alongside-the-release-kit) so `mur` resolves to the tool you just installed.
 
 **5. Pack the framework from source.** This creates the `0.0.0-local` packages, so recipes, samples and smoke tests in this clone use your working tree instead of the published package.
 

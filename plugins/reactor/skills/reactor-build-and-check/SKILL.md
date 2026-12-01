@@ -188,32 +188,5 @@ Consumer-facing MSBuild properties the package honours.
 | Requirement | Minimum | Install |
 |---|---|---|
 | .NET SDK | 10.0 | `winget install Microsoft.DotNet.SDK.10` |
-| `mur` (optional) | — | See [Install `mur`](#install-mur). |
+| `mur` (optional) | — | [Release kit installation](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/guide/mur-cli.md#install-mur) or [contributor setup](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout). |
 | Microsoft.UI.Reactor | 0.0.0-local (selfhost) or a published version | In a Reactor checkout, refresh local framework packages with `mur pack-local` after initial setup. In a consumer project, add a `<PackageReference>` in the `.csproj` or a `#:package` directive in a single-file app. |
-
-### Install `mur`
-
-- **Using a release.** Download `reactor-skill-kit-<version>.zip` from
-  [GitHub Releases](https://github.com/microsoft/microsoft-ui-reactor/releases).
-  The installer replaces the entire destination directory if it already exists.
-  Back up local edits before reinstalling, or pass `-Path <new-folder>` to use
-  a fresh destination. Install the .NET 10 runtime and ensure `dotnet.exe`
-  is on PATH before running the script. Extract the ZIP and run
-  `.\install-skill-kit.ps1` from the extracted `reactor/` directory. The
-  default destination is `~/.claude/skills/reactor`. The script adds the
-  matching Windows x64 or Arm64 `bin/<arch>` directory to your user PATH.
-  Open a new terminal and use `Get-Command mur` to confirm it resolves to the
-  kit, then run `mur --version`.
-- **Contributing to Reactor.** Run `./bootstrap.ps1` from the repository root
-  for initial setup or to update the CLI. It packs and installs the CLI from
-  the checkout as a .NET global tool. If a release kit's `mur` is already on
-  PATH, prepend the global tool directory before running bootstrap so it
-  resolves the source CLI in this PowerShell session.
-
-  ```powershell
-  $env:Path = "$env:USERPROFILE\.dotnet\tools;$env:Path"
-  ```
-
-  If bootstrap reports a `mur` revision mismatch after installing prerequisites,
-  prepend the global tool directory again and rerun bootstrap. `Get-Command mur`
-  shows which executable your shell resolves.
