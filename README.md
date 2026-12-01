@@ -86,13 +86,7 @@ Prefer plain .NET tooling? `dotnet new install Microsoft.WindowsAppSDK.WinUI.CSh
 
 ### Contributing to Reactor itself
 
-```powershell
-git clone https://github.com/microsoft/microsoft-ui-reactor.git
-cd microsoft-ui-reactor
-& (Get-Process -Id $PID).Path -ExecutionPolicy Bypass -File .\bootstrap.ps1
-```
-
-Clone to a short path such as `C:\src\`. [CONTRIBUTING.md](CONTRIBUTING.md) explains what the bootstrap script installs, how to set things up by hand, and how to build on a restricted network. To learn the framework, start with **[Your first app](https://microsoft.github.io/microsoft-ui-reactor/get-started/first-app/)**.
+Clone to a short path such as `C:\src\`. Follow the [source checkout setup](CONTRIBUTING.md#setting-up-a-source-checkout) to run bootstrap and configure `mur`. To learn the framework, start with **[Your first app](https://microsoft.github.io/microsoft-ui-reactor/get-started/first-app/)**.
 
 ---
 

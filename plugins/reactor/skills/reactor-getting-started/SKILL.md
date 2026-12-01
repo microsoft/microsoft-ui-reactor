@@ -52,7 +52,7 @@ description: "Reactor essentials in one place — React-to-Reactor mental model,
 
 `dotnet new reactor -n <Name>` scaffolds the canonical shape: `App.cs` (entry point + initial component, with the `using` block at the top) plus `<Name>.csproj`. Richer shells: `reactor-mvu`, `reactor-navview`, `reactor-tabview`. See the anti-probe + `mur check` notes under "Use a `.csproj` …" below for what comes out of the scaffold.
 
-For a single-file `dotnet run App.cs` demo (no `.csproj`), `dotnet new reactor-singlefile -n <Name>` scaffolds `<Name>/<Name>.cs` with the file-level `#:package` / `#:property` header already in place. Keep all the code in that file, because a file-based app compiles only that one file. Check it with `mur check <Name>.cs` from its folder; a bare `mur check` builds the current directory, which needs a project file. To add the header to an existing file instead, see `reactor-build-and-check`'s single-file-scripts section.
+For a single-file `dotnet run App.cs` demo (no `.csproj`), `dotnet new reactor-singlefile -n <Name>` scaffolds `<Name>/<Name>.cs` with the file-level `#:package` / `#:property` header already in place. Keep all the code in that file, because a file-based app compiles only that one file. From its folder, run `mur check <Name>.cs` when available or `dotnet build <Name>.cs` otherwise. For self-contained builds or help with the file header, see the single-file section of `reactor-build-and-check`.
 
 If `dotnet new` rejects `--packaging` or can't find `reactor-singlefile`, the installed pack predates them; `winapp new --list --template-version latest` updates it.
 
@@ -87,7 +87,14 @@ including the explicit-`MSIX` form.
 
 **The scaffolded csproj ships a Debug-only ItemGroup that adds the deprecated `Microsoft.UI.Reactor.Devtools` package + `Reactor.DevtoolsSupport=true`.** The package only hosts the in-app component preview that the VS Code live preview and the Visual Studio embedded preview use; leave it in place unless you are sure neither preview is wanted. To inspect, edit or drive a running app, use the WinUI DevTools: `winapp run . --devtools on` (agents: the winapp CLI with `--json` and the `winui-devtools` skill). The in-app dev menu (`DevtoolsMenu`, `UseDevtools`) has been removed, so `--devtools app` is now ignored with a notice and the app runs normally. `Properties/launchSettings.json` depends on the packaging. A packaged scaffold lists a **Package** profile first, Visual Studio's F5 default, and an **Unpackaged** profile second. `dotnet run` can't apply MSIX profiles, so it picks **Unpackaged**, but WinApp still launches the app with package identity. In Visual Studio, keep **Package**: choosing **Unpackaged** there starts the exe without identity, and it fails at startup with `REGDB_E_CLASSNOTREG`. A `--packaging Unpackaged` scaffold has an **Unpackaged** profile plus an **Unpackaged, Devtools** profile that passes `--devtools app`, which now just runs the app (with that notice); launch with `winapp run . --devtools on` to inspect it. Release builds drop the devtools package so trim / AOT analyzers stay quiet — see the `packaging` guide for the full rationale before flipping either knob.
 
-**Verify your edits with `mur check`** before declaring done. From the project directory: `mur check` (no arguments) runs `dotnet build` and emits one compressed line per diagnostic with a `→ try:` suggestion when the engine recognizes the mistake; `mur check --final` is the explicit "I am done iterating" sweep that emits the full diagnostic set including suppressed iteration-mode warnings. For anything more involved than the build/fix loop — strict-mode failures, custom diagnostic gating, MSBuild passthrough flags — load the `reactor-build-and-check` skill.
+**Build to verify your edits.** From the project directory, run
+`mur check -- -p:Platform=x64` for an x64 build, or use
+`dotnet build -p:Platform=x64` if `mur` is unavailable. Set
+`-p:Platform=ARM64` in either command to target Arm64. `mur check`
+emits one line per diagnostic with a `→ try:` suggestion when the engine
+recognizes the mistake. `mur check --final` is an optional sweep that includes
+suppressed iteration-mode warnings. For strict mode or MSBuild passthrough
+flags, load the `reactor-build-and-check` skill.
 
 ## Required imports
 
@@ -608,6 +615,5 @@ Full API index (every factory, modifier, hook, theme token, with parameter lists
 
 ## Build output
 
-`dotnet run` exits with code 1 on build failure. **Always read the output** — don't assume success. After non-trivial edits, run `mur check <path>` for one-line diagnostics with skill-file pointers (see `reactor-build-and-check`).
-
-> Remember: always pass `-p:Platform=x64` (or `ARM64`). Without it, the first build always fails.
+Read the build output after non-trivial edits. For build commands that work
+with or without `mur`, see `reactor-build-and-check`.
