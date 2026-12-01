@@ -38,23 +38,27 @@ internal static class LoopbackWarmup
         var before = ProcessCounters.Now();
         var steps = new Steps();
         var work = Task.Run(() => WarmAsync(steps));
-        using (StallDump.Arm("loopback warm-up"))
+        var dump = StallDump.Arm("loopback warm-up");
+        try
         {
-            try
-            {
-                await work.WaitAsync(Bound);
-            }
-            catch (TimeoutException) when (!work.IsCompleted)
-            {
-                Observe(work);
-                Report($"still running after {Bound.TotalSeconds:0} s, continuing without it; {steps}");
-                return;
-            }
-            catch (Exception ex) when (IsNetworkFailure(ex))
-            {
-                Report($"failed after {clock.ElapsedMilliseconds} ms: {ex.GetType().Name}: {ex.Message}; {steps}");
-                return;
-            }
+            await work.WaitAsync(Bound);
+        }
+        catch (TimeoutException) when (!work.IsCompleted)
+        {
+            Observe(work);
+            Report($"still running after {Bound.TotalSeconds:0} s, continuing without it; {steps}");
+            return;
+        }
+        catch (Exception ex) when (IsNetworkFailure(ex))
+        {
+            Report($"failed after {clock.ElapsedMilliseconds} ms: {ex.GetType().Name}: {ex.Message}; {steps}");
+            return;
+        }
+        finally
+        {
+            // A dump that started just before the warm-up ended still pauses the process:
+            // let it finish here, before the first fixture's timeout starts counting.
+            await dump.DisarmAsync();
         }
         var ms = clock.ElapsedMilliseconds;
         Console.WriteLine(

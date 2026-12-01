@@ -54,22 +54,35 @@ internal static class LoopbackHttp
     /// <summary>
     /// Cancels a request when its fixture's deadline passes and reports that as a
     /// <see cref="LoopbackStallException"/> naming the request, instead of a bare
-    /// <see cref="TaskCanceledException"/>.
+    /// <see cref="TaskCanceledException"/>. The response body is buffered here, under the
+    /// deadline: the inner handler returns at the headers, and the body
+    /// <see cref="HttpClient"/> buffers afterwards would otherwise be bounded only by its
+    /// own timeout.
     /// </summary>
     private sealed class DeadlineHandler(FixtureDeadline deadline, HttpMessageHandler inner) : DelegatingHandler(inner)
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+            HttpResponseMessage? response = null;
+            var buffered = false;
             try
             {
-                return await base.SendAsync(request, linked.Token);
+                response = await base.SendAsync(request, linked.Token);
+                await response.Content.LoadIntoBufferAsync(linked.Token);
+                buffered = true;
+                return response;
             }
             catch (OperationCanceledException ex) when (deadline.Token.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
                 throw new LoopbackStallException(
-                    $"{request.Method} {request.RequestUri?.AbsolutePath} got no response before the " +
-                    $"{deadline.Budget.TotalSeconds:0} s fixture budget ran out (t={deadline.ElapsedMs} ms).", ex);
+                    $"{request.Method} {request.RequestUri?.AbsolutePath} got no {(response is null ? "response" : "response body")} " +
+                    $"before the {deadline.Budget.TotalSeconds:0} s fixture budget ran out (t={deadline.ElapsedMs} ms).", ex);
+            }
+            finally
+            {
+                // The caller gets the response only once its body is buffered.
+                if (!buffered) response?.Dispose();
             }
         }
     }
@@ -259,28 +272,54 @@ internal static class StallDump
     private static int s_taken;
 
     /// <summary>
-    /// Starts a timer that takes the dump if the returned handle isn't disposed within
-    /// <see cref="Threshold"/>.
+    /// Starts a timer that takes the dump if the returned handle isn't disarmed within
+    /// <see cref="Threshold"/>. Disarm with <see cref="Armed.DisarmAsync"/>, which also waits
+    /// for a dump that had already started, so its process pause can't spill into whatever
+    /// runs next.
     /// </summary>
-    internal static IDisposable Arm(string what)
+    internal static Armed Arm(string what)
     {
         var dir = Environment.GetEnvironmentVariable(DirVariable);
-        if (string.IsNullOrWhiteSpace(dir) || Volatile.Read(ref s_taken) != 0) return NoOp.Instance;
+        if (string.IsNullOrWhiteSpace(dir) || Volatile.Read(ref s_taken) != 0) return Armed.None;
         var cts = new CancellationTokenSource();
-        _ = Task.Delay(Threshold, cts.Token).ContinueWith(
+        var pending = Task.Delay(Threshold, cts.Token).ContinueWith(
             _ => Take(dir, what),
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnRanToCompletion,
             TaskScheduler.Default);
-        return new Disarm(cts);
+        return new Armed(cts, pending);
     }
 
-    private sealed class Disarm(CancellationTokenSource cts) : IDisposable
+    internal sealed class Armed
     {
-        public void Dispose()
+        internal static readonly Armed None = new(null, Task.CompletedTask);
+
+        private readonly CancellationTokenSource? _cts;
+        private readonly Task _pending;
+
+        internal Armed(CancellationTokenSource? cts, Task pending)
         {
-            cts.Cancel();
-            cts.Dispose();
+            _cts = cts;
+            _pending = pending;
+        }
+
+        /// <summary>
+        /// Stops the timer, then waits for the dump if the timer had already fired
+        /// (<see cref="Take"/> bounds the dump at 120 s).
+        /// </summary>
+        internal async Task DisarmAsync()
+        {
+            if (_cts is null) return;
+            _cts.Cancel();
+            try
+            {
+                await _pending;
+            }
+            catch (OperationCanceledException)
+            {
+                // Disarmed before the threshold: no dump.
+            }
+            _cts.Dispose();
         }
     }
 
@@ -367,11 +406,5 @@ internal static class StallDump
             throw new IOException($"The runtime closed the diagnostics pipe after {read} bytes.");
         var hresult = BitConverter.ToUInt32(response, 20);
         return response[16] == ServerCommandSet && response[17] == ServerOk ? hresult : (hresult == 0 ? 0x80004005u : hresult);
-    }
-
-    private sealed class NoOp : IDisposable
-    {
-        internal static readonly NoOp Instance = new();
-        public void Dispose() { }
     }
 }

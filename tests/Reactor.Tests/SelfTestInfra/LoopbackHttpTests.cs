@@ -99,6 +99,69 @@ public sealed class LoopbackHttpStallTests
         Assert.InRange(deadline.Remaining, TimeSpan.MinValue, TimeSpan.Zero);
     }
 
+    [Fact]
+    public async Task DeadlineClient_ReportsABodyThatStallsAfterTheHeaders()
+    {
+        using var deadline = new FixtureDeadline(TimeSpan.FromMilliseconds(300));
+        // Headers arrive at once and the body never does. HttpClient buffers the body after
+        // the handler returns, under only its own 15 s timeout, so the deadline handler has
+        // to buffer it itself.
+        using var client = LoopbackHttp.CreateClient(
+            port: 9,
+            connect: (_, _) => ValueTask.FromResult<Stream>(new HeadersThenStallStream()),
+            deadline: deadline);
+
+        var ex = await Assert.ThrowsAsync<LoopbackStallException>(() => client.GetAsync("status", TestContext.Current.CancellationToken))
+            .WaitAsync(Generous, TestContext.Current.CancellationToken);
+
+        Assert.Contains("response body", ex.Message);
+    }
+
+    /// <summary>A connection that answers any request with headers for a 10-byte body, then stalls.</summary>
+    private sealed class HeadersThenStallStream : Stream
+    {
+        private readonly byte[] _headers = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n"u8.ToArray();
+        private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _sent;
+
+        public override bool CanRead => true;
+        public override bool CanWrite => true;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_sent < _headers.Length)
+            {
+                var n = Math.Min(buffer.Length, _headers.Length - _sent);
+                _headers.AsMemory(_sent, n).CopyTo(buffer);
+                _sent += n;
+                return n;
+            }
+            await _closed.Task.WaitAsync(cancellationToken);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override int Read(byte[] buffer, int offset, int count) =>
+            ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => Task.CompletedTask;
+        public override void Write(byte[] buffer, int offset, int count) { }
+        public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            _closed.TrySetResult();
+            base.Dispose(disposing);
+        }
+    }
+
     private sealed class FakeServer : IDisposable
     {
         private int _disposeCount;
