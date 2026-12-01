@@ -18,6 +18,13 @@ const MOVED_FRAGMENTS = Object.freeze({
   "minimal-project-setup": ["/get-started/install", "minimal-project-setup"],
   "why-reactor": ["/get-started", "why-pick-reactor"],
   "quick-look": ["/get-started", "a-first-look"],
+  documentation: ["/get-started", ""],
+  "get-started": ["/get-started", ""],
+  guides: ["/get-started", ""],
+  controls: ["/get-started", ""],
+  recipes: ["/get-started", ""],
+  "api-reference": ["/get-started", ""],
+  "how-it-works_1": ["/get-started", ""],
 });
 
 /**
@@ -38,9 +45,9 @@ export function legacyFragmentScript(target, home) {
     if (location.pathname.replace(/\\/+$/, "") !== home) return;
     const id = decodeURIComponent(location.hash.slice(1));
     if (!id || document.getElementById(id)) return;
-    const movedTo = moved[id];
+    const movedTo = Object.hasOwn(moved, id) ? moved[id] : null;
     const url = movedTo
-      ? base + movedTo[0] + location.search + "#" + movedTo[1]
+      ? base + movedTo[0] + location.search + (movedTo[1] ? "#" + movedTo[1] : "")
       : ${JSON.stringify(target)} + location.search + location.hash;
     location.replace(url);
   };

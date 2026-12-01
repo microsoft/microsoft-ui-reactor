@@ -93,6 +93,23 @@ describe("legacy home-page fragments", () => {
     assert.equal(tab({ hash: "#quick-look" }).went, `${BASE}/get-started#a-first-look`);
   });
 
+  test("legacy documentation anchors land on /get-started without a fragment", () => {
+    for (const hash of [
+      "#documentation",
+      "#get-started",
+      "#guides",
+      "#controls",
+      "#recipes",
+      "#api-reference",
+      "#how-it-works_1",
+    ])
+      assert.equal(tab({ hash, search: "?q=1" }).went, `${BASE}/get-started?q=1`);
+  });
+
+  test("an inherited property is not a moved fragment", () => {
+    assert.equal(tab({ hash: "#constructor" }).went, `${BASE}/get-started#constructor`);
+  });
+
   test("the home page's own anchors and a bare root stay put", () => {
     assert.equal(tab({ hash: "#guides-title", ids: ["guides-title"] }).went, null);
     assert.equal(tab({ hash: "" }).went, null);
