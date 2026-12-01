@@ -352,10 +352,14 @@ point of return: stop and ship.
      type derives from.
   3. Place it. A row A–D slot goes inside the `First`..`Last` range of a
      `ModifierEmitter.GeneratedHelpers` entry (or a new entry and its call), and a converted one
-     gets its `ModifierConverters` method. A composite family's new receiver needs a `ChainNames`
-     entry in `GeneratedComposites`. A hand-coded arm goes in the matching
-     `Apply<Family>Modifier(s)` helper in `Reconciler.Modifiers.cs`, keeping the
-     `(fe, oldM, m, …)` signature so the source gates scan it, and pairs a `.HasValue` write with
+     gets its `ModifierConverters` method. An accessibility-bucket slot (Simple or Attached, one
+     ungated `FrameworkElement` receiver, compared by value) needs no placement:
+     `ApplyAccessibilityPropertyModifiers` gets its arm in schema order. A composite family's new
+     receiver needs a `ChainNames` entry in `GeneratedComposites`. A hand-coded arm goes in the
+     matching `Apply<Family>Modifier(s)` helper in `Reconciler.Modifiers.cs`, keeping the
+     `(fe, oldM, m, …)` signature so the source gates scan it (a hand-coded accessibility arm,
+     like `LabeledBy`, goes in `AccessibilityApplier.ApplyAccessibilityModifiers`), and pairs a
+     `.HasValue` write with
      `fe.ClearValue(<DP>Property)` on unset unless intentionally matching a no-reset sibling. A pooled receiver's reset key goes in a
      `ModifierEmitter.PoolResetPhases` entry, usually the end of `ResetStateModifiers`; never
      hand-write it in `CleanElement`. A slot that writes a property goes in
@@ -367,10 +371,13 @@ point of return: stop and ship.
   4. Run `dotnet run --project tools/Reactor.ModifierGen`. It writes skip equality and the four
      `Merge` bodies, `AppliedModifierMap.Entries`, the ThemeRef rows, the row A–D arms, the
      composite families' receiver write, release and reader (their BiDi resolvers stay
-     hand-written), the typed matrix probes, `ElementPool.PoolableTypes` and the pool resets. Never
-     hand-edit a generated file; a stale one fails `ModifierMatrixSchemaAgreementTests`.
+     hand-written), the typed matrix probes, `ElementPool.PoolableTypes`, the pool resets, the
+     composition predicates `DeclaresTransform` and `DeclaresRestorableModifier`, and the
+     accessibility arms. Never hand-edit a generated file; a stale one fails
+     `ModifierMatrixSchemaAgreementTests`.
   5. Update the frozen oracles: `ModifierSkipPolicySnapshotTests.Frozen`,
-     `AppliedModifierMapSnapshotTests.Frozen`, `ModifierApplyOrderTests.FrozenOrder`,
+     `AppliedModifierMapSnapshotTests.Frozen`, `ModifierApplyOrderTests.FrozenOrder` (or
+     `FrozenAccessibilityOrder` for an accessibility slot),
      `ModifierMatrixExpectations` with `ModifierMatrixFixtures.SampleValues` (a gated slot also
      needs a `Negatives` entry with its DP in `NegativeDp`, or a `NoNegative` reason; a hand-coded
      one goes in `Excluded` with a reason), and `PoolResetExpectations.Resets` (or `NotReset`)
@@ -380,6 +387,13 @@ point of return: stop and ship.
      `ModifierFieldContractFixture`. If the analyzer should map the property's `.Set` form, add a
      `Common("<Name>", poolReset: …)` row to `ModifierTable.Properties`, which takes its gates
      from the slot.
+  A composition modifier declares `.Restorable()` when a shared target must record its edge for
+  remaining-owner restore. If a non-identity value takes the visual at mount, it also passes
+  `takesVisualAtMount: true` with its `identity` and a `visualOwningReason`. That one flag adds its
+  `DeclaresTransform` clause and its analyzer `VisualOwningModifiers` row (`REACTOR_ANIM_004`). Then
+  update `frozenTransforms` in `ModifierSchemaTests.Composition_Flags_Match_The_Frozen_Sets`,
+  `VisualOwningModifierKeys` in `ModifierTableIntegrityTests`, the `ElementPoolLaneTests.WithFeature`
+  arm, and the hand-written release in `ClearRemovedTransformModifiers`.
   `ModifierFieldContractTests`, `ModifierSchemaTests` and `ModifierPoolResetTests` then check the
   slot against the reconciler, the public extensions and the pool. Pooling a new control type is
   a schema edit too: add it to `ModifierSchema.PoolableTypeNames` (which generates

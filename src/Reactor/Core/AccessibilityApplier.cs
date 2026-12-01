@@ -22,7 +22,7 @@ using ReactorSourceMap = Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap;
 namespace Microsoft.UI.Reactor.Core;
 
 // Default automation names and Tier 2/3 accessibility modifiers, applied by the reconciler.
-internal static class AccessibilityApplier
+internal static partial class AccessibilityApplier
 {
     // WPF/WinUI auto-populate UIA Name from a control's string Content through the
     // automation peer, but AutomationProperties.GetName on the raw element only
@@ -154,60 +154,9 @@ internal static class AccessibilityApplier
     {
         if (a is null && oldA is null) return;
 
-        if (a is not null && a.HelpText is not null && a.HelpText != oldA?.HelpText)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(fe, a.HelpText);
-        else if (a?.HelpText is null && oldA?.HelpText is not null)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
-
-        if (a is not null && a.FullDescription is not null && a.FullDescription != oldA?.FullDescription)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetFullDescription(fe, a.FullDescription);
-        else if (a?.FullDescription is null && oldA?.FullDescription is not null)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.FullDescriptionProperty);
-
-        if (a is not null && a.LandmarkType.HasValue && a.LandmarkType != oldA?.LandmarkType)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetLandmarkType(fe, a.LandmarkType.Value);
-        else if (a?.LandmarkType.HasValue != true && oldA?.LandmarkType.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.LandmarkTypeProperty);
-
-        if (a is not null && a.AccessibilityView.HasValue && a.AccessibilityView != oldA?.AccessibilityView)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(fe, a.AccessibilityView.Value);
-        else if (a?.AccessibilityView.HasValue != true && oldA?.AccessibilityView.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.AccessibilityViewProperty);
-
-        if (a is not null && a.IsRequiredForForm.HasValue && a.IsRequiredForForm != oldA?.IsRequiredForForm)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetIsRequiredForForm(fe, a.IsRequiredForForm.Value);
-        else if (a?.IsRequiredForForm.HasValue != true && oldA?.IsRequiredForForm.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.IsRequiredForFormProperty);
-
-        if (a is not null && a.LiveSetting.HasValue && a.LiveSetting != oldA?.LiveSetting)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(fe, a.LiveSetting.Value);
-        else if (a?.LiveSetting.HasValue != true && oldA?.LiveSetting.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.LiveSettingProperty);
-
-        if (a is not null && a.PositionInSet.HasValue && a.PositionInSet != oldA?.PositionInSet)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetPositionInSet(fe, a.PositionInSet.Value);
-        else if (a?.PositionInSet.HasValue != true && oldA?.PositionInSet.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.PositionInSetProperty);
-
-        if (a is not null && a.SizeOfSet.HasValue && a.SizeOfSet != oldA?.SizeOfSet)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetSizeOfSet(fe, a.SizeOfSet.Value);
-        else if (a?.SizeOfSet.HasValue != true && oldA?.SizeOfSet.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.SizeOfSetProperty);
-
-        if (a is not null && a.Level.HasValue && a.Level != oldA?.Level)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetLevel(fe, a.Level.Value);
-        else if (a?.Level.HasValue != true && oldA?.Level.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.LevelProperty);
-
-        if (a is not null && a.ItemStatus is not null && a.ItemStatus != oldA?.ItemStatus)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(fe, a.ItemStatus);
-        else if (a?.ItemStatus is null && oldA?.ItemStatus is not null)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.ItemStatusProperty);
-
-        if (a is not null && a.TabFocusNavigation.HasValue && a.TabFocusNavigation != oldA?.TabFocusNavigation)
-            fe.TabFocusNavigation = a.TabFocusNavigation.Value;
-        else if (a?.TabFocusNavigation.HasValue != true && oldA?.TabFocusNavigation.HasValue == true)
-            fe.ClearValue(UIElement.TabFocusNavigationProperty);
+        // The mechanical arms, HelpText through TabFocusNavigation, are generated from the schema
+        // (AccessibilityApplier.Generated.cs, spec 067 layer 7). LabeledBy stays hand-written.
+        ApplyAccessibilityPropertyModifiers(fe, oldA, a);
 
         // LabeledBy — resolve AutomationId string to the target element in the visual tree.
         // During mount the element may not be in the visual tree yet (XamlRoot is null),

@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Numerics;
 using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core.Diagnostics;
@@ -121,16 +120,8 @@ public sealed partial class Reconciler
         return new(Armed: true, Transparent: element is KeyedMemoElement, demand, blocked, candidate);
     }
 
-    // Spec 066 layer 4: a transform modifier takes the visual at mount unless its value is the
-    // identity (§3 invariant 2). A rented control's facades read identity, and setters block the
-    // lane anyway, so the declared value decides. Layer 5: so does a .TransformOrigin other than
-    // (0, 0), which starts its expression at mount.
-    private static bool DeclaresTransform(ElementModifiers? m)
-        => m is not null
-            && ((m.Scale is { } scale && scale != Vector3.One) || (m.Rotation is { } rotation && rotation != 0)
-                || (m.Translation is { } translation && translation != Vector3.Zero)
-                || (m.CenterPoint is { } center && center != Vector3.Zero)
-                || (m.TransformOrigin is { } origin && origin != Vector2.Zero));
+    // DeclaresTransform (spec 066 layers 4 and 5) is generated from the schema's TakesVisualAtMount
+    // slots into Reconciler.Pooling.Generated.cs (spec 067 §6.2).
 
     // The built-in element types whose handler rents a poolable control. Exact types: a record
     // derived from one may come with its own handler.
