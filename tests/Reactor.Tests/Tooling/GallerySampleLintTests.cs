@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
@@ -1625,39 +1626,46 @@ public sealed class GallerySampleLintTests
 
     // ── sibling SampleCards do not share one UseState slot ──────────────────
 
+    // Binding is lexical: missing WinUI/Reactor types may produce diagnostics without changing
+    // the identity of source locals, parameters, fields or range variables. Keep the model for the
+    // lifetime of its tree so card scans, URI counting and URI validation share the same binding.
+    static readonly ConditionalWeakTable<SyntaxTree, SemanticModel> BindingModels = new();
+
+    static SemanticModel BindingModel(SyntaxNode node) => BindingModels.GetValue(node.SyntaxTree,
+        static tree => CSharpCompilation.Create("GalleryBindingLint", [tree],
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).GetSemanticModel(tree));
+
+    static ISymbol RequiredDeclaredSymbol(SemanticModel model, SyntaxNode declaration) =>
+        model.GetDeclaredSymbol(declaration, TestContext.Current.CancellationToken)
+        ?? throw new global::System.InvalidOperationException($"No symbol for lint declaration: {declaration}");
+
     /// <summary>
-    /// The names bound by one <c>UseState</c> call. Deconstruction — the form every gallery page
-    /// uses — parses as an assignment whose left side is a declaration expression, not as a local
-    /// declaration, so both shapes have to be matched separately.
+    /// Declarations bound by one state-hook call, including nested deconstruction leaves. Discovery
+    /// remains syntactic so it does not require a referenced definition of UseState or UseReducer;
+    /// every discovered declaration must have a symbol before it can participate in the rule.
     /// </summary>
-    static IEnumerable<List<string>> StateSlots(SyntaxNode root)
+    static IEnumerable<List<ISymbol>> StateSlots(SyntaxNode root)
     {
+        var model = BindingModel(root);
         foreach (var node in root.DescendantNodes())
         {
             switch (node)
             {
-                // var (x, setX) = UseState(...)
                 case AssignmentExpressionSyntax
                 {
                     Right: InvocationExpressionSyntax deconstructed,
                     Left: DeclarationExpressionSyntax { Designation: ParenthesizedVariableDesignationSyntax parenthesized }
                 } when InvokedName(deconstructed) is "UseState" or "UseReducer":
                 {
-                    var names = parenthesized.Variables
-                        .OfType<SingleVariableDesignationSyntax>()
-                        .Select(v => v.Identifier.Text)
-                        .Where(n => n != "_")
-                        .ToList();
-
-                    if (names.Count > 0) yield return names;
+                    var symbols = parenthesized.DescendantNodes().OfType<SingleVariableDesignationSyntax>()
+                        .Select(designation => RequiredDeclaredSymbol(model, designation)).ToList();
+                    if (symbols.Count > 0) yield return symbols;
                     break;
                 }
-
-                // var state = UseState(...) — the tuple kept whole, then read as state.Item1.
                 case VariableDeclaratorSyntax { Initializer.Value: InvocationExpressionSyntax whole } declarator
                     when InvokedName(whole) is "UseState" or "UseReducer":
                 {
-                    yield return [declarator.Identifier.Text];
+                    yield return [RequiredDeclaredSymbol(model, declarator)];
                     break;
                 }
             }
@@ -1730,236 +1738,44 @@ public sealed class GallerySampleLintTests
             .ToList();
 
     /// <summary>
-    /// The names a node introduces <em>directly</em> into the scope it opens — lambda and
-    /// anonymous-method parameters, a <c>foreach</c> variable, the locals declared straight inside a
-    /// block or switch section, and a statement's pattern designations.
-    /// <para>
-    /// Deliberately not the whole subtree. A card that declares its own <c>url</c> is not touching a
-    /// page-level slot of the same name — but that only holds <em>within that declaration's scope</em>.
-    /// A card can read the page slot at its top level and separately bind the same name in a nested
-    /// lambda, and collecting bindings subtree-wide drops the genuine read along with the shadowed
-    /// one, reporting a coupled page as clean. Callers walk the ancestor chain of each identifier
-    /// instead, so shadowing is decided per occurrence.
-    /// </para>
-    /// <para>
-    /// The block and statement arms are deliberately <em>position-insensitive</em>: they return every
-    /// local a block declares, not only those declared before the identifier being tested. That looks
-    /// like a false-negative hole — an occurrence resolving outward past a same-named local declared
-    /// later would be reported as shadowed — but the shape does not exist in source that compiles.
-    /// C# reserves a simple name for one meaning per block (CS0136) and rejects a use that precedes
-    /// its declaration (CS0841, or CS0844 when the later local hides a field), so the ambiguity the
-    /// position check would resolve is a compile error before this lint ever parses it. Verified by
-    /// compiling the four candidate spellings — outer local read from an inner block, the same inside
-    /// a lambda body, a field read from a block that later declares the name, and a deconstruction
-    /// slot read before a same-named local — plus a local function capturing a later local, which is
-    /// CS0841 as well rather than the legal capture it looks like. Adding a <c>SpanStart</c> filter
-    /// would therefore change no answer on any input this lint can receive, while reading as though
-    /// it distinguishes something. If you are here to add one, produce a <em>compiling</em>
-    /// counterexample first; if you have one, this paragraph is wrong and the filter belongs.
-    /// </para>
+    /// Symbols a card reaches, following lifted local initializers to a fixed point. Resolve every
+    /// occurrence at its own position: a lambda parameter or member named like a slot is a different
+    /// symbol, and two disjoint same-named locals lead to their own initializers.
     /// </summary>
-    static IEnumerable<string> NamesIntroducedBy(SyntaxNode node) => node switch
+    /// <remarks>
+    /// This follows ordinary local declarators, as before. Following local-function calls or aliases
+    /// introduced by a deconstruction needs additional data-flow reasoning and is outside this rule.
+    /// </remarks>
+    static HashSet<ISymbol> ReachableSymbols(InvocationExpressionSyntax card, SemanticModel model)
     {
-        SimpleLambdaExpressionSyntax lambda => [lambda.Parameter.Identifier.Text],
-        ParenthesizedLambdaExpressionSyntax lambda =>
-            lambda.ParameterList.Parameters.Select(parameter => parameter.Identifier.Text),
-        AnonymousMethodExpressionSyntax anonymous =>
-            anonymous.ParameterList is { } list
-                ? list.Parameters.Select(parameter => parameter.Identifier.Text)
-                : [],
-
-        // A parameter binds its name for the whole body, so a field spelled the same way is not what
-        // a site inside that body resolves to. Local functions are matched ahead of the general
-        // statement arm below because `LocalFunctionStatementSyntax` *is* a `StatementSyntax` — the
-        // same derived-before-base ordering `BlockSyntax` needs.
-        BaseMethodDeclarationSyntax method =>
-            method.ParameterList.Parameters.Select(parameter => parameter.Identifier.Text),
-        LocalFunctionStatementSyntax localFunction =>
-            localFunction.ParameterList.Parameters.Select(parameter => parameter.Identifier.Text),
-        ForEachStatementSyntax loop => [loop.Identifier.Text],
-        BlockSyntax block => DeclaredLocals(block.Statements),
-        SwitchSectionSyntax section => DeclaredLocals(section.Statements),
-
-        // Two binder kinds that introduce a name without declaring a local, a field or a
-        // designation, so a walk built from those three alone never sees them and an outer constant
-        // of the same name wins by default — the fail-open direction, in the rule written to catch
-        // exactly that class of mistake.
-        //
-        // `catch (UriFormatException url)` is legal beside a type-level `const string url`, and an
-        // exception variable concatenates to a string, so it does reach a `new Uri(...)` argument as
-        // a bare identifier. Checked against the compiler rather than assumed: the first repro used
-        // `url.Message`, which the rule rejects as a member access on its own, so it passed whether
-        // or not the binder was understood and would have pinned nothing.
-        CatchClauseSyntax catchClause =>
-            catchClause.Declaration?.Identifier.Text is { Length: > 0 } caught ? [caught] : [],
-
-        // Range variables (`from url in`, `let url =`, `join … into url`, `into url`) bind for the
-        // rest of the query and are none of the three either.
-        QueryExpressionSyntax query => RangeVariablesOf(query),
-
-        // Designations (`is { } v`, `out var v`, deconstruction) scope to the enclosing statement.
-        // Nested lambdas are skipped: a designation inside one belongs to the scope that lambda
-        // opens, and the walk visits that scope in its own right on the way up.
-        StatementSyntax statement => statement
-            .DescendantNodes(descend => descend is not AnonymousFunctionExpressionSyntax)
-            .OfType<SingleVariableDesignationSyntax>()
-            .Select(designation => designation.Identifier.Text),
-
-        _ => [],
-    };
-
-    /// <summary>
-    /// The nearest node that opens a declaration scope around <paramref name="node"/> — a block, a
-    /// switch section, or the member itself when nothing narrower encloses it.
-    /// </summary>
-    static SyntaxNode? ScopeOf(SyntaxNode node) =>
-        node.Ancestors().FirstOrDefault(ancestor =>
-            ancestor is BlockSyntax or SwitchSectionSyntax or MemberDeclarationSyntax);
-
-    /// <summary>
-    /// Every range variable a query introduces — <c>from</c>, <c>let</c>, <c>join</c>, a join's
-    /// <c>into</c>, and a continuation's <c>into</c>. Nested lambdas and nested queries are skipped:
-    /// each opens its own scope and the ancestor walk visits it in its own right.
-    /// </summary>
-    static IEnumerable<string> RangeVariablesOf(QueryExpressionSyntax query) =>
-        new[] { query.FromClause.Identifier.Text }.Concat(query.Body
-            .DescendantNodesAndSelf(descend =>
-                descend is not (AnonymousFunctionExpressionSyntax or QueryExpressionSyntax))
-            .SelectMany<SyntaxNode, string>(node => node switch
-            {
-                FromClauseSyntax from => [from.Identifier.Text],
-                LetClauseSyntax let => [let.Identifier.Text],
-                JoinClauseSyntax join => [join.Identifier.Text],
-                JoinIntoClauseSyntax joinInto => [joinInto.Identifier.Text],
-                QueryContinuationSyntax continuation => [continuation.Identifier.Text],
-                _ => [],
-            }));
-
-    static IEnumerable<string> DeclaredLocals(SyntaxList<StatementSyntax> statements) =>
-        statements.SelectMany(statement => statement switch
-        {
-            LocalDeclarationStatementSyntax local =>
-                local.Declaration.Variables.Select(variable => variable.Identifier.Text),
-
-            // `var (url, setUrl) = UseState(...)` — the canonical Reactor slot — is not a
-            // `LocalDeclarationStatementSyntax` at all. Roslyn models a deconstruction as an
-            // assignment whose left side is a `DeclarationExpressionSyntax`, so a scan for
-            // declarators misses every slot the gallery actually declares. Nested lambdas are
-            // skipped: a designation inside one belongs to the scope that lambda opens, and the
-            // ancestor walk visits that scope in its own right.
-            ExpressionStatementSyntax expression =>
-                expression.DescendantNodes(descend => descend is not AnonymousFunctionExpressionSyntax)
-                    .OfType<DeclarationExpressionSyntax>()
-                    .SelectMany(declaration => declaration.Designation.DescendantNodesAndSelf()
-                        .OfType<SingleVariableDesignationSyntax>())
-                    .Select(designation => designation.Identifier.Text),
-
-            _ => [],
-        });
-
-    /// <summary>
-    /// Whether this particular occurrence of an identifier resolves to a binding introduced somewhere
-    /// between it and <paramref name="root"/>, rather than to the page-level name it spells.
-    /// </summary>
-    static bool IsShadowedWithin(IdentifierNameSyntax identifier, SyntaxNode root)
-    {
-        var name = identifier.Identifier.Text;
-
-        for (var node = identifier.Parent; node is not null; node = node.Parent)
-        {
-            if (NamesIntroducedBy(node).Contains(name, global::System.StringComparer.Ordinal))
-                return true;
-
-            if (ReferenceEquals(node, root)) break;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Every name a card reaches, following locals declared beside it to a fixed point. A page that
-    /// lifts a card's body out — <c>var first = WebView2(url);</c> then <c>SampleCard("one", first, …)</c>
-    /// — mentions only <c>first</c> inside the card, so a detector reading the card subtree alone
-    /// would report the page clean while it still shares <c>url</c> with its neighbour.
-    /// </summary>
-    static HashSet<string> ReachableNames(InvocationExpressionSyntax card)
-    {
-        var reachable = new HashSet<string>(
-            card.DescendantNodes().OfType<IdentifierNameSyntax>()
-                .Where(identifier => !IsShadowedWithin(identifier, card))
-                .Select(identifier => identifier.Identifier.Text),
-            global::System.StringComparer.Ordinal);
-
+        var reachable = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var pending = new Queue<ISymbol>();
         var member = card.FirstAncestorOrSelf<MemberDeclarationSyntax>();
-        if (member is null) return reachable;
+        AddReferences(card);
 
-        // Locals of the enclosing member that are declared outside every card — the ones a card can
-        // name without containing them.
-        //
-        // Filtered to declarations whose scope encloses *this* card, because a name does not map to
-        // one declarator: two disjoint sibling blocks may each declare it (legal C#, no CS0136,
-        // since the scopes never overlap). Choosing between them by document order chooses a
-        // declarator the card may not be able to see, and then the widening pass reads the wrong
-        // initializer — the card stops reaching the page slot and a coupled page reports clean.
-        // Fail-open, in the guard for issue #982, one level out from the card scan. `Last()` is not
-        // the fix either: it just moves which of the two orderings breaks, which is why the scope
-        // filter is pinned below by a *pair* of rows, decoy-first and decoy-second.
-        //
-        // The tie-break after it is defensive, and measured to be unreachable rather than assumed
-        // so: `member` above is the enclosing *method*, so a field is never a candidate, and two
-        // locals that both enclose this card are necessarily in nested scopes — where CS0136
-        // forbids them sharing a name. Replacing the tie-break with a throw-on-ambiguity ran clean
-        // over every row here and over the real gallery tree, so each group holds exactly one
-        // declarator today. Kept deterministic (innermost = the scope that starts last) so that if
-        // some future shape does reach it, it picks the one C# would rather than an arbitrary one.
-        // Note this means no row here pins the *ordering* — flipping it changes nothing, by design.
-        var lifted = member.DescendantNodes()
-            .OfType<VariableDeclaratorSyntax>()
-            .Where(v => v.Initializer is not null)
-            .Where(v => v.Ancestors().OfType<InvocationExpressionSyntax>().All(a => InvokedName(a) != "SampleCard"))
-            .Where(v => ScopeOf(v) is { } scope && scope.Span.Contains(card.Span))
-            .GroupBy(v => v.Identifier.Text, global::System.StringComparer.Ordinal)
-            .ToDictionary(
-                g => g.Key,
-                // All candidates enclose the card, so they are nested in one another and the
-                // innermost is the one that starts last.
-                g => g.OrderByDescending(v => ScopeOf(v)!.SpanStart).First(),
-                global::System.StringComparer.Ordinal);
-
-        // A lifted local can be built from another, so widen until nothing new appears.
-        bool grew;
-        do
+        while (pending.TryDequeue(out var symbol))
         {
-            grew = false;
-
-            // Snapshotted and materialised before the adds below: `reachable` is what we are
-            // widening, so the pass has to read the set as it stood when the pass began.
-            // One `TryGetValue` rather than `ContainsKey` + indexer, and the initializer is bound
-            // by pattern: `lifted` is built from a `.Where(v => v.Initializer is not null)` ~15
-            // lines up, but that filter cannot narrow the dictionary's *value type*, so reading
-            // `.Initializer!.Value` here would be an unchecked assertion resting on a guard in a
-            // different statement — the kind that survives an edit to the guard.
-            var initializers = reachable.ToList()
-                .SelectMany(name => lifted.TryGetValue(name, out var declarator)
-                                    && declarator.Initializer?.Value is { } value
-                    ? new[] { value }
-                    : [])
-                .ToList();
-
-            foreach (var initializer in initializers)
+            if (symbol is not ILocalSymbol) continue;
+            foreach (var reference in symbol.DeclaringSyntaxReferences)
             {
-                // Same per-occurrence shadowing the card subtree gets above: a lambda parameter or
-                // local bound *inside* the initializer is not the page-level slot that happens to
-                // share its name. `Repeat(items, value => Text(value))` must not make a slot named
-                // `value` reachable, or a page with no coupling at all reports as coupled — while an
-                // initializer that both reads the slot and rebinds the name deeper still must.
-                foreach (var id in initializer.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
-                             .Where(id => !IsShadowedWithin(id, initializer)))
-                    grew |= reachable.Add(id.Identifier.Text);
+                if (reference.GetSyntax(TestContext.Current.CancellationToken) is VariableDeclaratorSyntax
+                    { Initializer.Value: { } initializer } declaration
+                    && ReferenceEquals(declaration.FirstAncestorOrSelf<MemberDeclarationSyntax>(), member)
+                    && declaration.Ancestors().OfType<InvocationExpressionSyntax>().All(a => InvokedName(a) != "SampleCard"))
+                    AddReferences(initializer);
             }
-        } while (grew);
-
+        }
         return reachable;
+
+        void AddReferences(SyntaxNode expression)
+        {
+            foreach (var identifier in expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+            {
+                if (model.GetSymbolInfo(identifier, TestContext.Current.CancellationToken).Symbol is { } symbol
+                    && reachable.Add(symbol))
+                    pending.Enqueue(symbol);
+            }
+        }
     }
 
     /// <summary>
@@ -1976,19 +1792,20 @@ public sealed class GallerySampleLintTests
     /// several, so callers reporting this to a human should carry it rather than assert the
     /// consequence bare.
     /// </remarks>
-    static IReadOnlyList<(string Names, List<InvocationExpressionSyntax> Cards)> CrossCardState(SyntaxNode root)
+    internal static IReadOnlyList<(string Names, List<InvocationExpressionSyntax> Cards)> CrossCardState(SyntaxNode root)
     {
         var cards = SampleCards(root);
         if (cards.Count < 2) return [];
 
-        var reachable = cards.ToDictionary(c => c, ReachableNames);
+        var model = BindingModel(root);
+        var reachable = cards.ToDictionary(c => c, c => ReachableSymbols(c, model));
         var shared = new List<(string, List<InvocationExpressionSyntax>)>();
 
         foreach (var slot in StateSlots(root))
         {
             var touched = cards.Where(card => slot.Any(reachable[card].Contains)).ToList();
 
-            if (touched.Count > 1) shared.Add((string.Join("/", slot), touched));
+            if (touched.Count > 1) shared.Add((string.Join("/", slot.Select(symbol => symbol.Name)), touched));
         }
 
         return shared;
@@ -2249,6 +2066,10 @@ public sealed class GallerySampleLintTests
         // identifies a slot by this key cannot mean one of them rather than the other.
         Assert.Equal(2, slots.Count);
         Assert.Single(slots.Select(s => s.Names).Distinct(global::System.StringComparer.Ordinal));
+        Assert.Equal(["one", "two"], slots[0].Cards.Select(card =>
+            ((LiteralExpressionSyntax)card.ArgumentList.Arguments[0].Expression).Token.ValueText));
+        Assert.Equal(["three", "four"], slots[1].Cards.Select(card =>
+            ((LiteralExpressionSyntax)card.ArgumentList.Arguments[0].Expression).Token.ValueText));
     }
 
 
@@ -2436,41 +2257,19 @@ public sealed class GallerySampleLintTests
     }
 
     /// <summary>
-    /// The declared type of the nearest binding of <paramref name="name"/> visible from
-    /// <paramref name="site"/>, where the syntax carries one.
+    /// The explicit type syntax carried by the declaration this assignment target binds to. Symbol
+    /// identity selects the declaration; the existing URI type policy still interprets its syntax.
     /// </summary>
-    /// <remarks>
-    /// Shares the outward walk with <see cref="ResolvesTo"/> rather than scanning the member for a
-    /// declarator of that name, so a shadowing binding wins exactly as the compiler would resolve it.
-    /// </remarks>
-    static TypeSyntax? DeclaredTypeOfName(string name, SyntaxNode site)
-    {
-        for (var node = site; node is not null; node = node.Parent)
-        {
-            if (NamesIntroducedBy(node).Contains(name, global::System.StringComparer.Ordinal))
-                return DeclaredTypeIn(node, name);
-
-            if (node is TypeDeclarationSyntax) break;
-        }
-
-        return null;
-    }
-
-    /// <summary>The type a single binding scope declares <paramref name="name"/> with, if any.</summary>
-    /// <remarks>
-    /// Nested blocks are deliberately not descended into. A declaration inside one is not visible to
-    /// a site outside it, and a site <em>inside</em> it never reaches this scope —
-    /// <see cref="DeclaredTypeOfName"/> walks outward, so the inner block is offered its own
-    /// declarations first and wins there.
-    /// </remarks>
-    static TypeSyntax? DeclaredTypeIn(SyntaxNode scope, string name) =>
-        scope.DescendantNodes(descendIntoChildren: child => ReferenceEquals(child, scope) || child is not (BlockSyntax or MemberDeclarationSyntax))
-            .OfType<VariableDeclarationSyntax>()
-            .FirstOrDefault(declaration => declaration.Variables.Any(v => v.Identifier.Text == name))?.Type
-        ?? scope.ChildNodes()
-            .OfType<ParameterListSyntax>()
-            .SelectMany(list => list.Parameters)
-            .FirstOrDefault(parameter => parameter.Identifier.Text == name)?.Type;
+    static TypeSyntax? DeclaredTypeOfName(IdentifierNameSyntax identifier) =>
+        BindingModel(identifier).GetSymbolInfo(identifier, TestContext.Current.CancellationToken).Symbol?
+            .DeclaringSyntaxReferences.Select(reference => reference.GetSyntax(TestContext.Current.CancellationToken))
+            .Select(declaration => declaration switch
+            {
+                VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax variable } => variable.Type,
+                ParameterSyntax parameter => parameter.Type,
+                ForEachStatementSyntax loop => loop.Type,
+                _ => null,
+            }).FirstOrDefault(type => type is not null);
 
     /// <summary>
     /// The declared type a target-typed <c>new(...)</c> is initializing, where the syntax carries
@@ -2482,7 +2281,8 @@ public sealed class GallerySampleLintTests
     /// target type there is the delegate's <em>return</em> type, which is not present in the syntax
     /// at all: recovering it means knowing that <c>Func</c>'s last type argument is the return, which
     /// is a guess about one BCL delegate rather than a rule, and it is wrong for any custom delegate.
-    /// Measured as a real fail-open gap; it needs a <c>SemanticModel</c>, not another arm.
+    /// This remains outside the lexical binding model: recovering referenced delegate return types
+    /// requires type information that the no-reference compilation deliberately does not provide.
     /// </remarks>
     static TypeSyntax? TargetTypeOf(ImplicitObjectCreationExpressionSyntax creation) => AscendTypePreserving(creation) switch
     {
@@ -2495,10 +2295,10 @@ public sealed class GallerySampleLintTests
             ArrowExpressionClauseSyntax { Parent: LocalFunctionStatementSyntax local } => local.ReturnType,
 
             // `u = new(t)` carries its type on `u`'s declaration, not at the construction. Resolved
-            // through the same outward walk the shadowing rules use, so an inner `u` wins.
+            // by symbol identity, so an inner `u` wins over a same-named field or local.
             AssignmentExpressionSyntax assignment
                 when ReferenceEquals(assignment.Right, target) && assignment.Left is IdentifierNameSyntax left =>
-                    DeclaredTypeOfName(left.Identifier.Text, assignment),
+                    DeclaredTypeOfName(left),
 
             // Nearest enclosing *function*, not nearest enclosing method. A `return` inside a local
             // function whose ancestor chain continues into `Element Render()` would otherwise be typed
@@ -2560,177 +2360,56 @@ public sealed class GallerySampleLintTests
     }
 
     /// <summary>
-    /// Whether an expression is <em>fixed</em>: assigned once from a literal and unable to differ
-    /// between two renders. Deliberately not "compile-time constant" — only <c>const</c> is that,
-    /// and the rule also accepts a <c>static readonly</c> initialized from a literal, which is
-    /// created at runtime by the static constructor but still cannot carry half-typed input into
-    /// <c>new Uri(...)</c>. Inability to vary is the property that makes a throw impossible; being
-    /// known to the compiler is merely one way to have it.
+    /// A string literal, accepted declaration, or concatenation of fixed values. This preserves the
+    /// existing value policy: semantic binding identifies declarations, not additional safe forms.
+    /// An unresolved use or method group is never vouched for by a same-named declaration.
     /// </summary>
-    static bool IsFixedValue(ExpressionSyntax expression, HashSet<string> names) => expression switch
+    static bool IsFixedValue(ExpressionSyntax expression, HashSet<ISymbol> symbols, SemanticModel model) => expression switch
     {
         LiteralExpressionSyntax literal => literal.IsKind(SyntaxKind.StringLiteralExpression),
-        IdentifierNameSyntax identifier => names.Contains(identifier.Identifier.Text),
-        ParenthesizedExpressionSyntax parenthesized => IsFixedValue(parenthesized.Expression, names),
-        // `Scheme + Host` is fixed exactly when both halves are.
+        IdentifierNameSyntax identifier =>
+            model.GetSymbolInfo(identifier, TestContext.Current.CancellationToken).Symbol is { } symbol && symbols.Contains(symbol),
+        ParenthesizedExpressionSyntax parenthesized => IsFixedValue(parenthesized.Expression, symbols, model),
         BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AddExpression) =>
-            IsFixedValue(binary.Left, names) && IsFixedValue(binary.Right, names),
+            IsFixedValue(binary.Left, symbols, model) && IsFixedValue(binary.Right, symbols, model),
         _ => false,
     };
 
     /// <summary>
-    /// Whether a name is bound by something between <paramref name="site"/> and its enclosing type —
-    /// a local, a parameter, a lambda parameter, a <c>foreach</c> variable, a pattern designation.
-    /// <para>
-    /// The counterpart of <see cref="IsShadowedWithin"/> for names reached by <em>declaration</em>
-    /// rather than by occurrence. A type's <c>const</c> and <c>static readonly</c> fields are visible
-    /// throughout the type, so a name set built from its members needs no scope walk to be reached —
-    /// which is precisely why it needs one to be trusted. C# lets a local or a parameter hide a field
-    /// of the same name, and then the constant the set is vouching for is not what the site resolves
-    /// to. Unfiltered, that is issue #982's own shape reported as clean: a page-level
-    /// <c>const string url</c> beside a <c>UseState</c> slot spelled the same way.
-    /// </para>
+    /// Const declarations and static readonly fields whose initializers satisfy the existing fixed
+    /// value policy. Bind dependencies at each initializer's own position, not at a later URI use.
+    /// Scope and shadowing are then consequences of symbol equality rather than name filters.
     /// </summary>
-    static bool IsShadowedAt(string name, SyntaxNode site)
+    static HashSet<ISymbol> AcceptedSymbols(SyntaxNode root, HashSet<string> uriTypeNames, SemanticModel model)
     {
-        for (var node = site; node is not null; node = node.Parent)
-        {
-            if (NamesIntroducedBy(node).Contains(name, global::System.StringComparer.Ordinal))
-                return true;
-
-            if (node is TypeDeclarationSyntax) break;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Whether the nearest binding of <paramref name="name"/> above <paramref name="site"/> is the one
-    /// <paramref name="declaringScope"/> introduces — that is, whether this declaration is what the
-    /// site actually sees.
-    /// <para>
-    /// The local-tier counterpart of <see cref="IsShadowedAt"/>, which cannot be reused here: a const
-    /// local is itself a binding, so it would always report as shadowed by its own declaration.
-    /// "Declared in a scope that encloses the site" is a weaker question than "what the site resolves
-    /// to", and only the second is sound — a lambda parameter may legally shadow an enclosing const
-    /// local (this is not CS0136), which lets a constant vouch for a name the site reads as a
-    /// runtime value.
-    /// </para>
-    /// </summary>
-    static bool ResolvesTo(string name, SyntaxNode site, SyntaxNode declaringScope)
-    {
-        for (var node = site; node is not null; node = node.Parent)
-        {
-            if (NamesIntroducedBy(node).Contains(name, global::System.StringComparer.Ordinal))
-                return ReferenceEquals(node, declaringScope);
-
-            if (node is TypeDeclarationSyntax) break;
-        }
-
-        return false;
-    }
-
-    /// <summary>Names a <c>new Uri(...)</c> at <paramref name="site"/> may safely reference.</summary>
-    /// <remarks>
-    /// Two tiers, and the scoping is the point:
-    /// <list type="bullet">
-    /// <item><c>const</c> fields of the enclosing type(s) <em>that the site is not shadowed from</em>,
-    /// and the <c>const</c> locals the site <em>actually resolves to</em>. A file-wide set would let
-    /// an unrelated <c>const string url</c>
-    /// in one method whitelist a runtime <c>url</c> in another — which is issue #982 itself,
-    /// undetected — and a member-wide set does the same thing across two sibling blocks. A field is
-    /// visible throughout its type without any scope walk, which is exactly why one is needed to
-    /// trust it: a local or a parameter may legally hide it, and then the constant being vouched for
-    /// is not what the site resolves to;</item>
-    /// <item><c>static readonly</c> fields — under the same shadowing filter — whose own initializer
-    /// is a fixed value or a
-    /// <c>new Uri(...)</c> over accepted arguments. That covers <c>new Uri(BaseUri, "page.html")</c>
-    /// without hand-waving: the referenced field's construction is checked by this same rule, so
-    /// accepting the reference adds no unchecked value. A <c>static readonly</c> initialized from a
-    /// runtime call is <em>not</em> accepted.</item>
-    /// </list>
-    /// Both tiers iterate to a fixed point so a chain — or a field referenced before it is declared —
-    /// resolves regardless of declaration order.
-    /// </remarks>
-    static HashSet<string> AcceptedNames(SyntaxNode site, HashSet<string> uriTypeNames)
-    {
-        var names = new HashSet<string>(global::System.StringComparer.Ordinal);
-
-        var constants = site.Ancestors().OfType<TypeDeclarationSyntax>()
-            .SelectMany(type => type.Members.OfType<FieldDeclarationSyntax>())
-            .Where(field => field.Modifiers.Any(SyntaxKind.ConstKeyword))
-            .SelectMany(field => field.Declaration.Variables)
-            .Where(variable => !IsShadowedAt(variable.Identifier.Text, site))
-            .ToList();
-
-        // Only the blocks that actually enclose the site. `member.DescendantNodes()` would also
-        // reach a *sibling* block, and this is legal C#:
-        //
-        //     { const string url = "https://example.com"; }
-        //     { var (url, setUrl) = UseState(""); var u = new Uri(url); }
-        //
-        // — two non-overlapping scopes, no CS0136, and a member-wide set would accept the second
-        // `url` on the strength of the first. That is the same scoping bug as the file-wide set
-        // this replaced, one level in.
-        foreach (var scope in site.Ancestors().TakeWhile(node => node is not MemberDeclarationSyntax))
-        {
-            constants.AddRange(scope.ChildNodes()
-                .OfType<LocalDeclarationStatementSyntax>()
-                .Where(local => local.Modifiers.Any(SyntaxKind.ConstKeyword))
-                .SelectMany(local => local.Declaration.Variables)
-                .Where(variable => ResolvesTo(variable.Identifier.Text, site, scope)));
-        }
-
-        var staticReadonly = site.Ancestors().OfType<TypeDeclarationSyntax>()
-            .SelectMany(type => type.Members.OfType<FieldDeclarationSyntax>())
-            .Where(field => field.Modifiers.Any(SyntaxKind.StaticKeyword) && field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword))
-            .SelectMany(field => field.Declaration.Variables)
-            .Where(variable => !IsShadowedAt(variable.Identifier.Text, site))
-            .ToList();
-
-        // Materialised once, outside the fixed-point loop: the filter is a property of the syntax
-        // and cannot change, while `names` below grows on every pass and must stay inside.
-        //
-        // Filter and projection are the same step deliberately. A bare
-        // `.Where(d => d.Initializer?.Value is not null)` does not narrow the *element type* —
-        // C# flow analysis does not carry a predicate's narrowing out of the lambda — so the loop
-        // body would have to re-extract behind a null-forgiving `d.Initializer!.Value`, an
-        // unchecked assertion sitting ~15 lines from the guard that justifies it. Binding `value`
-        // in the pattern keeps the hoist and the non-null guarantee in one expression, so editing
-        // the filter cannot leave a latent dereference behind.
-        var initialized = constants.Concat(staticReadonly)
-            .SelectMany(declarator => declarator.Initializer?.Value is { } value
-                ? new[] { (Name: declarator.Identifier.Text, Value: value) }
+        var symbols = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var initialized = root.DescendantNodes().OfType<VariableDeclaratorSyntax>()
+            .Where(variable => variable.Parent?.Parent switch
+            {
+                LocalDeclarationStatementSyntax local => local.Modifiers.Any(SyntaxKind.ConstKeyword),
+                FieldDeclarationSyntax field => field.Modifiers.Any(SyntaxKind.ConstKeyword)
+                    || (field.Modifiers.Any(SyntaxKind.StaticKeyword) && field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword)),
+                _ => false,
+            })
+            .SelectMany(declaration => declaration.Initializer?.Value is { } value
+                ? new[] { (Symbol: RequiredDeclaredSymbol(model, declaration), Value: value) }
                 : [])
             .ToList();
 
-        // `Add` drives the fixed point: it returns false for a name already accepted, so the pass
-        // ends without a `Contains` entry guard. That guard was load-bearing for termination
-        // rather than an optimisation — paired with an unconditional `grew = true` it was the
-        // only thing stopping the loop spinning forever — so hoisting it into a lazy
-        // `.Where(d => !names.Contains(...))` would have made termination depend on the pipeline
-        // interleaving pull-by-pull with the `Add` below, and a later `.ToList()` on that pipeline
-        // would hang the test with no visible cause. Acceptance is monotone in `names`, so
-        // re-testing an accepted declarator is wasted work, never a different answer.
         bool grew;
         do
         {
             grew = false;
-
-            foreach (var (name, value) in initialized)
+            foreach (var (symbol, value) in initialized)
             {
-                var accepted = IsFixedValue(value, names)
-                               || (value is BaseObjectCreationExpressionSyntax creation
-                                   && IsUriCreation(creation, uriTypeNames)
-                                   && UrlArguments(creation).All(a => IsFixedValue(a, names)));
-
-                if (accepted)
-                    grew |= names.Add(name);
+                var accepted = IsFixedValue(value, symbols, model)
+                    || (value is BaseObjectCreationExpressionSyntax creation
+                        && IsUriCreation(creation, uriTypeNames)
+                        && UrlArguments(creation).All(argument => IsFixedValue(argument, symbols, model)));
+                if (accepted) grew |= symbols.Add(symbol);
             }
-        }
-        while (grew);
-
-        return names;
+        } while (grew);
+        return symbols;
     }
 
     /// <summary>
@@ -2739,19 +2418,20 @@ public sealed class GallerySampleLintTests
     /// can be driven over synthetic source — a scan of a clean tree cannot tell a working detector
     /// from one that reports nothing.
     /// </summary>
-    static IReadOnlyList<(BaseObjectCreationExpressionSyntax Site, ExpressionSyntax Argument)> RuntimeUriArguments(SyntaxNode root)
+    internal static IReadOnlyList<(BaseObjectCreationExpressionSyntax Site, ExpressionSyntax Argument)> RuntimeUriArguments(SyntaxNode root)
     {
         var uriTypeNames = UriTypeNames(root);
         var offenders = new List<(BaseObjectCreationExpressionSyntax, ExpressionSyntax)>();
 
+        var model = BindingModel(root);
+        var symbols = AcceptedSymbols(root, uriTypeNames, model);
+
         foreach (var creation in UriCreations(root, uriTypeNames))
         {
-            var names = AcceptedNames(creation, uriTypeNames);
-
             // First offending argument only — one finding per site reads better than one per
             // argument, and `new Uri(base, relative)` would otherwise report twice.
             var runtime = UrlArguments(creation)
-                .Where(argument => !IsFixedValue(argument, names))
+                .Where(argument => !IsFixedValue(argument, symbols, model))
                 .Take(1);
 
             foreach (var argument in runtime)
