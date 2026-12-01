@@ -297,6 +297,13 @@ Conventions for contributors:
 
 ### Fixed
 
+- Samples built from source now compile Reactor source mapping in Debug, so DevTools shows the
+  C# line that created each element (spec 010). `samples/Directory.Build.targets` wires
+  `Reactor.SourceMap.Generator` and `REACTOR_SOURCEMAP` for every sample, the in-repo
+  counterpart of what the package does for a consumer. Before, only ReactorGallery and
+  source-map-explorer wired them, so `winapp devtools inspect` recorded no C# locations for
+  the other samples.
+
 - `bootstrap.ps1` preserves the downloaded Copilot runtime's dot-files when packing
   `mur`, instead of failing Release packaging with NU5119 (issue #1507).
 
