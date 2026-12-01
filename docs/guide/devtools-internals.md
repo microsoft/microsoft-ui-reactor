@@ -123,12 +123,12 @@ running as other users can't.
 The lockfile under `%TEMP%/reactor-devtools/<hash>.json` carries the
 endpoint URL, the per-launch bearer token, the pid (for liveness
 probing), the build tag, the transport (`http` or `stdio`), and the
-project path. The path hash is a truncated SHA-256 of the
-canonicalized `.csproj` path — `C:\foo\bar.csproj` and
-`c:/foo/bar.csproj` resolve to the same lockfile. Before binding a new
-MCP port, the application checks whether the project already has a live
-session. If it does, the second launch reports the existing endpoint and
+project identifier. The path hash is a truncated SHA-256 of that identifier
+after path normalization. `mur devtools` passes the full `.csproj` path,
+and standard IDE previews fall back to the entry assembly path. A second
+launch that resolves to a live lockfile reports the existing endpoint and
 PID, exits with code `3`, and preserves the first session's lockfile.
+The check runs before the MCP listener and the preview capture server start.
 
 An HTTP lockfile is live when its PID belongs to a running process and
 `GET /mcp` returns the expected schema tag. The probe sends the

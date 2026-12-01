@@ -118,7 +118,7 @@ There is **no environment variable**. Explicit decision: a single-terminal flow 
 
 ### Lockfile contract
 
-**Path.** `%TEMP%/reactor-devtools/<hash>.json`, where `<hash>` is a stable, path-derived identifier for the project. Specifically: SHA-256 of the canonicalized full path to the `.csproj`, truncated to 16 hex chars. Canonicalization lowercases the drive letter and normalizes path separators so `C:\foo\bar.csproj` and `c:/foo/bar.csproj` collide (deliberately — they address the same project).
+**Path.** `%TEMP%/reactor-devtools/<hash>.json`. The hash is the first 16 hex characters of the SHA-256 of the canonicalized project identifier. `mur devtools` passes the full `.csproj` path as `--devtools-project`. Without that option, the app uses the entry assembly path when available. The default VS Code and Visual Studio preview launchers use that fallback, so a preview and a standard `mur devtools` launch can have separate lockfiles for the same project. Canonicalization lowercases the path and normalizes separators so `C:\foo\bar.csproj` and `c:/foo/bar.csproj` map to the same lockfile.
 
 **Fields.**
 
@@ -148,18 +148,20 @@ There is **no environment variable**. Explicit decision: a single-terminal flow 
 
 ## 6. Single-Instance Enforcement
 
-**Rule:** at most one devtools-enabled Reactor process per project path. Two instances of the same exe without devtools are fine; two with devtools are not.
+**Rule.** Each live DevTools lockfile has one owner. A later DevTools launch, including an IDE preview, is rejected when it resolves to that same lockfile.
 
-**Mechanism.** On startup, before the MCP listener binds, the server:
+**Mechanism.** The application checks the lockfile before starting the MCP listener or the IDE preview capture server.
 
 1. Computes the project's lockfile path.
-2. If a lockfile exists and is live (§5): preserve it and refuse to start devtools. Emit a single stderr line: `[devtools] another session for this project is active at <endpoint> (pid N); stop it first`. The second `--devtools run` process exits with code `3`.
+2. When the lockfile is live (§5), preserve it and report `[devtools] another session for this project is active at <endpoint> (pid N); stop it first` on stderr. The second `--devtools run` process exits with code `3` before announcing `CAPTURE_PORT`.
 3. If a lockfile exists but is not live: treat as stale, delete, continue.
 4. Bind the listener, write a fresh lockfile atomically (write to `<hash>.json.tmp`, fsync, rename).
 
+The VS Code and Visual Studio preview extensions show the active session's endpoint and PID as soon as they receive the conflict diagnostic. Close that session before starting the preview again.
+
 **Why this limitation?** Two devtools sessions for the same project would fight over the node registry's conceptual model (tree ids are project-scoped in the agent's mental model even though they're process-scoped in implementation), and more importantly, would make the lockfile → endpoint mapping non-unique — destroying the "zero-ceremony connection" goal. If we later find a real use case for parallel sessions, the design space is "lockfile holds an array" plus a CLI disambiguation flag; we will not pre-build for it.
 
-**What about different build configurations?** Debug and Release builds of the same project hash to the same lockfile path. This is deliberate: you should not be running two devtools sessions for the same app. If a user needs a Release-mode devtools session specifically, they stop the Debug one first.
+**What about different build configurations?** Debug and Release launches through `mur devtools` use the same `.csproj` path and therefore share a lockfile. Fallback identifiers follow the entry assembly path, which can differ across build output directories.
 
 **Stdio transport.** A stdio session also takes the project's lockfile slot (it has a pid and a project). A second launch, stdio or HTTP, is rejected the same way.
 
