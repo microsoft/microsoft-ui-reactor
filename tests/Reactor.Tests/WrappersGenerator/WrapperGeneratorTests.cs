@@ -1977,7 +1977,7 @@ public partial record SlotControlElement;
         Assert.Contains("else if (e.BannerText is not null) c.Banner = e.BannerText;", src);
         // Text-only updates write only on change, and unset text is cleared only while the
         // property still holds the slot's own string.
-        Assert.Contains("if (__o.BannerText == __n.BannerText) return;", src);
+        Assert.Contains("if (__o.BannerContent is null && __o.BannerText == __n.BannerText) return;", src);
         Assert.Contains("if (__n.BannerText is not null) c.Banner = __n.BannerText;", src);
         Assert.Contains("else if (c.Banner is string __text && __text == __o.BannerText) c.Banner = null!;", src);
         // Neither the text nor the slot target surfaces as a value prop.

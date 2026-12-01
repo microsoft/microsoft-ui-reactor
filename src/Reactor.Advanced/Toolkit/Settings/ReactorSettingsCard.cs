@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
+using WinUI = Microsoft.UI.Xaml.Controls;
 using Wct = CommunityToolkit.WinUI.Controls;
 
 namespace Microsoft.UI.Reactor.Advanced;
@@ -38,6 +39,10 @@ internal sealed partial class ReactorSettingsCard : Wct.SettingsCard
 
     private readonly object _defaultActionIcon;
     private bool _commandBlocked;
+
+    /// <summary>The action icon the descriptor mounted, if any. Tracked apart from the property,
+    /// which code outside Reactor may replace.</summary>
+    internal WinUI.IconElement? OwnedActionIcon { get; set; }
 
     /// <summary>Whether the card's command cannot run. While true the card stays disabled.</summary>
     internal bool CommandBlocked
@@ -78,5 +83,10 @@ internal sealed partial class InvokableSettingsCardAutomationPeer(ReactorSetting
         if (Owner is not ReactorSettingsCard { IsClickEnabled: true } card) return;
         RaiseAutomationEvent(AutomationEvents.InvokePatternOnInvoked);
         SettingsCardElement.Dispatch(card);
+        // A native command set through .Set(...) runs on a click, so it runs on Invoke too.
+        // ButtonBase has no public way to raise Click, so native Click handlers added through
+        // .Set(...) do not run here; the Toolkit fix (CommunityToolkit/Windows#391) covers that.
+        if (card.Command is { } native && native.CanExecute(card.CommandParameter))
+            native.Execute(card.CommandParameter);
     }
 }

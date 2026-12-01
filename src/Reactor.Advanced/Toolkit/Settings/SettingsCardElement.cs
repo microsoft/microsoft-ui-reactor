@@ -118,31 +118,39 @@ public sealed partial record SettingsCardElement(
                 else c.ClearValue(WinUI.Control.IsEnabledProperty);
             })
         // The Toolkit's default action icon is a chevron it owns, so removing a custom icon puts
-        // that default back rather than clearing the property.
+        // that default back rather than clearing the property. The card tracks the icon it
+        // mounted: a .Set(...) or OnUnmount callback may replace or clear the property, and that
+        // foreign value must be neither reconciled nor unmounted, nor leak the owned icon.
         .ImperativeBridged(
             mount: static (ctx, c, e) =>
             {
-                if (e.ActionIcon is { } icon)
-                    c.ActionIcon = (WinUI.IconElement)ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(icon))!;
+                if (e.ActionIcon is not { } icon) return;
+                var child = (WinUI.IconElement)ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(icon))!;
+                c.OwnedActionIcon = child;
+                c.ActionIcon = child;
             },
             update: static (ctx, c, o, n) =>
             {
                 if (Equals(o.ActionIcon, n.ActionIcon)) return;
-                var oldIcon = o.ActionIcon is null ? null : global::Microsoft.UI.Reactor.Factories.Icon(o.ActionIcon);
-                var existing = oldIcon is null ? null : c.GetValue(Wct.SettingsCard.ActionIconProperty) as UIElement;
+                var owned = c.OwnedActionIcon;
+                var oldIcon = owned is null || o.ActionIcon is null ? null : global::Microsoft.UI.Reactor.Factories.Icon(o.ActionIcon);
                 if (n.ActionIcon is null)
                 {
-                    ctx.ReconcileChild(oldIcon, null, existing);
-                    c.RestoreDefaultActionIcon();
+                    if (owned is null) return;
+                    ctx.ReconcileChild(oldIcon, null, owned);
+                    c.OwnedActionIcon = null;
+                    if (ReferenceEquals(c.GetValue(Wct.SettingsCard.ActionIconProperty), owned)) c.RestoreDefaultActionIcon();
                     return;
                 }
-                var next = ctx.ReconcileChild(oldIcon, global::Microsoft.UI.Reactor.Factories.Icon(n.ActionIcon), existing);
-                if (!ReferenceEquals(existing, next)) c.ActionIcon = (WinUI.IconElement)next!;
+                var next = (WinUI.IconElement)ctx.ReconcileChild(oldIcon, global::Microsoft.UI.Reactor.Factories.Icon(n.ActionIcon), owned)!;
+                c.OwnedActionIcon = next;
+                if (!ReferenceEquals(c.GetValue(Wct.SettingsCard.ActionIconProperty), next)) c.ActionIcon = next;
             },
             unmount: static (ctx, c) =>
             {
-                if (Reconciler.GetElementTag(c) is SettingsCardElement { ActionIcon: not null }
-                    && c.GetValue(Wct.SettingsCard.ActionIconProperty) is UIElement icon)
-                    ctx.Reconciler.UnmountChild(icon);
+                if (c.OwnedActionIcon is not { } owned) return;
+                c.OwnedActionIcon = null;
+                ctx.Reconciler.UnmountChild(owned);
+                if (ReferenceEquals(c.GetValue(Wct.SettingsCard.ActionIconProperty), owned)) c.RestoreDefaultActionIcon();
             });
 }

@@ -2,11 +2,13 @@
 # Settings Cards
 
 Windows 11 builds its settings pages from cards: a row with an icon, a
-header, a description, and a control on the right. [SettingsCard](reference/factories/settings.md#settingscard)
-is that row, and [SettingsExpander](reference/factories/settings.md#settingsexpander) is a card that expands to show
-more cards. Both render the Windows Community Toolkit controls of the same
-names, so they have the Toolkit's look in light, dark, and contrast themes,
-its narrow layout, and its keyboard and Narrator behavior.
+header, a description, and a control on the right. SettingsCard is that row,
+and SettingsExpander is a card that expands to show more cards. Both render
+the Windows Community Toolkit controls of the same names, with the Toolkit's
+themes, narrow layout, and keyboard and Narrator behavior.
+
+See [SettingsCard](reference/factories/settings.md#settingscard) and [SettingsExpander](reference/factories/settings.md#settingsexpander) for the full
+API.
 
 They ship in the `Microsoft.UI.Reactor.Advanced` package, which brings in the
 Toolkit's `CommunityToolkit.WinUI.Controls.SettingsControls` package. Import

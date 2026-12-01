@@ -55,6 +55,13 @@ internal static class ToolkitSettingsTestKit
     };
 
     internal static void Noop() { }
+
+    internal sealed class RelayCommand(Action run) : global::System.Windows.Input.ICommand
+    {
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) => run();
+    }
 }
 
 /// <summary>A card mounts the Toolkit template, keeps a string header and description native,
@@ -191,6 +198,29 @@ internal sealed class ToolkitSettingsCardHeaderOwnershipFixture(Harness h) : Sel
             await Update(current with { HeaderContent = null, Header = null });
             H.Check("ToolkitSettings_Ownership_TextToUnsetClearsTheValue",
                 card.ReadLocalValue(Wct.SettingsCard.HeaderProperty) == DependencyProperty.UnsetValue);
+
+            // An empty element mounts nothing; removing it brings the unchanged text back.
+            await Update(current with { HeaderContent = Empty(), Header = "Kept" });
+            var emptyHidesText = card.Header is null;
+            await Update(current with { HeaderContent = null, Header = "Kept" });
+            H.Check("ToolkitSettings_Ownership_EmptyToNullRestoresText",
+                emptyHidesText && card.Header as string == "Kept", $"empty={emptyHidesText} header={card.Header}");
+
+            // The action icon follows the same rule: a foreign icon is neither reconciled nor
+            // unmounted, and removing the owned icon leaves the foreign one in place.
+            int foreignIconCleanups = 0;
+            var foreignIcon = (WinUI.FontIcon)foreignOwner.Mount(Icon(FontIcon("\uE713")).OnUnmount(_ => foreignIconCleanups++), ToolkitSettingsTestKit.Noop)!;
+            await Update(current.ActionIcon(FontIcon("\uE8A7")));
+            var ownedIcon = card.ActionIcon;
+            card.ActionIcon = foreignIcon;
+            await Update(current.ActionIcon(FontIcon("\uE72A")));
+            var reconciledOwned = ReferenceEquals(card.ActionIcon, ownedIcon) && foreignIcon.Glyph == "\uE713";
+            card.ActionIcon = foreignIcon;
+            await Update(current with { ActionIcon = null });
+            H.Check("ToolkitSettings_Ownership_ForeignActionIconUntouched",
+                reconciledOwned && ReferenceEquals(card.ActionIcon, foreignIcon) && foreignIcon.Glyph == "\uE713" && foreignIconCleanups == 0,
+                $"reconciled={reconciledOwned} icon={card.ActionIcon?.GetType().Name} cleanups={foreignIconCleanups}");
+            foreignOwner.UnmountChild(foreignIcon);
         }
         finally
         {
@@ -283,7 +313,7 @@ internal sealed class ToolkitSettingsCardClickableFixture(Harness h) : SelfTestF
             await Update((current with { IsActionIconVisible = true }).IsEnabled(false));
             var threw = false;
             try { ToolkitSettingsTestKit.Invoker(card)?.Invoke(); }
-            catch (Exception) { threw = true; }
+            catch (global::System.Runtime.InteropServices.COMException ex) when (ex.HResult == unchecked((int)0x80040200)) { threw = true; }
             H.Check("ToolkitSettings_Clickable_DisabledInvokeRefused", !card.IsEnabled && threw && laterClicks == 1);
 
             await Update(current with { OnClick = null });
@@ -292,6 +322,15 @@ internal sealed class ToolkitSettingsCardClickableFixture(Harness h) : SelfTestF
                 !card.IsClickEnabled && !card.IsTabStop && actionHolder?.Visibility == Visibility.Collapsed
                 && groupPeer.GetAutomationControlType() == AutomationControlType.Group
                 && groupPeer.GetPattern(PatternInterface.Invoke) is null);
+
+            // A native command set through .Set(...) runs on Invoke as it does on a click.
+            var nativeRuns = 0;
+            var nativeCommand = new ToolkitSettingsTestKit.RelayCommand(() => nativeRuns++);
+            int finalClicks = 0;
+            await Update((current with { OnClick = () => finalClicks++ }).IsEnabled(true).Set(c => c.Command = nativeCommand));
+            ToolkitSettingsTestKit.Invoker(card)?.Invoke();
+            H.Check("ToolkitSettings_Clickable_InvokeRunsNativeCommand", finalClicks == 1 && nativeRuns == 1,
+                $"clicks={finalClicks} native={nativeRuns}");
         }
         finally
         {

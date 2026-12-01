@@ -1823,8 +1823,9 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine("                }");
                 if (slot.TextProp is { } text)
                 {
-                    // Text-or-element: with no element the text is a native string.
-                    sb.AppendLine($"                if (__o.{text} == __n.{text}) return;");
+                    // Text-or-element: with no element the text is a native string. An empty
+                    // element slot mounted nothing, so its text still has to be written.
+                    sb.AppendLine($"                if (__o.{slot.Name} is null && __o.{text} == __n.{text}) return;");
                     sb.AppendLine($"                if (__n.{text} is not null) {prop} = __n.{text};");
                     sb.AppendLine($"                else if ({prop} is string __text && __text == __o.{text}) {clear};");
                 }
