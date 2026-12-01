@@ -316,8 +316,9 @@ Conventions for contributors:
   200. Removing the wrapper's value cleared the property instead of bringing back the inner one.
   This applied to every property modifier, including brushes on a `Border`, whose descriptor writes
   the modifier background itself. Now each layer skips the property fields a wrapper declares, a
-  wrapper rewrites (and never clears) a field the inner element declares, and a field the wrapper
-  drops is written from the element underneath. Inside a composite family such as `.Margin()`
+  wrapper never clears a field the inner element declares, and a field the wrapper drops is
+  written from the element underneath. An active interaction-state brush on the wrapper survives
+  an update that changes only the inner element. Inside a composite family such as `.Margin()`
   with its inline edges, a wrapper's inline edge still lays over the target's margin, as at mount.
   Handlers, callbacks, `.Ref()`, reference edges and
   `.WithToolTip()` / `.WithFlyout()` / `.WithContextFlyout()` content still apply per layer.
