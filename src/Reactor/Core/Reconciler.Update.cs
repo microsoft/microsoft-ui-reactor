@@ -291,6 +291,8 @@ public sealed partial class Reconciler
         bool ownsControl = false;
         try
         {
+        if (clearsInteractionStates)
+            InteractionStateApplier.ReleaseRemovedInteractionBrushes(control);
         // Publish the effective theme for the subtree now that we're committed to the
         // non-skip path — INSIDE the try so the finally restores it on every exit
         // (including an exception in the recursion below). Children recursed inside
@@ -685,7 +687,10 @@ public sealed partial class Reconciler
         if (newEl.InteractionStates is not null)
             InteractionStateApplier.ApplyInteractionStates(target, newEl.InteractionStates);
         else if (clearsInteractionStates)
-            InteractionStateApplier.ClearInteractionStatesForUpdate(target, modifiers);
+            InteractionStateApplier.ClearInteractionStatesForUpdate(target,
+                restoreUnchangedForeground: modifierParent is not null
+                    && ReferenceEquals(oldModifiers?.Foreground, modifiers?.Foreground)
+                    && ReferenceEquals((oldEl as RichTextBlockElement)?.Foreground, (newEl as RichTextBlockElement)?.Foreground));
         else if (outerRetainsInteractionStates && !replacedControl)
             InteractionStateApplier.PreserveUpdatedBorderBrush(target);
 

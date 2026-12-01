@@ -4652,8 +4652,9 @@ public partial record BorderElement(Element? Child) : Element
         => d.OneWay<(Brush? Record, Brush? Modifier)>(
             // The modifier is part of the value so removing it (or the record) rewrites the
             // remaining brush here, before native setters run. ApplyModifiers skips unchanged
-            // brushes and leaves the clear of a modifier this entry saw to it. A `.Background()`
-            // modifier wins over the record's Background, as it does at mount.
+            // brushes and leaves the clear of a modifier this entry saw to it. A concrete
+            // `.Background(brush)` modifier wins over the record's Background, as it does at mount
+            // (spec 047 §6.2).
             static e => e.Background is null && e.Modifiers?.Background is null
                 ? Optional<(Brush? Record, Brush? Modifier)>.Unset
                 : (e.Background, e.Modifiers?.Background),

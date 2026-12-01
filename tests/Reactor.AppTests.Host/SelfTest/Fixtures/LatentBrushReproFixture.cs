@@ -25,8 +25,74 @@ internal static class LatentBrushReproFixture
                 CheckTextStatesRemovedWhileHovered(kind, shared);
                 CheckBorderRecordAndModifier(kind, shared);
                 CheckFlyoutTargetDropsStates(kind, shared);
+                CheckLayeredFlyoutForegrounds(kind, shared);
+                CheckRecordTakesHoverInstance(kind, shared);
+                if (shared) CheckUndeclaredPanelBrushes();
             }
             return Task.CompletedTask;
+        }
+
+        // The target and the wrapper both declare a foreground; the wrapper's wins at mount. When the
+        // target drops its states, the wrapper's brush must come back, not the target's.
+        private void CheckLayeredFlyoutForegrounds(string kind, bool shared)
+        {
+            using var reconciler = new Reconciler();
+            var blue = Solid(Microsoft.UI.Colors.Blue);
+            var black = Solid(Microsoft.UI.Colors.Black);
+            Brush Inner() => shared ? blue : Solid(Microsoft.UI.Colors.Blue);
+            Brush Outer() => shared ? black : Solid(Microsoft.UI.Colors.Black);
+            var initial = Flyout(TextBlock("target").Foreground(Inner()).InteractionStates(s => s.PointerOver(foreground: Solid(Microsoft.UI.Colors.Green))),
+                TextBlock("flyout")).Foreground(Outer());
+            var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                var mounted = ColorOf(text.Foreground);
+                InteractionStateApplier.SimulatePointerOverForTests(text, true);
+                reconciler.Update(initial, Flyout(TextBlock("target").Foreground(Inner()), TextBlock("flyout")).Foreground(Outer()), text, static () => { });
+                H.Check($"LatentBrush_{kind}_LayeredFlyoutDropsStates_MountedForegroundBack",
+                    mounted == Microsoft.UI.Colors.Black && ColorOf(text.Foreground) == mounted,
+                    $"mounted={mounted} updated={ColorOf(text.Foreground)}");
+            }
+            finally { reconciler.UnmountChild(text); }
+        }
+
+        // The update that drops the states also declares the hover brush instance itself as the
+        // record Background. That write is the new normal brush and must stand.
+        private void CheckRecordTakesHoverInstance(string kind, bool shared)
+        {
+            using var reconciler = new Reconciler();
+            var blue = Solid(Microsoft.UI.Colors.Blue);
+            var red = Solid(Microsoft.UI.Colors.Red);
+            var initial = (Border(TextBlock("child")) with { Background = shared ? blue : Solid(Microsoft.UI.Colors.Blue) })
+                .InteractionStates(s => s.PointerOver(background: red));
+            var border = (WinUI.Border)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                InteractionStateApplier.SimulatePointerOverForTests(border, true);
+                reconciler.Update(initial, Border(TextBlock("child")) with { Background = red }, border, static () => { });
+                H.Check($"LatentBrush_{kind}_RecordTakesHoverInstance_Stands", ReferenceEquals(border.Background, red),
+                    $"background={ColorOf(border.Background)}");
+            }
+            finally { reconciler.UnmountChild(border); }
+        }
+
+        // Nothing declared a brush, so dropping the states while hovered must leave no local value.
+        private void CheckUndeclaredPanelBrushes()
+        {
+            using var reconciler = new Reconciler();
+            var initial = VStack(TextBlock("child"))
+                .InteractionStates(s => s.PointerOver(background: Solid(Microsoft.UI.Colors.Red), borderBrush: Solid(Microsoft.UI.Colors.Red)));
+            var panel = (WinUI.StackPanel)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                InteractionStateApplier.SimulatePointerOverForTests(panel, true);
+                reconciler.Update(initial, VStack(TextBlock("child")), panel, static () => { });
+                H.Check("LatentBrush_UndeclaredPanelDropsStates_NoLocalBrush",
+                    ReferenceEquals(panel.ReadLocalValue(WinUI.Panel.BackgroundProperty), Microsoft.UI.Xaml.DependencyProperty.UnsetValue)
+                    && ReferenceEquals(panel.ReadLocalValue(WinUI.StackPanel.BorderBrushProperty), Microsoft.UI.Xaml.DependencyProperty.UnsetValue),
+                    $"background={ColorOf(panel.Background)} border={ColorOf(panel.BorderBrush)}");
+            }
+            finally { reconciler.UnmountChild(panel); }
         }
 
         // Only the flyout's target owns the states and only the wrapper declares the foreground. The
