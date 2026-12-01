@@ -324,7 +324,9 @@ Conventions for contributors:
     colour, but an unrelated update could switch it to the record colour.
 
   An update that drops the states now puts the captured normal brush back wherever a state's
-  brush still shows. A brush the update changes is still written over it.
+  brush still shows. A brush the update changes is still written over it, and a normal brush
+  declared while a state is showing becomes the one the state restores, even when it is the
+  state's own brush instance.
 - Samples built from source now compile Reactor source mapping whenever an app using the
   package would, which by default means Debug builds, so DevTools shows the C# line that
   created each element (spec 010). `samples/Directory.Build.targets` wires

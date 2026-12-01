@@ -24,6 +24,9 @@ internal static class InteractionStateApplier
     // Test-only accessor (InternalsVisibleTo Reactor.AppTests.Host).
     internal static int InteractionTrackerCountForTests => Volatile.Read(ref s_interactionTrackerCount);
 
+    /// <summary>Whether any control has a tracker, so a normal brush write may need to refresh its restore value.</summary>
+    internal static bool AnyTrackers => Volatile.Read(ref s_interactionTrackerCount) > 0;
+
     private static InteractionStateTracker? InteractionTrackerOf(object sender)
         => sender is UIElement uie ? Reconciler.GetCompositionState(uie)?.InteractionTracker : null;
 

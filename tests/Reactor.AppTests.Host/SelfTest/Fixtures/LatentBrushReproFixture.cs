@@ -28,8 +28,71 @@ internal static class LatentBrushReproFixture
                 CheckLayeredFlyoutForegrounds(kind, shared);
                 CheckRecordTakesHoverInstance(kind, shared);
                 if (shared) CheckUndeclaredPanelBrushes();
+                if (shared) CheckNormalAliasesHoverThenStatesDropped();
             }
             return Task.CompletedTask;
+        }
+
+        // One update declares the hover brush instance itself as the normal brush while the states
+        // stay; a later update drops the states. That declaration is the normal brush to keep.
+        private void CheckNormalAliasesHoverThenStatesDropped()
+        {
+            var red = Solid(Microsoft.UI.Colors.Red);
+            var green = Solid(Microsoft.UI.Colors.Green);
+            using (var reconciler = new Reconciler())
+            {
+                Element Panel(Brush normal, bool states) => states
+                    ? VStack(TextBlock("child")).Background(normal).InteractionStates(s => s.PointerOver(background: red))
+                    : VStack(TextBlock("child")).Background(normal);
+                var initial = Panel(Solid(Microsoft.UI.Colors.Blue), states: true);
+                var panel = (WinUI.StackPanel)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(panel, true);
+                    var aliased = Panel(red, states: true);
+                    reconciler.Update(initial, aliased, panel, static () => { });
+                    reconciler.Update(aliased, Panel(red, states: false), panel, static () => { });
+                    H.Check("LatentBrush_PanelNormalAliasesHover_StatesDropped_KeepsDeclared", ReferenceEquals(panel.Background, red),
+                        $"background={ColorOf(panel.Background)}");
+                }
+                finally { reconciler.UnmountChild(panel); }
+            }
+            using (var reconciler = new Reconciler())
+            {
+                Element Box(Brush record, bool states) => states
+                    ? (Border(TextBlock("child")) with { Background = record }).InteractionStates(s => s.PointerOver(background: red))
+                    : Border(TextBlock("child")) with { Background = record };
+                var initial = Box(Solid(Microsoft.UI.Colors.Blue), states: true);
+                var border = (WinUI.Border)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(border, true);
+                    var aliased = Box(red, states: true);
+                    reconciler.Update(initial, aliased, border, static () => { });
+                    reconciler.Update(aliased, Box(red, states: false), border, static () => { });
+                    H.Check("LatentBrush_BorderRecordAliasesHover_StatesDropped_KeepsDeclared", ReferenceEquals(border.Background, red),
+                        $"background={ColorOf(border.Background)}");
+                }
+                finally { reconciler.UnmountChild(border); }
+            }
+            using (var reconciler = new Reconciler())
+            {
+                Element Target(Brush normal, bool states) => Flyout(states
+                    ? TextBlock("target").Foreground(normal).InteractionStates(s => s.PointerOver(foreground: green))
+                    : TextBlock("target").Foreground(normal), TextBlock("flyout"));
+                var initial = Target(Solid(Microsoft.UI.Colors.Black), states: true);
+                var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(text, true);
+                    var aliased = Target(green, states: true);
+                    reconciler.Update(initial, aliased, text, static () => { });
+                    reconciler.Update(aliased, Target(green, states: false), text, static () => { });
+                    H.Check("LatentBrush_FlyoutTargetAliasesHover_StatesDropped_KeepsDeclared", ReferenceEquals(text.Foreground, green),
+                        $"foreground={ColorOf(text.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(text); }
+            }
         }
 
         // The target and the wrapper both declare a foreground; the wrapper's wins at mount. When the

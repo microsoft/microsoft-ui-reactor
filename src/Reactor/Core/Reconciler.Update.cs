@@ -412,7 +412,10 @@ public sealed partial class Reconciler
             var oldForeground = oldModifiers?.Foreground;
             var foreground = modifiers?.Foreground;
             bool preserveInteractionBrushes = outerRetainsInteractionStates && newEl.InteractionStates is null;
-            if (preserveInteractionBrushes && control is WinUI.Border border
+            // A record write while the states stay (retained by a flyout, or this element's own) is the
+            // new normal brush a state's exit restores.
+            bool refreshesRestoreValues = preserveInteractionBrushes || newEl.InteractionStates is not null;
+            if (refreshesRestoreValues && control is WinUI.Border border
                 && oldEl is BorderElement oldBorder && newEl is BorderElement newBorder
                 && entry is V1Protocol.V1HandlerAdapter<BorderElement, WinUI.Border> borderAdapter
                 && borderAdapter.IsBackedByDescriptor(BorderElement.Descriptor))
@@ -426,7 +429,7 @@ public sealed partial class Reconciler
                 if (newBorder.BorderBrush is { } borderBrush && !Equals(oldBorder.BorderBrush, borderBrush))
                     InteractionStateApplier.UpdateInteractionBorderBrushRestoreValue(border, borderBrush);
             }
-            else if (preserveInteractionBrushes && control is WinUI.Canvas canvas
+            else if (refreshesRestoreValues && control is WinUI.Canvas canvas
                 && oldEl is CanvasElement oldCanvas && newEl is CanvasElement { Background: { } background } newCanvas
                 && !Equals(oldCanvas.Background, background)
                 && entry is V1Protocol.V1HandlerAdapter<CanvasElement, WinUI.Canvas> canvasAdapter
