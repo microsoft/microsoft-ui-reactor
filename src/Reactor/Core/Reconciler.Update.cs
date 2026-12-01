@@ -689,8 +689,8 @@ public sealed partial class Reconciler
         else if (clearsInteractionStates)
             InteractionStateApplier.ClearInteractionStatesForUpdate(target,
                 restoreUnchangedForeground: modifierParent is not null
-                    && ReferenceEquals(oldModifiers?.Foreground, modifiers?.Foreground)
-                    && ReferenceEquals((oldEl as RichTextBlockElement)?.Foreground, (newEl as RichTextBlockElement)?.Foreground));
+                    && Equals(oldModifiers?.Foreground, modifiers?.Foreground)
+                    && Equals((oldEl as RichTextBlockElement)?.Foreground, (newEl as RichTextBlockElement)?.Foreground));
         else if (outerRetainsInteractionStates && !replacedControl)
             InteractionStateApplier.PreserveUpdatedBorderBrush(target);
 
