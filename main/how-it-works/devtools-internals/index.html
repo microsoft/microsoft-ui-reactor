@@ -200,19 +200,17 @@ running as other users can’t.</p>
 <p>The lockfile under <code>%TEMP%/reactor-devtools/&lt;hash&gt;.json</code> carries the
 endpoint URL, the per-launch bearer token, the pid (for liveness
 probing), the build tag, the transport (<code>http</code> or <code>stdio</code>), and the
-project path. The path hash is a truncated SHA-256 of the
-canonicalized <code>.csproj</code> path — <code>C:\foo\bar.csproj</code> and
-<code>c:/foo/bar.csproj</code> collide deliberately, so re-launching the same
-project from a different shell finds the existing session rather
-than starting a second one. The <code>mur devtools</code> supervisor
-checks for a live lockfile before binding a new port; if one exists
-and the process is still alive, the second invocation exits with the
-running session’s information instead of starting a new server.</p>
-<p>A lockfile is <em>stale</em> when the recorded pid doesn’t match a running
-process. The CLI deletes stale lockfiles on read; the running server
-doesn’t proactively re-write its lockfile, but it also doesn’t need
-to — the file’s <code>pid</code> field is the only check that matters, and the
-pid doesn’t change for the life of the session.</p>
+project identifier. The path hash is a truncated SHA-256 of that identifier
+after path normalization. <code>mur devtools</code> passes the full <code>.csproj</code> path,
+and standard IDE previews fall back to the entry assembly path. A second
+launch that resolves to a live lockfile reports the existing endpoint and
+PID, exits with code <code>3</code>, and preserves the first session’s lockfile.
+The check runs before the MCP listener and the preview capture server start.</p>
+<p>An HTTP lockfile is live when its PID belongs to a running process and
+<code>GET /mcp</code> returns the expected schema tag. The probe sends the
+lockfile’s token as <code>Authorization: Bearer &lt;token&gt;</code>. The application
+uses PID liveness alone for stdio sessions. A failed check marks the
+lockfile as stale so startup can clear it and continue.</p>
 <h2 id="tool-dispatch-the-ui-thread-hop"><a class="blume-heading-anchor" href="#tool-dispatch-the-ui-thread-hop">Tool dispatch — the UI-thread hop</a></h2>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">private</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> object</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">? </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">HandleCall</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">JsonElement</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">? </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">@params</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span></span>
