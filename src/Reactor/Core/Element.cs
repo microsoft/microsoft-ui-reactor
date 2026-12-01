@@ -503,6 +503,21 @@ public abstract record Element
     /// Returns true only when the two elements are provably identical for rendering purposes.
     /// Conservative: returns false for unknown element types.
     /// </summary>
+    /// <summary>
+    /// Whether two elements carry equal extras that <see cref="OwnPropsEqual"/> does not read:
+    /// animations, attached layout values (grid row, canvas position, flex), theme bindings and
+    /// resource overrides. Context values are left out: a provider change re-renders its
+    /// consumers, which report their own changes. For the perf provider's <c>changes</c> count.
+    /// </summary>
+    internal static bool ExtrasEqual(Element a, Element b)
+    {
+        if (a.Extensions is null && b.Extensions is null) return true;
+        return AttachedEqual(a.Attached, b.Attached)
+            && ThemeBindingsEqual(a.ThemeBindings, b.ThemeBindings)
+            && ResourceOverridesEqual(a.ResourceOverrides, b.ResourceOverrides)
+            && (a.Extensions?.Animations ?? default).Equals(b.Extensions?.Animations ?? default);
+    }
+
     internal static bool ShallowEquals(Element a, Element b)
     {
         if (ReferenceEquals(a, b)) return true;
@@ -511,10 +526,11 @@ public abstract record Element
 
         // Spec 047 §4.4 fast-path: when neither element carries an Extras bucket,
         // all 14 bucketed fields (Attached, ThemeBindings, ContextValues, …) are
-        // provably null on both sides, so the three structural compares below are
+        // provably null on both sides, so the structural comparisons below are
         // guaranteed to pass. Skip them (and their null-deref property GETs) for
         // the common no-extras leaf.
-        if (!(a.Extensions is null && b.Extensions is null))
+        bool hasExtras = !(a.Extensions is null && b.Extensions is null);
+        if (hasExtras)
         {
             if (!AttachedEqual(a.Attached, b.Attached)) return false;
             if (!ThemeBindingsEqual(a.ThemeBindings, b.ThemeBindings)) return false;
@@ -525,6 +541,15 @@ public abstract record Element
             if (!ContextValuesEqual(a.ContextValues, b.ContextValues)) return false;
         }
 
+        // Animations compare last (issue #1702): equal declarations rebuilt on every render
+        // compare by value, which reads WinUI transitions and brushes, so an element whose own
+        // properties changed declines before paying for that.
+        return OwnPropsShallowEqual(a, b)
+            && (!hasExtras || (a.Extensions?.Animations ?? default).Equals(b.Extensions?.Animations ?? default));
+    }
+
+    private static bool OwnPropsShallowEqual(Element a, Element b)
+    {
         return (a, b) switch
         {
             (TextBlockElement ta, TextBlockElement tb) =>
@@ -691,7 +716,7 @@ public abstract record Element
             // re-allocations cause every WinUI Path/Line property to be reassigned.
             (PathElement pa, PathElement pb) =>
                 string.Equals(pa.PathDataString, pb.PathDataString, StringComparison.Ordinal)
-                && (pa.PathDataString is not null || ReferenceEquals(pa.Data, pb.Data))
+                && ReferenceEquals(pa.Data, pb.Data)
                 && BrushesEqual(pa.Fill, pb.Fill)
                 && BrushesEqual(pa.Stroke, pb.Stroke)
                 && pa.StrokeThickness == pb.StrokeThickness
@@ -906,7 +931,10 @@ public abstract record Element
                 && SettersEqual(fa.Setters, fb.Setters),
 
             (CanvasElement ca, CanvasElement cb) =>
-                SettersEqual(ca.Setters, cb.Setters),
+                ca.Width == cb.Width
+                && ca.Height == cb.Height
+                && BrushesEqual(ca.Background, cb.Background)
+                && SettersEqual(ca.Setters, cb.Setters),
 
             (WrapGridElement wa, WrapGridElement wb) =>
                 wa.Orientation == wb.Orientation
@@ -977,12 +1005,16 @@ public abstract record Element
                 && ca.PlaceholderText == cb.PlaceholderText
                 && ca.Header == cb.Header
                 && ca.IsEditable == cb.IsEditable
+                && ca.Description == cb.Description
+                && ca.MaxDropDownHeight.Equals(cb.MaxDropDownHeight)
                 && SettersEqual(ca.Setters, cb.Setters),
 
             (ListViewElement la, ListViewElement lb) =>
                 la.SelectedIndex == lb.SelectedIndex
                 && la.SelectionMode == lb.SelectionMode
                 && la.Header == lb.Header
+                && ReferenceEquals(la.ItemContainerStyle, lb.ItemContainerStyle)
+                && la.IncrementalLoadingTrigger == lb.IncrementalLoadingTrigger
                 && SettersEqual(la.Setters, lb.Setters),
 
             (GridViewElement ga, GridViewElement gb) =>
@@ -1171,14 +1203,7 @@ public abstract record Element
     /// style fluent chains. Unwrap the underlying Color for the common
     /// SolidColorBrush case and fall back to ReferenceEquals for everything else.
     /// </summary>
-    private static bool BrushesEqual(Brush? a, Brush? b)
-    {
-        if (ReferenceEquals(a, b)) return true;
-        if (a is null || b is null) return false;
-        if (a is SolidColorBrush sa && b is SolidColorBrush sb)
-            return sa.Color == sb.Color && sa.Opacity == sb.Opacity;
-        return false;
-    }
+    private static bool BrushesEqual(Brush? a, Brush? b) => BrushHelper.BrushesEqual(a, b);
 
     /// <summary>
     /// Structural transform comparison. D3PathTranslated allocates a fresh
@@ -1195,7 +1220,7 @@ public abstract record Element
         return false;
     }
 
-    private static bool FontFamiliesEqual(Microsoft.UI.Xaml.Media.FontFamily? a, Microsoft.UI.Xaml.Media.FontFamily? b)
+    internal static bool FontFamiliesEqual(Microsoft.UI.Xaml.Media.FontFamily? a, Microsoft.UI.Xaml.Media.FontFamily? b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;
@@ -1242,187 +1267,17 @@ public abstract record Element
     /// the skip.
     /// </summary>
     internal static bool ModifiersEqual(ElementModifiers? a, ElementModifiers? b)
-    {
-        if (ReferenceEquals(a, b)) return true;
-        if (a is null || b is null) return false;
-
-        // #159 — hoist the Layout/Visual sub-record reads once instead of
-        // dereferencing a.Layout?.X / a.Visual?.X ~20 times through the shim
-        // properties. A null bucket is normalized to a shared empty sentinel so
-        // the field-level semantics match the historical per-shim comparison
-        // (a null Layout reads as all-null fields).
-        var al = a.Layout ?? _emptyLayout;
-        var bl = b.Layout ?? _emptyLayout;
-        // LayoutModifiers is entirely value-typed, so the synthesized record
-        // value-equality is exact — and also covers the logical-inset /
-        // RequestedTheme fields an explicit field list historically forgot,
-        // keeping the skip path faithful to a full Update.
-        if (!ReferenceEquals(al, bl) && !al.Equals(bl)) return false;
-
-        // Visual holds Brush fields that must compare by value (Color/Opacity),
-        // not by record reference-equality, so it is compared field-by-field.
-        if (!VisualModifiersEqual(a.Visual, b.Visual)) return false;
-
-        return a.IsEnabled == b.IsEnabled
-            && a.ElementSoundMode == b.ElementSoundMode
-            && a.ToolTip == b.ToolTip
-            && a.ToolTipPlacement == b.ToolTipPlacement
-            && ReferenceEquals(a.ToolTipPlacementTargetRef, b.ToolTipPlacementTargetRef)
-            && a.AutomationName == b.AutomationName
-            && a.AutomationId == b.AutomationId
-            && a.FontSize == b.FontSize
-            && a.FontWeight == b.FontWeight
-            && FontFamiliesEqual(a.FontFamily, b.FontFamily)
-            // FLAGSHIP-1 — modifier event handlers dispatch through the
-            // reconciler's per-element ModifierEventHandlerState.Current* fields,
-            // which are refreshed ONLY on the non-skip Update path
-            // (ApplyEventHandlers). Skipping is therefore safe exactly when every
-            // callback-bearing slot is reference-equal: the stale Current* IS the
-            // new delegate, so dispatch is identical. Reference-stable handlers
-            // (non-capturing lambdas, method groups, memoized closures) now take
-            // the skip path; per-render capturing closures still force Update so
-            // their fresh captures are wired. This replaces the old blanket
-            // "any-handler-present ⇒ never skip" rule and also closes the latent
-            // hole where non-listed routed handlers (PointerEntered, GotFocus, …)
-            // were ignored entirely. Gesture / drag-drop slots are deliberately
-            // NOT compared here (see ModifierCallbacksEqual) so behavior matches
-            // the historical diff exactly.
-            && ModifierCallbacksEqual(a, b)
-            // Skip RichToolTip, AttachedFlyout, ContextFlyout — rare, conservative false
-            && a.RichToolTip is null && b.RichToolTip is null
-            && a.AttachedFlyout is null && b.AttachedFlyout is null
-            && a.ContextFlyout is null && b.ContextFlyout is null
-            // Accessibility Tier 1
-            && a.HeadingLevel == b.HeadingLevel
-            && a.IsDragRegion == b.IsDragRegion
-            && a.IsTabStop == b.IsTabStop
-            && a.IsHitTestVisible == b.IsHitTestVisible
-            && a.TabIndex == b.TabIndex
-            && a.AccessKey == b.AccessKey
-            && ReferenceEquals(a.XYFocusUpRef, b.XYFocusUpRef)
-            && ReferenceEquals(a.XYFocusDownRef, b.XYFocusDownRef)
-            && ReferenceEquals(a.XYFocusLeftRef, b.XYFocusLeftRef)
-            && ReferenceEquals(a.XYFocusRightRef, b.XYFocusRightRef)
-            // Imperative ref slot (.Ref). A ref-only change (add/remove/swap)
-            // must force Update so ApplyModifiers clears the old cell and sets the
-            // new one — otherwise the shallow-skip path strands a stale ElementRef.
-            && ReferenceEquals(a.Ref, b.Ref)
-            // Imperative teardown slot (.OnUnmount). ApplyModifiers re-registers the
-            // latest OnUnmountAction (ReactorState.UnmountAction) on every non-skip
-            // Update, and that captured delegate is what fires at unmount — so a
-            // changed teardown closure must decline the skip or the stale (first-render)
-            // action is stranded and runs in place of the current one. Unlike
-            // OnMountAction (fired once at mount, gated on oldM is null, so a later
-            // change is inert and is intentionally ignored), OnUnmountAction has live
-            // update-path semantics. ReferenceEquals mirrors the handler/.Ref treatment:
-            // both null ⇒ equal (no teardown either render ⇒ zero skip-rate cost for
-            // plain leaves), a reference-stable teardown still skips, a fresh closure
-            // forces Update so the latest teardown is registered.
-            && ReferenceEquals(a.OnUnmountAction, b.OnUnmountAction)
-            // Imperative update slot (.OnUpdateAdd), for the same reason as OnUnmountAction
-            // above: it is DEFINED to run on every in-place update, and this skip path is
-            // the one thing that can make that false — a skipped element never reaches
-            // ApplyModifiers, so its OnUpdateAction is silently dropped for that render.
-            // Both-null (virtually every element) compares equal, so the skip rate is
-            // unchanged in the common case, and a reference-stable action (the static
-            // method group chart labels use) still skips. Only an added/removed/changed
-            // action declines — which is exactly when the caller needs the callback.
-            && ReferenceEquals(a.OnUpdateAction, b.OnUpdateAction)
-            // Accessibility Tier 2/3. AccessibilityModifiers is a record of
-            // scalar/string fields, but every fluent helper (.AccessibilityView,
-            // .LiveRegion, .ItemStatus, …) allocates a fresh instance per render
-            // — so reference equality always fails for elements that set any
-            // accessibility modifier, even when the values are unchanged.
-            // Falsely missing this match cascades into the reconcile-highlight
-            // overlay, which paints those elements as "modified" every render.
-            // Use record value-equality instead.
-            && AccessibilityEqual(a.Accessibility, b.Accessibility);
-    }
-
-    // Shared empty buckets so a null Layout/Visual can be compared field-for-field
-    // against a set one without allocating (and without 20+ null-conditional shims).
-    private static readonly LayoutModifiers _emptyLayout = new();
-    private static readonly VisualModifiers _emptyVisual = new();
+        => ModifierEquality.ModifiersEqualCore(a, b, visibleOnly: false);
 
     /// <summary>
-    /// Compare the Visual buckets by value. Brush fields (Background / Foreground /
-    /// BorderBrush) are compared with <see cref="BrushesEqual"/> (Color + Opacity)
-    /// because fluent helpers allocate a fresh <see cref="SolidColorBrush"/> per
-    /// render; everything else is a value type compared with <c>==</c>.
+    /// Like <see cref="ModifiersEqual"/>, but only for what the control shows: callback
+    /// slots (routed handlers, <c>.Ref</c>, <c>.OnUnmount</c>, <c>.OnUpdate</c>) are ignored,
+    /// and a flyout or rich tooltip compares by presence only (its content is reconciled
+    /// when it opens). For the perf provider's <c>changes</c> count (issue #1538), where a
+    /// fresh per-render closure must not make a render look productive.
     /// </summary>
-    private static bool VisualModifiersEqual(VisualModifiers? a, VisualModifiers? b)
-    {
-        if (ReferenceEquals(a, b)) return true;
-        a ??= _emptyVisual;
-        b ??= _emptyVisual;
-        return a.Opacity == b.Opacity
-            && a.CornerRadius == b.CornerRadius
-            && a.BorderThickness == b.BorderThickness
-            && a.Scale == b.Scale
-            && a.Rotation == b.Rotation
-            && a.Translation == b.Translation
-            && a.CenterPoint == b.CenterPoint
-            && BrushesEqual(a.Background, b.Background)
-            && BrushesEqual(a.Foreground, b.Foreground)
-            && BrushesEqual(a.BorderBrush, b.BorderBrush);
-    }
-
-    /// <summary>
-    /// FLAGSHIP-1 — true when every <b>routed-input</b> event-handler slot is
-    /// reference-equal between <paramref name="a"/> and <paramref name="b"/>.
-    /// These 21 handlers dispatch through the reconciler's
-    /// <c>ModifierEventHandlerState.Current*</c> fields, refreshed only on the
-    /// non-skip Update path, so the skip path is sound iff the delegate identity
-    /// is unchanged. Reference equality (not presence) is the safe predicate:
-    /// a stale Current* that equals the new delegate dispatches identically,
-    /// while a freshly captured closure forces Update so its captures are wired.
-    ///
-    /// The gesture (Pan/Pinch/Rotate/LongPress) and drag-drop (DragSource/
-    /// DropTarget) slots are deliberately NOT compared here. They dispatch through
-    /// separate per-element gesture/drag state, and the historical diff never
-    /// compared them — so a per-render gesture closure stays skip-eligible exactly
-    /// as before. Comparing them would force Update where the framework previously
-    /// skipped, re-arming an in-flight gesture mid-interaction (e.g. re-registering
-    /// a long-press handler between its Began and Ended phases, so the released
-    /// callback fires against a refreshed closure and double-dispatches). Excluding
-    /// them keeps the skip-path perf lever intact (grid cells use only routed
-    /// handlers). The latent staleness this creates — a skipped element keeping a
-    /// previous-render gesture/drag closure — is closed on the skip path itself by
-    /// <see cref="Reconciler.RefreshGestureDragStateOnSkip"/> (#721), which refreshes
-    /// the cached dispatch closures WITHOUT re-subscribing the trampolines, so the
-    /// latest closure fires while no in-flight gesture is re-armed.
-    /// </summary>
-    private static bool ModifierCallbacksEqual(ElementModifiers a, ElementModifiers b)
-    {
-        return ReferenceEquals(a.OnSizeChanged, b.OnSizeChanged)
-            && ReferenceEquals(a.OnPointerPressed, b.OnPointerPressed)
-            && ReferenceEquals(a.OnPointerMoved, b.OnPointerMoved)
-            && ReferenceEquals(a.OnPointerReleased, b.OnPointerReleased)
-            && ReferenceEquals(a.OnPointerEntered, b.OnPointerEntered)
-            && ReferenceEquals(a.OnPointerExited, b.OnPointerExited)
-            && ReferenceEquals(a.OnPointerCanceled, b.OnPointerCanceled)
-            && ReferenceEquals(a.OnPointerCaptureLost, b.OnPointerCaptureLost)
-            && ReferenceEquals(a.OnPointerWheelChanged, b.OnPointerWheelChanged)
-            && ReferenceEquals(a.OnTapped, b.OnTapped)
-            && ReferenceEquals(a.OnDoubleTapped, b.OnDoubleTapped)
-            && ReferenceEquals(a.OnRightTapped, b.OnRightTapped)
-            && ReferenceEquals(a.OnHolding, b.OnHolding)
-            && ReferenceEquals(a.OnKeyDown, b.OnKeyDown)
-            && ReferenceEquals(a.OnKeyUp, b.OnKeyUp)
-            && ReferenceEquals(a.OnPreviewKeyDown, b.OnPreviewKeyDown)
-            && ReferenceEquals(a.OnPreviewKeyUp, b.OnPreviewKeyUp)
-            && ReferenceEquals(a.OnCharacterReceived, b.OnCharacterReceived)
-            && ReferenceEquals(a.OnGotFocus, b.OnGotFocus)
-            && ReferenceEquals(a.OnLostFocus, b.OnLostFocus)
-            && ReferenceEquals(a.OnAccessKeyDisplayRequested, b.OnAccessKeyDisplayRequested);
-    }
-
-    private static bool AccessibilityEqual(AccessibilityModifiers? a, AccessibilityModifiers? b)
-    {
-        if (ReferenceEquals(a, b)) return true;
-        if (a is null || b is null) return false;
-        return a.Equals(b);
-    }
+    internal static bool ModifiersVisiblyEqual(ElementModifiers? a, ElementModifiers? b)
+        => ModifierEquality.ModifiersEqualCore(a, b, visibleOnly: true);
 
     /// <summary>
     /// Compare two Attached property dictionaries by content.
@@ -1810,6 +1665,26 @@ internal readonly struct ExtrasSlot : global::System.IEquatable<ExtrasSlot>
 }
 
 /// <summary>
+/// Animation declarations compared together when deciding whether an element can skip an update.
+/// Record equality includes every field. Modifiers rebuild these on every render, so each
+/// declaration type compares by value (issue #1702), and an array field is held in a
+/// <see cref="Animation.ValueArray{T}"/> to compare its elements.
+/// </summary>
+internal readonly record struct AnimationExtras
+{
+    internal ImplicitTransitions? ImplicitTransitions { get; init; }
+    internal ThemeTransitions? ThemeTransitions { get; init; }
+    internal LayoutAnimationConfig? LayoutAnimation { get; init; }
+    internal Microsoft.UI.Reactor.Animation.AnimationConfig? AnimationConfig { get; init; }
+    internal Microsoft.UI.Reactor.Animation.ElementTransition? ElementTransition { get; init; }
+    internal Microsoft.UI.Reactor.Animation.InteractionStatesConfig? InteractionStates { get; init; }
+    internal Microsoft.UI.Reactor.Animation.StaggerConfig? StaggerConfig { get; init; }
+    internal Microsoft.UI.Reactor.Animation.ValueArray<Microsoft.UI.Reactor.Animation.KeyframeEntry> KeyframeAnimations { get; init; }
+    internal Microsoft.UI.Reactor.Animation.ScrollAnimationConfig? ScrollAnimation { get; init; }
+    internal string? ConnectedAnimationKey { get; init; }
+}
+
+/// <summary>
 /// Cross-cutting "extras" bucket for <see cref="Element"/> (spec 047 §4.4).
 /// Holds the 14 rarely-set fields (attached properties, transitions, theme
 /// bindings, animation configs, resource overrides, context values) that used
@@ -1835,6 +1710,9 @@ internal readonly struct ExtrasSlot : global::System.IEquatable<ExtrasSlot>
 /// <remarks>Spec 047 §4.4.</remarks>
 public record ElementExtras
 {
+    /// <summary>Animation declarations shared by record equality and shallow comparison.</summary>
+    internal AnimationExtras Animations { get; private init; }
+
     /// <summary>
     /// Attached properties from parent containers (Grid.Row, Canvas.Left, etc.).
     /// Set via fluent extension methods: TextBlock("hi").Grid(row: 1, column: 2)
@@ -1848,13 +1726,21 @@ public record ElementExtras
     /// Applied by the reconciler after mount/update, so they are always present when
     /// property values are set via .Set() callbacks.
     /// </summary>
-    public ImplicitTransitions? ImplicitTransitions { get; init; }
+    public ImplicitTransitions? ImplicitTransitions
+    {
+        get => Animations.ImplicitTransitions;
+        init => Animations = Animations with { ImplicitTransitions = value };
+    }
 
     /// <summary>
     /// Theme transitions (children, item container).
     /// Set via fluent extension methods: VStack(children).WithTransitions(...)
     /// </summary>
-    public ThemeTransitions? ThemeTransitions { get; init; }
+    public ThemeTransitions? ThemeTransitions
+    {
+        get => Animations.ThemeTransitions;
+        init => Animations = Animations with { ThemeTransitions = value };
+    }
 
     /// <summary>
     /// Theme-resource bindings for brush properties (Background, Foreground, BorderBrush).
@@ -1869,47 +1755,75 @@ public record ElementExtras
     /// so that layout-driven position (and optionally size) changes animate smoothly.
     /// Set via fluent extension methods: Border(child).LayoutAnimation()
     /// </summary>
-    public LayoutAnimationConfig? LayoutAnimation { get; init; }
+    public LayoutAnimationConfig? LayoutAnimation
+    {
+        get => Animations.LayoutAnimation;
+        init => Animations = Animations with { LayoutAnimation = value };
+    }
 
     /// <summary>
     /// Compositor property animation configuration (.Animate() modifier).
     /// When set, the reconciler creates ImplicitAnimationCollection entries on the
     /// element's Visual for Opacity/Scale/Rotation/Offset/CenterPoint.
     /// </summary>
-    public Microsoft.UI.Reactor.Animation.AnimationConfig? AnimationConfig { get; init; }
+    public Microsoft.UI.Reactor.Animation.AnimationConfig? AnimationConfig
+    {
+        get => Animations.AnimationConfig;
+        init => Animations = Animations with { AnimationConfig = value };
+    }
 
     /// <summary>
     /// Element enter/exit transition configuration (.Transition() modifier).
     /// When set, the reconciler animates mount (enter) and unmount (exit) with
     /// compositor animations, deferring removal until exit animation completes.
     /// </summary>
-    public Microsoft.UI.Reactor.Animation.ElementTransition? ElementTransition { get; init; }
+    public Microsoft.UI.Reactor.Animation.ElementTransition? ElementTransition
+    {
+        get => Animations.ElementTransition;
+        init => Animations = Animations with { ElementTransition = value };
+    }
 
     /// <summary>
     /// Interaction states configuration (.InteractionStates() modifier).
     /// When set, the reconciler registers pointer event handlers that drive
     /// zero-reconcile visual state transitions (hover, pressed, focused).
     /// </summary>
-    public Microsoft.UI.Reactor.Animation.InteractionStatesConfig? InteractionStates { get; init; }
+    public Microsoft.UI.Reactor.Animation.InteractionStatesConfig? InteractionStates
+    {
+        get => Animations.InteractionStates;
+        init => Animations = Animations with { InteractionStates = value };
+    }
 
     /// <summary>
     /// Stagger configuration for container children (.Stagger() modifier).
     /// When set, child animations (enter, layout, property) have incrementing
     /// DelayTime = childIndex * staggerDelay.
     /// </summary>
-    public Microsoft.UI.Reactor.Animation.StaggerConfig? StaggerConfig { get; init; }
+    public Microsoft.UI.Reactor.Animation.StaggerConfig? StaggerConfig
+    {
+        get => Animations.StaggerConfig;
+        init => Animations = Animations with { StaggerConfig = value };
+    }
 
     /// <summary>
     /// Keyframe animation definitions (.Keyframes() modifier).
     /// Trigger-based: plays when the trigger value changes between renders.
     /// </summary>
-    public Microsoft.UI.Reactor.Animation.KeyframeEntry[]? KeyframeAnimations { get; init; }
+    public Microsoft.UI.Reactor.Animation.KeyframeEntry[]? KeyframeAnimations
+    {
+        get => Animations.KeyframeAnimations.Items;
+        init => Animations = Animations with { KeyframeAnimations = new(value) };
+    }
 
     /// <summary>
     /// Scroll-linked expression animation configuration (.ScrollLinked() modifier).
     /// Expression animations run on the compositor, driven by ScrollViewer position.
     /// </summary>
-    public Microsoft.UI.Reactor.Animation.ScrollAnimationConfig? ScrollAnimation { get; init; }
+    public Microsoft.UI.Reactor.Animation.ScrollAnimationConfig? ScrollAnimation
+    {
+        get => Animations.ScrollAnimation;
+        init => Animations = Animations with { ScrollAnimation = value };
+    }
 
     /// <summary>
     /// Connected animation key for cross-container transitions.
@@ -1918,7 +1832,11 @@ public record ElementExtras
     /// mount if a prepared animation with the same key exists.
     /// Set via fluent extension method: Border(child).ConnectedAnimation("hero")
     /// </summary>
-    public string? ConnectedAnimationKey { get; init; }
+    public string? ConnectedAnimationKey
+    {
+        get => Animations.ConnectedAnimationKey;
+        init => Animations = Animations with { ConnectedAnimationKey = value };
+    }
 
     /// <summary>
     /// Per-control resource overrides (lightweight styling). When set, the reconciler
@@ -2023,22 +1941,13 @@ public record ElementExtras
     /// </summary>
     internal bool IsBehaviorallyEmpty =>
         Attached is null
-        && ImplicitTransitions is null
-        && ThemeTransitions is null
+        && Animations.Equals(default)
         && ThemeBindings is null
-        && LayoutAnimation is null
-        && AnimationConfig is null
-        && ElementTransition is null
-        && InteractionStates is null
-        && StaggerConfig is null
-        && KeyframeAnimations is null
-        && ScrollAnimation is null
-        && ConnectedAnimationKey is null
         && ResourceOverrides is null
         && ContextValues is null;
 }
 
-public record ElementModifiers
+public partial record ElementModifiers
 {
     // ── Bucketed sub-records (spec 034 §A) ──────────────────────────
     // Layout / Visual fields are stored in dedicated sub-records so that the
@@ -2147,6 +2056,11 @@ public record ElementModifiers
     {
         get => Visual?.CenterPoint;
         init => Visual = Visual is null ? new VisualModifiers { CenterPoint = value } : Visual with { CenterPoint = value };
+    }
+    public global::System.Numerics.Vector2? TransformOrigin
+    {
+        get => Visual?.TransformOrigin;
+        init => Visual = Visual is null ? new VisualModifiers { TransformOrigin = value } : Visual with { TransformOrigin = value };
     }
     public bool? IsVisible
     {
@@ -2330,83 +2244,7 @@ public record ElementModifiers
     // ── Accessibility — Tier 2/3 (lazy sub-record, zero allocation unless used) ─
     public AccessibilityModifiers? Accessibility { get; init; }
 
-    public ElementModifiers Merge(ElementModifiers other)
-    {
-        // Merge buckets at sub-record level. Naming a shim'd property inside
-        // the with { } here would clone the bucket once per moved field
-        // (each shim's init re-runs); write Layout / Visual once instead.
-        var mergedLayout = other.Layout is not null
-            ? (Layout is not null ? Layout.Merge(other.Layout) : other.Layout)
-            : Layout;
-        var mergedVisual = other.Visual is not null
-            ? (Visual is not null ? Visual.Merge(other.Visual) : other.Visual)
-            : Visual;
-
-        return this with
-        {
-            Layout = mergedLayout,
-            Visual = mergedVisual,
-            ToolTip = other.ToolTip ?? ToolTip,
-            RichToolTip = other.RichToolTip ?? RichToolTip,
-            ToolTipPlacement = other.ToolTipPlacement ?? ToolTipPlacement,
-            ToolTipPlacementTargetRef = other.ToolTipPlacementTargetRef ?? ToolTipPlacementTargetRef,
-            AttachedFlyout = other.AttachedFlyout ?? AttachedFlyout,
-            ContextFlyout = other.ContextFlyout ?? ContextFlyout,
-            IsEnabled = other.IsEnabled ?? IsEnabled,
-            AutomationName = other.AutomationName ?? AutomationName,
-            AutomationId = other.AutomationId ?? AutomationId,
-            ElementSoundMode = other.ElementSoundMode ?? ElementSoundMode,
-            OnMountAction = other.OnMountAction ?? OnMountAction,
-            OnUnmountAction = other.OnUnmountAction ?? OnUnmountAction,
-            OnUpdateAction = other.OnUpdateAction ?? OnUpdateAction,
-            FontFamily = other.FontFamily ?? FontFamily,
-            FontSize = other.FontSize ?? FontSize,
-            FontWeight = other.FontWeight ?? FontWeight,
-            OnSizeChanged = other.OnSizeChanged ?? OnSizeChanged,
-            OnPointerPressed = other.OnPointerPressed ?? OnPointerPressed,
-            OnPointerMoved = other.OnPointerMoved ?? OnPointerMoved,
-            OnPointerReleased = other.OnPointerReleased ?? OnPointerReleased,
-            OnPointerEntered = other.OnPointerEntered ?? OnPointerEntered,
-            OnPointerExited = other.OnPointerExited ?? OnPointerExited,
-            OnPointerCanceled = other.OnPointerCanceled ?? OnPointerCanceled,
-            OnPointerCaptureLost = other.OnPointerCaptureLost ?? OnPointerCaptureLost,
-            OnPointerWheelChanged = other.OnPointerWheelChanged ?? OnPointerWheelChanged,
-            OnTapped = other.OnTapped ?? OnTapped,
-            OnDoubleTapped = other.OnDoubleTapped ?? OnDoubleTapped,
-            OnRightTapped = other.OnRightTapped ?? OnRightTapped,
-            OnHolding = other.OnHolding ?? OnHolding,
-            OnKeyDown = other.OnKeyDown ?? OnKeyDown,
-            OnKeyUp = other.OnKeyUp ?? OnKeyUp,
-            OnPreviewKeyDown = other.OnPreviewKeyDown ?? OnPreviewKeyDown,
-            OnPreviewKeyUp = other.OnPreviewKeyUp ?? OnPreviewKeyUp,
-            OnCharacterReceived = other.OnCharacterReceived ?? OnCharacterReceived,
-            OnGotFocus = other.OnGotFocus ?? OnGotFocus,
-            OnLostFocus = other.OnLostFocus ?? OnLostFocus,
-            Pan = other.Pan ?? Pan,
-            Pinch = other.Pinch ?? Pinch,
-            Rotate = other.Rotate ?? Rotate,
-            LongPress = other.LongPress ?? LongPress,
-            DragSource = other.DragSource ?? DragSource,
-            DropTarget = other.DropTarget ?? DropTarget,
-            HeadingLevel = other.HeadingLevel ?? HeadingLevel,
-            IsDragRegion = other.IsDragRegion ?? IsDragRegion,
-            IsTabStop = other.IsTabStop ?? IsTabStop,
-            IsHitTestVisible = other.IsHitTestVisible ?? IsHitTestVisible,
-            TabIndex = other.TabIndex ?? TabIndex,
-            AccessKey = other.AccessKey ?? AccessKey,
-            XYFocusKeyboardNavigation = other.XYFocusKeyboardNavigation ?? XYFocusKeyboardNavigation,
-            XYFocusUpRef = other.XYFocusUpRef ?? XYFocusUpRef,
-            XYFocusDownRef = other.XYFocusDownRef ?? XYFocusDownRef,
-            XYFocusLeftRef = other.XYFocusLeftRef ?? XYFocusLeftRef,
-            XYFocusRightRef = other.XYFocusRightRef ?? XYFocusRightRef,
-            OnAccessKeyDisplayRequested = other.OnAccessKeyDisplayRequested ?? OnAccessKeyDisplayRequested,
-            Ref = other.Ref ?? Ref,
-            Backdrop = other.Backdrop ?? Backdrop,
-            Accessibility = other.Accessibility is not null
-                ? (Accessibility is not null ? Accessibility.Merge(other.Accessibility) : other.Accessibility)
-                : Accessibility,
-        };
-    }
+    public partial ElementModifiers Merge(ElementModifiers other);
 }
 
 /// <summary>
@@ -2422,7 +2260,7 @@ public record ElementModifiers
 /// Spec 034 §A. The field set may grow but won't shrink — additions are
 /// always backwards-compatible.
 /// </remarks>
-public record LayoutModifiers
+public partial record LayoutModifiers
 {
     public Thickness? Margin { get; init; }
     public Thickness? Padding { get; init; }
@@ -2450,28 +2288,7 @@ public record LayoutModifiers
     /// Mirrors <see cref="ElementModifiers.Merge"/>.
     /// </summary>
     /// <remarks>Spec 034 §A.</remarks>
-    public LayoutModifiers Merge(LayoutModifiers other) => this with
-    {
-        Margin = other.Margin ?? Margin,
-        Padding = other.Padding ?? Padding,
-        Width = other.Width ?? Width,
-        Height = other.Height ?? Height,
-        MinWidth = other.MinWidth ?? MinWidth,
-        MinHeight = other.MinHeight ?? MinHeight,
-        MaxWidth = other.MaxWidth ?? MaxWidth,
-        MaxHeight = other.MaxHeight ?? MaxHeight,
-        HorizontalAlignment = other.HorizontalAlignment ?? HorizontalAlignment,
-        VerticalAlignment = other.VerticalAlignment ?? VerticalAlignment,
-        HorizontalContentAlignment = other.HorizontalContentAlignment ?? HorizontalContentAlignment,
-        VerticalContentAlignment = other.VerticalContentAlignment ?? VerticalContentAlignment,
-        IsVisible = other.IsVisible ?? IsVisible,
-        MarginInlineStart = other.MarginInlineStart ?? MarginInlineStart,
-        MarginInlineEnd = other.MarginInlineEnd ?? MarginInlineEnd,
-        PaddingInlineStart = other.PaddingInlineStart ?? PaddingInlineStart,
-        PaddingInlineEnd = other.PaddingInlineEnd ?? PaddingInlineEnd,
-        BorderInlineStart = other.BorderInlineStart ?? BorderInlineStart,
-        RequestedTheme = other.RequestedTheme ?? RequestedTheme,
-    };
+    public partial LayoutModifiers Merge(LayoutModifiers other);
 }
 
 /// <summary>
@@ -2485,7 +2302,7 @@ public record LayoutModifiers
 /// Spec 034 §A. The field set may grow but won't shrink — additions are
 /// always backwards-compatible.
 /// </remarks>
-public record VisualModifiers
+public partial record VisualModifiers
 {
     public Brush? Background { get; init; }
     public Brush? Foreground { get; init; }
@@ -2497,25 +2314,15 @@ public record VisualModifiers
     public float? Rotation { get; init; }
     public global::System.Numerics.Vector3? Translation { get; init; }
     public global::System.Numerics.Vector3? CenterPoint { get; init; }
+    /// <summary>The size-relative pivot of <c>.TransformOrigin(x, y)</c> (spec 066 §8).</summary>
+    public global::System.Numerics.Vector2? TransformOrigin { get; init; }
 
     /// <summary>
     /// Merge <paramref name="other"/> into this record, preferring
     /// <paramref name="other"/>'s set fields and falling back to ours.
     /// </summary>
     /// <remarks>Spec 034 §A.</remarks>
-    public VisualModifiers Merge(VisualModifiers other) => this with
-    {
-        Background = other.Background ?? Background,
-        Foreground = other.Foreground ?? Foreground,
-        BorderBrush = other.BorderBrush ?? BorderBrush,
-        BorderThickness = other.BorderThickness ?? BorderThickness,
-        CornerRadius = other.CornerRadius ?? CornerRadius,
-        Opacity = other.Opacity ?? Opacity,
-        Scale = other.Scale ?? Scale,
-        Rotation = other.Rotation ?? Rotation,
-        Translation = other.Translation ?? Translation,
-        CenterPoint = other.CenterPoint ?? CenterPoint,
-    };
+    public partial VisualModifiers Merge(VisualModifiers other);
 }
 
 /// <summary>
@@ -2524,7 +2331,7 @@ public record VisualModifiers
 /// advanced accessibility annotations. All fluent extension methods create/merge
 /// this record automatically — developers never need to construct it directly.
 /// </summary>
-public record AccessibilityModifiers
+public partial record AccessibilityModifiers
 {
     /// <summary>AutomationProperties.HelpText — supplemental description read after the Name.</summary>
     public string? HelpText { get; init; }
@@ -2574,28 +2381,7 @@ public record AccessibilityModifiers
     /// <summary>UIElement.TabFocusNavigation — Tab behavior within a container (Local, Once, Cycle).</summary>
     public Microsoft.UI.Xaml.Input.KeyboardNavigationMode? TabFocusNavigation { get; init; }
 
-    public AccessibilityModifiers Merge(AccessibilityModifiers other)
-    {
-        return this with
-        {
-            HelpText = other.HelpText ?? HelpText,
-            FullDescription = other.FullDescription ?? FullDescription,
-            LandmarkType = other.LandmarkType ?? LandmarkType,
-            AccessibilityView = other.AccessibilityView ?? AccessibilityView,
-            IsRequiredForForm = other.IsRequiredForForm ?? IsRequiredForForm,
-            LiveSetting = other.LiveSetting ?? LiveSetting,
-            PositionInSet = other.PositionInSet ?? PositionInSet,
-            SizeOfSet = other.SizeOfSet ?? SizeOfSet,
-            Level = other.Level ?? Level,
-            ItemStatus = other.ItemStatus ?? ItemStatus,
-            LabeledBy = other.LabeledBy ?? LabeledBy,
-            LabeledByRef = other.LabeledByRef ?? LabeledByRef,
-            DescribedByRefs = other.DescribedByRefs ?? DescribedByRefs,
-            FlowsToRefs = other.FlowsToRefs ?? FlowsToRefs,
-            FlowsFromRefs = other.FlowsFromRefs ?? FlowsFromRefs,
-            TabFocusNavigation = other.TabFocusNavigation ?? TabFocusNavigation,
-        };
-    }
+    public partial AccessibilityModifiers Merge(AccessibilityModifiers other);
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -2614,6 +2400,24 @@ public record ImplicitTransitions
     public Vector3Transition? Scale { get; init; }
     public Vector3Transition? Translation { get; init; }
     public BrushTransition? Background { get; init; }
+
+    /// <summary>
+    /// Compares each channel's transition by its settings, so a transition rebuilt with the same
+    /// duration on every render compares equal (issue #1702).
+    /// </summary>
+    /// <remarks>Reads the WinUI transitions, so call it on the UI thread that created them.</remarks>
+    public virtual bool Equals(ImplicitTransitions? other)
+        => ReferenceEquals(this, other)
+            || (other is not null && EqualityContract == other.EqualityContract
+                && Animation.AnimationEquality.ImplicitTransitionEqual(Opacity, other.Opacity)
+                && Animation.AnimationEquality.ImplicitTransitionEqual(Rotation, other.Rotation)
+                && Animation.AnimationEquality.ImplicitTransitionEqual(Scale, other.Scale)
+                && Animation.AnimationEquality.ImplicitTransitionEqual(Translation, other.Translation)
+                && Animation.AnimationEquality.ImplicitTransitionEqual(Background, other.Background));
+
+    /// <summary>Hashes which channels are set, without reading the WinUI transitions.</summary>
+    public override int GetHashCode() => HashCode.Combine(EqualityContract,
+        Opacity is null, Rotation is null, Scale is null, Translation is null, Background is null);
 }
 
 /// <summary>
@@ -2626,6 +2430,21 @@ public record ThemeTransitions
 {
     public Microsoft.UI.Xaml.Media.Animation.Transition[]? Children { get; init; }
     public Microsoft.UI.Xaml.Media.Animation.Transition[]? ItemContainer { get; init; }
+
+    /// <summary>
+    /// Compares the transitions in order by type and settings, so transitions rebuilt on every
+    /// render compare equal (issue #1702). A transition type Reactor doesn't know, and a
+    /// <c>ContinuumNavigationTransitionInfo</c>, compare by reference.
+    /// </summary>
+    /// <remarks>Reads the WinUI transitions, so call it on the UI thread that created them.</remarks>
+    public virtual bool Equals(ThemeTransitions? other)
+        => ReferenceEquals(this, other)
+            || (other is not null && EqualityContract == other.EqualityContract
+                && Animation.AnimationEquality.ThemeTransitionsEqual(Children, other.Children)
+                && Animation.AnimationEquality.ThemeTransitionsEqual(ItemContainer, other.ItemContainer));
+
+    /// <summary>Hashes the transition counts, without reading the WinUI transitions.</summary>
+    public override int GetHashCode() => HashCode.Combine(EqualityContract, Children?.Length ?? -1, ItemContainer?.Length ?? -1);
 }
 // Note: Transition is in Microsoft.UI.Xaml.Media.Animation (not imported by default in Element.cs)
 
@@ -5012,11 +4831,13 @@ public partial record SplitViewElement(
             },
         });
         return d
-            .OneWayConditional(
-                get:         static e => e.PaneBackground,
-                set:         static (c, v) => c.PaneBackground = v!,
-                shouldWrite: static e => e.PaneBackground is not null,
-                comparer:    SplitViewBrushReferenceComparer.Instance)
+            // Clearing a removed brush (rather than leaving it, as OneWayConditional does) lets a
+            // `.PaneBackground(ThemeRef)` that replaces it show through the themed Style.
+            .OneWay(
+                get:      static e => e.PaneBackground is { } b ? Optional<Brush?>.Of(b) : Optional<Brush?>.Unset,
+                set:      static (c, v) => c.PaneBackground = v!,
+                dp:       WinUI.SplitView.PaneBackgroundProperty,
+                comparer: SplitViewBrushReferenceComparer.Instance)
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.SplitViewEventPayload,
                 global::Windows.Foundation.TypedEventHandler<WinUI.SplitView, object>>(
                 subscribe:        static (c, h) => c.PaneOpening += h,
@@ -5104,7 +4925,7 @@ public record NavigationHostElement(
 // DisplayModeChanged/Expanding/Collapsed events are bespoke — in Element.NavigationView.cs.
 // Every event is Excluded or named off-convention so the generator leaves it alone: all
 // NavigationView events must share the single V1.NavigationViewEventPayload, because a control
-// holds exactly one event-payload box (Reconciler.GetOrCreateControlEventPayload). Replaces
+// holds exactly one event-payload box (ModifierEvents.GetOrCreateControlEventPayload). Replaces
 // NavigationViewDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.NavigationView), Exclude = new[] { "BackRequested", "ItemInvoked", "DisplayModeChanged" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("MenuItems")]
@@ -6198,7 +6019,7 @@ public partial record TeachingTipElement(
                 return;
             }
 
-            var payload = global::Microsoft.UI.Reactor.Core.Reconciler
+            var payload = global::Microsoft.UI.Reactor.Core.ModifierEvents
                 .GetOrCreateControlEventPayload<global::Microsoft.UI.Reactor.Core.V1Protocol.TeachingTipEventPayload>(tip);
             payload.MountOpenWanted = true;
             if (payload.MountOpenLoadedHandler is not null) return;
@@ -6211,7 +6032,7 @@ public partial record TeachingTipElement(
 
                 // Re-read rather than trust the closure: a falling edge or an unmount may have
                 // disarmed this tip while it was still unparented.
-                var state = global::Microsoft.UI.Reactor.Core.Reconciler
+                var state = global::Microsoft.UI.Reactor.Core.ModifierEvents
                     .TryGetControlEventPayload<global::Microsoft.UI.Reactor.Core.V1Protocol.TeachingTipEventPayload>(loaded);
                 if (state is null) return;
                 state.MountOpenLoadedHandler = null;
@@ -6231,7 +6052,7 @@ public partial record TeachingTipElement(
         /// payload probe: a tip that never armed must not be forced to allocate state here.</summary>
         internal static void Cancel(WinUI.TeachingTip tip)
         {
-            var payload = global::Microsoft.UI.Reactor.Core.Reconciler
+            var payload = global::Microsoft.UI.Reactor.Core.ModifierEvents
                 .TryGetControlEventPayload<global::Microsoft.UI.Reactor.Core.V1Protocol.TeachingTipEventPayload>(tip);
             if (payload is null) return;
             payload.MountOpenWanted = false;
@@ -7035,8 +6856,8 @@ public partial record LineElement() : Element
 public partial record LineElement;
 
 // Spec 058 §15 (P5.23) — Shape leaf. Fill/Stroke/StrokeThickness/RenderTransform/line caps/join/
-// miter/offset auto-map. Bespoke in Customize: Data (3-strategy .Imperative: XamlReader → pre-built
-// Geometry → PathDataParser; PathDataString + Data), FillRule (propagated onto the inner
+// miter/offset auto-map. Bespoke in Customize: Data (.Imperative: native path-markup converter →
+// pre-built Geometry; PathDataString + Data), FillRule (propagated onto the inner
 // PathGeometry), StrokeDashArray (DoubleCollection — unsupported value type). Replaces PathDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinShapes.Path))]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Data")]
@@ -7051,9 +6872,10 @@ public partial record PathElement() : Element
     /// </summary>
     public Geometry? Data { get; init; }
     /// <summary>
-    /// The original SVG path data string. When set, geometry is parsed lazily by the reconciler —
-    /// only when mounting or when the string changes between renders. This avoids expensive
-    /// PathDataParser.Parse + COM Geometry creation on every tree build.
+    /// The path markup string (SVG / XAML path syntax). When set, geometry is converted lazily by the
+    /// reconciler with WinUI's native path-markup converter — only when mounting or when the string
+    /// changes between renders — so no COM Geometry is created on every tree build. Markup the platform
+    /// rejects (for example a NaN coordinate) falls back to <see cref="Data"/>, or draws nothing.
     /// </summary>
     public string? PathDataString { get; init; }
     public Brush? Fill { get; init; }
@@ -7077,7 +6899,7 @@ public partial record PathElement() : Element
     public FillRule FillRule { get; init; } = FillRule.EvenOdd;
     internal Action<WinShapes.Path>[] Setters { get; init; } = [];
 
-    // Data has two source surfaces (pre-built Geometry vs SVG string) + 3-way branching that the
+    // Data has two source surfaces (pre-built Geometry vs SVG string) + a fallback between them that the
     // value-comparer fast path can't express; FillRule writes onto the inner PathGeometry (gated on
     // the LIVE control's Data); StrokeDashArray is a DoubleCollection. Verbatim from the descriptor.
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<PathElement, WinShapes.Path> Customize(
@@ -7086,9 +6908,11 @@ public partial record PathElement() : Element
                 mount: static (c, e) => WriteData(c, e),
                 update: static (c, oldEl, newEl) =>
                 {
-                    bool pathChanged = newEl.PathDataString is null
-                        ? newEl.Data is not null
-                        : !string.Equals(newEl.PathDataString, oldEl.PathDataString, global::System.StringComparison.Ordinal);
+                    // D3Path no longer pre-builds Data, so a Data reference change is a real
+                    // caller change (including a fallback swap under unchanged markup).
+                    bool pathChanged =
+                        !string.Equals(newEl.PathDataString, oldEl.PathDataString, global::System.StringComparison.Ordinal)
+                        || !ReferenceEquals(newEl.Data, oldEl.Data);
                     if (!pathChanged) return;
                     WriteData(c, newEl);
                 })
@@ -7103,65 +6927,22 @@ public partial record PathElement() : Element
                 set:         static (c, v) => c.StrokeDashArray = v,
                 shouldWrite: static e => e.StrokeDashArray is not null);
 
+    // PathDataString goes through the native path-markup converter. If the platform rejects it,
+    // a caller-supplied Data is used instead; with neither, the path is cleared so it draws nothing
+    // (PathMarkup.TryConvert has already logged why). The element's FillRule is re-applied to every
+    // new geometry: the FillRule entry below only writes when FillRule itself changes.
     private static void WriteData(WinShapes.Path c, PathElement e)
     {
-        global::System.Exception? xamlReaderError = null;
-        string? attemptedXaml = null;
-
-        if (e.PathDataString is { Length: > 0 } pds)
+        var geometry = PathMarkup.TryConvert(e.PathDataString) ?? e.Data;
+        try { c.Data = geometry; }
+        catch (global::System.Exception ex)
         {
-            try
-            {
-                var safe = global::System.Net.WebUtility.HtmlEncode(pds);
-                attemptedXaml =
-                    "<Path xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" Data=\""
-                    + safe + "\" />";
-                if (global::Microsoft.UI.Xaml.Markup.XamlReader.Load(attemptedXaml) is WinShapes.Path loaded
-                    && loaded.Data is not null)
-                {
-                    c.Data = loaded.Data;
-                    return;
-                }
-            }
-            catch (global::System.Exception ex)
-            {
-                xamlReaderError = ex;
-            }
+            throw new global::System.ArgumentException(
+                $"Path.Data rejected by WinUI. PathDataString={e.PathDataString ?? "(null)"}; "
+                + $"DataType={geometry?.GetType().Name}; inner={ex.Message}.", ex);
         }
-
-        if (e.Data is not null)
-        {
-            try { c.Data = e.Data; }
-            catch (global::System.Exception ex)
-            {
-                var xamlNote = xamlReaderError is not null
-                    ? $" XamlReader.Load also failed: {xamlReaderError.GetType().Name}: {xamlReaderError.Message}. Attempted XAML: {attemptedXaml}"
-                    : " (XamlReader.Load returned non-Path or wasn't attempted)";
-                throw new global::System.ArgumentException(
-                    $"Path.Data rejected by WinUI. PathDataString={e.PathDataString ?? "(null)"}; "
-                    + $"DataType={e.Data.GetType().Name}; inner={ex.Message}.{xamlNote}", ex);
-            }
-            return;
-        }
-
-        if (e.PathDataString is { Length: > 0 } pdsFallback)
-        {
-            global::System.Exception? parserError = null;
-            try { c.Data = PathDataParser.Parse(pdsFallback); }
-            catch (global::System.Exception ex) { parserError = ex; }
-
-            if (parserError is not null)
-            {
-                var xamlNote = xamlReaderError is not null
-                    ? $"XamlReader.Load failed: {xamlReaderError.GetType().Name}: {xamlReaderError.Message}. Attempted XAML: {attemptedXaml}. "
-                    : "XamlReader.Load returned non-Path. ";
-                throw new global::System.ArgumentException(
-                    $"Could not mount PathElement from PathDataString='{pdsFallback}'. "
-                    + xamlNote
-                    + $"PathDataParser.Parse also failed: {parserError.GetType().Name}: {parserError.Message}.",
-                    parserError);
-            }
-        }
+        if (geometry is global::Microsoft.UI.Xaml.Media.PathGeometry pg && pg.FillRule != e.FillRule)
+            pg.FillRule = e.FillRule;
     }
 }
 

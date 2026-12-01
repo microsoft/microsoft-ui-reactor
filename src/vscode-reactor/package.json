@@ -34,11 +34,12 @@
   },
   "scripts": {
     "compile": "tsc -p ./",
+    "smoke": "node --test test/extension.test.cjs",
     "watch": "tsc -watch -p ./"
   },
   "devDependencies": {
-    "@types/vscode": "^1.144.0",
-    "@types/node": "^26.6.6",
+    "@types/vscode": "^1.146.0",
+    "@types/node": "^26.6.7",
     "typescript": "^7.0.2"
   }
 }

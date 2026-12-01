@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using Microsoft.UI.Reactor.Analyzers.Modifiers;
 
 namespace Microsoft.UI.Reactor.Analyzers;
 
@@ -10,32 +12,18 @@ internal sealed class ModifierInfo
 {
     internal ModifierInfo(
         string modifier,
-        bool poolReset = false,
         string[]? controlGate = null,
         string[]? elementTypes = null,
-        string[]? poolResetGate = null)
+        string[]? themeControlGate = null)
     {
         Modifier = modifier;
-        PoolReset = poolReset;
         ControlGate = controlGate;
         ElementTypes = elementTypes;
-        PoolResetGate = poolResetGate;
+        ThemeControlGate = themeControlGate;
     }
 
     /// <summary>Name of the fluent modifier method to suggest.</summary>
     public string Modifier { get; }
-
-    /// <summary>
-    /// True when <c>ElementPool.CleanElement</c> resets this property, so an imperative
-    /// <c>.Set</c> write is silently lost on pool reuse. Selects the higher-severity
-    /// <c>REACTOR_POOL_001</c>; everything else reports <c>REACTOR_MOD_002</c>.
-    /// </summary>
-    /// <remarks>
-    /// Property-level. Where the reset only applies to some of the gated receivers,
-    /// <see cref="PoolResetGate"/> narrows it — see that member for why the distinction is
-    /// load-bearing rather than cosmetic.
-    /// </remarks>
-    public bool PoolReset { get; }
 
     /// <summary>
     /// WinUI control types that <c>ApplyModifiers</c> actually writes this modifier to, or
@@ -47,6 +35,12 @@ internal sealed class ModifierInfo
     /// </para>
     /// </summary>
     public string[]? ControlGate { get; }
+
+    /// <summary>
+    /// WinUI types supported by the generic <c>ThemeRef</c> overload when its theme-binding
+    /// path differs from <see cref="ControlGate"/>. The analyzer otherwise uses the common gate.
+    /// </summary>
+    public string[]? ThemeControlGate { get; }
 
     /// <summary>
     /// Reactor element types that declare a type-specific overload of this modifier, or
@@ -66,33 +60,6 @@ internal sealed class ModifierInfo
     /// </summary>
     public string[]? ElementTypes { get; }
 
-    /// <summary>
-    /// The subset of <see cref="ControlGate"/> the pool actually resets, or <c>null</c> when
-    /// every gated receiver is reset.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <see cref="PoolReset"/> is per-property, but poolability is per-receiver, and the two
-    /// do not coincide: <c>ApplyModifiers</c> writes <c>Padding</c> to <c>RelativePanel</c>,
-    /// yet <c>RelativePanel</c> is absent from <c>ElementPool.PoolableTypes</c>, so nothing
-    /// is ever recycled and no write is ever unwound. Reporting <c>REACTOR_POOL_001</c> there
-    /// states something false — and at Warning severity, which becomes a build break for
-    /// consumers using <c>TreatWarningsAsErrors</c>. Narrowing to this list reports
-    /// <c>REACTOR_MOD_002</c> instead, which keeps the modifier suggestion and drops only the
-    /// pool-return claim: the write lands and is <i>never</i> unwound, so what it costs is the
-    /// element's structural skip (<c>Element.SettersEqual</c>), not the value.
-    /// </para>
-    /// <para>
-    /// This is a name-level mirror of <c>ControlGate ∩ ElementPool.PoolableTypes</c>, kept
-    /// here because the analyzer targets <c>netstandard2.0</c> and cannot reference
-    /// <c>src/Reactor</c>. It is not maintained by hand:
-    /// <c>ModifierUnsetClearValueTests.Every_Poolable_Gated_Receiver_Is_Released_By_CleanElement</c>
-    /// derives the same intersection from both real sources, and
-    /// <c>Every_Pool_Reset_Gate_Matches_The_Poolable_Intersection</c> fails if this list
-    /// drifts from it in either direction.
-    /// </para>
-    /// </remarks>
-    public string[]? PoolResetGate { get; }
 }
 
 /// <summary>
@@ -110,22 +77,7 @@ internal sealed class ModifierInfo
 /// <c>FlexPanel.SetMinWidth</c> writes <c>FlexMinWidthProperty</c>.
 /// </para>
 /// <para>
-/// Every entry is pool-reset <em>as a property</em> by construction:
-/// <see cref="ModifierTable.AttachedProperties"/> only lists properties
-/// <c>ElementPool.CleanElement</c> clears, so there is no per-entry <c>poolReset</c> flag
-/// and no attached analogue of <see cref="ModifierInfo.PoolResetGate"/>.
-/// </para>
-/// <para>
-/// That is not the same as "every attached write reports <c>REACTOR_POOL_001</c>".
-/// <c>CleanElement</c> only runs on a control the pool recycles, so
-/// <c>PoolResetSetAnalyzer</c> also requires the <c>.Set</c> lambda parameter's exact type
-/// to be in <see cref="ModifierTable.PoolableTypeNames"/>; on anything else the same write reports
-/// <c>REACTOR_MOD_002</c>: the modifier still exists, but the pool-return claim does not — the
-/// write lands and is never unwound, so what it costs is the element's structural skip
-/// (<c>Element.SettersEqual</c>), not the value. The instance and attached
-/// halves resolve that one fact the same way and once per <c>.Set</c> body, so a body
-/// mixing both shapes on one receiver cannot report two different ids. See
-/// <c>Attached_Setter_Reports_ModifierAvailable_On_An_Unpooled_Receiver</c>.
+/// Every write it matches reports <c>REACTOR_MOD_002</c>, the same id as an instance write.
 /// </para>
 /// </remarks>
 internal sealed class AttachedModifierInfo
@@ -139,7 +91,8 @@ internal sealed class AttachedModifierInfo
         string? setter = null,
         string? fixValueType = null,
         string? modifierUsage = null,
-        string[]? receiverConflicts = null)
+        string[]? receiverConflicts = null,
+        string[]? excludedReceivers = null)
     {
         Owner = owner;
         OwnerNamespace = ownerNamespace;
@@ -150,6 +103,7 @@ internal sealed class AttachedModifierInfo
         FixValueType = fixValueType;
         ModifierUsage = modifierUsage ?? "." + modifier + "(...)";
         ReceiverConflicts = receiverConflicts;
+        ExcludedReceivers = excludedReceivers;
     }
 
     /// <summary>Simple name of the type declaring the attached property.</summary>
@@ -225,6 +179,17 @@ internal sealed class AttachedModifierInfo
     /// </remarks>
     public string[]? ReceiverConflicts { get; }
 
+    /// <summary>
+    /// Simple names of <c>Microsoft.UI.Xaml.Controls</c> receiver types, including their subclasses,
+    /// where the modifier writes a different property than this setter, so suggesting it would
+    /// change behaviour. The write is not reported on them.
+    /// </summary>
+    /// <remarks>
+    /// <c>.WithFlyout</c> puts the flyout in <c>Button.Flyout</c> on a Button, which opens on click,
+    /// not in <c>FlyoutBase.AttachedFlyout</c>, which only <c>ShowAttachedFlyout</c> opens.
+    /// </remarks>
+    public string[]? ExcludedReceivers { get; }
+
     /// <summary>Table key / diagnostic message subject, e.g. <c>AutomationProperties.Name</c>.</summary>
     public string Key => Owner + "." + Property;
 }
@@ -249,68 +214,49 @@ internal sealed class AttachedModifierInfo
 /// modifier matching a settable WinUI dependency property must be either listed here or
 /// explicitly excluded with a reason.
 /// </para>
-/// <para><b>Two reasons a property belongs here.</b> Both make <c>.Set</c> the wrong tool,
-/// but they differ in severity:</para>
-/// <list type="number">
-/// <item><description><see cref="ModifierInfo.PoolReset"/> — <c>ElementPool.CleanElement</c>
-/// clears the property on return, so the imperative write is <em>lost</em> on pool reuse.
-/// A real bug with a visible symptom → <c>REACTOR_POOL_001</c>, Warning.</description></item>
-/// <item><description>Everything else — the write works, but <c>Element.SettersEqual</c> is
-/// <c>ReferenceEquals(a,b) || both-empty</c>, so any element carrying setters is forced onto
-/// the reconciler's update path every render, and the value is never unwound when a later
-/// render drops it → <c>REACTOR_MOD_002</c>, Info.</description></item>
-/// </list>
+/// <para><b>Why a property belongs here.</b> The <c>.Set</c> write works, but
+/// <c>Element.SettersEqual</c> is <c>ReferenceEquals(a,b) || both-empty</c>, so any element
+/// carrying setters is forced onto the reconciler's update path every render, and the value is
+/// never unwound when a later render drops it → <c>REACTOR_MOD_002</c>, Info.</para>
+/// <para>
+/// There is no stronger, pool-reset tier. <c>REACTOR_POOL_001</c> used to report the rows
+/// <c>ElementPool.CleanElement</c> clears as a Warning, claiming the write is lost on pool reuse.
+/// It is not: the pool clears on <em>return</em>, every mount path re-runs <c>ApplySetters</c>,
+/// and <c>Element.SettersEqual</c> keeps a setter-carrying element on the update path, which
+/// re-runs it too. The rule was retired (spec 067 §13 Q4, issues #1193/#1195); see the
+/// <c>IsHitTestVisible</c> row for the analysis.
+/// </para>
 /// <para>
 /// <b>Attached properties live in their own table.</b> <see cref="Properties"/> is keyed by
 /// bare property name, which attached properties collide with — see
 /// <see cref="AttachedProperties"/> for why, and for the second syntactic shape
-/// (<c>Owner.SetPROP(x, v)</c>) the same <c>REACTOR_POOL_001</c> id covers.
+/// (<c>Owner.SetPROP(x, v)</c>) the same <c>REACTOR_MOD_002</c> id covers.
 /// </para>
 /// </remarks>
 internal static class ModifierTable
 {
-    // Type groups, named once so the intent is legible at each use site. Each name is its receiver
-    // list concatenated, which is deliberate — and it makes set inclusion equivalent to string
-    // inclusion. A gate that is a superset of another therefore *necessarily* has a name that
-    // contains the narrower one: ControlBorderGridStack is a prefix of
-    // ControlBorderGridStackRelative, which is a prefix of the ...Text form. The former
-    // ControlBorder group is now a test-only probe for non-prefix substring collisions.
+    // The common modifiers' gate groups live in Modifiers/ModifierSchema.cs since spec 067 layer 1,
+    // with each slot's controlGate written there. Each name is its receiver list
+    // concatenated, which makes set inclusion equivalent to string inclusion: a superset gate
+    // *necessarily* has a name containing the narrower one (ControlBorderGridStackRelative is a
+    // prefix of the ...Text form).
     //
-    // So: compare what a gate CONTAINS, not what it is CALLED. Read ModifierInfo.ControlGate /
-    // ModifierInfo.PoolResetGate and compare the type sets — that is what every check in
+    // So: compare what a gate CONTAINS, not what it is CALLED. Read ModifierInfo.ControlGate
+    // and compare the type sets — that is what every check in
     // ModifierTableIntegrityTests does, and it is why none of them can be fooled here. It is also
     // what ModifierGateProseParityTests does for the REACTOR_MOD_003 gate list in the shipped
     // reactor-build-and-check skill: prose names receiver TYPES, so it compares sets too.
     //
-    // Only when the artifact genuinely leaves no typed property reachable should you match this
-    // file as text, and then anchor on the delimiters the C# syntax guarantees: `SLOT:\s*NAME\s*[,)]`.
+    // Only when the artifact genuinely leaves no typed property reachable should you match the
+    // source as text, and then anchor on the delimiters the C# syntax guarantees: `SLOT:\s*NAME\s*[,)]`.
     // A bare Contains(NAME) selects every wider gate as well, silently passing the very assertion
     // meant to catch a mis-widened gate. tests/Reactor.Tests/AnalyzerTests/ModifierGateSource.cs is
-    // the test-only reference implementation of that matcher — it is internal to Reactor.Tests, so
-    // CLI and analyzer code must copy the pattern and add a parity test rather than call it —
-    // and ModifierGateIdentifierTests pins it to this table. Issue #1062.
-    private static readonly string[] ControlBorderGridStackRelativeText = { "Control", "Border", "Grid", "StackPanel", "RelativePanel", "TextBlock" };
-    private static readonly string[] ControlBorderGridStackRelative = { "Control", "Border", "Grid", "StackPanel", "RelativePanel" };
-    private static readonly string[] PanelControlBorder = { "Panel", "Control", "Border" };
-    private static readonly string[] ControlOrTextBlock = { "Control", "TextBlock" };
+    // the test-only reference implementation of that matcher (it reads this file and
+    // ModifierSchema.cs) — it is internal to Reactor.Tests, so CLI and analyzer code must copy the
+    // pattern and add a parity test rather than call it — and ModifierGateIdentifierTests pins it
+    // to this table. Issue #1062.
     private static readonly string[] RichTextBlockOnly = { "RichTextBlockElement" };
     private static readonly string[] TextOrRichTextBlock = { "TextBlockElement", "RichTextBlockElement" };
-
-    // The two groups above minus RelativePanel, which ApplyModifiers writes to but
-    // ElementPool never recycles. Used as poolResetGate, never as controlGate.
-    private static readonly string[] ControlBorderGridStackText = { "Control", "Border", "Grid", "StackPanel", "TextBlock" };
-    private static readonly string[] ControlBorderGridStack = { "Control", "Border", "Grid", "StackPanel" };
-
-    // Single-receiver poolResetGate. ControlOnly names the receiver whose arm in
-    // ElementPool.CleanElement actually clears the property — today only IsEnabled, which
-    // CleanElement clears under `if (fe is Control …)` rather than on the FrameworkElement.
-    //
-    // This is never a controlGate — a control gate says where ApplyModifiers writes the modifier,
-    // which is a different and usually wider question. Deriving one from the other is the
-    // conflation that let REACTOR_POOL_001 claim IsTabStop was pool-reset on a TextBlock while
-    // CleanElement left it alone there; that leak is now fixed in the pool, so IsTabStop needs no
-    // gate at all and this list has one member.
-    private static readonly string[] ControlOnly = { "Control" };
 
     // Element-type lists for the type-specific modifiers whose property CleanElement resets in a
     // `case` arm of its type dispatch. Named here rather than inline because each is shared by
@@ -319,47 +265,35 @@ internal static class ModifierTable
     private static readonly string[] ProgressRingElementOnly = { "ProgressRingElement" };
 
     /// <summary>
-    /// The exact WinUI control type names <c>ElementPool</c> recycles — a mirror of
-    /// <c>ElementPool.PoolableTypes</c>.
+    /// A row for a common modifier: its gates come from the slot of the same name in
+    /// <see cref="ModifierSchema"/> (spec 067 §4.5), while <paramref name="elementTypes"/> stays an
+    /// editorial fact of this table.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The pool tests membership with <c>PoolableTypes.Contains(element.GetType())</c>: an
-    /// exact-type lookup, not an assignability walk. This mirror is matched the same way, and
-    /// that distinction is the whole reason it exists. A control gate names the base type an
-    /// <c>ApplyModifiers</c> arm dispatches on, so <c>Control</c> admits every WinUI control and
-    /// <c>Panel</c> admits every panel, while the pool recycles these fifteen types and nothing
-    /// else. Selecting <c>REACTOR_POOL_001</c> from a gate alone therefore asserts "reset on pool
-    /// return" for receivers such as <c>CheckBox</c> and <c>RelativePanel</c> that are never
-    /// pooled — at Warning severity, which is a build break for a consumer using
-    /// <c>TreatWarningsAsErrors</c>. Those receivers fall to <c>REACTOR_MOD_002</c>, which drops
-    /// only the pool-return claim: the write lands and is <i>never</i> unwound, and the cost is
-    /// the element's structural skip (<c>Element.SettersEqual</c>) rather than the value.
-    /// </para>
-    /// <para>
-    /// Matching the receiver's own type rather than its base chain costs no signal here, because
-    /// every <c>.Set</c> overload in the DSL is declared per element type over the concrete
-    /// control (<c>ButtonElement</c> takes <c>Action&lt;Button&gt;</c>), so the receiver the
-    /// analyzer sees is the type the pool would key on.
-    /// </para>
-    /// <para>
-    /// Not hand-maintained: <c>ModifierUnsetClearValueTests</c> reads
-    /// <c>ElementPool.PoolableTypes</c> by reflection and fails if the two sets drift.
-    /// </para>
-    /// </remarks>
-    private static readonly HashSet<string> PoolableTypeNameSet =
-        new HashSet<string>(System.StringComparer.Ordinal)
-        {
-            "TextBlock", "RichTextBlock", "StackPanel", "Grid", "Border", "ScrollViewer",
-            "Canvas", "Viewbox", "ProgressBar", "ProgressRing", "Image", "InfoBadge",
-            "Button", "TextBox", "ToggleSwitch",
-        };
+    private static ModifierInfo Common(string property, string[]? elementTypes = null)
+    {
+        var slot = ModifierSchema.Find(property)
+            ?? throw new System.InvalidOperationException($"ModifierSchema has no slot named '{property}'.");
+        return new ModifierInfo(
+            property,
+            controlGate: slot.AnalyzerControlGate,
+            elementTypes: elementTypes,
+            themeControlGate: ThemeGate(slot));
+    }
 
-    /// <summary>The mirrored poolable type names, for the parity test that keeps them honest.</summary>
-    public static IEnumerable<string> PoolableTypeNames => PoolableTypeNameSet;
-
-    /// <summary>True when <c>ElementPool</c> recycles exactly this type.</summary>
-    public static bool IsPoolableTypeName(string name) => PoolableTypeNameSet.Contains(name);
+    // The ThemeRef path's receivers, reported only where they differ from the plain gate, which is
+    // how the analyzer models a wider theme reach. No slot has one today.
+    private static string[]? ThemeGate(ModifierSlot slot)
+    {
+        var theme = new List<string>();
+        foreach (var receiver in slot.ReceiversWith(ReceiverRole.Theme))
+            theme.Add(receiver.SimpleType);
+        if (theme.Count == 0)
+            return null;
+        var plain = slot.AnalyzerControlGate;
+        return plain is not null && new HashSet<string>(plain, System.StringComparer.Ordinal).SetEquals(theme)
+            ? null
+            : theme.ToArray();
+    }
 
     /// <summary>
     /// Property name → modifier mapping. Keyed by the WinUI property name as written inside
@@ -368,96 +302,62 @@ internal static class ModifierTable
     public static readonly IReadOnlyDictionary<string, ModifierInfo> Properties =
         new Dictionary<string, ModifierInfo>(System.StringComparer.Ordinal)
         {
-            // ── Pool-reset (REACTOR_POOL_001, Warning) ───────────────────────────────
-            // Reset in ElementPool.CleanElement; all applied unconditionally to `fe`.
-            { "Margin",              new ModifierInfo("Margin",              poolReset: true) },
-            { "Width",               new ModifierInfo("Width",               poolReset: true) },
-            { "Height",              new ModifierInfo("Height",              poolReset: true) },
-            { "MinWidth",            new ModifierInfo("MinWidth",            poolReset: true) },
-            { "MinHeight",           new ModifierInfo("MinHeight",           poolReset: true) },
-            { "MaxWidth",            new ModifierInfo("MaxWidth",            poolReset: true) },
-            { "MaxHeight",           new ModifierInfo("MaxHeight",           poolReset: true) },
-            { "HorizontalAlignment", new ModifierInfo("HorizontalAlignment", poolReset: true) },
-            { "VerticalAlignment",   new ModifierInfo("VerticalAlignment",   poolReset: true) },
-            { "Opacity",             new ModifierInfo("Opacity",             poolReset: true) },
-            { "AccessKey",           new ModifierInfo("AccessKey",           poolReset: true) },
+            // ── Generic modifiers (REACTOR_MOD_002, Info) ────────────────────────────
+            // Applied unconditionally to `fe`.
+            { "Margin",              Common("Margin") },
+            { "Width",               Common("Width") },
+            { "Height",              Common("Height") },
+            { "MinWidth",            Common("MinWidth") },
+            { "MinHeight",           Common("MinHeight") },
+            { "MaxWidth",            Common("MaxWidth") },
+            { "MaxHeight",           Common("MaxHeight") },
+            { "HorizontalAlignment", Common("HorizontalAlignment") },
+            { "VerticalAlignment",   Common("VerticalAlignment") },
+            { "Opacity",             Common("Opacity") },
+            { "AccessKey",           Common("AccessKey") },
 
             // IsTabStop deliberately has NO gate. It is declared on UIElement and ApplyModifiers
-            // writes it ungated (`fe.IsTabStop = …`), so it reaches every element — including the
-            // poolable non-Controls TextBlock, RichTextBlock, Grid, StackPanel, Border, Canvas,
-            // Viewbox and Image. Gating the diagnostic to Control would have described a real
-            // pool leak (a pooled TextBlock keeping a stale tab stop) as expected behaviour;
-            // CleanElement clears it on `fe` instead, which makes the unrestricted claim true.
+            // writes it ungated (`fe.IsTabStop = …`), so it reaches every element, including the
+            // non-Controls TextBlock, Grid, StackPanel and Border.
             //
-            // IsEnabled is the genuine Control-only case: WinUI declares it on Control, so the
-            // gate restricts nothing a user could hit and exists to keep the derivation total —
-            // every poolReset row names the receivers CleanElement clears it on, and a row that
-            // opts out of saying so is a row the parity check cannot verify.
-            { "IsTabStop",           new ModifierInfo("IsTabStop",           poolReset: true) },
-            { "IsEnabled",           new ModifierInfo("IsEnabled",           poolReset: true, poolResetGate: ControlOnly) },
+            // IsEnabled is Control-gated in ApplyModifiers, but WinUI declares it on Control only,
+            // so a .Set lambda that compiles already qualifies (see GateOnlyInReconciler).
+            { "IsTabStop",           Common("IsTabStop") },
+            { "IsEnabled",           Common("IsEnabled") },
 
-            // Pool-reset but only on some receivers (issue #985). CleanElement clears these
-            // through a Control | Border | Panel/Grid/StackPanel | TextBlock chain that mirrors
-            // the receivers ApplyModifiers writes them to, so the control gates below still
-            // apply: the gate decides whether the modifier reaches the control at all,
-            // poolReset decides which rule id reports it.
-            //
-            // poolReset is per-property but poolability is per-receiver, so POOL_001 needs two
-            // independent facts about the receiver and neither implies the other:
-            //
-            //   1. the pool recycles it at all      -> PoolableTypeNames, matched on the exact
-            //                                          type, exactly as the pool matches it
-            //   2. CleanElement clears THIS property -> poolResetGate, matched on the base chain,
-            //      once it is recycled                 exactly as CleanElement's `is` arms match
-            //
-            // RelativePanel fails (1) for every property: it is gated for Padding, CornerRadius
-            // and Background but never recycled. CheckBox fails (1) too — Control is in three of
-            // these gates and admits every WinUI control, while the pool holds seven. Both
-            // reported POOL_001 before issue #1051, asserting "reset on pool return" of a
-            // receiver that is never pooled, at Warning severity — a build break for a consumer
-            // using TreatWarningsAsErrors. They fall to MOD_002 instead, which keeps the modifier
-            // suggestion and drops only the pool-return claim: the write lands and is never
-            // unwound, costing the element's structural skip rather than the value.
-            //
-            // Nothing here is hand-maintained. ModifierUnsetClearValueTests reads
-            // ElementPool.PoolableTypes for (1) and derives (2) from the CleanElementScan of
-            // CleanElement itself, and fails if either drifts. Closes issue #1051; the derivation
-            // for (2) moved off ControlGate in #1193, because "ApplyModifiers writes it here" and
-            // "CleanElement clears it here" are different facts that only coincide for this
-            // border-box family.
+            // Receiver-gated (issue #985): ApplyModifiers writes these only to the control gates
+            // declared on their ModifierSchema slots, so on anything else the modifier compiles and
+            // silently does nothing, and the suggestion is withheld.
             //
             // WinUI declares most of these on Panel subclasses too, and the allow-lists
             // genuinely differ: Panel itself declares only Background; Grid, StackPanel, and
             // RelativePanel each declare their own border-box properties, and TextBlock takes
-            // Padding but not CornerRadius. Background needs no poolResetGate because
-            // CleanElement clears it for every Panel, including each poolable subtype.
-            { "Padding",         new ModifierInfo("Padding",         poolReset: true, controlGate: ControlBorderGridStackRelativeText, poolResetGate: ControlBorderGridStackText) },
-            { "CornerRadius",    new ModifierInfo("CornerRadius",    poolReset: true, controlGate: ControlBorderGridStackRelative,     poolResetGate: ControlBorderGridStack) },
-            { "BorderThickness", new ModifierInfo("BorderThickness", poolReset: true, controlGate: ControlBorderGridStackRelative, poolResetGate: ControlBorderGridStack) },
-            { "BorderBrush",     new ModifierInfo("BorderBrush",     poolReset: true, controlGate: ControlBorderGridStackRelative, poolResetGate: ControlBorderGridStack) },
-            { "Background",      new ModifierInfo("Background",      poolReset: true, controlGate: PanelControlBorder) },
+            // Padding but not CornerRadius.
+            { "Padding",         Common("Padding") },
+            { "CornerRadius",    Common("CornerRadius") },
+            { "BorderThickness", Common("BorderThickness") },
+            { "BorderBrush",     Common("BorderBrush") },
+            { "Background",      Common("Background") },
 
             // ── Generic modifier, no runtime gate (REACTOR_MOD_002, Info) ────────────
             // The content-alignment pair IS Control-gated in ApplyModifiers, but WinUI
             // declares those DPs only on Control — if the .Set lambda compiles the receiver
             // already qualifies, so no predicate is needed.
-            // CleanElement clears both since #1013. They deliberately stay MOD_002 per
-            // #1195: clearing on pool return does not lose .Set writes; the next mount
-            // re-applies setters.
-            { "HorizontalContentAlignment", new ModifierInfo("HorizontalContentAlignment") },
-            { "VerticalContentAlignment",   new ModifierInfo("VerticalContentAlignment") },
+            // CleanElement clears both since #1013. Clearing on pool return does not lose
+            // .Set writes (#1195): the next mount re-applies setters.
+            { "HorizontalContentAlignment", Common("HorizontalContentAlignment") },
+            { "VerticalContentAlignment",   Common("VerticalContentAlignment") },
 
             // Reset by CleanElement (issue #162, alongside IsTabStop) and written ungated by
-            // ApplyModifiers, yet deliberately NOT poolReset — see the note on DeliberatelyExcluded
-            // below for the row this replaces. Two separate facts got conflated here historically:
+            // ApplyModifiers. Two separate facts got conflated here historically:
             //
             //   1. "no .IsHitTestVisible modifier exists" — simply false. The generic
             //      .IsHitTestVisible(bool) has been in ElementExtensions.cs all along, with a
             //      signature that matches the property exactly, so MOD_002's suggestion is sound
             //      and the rewrite compiles. That is what this row restores (issue #1193).
             //
-            //   2. "the pool loses the .Set write" — the claim POOL_001 would additionally make.
-            //      It is not established. CleanElement runs on pool RETURN, and the next mount
+            //   2. "the pool loses the .Set write" — the claim REACTOR_POOL_001 made.
+            //      It does not hold. CleanElement runs on pool RETURN, and the next mount
             //      re-applies setters: DescriptorHandler.Mount rents the control and ends in
             //      ApplySetters, and Element.SettersEqual keeps any element carrying setters on
             //      the Update path, which also ends in ApplySetters. The place a .Set write really
@@ -466,11 +366,9 @@ internal static class ModifierTable
             //      ModifierResetOutranksASetterWrite, whose own comment names MOD_002 as the
             //      diagnostic that steers callers off it.
             //
-            // So this lands at MOD_002, matching the evidence, rather than inheriting IsTabStop's
-            // poolReset out of symmetry. Whether the 18 existing poolReset rows should keep that
-            // stronger claim is a live question raised on #1193 and deliberately not answered here:
-            // flipping this one bool is the whole change if they do.
-            { "IsHitTestVisible", new ModifierInfo("IsHitTestVisible") },
+            // So this row landed at MOD_002 (#1193). The same analysis then moved the 18 rows
+            // that still made the claim to MOD_002 and retired REACTOR_POOL_001 (spec 067 §13 Q4).
+            { "IsHitTestVisible", Common("IsHitTestVisible") },
 
             // Fonts have BOTH a generic modifier and type-specific overloads, and the two
             // cover different receivers — so the gates are OR'd (see ModifierInfo.ElementTypes).
@@ -479,10 +377,12 @@ internal static class ModifierTable
             // generic modifier and write nothing. The RichTextBlockElement overloads are what
             // make the suggestion sound on that receiver — FontSize's was added alongside this
             // table for exactly that reason.
-            { "FontFamily", new ModifierInfo("FontFamily", controlGate: ControlOrTextBlock, elementTypes: TextOrRichTextBlock) },
-            { "FontSize",   new ModifierInfo("FontSize",   controlGate: ControlOrTextBlock, elementTypes: TextOrRichTextBlock) },
-            { "FontWeight", new ModifierInfo("FontWeight", controlGate: ControlOrTextBlock, elementTypes: RichTextBlockOnly) },
-            { "Foreground", new ModifierInfo("Foreground", controlGate: ControlOrTextBlock, elementTypes: RichTextBlockOnly) },
+            // CleanElement resets these four on Control and TextBlock (#1662), which does not lose a
+            // .Set write (#1195), like the content-alignment pair: the next mount re-applies it.
+            { "FontFamily", Common("FontFamily", elementTypes: TextOrRichTextBlock) },
+            { "FontSize",   Common("FontSize",   elementTypes: TextOrRichTextBlock) },
+            { "FontWeight", Common("FontWeight", elementTypes: RichTextBlockOnly) },
+            { "Foreground", Common("Foreground", elementTypes: RichTextBlockOnly) },
 
             // ── Type-specific modifiers (REACTOR_MOD_002, Info) ──────────────────────
             // No generic overload exists, so the rewrite only compiles on these element
@@ -573,8 +473,7 @@ internal static class ModifierTable
     /// A null <see cref="ModifierInfo.ControlGate"/> is ambiguous between "the reconciler applies
     /// this unconditionally" and "the reconciler gates it, but this rule's direction cannot reach a
     /// non-qualifying receiver anyway". <see cref="PoolResetSetAnalyzer"/> reads
-    /// <c>.Set(x =&gt; x.IsEnabled = v)</c> (as <c>REACTOR_POOL_001</c> since issue #985 made the
-    /// pool clear it; <c>REACTOR_MOD_002</c> before that),
+    /// <c>.Set(x =&gt; x.IsEnabled = v)</c> (as <c>REACTOR_MOD_002</c>),
     /// where the lambda parameter is already a <c>Control</c> because WinUI declares the dependency
     /// property only there — so no predicate is needed. <see cref="NoOpModifierAnalyzer"/> reads
     /// <c>.IsEnabled(v)</c>, a generic modifier callable on <em>any</em> element, where the same
@@ -595,25 +494,23 @@ internal static class ModifierTable
     /// Recording it here would claim a gate the reader found, which it did not; the null-gate
     /// rationale for that pair is documented at its <see cref="Properties"/> entry instead.
     /// </para>
+    /// <para>
+    /// Built from the <see cref="ModifierSlot.GateOnlyInReconcilerReason"/> each slot declares in
+    /// <see cref="ModifierSchema"/> (spec 067 §4.5). The BiDi logical modifiers
+    /// (<c>PaddingInlineStart/End</c>, <c>BorderInlineStart</c>) are there because they fold into a
+    /// physical write and inherit its gate, but are not WinUI property names, so they have no row in
+    /// <see cref="Properties"/> (keyed on the name written inside a <c>.Set</c> lambda).
+    /// </para>
     /// </remarks>
-    public static readonly IReadOnlyDictionary<string, string> GateOnlyInReconciler =
-        new Dictionary<string, string>(System.StringComparer.Ordinal)
-        {
-            ["IsEnabled"] = "Control-gated in ApplyModifiers. Mapped with a null ControlGate because WinUI declares IsEnabled on Control only, so a .Set lambda that compiles already qualifies. REACTOR_MOD_003 therefore does not report .IsEnabled(...) — declaring the gate here would be the way to turn that on.",
-            ["TabIndex"] = "Control-gated in ApplyModifiers but unmapped in Properties (see DeliberatelyExcluded) — WinUI also declares TabIndex on UIElement, so the gate needs verifying before either direction uses it.",
-            ["ElementSoundMode"] = "Control-gated in ApplyModifiers and unmapped in Properties: there is no .ElementSoundMode modifier to suggest, and the generic .ElementSoundMode(...) path has not been audited for the reverse direction.",
+    public static readonly IReadOnlyDictionary<string, string> GateOnlyInReconciler = BuildGateOnlyInReconciler();
 
-            // Reactor-only BiDi logical modifiers. Both fold into a physical write
-            // (PaddingInlineStart → Padding, BorderInlineStart → BorderThickness) and inherit that
-            // write's control gate, so `.PaddingInlineStart(8)` on a Grid is dropped exactly like
-            // `.Padding(8)` is. They are NOT WinUI property names, and Properties is keyed by the
-            // name written inside a .Set lambda — so mapping them there would add rows REACTOR_MOD_002
-            // can never match. Covering them in REACTOR_MOD_003 needs a modifier-keyed gate table;
-            // recorded here so the omission is deliberate rather than invisible.
-            ["PaddingInlineStart"] = "Reactor-only BiDi logical modifier; folds into the Padding write and inherits its Control/Border/Grid/StackPanel/RelativePanel/TextBlock gate. Not a WinUI property name, so it has no home in Properties (which is keyed on those). REACTOR_MOD_003 coverage needs a modifier-keyed table.",
-            ["PaddingInlineEnd"] = "Reactor-only BiDi logical modifier, the mirror of PaddingInlineStart; same guard, same gate, same reasoning.",
-            ["BorderInlineStart"] = "Reactor-only BiDi logical modifier; folds into the BorderThickness write and inherits its Control/Border/Grid/StackPanel/RelativePanel gate. Not a WinUI property name — same reasoning as PaddingInlineStart. (There is no BorderInlineEnd modifier.)",
-        };
+    private static Dictionary<string, string> BuildGateOnlyInReconciler()
+    {
+        var map = new Dictionary<string, string>(System.StringComparer.Ordinal);
+        foreach (var slot in ModifierSchema.Slots.Where(s => s.GateOnlyInReconcilerReason is not null))
+            map[slot.Name] = slot.GateOnlyInReconcilerReason!;
+        return map;
+    }
 
     /// <summary>
     /// Properties intentionally absent from <see cref="Properties"/>, with the reason.
@@ -669,24 +566,91 @@ internal static class ModifierTable
 
             ["Resources"] = "Modifier takes an Action<ResourceBuilder>; the property is a ResourceDictionary.",
 
-            // Candidates, deliberately unmapped pending verification of how VisualModifiers
-            // reach the control. Mapping one wrongly ships a code fix that compiles and does
-            // nothing, which is the failure this table exists to prevent — so they stay out
-            // until the application path is confirmed the way ApplyModifiers was.
-            ["Scale"] = "Candidate: routed through VisualModifiers; application path not yet verified against a control-type gate.",
-            ["Rotation"] = "Candidate: routed through VisualModifiers; application path not yet verified.",
-            ["CenterPoint"] = "Candidate: routed through VisualModifiers; application path not yet verified.",
+            // Spec 066 §9.1: a blanket MOD_002 suggestion would rewrite working code on a plain
+            // element into code that takes the visual (since spec 066 layer 4 these modifiers
+            // write it), and the analyzer cannot see the later facade writes from event handlers
+            // or ElementRef.Current that would then throw. Keeping them out also means one .Set
+            // write never gets both a REACTOR_ANIM_004 and a REACTOR_MOD_002 diagnostic.
+            ["Scale"] = "The modifier takes the composition visual, which locks the facades for the control's lifetime; REACTOR_ANIM_004 covers the harmful combination.",
+            ["Rotation"] = "The modifier takes the composition visual, which locks the facades for the control's lifetime; REACTOR_ANIM_004 covers the harmful combination.",
+            ["CenterPoint"] = "The modifier takes the composition visual, which locks the facades for the control's lifetime; REACTOR_ANIM_004 covers the harmful combination.",
+
+            // Candidates, deliberately unmapped pending verification of how they reach the
+            // control. Mapping one wrongly ships a code fix that compiles and does nothing,
+            // which is the failure this table exists to prevent.
             ["TabIndex"] = "Candidate: Control-gated in ApplyModifiers, but WinUI also declares TabIndex on UIElement; needs the same gate treatment as Padding before mapping.",
             ["TabNavigation"] = "Candidate: Control-only property; not yet verified against ApplyModifiers.",
             ["XYFocusKeyboardNavigation"] = "Candidate: UIElement property; not yet verified against ApplyModifiers.",
         };
 
+    /// <summary>
+    /// Fluent modifiers that take the element's composition visual
+    /// (<c>ElementCompositionPreview.GetElementVisual</c>), keyed by method name, with where
+    /// the reconciler takes it. <c>REACTOR_ANIM_004</c> fires when a <c>.Set</c> on the same
+    /// chain writes a facade transform that WinUI rejects once the visual is taken.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Spec 066 §9.1. The set grows with that spec's rollout, one row per modifier that
+    /// starts taking the visual: layer 2 added the four <c>.XxxTransition()</c>, layer 4
+    /// <c>.Scale</c>, <c>.Rotation</c>, <c>.Translation</c> and <c>.CenterPoint</c>, and layer 5 adds
+    /// <c>.TransformOrigin</c>. Add a row in the same change that makes the modifier take the
+    /// visual, never earlier: before that the facade write still works, so the warning would be
+    /// a false positive. The same change makes <c>Reconciler.ForMount</c> count the modifier as
+    /// visual-lane demand for the element pool (spec 066 §7.2); <c>ElementPoolLaneTests</c> fails
+    /// until it does.
+    /// </para>
+    /// <para>
+    /// The transform rows come from the <see cref="ModifierSchema"/> slots that declare
+    /// <see cref="ModifierSlot.TakesVisualAtMount"/>, keyed by their fluent names, with
+    /// <see cref="ModifierSlot.VisualOwningReason"/> as the value (spec 067 §6.2, layer 6). The same
+    /// flag generates <c>Reconciler.DeclaresTransform</c>, so a common modifier that starts taking
+    /// the visual at mount is declared once, in its slot; the frozen sets named below change with
+    /// it. The other rows are not common modifiers and stay hand-written here.
+    /// </para>
+    /// <para>
+    /// The analyzer confirms each match through the semantic model (a Reactor extension method),
+    /// so a user method of the same name does not trigger it. <c>ModifierTableIntegrityTests</c>
+    /// checks every row names a real <c>ElementExtensions</c> modifier, and pins the full key set
+    /// in <c>VisualOwningModifierKeys</c>: add or remove the key there in the same change, and the
+    /// transform's name in <c>ModifierSchemaTests.Composition_Flags_Match_The_Frozen_Sets</c>.
+    /// </para>
+    /// </remarks>
+    public static readonly IReadOnlyDictionary<string, string> VisualOwningModifiers = BuildVisualOwningModifiers();
+
+    private static Dictionary<string, string> BuildVisualOwningModifiers()
+    {
+        var map = new Dictionary<string, string>(System.StringComparer.Ordinal)
+        {
+            ["Animate"] = "Reconciler.ApplyPropertyAnimation takes the visual to install its implicit animations.",
+            ["InteractionStates"] = "InteractionStateApplier.TransitionToState takes the visual on the first state change to animate it.",
+            ["Transition"] = "Reconciler.ApplyEnterTransition/ApplyExitTransition take the visual to animate enter and exit.",
+            ["Keyframes"] = "Reconciler.ApplyKeyframeAnimations takes the visual to start the keyframe animation.",
+            ["LayoutAnimation"] = "Reconciler.ApplyLayoutAnimation takes the visual to install its Offset/Size implicit animations.",
+            ["SpringLayoutAnimation"] = "Sets the same LayoutAnimation config as .LayoutAnimation, so Reconciler.ApplyLayoutAnimation takes the visual.",
+            ["ScrollLinked"] = "Reconciler.ApplyScrollAnimation takes the visual through AnimationHelper.GetElementVisual to bind its expressions.",
+            // Spec 066 layer 2: the transitions run on the compositor, so declaring one takes the
+            // visual at mount (Reconciler.ApplyImplicitTransitions), even with animations off.
+            ["OpacityTransition"] = "Reconciler.ApplyImplicitTransitions takes the visual to install its Opacity implicit key.",
+            ["ScaleTransition"] = "Reconciler.ApplyImplicitTransitions takes the visual to install its Scale implicit key.",
+            ["RotationTransition"] = "Reconciler.ApplyImplicitTransitions takes the visual to install its RotationAngle implicit key.",
+            ["TranslationTransition"] = "Reconciler.ApplyImplicitTransitions takes the visual, and AnimationHelper animates Translation writes on it.",
+        };
+        // Spec 066 layers 4 and 5: the transforms always write the visual, so a non-identity value
+        // takes it at mount. An identity value on a fresh control doesn't (§3 invariant 2), which
+        // FacadeTransformSetAnalyzer honours for constant arguments.
+        foreach (var slot in ModifierSchema.Slots.Where(s => s.TakesVisualAtMount))
+            foreach (var name in slot.FluentNames)
+                map.Add(name, slot.VisualOwningReason!);
+        return map;
+    }
     // ── Attached properties ──────────────────────────────────────────────────
     //
     // Namespaces, named once. Pinned against the resolved method symbol so an unrelated
     // user type sharing the simple name cannot trigger the rule.
     private const string AutomationNs = "Microsoft.UI.Xaml.Automation";
     private const string ControlsNs = "Microsoft.UI.Xaml.Controls";
+    private const string PrimitivesNs = "Microsoft.UI.Xaml.Controls.Primitives";
     private const string LayoutNs = "Microsoft.UI.Reactor.Layout";
 
     /// <summary>
@@ -757,6 +721,14 @@ internal static class ModifierTable
 
             // ── TitleBar (spec 059) ──────────────────────────────────────────
             new AttachedModifierInfo("TitleBar", ControlsNs, "IsDragRegion", "IsDragRegion"),
+
+            // ── FlyoutBase (issue #1753) ─────────────────────────────────────
+            // Diagnostic only: SetAttachedFlyout takes a FlyoutBase; .WithFlyout takes the
+            // Reactor element to show in it. Not reported on Button-family receivers, where
+            // .WithFlyout fills the control's own Flyout slot instead (Reconciler.ResolveFlyoutSlot).
+            new AttachedModifierInfo("FlyoutBase", PrimitivesNs, "AttachedFlyout", "WithFlyout",
+                autoFix: false, modifierUsage: ".WithFlyout(element)",
+                excludedReceivers: new[] { "Button", "SplitButton" }),
 
             // ── FlexPanel — all eleven funnel into one .Flex(...) ────────────
             // Diagnostic only: .Flex(...) is a single SetAttached(FlexAttached) that replaces

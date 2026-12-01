@@ -10,7 +10,7 @@ namespace Microsoft.UI.Reactor.Analyzers;
 
 /// <summary>
 /// Shared syntactic/semantic helpers for the <c>.Set(x =&gt; x.Member = value)</c>
-/// family of analyzers (<c>REACTOR_POOL_001</c>, <c>REACTOR_ITEMS_001</c>,
+/// family of analyzers (<c>REACTOR_MOD_002</c>, <c>REACTOR_ITEMS_001</c>,
 /// <c>REACTOR_CTRL_001</c>, <c>REACTOR_VIS_001</c>, <c>REACTOR_EVENT_001</c>).
 /// </summary>
 /// <remarks>
@@ -119,7 +119,7 @@ internal static class SetLambdaHelpers
     /// The expression body or block body of a lambda, or <c>null</c> when the node is not a
     /// lambda at all.
     /// </summary>
-    private static SyntaxNode? GetLambdaBody(ExpressionSyntax lambdaExpr) =>
+    internal static SyntaxNode? GetLambdaBody(ExpressionSyntax lambdaExpr) =>
         lambdaExpr switch
         {
             SimpleLambdaExpressionSyntax simple => (SyntaxNode?)simple.ExpressionBody ?? simple.Block,
@@ -135,7 +135,7 @@ internal static class SetLambdaHelpers
     /// <remarks>
     /// The invocation counterpart of <see cref="GetLambdaAssignments"/>, and deliberately
     /// scoped the same way: top-level statements only. An attached write nested inside an
-    /// <c>if</c> or a loop is equally lost on pool reuse, but matching those would report a
+    /// <c>if</c> or a loop equally has a modifier, but matching those would report a
     /// diagnostic on a body no code fix can convert, and the enclosing statement is where a
     /// reader would look anyway.
     /// </remarks>
@@ -451,7 +451,7 @@ internal static class SetLambdaHelpers
     /// purpose: a shadowing declaration that happens to reuse the name only costs a declined
     /// fix, whereas missing a real reference emits broken code.
     /// </remarks>
-    private static bool ReferencesIdentifier(SyntaxNode expression, string identifier)
+    internal static bool ReferencesIdentifier(SyntaxNode expression, string identifier)
         => expression.DescendantNodesAndSelf()
             .OfType<IdentifierNameSyntax>()
             .Any(name => string.Equals(name.Identifier.Text, identifier, StringComparison.Ordinal));
@@ -504,7 +504,7 @@ internal static class SetLambdaHelpers
     /// When the assignment's left side is <c>&lt;paramName&gt;.Member</c> (the lambda
     /// parameter's own member), returns that member-access node; otherwise <c>null</c>.
     /// Passing <c>paramName == null</c> skips the receiver-identity check and accepts any
-    /// member-access left side (POOL_001's historical behavior).
+    /// member-access left side (the modifier rule's historical behavior).
     /// </summary>
     internal static MemberAccessExpressionSyntax? GetAssignedMemberAccess(
         AssignmentExpressionSyntax assignment, string? paramName)

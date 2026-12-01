@@ -118,7 +118,7 @@ There is **no environment variable**. Explicit decision: a single-terminal flow 
 
 ### Lockfile contract
 
-**Path.** `%TEMP%/reactor-devtools/<hash>.json`, where `<hash>` is a stable, path-derived identifier for the project. Specifically: SHA-256 of the canonicalized full path to the `.csproj`, truncated to 16 hex chars. Canonicalization lowercases the drive letter and normalizes path separators so `C:\foo\bar.csproj` and `c:/foo/bar.csproj` collide (deliberately — they address the same project).
+**Path.** `%TEMP%/reactor-devtools/<hash>.json`. The hash is the first 16 hex characters of the SHA-256 of the canonicalized project identifier. `mur devtools` passes the full `.csproj` path as `--devtools-project`. Without that option, the app uses the entry assembly path when available. The default VS Code and Visual Studio preview launchers use that fallback, so a preview and a standard `mur devtools` launch can have separate lockfiles for the same project. Canonicalization lowercases the path and normalizes separators so `C:\foo\bar.csproj` and `c:/foo/bar.csproj` map to the same lockfile.
 
 **Fields.**
 
@@ -131,7 +131,8 @@ There is **no environment variable**. Explicit decision: a single-terminal flow 
   "pid": 18432,
   "buildTag": "2026-04-19T14:22:09Z",
   "project": "C:\\Users\\me\\MyApp\\MyApp.csproj",
-  "startedAt": "2026-04-19T14:22:11Z"
+  "startedAt": "2026-04-19T14:22:11Z",
+  "token": "example-per-launch-token"
 }
 ```
 
@@ -143,22 +144,24 @@ There is **no environment variable**. Explicit decision: a single-terminal flow 
 - Removed from `DevtoolsMcpServer.Dispose()` on clean shutdown. Also removed at the end of the reload sentinel path before the new process writes a fresh one.
 - On crash or force-kill, the file is left behind. Readers pid-probe and skip dead entries (§7). The file gets cleaned up lazily by the next successful launch of the same project, or explicitly by `mur devtools session clean`.
 
-**Liveness probe.** A reader considers a lockfile live iff the `pid` corresponds to a running process **and** a `GET <endpoint>` returns `schema: "reactor-devtools-mcp/1"`. Pid-only is not enough — Windows reuses pids, and an unrelated process could collide. The HTTP probe is cheap (loopback, one round-trip) and confirms we're talking to the right server.
+**Liveness probe.** For HTTP, the `pid` must correspond to a running process and a `GET <endpoint>` must return `schema: "reactor-devtools-mcp/1"`. The probe sends the lockfile's `token` as `Authorization: Bearer <token>`. For stdio, the application checks PID liveness alone.
 
 ## 6. Single-Instance Enforcement
 
-**Rule:** at most one devtools-enabled Reactor process per project path. Two instances of the same exe without devtools are fine; two with devtools are not.
+**Rule.** Each live DevTools lockfile has one owner. A later DevTools launch, including an IDE preview, is rejected when it resolves to that same lockfile.
 
-**Mechanism.** On startup, before the MCP listener binds, the server:
+**Mechanism.** The application checks the lockfile before starting the MCP listener or the IDE preview capture server.
 
 1. Computes the project's lockfile path.
-2. If a lockfile exists and is live (§5): refuse to start devtools. Emit a single stderr line: `[devtools] another session for this project is active at <endpoint> (pid N); stop it first`. Exit with code `3` (reserved for this condition). The app itself may continue to run if the user wants devtools-less — but the way `--devtools run` is invoked today means the whole process exits; that's fine.
+2. When the lockfile is live (§5), preserve it and report `[devtools] another session for this project is active at <endpoint> (pid N); stop it first` on stderr. The second `--devtools run` process exits with code `3` before announcing `CAPTURE_PORT`.
 3. If a lockfile exists but is not live: treat as stale, delete, continue.
 4. Bind the listener, write a fresh lockfile atomically (write to `<hash>.json.tmp`, fsync, rename).
 
+The VS Code and Visual Studio preview extensions show the active session's endpoint and PID as soon as they receive the conflict diagnostic. Close that session before starting the preview again.
+
 **Why this limitation?** Two devtools sessions for the same project would fight over the node registry's conceptual model (tree ids are project-scoped in the agent's mental model even though they're process-scoped in implementation), and more importantly, would make the lockfile → endpoint mapping non-unique — destroying the "zero-ceremony connection" goal. If we later find a real use case for parallel sessions, the design space is "lockfile holds an array" plus a CLI disambiguation flag; we will not pre-build for it.
 
-**What about different build configurations?** Debug and Release builds of the same project hash to the same lockfile path. This is deliberate: you should not be running two devtools sessions for the same app. If a user needs a Release-mode devtools session specifically, they stop the Debug one first.
+**What about different build configurations?** Debug and Release launches through `mur devtools` use the same `.csproj` path and therefore share a lockfile. Fallback identifiers follow the entry assembly path, which can differ across build output directories.
 
 **Stdio transport.** A stdio session also takes the project's lockfile slot (it has a pid and a project). A second launch, stdio or HTTP, is rejected the same way.
 
@@ -247,8 +250,7 @@ Codes 2–5 are distinct so `if/elif` shell flows can branch without parsing JSO
 Inherits spec 024 §14 entirely. The CLI does not widen the attack surface:
 
 - The MCP server still binds loopback only.
-- The lockfile lives under `%TEMP%` with default user permissions. Any local process can read it. This is not a regression — any local process can already probe `127.0.0.1` and hit the MCP server; the lockfile just saves it a port scan.
-- The lockfile holds no secrets. The endpoint, pid, and project path are the most sensitive fields, all already discoverable by a local observer.
+- The lockfile lives under the user's `%TEMP%` directory with default user permissions. It contains the per-launch bearer token required by `GET` and `POST` requests to `/mcp`, including the liveness probe.
 - `fire` authority via the CLI is identical to `fire` authority via MCP. Devtools mode is the gate; how you reach it doesn't matter.
 
 If spec 024's "localhost-only, devtools opt-in" model is ever weakened (cross-machine MCP, always-on in Release), this spec's security implications need a revisit in the same breath.

@@ -376,6 +376,9 @@ and `.Margin(16).Bold()` both compile on a `TextBlockElement`.
 .AutomationName("name")
 .OnMount(action)
 .Translation(x, y, z)
+.Scale(1.2f) / .Rotation(degrees)  // pivot: the leading top corner unless set below
+.TransformOrigin(0.5f, 0.5f)          // size-relative pivot; (0.5f, 0.5f) is the centre, x flow-relative
+.CenterPoint(new Vector3(x, y, 0))    // pixel pivot, or a pixel offset added to .TransformOrigin
 ```
 
 ### Transitions (any Element)
@@ -427,8 +430,10 @@ TextBlock("Hello").Set(tb => tb.IsTextScaleFactorEnabled = false)
 ```
 
 The lambda parameter is the real WinUI control — full IntelliSense.
-Reach for `.Set()` only when no modifier exists: it re-runs on every update,
-is never unwound, and keeps the element on the reconciler's update path.
+Reach for `.Set()` only when no modifier exists. Callbacks run during mount
+and update. Reusing an element or its setter array can still allow structural
+skipping. Removing the callback alone leaves its previous writes in place.
+A declarative modifier can still overwrite or clear the same property.
 Properties like `FontFamily`, `FontSize`, `TextWrapping`, `TextTrimming` and
 `MaxLines` all have first-class modifiers — prefer those.
 

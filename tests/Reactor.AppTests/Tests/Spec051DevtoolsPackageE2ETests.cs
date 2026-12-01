@@ -1,8 +1,8 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using static Microsoft.UI.Reactor.AppTests.Infrastructure.DevtoolsTestProcess;
 
 namespace Microsoft.UI.Reactor.AppTests.Tests;
 
@@ -81,20 +81,6 @@ public sealed class Spec051DevtoolsPackageE2ETests
             KillProcess(process);
             try { if (File.Exists(lockfile)) File.Delete(lockfile); } catch { }
         }
-    }
-
-    private static Process StartProcess(string exe, IReadOnlyList<string> args)
-    {
-        var psi = new ProcessStartInfo(exe)
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        foreach (var arg in args) psi.ArgumentList.Add(arg);
-
-        return Process.Start(psi) ?? throw new InvalidOperationException($"Failed to start {exe}.");
     }
 
     private static string FindPublishedExe(string envVar, string sampleRelativePath, string exeName)
@@ -178,27 +164,5 @@ public sealed class Spec051DevtoolsPackageE2ETests
 
         Assert.Fail($"Timed out waiting for devtools lockfile: {lockfile}");
         throw new UnreachableException();
-    }
-
-    private static string LockfilePathFor(string projectIdentifier)
-    {
-        var canonical = Path.GetFullPath(projectIdentifier).Replace('/', '\\').ToLowerInvariant();
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
-        var builder = new StringBuilder(16);
-        for (var i = 0; i < 8; i++) builder.Append(bytes[i].ToString("x2"));
-        return Path.Combine(Path.GetTempPath(), "reactor-devtools", builder + ".json");
-    }
-
-    private static void KillProcess(Process process)
-    {
-        try
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-                process.WaitForExit(5_000);
-            }
-        }
-        catch { }
     }
 }

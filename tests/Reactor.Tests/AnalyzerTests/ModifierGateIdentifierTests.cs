@@ -13,8 +13,8 @@ namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
 /// <remarks>
 /// <para>
 /// The gate groups are named by concatenating their receiver list, which makes <b>set inclusion
-/// equivalent to string prefixing</b>: <c>ControlBorderGridStack</c> ⊏
-/// <c>ControlBorderGridStackRelative</c> ⊏ <c>…RelativeText</c>. A superset gate cannot help but
+/// equivalent to string prefixing</b>: <c>ControlBorderGridStackRelative</c> ⊏
+/// <c>…RelativeText</c>. A superset gate cannot help but
 /// have a superset name, so the collision set grows with every gate added and a fix applied to one
 /// pair falls behind on the next.
 /// </para>
@@ -42,22 +42,24 @@ public class ModifierGateIdentifierTests
         var groups = ModifierGateSource.DeclaredGroups;
         var slots = ModifierGateSource.GateSlots;
 
-        // Floors measured on this table: 9 declared string[] groups, 11 gate arguments across
-        // 7 distinct identifiers. They are a non-vacuity guard, not a target — raise them when the
-        // table grows, never lower them to make a stalled reader pass.
+        // Floors measured on ModifierTable.cs + ModifierSchema.cs: 11 declared string[] groups (the
+        // poolable-type mirror and AppliedReportOrder are not gates), 9 gate arguments across
+        // 5 distinct identifiers (14 across 7 until spec 067 §13 Q4 removed the poolResetGate slot).
+        // They are a non-vacuity guard, not a target — raise them when the table grows, never lower
+        // them to make a stalled reader pass.
         Assert.True(
             groups.Count >= 9,
-            $"Only {groups.Count} string[] gate groups were read out of ModifierTable.cs; expected at " +
+            $"Only {groups.Count} string[] gate groups were read out of ModifierTable.cs and ModifierSchema.cs; expected at " +
             "least 9. The declaration reader has probably stopped matching — fix it rather than " +
             "lowering this floor.");
         Assert.True(
-            slots.Count >= 11,
-            $"Only {slots.Count} controlGate/poolResetGate arguments were read out of " +
-            "ModifierTable.Properties; expected at least 11. The entry reader has probably stopped " +
+            slots.Count >= 9,
+            $"Only {slots.Count} controlGate arguments were read out of " +
+            "ModifierTable.Properties and ModifierSchema.Slots; expected at least 9. The entry reader has probably stopped " +
             "matching — fix it rather than lowering this floor.");
         Assert.True(
-            slots.Select(slot => slot.Identifier).Distinct(StringComparer.Ordinal).Count() >= 7,
-            "Fewer than 7 distinct gate identifiers were read; the reader has probably stopped " +
+            slots.Select(slot => slot.Identifier).Distinct(StringComparer.Ordinal).Count() >= 5,
+            "Fewer than 5 distinct gate identifiers were read; the reader has probably stopped " +
             "matching.");
 
         // Set-equality is how a name is resolved back to a gate everywhere below, so it has to
@@ -123,7 +125,7 @@ public class ModifierGateIdentifierTests
 
         Assert.True(
             problems.Count == 0,
-            "The ModifierTable.cs gate reader has drifted from the typed table it is supposed to " +
+            "The ModifierTable.cs / ModifierSchema.cs gate reader has drifted from the typed table it is supposed to " +
             "mirror, so every text-matching fact below would be measuring the wrong thing:\n  " +
             string.Join("\n  ", problems));
     }
@@ -140,14 +142,11 @@ public class ModifierGateIdentifierTests
         foreach (var (name, types) in ModifierGateSource.DeclaredGroups
                      .OrderBy(group => group.Key, StringComparer.Ordinal))
         {
-            var union = new HashSet<string>(StringComparer.Ordinal);
-
             foreach (var slot in ModifierGateSource.SlotNames)
             {
                 var matched = ModifierGateSource.MatchAnchored(slot, name);
                 var typed = PropertiesCarrying(slot, types);
                 selected += matched.Count;
-                union.UnionWith(typed);
 
                 if (!matched.SetEquals(typed))
                 {
@@ -156,20 +155,11 @@ public class ModifierGateIdentifierTests
                         $"[{Join(matched)}] but the typed gate is carried by [{Join(typed)}]");
                 }
             }
-
-            // The alternation the issue's suggested fix is written with, over both slots at once.
-            var either = ModifierGateSource.MatchAnchored(ModifierGateSource.AnySlot, name);
-            if (!either.SetEquals(union))
-            {
-                problems.Add(
-                    $"either-slot '{name}': anchored matching selects [{Join(either)}] but the typed " +
-                    $"gate is carried by [{Join(union)}]");
-            }
         }
 
         Assert.True(
             problems.Count == 0,
-            "Anchored gate matching disagrees with ModifierTable's typed ControlGate/PoolResetGate, " +
+            "Anchored gate matching disagrees with ModifierTable's typed ControlGate, " +
             "which is the authority. Either the matcher is wrong, or an entry is written in a shape " +
             "it cannot see (a positional argument, a trailing comment inside the call):\n  " +
             string.Join("\n  ", problems));
@@ -370,12 +360,14 @@ public class ModifierGateIdentifierTests
             StringComparer.Ordinal);
 
     private static string TypedMemberName(string slot) =>
-        slot == ModifierGateSource.ControlGate ? nameof(ModifierInfo.ControlGate) : nameof(ModifierInfo.PoolResetGate);
+        slot == ModifierGateSource.ControlGate
+            ? nameof(ModifierInfo.ControlGate)
+            : throw new ArgumentOutOfRangeException(nameof(slot), slot, "Unknown gate slot.");
 
     private static string[]? TypedGate(string property, string slot) =>
         !ModifierTable.Properties.TryGetValue(property, out var info) ? null
             : slot == ModifierGateSource.ControlGate ? info.ControlGate
-            : info.PoolResetGate;
+            : throw new ArgumentOutOfRangeException(nameof(slot), slot, "Unknown gate slot.");
 
     /// <summary>Properties whose typed gate in <paramref name="slot"/> is exactly these types.</summary>
     private static ISet<string> PropertiesCarrying(string slot, IReadOnlyList<string> types) =>

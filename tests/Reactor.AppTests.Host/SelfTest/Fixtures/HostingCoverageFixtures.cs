@@ -544,20 +544,32 @@ internal static class HostingCoverageFixtures
         public override async Task RunAsync()
         {
             string? current = "Counter";
-            using var server = new PreviewCaptureServer(H.Window.DispatcherQueue, H.Window, fps: 3)
-            {
-                GetComponents = () => ["Counter", "Todo"],
-                GetCurrentComponent = () => current,
-                SwitchComponent = name =>
+            // Issue #1718: the first loopback listener in a process has stalled for tens of
+            // seconds on hosted runners. The runner's warm-up normally pays that cost; in case
+            // it couldn't, the port probe and Start run off the UI thread here, and they share
+            // one deadline with every request below, so a stall fails this fixture instead of
+            // hanging the dispatcher or outlasting the runner's 30 s fixture timeout. The
+            // constructor stays on the UI thread (it creates a dispatcher timer and reads the
+            // window handle); its own port probe is then warm.
+            using var deadline = new FixtureDeadline();
+            await LoopbackHttp.RunWithinAsync(LoopbackHttpListener.ProbeFreePort, deadline.Remaining, "Preview capture server port probe");
+            using var server = await LoopbackHttp.StartWithinAsync(
+                new PreviewCaptureServer(H.Window.DispatcherQueue, H.Window, fps: 3)
                 {
-                    if (name is not ("Counter" or "Todo")) return false;
-                    current = name;
-                    return true;
+                    GetComponents = () => ["Counter", "Todo"],
+                    GetCurrentComponent = () => current,
+                    SwitchComponent = name =>
+                    {
+                        if (name is not ("Counter" or "Todo")) return false;
+                        current = name;
+                        return true;
+                    },
                 },
-            };
-            server.Start();
+                s => s.Start(),
+                deadline.Remaining,
+                "Preview capture server start");
 
-            using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{server.Port}/") };
+            using var client = LoopbackHttp.CreateClient(server.Port, deadline: deadline);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", server.AuthToken);
 
             using var status = await client.GetAsync("status");
@@ -605,7 +617,7 @@ internal static class HostingCoverageFixtures
             using var missingPath = await client.GetAsync("missing");
             H.Check("Preview_MissingPath404", missingPath.StatusCode == HttpStatusCode.NotFound);
 
-            using var noAuth = new HttpClient { BaseAddress = client.BaseAddress };
+            using var noAuth = LoopbackHttp.CreateClient(server.Port, deadline: deadline);
             using var unauthorized = await noAuth.GetAsync("status");
             H.Check("Preview_Unauthorized401", unauthorized.StatusCode == HttpStatusCode.Unauthorized);
 

@@ -47,8 +47,8 @@ internal static class OverlayLifecycle
     // by the placeholder, so entries die with it.
     //
     // A side table rather than a ReactorState slot, matching how every other
-    // rare, feature-local native association is stored (Reconciler._dndStates,
-    // Reconciler._gestureStates, Reconciler.s_inlineUiExtentPins): ReactorState
+    // rare, feature-local native association is stored (DragDropDispatch._dndStates,
+    // GestureDispatch._gestureStates, Reconciler.s_inlineUiExtentPins): ReactorState
     // is allocated for every native element in the tree, and its slots are all
     // Reactor abstractions rather than concrete WinUI control types. StackPanel
     // is poolable, so the placeholder can be recycled into an unrelated element
@@ -498,8 +498,7 @@ internal static class OverlayLifecycle
         flyout.ClearValue(FlyoutOwnerProperty);
         if (flyout is WinUI.Flyout contentFlyout)
         {
-            if (contentFlyout.Content is UIElement content) reconciler.UnmountChild(content);
-            contentFlyout.Content = null;
+            reconciler.UnmountFlyoutContent(contentFlyout);
             if (contentFlyout.OverlayInputPassThroughElement is UIElement passThrough) reconciler.UnmountChild(passThrough);
             contentFlyout.OverlayInputPassThroughElement = null;
         }
@@ -547,6 +546,9 @@ internal static class OverlayLifecycle
         {
             var replacement = reconciler.Update(o.Target, n.Target, targetControl, requestRerender);
             if (replacement is not null) updated = replacement;
+            // Markdown selection reconciles a different native child, whose shallow skip
+            // cannot consume this target's pending release. Finish it before Flyout setters.
+            else reconciler.ReleaseDeferredFlyoutForeground(targetControl);
         }
         else
         {
@@ -716,6 +718,7 @@ internal static class OverlayLifecycle
         {
             var replacement = reconciler.Update(o.Target, n.Target, targetControl, requestRerender);
             if (replacement is not null) updated = replacement;
+            else reconciler.ReleaseDeferredFlyoutForeground(targetControl);
         }
         else
         {
@@ -838,6 +841,7 @@ internal static class OverlayLifecycle
         {
             var replacement = reconciler.Update(o.Target, n.Target, targetControl, requestRerender);
             if (replacement is not null) updated = replacement;
+            else reconciler.ReleaseDeferredFlyoutForeground(targetControl);
         }
         else
         {

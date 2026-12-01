@@ -16,30 +16,32 @@ namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
 
 /// <summary>
 /// Cross-source consistency tests for <see cref="PoolResetSetAnalyzer"/>
-/// (<c>REACTOR_POOL_001</c>). Catches drift between three files:
+/// (<c>REACTOR_MOD_002</c>) against the pool. Catches drift between three files:
 ///
 ///   1. <c>src/Reactor/Core/ElementPool.cs</c> — the reset list in
 ///      <c>CleanElement(FrameworkElement)</c>, covering both the FE instance
 ///      properties and the attached properties it clears.
-///   2. <c>src/Reactor/Elements/ElementExtensions.cs</c> — the modifier methods
-///      that survive pool reset.
-///   3. <c>src/Reactor.Analyzers/ModifierTable.cs</c> — the pool-reset half of
-///      <c>Properties</c> (surfaced as <c>TrappedProperties</c>) and
-///      <c>AttachedProperties</c> (surfaced as <c>TrappedAttachedProperties</c>).
+///   2. <c>src/Reactor/Elements/ElementExtensions.cs</c> — the modifier methods.
+///   3. <c>src/Reactor.Analyzers/ModifierTable.cs</c> — the common-modifier rows of
+///      <c>Properties</c> and <c>AttachedProperties</c>.
 ///
-/// The bug we're guarding against: someone adds a new property reset to
-/// <c>CleanElement</c> (because pooled controls were leaking that prop into
-/// the next mount), there is already a modifier with the same name, but
-/// nobody updates the analyzer — so <c>.Set(fe => fe.NewProp = ...)</c>
-/// still silently loses values and there's no warning at edit time. The
-/// invariant test below fails in that scenario and tells the developer
-/// exactly what to add.
+/// Two directions. Every attached row the analyzer maps must be cleared by <c>CleanElement</c>,
+/// so a pooled control never hands a modifier-written value to its next renter (the instance
+/// rows are covered by <c>ModifierUnsetClearValueTests.Every_Pool_Reset_Modifier_Is_Cleared_By_CleanElement</c>). And every property <c>CleanElement</c> clears that has a modifier must be classified,
+/// so <c>.Set(fe => fe.NewProp = ...)</c> is offered the modifier at edit time.
 /// </summary>
+/// <remarks>
+/// These used to pin <c>REACTOR_POOL_001</c>, which claimed a <c>.Set</c> write to a cleared
+/// property is lost on pool reuse. It is not (see
+/// <see cref="Every_Reset_Property_With_Matching_Modifier_Is_Classified"/>), so that id was
+/// retired (spec 067 §13 Q4) and every row reports <c>REACTOR_MOD_002</c>. The
+/// <c>CleanElement</c> facts did not change, and stay asserted here.
+/// </remarks>
 public class PoolResetSetConsistencyTests
 {
     /// <summary>
     /// FE properties that <c>CleanElement</c> resets but that we intentionally
-    /// do NOT include in <see cref="PoolResetSetAnalyzer.TrappedProperties"/>.
+    /// do NOT map in <see cref="ModifierTable.Properties"/>.
     /// Add a new entry here (with a comment explaining why) only when the
     /// property genuinely has no clean modifier-based replacement.
     /// </summary>
@@ -48,7 +50,7 @@ public class PoolResetSetConsistencyTests
         {
             // Modifier is .IsVisible(bool); .Set(...) writes Visibility (enum).
             // The codefix needs an enum→bool translation, so it stays out of the
-            // POOL_001 auto-fix set. It is instead handled by REACTOR_VIS_001 — a
+            // MOD_002 auto-fix set. It is instead handled by REACTOR_VIS_001 — a
             // separate descriptor on PoolResetSetAnalyzer with its own
             // SetVisibilityCodeFix — so it deliberately remains excluded here.
             { "Visibility", "different signature (enum vs bool); handled by REACTOR_VIS_001 + SetVisibilityCodeFix" },
@@ -77,32 +79,28 @@ public class PoolResetSetConsistencyTests
             { "XYFocusRight", "modifier takes ElementRef, not FrameworkElement" },
         };
 
-    [Fact]
-    public void Every_TrappedProperty_Is_Reset_In_CleanElement()
-    {
-        var resetProps = ReadResetProperties();
-
-        foreach (var prop in PoolResetSetAnalyzer.TrappedProperties.Keys)
-        {
-            Assert.True(
-                resetProps.Contains(prop),
-                $"'{prop}' is in PoolResetSetAnalyzer.TrappedProperties but is " +
-                $"NOT reset in ElementPool.CleanElement. Either remove it from " +
-                $"TrappedProperties or add a reset for it in CleanElement.");
-        }
-    }
+    /// <summary>
+    /// The <see cref="ModifierTable.Properties"/> rows backed by a common modifier, i.e. those
+    /// with a slot in <see cref="Microsoft.UI.Reactor.Analyzers.Modifiers.ModifierSchema"/>.
+    /// Type-specific rows (<c>TextWrapping</c>, <c>Stretch</c>, …) are written by their own
+    /// handlers, not <c>ApplyModifiers</c>, so the pool-reset fact below is not theirs to make.
+    /// </summary>
+    private static Dictionary<string, string> CommonModifierRows() =>
+        ModifierTable.Properties
+            .Where(entry => Microsoft.UI.Reactor.Analyzers.Modifiers.ModifierSchema.Find(entry.Key) is not null)
+            .ToDictionary(entry => entry.Key, entry => entry.Value.Modifier, StringComparer.Ordinal);
 
     [Fact]
-    public void Every_TrappedProperty_Has_A_Matching_Modifier()
+    public void Every_Common_Modifier_Row_Has_A_Matching_Modifier()
     {
         var modifierNames = ReadModifierNames();
 
-        foreach (var (prop, modifier) in PoolResetSetAnalyzer.TrappedProperties)
+        foreach (var (prop, modifier) in CommonModifierRows())
         {
             Assert.True(
                 modifierNames.Contains(modifier),
                 $"'{prop}' maps to modifier '.{modifier}(...)' in " +
-                $"PoolResetSetAnalyzer.TrappedProperties, but no such " +
+                $"ModifierTable.Properties, but no such generic " +
                 $"extension method exists in ElementExtensions.cs. The " +
                 $"codefix would produce code that doesn't compile.");
         }
@@ -124,10 +122,10 @@ public class PoolResetSetConsistencyTests
     /// <c>Viewbox</c> or <c>ProgressRing</c>.
     /// </para>
     /// <para>
-    /// <b>Classification, not severity.</b> This deliberately does not require
-    /// <c>poolReset: true</c>, which is what an earlier draft of the #1193 fix did — it would have
-    /// promoted fifteen properties from MOD_002 (Info) to POOL_001 (Warning), a build break for
-    /// consumers on <c>TreatWarningsAsErrors</c>, on a premise the code does not support.
+    /// <b>Classification, not severity.</b> An earlier draft of the #1193 fix required the
+    /// stronger <c>REACTOR_POOL_001</c> (Warning) for every reset property instead. That premise
+    /// does not hold, which is also why <c>REACTOR_POOL_001</c> itself was later retired
+    /// (spec 067 §13 Q4).
     /// <c>CleanElement</c> runs on pool <em>return</em>, and the next mount re-applies setters:
     /// <c>DescriptorHandler.Mount</c> rents the control and ends in <c>ApplySetters</c>, and
     /// <c>Element.SettersEqual</c> keeps any element carrying setters on the Update path, which
@@ -180,16 +178,16 @@ public class PoolResetSetConsistencyTests
     }
 
     /// <summary>
-    /// Table-driven exercise of every entry in <see cref="PoolResetSetAnalyzer.TrappedProperties"/>:
+    /// Table-driven exercise of every common-modifier row in <see cref="ModifierTable.Properties"/>:
     /// for each, prove the analyzer fires on the corresponding <c>.Set</c>
     /// lambda. This keeps the regular-test count growing automatically as
     /// new entries land, instead of relying on hand-written per-prop tests.
     /// </summary>
     [Theory]
-    [MemberData(nameof(AllTrappedProperties))]
-    public async Task Analyzer_Fires_For_Every_TrappedProperty(string propName, string modifierName)
+    [MemberData(nameof(AllCommonModifierRows))]
+    public async Task Analyzer_Fires_For_Every_Common_Modifier_Row(string propName, string modifierName)
     {
-        _ = modifierName; // not consumed here; pinned by Every_TrappedProperty_Has_A_Matching_Modifier
+        _ = modifierName; // not consumed here; pinned by Every_Common_Modifier_Row_Has_A_Matching_Modifier
         var stubs = BuildStubs();
         // A concrete value, not `default!`: the analyzer deliberately skips null/default
         // right-hand sides (ApplyModifiers treats a null modifier value as "no modifier
@@ -202,7 +200,7 @@ class C
     void M()
     {{
         var el = new FakeElement();
-        {{|REACTOR_POOL_001:el.Set(fe => fe.{propName} = ""v"")|}};
+        {{|REACTOR_MOD_002:el.Set(fe => fe.{propName} = ""v"")|}};
     }}
 }}";
 
@@ -212,25 +210,26 @@ class C
         }.RunAsync(TestContext.Current.CancellationToken);
     }
 
-    public static IEnumerable<object[]> AllTrappedProperties() =>
-        PoolResetSetAnalyzer.TrappedProperties
+    public static IEnumerable<object[]> AllCommonModifierRows() =>
+        CommonModifierRows()
             .Select(kvp => new object[] { kvp.Key, kvp.Value });
 
     // ── Attached properties ──────────────────────────────────────────────────
 
     [Fact]
-    public void Every_TrappedAttachedProperty_Is_Reset_In_CleanElement()
+    public void Every_Attached_Row_Is_Reset_In_CleanElement()
     {
         var resetAttached = ReadResetAttachedProperties();
 
-        foreach (var key in PoolResetSetAnalyzer.TrappedAttachedProperties.Keys)
+        foreach (var key in ModifierTable.AttachedProperties.Keys)
         {
             Assert.True(
                 resetAttached.Contains(key),
                 $"'{key}' is in ModifierTable.AttachedProperties but is NOT cleared in " +
-                "ElementPool.CleanElement's FE-common block. REACTOR_POOL_001 claims the " +
-                "write is lost on pool return; if it isn't, the diagnostic is wrong. Either " +
-                "drop the entry or add the ClearValue for it in CleanElement.");
+                "ElementPool.CleanElement or its generated Reset*Modifiers helpers, so a pooled control " +
+                "would hand the modifier-written value to its next renter. Declare the modifier's " +
+                "receiver in ModifierSchema and run tools/Reactor.ModifierGen (a property no modifier " +
+                "writes gets a hand-written clear in CleanElement), or drop the entry.");
         }
     }
 
@@ -245,7 +244,7 @@ class C
         // .Landmark, FlexPanel.Grow -> .Flex(grow:)), so a name-matching filter would let a
         // new reset slip through unnoticed. Every attached ClearValue must be classified.
         var resetAttached = ReadResetAttachedProperties();
-        var tracked = PoolResetSetAnalyzer.TrappedAttachedProperties.Keys;
+        var tracked = ModifierTable.AttachedProperties.Keys;
 
         var missing = resetAttached
             .Where(key => !tracked.Contains(key))
@@ -268,7 +267,7 @@ class C
             "These attached properties are cleared in ElementPool.CleanElement but are in " +
             "neither ModifierTable.AttachedProperties nor DeliberatelyExcludedAttached: " +
             $"[{string.Join(", ", missing)}]. " +
-            "Either map them (so REACTOR_POOL_001 fires on '.Set(fe => Owner.SetPROP(fe, ...))'), " +
+            "Either map them (so REACTOR_MOD_002 fires on '.Set(fe => Owner.SetPROP(fe, ...))'), " +
             "or exclude them with a documented reason." +
             (mixedOwner.Count == 0
                 ? string.Empty
@@ -344,9 +343,9 @@ class C
     /// <remarks>
     /// <para>
     /// The two tables answer different questions and a key in both is wrong in <em>either</em>
-    /// direction, which is why owner membership — not <see cref="IsAttachedReset"/> — is the
-    /// predicate. If the property has a static <c>Owner.SetPROP</c>, the probe calls it attached,
-    /// <c>REACTOR_POOL_001</c> can match a <c>.Set(...)</c> write to it, and it belongs in
+    /// direction, which is why owner membership — not <see cref="CleanElementScan.IsAttachedReset(string, string)"/>
+    /// — is the predicate. If the property has a static <c>Owner.SetPROP</c>, the probe calls it attached,
+    /// <c>REACTOR_MOD_002</c> can match a <c>.Set(...)</c> write to it, and it belongs in
     /// <c>AttachedProperties</c> where the analyzer will use it. If it has none, the probe calls it
     /// an instance DP, it never reaches the attached scan at all, and the row suppresses nothing.
     /// </para>
@@ -609,14 +608,14 @@ class C
 
     /// <summary>
     /// Table-driven exercise of every entry in
-    /// <see cref="PoolResetSetAnalyzer.TrappedAttachedProperties"/>: for each, prove the
+    /// <see cref="ModifierTable.AttachedProperties"/>: for each, prove the
     /// analyzer fires on <c>.Set(fe =&gt; Owner.SetPROP(fe, value))</c>. Each owner is stubbed
     /// in its <em>real</em> namespace, so this also pins the namespace check positively — the
     /// negative half lives in <c>PoolResetSetAnalyzerTests</c>.
     /// </summary>
     [Theory]
-    [MemberData(nameof(AllTrappedAttachedProperties))]
-    public async Task Analyzer_Fires_For_Every_TrappedAttachedProperty(string key, string modifierName)
+    [MemberData(nameof(AllAttachedRows))]
+    public async Task Analyzer_Fires_For_Every_Attached_Row(string key, string modifierName)
     {
         _ = modifierName; // pinned by ModifierTableIntegrityTests against the real DSL.
         var info = ModifierTable.AttachedProperties[key];
@@ -626,7 +625,7 @@ class C
     void M()
     {{
         var el = new FakeElement();
-        {{|REACTOR_POOL_001:el.Set(fe => {info.OwnerNamespace}.{info.Owner}.{info.Setter}(fe, ""v""))|}};
+        {{|REACTOR_MOD_002:el.Set(fe => {info.OwnerNamespace}.{info.Owner}.{info.Setter}(fe, ""v""))|}};
     }}
 }}";
 
@@ -636,9 +635,9 @@ class C
         }.RunAsync(TestContext.Current.CancellationToken);
     }
 
-    public static IEnumerable<object[]> AllTrappedAttachedProperties() =>
-        PoolResetSetAnalyzer.TrappedAttachedProperties
-            .Select(kvp => new object[] { kvp.Key, kvp.Value });
+    public static IEnumerable<object[]> AllAttachedRows() =>
+        ModifierTable.AttachedProperties
+            .Select(kvp => new object[] { kvp.Key, kvp.Value.Modifier });
 
     /// <summary>
     /// Stub preamble declaring every attached owner named by
@@ -682,16 +681,15 @@ using Microsoft.UI.Reactor;
 
 namespace Microsoft.UI.Xaml.Controls
 {{
-    // The .Set receiver has to be a control ElementPool actually recycles: REACTOR_POOL_001
-    // claims the attached write is cleared on pool return, which is only true of one.
-    public class Button {{ }}
+    // Not a Button: AttachedModifierInfo.ExcludedReceivers drops the FlyoutBase row there.
+    public class TextBlock {{ }}
 }}
 
 namespace Microsoft.UI.Reactor
 {{
     public class FakeElement
     {{
-        public FakeElement Set(Action<Microsoft.UI.Xaml.Controls.Button> configure) {{ configure(new Microsoft.UI.Xaml.Controls.Button()); return this; }}
+        public FakeElement Set(Action<Microsoft.UI.Xaml.Controls.TextBlock> configure) {{ configure(new Microsoft.UI.Xaml.Controls.TextBlock()); return this; }}
     }}
 }}
 {declarations}
@@ -755,20 +753,20 @@ namespace Microsoft.UI.Reactor
 
     /// <summary>
     /// Build a stub C# preamble that declares <c>FakeElement</c> with a
-    /// public field for every property in <c>TrappedProperties</c>, so the
+    /// public field for every row in <see cref="CommonModifierRows"/>, so the
     /// table-driven analyzer test can compile uniformly. Uses <c>object?</c>
     /// fields with <c>default!</c> assignment — analyzer matches on syntax,
     /// not types, so this is sufficient.
     /// </summary>
     /// <remarks>
-    /// One exception to "syntax, not types": a trapped property that also declares a
+    /// One exception to "syntax, not types": a row that also declares a
     /// <c>ControlGate</c> (Padding / CornerRadius / BorderThickness / BorderBrush /
-    /// Background, since issue #985) is only reported when the <c>.Set</c> lambda
+    /// Background since issue #985, and the fonts) is only reported when the <c>.Set</c> lambda
     /// parameter's type inherits from one of the gate's control types in
-    /// <c>Microsoft.UI.Xaml.Controls</c>. <c>FakeElement</c> therefore derives from a stub
-    /// <c>Control</c>, which satisfies every gate currently declared on a pool-reset row.
+    /// <c>Microsoft.UI.Xaml.Controls</c>. <c>FakeElement</c> therefore configures a stub
+    /// <c>Button : Control</c>, which satisfies every gate currently declared on a common row.
     /// Without it the analyzer would stop firing for those rows and
-    /// <c>Analyzer_Fires_For_Every_TrappedProperty</c> would fail loudly, because it asserts
+    /// <c>Analyzer_Fires_For_Every_Common_Modifier_Row</c> would fail loudly, because it asserts
     /// the diagnostic is <em>present</em> — that positive shape is what keeps a lost gate
     /// from reading as a pass. Keep the marker, keep the base type.
     /// </remarks>
@@ -776,7 +774,7 @@ namespace Microsoft.UI.Reactor
     {
         var fields = string.Join(
             "\n    ",
-            PoolResetSetAnalyzer.TrappedProperties.Keys
+            CommonModifierRows().Keys
                 .Select(p => $"public object? {p};"));
 
         return $@"
@@ -790,9 +788,7 @@ namespace Microsoft.UI.Xaml.Controls
 {{
     public class Control {{ }}
 
-    // The .Set receiver has to be a control ElementPool actually recycles, because that is
-    // exactly what REACTOR_POOL_001 asserts. Button is in PoolableTypes and derives Control,
-    // so it also satisfies every control gate these trapped properties declare.
+    // Button derives Control, so it satisfies every control gate these rows declare.
     public class Button : Control
     {{
         {fields}

@@ -271,6 +271,8 @@ internal static class SelfTestRunner
         // before they can be re-enabled under AOT. --
         "Issue142_CustomControlPrivateDp_Renders",
         "Issue142_ThirdPartyControlPrivateDp_Renders",
+        // Mounts the same third-party control, so it needs the same provider.
+        "ThemeRefStyle_ThirdPartyStyleFallsBack",
 
         // Same root cause, for this host's own compiled page: ReactorApplication finds
         // the host's generated XamlMetaDataProvider only by reflecting over the entry
@@ -477,6 +479,11 @@ internal static class SelfTestRunner
                     // out of budget" from "this fixture broke".
                     var suiteStart = Stopwatch.GetTimestamp();
 
+                    // Issue #1718: pay the loopback HTTP path's one-time first-use cost here, off
+                    // the UI thread and outside any fixture's timeout, instead of inside whichever
+                    // network fixture runs first. A network failure there is reported, not fatal.
+                    await LoopbackWarmup.RunAsync();
+
                     int testIndex = 0;
                     bool isAot = !RuntimeFeature.IsDynamicCodeSupported;
                     var aotSkipPatterns = GetAotSkipPatterns();
@@ -532,6 +539,9 @@ internal static class SelfTestRunner
                         bool crashed = false;
                         try
                         {
+                            // Each fixture's Render waits on its own CreateHost hosts, not on
+                            // the never-disposed hosts every earlier fixture left behind.
+                            Harness.ForgetCreatedHosts();
                             var fixture = SelfTestFixtureRegistry.Create(fixtureName, harness);
                             if (fixture is null)
                             {

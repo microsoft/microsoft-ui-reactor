@@ -59,10 +59,12 @@
     CopilotCliBinaryPath at a pre-downloaded binary.
 
 .PARAMETER NuGetConfig
-    Use an explicit NuGet.Config for bootstrap restores. When omitted, bootstrap
-    uses a packagefeedproxy.microsoft.io source already present in the user's
-    NuGet.Config if it is reachable; otherwise the repo's public config remains
-    in effect.
+    Use an explicit NuGet.Config for bootstrap restores and the Windows App SDK
+    template install. When omitted, bootstrap uses a packagefeedproxy.microsoft.io
+    source already present in the user's NuGet.Config if it is reachable;
+    otherwise the repo's public config remains in effect. With either feed, the
+    template install runs from a temporary folder outside the repo, which holds a
+    copy of this config and is deleted afterwards.
 
 .PARAMETER WinAppSdkTemplatesVersion
     Pin the Windows App SDK template pack to an explicit version, passed through
@@ -274,32 +276,17 @@ if ($nugetSelection) {
     Write-Dbg 'No reachable configured NuGet proxy detected; using the repo nuget.config'
 }
 
-function Get-ResolvedDotnetSdkVersion {
-    $sdkVersion = (& dotnet --version 2>$null | Select-Object -First 1)
-    $rc = $LASTEXITCODE
-    $global:LASTEXITCODE = 0
-    if ($rc -ne 0 -or [string]::IsNullOrWhiteSpace($sdkVersion)) { return $null }
-    return $sdkVersion.Trim()
-}
-
 function Get-VsExtensionSkipReason {
     param([Parameter(Mandatory)]$VsInstance)
 
-    $sdkVersion = Get-ResolvedDotnetSdkVersion
-    if (-not $sdkVersion -or $sdkVersion -notmatch '^(\d+)\.(\d+)\.(\d+)') { return $null }
-
-    $sdkMajor = [int]$Matches[1]
-    $sdkPatch = [int]$Matches[3]
-    $sdkRequiresMsBuild18 = ($sdkMajor -gt 10) -or ($sdkMajor -eq 10 -and $sdkPatch -ge 300)
-    if (-not $sdkRequiresMsBuild18) { return $null }
-
+    # The VSIX manifest targets [18.0,19.0): the extension supports Visual Studio 2026 only.
     $vsVersion = [string]$VsInstance.installationVersion
     if ($vsVersion -notmatch '^(\d+)\.') { return $null }
 
     $vsMajor = [int]$Matches[1]
     if ($vsMajor -ge 18) { return $null }
 
-    return "Visual Studio $vsVersion uses MSBuild 17.x, but this checkout resolves .NET SDK $sdkVersion, which requires MSBuild 18+ for desktop VSIX builds."
+    return "The Reactor Preview extension supports Visual Studio 2026 (18.0+) only, but the newest instance with the 'Visual Studio extension development' workload is $vsVersion."
 }
 
 # Windows App SDK runtime — recommended for samples, perf-tests, and any
@@ -553,6 +540,20 @@ Invoke-ReactorWithRestoreEnvironment `
 if ($cliPackExit -ne 0) { Fail 'dotnet pack failed for Reactor.Cli' }
 Write-Ok "Packed Microsoft.UI.Reactor.Cli -> $feed"
 
+# When the Copilot runtime download fails, the pack still succeeds with warning
+# REACTORCLI001 (issue #1133). Say so here, where it can't scroll past unnoticed.
+$cliPackage = Join-Path $feed "Microsoft.UI.Reactor.Cli.$cliLocalVersion.nupkg"
+if (Test-Path -LiteralPath $cliPackage) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($cliPackage)
+    try { $hasRuntime = [bool]($zip.Entries.FullName -match '/runtimes/[^/]+/native/copilot\.exe$') } finally { $zip.Dispose() }
+    if (-not $hasRuntime) {
+        Write-Host '    [warn] mur was packed without the Copilot runtime (see REACTORCLI001 above).' -ForegroundColor Yellow
+        Write-Host '           `mur loc translate` will use COPILOT_CLI_PATH or an installed Copilot CLI' -ForegroundColor Yellow
+        Write-Host '           (winget install GitHub.Copilot); rerun bootstrap with network access to bundle it.' -ForegroundColor Yellow
+    }
+}
+
 # ---------------------------------------------------------------------------
 # 3. Install / update the global tool
 # ---------------------------------------------------------------------------
@@ -740,9 +741,21 @@ if ($SkipTemplates) {
         # Invoke the resolved path, not a bare `winapp`: Get-WinAppCliPath also
         # accepts the app-execution alias, which exists on disk without always
         # being resolvable through this process's PATH.
-        Write-Dbg "$winAppExe $($winAppNewArgs -join ' ')"
-        & $winAppExe @winAppNewArgs | Out-Null
-        $templatesExit = $LASTEXITCODE
+        #
+        # `dotnet new install` (run by winapp) reads NuGet config from its working
+        # directory, so from the repo root it would use the repo nuget.config and
+        # ignore the selected feed (issue #1508). With a selected feed, run it from
+        # a folder outside the repo whose nuget.config names that feed.
+        Invoke-ReactorInTemplateInstallDirectory `
+            -NuGetConfig $effectiveNuGetConfig `
+            -NuGetSource $effectiveNuGetSource `
+            -SourceKey $(if ($nugetSelection) { $nugetSelection.SourceKey } else { $null }) `
+            -GlobalJson (Join-Path $repoRoot 'global.json') `
+            -ExitCode ([ref]$templatesExit) `
+            -Action {
+            Write-Dbg "$winAppExe $($winAppNewArgs -join ' ') (in $((Get-Location).Path))"
+            & $winAppExe @winAppNewArgs | Out-Null
+        }
     }
     # Exit 2 is bootstrap's own "winapp unavailable" marker above. Treat it the
     # same way as an installed-but-unusable pack: not an install failure, because
@@ -875,7 +888,7 @@ if ($SkipVsExtension) {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path -LiteralPath $vswhere)) {
         Write-Host '    [skip] vswhere.exe not found - Visual Studio is not installed. The framework + mur + template + plugin are still ready.' -ForegroundColor Yellow
-        Write-Host "           To install the preview extension later, install VS 2022/2026 with the 'Visual Studio extension development' workload, then re-run ./bootstrap.ps1."
+        Write-Host "           To install the preview extension later, install Visual Studio 2026 with the 'Visual Studio extension development' workload, then re-run ./bootstrap.ps1."
     } else {
         # `-requires Microsoft.VisualStudio.Workload.VisualStudioExtension` filters to
         # instances that have the VSIX-development workload (desktop MSBuild + VSSDK
@@ -902,7 +915,7 @@ if ($SkipVsExtension) {
                 $skipReason = Get-VsExtensionSkipReason $target
                 if ($skipReason) {
                     Write-Host "    [skip] $skipReason" -ForegroundColor Yellow
-                    Write-Host "           Install Visual Studio 2026 / MSBuild 18+ to build and install the optional Reactor Preview VSIX from bootstrap."
+                    Write-Host "           Install Visual Studio 2026 with that workload to build and install the optional Reactor Preview VSIX from bootstrap."
                 } else {
                     # Reinstall-Vsix.ps1 chains Build-Vsix.ps1 (desktop MSBuild build) then
                     # the VSIXInstaller against the per-user data dir, plus a synchronous

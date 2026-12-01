@@ -32,7 +32,7 @@ This project has adopted the [Microsoft Open Source Code of Conduct](https://ope
 - Windows App SDK 2.2 or newer — restored automatically from NuGet, no manual install required
   (the pinned floor lives in `WindowsAppSDKVersion` / `WindowsAppSDKWinUIVersion` in
   `Directory.Build.props`)
-- Visual Studio 2022 (17.8+) or VS Code with C# Dev Kit
+- Visual Studio 2026 or VS Code with C# Dev Kit
 
 > **Windows App SDK packages:** The right package is injected centrally by `Directory.Build.targets` based on each project's shape: framework-dependent projects — **libraries and apps alike**, including the shipped `Microsoft.UI.Reactor` — reference the lean `Microsoft.WindowsAppSDK.WinUI` sub-package plus `Microsoft.WindowsAppSDK.Runtime` (a library's dependencies become its consumers', and without Runtime the SDK silently builds a consumer app self-contained); **self-contained / MSIX** projects keep the full `Microsoft.WindowsAppSDK` metapackage (it bundles the runtime + DWriteCore redist). The metapackage's AI/ML/Widgets/DWrite slices are otherwise unused. Versions are pinned in `Directory.Build.props` (`WindowsAppSDKWinUIVersion` and `WindowsAppSDKVersion`) — update them there to change the version for every project at once.
 
@@ -48,6 +48,238 @@ This project has adopted the [Microsoft Open Source Code of Conduct](https://ope
 > itself check out long paths, but the Windows App SDK build tools still require
 > the short checkout path. See
 > [issue #678](https://github.com/microsoft/microsoft-ui-reactor/issues/678).
+
+---
+
+## Setting up a source checkout
+
+Clone the repository to a short path such as `C:\src\` and enter the checkout.
+If you already use the release skill kit, follow the [PATH setup below](#use-the-source-built-mur-alongside-the-release-kit) before running bootstrap.
+
+```powershell
+git clone https://github.com/microsoft/microsoft-ui-reactor.git
+cd microsoft-ui-reactor
+```
+
+Run bootstrap from the checkout. This command starts a child PowerShell process
+with an execution-policy override for that run.
+
+```powershell
+& (Get-Process -Id $PID).Path -ExecutionPolicy Bypass -File .\bootstrap.ps1
+```
+
+If the source-built `mur` is unavailable in the terminal that launched
+bootstrap, [apply the session PATH setup below](#use-the-source-built-mur-alongside-the-release-kit).
+
+Rerun bootstrap to rebuild and install `mur` from the current checkout and
+refresh the local framework packages. Pass `-SkipMurInstall` to pack the CLI
+without installing it.
+
+`bootstrap.ps1` does these steps, in order:
+
+1. Checks for the .NET 11 SDK and the .NET 10 Desktop runtime, and installs them with winget if they are missing. It also checks the Windows App Runtime and the `winapp` CLI that the E2E tests use.
+2. Packs the `mur` CLI (`src/Reactor.Cli`) and installs it as a .NET global tool in `~/.dotnet/tools`.
+3. Runs `mur pack-local`, which packs the framework from your working tree into `local-nupkgs/`.
+4. Installs the Windows App SDK template pack (`Microsoft.WindowsAppSDK.WinUI.CSharp.Templates`), which provides `dotnet new reactor`.
+5. Installs the Reactor agent plugin under `~/.claude/plugins/reactor` (a symlink when allowed, a copy otherwise). Skip it with `-SkipPlugin`.
+6. Builds and installs the Reactor Visual Studio preview extension, if Visual Studio has the *Visual Studio extension development* workload. Skip it with `-SkipVsExtension`.
+
+Run `Get-Help ./bootstrap.ps1 -Detailed` for the other switches.
+
+Apps created with `dotnet new reactor` reference the public `Microsoft.UI.Reactor` package from NuGet.org. To make a scaffolded app use the package you built from source, pass `--reactor-version 0.0.0-local`. Only need the framework package? Reference `Microsoft.UI.Reactor` from NuGet.org and skip the bootstrap.
+
+The optional `Microsoft.UI.Reactor.Advanced` and `Microsoft.UI.Reactor.Devtools` packages always have the same version as `Microsoft.UI.Reactor` when we publish them. Release owners: read the [release runbook](docs/contributing/release-runbook.md) before you tag a new version.
+
+### Use the source-built `mur` alongside the release kit
+
+By default, the release kit installer prepends its `bin\<arch>` directory to
+your user PATH. To give the source-built `mur` precedence, put the .NET global
+tool directory first in the PowerShell session that will start bootstrap or run
+contributor commands.
+
+```powershell
+$env:Path = "$env:USERPROFILE\.dotnet\tools;$env:Path"
+```
+
+Once the source-built tool is installed, run `Get-Command mur` and confirm
+that it resolves to `~/.dotnet/tools/mur.exe`. Use that check before running
+commands such as `mur pack-local`, `mur check`, or `mur --api` in a source
+checkout.
+
+The prepend is local to this session and its child processes. A fresh terminal
+opened independently uses your persistent PATH order and can resolve the
+release copy again. If you mainly work from source, follow the
+[release kit installation guide](docs/guide/mur-cli.md#install-mur) for a new
+kit install and pass `-SkipPath` to the installer. For an existing kit, remove
+its `bin\<arch>` entry from your user PATH if present. Keep
+`%USERPROFILE%\.dotnet\tools` on your user PATH and open a new terminal to check
+which `mur` resolves. You can run the release CLI directly from its installed
+`bin\<arch>` directory.
+
+Bootstrap can refresh PATH from Windows settings when it installs prerequisites.
+If it then reports a `mur` revision mismatch, reapply the prepend above,
+check `Get-Command mur`, and rerun bootstrap.
+
+### Templates
+
+By default, the bootstrap script installs the template pack only when it is missing. To pin it, replace `VERSION` in this example with the package version you want.
+
+```powershell
+& (Get-Process -Id $PID).Path -ExecutionPolicy Bypass -File .\bootstrap.ps1 -WinAppSdkTemplatesVersion 'VERSION'
+```
+
+The `Microsoft.UI.Reactor.ProjectTemplates` package, which used to provide `dotnet new reactorapp`, was removed from this repository. Its versions on NuGet.org are deprecated. Use `dotnet new reactor` or `winapp new -t reactor` instead.
+
+### On a restricted network
+
+If your network blocks the public NuGet feed, add a package mirror to your user NuGet.Config. The bootstrap script looks there for a known mirror. If the mirror works without credentials, the script uses it for this run only, including the Windows App SDK template install and the optional Visual Studio extension build. Without one, the script uses the public feed, as before. To choose a mirror, replace the example path with the path to its config file.
+
+```powershell
+& (Get-Process -Id $PID).Path -ExecutionPolicy Bypass -File .\bootstrap.ps1 -NuGetConfig 'C:\feeds\Reactor Mirror\NuGet.Config'
+```
+
+Keep credentials in your user NuGet config. The script never writes them to the repository. For the template install, it copies a `-NuGetConfig` file to a temporary folder and deletes that folder afterwards. Feed URLs must use HTTPS (a loopback feed for local development is the exception), and must not contain credentials, a query string or a fragment.
+
+`src/Reactor.Cli` and two samples use `GitHub.Copilot.SDK`. When you build, run or test them, the SDK downloads a native `copilot` CLI from the [github/copilot-cli releases](https://github.com/github/copilot-cli/releases) and checks it against the release's `SHA256SUMS.txt`. If your network blocks that download, you have two options:
+
+- Point the download at a mirror of the release files with the `CopilotCliReleaseBaseUrl` MSBuild property or the `COPILOT_CLI_DOWNLOAD_BASE_URL` environment variable.
+- Use a binary you downloaded yourself with `CopilotCliBinaryPath`.
+
+`src/Reactor.Cli` doesn't need either one to build. If it can't download the runtime, it skips it with warning `REACTORCLI001` (the `MSB3923` warning before it gives the reason) and builds anyway. All of `mur` works; `mur loc translate` then uses the full path in `COPILOT_CLI_PATH` or a Copilot CLI you install with `winget install GitHub.Copilot`, and `mur doctor` shows which one. Pass `-p:CopilotSkipCliDownload=false` to make a failed download an error again. `CopilotRuntimeProbeTimeoutSeconds` (default 30) bounds the check.
+
+`CopilotSkipCliDownload=true` also gets the build going, but only to compile. It leaves out the native binary, so `mur loc translate` falls back the same way, and the two Copilot SDK samples need that binary or their own fallback at run time. CI sets it because CI never runs those paths.
+
+### After `git pull`
+
+A pull changes your source, but not the packages in `local-nupkgs/` or the installed `mur` tool. A copied plugin does not change either (a symlinked one does). Rebuild them with one of these:
+
+```powershell
+mur upgrade           # repacks the framework and refreshes the plugin and VS extension
+& (Get-Process -Id $PID).Path -ExecutionPolicy Bypass -File .\bootstrap.ps1
+```
+
+`mur upgrade` is the faster option. Re-run `bootstrap.ps1` when `src/Reactor.Cli` changed, because a running `mur` process cannot replace its own binary.
+
+Neither command repacks the `dotnet new reactor` templates. They ship in the Windows App SDK template pack, so a `git pull` never makes them stale. To update the pack, run `winapp new --list --template-version latest`.
+
+### Verify the install
+
+```powershell
+mur doctor
+```
+
+`mur doctor` checks the .NET SDK, the `mur` install, the packages in `local-nupkgs/`, the template pack and the optional plugin. It prints PASS, WARN or FAIL for each check, with a fix for each failure.
+
+### Manual setup
+
+If you prefer not to run `bootstrap.ps1`, these are the same steps by hand. Steps 1 to 4 use only `dotnet`, `git` and a helper script from this repository. Step 5 uses the `mur` you install in step 4. After step 2, run every step from the repository root.
+
+| # | Step | What it produces |
+|---|------|------------------|
+| 1 | `dotnet --list-sdks` and `dotnet --list-runtimes` | Confirms the .NET 11 SDK and the .NET 10 runtime |
+| 2 | `git clone` and `cd` | A local source checkout |
+| 3 | `dotnet pack src/Reactor.Cli` | `Microsoft.UI.Reactor.Cli.<version>.nupkg` in `local-nupkgs/` |
+| 4 | `dotnet tool install -g` | `mur` on PATH from `~/.dotnet/tools` |
+| 5 | `mur pack-local` | Source-built framework packages in `local-nupkgs/` |
+| 6 | `dotnet new install` | The `dotnet new reactor` templates |
+| 7 | Symlink or copy `plugins/reactor` | The Reactor agent plugin under `~/.claude/plugins/reactor` (optional) |
+| 8 | `mur doctor` | A check that steps 1 to 7 worked |
+
+**1. Check the prerequisites.** See [Prerequisites](#prerequisites).
+
+```powershell
+dotnet --list-sdks       # expect an entry that starts with "11.0."
+dotnet --list-runtimes   # expect Microsoft.NETCore.App 10.0.x and Microsoft.WindowsDesktop.App 10.0.x
+```
+
+**2. Clone the repository.**
+
+```powershell
+git clone https://github.com/microsoft/microsoft-ui-reactor.git
+cd microsoft-ui-reactor
+```
+
+**3. Pack `mur` as a global-tool package.** `Reactor.Cli.csproj` sets `PackAsTool=true`. Pass the host architecture as the platform: the build runs the SignaturesGen apphost, which must match the machine. Give each pack a new, higher version, as `bootstrap.ps1` does. `dotnet tool update` skips a version that is already installed, so a repack with the same version would leave the old `mur` in place.
+
+```powershell
+. ./tools/BootstrapFeedResolver.ps1
+$hostArch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'ARM64' } else { 'x64' }
+$murVersion = Get-ReactorLocalCliVersion
+dotnet pack src/Reactor.Cli/Reactor.Cli.csproj `
+    -c Release `
+    "-p:Platform=$hostArch" `
+    "-p:Version=$murVersion" `
+    -o local-nupkgs `
+    --nologo
+```
+
+**4. Install `mur` as a global tool.** Install the version you just packed. If `mur` is already installed, use `update` instead of `install`.
+
+```powershell
+dotnet tool install -g `
+    --add-source ./local-nupkgs `
+    Microsoft.UI.Reactor.Cli `
+    --version $murVersion `
+    --no-cache --ignore-failed-sources
+
+# If mur is already installed:
+# dotnet tool update -g --add-source ./local-nupkgs Microsoft.UI.Reactor.Cli --version $murVersion --no-cache --ignore-failed-sources
+```
+
+Before packing the framework, [put the global tool directory first in this PowerShell session](#use-the-source-built-mur-alongside-the-release-kit) so `mur` resolves to the tool you just installed.
+
+**5. Pack the framework from source.** This creates the `0.0.0-local` packages, so recipes, samples and smoke tests in this clone use your working tree instead of the published package.
+
+```powershell
+mur pack-local
+# Produces:
+#   local-nupkgs/Microsoft.UI.Reactor.0.0.0-local.nupkg
+#   local-nupkgs/Microsoft.UI.Reactor.Advanced.0.0.0-local.nupkg
+#   local-nupkgs/Microsoft.UI.Reactor.Devtools.0.0.0-local.nupkg
+```
+
+To run it without the installed `mur`, call the source project:
+
+```powershell
+dotnet run --project src/Reactor.Cli/Reactor.Cli.csproj `
+    -c Release "-p:Platform=$hostArch" -- pack-local
+```
+
+**6. Install the `dotnet new reactor` templates.** They come from the Windows App SDK template pack on NuGet.org, not from this repository. The pack is prerelease only, so pin a version: a plain `dotnet new install` finds stable versions only.
+
+```powershell
+dotnet new install Microsoft.WindowsAppSDK.WinUI.CSharp.Templates::<version>
+```
+
+`winapp new --list` installs the newest pack for you, which is what `bootstrap.ps1` does.
+
+**7. (Optional) Install the Reactor agent plugin.** If you use Claude Code, put the plugin folder from this repository in its plugin path. A symlink is best, because changes in your checkout show up at once. A copy works when you cannot create symlinks (Developer Mode off and a non-admin shell).
+
+```powershell
+$pluginSrc = (Resolve-Path "plugins/reactor").Path
+$pluginDst = "$env:USERPROFILE\.claude\plugins\reactor"
+New-Item -ItemType Directory -Path (Split-Path $pluginDst) -Force | Out-Null
+if (Test-Path $pluginDst) { Remove-Item $pluginDst -Recurse -Force }
+try {
+    New-Item -ItemType SymbolicLink -Path $pluginDst -Target $pluginSrc -ErrorAction Stop | Out-Null
+} catch {
+    Copy-Item $pluginSrc $pluginDst -Recurse -Force
+}
+```
+
+For Copilot CLI or another agent, follow that tool's plugin install steps and point it at `<repo>/plugins/reactor`.
+
+**8. Verify.**
+
+```powershell
+mur doctor
+```
+
+#### Refreshing after `git pull`
+
+Without the bootstrap script, repeat **step 5** after every pull. Repeat **steps 3 and 4** only when `src/Reactor.Cli/` changed, and run them from a shell that is not running `mur`. You do not need to repeat step 6 (see [After `git pull`](#after-git-pull)).
+
+> **Why a global tool?** You can also run `mur` from `bin/<arch>/`, because the CLI project copies `mur.exe` there after every build. The global tool is the simpler default: `mur` works from any shell and any folder without PATH changes, and `dotnet tool update -g` updates it.
 
 ---
 
@@ -81,7 +313,7 @@ Keep those as two steps, the way the `Restore` and `Build` steps of the `build-s
 
 ### From Visual Studio
 
-1. Open `Reactor.slnx` in Visual Studio 2022 (17.8+)
+1. Open `Reactor.slnx` in Visual Studio 2026
 2. Select the **x64** or **ARM64** platform from the toolbar
 3. Build the solution (Ctrl+Shift+B)
 
@@ -91,7 +323,7 @@ Visual Studio will restore NuGet packages on first load, pulling the experimenta
 
 Library projects (`Reactor`, `Reactor.Interop.WinForms`) are architecture-neutral (`AnyCPU`). Application projects (samples, tests, CLI) target `x64` and `ARM64`.
 
-When building via the solution (`dotnet build Reactor.slnx`), the platform is selected automatically. When building a single app project directly, pass `-p:Platform=x64` (or `ARM64`):
+When building via the solution (`dotnet build Reactor.slnx`), the platform is selected automatically. When building or running a single app project directly, pass `-p:Platform=x64` (or `ARM64`). Without it, the build fails with a `WindowsAppSDKSelfContained` error:
 
 ```bash
 dotnet build tests/Reactor.Tests -p:Platform=x64
@@ -103,6 +335,11 @@ dotnet test  tests/Reactor.Tests -p:Platform=x64
 ## Running tests
 
 See [`TESTING.md`](TESTING.md) for the full guide — four suites (unit / selftest / packaged selftest / E2E), how to pick a tier, NativeAOT runs, and the code-coverage workflow.
+
+For timing-sensitive selftests, distinguish eventual completion from survival across
+a timer window. See [timer lifetime tests](TESTING.md#timer-lifetime-tests) for completion
+callbacks with bounded timeouts, controlled expiry schedules, and mutation checks
+that preserve the original assertion's meaning.
 
 Quick reference:
 
@@ -136,6 +373,10 @@ src/Reactor/                      Core framework library
     Reconciler.cs                 Tree diff orchestration
     Reconciler.Mount.cs           Mount dispatch and composition-primitive handlers
     Reconciler.Update.cs          Update dispatch and composition-primitive handlers
+    Reconciler.*.cs               One partial per concern (Modifiers, Keyframes, Unmount, ...)
+    ThemeBindingApplier.cs, ...   Internal static helpers the reconciler calls (theme bindings,
+                                  accessibility, modifier events, reference edges, gestures, drag-drop,
+                                  interaction states)
     V1Protocol/                  Control registry, handlers, descriptors, and child strategies
     ChildReconciler.cs            Keyed child list reconciliation
     ElementPool.cs                Control reuse pool

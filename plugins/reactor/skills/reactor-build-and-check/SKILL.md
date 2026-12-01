@@ -1,33 +1,43 @@
 ---
 name: reactor-build-and-check
-description: "Building Reactor apps and reading diagnostics — `mur check <path>` is the build (same exit code as `dotnet build`, never re-run to confirm) with one-line diagnostics, skill pointers, and `→ try:` did-you-mean suggestions to use verbatim. Covers iteration vs `--final` workflow, the common-build-errors cheat table mapping `REACTOR_HOOKS_*` / `REACTOR_DSL_*` / `REACTOR_THEME_*` / `REACTOR_A11Y_*` / `REACTOR_OPT_*` / `CS*` IDs to fixes, when single-file vs `.csproj` matters for analyzer coverage, build prerequisites. Use when a build fails, you see an analyzer warning, or you want a structured diagnostic stream instead of raw MSBuild output."
+description: "Building Reactor apps and reading diagnostics. Prefer `mur check <path>` when available. It runs `dotnet build`, preserves its exit code, and adds one-line diagnostics, skill pointers, and `→ try:` did-you-mean suggestions to use verbatim. Use `dotnet build` when `mur` is unavailable. Covers iteration vs `--final` workflow, the common-build-errors cheat table mapping `REACTOR_HOOKS_*` / `REACTOR_DSL_*` / `REACTOR_THEME_*` / `REACTOR_A11Y_*` / `REACTOR_OPT_*` / `CS*` IDs to fixes, when single-file vs `.csproj` matters for analyzer coverage, build prerequisites. Use when a build fails, you see an analyzer warning, or you want a structured diagnostic stream instead of raw MSBuild output."
 ---
 
 ## Build & verify
 
-Run after every non-trivial edit. **Read the output** — `dotnet run` exits with code 1 on build failure; silent ≠ success.
+Build after every non-trivial edit. Prefer `mur check` when it is on PATH. If it is unavailable, use the `dotnet build` commands below and read the diagnostics directly.
 
 ### Single-file `.cs` (default for new apps)
 
 ```powershell
-dotnet run App.cs
+dotnet build App.cs
 ```
+
+Use `dotnet run App.cs` to build and launch the app.
 
 The file header needs `#:package Microsoft.Windows.SDK.BuildTools.WinApp@0.7.0`,
 which launches the app packaged (needs Developer Mode), or
 `#:property WindowsPackageType=None`, which runs it unpackaged. With neither,
-the app builds, then dies at startup with `REGDB_E_CLASSNOTREG`. No
-`-p:Platform` is needed — only a self-contained app
-(`#:property WindowsAppSDKSelfContained=true`) needs an architecture. The
-[Getting Started guide](https://microsoft.github.io/microsoft-ui-reactor/getting-started/#one-file-no-project)
+the app builds, then dies at startup with `REGDB_E_CLASSNOTREG`. The framework-dependent build needs no platform flag. For a self-contained
+file (`#:property WindowsAppSDKSelfContained=true`), add `-r win-x64` or
+`-r win-arm64` to the `dotnet build App.cs` command. The
+[Installation guide](https://microsoft.github.io/microsoft-ui-reactor/latest/get-started/install/#one-file-no-project)
 documents the packaged header.
+
+Don't name the file after a Reactor assembly (`microsoft.ui.reactor.cs`, `Microsoft.UI.Reactor.Advanced.cs`; on
+packages that still ship `Reactor.dll`, also `reactor.cs` and `Reactor.Advanced.cs`). The file
+name becomes the assembly name, and assembly names are case-insensitive, so the app would load
+in place of `Microsoft.UI.Reactor.dll`. The build stops with `REACTOR_BUILD_001`.
 
 Single-file builds **do not load analyzers**. You'll catch CS errors but not the Reactor-specific `REACTOR_*` warnings.
 
 ### `.csproj` (multi-file, analyzer coverage)
 
+Pass the platform that matches the app's target architecture.
+
 ```powershell
-dotnet build MyApp.csproj -p:Platform=ARM64
+dotnet build MyApp.csproj -p:Platform=x64    # x64
+dotnet build MyApp.csproj -p:Platform=ARM64  # Arm64
 ```
 
 Analyzers are bundled in the `Microsoft.UI.Reactor` package and load automatically.
@@ -39,7 +49,7 @@ mur check MyApp.csproj                       # iteration mode (default)
 mur check --final MyApp.csproj               # once iteration is clean — pre-merge sweep
 ```
 
-**`mur check` is the build, not a separate check step.** It runs `dotnet build` under the hood and returns the same exit code. When `mur check` exits 0, the build is green — **do not re-run `dotnet build` to confirm**. They're the same compilation; a redundant `dotnet build` after a green `mur check` is wasted work.
+`mur check` runs `dotnet build` and returns its exit code. An exit code of 0 verifies the build.
 
 Two enrichments over raw `dotnet build`:
 
@@ -54,8 +64,6 @@ C:\path\Program.cs:34:16  E  CS1061  'ButtonElement' does not contain a definiti
 ```
 
 `<path>` defaults to `.` and accepts a `.csproj`, a directory, or a single `.cs` file. Skill pointers fire only for known `REACTOR_*` IDs — vanilla `CS` errors come through with severity + code + message, plus the `→ try:` suggestion when the suggester has a high-confidence candidate.
-
-If `mur` isn't on PATH, fall back to `dotnet build` and read the output directly. Don't spelunk the package cache for it — `mur` is published with the framework but is a separate install.
 
 #### `→ try:` suggestions — trust them
 
@@ -99,6 +107,7 @@ Additional flags:
 | `REACTOR_HOOKS_013` | warning | `UseState(new List<…>())` / `UsePersisted(key, new …())` re-allocates the initial value every render; the hook only reads it once | Wrap it in `UseMemo(() => new …(), [])` so it allocates once. Not `UseRef` — it eager-allocates too. |
 | `REACTOR_CTX_001` | info | `.Provide(ctx, new …())` of a reference-equality type (plain class/array/collection) re-allocates each render and re-renders every `UseContext` consumer | Memoize it: `.Provide(ctx, UseMemo(() => new …(), deps))`, or provide a `record` (context diffs by `Equals`). |
 | `REACTOR_PERF_FUNCREF` | info | `new Command { … }` built inline in `Render()`/a `Use*` hook (re-allocated every render) | Wrap it: `var save = UseMemo(() => new Command { … }, deps);` to keep a stable instance across renders. Pure allocation hygiene — deps are the render values the command captures. |
+| `REACTOR_PERF_001` | info | Adjacent `.Width(w).Height(h)` or `.Height(h).Width(w)` while constructing a built-in element creates an avoidable intermediate copy | Use `.Size(width: w, height: h)`, or `.Size(height: h, width: w)` to preserve height-first evaluation. The code fix verifies the Reactor overload and preserves the factory and original argument text. Unknown/custom receivers, object initializers, expression trees, query expressions, and comments in the rewritten portion are left alone. This reduces construction allocations, not necessarily application latency. |
 | `REACTOR_DSL_001` | warning | `Select(...)` or `ForEach(...)` projecting into a layout container without `.WithKey(...)` | `items.Select(i => Row(i).WithKey(i.Id)).ToArray<Element?>()`. Keys keep focus + animation state across reorders. Silent for `ForEach` over `IReactorKeyed` items — the factory keys those itself. |
 | `REACTOR_DSL_002` | info | `.WithKey(...)` keyed off the list index or a per-render value (`Guid.NewGuid()`, `DateTime.Now`/`UtcNow`, `Random`, `Environment.TickCount`) | Key off the item's stable id: `items.Select((i, idx) => Row(i).WithKey(i.Id))`. An index / per-render key re-mounts rows on insert/reorder, exactly like no key. |
 | `REACTOR_GRID_001` | warning | A declared `Grid` column/row that no child is placed in (unused track) | Remove the leftover `GridSize` track, or place a child there with `.Grid(row:, column:)`. Only fires when every child's placement is statically visible. |
@@ -123,9 +132,8 @@ Additional flags:
 | `REACTOR_CTRL_001` | warning | `.Set(x => x.SelectedItem/SelectedValue = ...)` on a selector that also sets `SelectedIndex` | Delete the `.Set(...)` — controlled `SelectedIndex` is the authority. Don't drive selection from two places. |
 | `REACTOR_VIS_001` | warning | Imperative `.Set(c => c.Visibility = Visibility.Collapsed)` | Use `.IsVisible(false)` / `.IsVisible(true)` (or conditional inclusion `cond ? el : null`). `.Set` writes aren't reconciled. |
 | `REACTOR_EVENT_001` | warning | Event subscription via `.Set(c => c.Event += h)` (re-subscribes every render) | Use the declarative `.On<Event>(h)` modifier where one exists, else `.OnMountAdd(c => ((TControl)c).Event += h).OnUnmountAdd(c => ((TControl)c).Event -= h)` with a stable `h` (static method or field). |
-| `REACTOR_MOD_002` | info | `.Set(c => c.Prop = v)` where a first-class `.Prop(v)` modifier exists — **or** an attached setter `.Set(c => Owner.SetProp(c, v))` whose receiver is a type `ElementPool` never holds, which reports `MOD_002` rather than `POOL_001` | Use the modifier. `.Set` setters re-run every render, are never unwound when a later render drops them, and `Element.SettersEqual` pins the element to the reconciler's update path. The fix rewrites the whole `.Set` — including multi-statement bodies — into a modifier chain. |
-| `REACTOR_MOD_003` | warning | A common modifier that `ApplyModifiers` never writes to this element's control (`.Background(...)` on a `Rectangle`, `.Padding(...)` on a `Canvas` or a `FlexRow`, `.CornerRadius(...)` on an `Image`) | The call compiles and is silently discarded. On a shape use the paint modifier (`.Fill(...)` / `.Stroke(...)` / `.StrokeThickness(...)` — the fix does the rewrite); on a `Flex`/`FlexRow`/`FlexColumn` use `.FlexPadding(...)`; otherwise host the element in a control that supports it. Gates: `Background` → Panel/Control/Border; `Foreground` and fonts → Control/TextBlock; `Padding` → Control/Border/Grid/StackPanel/RelativePanel/TextBlock; `CornerRadius` → Control/Border/Grid/StackPanel/RelativePanel; `BorderBrush`/`BorderThickness` → Control/Border/Grid/StackPanel/RelativePanel. |
-| `REACTOR_POOL_001` | warning | `.Set` writes a property that `ModifierTable` classifies as pool-reset and `ElementPool.CleanElement` clears on pool return — either an instance write `c.Prop = v` (layout/appearance: `Margin`, `Width`/`Height`, `Min`/`Max` sizes, `HorizontalAlignment`/`VerticalAlignment`, `Opacity`, `AccessKey`, `IsTabStop`, plus `IsEnabled` on `Control` receivers and `Padding`, `CornerRadius`, `BorderThickness`, `BorderBrush`, `Background` on their supported receivers) or an attached setter `Owner.SetProp(c, v)` (`AutomationProperties.*`, `ToolTipService.*`, `TitleBar.IsDragRegion`, `FlexPanel.*`). For instance properties, `poolReset: true` is required; `IsHitTestVisible`, `HorizontalContentAlignment`, and `VerticalContentAlignment` deliberately remain `MOD_002` per #1195 despite being cleared. **Receiver-aware in two independent ways:** the `.Set` lambda parameter's *exact* type must be one `ElementPool` recycles — `TextBlock`, `RichTextBlock`, `StackPanel`, `Grid`, `Border`, `ScrollViewer`, `Canvas`, `Viewbox`, `ProgressBar`, `ProgressRing`, `Image`, `InfoBadge`, `Button`, `TextBox`, `ToggleSwitch` — *and* `CleanElement` must clear that particular property on that receiver, which is narrower for the receiver-gated rows above. Anything failing either test reports `REACTOR_MOD_002` instead — same modifier advice, minus the pool-return claim: the write lands and is never unwound, so what it costs is the element's structural skip (`Element.SettersEqual`), not the value. | Use the surviving modifier — the value is stored on `Element.Modifiers` and re-applied every render. Most map 1:1 and ship a fix (`.Padding(...)`, `.Background(...)`, `AutomationProperties.SetName` → `.AutomationName(...)`, `ToolTipService.SetToolTip` → `.ToolTip(...)`); the rest are diagnostic-only because the modifier's shape differs — `.PositionInSet(position, size)`, `.Required()`, `.Flex(grow: ...)`. |
+| `REACTOR_MOD_002` | info | `.Set` writes a property that has a first-class modifier — either an instance write `c.Prop = v` (`Margin`, `Width`/`Height`, `Min`/`Max` sizes, alignments, `Opacity`, `IsEnabled`, `IsTabStop`, `Padding`, `CornerRadius`, `Border*`, `Background`, fonts and the type-specific text properties, each on the receivers the modifier reaches) or an attached setter `.Set(c => Owner.SetProp(c, v))` (`AutomationProperties.*`, `ToolTipService.*`, `TitleBar.IsDragRegion`, `FlyoutBase.AttachedFlyout` except on Button-family receivers, where `.WithFlyout` fills `Button.Flyout`, `FlexPanel.*`). It replaces the retired `REACTOR_POOL_001`: returning a control to the pool does not lose a `.Set` write, because the next mount runs the callback again. | Use the modifier. `.Set(...)` callbacks run during mount and update. Dropping the callback alone leaves its writes in place. A declarative modifier can still overwrite or clear the same property. The fix rewrites the whole `.Set` — including multi-statement bodies — into a modifier chain (`.Padding(...)`, `AutomationProperties.SetName` → `.AutomationName(...)`, `ToolTipService.SetToolTip` → `.ToolTip(...)`); the rest are diagnostic-only because the modifier's shape differs — `.PositionInSet(position, size)`, `.Required()`, `.Flex(grow: ...)`, `.WithFlyout(element)`. |
+| `REACTOR_MOD_003` | warning | A generic modifier overload the reconciler cannot apply to the mounted control (`.Background(...)` on a `Rectangle`, `.Padding(...)` on a `Canvas` or a `FlexRow`, `.CornerRadius(...)` on an `Image`) | The call compiles and is silently discarded. On a shape use the paint modifier (`.Fill(...)` / `.Stroke(...)` / `.StrokeThickness(...)` — the fix does the rewrite); on a `Flex`/`FlexRow`/`FlexColumn` use `.FlexPadding(...)`; otherwise host the element in a control that supports it. The `Gates` clause lists receivers for direct modifier writes and their common `ThemeRef` overloads. Gates: `Background` → Panel/Control/Border; `Foreground` → Control/TextBlock/RichTextBlock/IconElement; fonts → Control/TextBlock; `Padding` → Control/Border/Grid/StackPanel/RelativePanel/TextBlock; `CornerRadius` → Control/Border/Grid/StackPanel/RelativePanel; `BorderBrush`/`BorderThickness` → Control/Border/Grid/StackPanel/RelativePanel. |
 | `REACTOR_A11Y_004` | warning | Clickable container (`Border`/`Grid`/`Canvas`/`Rectangle`/`Ellipse`/`VStack`/`HStack`) has `.OnTapped` but is not keyboard-reachable | Add `.IsTabStop(true)` and pair with `.OnKeyDown` for Enter/Space activation. |
 | `REACTOR_INPUT_001` | warning | Ctrl/Alt chord tested inside a `.OnKeyDown` lambda (focus-scoped, fires only while the element has focus) | Register it app-wide as a `Command` accelerator: `new Command { …, Accelerator = Accelerator(VirtualKey.S, VirtualKeyModifiers.Control) }`, then drop the `.OnKeyDown` chord. |
 | `REACTOR_ANIM_002` | info | `.Keyframes(name, trigger, …)` trigger changes every render (`DateTime.Now`, `Guid.NewGuid()`, a fresh allocation) | Pass a stable trigger — a `UseState`/`UseReducer` counter you increment only when you mean to retrigger. Recomputed values restart the animation each reconcile (flicker). |
@@ -134,6 +142,7 @@ Additional flags:
 | `REACTOR_DIALOG_001` | warning | WinUI `ContentDialog.ShowAsync()` opened imperatively from a handler | Model it declaratively: `ContentDialog(title, content) with { IsOpen = open, OnClosed = _ => setOpen(false) }`. The dialog stays in the tree and `IsOpen` controls visibility — the imperative dialog has no parent theme and can't be tested. |
 | `REACTOR_MEDIA_001` | info | `WebView2` is a direct child of an auto-layout stack (`HStack`/`VStack`/`FlexRow`/`FlexColumn`) with no explicit size | Pin `.Width(...)` and `.Height(...)` (or host it in a fixed-size `Grid` cell). Unsized, WebView2 measures to its web content and oscillates as the page reflows. |
 | `REACTOR_ANIM_003` | warning | `async` lambda passed to `AnimationScope.WithAnimation` / `WithAnimationAsync` | The lambda is `async void`, so mutations after `await` run with an empty `[ThreadStatic]` scope and don't animate. Split into a `WithAnimation` call per phase around each `await`. Passing an async lambda to `WithAnimationAsync` won't help either — it also takes an `Action`. |
+| `REACTOR_ANIM_004` | warning | `.Set(c => c.Rotation = …)` (or `Scale`, `CenterPoint`, `RotationAxis`, `TransformMatrix`, `OpacityTransition`, `ScaleTransition`, `RotationTransition`, `TranslationTransition`, or `c.StartAnimation(…)`) on a chain that also uses `.Animate`, `.InteractionStates`, `.Transition`, `.Keyframes`, `.LayoutAnimation`/`.SpringLayoutAnimation`, `.ScrollLinked`, one of `.OpacityTransition`, `.ScaleTransition`, `.RotationTransition`, `.TranslationTransition`, a non-identity `.Scale`, `.Rotation`, `.Translation` or `.CenterPoint`, or a `.TransformOrigin` other than `(0, 0)` (a constant identity such as `.Scale(1)` doesn't count unless the `.Set` writes that same facade). Those take the composition visual, after which WinUI throws on facade writes. Also `.Set(c => c.Translation = …)` next to `.Translation(…)`, which conflicts with it (the modifier wins on mount, and the write is ignored once translation is enabled on the visual) | Use `.Rotation(deg)`, `.Scale(v)` or `.CenterPoint(v)`. The fix rewrites a lone single-`=` `.Set` whose value is side-effect-free and doesn't read the lambda parameter, unless `.Animate` is on the chain (the modifier would then animate in on mount). Compound writes (`+=`, `++`) are reported too. For the `*Transition` properties, use the `.XxxTransition()` modifier, which runs on the visual: the fix rewrites `new ScalarTransition { Duration = d }` to `.OpacityTransition(d)` (and `RotationTransition`) and passes a `Vector3Transition` through to `.ScaleTransition(t)`/`.TranslationTransition(t)`. `RotationAxis`, `TransformMatrix` and `StartAnimation` have no modifier, so animate with `.Keyframes`/`.Animate` or take the visual in `.OnMount`. For `Translation`, drop the write or merge it into the existing `.Translation(…)`. `StopAnimation` is fine. |
 | `REACTOR_LIFECYCLE_002` | warning | `UseEffect(() => …)` allocates a timer / subscription / event with no cleanup | Return a cleanup from the effect (picks the `Func<Action>` overload): `UseEffect(() => { var t = new PeriodicTimer(…); …; return () => t.Dispose(); }, …);`. The `Action` overload can't tear down, so the producer outlives the component and can keep firing after unmount. |
 | `REACTOR_LIFECYCLE_003` | warning | A custom control (a `RegisterType` registration or an `IElementHandler`) updates the child it hosts with `Reconciler.UpdateChild`. That skips the element-type check, so a child that changes type throws `InvalidCastException`, and it leaves a replaced control mounted, so that subtree's effect cleanups and unmount callbacks never run and its refs are never cleared | Call `r.Reconcile(oldChild, newChild, existing, rerender)` and install its result when it isn't `existing` (null means the child is gone); in an `IElementHandler`, `ctx.ReconcileChild(oldChild, newChild, existing)` does the same. The IDE fix handles `var existing = slot; var x = r.UpdateChild(…, existing, …); if (x is not null) slot = x;`. It switches to `Reconcile`, makes the `if` test `!ReferenceEquals(x, existing)` (which also empties the slot when the child becomes `Empty()`), and drops a manual `UnmountChild(existing)` made through the same reconciler. Rewrite any other shape by hand. |
 | `REACTOR_MEMO_001` | info | A fluent modifier is applied to a keyed `Memo(key, factory)` wrapper, so the row opts out of the virtualized cross-recycle cache | Move the modifier(s) inside the factory: `Memo(id, () => Row(item).Padding(8))` instead of `Memo(id, () => Row(item)).Padding(8)`. Only a bare keyed-Memo wrapper is cached — fold any state the moved modifiers read into the key (e.g. `Memo((id, isSelected), …)`) or a cache hit can serve stale content. |
@@ -149,16 +158,16 @@ Additional flags:
 | `CS1955` | error | "Non-invocable member 'Element.Margin' cannot be used like a method" | Missing `using Microsoft.UI.Reactor;`. The element records expose same-named *properties* (`Element.Margin`, `Element.Padding`, plus `CornerRadius`/`BorderThickness` on derived records), and C# only falls back to extension methods when none is in scope — so an absent import reports the property as non-invocable rather than saying the fluent modifier isn't imported. It reads like the API doesn't exist; it does. Add the `using`. (Distinct from `REACTOR_DYM_001` above, which is a genuine property invoked with parens, e.g. `GridSize.Auto()`.) |
 | `MSB4025` | error | "The project file could not be loaded" | Self-contained (`WindowsAppSDKSelfContained=true`) single-file `.cs` build attempted without an architecture. Add `-p:Platform=ARM64` (or x64), or `-r win-arm64` / `-r win-x64`. |
 | `NETSDK1136` | error | "platform required" | Same fix — pass `-p:Platform=ARM64` or `x64`. |
+| `REACTOR_BUILD_001` | error | The app's assembly name matches a referenced assembly (for example a single-file app saved as `microsoft.ui.reactor.cs` vs `Microsoft.UI.Reactor.dll`) | Rename the project or `.cs` file, or set `#:property AssemblyName=MyApp`. Without the check the app crashes at startup with a `TypeLoadException`. |
 | — | error | "One or more referenced Windows App SDK components are newer than the versions expected by the Microsoft.WindowsAppSDK.Runtime package" | A newer `Microsoft.WindowsAppSDK.WinUI` (or another Windows App SDK component) was referenced on its own, leaving `Microsoft.WindowsAppSDK.Runtime` at Reactor's version. Reference the full `Microsoft.WindowsAppSDK` package at the version you want instead; it moves Runtime with the components. Don't switch to `WindowsAppSDKSelfContained=true` just to silence it. |
 
 If a `REACTOR_*` ID isn't in this table, the bundled analyzer DLL has more docs. The descriptions ship in the warnings themselves.
 
 ## Iteration discipline
 
-- **`mur check` is the build.** Same exit code as `dotnet build`. Don't re-run `dotnet build` to confirm a green `mur check` — it's redundant work on the same compilation.
 - **Trust `→ try:` suggestions directly.** They're precomputed against the actual Reactor surface for the exact diagnostic. Use the suggested name verbatim; don't grep adjacent or sibling names. If it's wrong, the next `mur check` will say so — that's the self-correcting loop.
 - **Batch fixes.** Read every error/warning in one pass, fix them all, then re-build. Don't re-build after each single fix.
-- **`mur check` in the loop. When it exits 0, you are done.** Iteration mode suppresses cosmetic noise so the real blocker doesn't scroll off attention. `mur check --final` is an optional pre-merge sweep for human review / CI gates — not a task-completion requirement; skipping it is fine.
+- **Use `mur check` in the loop when available.** Iteration mode suppresses cosmetic noise so the real blocker doesn't scroll off attention. `mur check --final` is an optional pre-merge sweep for human review / CI gates — not a task-completion requirement; skipping it is fine.
 - **Don't introspect via `[System.Reflection]`.** Enumerating Reactor types or members at runtime to "discover" the API is unnecessary and slow. This cheat table plus `mur check`'s did-you-mean suggestions plus `reactor-dsl/references/reactor.api.txt` cover the surface.
 - **Trust the analyzer over your memory.** If `REACTOR_DSL_001` says "missing `.WithKey`", add `.WithKey(...)` — the analyzer is right.
 - **Don't bypass.** Avoid `#pragma warning disable REACTOR_*` unless you have a specific known reason. The analyzers exist because the runtime symptoms are subtle (focus loss, identity drift, refetch storms).
@@ -178,5 +187,5 @@ Consumer-facing MSBuild properties the package honours.
 | Requirement | Minimum | Install |
 |---|---|---|
 | .NET SDK | 10.0 | `winget install Microsoft.DotNet.SDK.10` |
-| `mur` (optional) | latest | Build from source: `dotnet build src/Reactor.Cli`. Selfhost only today. |
-| Microsoft.UI.Reactor | 0.0.0-local (selfhost) or a published version | Selfhost: `mur pack-local`. Consumer: `<PackageReference>` in `.csproj`. |
+| `mur` (optional) | — | [Release kit installation](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/guide/mur-cli.md#install-mur) or [contributor setup](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout). |
+| Microsoft.UI.Reactor | 0.0.0-local (selfhost) or a published version | In a Reactor checkout, refresh local framework packages with `mur pack-local` after initial setup. In a consumer project, add a `<PackageReference>` in the `.csproj` or a `#:package` directive in a single-file app. |

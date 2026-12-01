@@ -14,7 +14,7 @@ using Microsoft.CodeAnalysis.Text;
 namespace Microsoft.UI.Reactor.Analyzers;
 
 /// <summary>
-/// Code fix for REACTOR_POOL_001 / REACTOR_MOD_002: rewrites
+/// Code fix for REACTOR_MOD_002: rewrites
 /// <c>x.Set(fe =&gt; fe.PROP = VALUE)</c> to <c>x.PROP(VALUE)</c> using the corresponding
 /// Reactor modifier. Attached-property writes take the same route —
 /// <c>x.Set(b =&gt; ToolTipService.SetToolTip(b, "Save"))</c> becomes <c>x.ToolTip("Save")</c>.
@@ -42,9 +42,7 @@ namespace Microsoft.UI.Reactor.Analyzers;
 public sealed class PoolResetSetCodeFix : CodeFixProvider
 {
     public override ImmutableArray<string> FixableDiagnosticIds =>
-        ImmutableArray.Create(
-            PoolResetSetAnalyzer.DiagnosticId,
-            PoolResetSetAnalyzer.ModifierAvailableDiagnosticId);
+        ImmutableArray.Create(PoolResetSetAnalyzer.ModifierAvailableDiagnosticId);
 
     public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
 
@@ -228,7 +226,7 @@ public sealed class PoolResetSetCodeFix : CodeFixProvider
         return perStatement;
     }
 
-    private static bool IsComment(SyntaxTrivia trivia)
+    internal static bool IsComment(SyntaxTrivia trivia)
         => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia)
             || trivia.IsKind(SyntaxKind.MultiLineCommentTrivia)
             || trivia.IsKind(SyntaxKind.SingleLineDocumentationCommentTrivia)

@@ -53,15 +53,15 @@ internal sealed class ConnectedNavigationOperation : IDisposable
         _key = key;
         _complete = complete;
         _generation = TransitionEngine.ClaimForTransition(outgoing, incoming);
-        Core.ElementPool.MarkCompositorTainted(outgoing);
-        Core.ElementPool.MarkCompositorTainted(incoming);
+        Core.ElementPool.ExcludeFromPool(outgoing);
+        Core.ElementPool.ExcludeFromPool(incoming);
         // A previous slide/drill-in may still own compositor properties or
         // hit-test suppression on a page now reused by this navigation.
-        TransitionEngine.NormalizeVisual(ElementCompositionPreview.GetElementVisual(outgoing));
-        TransitionEngine.NormalizeVisual(ElementCompositionPreview.GetElementVisual(incoming));
+        TransitionEngine.NormalizeVisual(outgoing);
+        TransitionEngine.NormalizeVisual(incoming);
         TransitionEngine.ClearHitTestSuppression(outgoing);
         TransitionEngine.ClearHitTestSuppression(incoming);
-        ElementCompositionPreview.GetElementVisual(incoming).Opacity = 0;
+        TransitionEngine.SetOpacityNow(incoming, 0);
         var sources = Collect(reconciler, outgoing);
         var targets = Collect(reconciler, incoming);
         var source = FindUnique(sources, key, out _);
@@ -99,8 +99,8 @@ internal sealed class ConnectedNavigationOperation : IDisposable
             var nativeKey = "Reactor.Navigation." + global::System.Threading.Interlocked.Increment(ref s_nextId);
             // Materialize and retain composition nodes before preparing. These
             // controls must not return to the pool after direct compositor access.
-            ElementCompositionPreview.GetElementVisual(source);
-            Core.ElementPool.MarkCompositorTainted(source);
+            global::Microsoft.UI.Reactor.Animation.AnimationHelper.GetElementVisual(source);
+            Core.ElementPool.ExcludeFromPool(source);
             _animation = ConnectedAnimationService.GetForCurrentView().PrepareToAnimate(nativeKey, source);
             NativeAnimationKey = nativeKey;
             _animation.Configuration = mode == NavigationMode.Pop
@@ -172,6 +172,7 @@ internal sealed class ConnectedNavigationOperation : IDisposable
     private void OnRendering(object? sender, object args)
     {
         if (_finished || _started) return;
+        CompositionScopedBatch? pageBatch = null;
         try
         {
             // Re-resolve while waiting: Loaded/effects can create or replace the
@@ -188,8 +189,8 @@ internal sealed class ConnectedNavigationOperation : IDisposable
                 && ReferenceEquals(destination.XamlRoot, _outgoing.XamlRoot)
                 && _animation is { } animation)
             {
-                ElementCompositionPreview.GetElementVisual(destination);
-                Core.ElementPool.MarkCompositorTainted(destination);
+                global::Microsoft.UI.Reactor.Animation.AnimationHelper.GetElementVisual(destination);
+                Core.ElementPool.ExcludeFromPool(destination);
                 if (!animation.TryStart(destination))
                 {
                     if (--_framesRemaining == 0) Finish(fallback: true);
@@ -204,8 +205,7 @@ internal sealed class ConnectedNavigationOperation : IDisposable
                 // Disposal can run reentrantly from native event handlers.
                 if (_finished) return;
                 // The app selects page motion independently of the shared card.
-                StartPageAnimation();
-                return;
+                pageBatch = StartPageAnimation();
             }
         }
         catch (Exception ex) when (ex is COMException or ArgumentException)
@@ -213,22 +213,48 @@ internal sealed class ConnectedNavigationOperation : IDisposable
             Core.Diagnostics.DiagnosticLog.SwallowedError(
                 Core.Diagnostics.LogCategory.Navigation, "ConnectedNavigation.TryStart", ex);
         }
+        if (pageBatch is not null && EndPageAnimation(pageBatch)) return;
         if (--_framesRemaining == 0) Finish(fallback: true);
     }
 
-    private void StartPageAnimation()
+    // Returns the page-motion batch still open; OnRendering ends it through EndPageAnimation.
+    private CompositionScopedBatch StartPageAnimation()
     {
-        var outgoing = ElementCompositionPreview.GetElementVisual(_outgoing);
-        var incoming = ElementCompositionPreview.GetElementVisual(_incoming);
+        var outgoing = global::Microsoft.UI.Reactor.Animation.AnimationHelper.GetElementVisual(_outgoing);
+        var incoming = global::Microsoft.UI.Reactor.Animation.AnimationHelper.GetElementVisual(_incoming);
         _outgoingSuppression = TransitionEngine.SuppressHitTesting(_outgoing);
         if (_pageTransition is SlideTransition)
             _incomingSuppression = TransitionEngine.SuppressHitTesting(_incoming);
-        TransitionEngine.PrepareTransitionAnimations(incoming.Compositor, outgoing, incoming, _pageTransition);
+        TransitionEngine.PrepareTransitionAnimations(_outgoing, outgoing, _incoming, incoming, _pageTransition);
         var batch = incoming.Compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
         _pageAnimationBatch = batch;
         batch.Completed += OnPageAnimationCompleted;
         TransitionEngine.StartTransitionAnimations(incoming.Compositor, outgoing, incoming, _pageTransition, _mode);
-        batch.End();
+        return batch;
+    }
+
+    // The test-only start hook runs while the batch is still open: with no page motion the
+    // batch is empty and can complete, finishing the operation, as soon as it ends. It runs
+    // outside OnRendering's catch so a failing hook can't fall into the frame countdown.
+    // Returns false when End fails, which OnRendering treats like a failed start frame.
+    private bool EndPageAnimation(CompositionScopedBatch batch)
+    {
+        var ended = false;
+        try { _reconciler.ConnectedNavigationStartedForTests?.Invoke(); }
+        finally
+        {
+            try
+            {
+                batch.End();
+                ended = true;
+            }
+            catch (Exception ex) when (ex is COMException or ArgumentException)
+            {
+                Core.Diagnostics.DiagnosticLog.SwallowedError(
+                    Core.Diagnostics.LogCategory.Navigation, "ConnectedNavigation.TryStart", ex);
+            }
+        }
+        return ended;
     }
 
     private void OnPageAnimationCompleted(object sender, CompositionBatchCompletedEventArgs args)
@@ -281,7 +307,7 @@ internal sealed class ConnectedNavigationOperation : IDisposable
             {
                 if (TransitionEngine.StillOwns(_incoming, _generation))
                 {
-                    TransitionEngine.NormalizeVisual(ElementCompositionPreview.GetElementVisual(_incoming));
+                    TransitionEngine.NormalizeVisual(_incoming);
                 }
                 TransitionEngine.RestoreHitTesting(_incoming, _incomingSuppression);
                 _complete();
@@ -294,7 +320,7 @@ internal sealed class ConnectedNavigationOperation : IDisposable
                 TransitionEngine.RestoreHitTesting(_outgoing, _outgoingSuppression);
                 if (TransitionEngine.StillOwns(_outgoing, _generation))
                 {
-                    TransitionEngine.NormalizeVisual(ElementCompositionPreview.GetElementVisual(_outgoing));
+                    TransitionEngine.NormalizeVisual(_outgoing);
                 }
             }
         }
