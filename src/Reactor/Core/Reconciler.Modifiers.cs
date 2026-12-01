@@ -283,7 +283,7 @@ public sealed partial class Reconciler
         ApplyVisibilityModifier(fe, oldM, m);
         ApplyToolTipModifiers(fe, oldM, m, requestRerender);
         ApplyToolTipPlacementModifier(fe, oldM, m);
-        ApplyFlyoutModifiers(fe, oldM, m, requestRerender);
+        ApplyFlyoutModifiers(fe, oldM, m, ownsControl, requestRerender);
         ApplyIsEnabledAndCornerRadiusModifiers(fe, oldM, m);
         ApplyBorderModifiers(fe, oldM, m, ownsControl, preserveInteractionBrushes);
         // Outer Flyout layers can also write common foreground on the shared target.
@@ -483,10 +483,16 @@ public sealed partial class Reconciler
     }
 
     /// <summary>AttachedFlyout and ContextFlyout.</summary>
-    private void ApplyFlyoutModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, Action requestRerender)
+    private void ApplyFlyoutModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, bool ownsControl, Action requestRerender)
     {
         if (m.AttachedFlyout is not null)
-            ApplyFlyoutAttachment(fe, oldM?.AttachedFlyout, m.AttachedFlyout, requestRerender);
+            ApplyFlyoutAttachment(fe, oldM?.AttachedFlyout, m.AttachedFlyout, ownsControl, requestRerender);
+        else if (oldM?.AttachedFlyout is not null && UnmountFlyoutAttachmentContent(fe, oldM.AttachedFlyout, ownsControl, out var displaced))
+        {
+            fe.ClearValue(FlyoutSlotProperty(fe));
+            // A button's own flyout: argument the modifier displaced takes the slot back.
+            if (displaced is not null) SetFlyoutOnControl(fe, displaced);
+        }
 
         if (m.ContextFlyout is not null)
         {

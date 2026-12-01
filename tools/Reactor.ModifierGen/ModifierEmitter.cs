@@ -463,9 +463,9 @@ internal static class ModifierEmitter
             "FrameworkElement.HorizontalAlignment", "FrameworkElement.VerticalAlignment", "FrameworkElement.Opacity",
             "FrameworkElement.Visibility",
         ]),
-        new("ResetThemeAndFlyoutModifiers", "RequestedTheme and ContextFlyout. Called after the RenderTransform and FlowDirection clears.",
+        new("ResetThemeAndFlyoutModifiers", "RequestedTheme, ContextFlyout and the .WithFlyout attached flyout (issue #1753). Called after the RenderTransform and FlowDirection clears.",
         [
-            "FrameworkElement.RequestedTheme", "FrameworkElement.ContextFlyout",
+            "FrameworkElement.RequestedTheme", "FrameworkElement.ContextFlyout", "FrameworkElement.FlyoutBase.AttachedFlyout",
         ]),
         new("ResetStateModifiers", "Automation, focus, tooltip and the per-receiver box, brush, font and state DPs. Called after the themed Style is cleared.",
         [

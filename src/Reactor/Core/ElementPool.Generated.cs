@@ -50,11 +50,12 @@ public sealed partial class ElementPool
         fe.ClearValue(UIElement.VisibilityProperty);
     }
 
-    /// <summary>RequestedTheme and ContextFlyout. Called after the RenderTransform and FlowDirection clears.</summary>
+    /// <summary>RequestedTheme, ContextFlyout and the .WithFlyout attached flyout (issue #1753). Called after the RenderTransform and FlowDirection clears.</summary>
     private static void ResetThemeAndFlyoutModifiers(FrameworkElement fe)
     {
         fe.ClearValue(FrameworkElement.RequestedThemeProperty);
         fe.ClearValue(UIElement.ContextFlyoutProperty);
+        fe.ClearValue(Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.AttachedFlyoutProperty);
     }
 
     /// <summary>Automation, focus, tooltip and the per-receiver box, brush, font and state DPs. Called after the themed Style is cleared.</summary>
