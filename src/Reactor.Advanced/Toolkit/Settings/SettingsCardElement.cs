@@ -103,21 +103,19 @@ public sealed partial record SettingsCardElement(
             SettingsCardContentAlignment.Vertical => Wct.ContentAlignment.Vertical,
             _ => Wct.ContentAlignment.Right,
         })
-        // A command that cannot run disables the card, as Button(Command) does. Once it can run
-        // again, IsEnabled goes back to the .IsEnabled(...) modifier, or to the default.
+        // A command that cannot run disables the card, as Button(Command) does, and the card
+        // keeps it disabled against a later .IsEnabled(true). Once the command can run again,
+        // IsEnabled goes back to the .IsEnabled(...) modifier, or to the default.
         .ImperativeBridged(
-            mount: static (ctx, c, e) =>
-            {
-                if (e.Command is { IsEnabled: false }) c.IsEnabled = false;
-            },
+            mount: static (ctx, c, e) => c.CommandBlocked = e.Command is { IsEnabled: false },
             update: static (ctx, c, o, n) =>
             {
-                if (n.Command is { IsEnabled: false }) c.IsEnabled = false;
-                else if (o.Command is { IsEnabled: false })
-                {
-                    if (n.Modifiers?.IsEnabled is { } enabled) c.IsEnabled = enabled;
-                    else c.ClearValue(WinUI.Control.IsEnabledProperty);
-                }
+                var blocked = n.Command is { IsEnabled: false };
+                if (blocked == c.CommandBlocked) return;
+                c.CommandBlocked = blocked;
+                if (blocked) return;
+                if (n.Modifiers?.IsEnabled is { } enabled) c.IsEnabled = enabled;
+                else c.ClearValue(WinUI.Control.IsEnabledProperty);
             })
         // The Toolkit's default action icon is a chevron it owns, so removing a custom icon puts
         // that default back rather than clearing the property.

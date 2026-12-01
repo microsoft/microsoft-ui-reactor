@@ -27,9 +27,28 @@ internal sealed partial class ReactorSettingsCard : Wct.SettingsCard
         // constructors, or unset (a glyph-string default) in others.
         _defaultActionIcon = ReadLocalValue(ActionIconProperty);
         Click += static (sender, _) => SettingsCardElement.Dispatch((ReactorSettingsCard)sender);
+        // Modifiers run after the descriptor, so an .IsEnabled(true) written later must not
+        // re-enable a card whose command cannot run.
+        RegisterPropertyChangedCallback(IsEnabledProperty, static (d, _) =>
+        {
+            var card = (ReactorSettingsCard)d;
+            if (card._commandBlocked && card.IsEnabled) card.IsEnabled = false;
+        });
     }
 
     private readonly object _defaultActionIcon;
+    private bool _commandBlocked;
+
+    /// <summary>Whether the card's command cannot run. While true the card stays disabled.</summary>
+    internal bool CommandBlocked
+    {
+        get => _commandBlocked;
+        set
+        {
+            _commandBlocked = value;
+            if (value) IsEnabled = false;
+        }
+    }
 
     /// <summary>Puts the Toolkit's default action icon back after a custom one is removed.</summary>
     internal void RestoreDefaultActionIcon()

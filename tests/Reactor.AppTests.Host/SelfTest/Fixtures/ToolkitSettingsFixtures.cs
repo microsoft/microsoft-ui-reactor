@@ -273,6 +273,20 @@ internal sealed class ToolkitSettingsCardCommandFixture(Harness h) : SelfTestFix
             await Update(SettingsCard(command with { CanExecute = false }).IsEnabled(false));
             await Update(SettingsCard(command).IsEnabled(false));
             H.Check("ToolkitSettings_Command_CanRunHandsBackToModifier", !card.IsEnabled);
+
+            // Modifiers are written after the descriptor: a command that cannot run still wins.
+            await Update(SettingsCard(command with { CanExecute = false }).IsEnabled(false));
+            await Update(SettingsCard(command with { CanExecute = false }).IsEnabled(true));
+            H.Check("ToolkitSettings_Command_CannotRunWinsOverIsEnabledTrue", !card.IsEnabled);
+            await Update(SettingsCard(command).IsEnabled(true));
+            H.Check("ToolkitSettings_Command_CanRunAgainWithIsEnabledTrue", card.IsEnabled);
+            var blockedCard = (Wct.SettingsCard)reconciler.Mount(
+                SettingsCard(command with { CanExecute = false }).IsEnabled(true), ToolkitSettingsTestKit.Noop)!;
+            host.Children.Add(blockedCard);
+            await Harness.Render();
+            H.Check("ToolkitSettings_Command_CannotRunWinsAtMount", !blockedCard.IsEnabled);
+            reconciler.UnmountChild(blockedCard);
+            host.Children.Remove(blockedCard);
             await Update(SettingsCard(command));
 
             var onClicks = 0;
