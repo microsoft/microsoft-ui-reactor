@@ -10,7 +10,7 @@ namespace Microsoft.UI.Reactor.Analyzers;
 
 /// <summary>
 /// Shared syntactic/semantic helpers for the <c>.Set(x =&gt; x.Member = value)</c>
-/// family of analyzers (<c>REACTOR_POOL_001</c>, <c>REACTOR_ITEMS_001</c>,
+/// family of analyzers (<c>REACTOR_MOD_002</c>, <c>REACTOR_ITEMS_001</c>,
 /// <c>REACTOR_CTRL_001</c>, <c>REACTOR_VIS_001</c>, <c>REACTOR_EVENT_001</c>).
 /// </summary>
 /// <remarks>
@@ -504,7 +504,7 @@ internal static class SetLambdaHelpers
     /// When the assignment's left side is <c>&lt;paramName&gt;.Member</c> (the lambda
     /// parameter's own member), returns that member-access node; otherwise <c>null</c>.
     /// Passing <c>paramName == null</c> skips the receiver-identity check and accepts any
-    /// member-access left side (POOL_001's historical behavior).
+    /// member-access left side (the modifier rule's historical behavior).
     /// </summary>
     internal static MemberAccessExpressionSyntax? GetAssignedMemberAccess(
         AssignmentExpressionSyntax assignment, string? paramName)

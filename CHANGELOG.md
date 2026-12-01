@@ -279,6 +279,15 @@ Conventions for contributors:
 
 ### Removed
 
+- **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
+  `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
+  the pool clears a control when it is returned, and the next mount and every update run the
+  `.Set` callback again. The writes it reported, such as `Margin`, `Width`, `Padding`,
+  `Background`, `IsEnabled` and the `AutomationProperties.*` setters, now report
+  `REACTOR_MOD_002` (Info), with the same modifier suggestion and code fix. A build that treated
+  the old warning as an error no longer fails on these writes. Suppressions of
+  `REACTOR_POOL_001` can be removed.
+
 - **`PathDataParser` is removed.** It only handled the absolute `M L A Q C Z` and relative
   `h v` commands that D3's `PathBuilder` emits, and silently skipped anything else. For that
   subset, WinUI's native converter produces the same geometry. To build a `Geometry` from

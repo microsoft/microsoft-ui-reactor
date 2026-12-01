@@ -385,7 +385,7 @@ point of return: stop and ship.
      runs in the `ModifierFieldContract_BrushAndFont` selftest instead of the headless contract:
      add it to `ModifierFieldContractSelfTestFields` and a `CheckField` line in
      `ModifierFieldContractFixture`. If the analyzer should map the property's `.Set` form, add a
-     `Common("<Name>", poolReset: …)` row to `ModifierTable.Properties`, which takes its gates
+     `Common("<Name>")` row to `ModifierTable.Properties`, which takes its gates
      from the slot.
   A composition modifier declares `.Restorable()` when a shared target must record its edge for
   remaining-owner restore. If a non-identity value takes the visual at mount, it also passes
@@ -397,8 +397,7 @@ point of return: stop and ship.
   `ModifierFieldContractTests`, `ModifierSchemaTests` and `ModifierPoolResetTests` then check the
   slot against the reconciler, the public extensions and the pool. Pooling a new control type is
   a schema edit too: add it to `ModifierSchema.PoolableTypeNames` (which generates
-  `ElementPool.PoolableTypes`, and moves `.Set` writes on it from `REACTOR_MOD_002` to
-  `REACTOR_POOL_001`), give it a `CleanElement` arm for its own content and state, revisit any
+  `ElementPool.PoolableTypes`), give it a `CleanElement` arm for its own content and state, revisit any
   `PoolReset.NotReset` receiver it derives from, regenerate, and add it to
   `PoolResetExpectations.PooledTypes`.
 - **Lock gates are `System.Threading.Lock`, not `object`** (issue #1350):

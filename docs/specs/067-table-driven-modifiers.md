@@ -285,7 +285,8 @@ internal sealed class ModifierSlot
     // Analyzer editorial facts (§4.5). Not derived from Receivers.
     public string[] AnalyzerControlGate;       // null where the analyzer deliberately has no gate
     public string GateOnlyInReconcilerReason;  // non-null puts the slot in GateOnlyInReconciler
-    public string[] AnalyzerPoolResetGate;     // today's assignability-derived list, pinned (§4.5)
+    public string[] AnalyzerPoolResetGate;     // today's assignability-derived list, pinned (§4.5);
+                                               // removed with REACTOR_POOL_001 (§13 Q4)
     // Composition metadata (spec 066). Two independent facts, see §6.2.
     public bool RestorableOwner;               // HasRestorableModifier: presence records a shared edge
     public bool TakesVisualAtMount;            // DeclaresTransform, and the five transform rows of
@@ -433,9 +434,11 @@ in `ElementPool.cs` (`CleanElementScan.cs:371-379`), so layer 5 widens it to fol
 ### §4.5 The analyzer reads the same data
 
 `ModifierTable` keeps its editorial content: `DeliberatelyExcluded` with reasons, the attached
-table, the type-specific `elementTypes` rows, and the `poolReset` severity choice, which is an
-editorial claim and not a derived fact (`ModifierTable.cs:466-482` documents why `IsHitTestVisible`
-and the fonts stay `REACTOR_MOD_002` per #1195 even though `CleanElement` clears them).
+table and the type-specific `elementTypes` rows. It also kept the `poolReset` severity choice while
+this spec was implemented, as an editorial claim rather than a derived fact
+(`ModifierTable.cs:466-482` documented why `IsHitTestVisible` and the fonts stay `REACTOR_MOD_002`
+per #1195 even though `CleanElement` clears them). §13 Q4 later settled it the same way for every
+row: `REACTOR_POOL_001` is retired, so the flag and `PoolResetGate` are gone.
 
 The analyzer's gates are *not* a function of the apply receivers, and this spec does not pretend
 they are. Four examples from today's table:
@@ -449,7 +452,7 @@ they are. Four examples from today's table:
   *deliberately absent* from `GateOnlyInReconciler`, because the gate reader cannot attribute a
   bare `if (fe is Control …)` to a property and the converse check requires every row to name a gate
   the reader finds (`ModifierTable.cs:598-611`).
-- `PoolResetGate` is an assignability fact, not a name intersection. The pool recycles `Button`,
+- `PoolResetGate` (removed with `REACTOR_POOL_001`, §13 Q4) was an assignability fact, not a name intersection. The pool recycles `Button`,
   `TextBox` and `ToggleSwitch` but not `Control`, while `CleanElement` clears through a `Control`
   arm. `ModifierUnsetClearValueTests.cs:882-889` and `:1053-1067` derive the gate from the
   receivers `CleanElementScan` finds resetting, closed under assignability. A string intersection
@@ -465,7 +468,7 @@ copied in verbatim. What changes is where they live, not how they are computed:
 | `ModifierInfo.ControlGate` | `AnalyzerControlGate` on the slot | `Every_ControlGate_Matches_The_Types_ApplyModifiers_Writes_To`, now reading the slot |
 | `ModifierTable.GateOnlyInReconciler` | slots with a `GateOnlyInReconcilerReason` | `Every_ApplyModifiers_ControlGate_Is_Declared_Or_Explicitly_Recorded`, both directions |
 | `ModifierInfo.ThemeControlGate` | receivers with the `Theme` role | `GetDependencyPropertyName_Agrees_With_ApplyModifiers_And_The_Table` until layer 2 |
-| `ModifierInfo.PoolResetGate` | `AnalyzerPoolResetGate` | `Every_Pool_Reset_Gate_Matches_The_Poolable_Intersection`, unchanged, kept through every layer |
+| `ModifierInfo.PoolResetGate` | `AnalyzerPoolResetGate` | `Every_Pool_Reset_Gate_Matches_The_Poolable_Intersection`, kept through every layer, then removed with both in §13 Q4 |
 | `ModifierTable.PoolableTypeNames` | a schema list | `Analyzer_Poolable_Type_Mirror_Matches_ElementPool` until layer 5 generates `PoolableTypes` from it |
 
 Layer 1 also adds a literal snapshot test of every derived gate array and of the
@@ -705,8 +708,8 @@ it can.
 | `Every_Unset_Arm_Actually_Resets_Something`, `Every_Diff_Guarded_Modifier_Has_An_Unset_Arm` | **Kept**, same reason. The per-method floors (`ModifierUnsetClearValueTests.cs:60-63`) are re-read from the assertion message as arms move between methods, as the file's own comment instructs. |
 | `ModifierTableIntegrityTests.ReadApplyModifierControlGates` (reads only the method named `ApplyModifiers`) and the global `pairs >= 24` / `actualGates.Count >= 8` floors | **Retargeted in layer 0** to the extracted per-family methods, with a population check (§10.1) so a later method is never silently unscanned. |
 | `Every_Type_Gated_Write_Has_A_Matching_Type_Gated_Clear` | Redundant for rows A–D once generated. Kept for rows E–F. |
-| `CleanElement_Releases_Every_Modifier_Backed_Dependency_Property`, `Every_Poolable_Gated_Receiver_Is_Released_By_CleanElement`, `Every_Pool_Reset_Modifier_Is_Cleared_By_CleanElement`, `PoolResetSetConsistencyTests`, `Issue1193PoolResetCoverageTests` | **Kept through every layer.** They read `CleanElementScan`, which layer 5 widens to follow the generated helper in the same PR (§4.3). They stay the independent check that the declared `PoolReset` values match what the pool really does. |
-| `Every_Pool_Reset_Gate_Matches_The_Poolable_Intersection` | **Kept, unchanged.** It is the assignability oracle for `AnalyzerPoolResetGate` (§4.5). |
+| `CleanElement_Releases_Every_Modifier_Backed_Dependency_Property`, `Every_Poolable_Gated_Receiver_Is_Released_By_CleanElement`, `Every_Pool_Reset_Modifier_Is_Cleared_By_CleanElement`, `PoolResetSetConsistencyTests`, `Issue1193PoolResetCoverageTests` | **Kept through every layer.** They read `CleanElementScan`, which layer 5 widens to follow the generated helper in the same PR (§4.3). They stay the independent check that the declared `PoolReset` values match what the pool really does. When §13 Q4 removed the analyzer's `poolReset` flag, the ones that ranged over its 18 rows were retargeted to every common-modifier row in `ModifierTable`, a superset. |
+| `Every_Pool_Reset_Gate_Matches_The_Poolable_Intersection` | **Kept, unchanged,** as the assignability oracle for `AnalyzerPoolResetGate` (§4.5). Deleted with that field and `REACTOR_POOL_001` in §13 Q4, together with `ModifierPoolResetTests.Analyzer_Pool_Reset_Gates_Match_The_Declared_Resets`. |
 | `Analyzer_Poolable_Type_Mirror_Matches_ElementPool` | Deleted in layer 5, when `ElementPool.PoolableTypes` and `ModifierTable.PoolableTypeNames` are both generated from the schema list. |
 | `GetDependencyPropertyName_Agrees_With_ApplyModifiers_And_The_Table` | Deleted in layer 2, when both sides are generated from the `Theme`-role receivers. |
 | `AppliedModifierMap_*` owner-resolution tests (`tests/Reactor.Tests/Diagnostics/ReactorDiagnosticsComponentsTests.cs:689-886`) | **Kept** as tests of the generated map, including the `RichToolTip`-shadows-`ToolTip` and transform-facade cases (`:768-803`) that `ReportSuppressedBy` and `ReportTarget` must reproduce. |
@@ -1131,23 +1134,35 @@ bucket design that keeps the common case to one or two small records.
 
 ## §13 Open questions
 
-1. **Schema location.** `src/Reactor.Analyzers/Modifiers/` (owned by the strictest consumer, as
-   proposed) or a separate small `netstandard2.0` data project the analyzer references and packs.
-   The second avoids `InternalsVisibleTo` for the tool but adds a DLL to the analyzer package.
+1. **Schema location.** *Resolved.* `src/Reactor.Analyzers/Modifiers/`, owned by the strictest
+   consumer, as proposed. The alternative was a separate small `netstandard2.0` data project the
+   analyzer references and packs, which avoids `InternalsVisibleTo` for the tool but adds a DLL to
+   the analyzer package.
 2. **Accessibility in scope for v1?** *Resolved.* Layer 7 generates the 11 mechanical arms
    (`ApplyAccessibilityPropertyModifiers`); `LabeledBy` and the reference-edge slots stay hand-written.
-3. **Descriptor target DPs.** Descriptors do not expose the DP a `PropEntry` writes. Exposing it
-   would let a schema test prove that no modifier targets a controlled prop (§6.1). Worth a small
-   descriptor change, or is the current invariant documented enough?
-4. **`poolReset` severity.** It stays editorial here. Whether the 18 existing `REACTOR_POOL_001`
-   rows should keep the stronger claim is open on #1193, and the schema should not decide it.
+3. **Descriptor target DPs.** *Resolved: skipped.* Descriptors do not expose the DP a `PropEntry`
+   writes. Exposing it would let a schema test prove that no modifier targets a controlled prop
+   (§6.1). It is not part of this spec; follow-up issue #1716 tracks the descriptor change.
+4. **`poolReset` severity.** *Resolved: `REACTOR_POOL_001` is retired.* It stayed editorial while
+   this spec was implemented. The 18 rows that kept the stronger claim now report
+   `REACTOR_MOD_002`, as #1193 and #1195 had already done for `IsHitTestVisible`, the
+   content-alignment pair and the fonts. The claim was that the pool loses a `.Set` write, and it
+   doesn't: `CleanElement` runs on pool *return*, every mount path re-runs `ApplySetters`, and
+   `Element.SettersEqual` keeps a setter-carrying element on the update path, which ends in
+   `ApplySetters` too. The one place a `.Set` write is discarded is a modifier set → unset
+   transition (the Issue950 selftest `ModifierResetOutranksASetterWrite`), which `REACTOR_MOD_002`
+   already covers. `ModifierInfo.PoolReset`, `ModifierInfo.PoolResetGate`,
+   `ModifierSlot.AnalyzerPoolResetGate` and `ModifierTable.IsPoolableTypeName` went with it, since
+   nothing else read them. The pool-reset oracles (`PoolResetExpectations`,
+   `ModifierPoolResetFixture`, `ModifierPoolResetTests`, the `CleanElementScan` checks) are
+   unchanged.
 5. **Skip vs write equality for brushes and fonts** (§6.6). Comparing by value on the apply side
    too would remove redundant writes but adds a colour read per brush arm. Needs perf data.
-6. **Generator invocation.** A dedicated `tools/Reactor.ModifierGen`, or a `mur` subcommand next to
-   `mur --regen-api`.
-7. **Interaction with the parallel `ApplyModifiers` extraction.** Layer 0 assumes that refactor
-   lands first, or is folded into layer 0. The schema's method names for rows E–F should match
-   whatever names it picks.
+   *Open: a measurement is in progress.*
+6. **Generator invocation.** *Resolved.* A dedicated `tools/Reactor.ModifierGen` rather than a
+   `mur` subcommand next to `mur --regen-api`.
+7. **Interaction with the parallel `ApplyModifiers` extraction.** *Resolved.* The extraction
+   landed first (#1711), and layer 0 built on the method names it picked.
 8. **Pool reset gaps.** *Resolved.* `RequestedTheme` was not cleared on pool return (§6.2). It got
    its own issue, #1717, which added the clear.
 
