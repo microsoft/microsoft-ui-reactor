@@ -1355,6 +1355,7 @@
         "src/Reactor/Core/ThemeBindingApplier.cs",
         "src/Reactor/Core/ThemeBindingApplier.Generated.cs",
         "src/Reactor/Core/AccessibilityApplier.cs",
+        "src/Reactor/Core/AccessibilityApplier.Generated.cs",
         "src/Reactor/Core/ReferenceEdgeWiring.cs",
         "src/Reactor/Core/Reconciler.Flyouts.cs",
         "src/Reactor/Core/Reconciler.Registration.cs",

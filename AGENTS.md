@@ -352,7 +352,8 @@ point of return: stop and ship.
      type derives from.
   3. Place it. A row A–D slot goes inside the `First`..`Last` range of a
      `ModifierEmitter.GeneratedHelpers` entry (or a new entry and its call), and a converted one
-     gets its `ModifierConverters` method. A composite family's new receiver needs a `ChainNames`
+     gets its `ModifierConverters` method. An accessibility-bucket slot (Simple or Attached) needs
+     no placement: `ApplyAccessibilityPropertyModifiers` gets its arm in schema order. A composite family's new receiver needs a `ChainNames`
      entry in `GeneratedComposites`. A hand-coded arm goes in the matching
      `Apply<Family>Modifier(s)` helper in `Reconciler.Modifiers.cs`, keeping the
      `(fe, oldM, m, …)` signature so the source gates scan it, and pairs a `.HasValue` write with
@@ -368,7 +369,8 @@ point of return: stop and ship.
      `Merge` bodies, `AppliedModifierMap.Entries`, the ThemeRef rows, the row A–D arms, the
      composite families' receiver write, release and reader (their BiDi resolvers stay
         hand-written), the typed matrix probes, `ElementPool.PoolableTypes`, the pool resets, and the
-        composition predicates `DeclaresTransform` and `DeclaresRestorableModifier`. Never
+        composition predicates `DeclaresTransform` and `DeclaresRestorableModifier`, and the
+     accessibility arms. Never
      hand-edit a generated file; a stale one fails `ModifierMatrixSchemaAgreementTests`.
   5. Update the frozen oracles: `ModifierSkipPolicySnapshotTests.Frozen`,
      `AppliedModifierMapSnapshotTests.Frozen`, `ModifierApplyOrderTests.FrozenOrder`,

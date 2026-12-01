@@ -1035,6 +1035,17 @@ generated predicates read. `ElementPoolLaneTests.Opacity_is_not_demand` pins the
 that its field set equals the `TakesVisualAtMount` slots rather than emitting it. Apply stays
 hand-coded.
 
+Layer 7 generates the accessibility arms, which settles §13 Q2. `ModifierEmitter.EmitAccessibilityApplier`
+writes `AccessibilityApplier.Generated.cs` with `ApplyAccessibilityPropertyModifiers`: one arm per
+Simple or Attached slot of the accessibility bucket (HelpText through TabFocusNavigation, eleven), in
+schema order. Each arm is null-tolerant on the bag, as the hand-written ones were (#986), and the
+output is token-identical to the arms it replaces. `ApplyAccessibilityModifiers` calls it first and
+keeps `LabeledBy` (row F) hand-written; the reference-edge slots never lived there. The bucket's
+storage, equality and `Merge` were already generated in layer 2. Any other shape in the bucket makes
+the generator throw. `ReconcilerSource.ApplyAccessibilityFamily` follows the call, the same way
+`ApplyModifiersFamily` does, so the frozen accessibility order, the unset-arm scans and the
+write-equality check read the generated arms where they run.
+
 After layer 3, the `AGENTS.md:343` field note changes from "touches every seam" to "add a schema
 row, add the bucket property and its root shim, add the fluent overload, run
 `tools/Reactor.ModifierGen`". The contributor guide `extending-reactor-controls.md` gains a short

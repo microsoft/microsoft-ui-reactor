@@ -225,8 +225,14 @@ public class ModifierApplyOrderTests
         return order;
     }
 
-    internal static List<string> ReadAccessibilityApplyOrder() =>
-        ReadFields(ReconcilerSource.Methods("ApplyAccessibilityModifiers").Single(), "a");
+    internal static List<string> ReadAccessibilityApplyOrder()
+    {
+        // The entry calls the generated ApplyAccessibilityPropertyModifiers first (spec 067 layer 7);
+        // the walk follows it in place, so its arms keep their position before LabeledBy.
+        var family = ReconcilerSource.ApplyAccessibilityFamily().ToDictionary(m => m.Identifier.Text, StringComparer.Ordinal);
+        return ReadOrder(family[ReconcilerSource.ApplyAccessibilityModifiersName], "a", family)
+            .Where(o => !o.StartsWith('→')).ToList();
+    }
 
     private static List<string> ReadFields(MethodDeclarationSyntax method, string bag)
     {
