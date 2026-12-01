@@ -19,16 +19,19 @@
     block a sample built from source compiles no interceptors, so DevTools shows its
     component tree but no C# call site for any element.
 
-    In .targets rather than .props so it reads the project's final ReactorSourceMap and
-    TargetFramework. Only -windows targets, because Reactor is a Windows library (chat's
-    net10.0 Chat.Model cannot reference it). Libraries are included: chat's components
-    live in Chat.UI, not in the app project.
+    In .targets rather than .props so it reads the project's final values. Reactor.targets
+    turns ReactorSourceMap on when ReactorDiagnostics is true, but this repo imports it
+    before the project body, where a package consumer imports it after. The first group
+    below repeats that rule for a sample that sets ReactorDiagnostics in its own project
+    file. An explicit ReactorSourceMap, false included, still wins.
 
-    Both halves hang off one evaluation-time condition, as in the package.
-    REACTOR_SOURCEMAP means "interceptors are compiled into this assembly", so it must
-    never be defined where the generator is not wired. DefineConstants also feeds the
-    CoreCompileInputs.cache hash, which is what recompiles a project when source mapping
-    is switched on or off (@(Analyzer) is not in that hash). The InterceptorsNamespaces
+    Only -windows targets, because Reactor is a Windows library (chat's net10.0
+    Chat.Model cannot reference it). Libraries are included: most of chat's components
+    live in its Chat.UI library.
+
+    The generator reference, REACTOR_SOURCEMAP and the interceptor namespace share one
+    condition. REACTOR_SOURCEMAP means "interceptors are compiled into this assembly", so
+    it must never be defined where the generator is not wired. The InterceptorsNamespaces
     entry is not optional: an interceptor in a namespace the project has not opted in to
     is CS9137.
 
@@ -38,6 +41,10 @@
     Directory.Build.props adds, and the generator would give it a module initializer that
     loads Reactor at startup.
   -->
+  <PropertyGroup Condition="'$(ReactorSourceMap)' == '' And '$(ReactorDiagnostics)' == 'true'">
+    <ReactorSourceMap>true</ReactorSourceMap>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(ReactorSourceMap)' == 'true' And $([System.String]::Copy('$(TargetFramework)').Contains('-windows'))">
     <_ReactorSampleSourceMap>true</_ReactorSampleSourceMap>
     <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.UI.Reactor.Generated</InterceptorsNamespaces>
