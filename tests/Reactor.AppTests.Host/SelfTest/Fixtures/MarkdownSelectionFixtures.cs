@@ -1054,7 +1054,7 @@ internal static partial class MarkdownSelectionFixtures
                     if (timeline is not { ScrollableHeight: > 100 }) return false;
                     inner = MarkdownSelectionHost.Descendants(timeline).OfType<Microsoft.UI.Xaml.FrameworkElement>()
                         .FirstOrDefault(v => AutomationProperties.GetAutomationId(v) == "inner");
-                    if (inner is null || (modernInner ? inner is not ScrollView : inner is not ScrollViewer)) return false;
+                    if (inner is null || (modernInner ? inner is not ScrollView _ : inner is not ScrollViewer _)) return false;
                     dragScope = MarkdownSelectionHost.Descendants(inner).OfType<MarkdownSelectionHost>().SingleOrDefault();
                     return dragScope is { IsLoaded: true, ActualHeight: > 420 } && dragScope.Document.Entries.Count == 35;
                 });
