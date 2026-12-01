@@ -540,6 +540,20 @@ Invoke-ReactorWithRestoreEnvironment `
 if ($cliPackExit -ne 0) { Fail 'dotnet pack failed for Reactor.Cli' }
 Write-Ok "Packed Microsoft.UI.Reactor.Cli -> $feed"
 
+# When the Copilot runtime download fails, the pack still succeeds with warning
+# REACTORCLI001 (issue #1133). Say so here, where it can't scroll past unnoticed.
+$cliPackage = Join-Path $feed "Microsoft.UI.Reactor.Cli.$cliLocalVersion.nupkg"
+if (Test-Path -LiteralPath $cliPackage) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($cliPackage)
+    try { $hasRuntime = [bool]($zip.Entries.FullName -match '/runtimes/[^/]+/native/copilot\.exe$') } finally { $zip.Dispose() }
+    if (-not $hasRuntime) {
+        Write-Host '    [warn] mur was packed without the Copilot runtime (see REACTORCLI001 above).' -ForegroundColor Yellow
+        Write-Host '           `mur loc translate` will use COPILOT_CLI_PATH or an installed Copilot CLI' -ForegroundColor Yellow
+        Write-Host '           (winget install GitHub.Copilot); rerun bootstrap with network access to bundle it.' -ForegroundColor Yellow
+    }
+}
+
 # ---------------------------------------------------------------------------
 # 3. Install / update the global tool
 # ---------------------------------------------------------------------------

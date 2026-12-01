@@ -149,18 +149,24 @@
 
       src/Reactor.Cli                    `mur loc translate` constructs
                                          CopilotTranslationProvider (TranslateCommand.cs),
-                                         which does `new CopilotClient()` and StartAsync()
-                                         against the native binary.
+                                         which starts a CopilotClient against the native
+                                         binary.
       samples/apps/widget-creator        generation pipeline
       samples/apps/demo-script-tool      generation pipeline
 
-    Skipping the download locally therefore makes `mur loc translate` and both samples
-    fail at run time, with an error that points at the missing binary rather than at the
-    property that removed it. When the download itself is what is failing, redirect it
-    instead with the SDK's CopilotCliReleaseBaseUrl property (or the
+    Without the binary, `mur loc translate` falls back to COPILOT_CLI_PATH or an installed
+    Copilot CLI and otherwise fails with a message that says how to fix it
+    (Loc/CopilotRuntimeLocator.cs, issue #1133). widget-creator has a similar run-time
+    fallback; demo-script-tool has none, so skipping the download locally makes it fail at
+    run time with an error that points at the missing binary rather than at the property
+    that removed it. When the download itself is what is failing,
+    redirect it instead with the SDK's CopilotCliReleaseBaseUrl property (or the
     COPILOT_CLI_DOWNLOAD_BASE_URL environment variable), or point CopilotCliBinaryPath
     at a pre-downloaded binary. Anyone can still override CopilotSkipCliDownload
     explicitly when they genuinely only need a compile.
+
+    src/Reactor.Cli builds even without that: src/Reactor.Cli/CopilotRuntime.targets skips
+    the download with warning REACTORCLI001 when the release host is unreachable.
   -->
   <PropertyGroup Condition="'$(CopilotSkipCliDownload)' == '' and '$(CI)' == 'true'">
     <CopilotSkipCliDownload>true</CopilotSkipCliDownload>
