@@ -389,12 +389,12 @@ public class InlineSnippetLedgerTests
                 // Intentional analyzer-diagnostic sample: both .Set shapes are shown because the rule
                 // reports them. Moving them into a doc app would make the analyzer gate fail by design.
                 ["""
-                 // Both are lost when the pooled control is reused. Only the first one
-                 // was diagnosed before the attached shape was added.
+                 // Both have a modifier. Only the first one was diagnosed before the
+                 // attached shape was added.
                  .Set(fe => fe.Margin = new Thickness(8))
                  .Set(fe => AutomationProperties.SetName(fe, "Save"))
                  """] =
-                    "Deliberate REACTOR_POOL_001 diagnostic sample; it should remain uncompiled prose.",
+                    "Deliberate REACTOR_MOD_002 diagnostic sample; it should remain uncompiled prose.",
             },
         };
 

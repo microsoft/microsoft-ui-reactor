@@ -172,23 +172,6 @@ public class ModifierPoolResetTests
             Microsoft.UI.Reactor.Core.ElementPool.PoolableTypes.Select(t => t.FullName!).Order(StringComparer.Ordinal));
     }
 
-    [Fact]
-    public void Analyzer_Pool_Reset_Gates_Match_The_Declared_Resets()
-    {
-        // ModifierInfo.PoolResetGate still lists its pooled receivers by hand. Until it is derived
-        // from the declarations, it must name exactly the receivers that are not NotReset.
-        var problems = new List<string>();
-        foreach (var slot in ModifierSchema.Slots.Where(s => s.AnalyzerPoolResetGate is not null))
-        {
-            var reset = slot.ReceiversWith(ReceiverRole.Apply).Where(r => r.Pool != PoolReset.NotReset)
-                .Select(r => r.SimpleType).Distinct().Order(StringComparer.Ordinal);
-            var gate = slot.AnalyzerPoolResetGate!.Order(StringComparer.Ordinal);
-            if (!reset.SequenceEqual(gate))
-                problems.Add($"{slot.Name}: poolResetGate [{string.Join(", ", gate)}], declared resets on [{string.Join(", ", reset)}].");
-        }
-        Assert.True(problems.Count == 0, string.Join("\n", problems));
-    }
-
     private static string Simple(string fullName) => fullName[(fullName.LastIndexOf('.') + 1)..];
 
     private static Type WinUiType(string simpleName)

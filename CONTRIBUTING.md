@@ -132,8 +132,7 @@ The `Microsoft.UI.Reactor.ProjectTemplates` package, which used to provide `dotn
 
 ### On a restricted network
 
-If your network blocks the public NuGet feed, add a package mirror to your user NuGet.Config. The bootstrap script looks there for a known mirror. If the mirror works without credentials, the script uses it for this run only, including the optional Visual Studio extension build. Without one, the script uses the public feed, as before. To choose a mirror, replace the example path with the path to its config file.
-If your network blocks the public NuGet feed, add a package mirror to your user NuGet.Config. The bootstrap script looks there for a known mirror. If the mirror works without credentials, the script uses it for this run only, including the Windows App SDK template install and the optional Visual Studio extension build. Without one, the script uses the public feed, as before. To choose a mirror yourself, pass its config file:
+If your network blocks the public NuGet feed, add a package mirror to your user NuGet.Config. The bootstrap script looks there for a known mirror. If the mirror works without credentials, the script uses it for this run only, including the Windows App SDK template install and the optional Visual Studio extension build. Without one, the script uses the public feed, as before. To choose a mirror, replace the example path with the path to its config file.
 
 ```powershell
 & (Get-Process -Id $PID).Path -ExecutionPolicy Bypass -File .\bootstrap.ps1 -NuGetConfig 'C:\feeds\Reactor Mirror\NuGet.Config'

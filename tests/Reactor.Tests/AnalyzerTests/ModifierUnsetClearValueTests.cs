@@ -925,7 +925,7 @@ public class ModifierUnsetClearValueTests
 
         foreach (var (property, info) in ModifierTable.Properties)
         {
-            if (!info.PoolReset || info.ControlGate is null) continue;
+            if (!IsCommonModifierRow(property) || info.ControlGate is null) continue;
 
             // A gate name absent from the closure means no poolable type is a `gateName`, so
             // the pool never recycles that receiver and owes it no reset. Filtering explicitly
@@ -978,28 +978,32 @@ public class ModifierUnsetClearValueTests
     }
 
     /// <summary>
-    /// Every modifier <c>ModifierTable</c> declares <c>poolReset: true</c> must be released
-    /// somewhere in <c>CleanElement</c> or its generated <c>Reset*Modifiers</c> helpers. Derived from the table, so it has no
-    /// list to edit and cannot be silenced by deleting a row.
+    /// Every common-modifier row in <c>ModifierTable.Properties</c> (one with a
+    /// <c>ModifierSchema</c> slot) must be released somewhere in <c>CleanElement</c> or its
+    /// generated <c>Reset*Modifiers</c> helpers. Derived from the table, so it has no list to edit
+    /// and cannot be silenced by deleting a row.
     /// </summary>
     /// <remarks>
     /// <para>
+    /// This used to range over the 18 rows that declared <c>poolReset: true</c>, the rows
+    /// <c>REACTOR_POOL_001</c> reported. That id is retired (spec 067 §13 Q4), but the pool fact
+    /// still matters, so the obligation now covers every common-modifier row, which is a superset.
+    /// </para>
+    /// <para>
     /// This closes the gap left by <see cref="Every_Poolable_Gated_Receiver_Is_Released_By_CleanElement"/>,
-    /// which is receiver-granular but only ranges over rows carrying a <c>ControlGate</c> — 5 of
-    /// the 18 <c>poolReset: true</c> rows. The other 13, <c>Margin</c> through
-    /// <c>IsEnabled</c>, had no derived obligation at all: their only protection was a row in
+    /// which is receiver-granular but only ranges over rows carrying a <c>ControlGate</c>. The
+    /// ungated ones, <c>Margin</c> through <c>IsEnabled</c>, had no derived obligation at all:
+    /// their only protection was a row in
     /// <see cref="CleanElementRequiredClears"/>, and an allow-list is consumed as "every listed
     /// entry must be cleared", so deleting a row removes the requirement and its detector in one
     /// edit. <c>IsEnabled</c> is one of issue #985's own six, so five of that fix was derived and
     /// the sixth was not.
     /// </para>
     /// <para>
-    /// The two derivations are complementary rather than layered, and the split is exact: the 5
-    /// gated properties are the same 5 cleared through more than one receiver, so this test can
-    /// only guarantee that <i>one</i> of their clears survives — the gated test pins each
-    /// receiver. The 13 ungated ones are each cleared exactly once, which makes a property-level
-    /// check receiver-strong for them by construction. Together they cover all 18 with no
-    /// hardcoded names; neither covers all 18 alone.
+    /// The two derivations are complementary rather than layered: for a gated property this test
+    /// can only guarantee that <i>one</i> of its clears survives — the gated test pins each
+    /// receiver. Together they cover every common row with no hardcoded names; neither covers
+    /// them all alone.
     /// </para>
     /// <para>
     /// Non-vacuous, and not redundant with the pin list — but the obvious mutation cannot show
@@ -1015,17 +1019,16 @@ public class ModifierUnsetClearValueTests
             .Select(pair => pair[(pair.IndexOf('.') + 1)..])
             .ToHashSet(StringComparer.Ordinal);
 
-        var required = ModifierTable.Properties
-            .Where(entry => entry.Value.PoolReset)
-            .Select(entry => entry.Key)
+        var required = ModifierTable.Properties.Keys
+            .Where(IsCommonModifierRow)
             .ToList();
 
         // Vacuity defence. A collapsed table makes `required` empty and the assertion below
         // true over nothing; a collapsed scan makes `clearedProperties` empty, which fails
         // loudly and needs no guard. Only the first direction is silent, so only it is floored.
         Assert.True(
-            required.Count >= 12,
-            $"Only {required.Count} modifier(s) declare poolReset: true. ModifierTable has stopped " +
+            required.Count >= 18,
+            $"Only {required.Count} common-modifier row(s) in ModifierTable. It has stopped " +
             "being readable, which would make the assertion below pass over an empty set.");
 
         var missing = required
@@ -1035,86 +1038,18 @@ public class ModifierUnsetClearValueTests
 
         Assert.True(
             missing.Count == 0,
-            "ModifierTable declares these modifiers pool-reset, but CleanElement and its generated " +
-            $"Reset*Modifiers helpers never release them: [{string.Join(", ", missing)}]. Either fix the " +
-            "receiver's .Pool(...) in ModifierSchema and run tools/Reactor.ModifierGen, or drop poolReset from the row — REACTOR_POOL_001 tells users the value " +
-            "is reset on pool return, so leaving them disagreeing makes the analyzer state " +
-            "something false about the pool.");
+            "These common modifiers are never released by CleanElement or its generated " +
+            $"Reset*Modifiers helpers: [{string.Join(", ", missing)}], so a recycled control carries " +
+            "the previous renter's value into its next mount. Fix the receiver's .Pool(...) in " +
+            "ModifierSchema and run tools/Reactor.ModifierGen.");
     }
 
     /// <summary>
-    /// <c>ModifierTable</c>'s <c>poolResetGate</c> lists are a name-level mirror of
-    /// <c>ControlGate ∩ ElementPool.PoolableTypes</c>, needed because the analyzer targets
-    /// <c>netstandard2.0</c> and cannot reference <c>src/Reactor</c>. This is the parity gate
-    /// that makes the mirror maintained rather than remembered.
+    /// True for a <c>ModifierTable.Properties</c> row backed by a common modifier, i.e. one with a
+    /// slot in <c>ModifierSchema</c>; the type-specific rows are written by their own handlers.
     /// </summary>
-    /// <remarks>
-    /// Compared as a <b>set</b>, in both directions. A count would pass on the same size with
-    /// different members, and a one-directional check would miss the half that matters: a gate
-    /// that is too <i>wide</i> reports POOL_001 on a receiver the pool never touches — a false
-    /// Warning, which is a build break under <c>TreatWarningsAsErrors</c> — while one that is
-    /// too <i>narrow</i> silently downgrades a real pooling hazard to Info.
-    /// </remarks>
-    [Fact]
-    public void Every_Pool_Reset_Gate_Matches_The_Poolable_Intersection()
-    {
-        var closure = ReadPoolableReceiverClosure(ReadPoolableTypes());
-        var checkedProperties = new List<string>();
-
-        foreach (var (property, info) in ModifierTable.Properties)
-        {
-            if (!info.PoolReset) continue;
-
-            // Derived from CleanElement itself, not from ControlGate. Those are different facts —
-            // "ApplyModifiers writes it here" versus "CleanElement clears it here" — and reading
-            // the second off the first is what made this test demand that IsTabStop report
-            // POOL_001 on every FrameworkElement, when CleanElement only clears it under
-            // `if (fe is Control …)`. They coincide for the #985 border-box family and nowhere
-            // else, which is why the old derivation looked correct (issue #1193).
-            var derived = CleanElementScan.ReceiversResetting(property)
-                .Where(closure.ContainsKey)
-                .ToHashSet(StringComparer.Ordinal);
-
-            // What the analyzer will actually enforce: PassesPoolResetGate short-circuits to
-            // "no restriction" on a null poolResetGate, so ControlGate is the only remaining
-            // narrowing, and a row with neither is unrestricted — i.e. every FrameworkElement.
-            var declared = (info.PoolResetGate ?? info.ControlGate ?? new[] { CleanElementScan.RootReceiver })
-                .ToHashSet(StringComparer.Ordinal);
-
-            var tooWide = declared.Except(derived, StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
-            var tooNarrow = derived.Except(declared, StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
-
-            Assert.True(
-                tooWide.Count == 0,
-                $"'{property}' reports REACTOR_POOL_001 on [{string.Join(", ", tooWide)}], which " +
-                "ElementPool.CleanElement does not clear it on (or never recycles at all) — so the " +
-                "diagnostic asserts that a .Set write is unwound on pool return when nothing of the " +
-                "sort happens. POOL_001 is a Warning, so this breaks consumers building with " +
-                $"TreatWarningsAsErrors. Narrow '{property}'s poolResetGate to the receivers " +
-                "CleanElement really clears, so the rest fall to REACTOR_MOD_002.");
-
-            Assert.True(
-                tooNarrow.Count == 0,
-                $"'{property}' is reset by CleanElement on [{string.Join(", ", tooNarrow)}] but its " +
-                "poolResetGate omits them, so the analyzer reports REACTOR_MOD_002 (Info) there " +
-                "instead of REACTOR_POOL_001 (Warning). Add them to the gate, or drop the reset.");
-
-            checkedProperties.Add(property);
-        }
-
-        Assert.True(
-            checkedProperties.Count >= 12,
-            $"Only {checkedProperties.Count} pool-reset propert(ies) were compared, so this " +
-            "parity gate has stopped seeing the table it exists to check.");
-
-        // The mirror is only load-bearing where it actually narrows something. If no property
-        // declares a poolResetGate, every assertion above is satisfied by the `??` fallbacks
-        // comparing a gate against itself — true by construction, and it would stay true if
-        // the analyzer stopped consulting the gate entirely.
-        Assert.Contains(
-            ModifierTable.Properties.Values,
-            info => info.PoolReset && info.PoolResetGate is not null);
-    }
+    private static bool IsCommonModifierRow(string property) =>
+        Microsoft.UI.Reactor.Analyzers.Modifiers.ModifierSchema.Find(property) is not null;
 
     // ── Source-scanning helpers ─────────────────────────────────────────────
 

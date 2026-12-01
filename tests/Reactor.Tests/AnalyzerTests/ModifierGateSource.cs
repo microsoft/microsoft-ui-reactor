@@ -11,7 +11,7 @@ using Xunit;
 namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
 
 /// <summary>
-/// One <c>controlGate:</c> / <c>poolResetGate:</c> argument exactly as written in
+/// One <c>controlGate:</c> argument exactly as written in
 /// <c>ModifierTable.Properties</c> or on a <c>ModifierSchema.Slots</c> element — the ground truth a
 /// text matcher is measured against.
 /// </summary>
@@ -30,15 +30,14 @@ internal readonly record struct ModifierGateArgument(string? Slot, string Identi
 /// Reads gate facts out of <c>src/Reactor.Analyzers/ModifierTable.cs</c> and
 /// <c>src/Reactor.Analyzers/Modifiers/ModifierSchema.cs</c> <em>as text</em>, and supplies the one
 /// matcher that is safe to do it with. Since spec 067 layer 1 the common modifiers' gate groups and
-/// <c>controlGate:</c> / <c>poolResetGate:</c> arguments are written on their schema slots, so an
+/// <c>controlGate:</c> arguments are written on their schema slots, so an
 /// entry is the table row and the slot of the same name read together.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The gate groups are named by concatenating their receiver list, so a gate that is a superset of
 /// another <b>necessarily</b> has a name that is a superset string —
-/// <c>ControlBorderGridStack</c> ⊏ <c>ControlBorderGridStackRelative</c> ⊏
-/// <c>…RelativeText</c>. Any check that asserts "modifier X has gate Y" by substring therefore
+/// <c>ControlBorderGridStackRelative</c> ⊏ <c>…RelativeText</c>. Any check that asserts "modifier X has gate Y" by substring therefore
 /// passes when X carries a different, <em>wider</em> gate: a silent false PASS on precisely the
 /// assertion meant to catch a mis-widened gate. Issue #1062.
 /// </para>
@@ -69,14 +68,13 @@ internal readonly record struct ModifierGateArgument(string? Slot, string Identi
 internal static class ModifierGateSource
 {
     public const string ControlGate = "controlGate";
-    public const string PoolResetGate = "poolResetGate";
 
-    /// <summary>Matches either gate slot, as the fix suggested on issue #1062 is written.</summary>
-    public const string AnySlot = "(?:" + ControlGate + "|" + PoolResetGate + ")";
-
-    /// <summary>The two real slot names, for tests that sweep both.</summary>
+    /// <summary>
+    /// The real gate slot names, for tests that sweep them. One since spec 067 §13 Q4 retired
+    /// <c>poolResetGate</c> with <c>REACTOR_POOL_001</c>.
+    /// </summary>
     public static IReadOnlyList<string> SlotNames { get; } =
-        Array.AsReadOnly(new[] { ControlGate, PoolResetGate });
+        Array.AsReadOnly(new[] { ControlGate });
 
     private static readonly Lazy<TableModel> Model = new(Load);
 
@@ -114,8 +112,8 @@ internal static class ModifierGateSource
     /// guarantees, so a superset name cannot satisfy a subset's pattern.
     /// </summary>
     /// <param name="slot">
-    /// <see cref="ControlGate"/>, <see cref="PoolResetGate"/>, or <see cref="AnySlot"/>. Spliced
-    /// into the pattern unescaped, because <see cref="AnySlot"/> is itself a regex alternation.
+    /// <see cref="ControlGate"/>. Spliced into the pattern unescaped, so a caller-built regex
+    /// alternation of slot names would also work.
     /// </param>
     /// <param name="identifier">The literal gate identifier to match.</param>
     public static string AnchoredPattern(string slot, string identifier) =>
@@ -124,12 +122,12 @@ internal static class ModifierGateSource
     /// <summary>Properties whose entry carries <paramref name="identifier"/> in that slot.</summary>
     public static ISet<string> MatchAnchored(string slot, string identifier)
     {
-        // AnchoredPattern splices `slot` in unescaped so AnySlot can be an alternation, which means
-        // an unrecognized slot yields a silently wrong answer rather than an error. Fail loudly.
+        // AnchoredPattern splices `slot` in unescaped, which means an unrecognized slot yields a
+        // silently wrong answer rather than an error. Fail loudly.
         Assert.True(
-            slot == ControlGate || slot == PoolResetGate || slot == AnySlot,
-            $"Unknown gate slot '{slot}'. MatchAnchored accepts ControlGate, PoolResetGate, or " +
-            "AnySlot; anything else is spliced into the pattern verbatim, so — depending on whether " +
+            SlotNames.Contains(slot),
+            $"Unknown gate slot '{slot}'. MatchAnchored accepts {string.Join(", ", SlotNames)}; " +
+            "anything else is spliced into the pattern verbatim, so — depending on whether " +
             "it carries regex metacharacters — it matches either nothing or some unintended text. " +
             "Either way the result would not be the slot you asked about.");
 
@@ -187,7 +185,7 @@ internal static class ModifierGateSource
         var arguments = new Dictionary<string, List<ModifierGateArgument>>(StringComparer.Ordinal);
 
         // Since spec 067 layer 1 a common modifier's gates are written on its ModifierSchema slot
-        // and its editorial facts (poolReset, elementTypes) on its ModifierTable row, so an entry is
+        // and its editorial facts (elementTypes) on its ModifierTable row, so an entry is
         // both texts together: what a text matcher over the analyzer source would see.
         var table = ReadClass(repoRoot!, "ModifierTable.cs", "ModifierTable");
         ReadGroups(table, groups);
@@ -312,7 +310,7 @@ internal static class ModifierGateSource
             var slot = argument.NameColon?.Name.Identifier.Text;
             referenced.Add(new ModifierGateArgument(slot, identifier));
 
-            if (slot is ControlGate or PoolResetGate)
+            if (slot is ControlGate)
                 slots.Add(new ModifierGateSlot(property, slot, identifier));
         }
     }

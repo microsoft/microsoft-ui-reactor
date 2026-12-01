@@ -60,7 +60,7 @@ public static partial class ElementExtensions
         el.Margin(new Thickness(left, top, right, bottom));
 
     // The struct overload exists so a `.Set(fe => fe.Margin = someThickness)` — the exact
-    // shape REACTOR_POOL_001 flags — is a lift-and-shift rather than a rewrite: the value
+    // shape REACTOR_MOD_002 flags — is a lift-and-shift rather than a rewrite: the value
     // moves across untouched, with no need to decompose it into four doubles or re-type
     // the local holding it. Mirrors the BorderThickness(Thickness) overload below. The
     // double overloads stay the ergonomic default.

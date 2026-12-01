@@ -38,8 +38,7 @@ internal enum ResetShape
 /// <param name="Receiver">
 /// The simple name of the type the reset executes against — <c>FrameworkElement</c> for a
 /// statement at method scope, otherwise the type bound by the enclosing <c>is</c> pattern or
-/// <c>case</c> label. This is the fact <c>REACTOR_POOL_001</c>'s <c>poolResetGate</c> mirrors,
-/// and the one nothing derived before issue #1193.
+/// <c>case</c> label — the fact nothing derived before issue #1193.
 /// </param>
 /// <param name="Owner">
 /// The type that declares the dependency property, for <see cref="ResetShape.ClearValue"/> only;
@@ -160,22 +159,6 @@ internal static class CleanElementScan
     /// healthy tree; surfaced so the failure is reported rather than absorbed by a default.
     /// </summary>
     internal static IReadOnlyList<string> UnresolvedReceivers => Result.Value.Unresolved;
-
-    /// <summary>
-    /// The receiver types <c>CleanElement</c> resets <paramref name="property"/> on, as instance
-    /// dependency properties.
-    /// </summary>
-    /// <remarks>
-    /// This is the source of truth <c>ModifierInfo.PoolResetGate</c> mirrors. Deriving it from
-    /// <c>ControlGate ∩ PoolableTypes</c> instead — as the parity test did before issue #1193 —
-    /// asserts that "<c>ApplyModifiers</c> writes it here" implies "<c>CleanElement</c> clears it
-    /// here", which holds for the #985 border-box family and is false in general.
-    /// </remarks>
-    internal static IReadOnlyCollection<string> ReceiversResetting(string property) =>
-        InstanceResets
-            .Where(reset => string.Equals(reset.Property, property, StringComparison.Ordinal))
-            .Select(reset => reset.Receiver)
-            .ToHashSet(StringComparer.Ordinal);
 
     private sealed record ScanResult(
         string ParameterName,
@@ -366,7 +349,7 @@ internal static class CleanElementScan
             throw new InvalidOperationException(
                 $"ElementPool.CleanElement binds the local '{name}' to both '{existing}' and " +
                 $"'{type}'. Every reset naming '{name}' would be attributed to whichever binding " +
-                "was walked first, so the REACTOR_POOL_001 consistency invariants would silently " +
+                "was walked first, so the pool-reset consistency invariants would silently " +
                 "check the wrong receiver. Rename one of the pattern variables.");
         }
 
@@ -449,7 +432,7 @@ internal static class CleanElementScan
         Assert.True(
             methods.Count == 1,
             $"Expected exactly one CleanElement(FrameworkElement) in ElementPool.cs, found {methods.Count}. " +
-            "Every REACTOR_POOL_001 consistency invariant is stated over that method's body, so a " +
+            "Every pool-reset consistency invariant is stated over that method's body, so a " +
             "rename, an added overload, or a signature change silently empties all of them.");
 
         return methods[0];
