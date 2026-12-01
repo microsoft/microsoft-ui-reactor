@@ -469,6 +469,87 @@ public partial record ElementModifiers
         };
     }
 
+    /// <summary>
+    /// This bag's property fields whose value differs from <paramref name="old"/>'s, compared as the apply arms
+    /// compare them: the fields a layer below can have written this update.
+    /// </summary>
+    internal ElementModifiers ChangedPropertiesSince(ElementModifiers? old)
+    {
+        var layout = Layout is null ? null : Layout with
+        {
+            RequestedTheme = Layout.RequestedTheme != old?.Layout?.RequestedTheme ? Layout.RequestedTheme : null,
+            Margin = Layout.Margin != old?.Layout?.Margin ? Layout.Margin : null,
+            MarginInlineStart = Layout.MarginInlineStart != old?.Layout?.MarginInlineStart ? Layout.MarginInlineStart : null,
+            MarginInlineEnd = Layout.MarginInlineEnd != old?.Layout?.MarginInlineEnd ? Layout.MarginInlineEnd : null,
+            Padding = Layout.Padding != old?.Layout?.Padding ? Layout.Padding : null,
+            PaddingInlineStart = Layout.PaddingInlineStart != old?.Layout?.PaddingInlineStart ? Layout.PaddingInlineStart : null,
+            PaddingInlineEnd = Layout.PaddingInlineEnd != old?.Layout?.PaddingInlineEnd ? Layout.PaddingInlineEnd : null,
+            Width = Layout.Width != old?.Layout?.Width ? Layout.Width : null,
+            Height = Layout.Height != old?.Layout?.Height ? Layout.Height : null,
+            MinWidth = Layout.MinWidth != old?.Layout?.MinWidth ? Layout.MinWidth : null,
+            MinHeight = Layout.MinHeight != old?.Layout?.MinHeight ? Layout.MinHeight : null,
+            MaxWidth = Layout.MaxWidth != old?.Layout?.MaxWidth ? Layout.MaxWidth : null,
+            MaxHeight = Layout.MaxHeight != old?.Layout?.MaxHeight ? Layout.MaxHeight : null,
+            HorizontalAlignment = Layout.HorizontalAlignment != old?.Layout?.HorizontalAlignment ? Layout.HorizontalAlignment : null,
+            VerticalAlignment = Layout.VerticalAlignment != old?.Layout?.VerticalAlignment ? Layout.VerticalAlignment : null,
+            HorizontalContentAlignment = Layout.HorizontalContentAlignment != old?.Layout?.HorizontalContentAlignment ? Layout.HorizontalContentAlignment : null,
+            VerticalContentAlignment = Layout.VerticalContentAlignment != old?.Layout?.VerticalContentAlignment ? Layout.VerticalContentAlignment : null,
+            IsVisible = Layout.IsVisible != old?.Layout?.IsVisible ? Layout.IsVisible : null,
+            BorderInlineStart = Layout.BorderInlineStart != old?.Layout?.BorderInlineStart ? Layout.BorderInlineStart : null,
+        };
+        var visual = Visual is null ? null : Visual with
+        {
+            Opacity = Visual.Opacity != old?.Visual?.Opacity ? Visual.Opacity : null,
+            Scale = Visual.Scale != old?.Visual?.Scale ? Visual.Scale : null,
+            Rotation = Visual.Rotation != old?.Visual?.Rotation ? Visual.Rotation : null,
+            Translation = Visual.Translation != old?.Visual?.Translation ? Visual.Translation : null,
+            TransformOrigin = Visual.TransformOrigin != old?.Visual?.TransformOrigin ? Visual.TransformOrigin : null,
+            CenterPoint = Visual.CenterPoint != old?.Visual?.CenterPoint ? Visual.CenterPoint : null,
+            CornerRadius = Visual.CornerRadius != old?.Visual?.CornerRadius ? Visual.CornerRadius : null,
+            BorderBrush = !ReferenceEquals(Visual.BorderBrush, old?.Visual?.BorderBrush) ? Visual.BorderBrush : null,
+            BorderThickness = Visual.BorderThickness != old?.Visual?.BorderThickness ? Visual.BorderThickness : null,
+            Background = !ReferenceEquals(Visual.Background, old?.Visual?.Background) ? Visual.Background : null,
+            Foreground = !ReferenceEquals(Visual.Foreground, old?.Visual?.Foreground) ? Visual.Foreground : null,
+        };
+        var accessibility = Accessibility is null ? null : Accessibility with
+        {
+            HelpText = Accessibility.HelpText != old?.Accessibility?.HelpText ? Accessibility.HelpText : null,
+            FullDescription = Accessibility.FullDescription != old?.Accessibility?.FullDescription ? Accessibility.FullDescription : null,
+            LandmarkType = Accessibility.LandmarkType != old?.Accessibility?.LandmarkType ? Accessibility.LandmarkType : null,
+            AccessibilityView = Accessibility.AccessibilityView != old?.Accessibility?.AccessibilityView ? Accessibility.AccessibilityView : null,
+            IsRequiredForForm = Accessibility.IsRequiredForForm != old?.Accessibility?.IsRequiredForForm ? Accessibility.IsRequiredForForm : null,
+            LiveSetting = Accessibility.LiveSetting != old?.Accessibility?.LiveSetting ? Accessibility.LiveSetting : null,
+            PositionInSet = Accessibility.PositionInSet != old?.Accessibility?.PositionInSet ? Accessibility.PositionInSet : null,
+            SizeOfSet = Accessibility.SizeOfSet != old?.Accessibility?.SizeOfSet ? Accessibility.SizeOfSet : null,
+            Level = Accessibility.Level != old?.Accessibility?.Level ? Accessibility.Level : null,
+            ItemStatus = Accessibility.ItemStatus != old?.Accessibility?.ItemStatus ? Accessibility.ItemStatus : null,
+            TabFocusNavigation = Accessibility.TabFocusNavigation != old?.Accessibility?.TabFocusNavigation ? Accessibility.TabFocusNavigation : null,
+            LabeledBy = Accessibility.LabeledBy != old?.Accessibility?.LabeledBy ? Accessibility.LabeledBy : null,
+        };
+        return this with
+        {
+            Layout = layout,
+            Visual = visual,
+            Accessibility = accessibility,
+            ToolTip = ToolTip != old?.ToolTip ? ToolTip : null,
+            ToolTipPlacement = ToolTipPlacement != old?.ToolTipPlacement ? ToolTipPlacement : null,
+            IsEnabled = IsEnabled != old?.IsEnabled ? IsEnabled : null,
+            AutomationName = AutomationName != old?.AutomationName ? AutomationName : null,
+            AutomationId = AutomationId != old?.AutomationId ? AutomationId : null,
+            IsDragRegion = IsDragRegion != old?.IsDragRegion ? IsDragRegion : null,
+            ElementSoundMode = ElementSoundMode != old?.ElementSoundMode ? ElementSoundMode : null,
+            HeadingLevel = HeadingLevel != old?.HeadingLevel ? HeadingLevel : null,
+            IsTabStop = IsTabStop != old?.IsTabStop ? IsTabStop : null,
+            IsHitTestVisible = IsHitTestVisible != old?.IsHitTestVisible ? IsHitTestVisible : null,
+            TabIndex = TabIndex != old?.TabIndex ? TabIndex : null,
+            AccessKey = AccessKey != old?.AccessKey ? AccessKey : null,
+            XYFocusKeyboardNavigation = XYFocusKeyboardNavigation != old?.XYFocusKeyboardNavigation ? XYFocusKeyboardNavigation : null,
+            FontFamily = !ReferenceEquals(FontFamily, old?.FontFamily) ? FontFamily : null,
+            FontSize = FontSize != old?.FontSize ? FontSize : null,
+            FontWeight = FontWeight != old?.FontWeight ? FontWeight : null,
+        };
+    }
+
     /// <summary>The composite families this bag sets any field of (spec 067 §6.3).</summary>
     internal ModifierFamilies DeclaredFamilies() =>
         (this.Layout?.Margin is not null || this.Layout?.MarginInlineStart is not null || this.Layout?.MarginInlineEnd is not null ? ModifierFamilies.Margin : ModifierFamilies.None)

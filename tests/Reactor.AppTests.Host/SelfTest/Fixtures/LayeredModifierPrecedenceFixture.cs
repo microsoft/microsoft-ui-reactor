@@ -45,13 +45,13 @@ internal static class LayeredModifierPrecedenceFixture
 
         private static readonly Shape[] Shapes =
         [
-            new("Width", static (e, i) => e.Width(100 + 50 * i), static c => c.Width.ToString()),
+            new("Width", static (e, i) => e.Width(100 + 50.0 * i), static c => c.Width.ToString()),
             new("Margin", static (e, i) => e.Margin(1 + i), static c => c.Margin.ToString()),
             new("MarginInlineStart", static (e, i) => e.MarginInlineStart(1 + i), static c => c.Margin.ToString()),
             new("HAlign", static (e, i) => e.HAlign(Alignment(i)), static c => c.HorizontalAlignment.ToString()),
             new("Opacity", static (e, i) => e.Opacity(0.3 + 0.3 * i), static c => c.Opacity.ToString("F1")),
-            new("CornerRadius", static (e, i) => e.CornerRadius(2 + 2 * i), static c => ((WinUI.Control)c).CornerRadius.TopLeft.ToString()),
-            new("FontSize", static (e, i) => e.FontSize(10 + 4 * i), static c => ((WinUI.Control)c).FontSize.ToString()),
+            new("CornerRadius", static (e, i) => e.CornerRadius(2 + 2.0 * i), static c => ((WinUI.Control)c).CornerRadius.TopLeft.ToString()),
+            new("FontSize", static (e, i) => e.FontSize(10 + 4.0 * i), static c => ((WinUI.Control)c).FontSize.ToString()),
             new("TabIndex", static (e, i) => e.TabIndex(1 + i), static c => ((WinUI.Control)c).TabIndex.ToString()),
             new("AutomationName", static (e, i) => e.AutomationName("name" + i), static c => AutomationProperties.GetName(c)),
             new("HelpText", static (e, i) => e.HelpText("help" + i), static c => AutomationProperties.GetHelpText(c)),
@@ -93,6 +93,8 @@ internal static class LayeredModifierPrecedenceFixture
             }
             CheckHoveredWrapperDropsStatesWhileTargetChanges();
             CheckMixedMarginFamily();
+            CheckFamilyTransitionsMatchFreshMount();
+            CheckHoveredWrapperBackgroundSurvivesTargetChange();
             CheckRecordBaseUnderInlineEdges();
             return Task.CompletedTask;
         }
@@ -164,6 +166,70 @@ internal static class LayeredModifierPrecedenceFixture
                 i => Flyout(Target(e => e.Margin(1 + i)), TextBlock("flyout")).MarginInlineStart(8),
                 Flyout(Target(e => e.Margin(2)), TextBlock("flyout")),
                 new Thickness(8, 2, 2, 2), new Thickness(2));
+        }
+
+        // An update across a composite family's physical/inline split leaves what a fresh mount of the new render shows.
+        private void CheckFamilyTransitionsMatchFreshMount()
+        {
+            static Element Target(Func<Element, Element> declare) => declare(Button("target", static () => { }));
+            static Element Wrap(Element target, Func<Element, Element> declare) => declare(Flyout(target, TextBlock("flyout")));
+            void Run(string name, Element from, Element to, Func<FrameworkElement, Thickness> read)
+            {
+                Thickness fresh;
+                using (var mountOnly = new Reconciler())
+                {
+                    var control = (FrameworkElement)mountOnly.Mount(to, static () => { })!;
+                    try { fresh = read(control); }
+                    finally { mountOnly.UnmountChild(control); }
+                }
+                using var reconciler = new Reconciler();
+                var updated = (FrameworkElement)reconciler.Mount(from, static () => { })!;
+                try
+                {
+                    reconciler.Update(from, to, updated, static () => { });
+                    H.Check($"LayeredPrecedence_FamilyTransition_{name}", read(updated) == fresh, $"fresh={fresh} updated={read(updated)}");
+                }
+                finally { reconciler.UnmountChild(updated); }
+            }
+            static Thickness Margin(FrameworkElement c) => c.Margin;
+            static Thickness Padding(FrameworkElement c) => ((WinUI.Control)c).Padding;
+
+            // The wrapper's physical value gives way to its inline edge over the target's only inline edge.
+            Run("WrapperPhysicalToEdge_Margin",
+                Wrap(Target(e => e.MarginInlineStart(3)), w => w.Margin(5)),
+                Wrap(Target(e => e.MarginInlineStart(3)), w => w.MarginInlineStart(8)), Margin);
+            Run("WrapperPhysicalToEdge_Padding",
+                Wrap(Target(e => e.PaddingInlineStart(3)), w => w.Padding(5)),
+                Wrap(Target(e => e.PaddingInlineStart(3)), w => w.PaddingInlineStart(8)), Padding);
+            // The target drops its last inline edge while the wrapper switches edges.
+            Run("TargetDropsEdgeWrapperSwitches_Margin",
+                Wrap(Target(e => e.MarginInlineStart(2)), w => w.MarginInlineStart(5)),
+                Wrap(Target(e => e), w => w.MarginInlineEnd(3)), Margin);
+            Run("TargetDropsEdgeWrapperSwitches_Padding",
+                Wrap(Target(e => e.PaddingInlineStart(2)), w => w.PaddingInlineStart(5)),
+                Wrap(Target(e => e), w => w.PaddingInlineEnd(3)), Padding);
+        }
+
+        // The wrapper's active hover background survives an update that changes only the target.
+        private void CheckHoveredWrapperBackgroundSurvivesTargetChange()
+        {
+            using var reconciler = new Reconciler();
+            var orange = new SolidColorBrush(Microsoft.UI.Colors.Orange);
+            Element Render(double width) => Flyout(Button("target", static () => { }).Background(Brushes[0]).Width(width),
+                    TextBlock("flyout")).Background(Brushes[2])
+                .InteractionStates(s => s.PointerOver(background: orange));
+            var initial = Render(100);
+            var button = (WinUI.Button)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                InteractionStateApplier.SimulatePointerOverForTests(button, true);
+                var entered = ColorOf(button.Background);
+                reconciler.Update(initial, Render(120), button, static () => { });
+                H.Check("LayeredPrecedence_HoveredWrapperBackground_SurvivesTargetChange",
+                    entered == orange.Color.ToString() && ColorOf(button.Background) == orange.Color.ToString(),
+                    $"entered={entered} updated={ColorOf(button.Background)}");
+            }
+            finally { reconciler.UnmountChild(button); }
         }
 
         private string Expected(Shape shape, int value)

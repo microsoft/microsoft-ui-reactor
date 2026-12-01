@@ -192,6 +192,9 @@ public sealed partial class Reconciler
             return (oldModifiers, modifiers, ModifierFamilies.None);
 
         var release = ModifierFamilies.None;
+        // The families this layer declares before any masking: a wrapper can mask the only field this
+        // layer has in a family it still has to rebuild.
+        var ownFamilies = modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
         // A field a layer above declares in either render is that layer's to write or clear.
         if (above is not null)
         {
@@ -202,25 +205,38 @@ public sealed partial class Reconciler
             // this layer's. This layer writes its whole declaration again, after releasing the family
             // as dropping its modifier would when it declares only inline edges and is the deepest.
             if (modifiers is not null && layersAbove.Old is { } aboveOld
-                && (aboveOld.FamiliesNotCoveredBy(layersAbove.New) & modifiers.DeclaredFamilies()) is var rebuild
+                && (aboveOld.FamiliesNotCoveredBy(layersAbove.New) & ownFamilies) is var rebuild
                 && rebuild != ModifierFamilies.None)
             {
                 if (oldModifiers is not null) oldModifiers = oldModifiers.WithoutFamilies(rebuild);
                 release = rebuild & ~modifiers.PhysicalFamilies() & ~(belowNew?.DeclaredFamilies() ?? ModifierFamilies.None);
             }
         }
-        // A field an inner layer declares is either kept (this layer dropped it) or written again over
-        // whatever the inner layer's descriptor or arm put there (this layer still declares it). So is a
-        // field an inner layer dropped this update, when this layer still declares it. A composite
-        // family counts as a whole, since an inner write of any field rewrites the native property.
+        // A field an inner layer declares is kept when this layer dropped it, and written again where an
+        // inner layer changed it (its descriptor or arm wrote it) while this layer still declares it; a
+        // field the inner layers declare unchanged was not written underneath, so this layer leaves it
+        // (and any interaction override on it) alone. So is a field an inner layer dropped this update,
+        // when this layer still declares it. A composite family counts as a whole, since an inner write
+        // of any field rewrites the native property.
         if (oldModifiers is not null)
         {
-            var families = belowNew?.DeclaredFamilies() ?? ModifierFamilies.None;
-            if (belowNew is not null) oldModifiers = oldModifiers.WithoutPropertiesOf(belowNew);
+            var belowFamilies = belowNew?.DeclaredFamilies() ?? ModifierFamilies.None;
+            var families = belowFamilies;
+            if (belowNew is not null)
+            {
+                var handedBack = modifiers is null ? belowNew : belowNew.WithoutPropertiesOf(modifiers);
+                oldModifiers = oldModifiers.WithoutPropertiesOf(UnionDeclared(handedBack, belowNew.ChangedPropertiesSince(belowOld))!);
+            }
             if (belowOld is not null && modifiers is not null)
             {
-                oldModifiers = oldModifiers.WithoutPropertiesOf(belowOld, modifiers);
-                families |= belowOld.DeclaredFamilies() & modifiers.DeclaredFamilies();
+                // Only what the inner layers dropped: a field they still declare is the rule above's.
+                var droppedBelow = belowNew is null ? belowOld : belowOld.WithoutPropertiesOf(belowNew);
+                oldModifiers = oldModifiers.WithoutPropertiesOf(droppedBelow, modifiers);
+                var dropped = belowOld.DeclaredFamilies() & modifiers.DeclaredFamilies();
+                families |= dropped;
+                // No layer below declares the family any more, and the inner removal may have been masked,
+                // so nothing cleared this layer's departed fields: release the family before rewriting it.
+                release |= dropped & ~belowFamilies & ~modifiers.PhysicalFamilies();
             }
             oldModifiers = oldModifiers.WithoutFamilies(families);
         }

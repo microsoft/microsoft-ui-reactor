@@ -972,6 +972,31 @@ internal static class ModifierEmitter
                 .Append(" is null ? ").Append(slot.Name).Append(" : null,\n");
         sb.Append("        };\n    }\n\n");
 
+        // The fields an inner layer could have written this update: a field is only ever written when its value
+        // changed, compared as its apply arm compares it.
+        string Changed(ModifierSlot slot, string current, string previous) => slot.Write == WriteEquality.Reference
+            ? $"!ReferenceEquals({current}, {previous})"
+            : $"{current} != {previous}";
+        sb.Append("    /// <summary>\n");
+        sb.Append("    /// This bag's property fields whose value differs from <paramref name=\"old\"/>'s, compared as the apply arms\n");
+        sb.Append("    /// compare them: the fields a layer below can have written this update.\n");
+        sb.Append("    /// </summary>\n");
+        sb.Append("    internal ElementModifiers ChangedPropertiesSince(ElementModifiers? old)\n    {\n");
+        foreach (var (name, slots) in new[] { ("Layout", layout), ("Visual", visual), ("Accessibility", accessibility) })
+        {
+            sb.Append("        var ").Append(name.ToLowerInvariant()).Append(" = ").Append(name).Append(" is null ? null : ").Append(name).Append(" with\n        {\n");
+            foreach (var slot in slots.Where(IsLayeredProperty))
+                sb.Append("            ").Append(slot.Name).Append(" = ").Append(Changed(slot, $"{name}.{slot.Name}", FieldOf("old", slot, nullableBag: true)))
+                    .Append(" ? ").Append(name).Append('.').Append(slot.Name).Append(" : null,\n");
+            sb.Append("        };\n");
+        }
+        sb.Append("        return this with\n        {\n");
+        sb.Append("            Layout = layout,\n            Visual = visual,\n            Accessibility = accessibility,\n");
+        foreach (var slot in root.Where(IsLayeredProperty))
+            sb.Append("            ").Append(slot.Name).Append(" = ").Append(Changed(slot, slot.Name, FieldOf("old", slot, nullableBag: true)))
+                .Append(" ? ").Append(slot.Name).Append(" : null,\n");
+        sb.Append("        };\n    }\n\n");
+
         sb.Append("    /// <summary>The composite families this bag sets any field of (spec 067 §6.3).</summary>\n");
         sb.Append("    internal ModifierFamilies DeclaredFamilies() =>\n        ");
         sb.Append(string.Join("\n        | ", families.Select(g =>
