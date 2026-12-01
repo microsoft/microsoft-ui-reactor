@@ -18,8 +18,9 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest;
 /// The cost is paid once per process: when the preview-server fixture had already paid it,
 /// the devtools fixture after it took ~150 ms. So the warm-up runs that path here, where
 /// nothing is timing it, and whichever fixture comes first no longer inherits the stall.</para>
-/// <para>It never fails the run. A warm-up that throws or outlives <see cref="Bound"/> is
-/// reported and the run goes on; the network fixtures still bound their own start.</para>
+/// <para>It doesn't fail the run. A warm-up that fails at the network level
+/// (<see cref="IsNetworkFailure"/>) or outlives <see cref="Bound"/> is reported and the run
+/// goes on; the network fixtures still bound their own start.</para>
 /// </remarks>
 internal static class LoopbackWarmup
 {
@@ -50,7 +51,7 @@ internal static class LoopbackWarmup
                 Console.Out.Flush();
                 return;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (IsNetworkFailure(ex))
             {
                 Console.WriteLine($"{Marker}failed after {clock.ElapsedMilliseconds} ms: {ex.GetType().Name}: {ex.Message}; {steps}");
                 Console.Out.Flush();
@@ -64,6 +65,23 @@ internal static class LoopbackWarmup
         if (ms >= SlowMs) Console.WriteLine($"{Marker}{steps}");
         Console.Out.Flush();
     }
+
+    /// <summary>
+    /// What the warm-up's network steps can throw: a port or prefix that can't be bound
+    /// (<see cref="IOException"/>, including <see cref="LoopbackPortUnavailableException"/>;
+    /// <see cref="HttpListenerException"/> and socket errors, both
+    /// <see cref="global::System.ComponentModel.Win32Exception"/>), a failed or timed-out
+    /// request, a listener closed under the request, or no system RNG. Anything else is a bug
+    /// in the warm-up and surfaces as one.
+    /// </summary>
+    private static bool IsNetworkFailure(Exception ex) => ex is
+        IOException or
+        global::System.ComponentModel.Win32Exception or
+        HttpRequestException or
+        OperationCanceledException or
+        InvalidOperationException or
+        UnauthorizedAccessException or
+        CryptographicException;
 
     private static async Task WarmAsync(Steps steps)
     {

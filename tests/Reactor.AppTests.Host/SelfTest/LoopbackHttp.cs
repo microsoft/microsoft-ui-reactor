@@ -234,7 +234,7 @@ internal static class StallDump
         try
         {
             Directory.CreateDirectory(dir);
-            var path = Path.GetFullPath(Path.Combine(dir, $"loopback-stall-{Environment.ProcessId}.dmp"));
+            var path = Path.GetFullPath(Path.Join(dir, $"loopback-stall-{Environment.ProcessId}.dmp"));
             var result = RequestDump(path);
             Console.WriteLine(result == 0 && File.Exists(path)
                 ? prefix + $"dump written to {path}"

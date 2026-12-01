@@ -106,10 +106,19 @@ internal static class DevtoolsFixtures
             }
         }
 
-        public async Task<JsonElement> CallAsync(string method, CallArgs? args = null)
+        public Task<JsonElement> CallAsync(string method, CallArgs? args = null)
         {
             var envelope = new McpCallEnvelope("2.0", 1, "tools/call", new McpCallParams(method, args));
-            var body = JsonSerializer.Serialize(envelope, DevtoolsFixtureJsonContext.Default.McpCallEnvelope);
+            return PostAsync(method, JsonSerializer.Serialize(envelope, DevtoolsFixtureJsonContext.Default.McpCallEnvelope));
+        }
+
+        /// <summary>
+        /// Posts a JSON-RPC <paramref name="body"/> to <c>/mcp</c> with the bearer token, bounded
+        /// by <see cref="LoopbackHttp.RequestTimeout"/> and what is left of the fixture budget.
+        /// <paramref name="label"/> names the request in stage lines and timeout messages.
+        /// </summary>
+        public async Task<JsonElement> PostAsync(string label, string body)
+        {
             var req = new HttpRequestMessage(HttpMethod.Post, "mcp")
             {
                 Content = new StringContent(body, Encoding.UTF8),
@@ -119,17 +128,17 @@ internal static class DevtoolsFixtures
             var remaining = _stages.RemainingBudget;
             var limit = remaining < LoopbackHttp.RequestTimeout ? remaining : LoopbackHttp.RequestTimeout;
             if (limit <= TimeSpan.Zero)
-                throw _stages.BudgetExceeded($"'{method}' request");
+                throw _stages.BudgetExceeded($"'{label}' request");
             // ResponseHeadersRead so the headers stage is reached before the body is buffered;
             // HttpClient.Timeout then stops at the headers, so one token bounds both reads.
             using var cts = new CancellationTokenSource(limit);
-            _stages.Mark($"{method} sending");
+            _stages.Mark($"{label} sending");
             try
             {
                 using var resp = await _client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
-                _stages.Mark($"{method} response headers");
+                _stages.Mark($"{label} response headers");
                 var text = await resp.Content.ReadAsStringAsync(cts.Token);
-                _stages.Mark($"{method} response body");
+                _stages.Mark($"{label} response body");
                 using var doc = JsonDocument.Parse(text);
                 // Clone so the element survives disposing the document.
                 return doc.RootElement.Clone();
@@ -137,7 +146,7 @@ internal static class DevtoolsFixtures
             catch (OperationCanceledException ex)
             {
                 throw new TimeoutException(
-                    $"Devtools MCP '{method}' got no response within {limit.TotalMilliseconds:0} ms " +
+                    $"Devtools MCP '{label}' got no response within {limit.TotalMilliseconds:0} ms " +
                     $"(request timeout {LoopbackHttp.RequestTimeout.TotalSeconds:0} s, fixture budget {LoopbackHttp.FixtureBudget.TotalSeconds:0} s, t={_stages.ElapsedMs} ms).",
                     ex);
             }
@@ -162,15 +171,16 @@ internal static class DevtoolsFixtures
             var socket = new global::System.Net.Sockets.Socket(
                 global::System.Net.Sockets.SocketType.Stream, global::System.Net.Sockets.ProtocolType.Tcp)
             { NoDelay = true };
-            var connected = false;
             try
             {
                 await socket.ConnectAsync(context.DnsEndPoint, ct);
-                connected = true;
             }
-            finally
+            catch
             {
-                if (!connected) socket.Dispose();
+                // On success the NetworkStream below owns the socket, so only a failed
+                // connect disposes it here.
+                socket.Dispose();
+                throw;
             }
             stages.Mark("connected");
             return new global::System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
@@ -1811,14 +1821,7 @@ internal static class DevtoolsFixtures
                     new McpEmptyObject(),
                     new McpClientInfo("reactor-selftest", "1.0")));
             var body = JsonSerializer.Serialize(envelope, DevtoolsFixtureJsonContext.Default.McpInitializeEnvelope);
-            using var client = LoopbackHttp.CreateClient(mcp.Server.Port);
-            using var req = new HttpRequestMessage(HttpMethod.Post, "mcp")
-            { Content = new StringContent(body, Encoding.UTF8, "application/json") };
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", mcp.Server.AuthToken);
-            using var resp = await client.SendAsync(req);
-            var text = await resp.Content.ReadAsStringAsync();
-            using var doc = JsonDocument.Parse(text);
-            var root2 = doc.RootElement;
+            var root2 = await mcp.PostAsync("initialize", body);
 
             H.Check("Devtools_Initialize_HasResult",
                 root2.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object);
