@@ -386,8 +386,9 @@ Ctrl+C; keyboard navigation includes fully clipped blocks. Modern `ScrollView`
 clipping, bring-into-view and drag autoscroll. Drag autoscroll starts beyond the
 visible scroll viewport's top or bottom, not at an individual message boundary,
 and stops when the pointer returns inside the viewport or the drag ends.
-If a nested scroller cannot move farther in the drag direction or declines
-the request, the next enclosing scroller gets a turn.
+If a nested scroller reaches its limit or declines the request, an enclosing
+scroller takes over only if the pointer is past its own visible edge. Dragging
+past a short inner scroller while still inside the outer viewport does not scroll the page.
 Offsets are UTF-16; horizontal
 caret movement follows grapheme boundaries. Streaming updates preserve
 selection endpoints against surviving surface identities where possible.

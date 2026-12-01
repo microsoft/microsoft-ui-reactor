@@ -13,6 +13,10 @@ public class MarkdownTextSelectionTests
     [InlineData(0, 0, 24, "outer", 100, 24)]
     [InlineData(50, 50, 24, "outer", 100, 24)]
     [InlineData(0, 50, -24, "outer", 100, -24)]
+    [InlineData(49.75, 50, 24, "outer", 100, 24)]
+    [InlineData(0.5, 50, -24, "outer", 100, -24)]
+    [InlineData(49.25, 50, 24, "inner", 49.25, 0.75)]
+    [InlineData(0.75, 50, -24, "inner", 0.75, -0.75)]
     [InlineData(95, 100, 24, "inner", 95, 5)]
     [InlineData(5, 100, -24, "inner", 5, -5)]
     public void EdgeDrag_ClampsTheStepAtTheNearestMovableHost(double offset, double height, double delta,

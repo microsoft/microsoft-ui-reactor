@@ -816,6 +816,8 @@ internal static partial class MarkdownSelectionFixtures
 
     internal class ItemsViewClippedNavigation(Harness h) : SelfTestFixtureBase(h)
     {
+        private enum NestedDrag { ZeroRange, AtBottom, FromTop, FullyVisible }
+
         public override async Task RunAsync()
         {
             var options = new MarkdownTextSelectionOptions();
@@ -1036,15 +1038,21 @@ internal static partial class MarkdownSelectionFixtures
                 $"text={unkeyed.Document.Text}; anchor={unkeyed.Document.Anchor}; caret={unkeyed.Document.Caret}");
 
             foreach (bool modernInner in new[] { false, true })
-            foreach (bool exhausted in new[] { false, true })
+            foreach (var layout in Enum.GetValues<NestedDrag>())
             {
-                string kind = $"{(modernInner ? "ScrollView" : "ScrollViewer")}_{(exhausted ? "AtBottom" : "ZeroRange")}";
+                string kind = $"{(modernInner ? "ScrollView" : "ScrollViewer")}_{layout}";
                 Element message = MarkdownTextSelection.Scope(options, Md(longMessage,
                     new MarkdownOptions { TextSelection = options })).Width(340);
                 Element nested = modernInner ? ScrollView(message) : ScrollViewer(message);
-                if (exhausted) nested = nested.Height(420);
+                nested = nested.AutomationId("inner");
+                Element rowContent = layout switch
+                {
+                    NestedDrag.FullyVisible => VStack(TextBlock("before").Height(40), nested.Height(64), TextBlock("after").Height(400)),
+                    NestedDrag.ZeroRange => nested,
+                    _ => nested.Height(420),
+                };
                 host.Mount(_ => ItemsView(new[] { "message" }, row => row,
-                    (_, _) => ItemContainer(nested.AutomationId("inner"))).Height(180).Width(400).AutomationId(kind).WithKey(kind));
+                    (_, _) => ItemContainer(rowContent)).Height(180).Width(400).AutomationId(kind).WithKey(kind));
                 ScrollView? timeline = null;
                 Microsoft.UI.Xaml.FrameworkElement? inner = null;
                 MarkdownSelectionHost? dragScope = null;
@@ -1061,22 +1069,57 @@ internal static partial class MarkdownSelectionFixtures
                 if (!ready || dragScope is null || inner is null || timeline is null)
                     throw new InvalidOperationException($"{kind}: nested scroller and 35-paragraph scope never realized.");
                 double extent = inner is ScrollView view ? view.ScrollableHeight : ((ScrollViewer)inner).ScrollableHeight;
-                if (exhausted)
+                double Offset() => inner is ScrollView sv ? sv.VerticalOffset : ((ScrollViewer)inner).VerticalOffset;
+                bool startAtBottom = layout is NestedDrag.AtBottom or NestedDrag.FullyVisible;
+                if (startAtBottom)
                 {
                     if (inner is ScrollView sv)
                         sv.ScrollTo(0, extent, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
                     else
                         ((ScrollViewer)inner).ChangeView(null, extent, null, true);
                 }
-                double Offset() => inner is ScrollView sv ? sv.VerticalOffset : ((ScrollViewer)inner).VerticalOffset;
-                bool atBottom = await Harness.WaitFor(() => Offset() == extent);
+                bool positioned = await Harness.WaitFor(() => Math.Abs(Offset() - (startAtBottom ? extent : 0)) <= 0.5,
+                    perPassMs: 16);
                 H.Check($"MdSelection_{kind}_NestedDragBaseline",
-                    (exhausted ? extent > 0 : extent == 0) && atBottom && timeline.VerticalOffset == 0,
+                    (layout == NestedDrag.ZeroRange ? extent == 0 : extent > 24) && positioned && timeline.VerticalOffset == 0,
                     $"inner={Offset()}/{extent}; outer={timeline.VerticalOffset}/{timeline.ScrollableHeight}");
                 var viewport = dragScope.ScrollViewport();
-                var fixedRootPoint = dragScope.RootPoint(new Point(viewport.X + viewport.Width / 2, viewport.Bottom + 8));
+                var point = new Point(viewport.X + viewport.Width / 2, viewport.Bottom + 8);
+                var fixedRootPoint = dragScope.RootPoint(point);
                 dragScope.Select(0, 0);
-                int previousLength = 0;
+                if (layout == NestedDrag.FullyVisible)
+                {
+                    var innerBounds = dragScope.Bounds(inner);
+                    var outerBounds = dragScope.Bounds(timeline);
+                    H.Check($"MdSelection_{kind}_PointerBetweenViewportEdges",
+                        Math.Abs(viewport.Height - innerBounds.Height) <= 0.5 && innerBounds.Top > outerBounds.Top &&
+                        point.Y > innerBounds.Bottom && point.Y < outerBounds.Bottom,
+                        $"visible={viewport}; inner={innerBounds}; outer={outerBounds}; point={point}");
+                    for (int tick = 0; tick < 4; tick++)
+                    {
+                        dragScope.ScrollDrag(fixedRootPoint);
+                        await Harness.Render(40);
+                    }
+                    H.Check($"MdSelection_{kind}_OuterStaysPut", timeline.VerticalOffset == 0 && extent - Offset() <= 0.5,
+                        $"outer={timeline.VerticalOffset}; inner={Offset()}/{extent}");
+                    continue;
+                }
+                if (layout == NestedDrag.FromTop)
+                {
+                    // Observe each accepted native request settling before issuing the next tick.
+                    int ticks = 0;
+                    while (extent - Offset() > 0.5 && ticks < 64 && timeline.VerticalOffset == 0)
+                    {
+                        double before = Offset();
+                        dragScope.ScrollDrag(fixedRootPoint);
+                        ticks++;
+                        if (!await Harness.WaitFor(() => Offset() > before || timeline.VerticalOffset > 0, perPassMs: 16))
+                            break;
+                    }
+                    H.Check($"MdSelection_{kind}_InnerMovesFirst", ticks > 1 && extent - Offset() <= 0.5 && timeline.VerticalOffset == 0,
+                        $"ticks={ticks}; inner={Offset()}/{extent}; outer={timeline.VerticalOffset}");
+                }
+                int previousLength = dragScope.Document.SelectedText.Length;
                 for (int step = 1; step <= 3; step++)
                 {
                     double before = timeline.VerticalOffset;
@@ -1088,7 +1131,7 @@ internal static partial class MarkdownSelectionFixtures
                         await Harness.Render(40);
                         advanced = timeline.VerticalOffset > before && dragScope.Document.SelectedText.Length > previousLength;
                     }
-                    H.Check($"MdSelection_{kind}_NestedDragAdvance{step}", advanced && Offset() == extent,
+                    H.Check($"MdSelection_{kind}_NestedDragAdvance{step}", advanced && Math.Abs(Offset() - extent) <= 0.5,
                         $"outer={before}->{timeline.VerticalOffset}; selected={previousLength}->{dragScope.Document.SelectedText.Length}");
                     previousLength = dragScope.Document.SelectedText.Length;
                 }
