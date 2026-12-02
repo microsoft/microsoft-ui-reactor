@@ -292,6 +292,9 @@ public sealed partial class ElementPool : IDisposable
         // engaged. If it is still locked (a transform transition was attached at some point),
         // the clear throws and Return drops the control.
         fe.ClearValue(FrameworkElement.RenderTransformProperty);
+        // FitParent clips its host while committed content is stale (issue #174), and .Set()
+        // can write one too; a clip handed to the next renter would silently crop it.
+        fe.ClearValue(UIElement.ClipProperty);
         fe.ClearValue(FrameworkElement.FlowDirectionProperty);
         ResetThemeAndFlyoutModifiers(fe);
         // Issue #1662: only user code writes Clip, and no renter's mount writes it back, so a
