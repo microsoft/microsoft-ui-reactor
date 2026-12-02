@@ -137,6 +137,26 @@ internal static class InteractionStateApplier
             tracker.NormalBackground = restoreValue;
     }
 
+    /// <summary>
+    /// Issue #1784: a layer above a shared target writes its Background again after a Border's descriptor
+    /// wrote one underneath. While a state's background shows, that write becomes the brush leaving the
+    /// state restores, and the state's brush goes back on.
+    /// </summary>
+    internal static void KeepActiveBackground(FrameworkElement fe, Brush? normal)
+    {
+        if (InteractionTrackerOf(fe) is not { BackgroundOverrideApplied: true, ActiveBackground: { } active } tracker) return;
+        DependencyProperty? property = fe switch
+        {
+            WinUI.Panel => WinUI.Panel.BackgroundProperty,
+            WinUI.Control => WinUI.Control.BackgroundProperty,
+            WinUI.Border => WinUI.Border.BackgroundProperty,
+            _ => null,
+        };
+        if (property is null) return;
+        tracker.NormalBackground = (object?)normal ?? DependencyProperty.UnsetValue;
+        fe.SetValue(property, active);
+    }
+
     internal static void UpdateInteractionBorderBrushRestoreValue(UIElement element, Brush restoreValue)
     {
         if (InteractionTrackerOf(element) is { BorderBrushOverrideApplied: true } tracker)

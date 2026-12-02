@@ -213,6 +213,7 @@ public sealed partial class Reconciler
             // reads the LOCAL effectiveTheme at line ~109), so it cannot leak.
             // Finish a shared-target release before a forwarding handler continues after its skipped child.
             ReleaseDeferredFlyoutForeground(control);
+            if (modifierParent is not null) ReportSkippedSharedLayer(newEl, modifiers);
             return null; // null = keep existing control as-is
         }
 
@@ -301,6 +302,7 @@ public sealed partial class Reconciler
         var savedLayersBelow = _sharedLayersBelow;
         var savedLayersBelowOld = _sharedLayersBelowOld;
         var savedBackgroundWrittenBelow = _sharedBackgroundWrittenBelow;
+        var savedFamiliesSkippedBelow = _sharedFamiliesSkippedBelow;
         try
         {
         // Merged only when a layer under this one reads it (SharedLayersDeclared).
@@ -309,6 +311,7 @@ public sealed partial class Reconciler
         _sharedLayersBelow = null;
         _sharedLayersBelowOld = null;
         _sharedBackgroundWrittenBelow = false;
+        _sharedFamiliesSkippedBelow = ModifierFamilies.None;
         // Publish the effective theme for the subtree now that we're committed to the
         // non-skip path — INSIDE the try so the finally restores it on every exit
         // (including an exception in the recursion below). Children recursed inside
@@ -616,7 +619,7 @@ public sealed partial class Reconciler
         // Background modifier before native setters ran; clearing here would discard both.
         var keepRemovedBackground = _backgroundRemovalHandled.Count > 0
             && _backgroundRemovalHandled.Remove(control) && ReferenceEquals(target, control);
-        var (applyOld, applyNew, releaseFamilies) = LayeredModifiers(oldModifiers, modifiers, layersAbove);
+        var (applyOld, applyNew, releaseFamilies, rewritesBackground) = LayeredModifiers(oldModifiers, modifiers, layersAbove);
         if (releaseFamilies != ModifierFamilies.None && target is FrameworkElement releaseFe)
             ReleaseModifierFamilies(releaseFe, releaseFamilies);
         if ((applyNew is not null || applyOld is not null) && target is FrameworkElement fe)
@@ -624,6 +627,8 @@ public sealed partial class Reconciler
                 ownsControl: ownsControl && result is null,
                 foregroundUpdate: ReferenceEquals(target, control) ? foregroundUpdate : ForegroundModifier.UpdateAction.NewTarget,
                 preserveInteractionBrushes: result is null && outerRetainsInteractionStates && newEl.InteractionStates is null);
+        if (rewritesBackground && target is FrameworkElement backgroundFe)
+            InteractionStateApplier.KeepActiveBackground(backgroundFe, applyNew?.Background);
         if (target is FrameworkElement dragFe)
             ApplyDragAttached(dragFe, newEl.GetAttached<DragAttached>());
         // Issue #1262 — re-bind (or withdraw) the attached verdict. The old element is
@@ -745,6 +750,8 @@ public sealed partial class Reconciler
                 : UnionDeclared(savedLayersBelow, UnionDeclared(declaredBelow, modifiers));
             _sharedLayersBelowOld = modifierParent is null ? savedLayersBelowOld
                 : UnionDeclared(savedLayersBelowOld, UnionDeclared(declaredBelowOld, oldModifiers));
+            _sharedFamiliesSkippedBelow = modifierParent is null ? savedFamiliesSkippedBelow
+                : savedFamiliesSkippedBelow | _sharedFamiliesSkippedBelow;
             // BorderElement's descriptor writes Background from its record and its own (unmasked) modifier.
             _sharedBackgroundWrittenBelow = modifierParent is null ? savedBackgroundWrittenBelow
                 : savedBackgroundWrittenBelow || _sharedBackgroundWrittenBelow

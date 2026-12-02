@@ -90,6 +90,7 @@ internal static class LayeredModifierPrecedenceFixture
                 // A same-key Memo never re-runs its factory for an inner change, so only removal applies.
                 CheckWrapperRemovalRestoresInner(shape, Layering.Memo);
                 CheckWrapperRemovalRestoresInner(shape, Layering.FlyoutOverMemo);
+                CheckSteadyTargetChangeKeepsWrapper(shape);
             }
             CheckHoveredWrapperDropsStatesWhileTargetChanges();
             CheckMixedMarginFamily();
@@ -118,6 +119,28 @@ internal static class LayeredModifierPrecedenceFixture
                     $"mounted={mounted} updated={border.BorderThickness}");
             }
             finally { reconciler.UnmountChild(border); }
+        }
+
+        // Only the target's own content changes and both layers keep their declarations: the wrapper still wins.
+        private void CheckSteadyTargetChangeKeepsWrapper(Shape shape)
+        {
+            var wrapper = Expected(shape, 2);
+            Element Render(int i)
+            {
+                var target = shape.MakeTarget?.Invoke() ?? Button("target" + i, static () => { });
+                return shape.Declare(Flyout(shape.Declare(target, 0), TextBlock("flyout")), 2);
+            }
+            using var reconciler = new Reconciler();
+            var initial = Render(0);
+            var control = (FrameworkElement)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                reconciler.Update(initial, Render(1), control, static () => { });
+                var updated = shape.Read(control);
+                H.Check($"LayeredPrecedence_Flyout_{shape.Name}_SteadyTargetChangeKeepsWrapper", updated == wrapper,
+                    $"wrapper={wrapper} updated={updated}");
+            }
+            finally { reconciler.UnmountChild(control); }
         }
 
         private void CheckInnerRemovalKeepsWrapper(Shape shape, Layering layering)
@@ -209,6 +232,10 @@ internal static class LayeredModifierPrecedenceFixture
             Run("TargetDropsEdgeWrapperSwitches_Padding",
                 Wrap(Target(e => e.PaddingInlineStart(2)), w => w.PaddingInlineStart(5)),
                 Wrap(Target(e => e), w => w.PaddingInlineEnd(3)), Padding);
+            // Three layers: the outermost drops its edge while the target, which skips, keeps its Margin.
+            Run("ThreeLayersOuterEdgeDropped_Margin",
+                Wrap(Wrap(Target(e => e.Margin(2)), w => w.MarginInlineStart(3)), w => w.MarginInlineStart(8)),
+                Wrap(Wrap(Target(e => e.Margin(2)), w => w.MarginInlineStart(3)), w => w), Margin);
         }
 
         // The wrapper's active hover background survives an update that changes only the target.
@@ -268,6 +295,25 @@ internal static class LayeredModifierPrecedenceFixture
             }
             Run("NoTargetModifier", static b => b);
             Run("TargetModifier", static b => b.Background(Brushes[0]));
+
+            // While the wrapper's hover background shows, it stays, and leaving the state shows the wrapper's brush.
+            var orange = new SolidColorBrush(Microsoft.UI.Colors.Orange);
+            Element Hovered(int i) => Flyout(i == 0 ? Border(TextBlock("child")) : Border(TextBlock("child")) with { Background = Brushes[1] },
+                TextBlock("flyout")).Background(Brushes[2]).InteractionStates(s => s.PointerOver(background: orange));
+            using var hoverReconciler = new Reconciler();
+            var hoverInitial = Hovered(0);
+            var hovered = (WinUI.Border)hoverReconciler.Mount(hoverInitial, static () => { })!;
+            try
+            {
+                InteractionStateApplier.SimulatePointerOverForTests(hovered, true);
+                hoverReconciler.Update(hoverInitial, Hovered(1), hovered, static () => { });
+                var during = ColorOf(hovered.Background);
+                InteractionStateApplier.SimulatePointerOverForTests(hovered, false);
+                H.Check("LayeredPrecedence_WrapperBackgroundOverBorderRecord_Hovered",
+                    during == orange.Color.ToString() && ColorOf(hovered.Background) == Brushes[2].Color.ToString(),
+                    $"during={during} after={ColorOf(hovered.Background)}");
+            }
+            finally { hoverReconciler.UnmountChild(hovered); }
         }
 
         private string Expected(Shape shape, int value)

@@ -180,6 +180,8 @@ public sealed partial class Reconciler
     // writes its record brush (else its modifier) itself, outside the masked modifiers, so the layer
     // above that declares Background writes its own again.
     private bool _sharedBackgroundWrittenBelow;
+    // The composite families a skipped layer underneath declares (ReportSkippedSharedLayer).
+    private ModifierFamilies _sharedFamiliesSkippedBelow;
 
     // Steady-state renders declare equal bags in both renders, so the merge usually costs nothing.
     private static ElementModifiers? UnionDeclared(ElementModifiers? a, ElementModifiers? b) =>
@@ -190,24 +192,47 @@ public sealed partial class Reconciler
         (UnionDeclared(_sharedLayersAbove.Old, _sharedLayerOwn.Old), UnionDeclared(_sharedLayersAbove.New, _sharedLayerOwn.New));
 
     /// <summary>
+    /// A shared layer that took the shallow skip still reports the composite families it declares, and
+    /// those of the flyout targets it wraps (they share the control and are not visited either), to the
+    /// layer above, whose family release depends on whether any layer underneath still declares the
+    /// family. Only families: any other field a layer above dropped declines the skip, except the
+    /// restorable composition fields, which the remaining-owner walk restores from the layer above.
+    /// </summary>
+    private void ReportSkippedSharedLayer(Element newEl, ElementModifiers? modifiers)
+    {
+        var families = modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
+        for (var layer = newEl; layer is FlyoutElement { Target: var target }; layer = target)
+            families |= target.Modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
+        _sharedFamiliesSkippedBelow |= families;
+    }
+
+    /// <summary>
     /// The old and new modifiers this layer applies on a shared target (issue #1784), and the composite
     /// families it releases before applying them.
     /// </summary>
-    private (ElementModifiers? Old, ElementModifiers? New, ModifierFamilies Release) LayeredModifiers(ElementModifiers? oldModifiers,
+    private (ElementModifiers? Old, ElementModifiers? New, ModifierFamilies Release, bool RewritesBackground) LayeredModifiers(ElementModifiers? oldModifiers,
         ElementModifiers? modifiers, (ElementModifiers? Old, ElementModifiers? New) layersAbove)
     {
         var above = UnionDeclared(layersAbove.Old, layersAbove.New);
         var belowNew = _sharedLayersBelow;
         var belowOld = _sharedLayersBelowOld;
-        if (above is null && belowNew is null && belowOld is null && !_sharedBackgroundWrittenBelow)
-            return (oldModifiers, modifiers, ModifierFamilies.None);
+        if (above is null && belowNew is null && belowOld is null && !_sharedBackgroundWrittenBelow
+            && _sharedFamiliesSkippedBelow == ModifierFamilies.None)
+            return (oldModifiers, modifiers, ModifierFamilies.None, false);
 
         var release = ModifierFamilies.None;
+        bool rewritesBackground = false;
         // The families this layer declares before any masking: a wrapper can mask the only field this
         // layer has in a family it still has to rebuild.
         var ownFamilies = modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
-        // A field a layer above declares in either render is that layer's to write or clear.
-        if (above is not null)
+        // Families a layer underneath still declares, including one that skipped, keep their value: no release.
+        var keptBelow = (belowNew?.DeclaredFamilies() ?? ModifierFamilies.None) | _sharedFamiliesSkippedBelow;
+        // A field a layer above declares in either render is that layer's to write or clear. When this
+        // layer's bags and the layers above are unchanged, no arm here writes anything, so there is
+        // nothing to mask (and no family a layer above dropped to rebuild).
+        bool steady = above is not null && ReferenceEquals(above, layersAbove.New)
+            && oldModifiers is not null && modifiers is not null && oldModifiers.Equals(modifiers);
+        if (above is not null && !steady)
         {
             if (oldModifiers is not null) oldModifiers = oldModifiers.WithoutPropertiesOf(above);
             if (layersAbove.New is { } aboveNew && modifiers is not null) modifiers = modifiers.WithoutPropertiesOf(aboveNew);
@@ -220,7 +245,7 @@ public sealed partial class Reconciler
                 && rebuild != ModifierFamilies.None)
             {
                 if (oldModifiers is not null) oldModifiers = oldModifiers.WithoutFamilies(rebuild);
-                release = rebuild & ~modifiers.PhysicalFamilies() & ~(belowNew?.DeclaredFamilies() ?? ModifierFamilies.None);
+                release = rebuild & ~modifiers.PhysicalFamilies() & ~keptBelow;
             }
         }
         // A field an inner layer declares is kept when this layer dropped it. A field this layer still
@@ -237,18 +262,21 @@ public sealed partial class Reconciler
             if (belowNew is not null && (modifiers is null || !oldModifiers.Equals(modifiers)))
                 oldModifiers = oldModifiers.WithoutPropertiesOf(modifiers is null ? belowNew : belowNew.WithoutPropertiesOf(modifiers));
             if (_sharedBackgroundWrittenBelow && oldModifiers.Visual is { Background: not null } oldVisual)
+            {
                 oldModifiers = oldModifiers with { Visual = oldVisual with { Background = null } };
+                rewritesBackground = true;
+            }
             if (belowOld is not null && modifiers is not null)
             {
                 var dropped = belowOld.DeclaredFamilies() & modifiers.DeclaredFamilies();
                 families |= dropped;
                 // No layer below declares the family any more, and the inner removal may have been masked,
                 // so nothing cleared this layer's departed fields: release the family before rewriting it.
-                release |= dropped & ~belowFamilies & ~modifiers.PhysicalFamilies();
+                release |= dropped & ~keptBelow & ~modifiers.PhysicalFamilies();
             }
             oldModifiers = oldModifiers.WithoutFamilies(families);
         }
-        return (oldModifiers, modifiers, release);
+        return (oldModifiers, modifiers, release, rewritesBackground);
     }
 
     private static readonly ElementModifiers s_noModifiers = new();
