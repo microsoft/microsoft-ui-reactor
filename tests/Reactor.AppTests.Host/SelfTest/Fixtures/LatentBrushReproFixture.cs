@@ -301,7 +301,41 @@ internal static class LatentBrushReproFixture
                         : Flyout(target, TextBlock("flyout")).InteractionStates(s => s.PointerOver(background: Solid(orange)));
             }
 
-            static DependencyProperty PropertyOf(string pair) => pair == "BorderBrush" ? WinUI.Border.BorderBrushProperty : WinUI.Panel.BackgroundProperty;
+            static DependencyProperty PropertyOf(string pair) => pair switch
+            {
+                "BorderBrush" => WinUI.Border.BorderBrushProperty,
+                "BorderBackground" => WinUI.Border.BackgroundProperty,
+                _ => WinUI.Panel.BackgroundProperty,
+            };
+
+            // A legacy ModifiedElement's modifiers merge outside the element. The modifier, if any, sits on
+            // the wrapper, or on the inner element under an empty wrapper.
+            Element Wrapped(string pair, int record, bool modifier, bool onWrapper, bool states = false)
+            {
+                Element inner;
+                ElementModifiers wrapper;
+                if (pair == "CanvasBackground")
+                {
+                    var c = Canvas(TextBlock("child"));
+                    if (states) c = c.InteractionStates(s => s.PointerOver(background: Solid(orange)));
+                    if (modifier && !onWrapper) c = c.Background(Modifier());
+                    inner = record < 0 ? c : c with { Background = Record(record) };
+                    wrapper = modifier && onWrapper ? Canvas().Background(Modifier()).Modifiers! : new ElementModifiers();
+                }
+                else
+                {
+                    bool brush = pair == "BorderBrush";
+                    var b = Border(TextBlock("child"));
+                    if (states)
+                        b = brush ? b.InteractionStates(s => s.PointerOver(borderBrush: Solid(orange)))
+                            : b.InteractionStates(s => s.PointerOver(background: Solid(orange)));
+                    if (modifier && !onWrapper) b = brush ? b.BorderBrush(Modifier()) : b.Background(Modifier());
+                    inner = record < 0 ? b : brush ? b with { BorderBrush = Record(record) } : b with { Background = Record(record) };
+                    var w = Border(null);
+                    wrapper = modifier && onWrapper ? (brush ? w.BorderBrush(Modifier()) : w.Background(Modifier())).Modifiers! : new ElementModifiers();
+                }
+                return new ModifiedElement(inner, wrapper);
+            }
 
             // `expected` null means the property must hold no local value (the theme or style shows through).
             void Run(string pair, string name, Element initial, Element next, global::Windows.UI.Color? mountedExpected,
@@ -397,6 +431,16 @@ internal static class LatentBrushReproFixture
                     Run(pair, $"{where}HoverModifierRemovalStableRecordExitShowsRecord", Make(pair, 2, true, states: !retained, retained: retained),
                         Make(pair, 2, false, states: !retained, retained: retained), redColor, blue, hover: true, holdsHover: true);
                 }
+            }
+            foreach (var pair in new[] { "BorderBrush", "BorderBackground", "CanvasBackground" })
+            {
+                Run(pair, "WrappedRecordChangeKeepsModifier", Wrapped(pair, 0, true, true), Wrapped(pair, 1, true, true), redColor, redColor);
+                Run(pair, "WrappedRecordRemovalKeepsModifier", Wrapped(pair, 0, true, true), Wrapped(pair, -1, true, true), redColor, redColor);
+                Run(pair, "WrappedModifierRemovalShowsRecord", Wrapped(pair, 0, true, true), Wrapped(pair, 0, false, true), redColor, blue);
+                Run(pair, "ModifierMovedToWrapperKeepsModifier", Wrapped(pair, 0, true, false), Wrapped(pair, 0, true, true), redColor, redColor);
+                Run(pair, "ModifierMovedInsideKeepsModifier", Wrapped(pair, 0, true, true), Wrapped(pair, 0, true, false), redColor, redColor);
+                Run(pair, "WrappedHoverRecordChangeExitShowsModifier", Wrapped(pair, 0, true, true, states: true),
+                    Wrapped(pair, 1, true, true, states: true), redColor, redColor, hover: true);
             }
         }
     }
