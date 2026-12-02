@@ -585,6 +585,8 @@ internal static class SelfTestFixtureRegistry
         ("Issue718_PermanentShrink_ViewBudget", static h => new Issue718ScrollAnchorFixtures.PermanentShrink(h, modern: true, quiet: false)),
         ("Issue718_PermanentShrink_ViewerQuiet", static h => new Issue718ScrollAnchorFixtures.PermanentShrink(h, modern: false, quiet: true)),
         ("Issue718_PermanentShrink_ViewQuiet", static h => new Issue718ScrollAnchorFixtures.PermanentShrink(h, modern: true, quiet: true)),
+        ("Issue718_ContinuousShrink_Viewer", static h => new Issue718ScrollAnchorFixtures.ContinuousShrink(h, modern: false)),
+        ("Issue718_ContinuousShrink_View", static h => new Issue718ScrollAnchorFixtures.ContinuousShrink(h, modern: true)),
         ("Issue718_MiddleTwoMutations_Viewer", static h => new Issue718ScrollAnchorFixtures.MiddleTwoMutations(h, modern: false)),
         ("Issue718_MiddleTwoMutations_View", static h => new Issue718ScrollAnchorFixtures.MiddleTwoMutations(h, modern: true)),
         ("Issue718_Nested_ViewerInViewer", static h => new Issue718ScrollAnchorFixtures.NestedHost(h, innerModern: false, outerModern: false)),

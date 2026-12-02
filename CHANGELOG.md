@@ -308,11 +308,12 @@ Conventions for contributors:
 
 ### Fixed
 
-- RichTextBlock scroll anchors expire after a bounded recovery wait, including when
-  layout goes quiet, so permanent content shrink cannot replay an old offset on later
-  growth. Deferred restores from an earlier mutation or pooled renter cannot alter a
-  newer arm's state or offset. A new arm refreshes its offset/extent baseline while
-  overlapping mutations retain clamp-filtered intent (issue #718). See the
+- RichTextBlock scroll anchors discard unreachable intent after a bounded recovery
+  episode that overlapping edits cannot extend. Expiry is checked before rearming or
+  restoring, so later growth after a quiet period cannot replay an old offset.
+  Deferred work from older arms or pooled renters cannot alter the current arm.
+  Fresh arms refresh their offset/extent baseline; active overlapping arms retain
+  clamp-filtered intent (issue #718). See the
   [design and validation notes](docs/research/rich-text-scroll-anchor-hardening.md).
 
 - Samples built from source now compile Reactor source mapping whenever an app using the

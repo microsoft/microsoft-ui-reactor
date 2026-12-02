@@ -1,4 +1,4 @@
-using System.Reflection;
+using System.Diagnostics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hosting;
@@ -13,27 +13,23 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 // read/apply delegates so stale callbacks cannot hide behind an idempotent ChangeView.
 internal static class Issue718ScrollAnchorFixtures
 {
-    private const BindingFlags PrivateStatic = BindingFlags.NonPublic | BindingFlags.Static;
-    private static readonly MethodInfo s_state = typeof(Reconciler).GetMethod("GetAnchorState", PrivateStatic)!;
-    private static readonly MethodInfo s_evaluate = typeof(Reconciler).GetMethod("EvaluateRestore", PrivateStatic)!;
-    private static readonly MethodInfo s_armViewer = typeof(Reconciler).GetMethod("ArmScrollViewer", BindingFlags.NonPublic | BindingFlags.Instance)!;
-    private static readonly MethodInfo s_armView = typeof(Reconciler).GetMethod("ArmScrollView", BindingFlags.NonPublic | BindingFlags.Instance)!;
-    private static object State(FrameworkElement host) => s_state.Invoke(null, [host])!;
-    private static FieldInfo AnchorField(string name) => typeof(Reconciler)
-        .GetNestedType("RichTextScrollAnchorState", BindingFlags.NonPublic)!.GetField(name)!;
-    private static T Field<T>(object state, string name) => (T)AnchorField(name).GetValue(state)!;
-    private static void SetIntent(object state, double target) => AnchorField("Intended").SetValue(state, target);
-    private static void Evaluate(object state, DispatcherQueue queue,
+    private static Reconciler.RichTextScrollAnchorState State(FrameworkElement host)
+        => Reconciler.GetAnchorState(host);
+    private static void Evaluate(Reconciler.RichTextScrollAnchorState state, DispatcherQueue queue,
         Func<(double offset, double scrollableHeight)> read, Action<double> apply)
-        => s_evaluate.Invoke(null, [state, read, queue, apply]);
+        => Reconciler.EvaluateRestore(state, read, queue, apply);
 
     private sealed class ScrollHost(FrameworkElement element)
     {
         public FrameworkElement Element { get; } = element;
         public double Offset => Element is ScrollViewer viewer ? viewer.VerticalOffset : ((ScrollView)Element).VerticalOffset;
         public double Maximum => Element is ScrollViewer viewer ? viewer.ScrollableHeight : ((ScrollView)Element).ScrollableHeight;
-        public object Anchor => State(Element);
-        public void Arm(Reconciler reconciler) => (Element is ScrollViewer ? s_armViewer : s_armView).Invoke(reconciler, [Element]);
+        public Reconciler.RichTextScrollAnchorState Anchor => State(Element);
+        public void Arm(Reconciler reconciler)
+        {
+            if (Element is ScrollViewer viewer) reconciler.ArmScrollViewer(viewer);
+            else reconciler.ArmScrollView((ScrollView)Element);
+        }
         public void ScrollTo(double target)
         {
             if (Element is ScrollViewer viewer) viewer.ChangeView(null, target, null, disableAnimation: true);
@@ -67,7 +63,8 @@ internal static class Issue718ScrollAnchorFixtures
 
     private static async Task Park(ScrollHost scroll)
     {
-        await Harness.WaitFor(() => scroll.Maximum > 200, maxPasses: 40);
+        if (!await Harness.WaitFor(() => scroll.Maximum > 200, maxPasses: 40))
+            throw new InvalidOperationException("Could not establish a scrollable extent");
         double target = scroll.Maximum * 0.55;
         scroll.ScrollTo(target);
         if (!await Harness.WaitFor(() => Math.Abs(scroll.Offset - target) <= 2, maxPasses: 50))
@@ -81,6 +78,7 @@ internal static class Issue718ScrollAnchorFixtures
         public RichTextBlock Block { get; private set; } = null!;
         public Action Mutate { get; private set; } = null!;
         public Action Shrink { get; private set; } = null!;
+        public Action EditShrunk { get; private set; } = null!;
         private Scene(Harness harness, bool modern)
         {
             Host = harness.CreateHost();
@@ -89,6 +87,7 @@ internal static class Issue718ScrollAnchorFixtures
                 var (revision, setRevision) = ctx.UseState(0);
                 Mutate = () => setRevision(revision + 1);
                 Shrink = () => setRevision(-1);
+                EditShrunk = () => setRevision(revision < 0 ? revision - 1 : -1);
                 return Content(revision, modern, scroll => Scroll = scroll);
             });
         }
@@ -123,40 +122,83 @@ internal static class Issue718ScrollAnchorFixtures
             H.Check("Issue718_PermanentShrink_ActualClamp", clamped && intended > 100);
             if (!clamped) return;
             var state = scene.Scroll.Anchor;
-            H.Check("Issue718_PermanentShrink_InitiallyArmed", Field<bool>(state, "Armed"));
+            H.Check("Issue718_PermanentShrink_InitiallyArmed", state.Armed);
             double clampedOffset = scene.Scroll.Offset;
-            var timer = Field<DispatcherQueueTimer>(state, "ExpiryTimer");
             if (quiet)
             {
-                // No Render/InvalidateMeasure: the deadline must work without new layouts.
-                var timeout = (TimeSpan)typeof(Reconciler).GetField("ScrollAnchorTimeout", PrivateStatic)!.GetValue(null)!;
+                // No Render/InvalidateMeasure: the next evaluation must expire lazily.
+                var timeout = Reconciler.ScrollAnchorTimeout;
                 await Task.Delay(timeout + TimeSpan.FromMilliseconds(250));
+                Evaluate(state, scene.Scroll.Element.DispatcherQueue,
+                    () => (scene.Scroll.Offset, scene.Scroll.Maximum),
+                    _ => throw new InvalidOperationException("Expired intent must not write"));
             }
             else
             {
-                // Exercise the real unrecovered branch synchronously: the dispatcher
-                // cannot fire the expiry timer to mask a missing layout-pass budget.
-                int budget = (int)typeof(Reconciler).GetField("MaxRecoveryWaits", PrivateStatic)!.GetRawConstantValue()!;
+                // Exercise the unrecovered branch synchronously, before its
+                // deadline can mask a missing layout-pass budget.
+                int budget = Reconciler.MaxRecoveryWaits;
                 int writes = 0;
                 Func<(double offset, double scrollableHeight)> read = () => (scene.Scroll.Offset, scene.Scroll.Maximum);
                 Evaluate(state, scene.Scroll.Element.DispatcherQueue, read, _ => writes++);
-                H.Check("Issue718_PermanentShrink_ConsumesRecoveryBudget", Field<int>(state, "RecoveryWaits") > 0);
+                H.Check("Issue718_PermanentShrink_ConsumesRecoveryBudget", state.RecoveryWaits > 0);
                 for (int i = 1; i < budget; i++)
                     Evaluate(state, scene.Scroll.Element.DispatcherQueue, read, _ => writes++);
                 H.Check("Issue718_PermanentShrink_NoUnreachableWrite", writes == 0);
             }
-            H.Check("Issue718_PermanentShrink_Disarmed", !Field<bool>(state, "Armed"));
-            H.Check("Issue718_PermanentShrink_TimerStopped", !timer.IsRunning);
-            H.Check("Issue718_PermanentShrink_ExpiredIntentForgotten", double.IsNaN(Field<double>(state, "Intended")));
+            H.Check("Issue718_PermanentShrink_Disarmed", !state.Armed);
+            H.Check("Issue718_PermanentShrink_ExpiredIntentForgotten", double.IsNaN(state.Intended));
             foreach (var child in Children(scene.Block)) child.Height = 180;
             scene.Block.InvalidateMeasure();
-            await Harness.WaitFor(() => scene.Scroll.Maximum > intended + 100, maxPasses: 40);
+            bool grew = await Harness.WaitFor(() => scene.Scroll.Maximum > intended + 100, maxPasses: 40);
+            H.Check("Issue718_PermanentShrink_ActualGrowth", grew);
+            if (!grew) return;
             for (int i = 0; i < 4; i++) await Harness.Render();
             H.Check("Issue718_PermanentShrink_NoReplayOnLaterGrowth", Math.Abs(scene.Scroll.Offset - clampedOffset) <= 2);
             Console.WriteLine($"# Issue718 shrink modern={modern} quiet={quiet}: intended={intended:F2}, clamped={clampedOffset:F2}, grown={scene.Scroll.Offset:F2}");
         }
     }
 
+    internal sealed class ContinuousShrink(Harness h, bool modern) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            using var scene = await Scene.Create(H, modern);
+            double intended = scene.Scroll.Offset;
+            scene.Shrink();
+            await scene.Host.WaitForIdleAsync();
+            bool clamped = await Harness.WaitFor(() => !Reconciler.IsInlineUiExtentPinPending(scene.Block)
+                && scene.Scroll.Maximum < intended - 10 && scene.Scroll.Offset < intended - 10, maxPasses: 40);
+            H.Check("Issue718_ContinuousShrink_ActualClamp", clamped);
+            if (!clamped) return;
+            double clampedOffset = scene.Scroll.Offset;
+            var state = scene.Scroll.Anchor;
+            var timeout = Reconciler.ScrollAnchorTimeout;
+            long started = Stopwatch.GetTimestamp();
+            int edits = 0;
+            while (Stopwatch.GetElapsedTime(started) < timeout + TimeSpan.FromMilliseconds(750))
+            {
+                await Task.Delay(500);
+                scene.EditShrunk();
+                await scene.Host.WaitForIdleAsync();
+                edits++;
+                H.Check("Issue718_ContinuousShrink_StillUnreachable", scene.Scroll.Maximum < intended - 10);
+            }
+            H.Check("Issue718_ContinuousShrink_EditedBeyondDeadline", edits >= 5
+                && Stopwatch.GetElapsedTime(started) > timeout);
+            double currentIntent = state.Intended;
+            H.Check("Issue718_ContinuousShrink_OldIntentExpired", double.IsNaN(currentIntent)
+                || Math.Abs(currentIntent - clampedOffset) <= 2);
+            foreach (var child in Children(scene.Block)) child.Height = 180;
+            scene.Block.InvalidateMeasure();
+            bool grew = await Harness.WaitFor(() => scene.Scroll.Maximum > intended + 100, maxPasses: 40);
+            H.Check("Issue718_ContinuousShrink_ActualGrowth", grew);
+            if (!grew) return;
+            for (int i = 0; i < 4; i++) await Harness.Render();
+            H.Check("Issue718_ContinuousShrink_NoOldOffsetReplay", Math.Abs(scene.Scroll.Offset - clampedOffset) <= 2);
+            Console.WriteLine($"# Issue718 continuous modern={modern}: edits={edits}, elapsed={Stopwatch.GetElapsedTime(started).TotalSeconds:F2}s, old={intended:F2}, current={scene.Scroll.Offset:F2}, maximum={scene.Scroll.Maximum:F2}");
+        }
+    }
     internal sealed class MiddleTwoMutations(Harness h, bool modern) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
@@ -174,7 +216,7 @@ internal static class Issue718ScrollAnchorFixtures
                 bool clamped = await Harness.WaitFor(() => scene.Scroll.Maximum < target - 10
                     && scene.Scroll.Offset < target - 10, maxPasses: 40);
                 H.Check($"Issue718_Cycle{cycle}_ActualClamp", clamped);
-                H.Check($"Issue718_Cycle{cycle}_ClampIntentPreserved", Math.Abs(Field<double>(scene.Scroll.Anchor, "Intended") - target) <= 2);
+                H.Check($"Issue718_Cycle{cycle}_ClampIntentPreserved", Math.Abs(scene.Scroll.Anchor.Intended - target) <= 2);
                 for (int i = 0; i < children.Count; i++) children[i].Height = heights[i];
                 scene.Block.InvalidateMeasure();
                 await Harness.WaitFor(() => Math.Abs(scene.Scroll.Offset - target) <= 2, maxPasses: 50);
@@ -198,15 +240,15 @@ internal static class Issue718ScrollAnchorFixtures
                 var state = scene.Scroll.Anchor;
                 if (!overlapping)
                 {
-                    int budget = (int)typeof(Reconciler).GetField("MaxPreClampWaits", PrivateStatic)!.GetRawConstantValue()!;
+                    int budget = Reconciler.MaxPreClampWaits;
                     for (int i = 0; i < budget; i++)
                         Evaluate(state, scene.Scroll.Element.DispatcherQueue,
                             () => (scene.Scroll.Offset, scene.Scroll.Maximum), _ => throw new InvalidOperationException("Unexpected drift before extent growth"));
                 }
-                H.Check("Issue718_Extent_PreviousArmState", Field<bool>(state, "Armed") == overlapping);
+                H.Check("Issue718_Extent_PreviousArmState", state.Armed == overlapping);
                 double target = scene.Scroll.Offset;
                 double previousExtent = scene.Scroll.Maximum;
-                int committedBefore = Field<int>(state, "CommittedOffsetEvents");
+                int committedBefore = state.CommittedOffsetEvents;
                 var children = Children(scene.Block);
                 // Grow the real extent synchronously, then rearm before yielding to
                 // any committed ViewChanged. Otherwise that event could refresh the
@@ -218,22 +260,22 @@ internal static class Issue718ScrollAnchorFixtures
                 H.Check("Issue718_Extent_GrewAtSameMidOffset", grownExtent > previousExtent + 100
                     && target > 100 && Math.Abs(scene.Scroll.Offset - target) <= 2);
                 H.Check("Issue718_Extent_NoCommittedEventBeforeRearm",
-                    Field<int>(state, "CommittedOffsetEvents") == committedBefore);
+                    state.CommittedOffsetEvents == committedBefore);
                 H.Check("Issue718_Extent_OldBaselineBeforeRearm",
-                    Math.Abs(Field<double>(state, "LastScrollableHeight") - previousExtent) <= 2);
+                    Math.Abs(state.LastScrollableHeight - previousExtent) <= 2);
                 scene.Scroll.Arm(scene.Host.Reconciler);
                 H.Check("Issue718_Extent_RearmRefreshesBaseline",
-                    Math.Abs(Field<double>(state, "LastScrollableHeight") - grownExtent) <= 2);
+                    Math.Abs(state.LastScrollableHeight - grownExtent) <= 2);
                 H.Check("Issue718_Extent_RearmKeepsMidIntent",
-                    Math.Abs(Field<double>(state, "Intended") - target) <= 2);
-                Console.WriteLine($"# Issue718 extent modern={modern} overlapping={overlapping}: previous={previousExtent:F2}, grown={grownExtent:F2}, baseline={Field<double>(state, "LastScrollableHeight"):F2}, target={target:F2}");
+                    Math.Abs(state.Intended - target) <= 2);
+                Console.WriteLine($"# Issue718 extent modern={modern} overlapping={overlapping}: previous={previousExtent:F2}, grown={grownExtent:F2}, baseline={state.LastScrollableHeight:F2}, target={target:F2}");
                 foreach (var child in children) child.Height = 0;
                 scene.Block.InvalidateMeasure();
                 bool clamped = await Harness.WaitFor(() => scene.Scroll.Maximum < target - 10
                     && scene.Scroll.Offset < target - 10, maxPasses: 40);
                 H.Check("Issue718_Extent_RealClampObserved", clamped);
                 H.Check("Issue718_Extent_ClampNotRecordedAsIntent",
-                    Math.Abs(Field<double>(state, "Intended") - target) <= 2);
+                    Math.Abs(state.Intended - target) <= 2);
                 foreach (var child in children) child.Height = 240;
                 scene.Block.InvalidateMeasure();
                 await Harness.WaitFor(() => Math.Abs(scene.Scroll.Offset - target) <= 2, maxPasses: 50);
@@ -263,11 +305,11 @@ internal static class Issue718ScrollAnchorFixtures
             {
                 // Finish the previous arm normally, then make a legitimate viewport
                 // change outside its protection window. Its clamped position is current.
-                int budget = (int)typeof(Reconciler).GetField("MaxPreClampWaits", PrivateStatic)!.GetRawConstantValue()!;
+                int budget = Reconciler.MaxPreClampWaits;
                 for (int i = 0; i < budget; i++)
                     Evaluate(state, scene.Scroll.Element.DispatcherQueue,
                         () => (scene.Scroll.Offset, scene.Scroll.Maximum), _ => throw new InvalidOperationException("Unexpected drift before resize"));
-                H.Check("Issue718_Rearm_PreviousArmFinished", !Field<bool>(state, "Armed"));
+                H.Check("Issue718_Rearm_PreviousArmFinished", !state.Armed);
                 scene.Scroll.Element.Height = 2200;
             }
             bool clamped = await Harness.WaitFor(() => scene.Scroll.Maximum < previous - 10
@@ -284,17 +326,19 @@ internal static class Issue718ScrollAnchorFixtures
                 if (scene.Scroll.Maximum < previous || scene.Scroll.Offset >= previous - 10) return;
                 Evaluate(state, scene.Scroll.Element.DispatcherQueue,
                     () => (scene.Scroll.Offset, scene.Scroll.Maximum), scene.Scroll.ScrollTo);
-                H.Check("Issue718_Rearm_OldRestorePending", Field<bool>(state, "RestorePending"));
+                H.Check("Issue718_Rearm_OldRestorePending", state.RestorePending);
                 // Rearm synchronously, before the queued write can land.
                 scene.Scroll.Arm(scene.Host.Reconciler);
             }
             double expected = overlapping ? previous : scene.Scroll.Offset;
-            Console.WriteLine($"# Issue718 rearm modern={modern} overlapping={overlapping}: previous={previous:F2}, current={scene.Scroll.Offset:F2}, intended={Field<double>(state, "Intended"):F2}, last={Field<double>(state, "LastScrollableHeight"):F2}");
+            Console.WriteLine($"# Issue718 rearm modern={modern} overlapping={overlapping}: previous={previous:F2}, current={scene.Scroll.Offset:F2}, intended={state.Intended:F2}, last={state.LastScrollableHeight:F2}");
             scene.Scroll.Element.Height = 240;
             scene.Mutate();
             await scene.Host.WaitForIdleAsync();
-            H.Check("Issue718_Rearm_CorrectIntent", Math.Abs(Field<double>(state, "Intended") - expected) <= 2);
-            await Harness.WaitFor(() => scene.Scroll.Maximum > previous + 100, maxPasses: 40);
+            H.Check("Issue718_Rearm_CorrectIntent", Math.Abs(state.Intended - expected) <= 2);
+            bool grew = await Harness.WaitFor(() => scene.Scroll.Maximum > previous + 100, maxPasses: 40);
+            H.Check("Issue718_Rearm_ActualGrowth", grew);
+            if (!grew) return;
             for (int i = 0; i < 5; i++) await Harness.Render();
             H.Check("Issue718_Rearm_CorrectPosition", Math.Abs(scene.Scroll.Offset - expected) <= 2);
             Console.WriteLine($"# Issue718 rearm result: expected={expected:F2}, actual={scene.Scroll.Offset:F2}");
@@ -320,10 +364,10 @@ internal static class Issue718ScrollAnchorFixtures
             double outerOffset = outer.Offset;
             mutate(); await host.WaitForIdleAsync();
             var block = H.FindControl<RichTextBlock>(_ => true)!;
-            var selected = typeof(Reconciler).GetMethod("FindAncestorScrollHost", PrivateStatic)!.Invoke(null, [block]);
+            var selected = Reconciler.FindAncestorScrollHost(block);
             H.Check("Issue718_Nested_NearestHostSelected", ReferenceEquals(selected, inner.Element));
-            H.Check("Issue718_Nested_InnerArmed", Field<bool>(inner.Anchor, "Armed"));
-            H.Check("Issue718_Nested_OuterUnarmed", !Field<bool>(outer.Anchor, "Armed"));
+            H.Check("Issue718_Nested_InnerArmed", inner.Anchor.Armed);
+            H.Check("Issue718_Nested_OuterUnarmed", !outer.Anchor.Armed);
             H.Check("Issue718_Nested_OuterOffsetUnchanged", Math.Abs(outer.Offset - outerOffset) <= 2);
             Reconciler.ClearRichTextScrollAnchor(inner.Element);
         }
@@ -337,22 +381,21 @@ internal static class Issue718ScrollAnchorFixtures
             var scroll = scene.Scroll;
             scroll.Arm(scene.Host.Reconciler);
             var state = scroll.Anchor;
-            var timer = Field<DispatcherQueueTimer>(state, "ExpiryTimer");
-            SetIntent(state, 300);
+            state.Intended = 300;
             int oldWrites = 0, newWrites = 0;
             Evaluate(state, scroll.Element.DispatcherQueue, () => (0, 1000), _ => oldWrites++);
-            H.Check("Issue718_Pool_OldRestorePending", Field<bool>(state, "RestorePending"));
+            H.Check("Issue718_Pool_OldRestorePending", state.RestorePending);
             var pool = new ElementPool();
             pool.Return(scroll.Element);
             var rented = pool.TryRent(typeof(ScrollViewer));
             H.Check("Issue718_Pool_SameNativeHost", ReferenceEquals(rented, scroll.Element));
-            H.Check("Issue718_Pool_StateAndWiringKept", ReferenceEquals(state, scroll.Anchor) && Field<bool>(state, "Wired"));
-            H.Check("Issue718_Pool_ReturnStopsTimer", !timer.IsRunning);
-            H.Check("Issue718_Pool_ReturnForgetsIntent", double.IsNaN(Field<double>(state, "Intended")));
+            H.Check("Issue718_Pool_StateAndWiringKept", ReferenceEquals(state, scroll.Anchor) && state.Wired);
+            H.Check("Issue718_Pool_ReturnDisarms", !state.Armed && !state.RestorePending);
+            H.Check("Issue718_Pool_ReturnForgetsIntent", double.IsNaN(state.Intended));
             scroll.Arm(scene.Host.Reconciler);
-            SetIntent(state, 250);
+            state.Intended = 250;
             bool pendingAtProbe = false;
-            scroll.Element.DispatcherQueue.TryEnqueue(() => pendingAtProbe = Field<bool>(state, "RestorePending"));
+            scroll.Element.DispatcherQueue.TryEnqueue(() => pendingAtProbe = state.RestorePending);
             double currentOffset = 0;
             Evaluate(state, scroll.Element.DispatcherQueue, () => (currentOffset, 1000), target => { currentOffset = target; newWrites++; });
             await Harness.Render();
@@ -365,8 +408,8 @@ internal static class Issue718ScrollAnchorFixtures
                 pool.Return(scroll.Element);
                 pool.TryRent(typeof(ScrollViewer));
             }
-            H.Check("Issue718_Pool_StateAndTimerReused", ReferenceEquals(state, scroll.Anchor)
-                && ReferenceEquals(timer, Field<DispatcherQueueTimer>(state, "ExpiryTimer")) && !timer.IsRunning);
+            H.Check("Issue718_Pool_StateReused", ReferenceEquals(state, scroll.Anchor) && !state.Armed);
+            H.Check("Issue718_Pool_RecoveryReset", state.RecoveryWaits == 0 && state.UnreachableSince == 0);
 
             // An independent native event counter catches repeated LayoutUpdated wiring.
             var viewer = (ScrollViewer)scroll.Element;
@@ -384,20 +427,20 @@ internal static class Issue718ScrollAnchorFixtures
                 viewer.InvalidateMeasure();
                 await Harness.Render();
                 viewer.LayoutUpdated -= Count;
-                H.Check("Issue718_Pool_OneHandlerPerLayoutEvent", events > 0 && Field<int>(state, "PreClampWaits") == events);
+                H.Check("Issue718_Pool_OneHandlerPerLayoutEvent", events > 0 && state.PreClampWaits == events);
                 int nativeViews = 0;
                 void CountView(object? sender, ScrollViewerViewChangedEventArgs args)
                 {
                     if (!args.IsIntermediate) nativeViews++;
                 }
-                int beforeViews = Field<int>(state, "CommittedOffsetEvents");
+                int beforeViews = state.CommittedOffsetEvents;
                 viewer.ViewChanged += CountView;
                 try
                 {
                     viewer.ChangeView(null, 120, null, disableAnimation: true);
                     await Harness.WaitFor(() => Math.Abs(viewer.VerticalOffset - 120) <= 2, maxPasses: 30);
                     H.Check("Issue718_Pool_OneHandlerPerCommittedViewEvent", nativeViews > 0
-                        && Field<int>(state, "CommittedOffsetEvents") - beforeViews == nativeViews);
+                        && state.CommittedOffsetEvents - beforeViews == nativeViews);
                 }
                 finally { viewer.ViewChanged -= CountView; }
             }
@@ -440,8 +483,8 @@ internal static class Issue718ScrollAnchorFixtures
                 var stateA = State(viewerA);
                 Evaluate(stateA, viewerA.DispatcherQueue, () => (viewerA.VerticalOffset, viewerA.ScrollableHeight),
                     target => viewerA.ChangeView(null, target, null, disableAnimation: true));
-                H.Check("Issue718_TenantA_RestorePendingBeforeReturn", Field<bool>(stateA, "RestorePending"));
-                if (!Field<bool>(stateA, "RestorePending")) return;
+                H.Check("Issue718_TenantA_RestorePendingBeforeReturn", stateA.RestorePending);
+                if (!stateA.RestorePending) return;
                 H.Window.Content = null;
                 reconciler.UnmountAndPool(root!);
                 root = null;
@@ -476,25 +519,24 @@ internal static class Issue718ScrollAnchorFixtures
             using var scene = await Scene.Create(H, modern: false);
             scene.Scroll.Arm(scene.Host.Reconciler);
             var state = scene.Scroll.Anchor;
-            var timer = Field<DispatcherQueueTimer>(state, "ExpiryTimer");
-            var timeout = (TimeSpan)typeof(Reconciler).GetField("ScrollAnchorTimeout", PrivateStatic)!.GetValue(null)!;
+            var timeout = Reconciler.ScrollAnchorTimeout;
             await Task.Delay(timeout * 0.75);
             scene.Mutate();
             await scene.Host.WaitForIdleAsync();
-            long generation = Field<long>(state, "Generation");
+            long generation = state.Generation;
             await Task.Delay(timeout * 0.5);
-            H.Check("Issue718_Deadline_RearmOutlivesOldDeadline", Field<bool>(state, "Armed")
-                && Field<long>(state, "Generation") == generation);
-            H.Check("Issue718_Deadline_OneTimerReused", ReferenceEquals(timer, Field<DispatcherQueueTimer>(state, "ExpiryTimer")));
+            H.Check("Issue718_Deadline_RearmOutlivesOldDeadline", state.Armed
+                && state.Generation == generation);
             await Task.Delay(timeout * 0.65);
-            H.Check("Issue718_Deadline_LatestArmAlsoExpires", !Field<bool>(state, "Armed") && !timer.IsRunning);
-            // Simulate an expired timer tick queued behind a new mutation: the
-            // dispatcher has not cleared Armed yet, but that intent is already old.
-            SetIntent(state, 0);
-            AnchorField("Armed").SetValue(state, true);
-            AnchorField("ArmedAt").SetValue(state, 0L);
+            bool current = Reconciler.IsCurrentScrollAnchorArm(state, generation);
+            H.Check("Issue718_Deadline_LatestArmAlsoExpires", !current && !state.Armed);
+            // Pre-clamp budget exhaustion leaves intent intact. NaN proves expiry.
+            H.Check("Issue718_Deadline_ExpiredIntentForgotten", double.IsNaN(state.Intended));
+            state.Intended = 0;
+            state.Armed = true;
+            state.ArmedAt = 0;
             scene.Scroll.Arm(scene.Host.Reconciler);
-            H.Check("Issue718_Deadline_ExpiredArmUsesCurrentPosition", Math.Abs(Field<double>(state, "Intended") - scene.Scroll.Offset) <= 2);
+            H.Check("Issue718_Deadline_ExpiredArmUsesCurrentPosition", Math.Abs(state.Intended - scene.Scroll.Offset) <= 2);
         }
     }
 
@@ -505,11 +547,11 @@ internal static class Issue718ScrollAnchorFixtures
             using var scene = await Scene.Create(H, modern: false);
             scene.Scroll.Arm(scene.Host.Reconciler);
             var state = scene.Scroll.Anchor;
-            SetIntent(state, 300);
+            state.Intended = 300;
             double offset = 0, applied = double.NaN;
             Evaluate(state, scene.Scroll.Element.DispatcherQueue, () => (offset, 1000), target => { offset = target; applied = target; });
             // A committed user event arrives after enqueue and before apply.
-            typeof(Reconciler).GetMethod("RecordCommittedOffset", PrivateStatic)!.Invoke(null, [state, 150d, 1000d]);
+            Reconciler.RecordCommittedOffset(state, 150, 1000);
             await Task.Delay(50);
             H.Check("Issue718_DeferredRestore_HonorsLatestCommittedScroll", applied == 150);
         }
@@ -521,7 +563,7 @@ internal static class Issue718ScrollAnchorFixtures
             using var scene = await Scene.Create(H, modern: false);
             scene.Scroll.Arm(scene.Host.Reconciler);
             var state = scene.Scroll.Anchor;
-            SetIntent(state, 300);
+            state.Intended = 300;
             int oldReads = 0, oldWrites = 0;
             double offset = 0;
             var queue = scene.Scroll.Element.DispatcherQueue;
