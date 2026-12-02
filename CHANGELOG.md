@@ -106,6 +106,13 @@ Conventions for contributors:
 
 ### Changed
 
+- **A concrete brush modifier now wins over the record brush on every update, as it already did at
+  mount (spec 047 §6.2, issues #1780, #1781).** This covers a `Border`'s `.Background(brush)`
+  and `.BorderBrush(brush)` against its record `Background` and `BorderBrush`, and a `Canvas`'s
+  `.Background(brush)` against its record `Background`. Before, whichever of the two had changed
+  last won. Removing the modifier shows the record brush, and setting the record to `null` with no
+  modifier releases the property, so a `.Background(Theme.X)` or `.BorderBrush(Theme.X)` brush,
+  which still yields to the record, shows again.
 - ReactorGallery now looks closer to WinUI Gallery. Category labels are sentence case
   ("Date & time"), every card has an image, the nav uses WinUI Gallery's category glyphs, and
   page titles use the regular title weight. Category keys, deep-link slugs and the search index
@@ -323,6 +330,28 @@ Conventions for contributors:
   Handlers, callbacks, `.Ref()`, reference edges and
   `.WithToolTip()` / `.WithFlyout()` / `.WithContextFlyout()` content still apply per layer.
 
+- **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
+  update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an
+  unrelated update switched to the record brush. Removing the modifier cleared the property even
+  while the record still declared a brush, and setting the record to `null` left the old brush in
+  place. A hover state now exits to whichever brush wins, and keeps showing while a removed
+  modifier hands the property to the record.
+
+- **Reusing a brush instance no longer leaves a hover brush on screen, or lets a `Border`'s record
+  `Background` replace its `.Background(brush)` modifier (issue #1780).** The modifier apply arms
+  skip a brush that is the same instance as last render, so these bugs only showed up for a cached
+  brush, not a fluent `.Background("Blue")`:
+  - Removing `.InteractionStates()` while hovered left the hover `Background` or `BorderBrush`
+    in place.
+  - The same happened to the foreground of a flyout's target when only the target dropped its
+    states and the flyout wrapper declared `.Foreground(brush)`.
+  - `Border(child).Background(brush) with { Background = record }` mounted with the modifier
+    colour, but an unrelated update could switch it to the record colour.
+
+  An update that drops the states now puts the captured normal brush back wherever a state's
+  brush still shows. A brush the update changes is still written over it, and a normal brush
+  declared while a state is showing becomes the one the state restores, even when it is the
+  state's own brush instance.
 - Samples built from source now compile Reactor source mapping whenever an app using the
   package would, which by default means Debug builds, so DevTools shows the C# line that
   created each element (spec 010). `samples/Directory.Build.targets` wires
