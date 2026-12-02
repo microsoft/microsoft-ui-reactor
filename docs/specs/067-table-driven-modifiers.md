@@ -1223,23 +1223,28 @@ bucket design that keeps the common case to one or two small records.
    too would remove redundant writes but adds a colour read per brush arm. *Resolved: value
    compare, except `Foreground` on a control with an interaction tracker* (§6.6). Measured with
    `tests/perf_bench/PerfBench.BrushWrite` (4,800 TextBlocks with a fluent `.Foreground()`, every
-   update forced by a changed text or automation id) on a hosted runner, 8 interleaved paired
-   reps, against the #1780 and #1784 fixes as the base (run 46754717951). A probe counts
-   `Foreground` property changes per update: 4,800 (every cell) on the base in every mode, and with
-   value compare 0 when the colours are equal and 2,400 when half are.
+   update forced by a changed text or automation id) on a hosted runner, interleaved paired reps,
+   against the #1780, #1781 and #1784 fixes as the base. A probe counts `Foreground` property
+   changes per update: 4,800 (every cell) on the base in every mode, and with value compare 0 when
+   the colours are equal and 2,400 when half are.
 
    | Mode | Updates/s, base → value compare | Δ (95% CI) |
    |---|---|---|
-   | Equal colours, text change | 1.65 → 1.81 | +9.7% [+4.2, +15.3] |
-   | Equal colours, id change | 1.91 → 4.79 | +150% [+141, +160] |
-   | Half equal, text change | 1.68 → 1.71 | +1.5% [−1.0, +4.0] |
-   | Half equal, id change | 1.96 → 2.60 | +32.5% [+28.5, +36.4] |
-   | Different colours, text change | 1.68 → 1.66 | −1.2% [−4.0, +1.6] |
-   | Different colours, id change | 1.95 → 1.97 | +1.1% [−1.6, +3.7] |
+   | Equal colours, text change | 2.36 → 2.54 | +7.6% [+6.3, +8.9] |
+   | Equal colours, id change | 2.08 → 5.34 | +157% [+154, +160] |
+   | Half equal, text change | 1.80 → 1.78 | −0.9% [−3.6, +1.8] |
+   | Half equal, id change | 2.08 → 2.78 | +33.3% [+31.2, +35.4] |
+   | Different colours, text change | 2.33 → 2.34 | +0.4% [−0.9, +1.7] |
+   | Different colours, id change | 2.98 → 2.98 | +0.3% [−1.3, +1.8] |
 
-   The colour read costs nothing measurable when colours differ. The standard stress harness
-   (StocksGrid, keyed list, Flex, DataGrid, 12 paired reps) was within noise on every metric.
-6. **Generator invocation.** *Resolved.* A dedicated `tools/Reactor.ModifierGen` rather than a
+   The id and half-equal rows are from 8 reps (run 46812483254); the equal-text and different
+   rows are a 16-rep re-run (run 46950250021) with an A/A control, the base against a copy of
+   itself, which stayed within ±0.6%. The 8-rep run had shown the different-colour modes at −4%
+   to −6%, but neither the re-run nor the cost model supports it: on the UI thread a colour
+   compare on a changed brush takes 0.14 to 0.3 µs and the brush write it precedes 1.3 µs, so the
+   extra read is about 1 ms of a 400 to 550 ms update. Reusing the skip gate's comparison to avoid
+   the read was weighed and dropped for that reason. The standard stress harness (StocksGrid, skip
+   floor, keyed list, Flex, DataGrid, 12 paired reps) was within noise on every metric.6. **Generator invocation.** *Resolved.* A dedicated `tools/Reactor.ModifierGen` rather than a
    `mur` subcommand next to `mur --regen-api`.
 7. **Interaction with the parallel `ApplyModifiers` extraction.** *Resolved.* The extraction
    landed first (#1711), and layer 0 built on the method names it picked.

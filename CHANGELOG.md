@@ -115,8 +115,8 @@ Conventions for contributors:
   control keeps the instance it already has, so to change a brush in place mutate the one on the
   control or declare a different value. Gradient and other brushes still compare by instance, and
   so does the foreground of a control with `.InteractionStates()`. On a 4,800-cell grid whose
-  updates leave the colours alone, updates per second rose 10% when the text changed and 150% when
-  only an automation id did.
+  updates leave the colours alone, updates per second rose 8% when the text changed and 157% when
+  only an automation id did, and they didn't change when every colour changed.
 - **A concrete brush modifier now wins over the record brush on every update, as it already did at
   mount (spec 047 §6.2, issues #1780, #1781).** This covers a `Border`'s `.Background(brush)`
   and `.BorderBrush(brush)` against its record `Background` and `BorderBrush`, and a `Canvas`'s
