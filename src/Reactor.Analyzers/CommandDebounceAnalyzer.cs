@@ -243,13 +243,16 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
         // `Button`/`MenuItem`/`.Command(...)`) — not a Reactor bind — so we must not warn on it.
         //
         // Assumption (verified for the current API surface): every public method in the Reactor
-        // namespaces that takes a single Command argument IS a binding sink (the Dsl factories +
-        // the `.Command(...)` modifier); the lone non-bind is `internal CommandBindings.Invoke`,
-        // which is unreachable from user code, and `UseCommand` is excluded by the caller. So a
-        // namespace match here is a safe proxy for "is a bind." Revisit (whitelist actual binding
-        // APIs) if a *public* non-bind Command-taking API is ever added to a Reactor namespace.
+        // namespaces that takes a Command argument IS a binding sink (the Dsl factories + the
+        // `.Command(...)` modifier), except the CommandBindings helpers (`Invoke`,
+        // `EffectiveCallback`), which run or inspect a command rather than bind it and are excluded
+        // below. `UseCommand` is excluded by the caller. So a namespace match here is a safe proxy
+        // for "is a bind." Revisit (whitelist actual binding APIs) if another *public* non-bind
+        // Command-taking API is ever added to a Reactor namespace.
         if (ctx.SemanticModel.GetSymbolInfo(invocation, ctx.CancellationToken).Symbol is IMethodSymbol method)
-            return IsReactorNamespace(method.ContainingNamespace?.ToDisplayString());
+            return IsReactorNamespace(method.ContainingNamespace?.ToDisplayString())
+                && !(method.ContainingType?.Name == "CommandBindings"
+                    && method.ContainingNamespace?.ToDisplayString() == CommandNamespace);
 
         // Symbol info unavailable (unresolved / incomplete code mid-edit) — fall back to a
         // conservative syntactic match so the footgun is still surfaced: a known binding factory,

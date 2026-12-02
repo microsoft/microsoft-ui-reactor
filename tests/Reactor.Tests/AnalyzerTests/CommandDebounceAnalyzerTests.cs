@@ -301,6 +301,38 @@ namespace TestApp
         }.RunAsync(TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task No_Diagnostic_When_Command_Is_Run_Through_CommandBindings()
+    {
+        // CommandBindings.Invoke runs a command; it doesn't bind it to a control (issue #1793).
+        var source = Stubs + @"
+namespace Microsoft.UI.Reactor.Core
+{
+    public static class CommandBindings
+    {
+        public static void Invoke(Command cmd) { }
+    }
+}
+
+namespace TestApp
+{
+    using Microsoft.UI.Reactor.Core;
+
+    public sealed class Comp : Component
+    {
+        void Save() { }
+
+        public void Run()
+            => CommandBindings.Invoke(new Command { Label = ""Save"", Execute = Save, DebounceMs = 1500 });
+    }
+}";
+
+        await new CSharpAnalyzerTest<CommandDebounceAnalyzer, DefaultVerifier>
+        {
+            TestCode = source,
+        }.RunAsync(TestContext.Current.CancellationToken);
+    }
+
     // ── Code fix ────────────────────────────────────────────────────────
 
     [Fact]

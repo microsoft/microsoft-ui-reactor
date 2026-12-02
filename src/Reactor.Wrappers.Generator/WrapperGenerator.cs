@@ -85,12 +85,14 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         {
             if (model!.Diagnostic is { } d) spc.ReportDiagnostic(d);
             if (model.MetadataRegistrationDiagnostic is { } metadataDiagnostic) spc.ReportDiagnostic(metadataDiagnostic);
+            if (model.CommandDiagnostic is { } commandDiagnostic) spc.ReportDiagnostic(commandDiagnostic);
             if (model.Source is { } src) spc.AddSource(model.HintName!, SourceText.From(src, Encoding.UTF8));
         });
 
         context.RegisterSourceOutput(descriptorModels, static (spc, model) =>
         {
             if (model!.Diagnostic is { } d) spc.ReportDiagnostic(d);
+            if (model.CommandDiagnostic is { } commandDiagnostic) spc.ReportDiagnostic(commandDiagnostic);
             if (model.Source is { } src) spc.AddSource(model.HintName!, SourceText.From(src, Encoding.UTF8));
         });
 
@@ -389,6 +391,18 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             }
         }
 
+        // Issue #1793 — a full wrapper of a ButtonBase-derived control surfaces a Reactor
+        // `Command? Command` (click dispatch + enabled state + metadata, as Button(Command)).
+        // The author opts out by excluding/declaring/manually handling "Command". The native
+        // ICommand-typed ButtonBase.Command is then not surfaced under that name (it stays
+        // reachable through .Set(...), or under another name via [WrapAlias]).
+        var buttonBase = compilation.GetTypeByMetadataName("Microsoft.UI.Xaml.Controls.Primitives.ButtonBase");
+        var wantsCommand = !descriptorOnly && buttonBase is not null && InheritsFrom(control, buttonBase)
+            && !exclude.Contains("Command") && !authorDeclared.Contains("Command")
+            && (autoDiscover || include.Contains("Command"));
+        // The command dispatches through Click, so including Command includes Click.
+        if (wantsCommand && !autoDiscover) include = include.Add("Click");
+
         // In descriptor-only mode the existing record's members are exactly what
         // we want to map — so we must NOT let CollectMembers' partial-fill skip
         // (which drops author-declared members so they can be overridden) hide
@@ -499,6 +513,23 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                         : p).ToImmutableArray();
         }
 
+        CommandInfo? command = null;
+        Diagnostic? commandDiagnostic = null;
+        var wrapCommand = compilation.GetTypeByMetadataName("Microsoft.UI.Reactor.Wrappers.WrapCommandAttribute") is { } wcmdSymbol
+            ? element.GetAttributes().FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, wcmdSymbol))
+            : null;
+        if (wantsCommand && events.Any(e => e.Name == "Click" && !e.Typed))
+        {
+            // The native ICommand keeps its name only when [WrapAlias] renamed it.
+            props = props.Where(p => p.Name != "Command").ToImmutableArray();
+            command = ResolveCommand(wrapCommand, props, contentProp, elementSlots, element, out commandDiagnostic);
+        }
+        if (command is null && wrapCommand is not null && commandDiagnostic is null)
+            commandDiagnostic = Diagnostic.Create(UnmappableWrapCommand,
+                wrapCommand.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? element.Locations.FirstOrDefault(),
+                element.Name,
+                "the element has no Reactor Command: the control must derive from ButtonBase, surface its Click event, and keep Command unexcluded and undeclared");
+
         var ns = element.ContainingNamespace.IsGlobalNamespace
             ? null
             : element.ContainingNamespace.ToDisplayString();
@@ -529,7 +560,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             descriptorOnly, hasManual, contentElementName, registerAssembly,
             panelPerChild, panelAfterAll, lifecycleMount, lifecycleUnmount,
             contentPropTypeFqn, elementSlots, writableItems: CanAssignItems(control), factoryParameters: factoryParameters,
-            metadataProviderFqn: metadataProvider.TypeName);
+            metadataProviderFqn: metadataProvider.TypeName, command: command);
         var factory = factoryParameters is null
             ? null
             : new WrapperFactory(
@@ -539,7 +570,12 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
 
         var hint = descriptorOnly ? $"{elementName}.Descriptor.g.cs" : $"{elementName}.Wrapper.g.cs";
 
-        return WrapperModel.Ok(hint, source) with { Factory = factory, MetadataRegistrationDiagnostic = metadataDiagnostic };
+        return WrapperModel.Ok(hint, source) with
+        {
+            Factory = factory,
+            MetadataRegistrationDiagnostic = metadataDiagnostic,
+            CommandDiagnostic = commandDiagnostic,
+        };
     }
 
     private static ImmutableHashSet<string> ToStringSet(TypedConstant tc)
@@ -1379,7 +1415,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         IReadOnlyList<ElementSlotInfo>? elementSlots = null,
         bool writableItems = false,
         List<string>? factoryParameters = null,
-        string? metadataProviderFqn = null)
+        string? metadataProviderFqn = null,
+        CommandInfo? command = null)
     {
         const string Element = "global::Microsoft.UI.Reactor.Core.Element";
         const string Action = "global::System.Action";
@@ -1459,6 +1496,15 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 ? $"    public {Action}<{string.Join(", ", e.ArgTypes)}>? On{e.Name} {{ get; init; }}"
                 : $"    public {Action}? On{e.Name} {{ get; init; }}");
         }
+        if (command is not null)
+        {
+            sb.AppendLine("    /// <summary>The Reactor command bound to this control, as with <c>Button(Command)</c>: a click runs it");
+            sb.AppendLine("    /// (an <c>OnClick</c> callback takes precedence), the control is disabled while it can't run, and its");
+            sb.AppendLine(command.DescriptionMapped
+                ? "    /// accelerator and access key are applied.</summary>"
+                : "    /// description (as a tooltip), accelerator and access key are applied.</summary>");
+            sb.AppendLine($"    public {CommandFqn}? Command {{ get; init; }}");
+        }
         sb.AppendLine("    /// <summary>Imperative escape hatch run after every Mount/Update.</summary>");
         sb.AppendLine($"    public {Action}<{controlFqn}>[] Setters {{ get; init; }}");
         sb.AppendLine($"        = global::System.Array.Empty<{Action}<{controlFqn}>>();");
@@ -1501,8 +1547,18 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 else invokeArgs = string.Join(", ", e.ArgProperties.Select(p => $"args.{p}"));
                 sb.AppendLine($"    private static readonly {Action}<{controlFqn}, {e.NativeArgsType}> __{e.Name}Trampoline = static (c, {argParam}) =>");
                 sb.AppendLine("    {");
-                sb.AppendLine($"        if ({Reconciler}.GetElementTag(c) is {elementName} live)");
-                sb.AppendLine($"            live.On{e.Name}?.Invoke({invokeArgs});");
+                if (command is not null && e.Name == "Click")
+                {
+                    // Button(Command) dispatch: OnClick wins, else the command runs.
+                    sb.AppendLine($"        if ({Reconciler}.GetElementTag(c) is not {elementName} live) return;");
+                    sb.AppendLine("        if (live.OnClick is not null) live.OnClick();");
+                    sb.AppendLine($"        else if (live.Command is not null) {CommandBindingsFqn}.Invoke(live.Command);");
+                }
+                else
+                {
+                    sb.AppendLine($"        if ({Reconciler}.GetElementTag(c) is {elementName} live)");
+                    sb.AppendLine($"            live.On{e.Name}?.Invoke({invokeArgs});");
+                }
                 sb.AppendLine("    };");
                 sb.AppendLine();
             }
@@ -1525,9 +1581,30 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             }
         }
 
+        // ── [WrapCommand] fallbacks: the element's own value, else the command's ──
+        if (command is not null)
+        {
+            foreach (var p in props)
+                if (command.ValueProps.TryGetValue(p.Name, out var member))
+                    EmitCommandValueFallback(sb, elementName, p, member);
+            if (command.ContentMember is { } contentMember && contentProp is not null)
+                EmitCommandSlotFallback(sb, elementName, "__ContentOrCommand", "Content", contentMember);
+            if (elementSlots is not null)
+                foreach (var slot in elementSlots)
+                    if (command.Slots.TryGetValue(slot.Name, out var member))
+                        EmitCommandSlotFallback(sb, elementName, $"__{slot.Name}OrCommand", slot.Name, member);
+        }
+        string SlotGet(string target, string slotName) =>
+            command is not null && command.Slots.ContainsKey(slotName)
+                ? $"__{slotName}OrCommand({target})"
+                : $"{target}.{slotName}";
+
         // ── Descriptor ────────────────────────────────────────────────────
         sb.AppendLine($"    /// <summary>The descriptor the engine interprets for every <see cref=\"{elementName}\"/>.</summary>");
         sb.AppendLine($"    public static readonly {descType} Descriptor =");
+        // Command: the BindCommand entry (enabled state + metadata) wraps the whole chain, since
+        // the generated file has no usings to call it as an extension method.
+        if (command is not null) sb.AppendLine($"        {CommandBindingsFqn}.BindCommand(");
         // When the author declares [WrapManual], route the auto-built descriptor
         // through their Customize hook so they can chain bespoke entries the
         // generator cannot infer.
@@ -1539,7 +1616,9 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             sb.AppendLine($"            Children = new {singleContent}(");
             sb.AppendLine(descriptorOnly
                 ? $"                GetChild: static e => e.{contentElementName},"
-                : "                GetChild: static e => e.Content,");
+                : command?.ContentMember is not null
+                    ? "                GetChild: static e => __ContentOrCommand(e),"
+                    : "                GetChild: static e => e.Content,");
             // Down-cast only when the content property is narrower than UIElement
             // (e.g. FrameworkElement) — object/UIElement assign directly.
             var contentCast = contentPropTypeFqn is null or "object"
@@ -1646,12 +1725,18 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 // In descriptor-only mode the record prop is `T?` (Nullable / nullable
                 // reference), not `Optional<T>`, so adapt the get to project Unset on
                 // null (matching the hand-written `.OneWay(get, set, dp)` shape).
-                var dpGet = !descriptorOnly
+                var dpGet = command is not null && command.ValueProps.ContainsKey(p.Name)
+                    ? $"static e => __{p.Name}OrCommand(e)"
+                    : !descriptorOnly
                     ? $"static e => e.{p.Name}"
                     : p.IsReference
                         ? $"static e => e.{p.Name} is null ? global::Microsoft.UI.Reactor.Optional<{p.ValueType}>.Unset : e.{p.Name}"
                         : $"static e => e.{p.Name}.HasValue ? e.{p.Name}.Value : global::Microsoft.UI.Reactor.Optional<{p.ValueType}>.Unset";
                 sb.Append($"        .OneWay<{p.ValueType}>({dpGet}, static (c, v) => c.{p.ControlProp} = {ConvertRhs(p)}, {p.Dp})");
+            }
+            else if (p.IsReference && command is not null && command.ValueProps.ContainsKey(p.Name))
+            {
+                sb.Append($"        .OneWayConditional<{p.ValueType}>(static e => __{p.Name}OrCommand(e)!, static (c, v) => c.{p.ControlProp} = {ConvertRhs(p)}, static e => __{p.Name}OrCommand(e) is not null)");
             }
             else if (p.IsReference)
             {
@@ -1675,7 +1760,9 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             sb.AppendLine();
             sb.AppendLine($"        .HandCodedEvent<__EventPayload, {Action}<{controlFqn}, {e.NativeArgsType}>>(");
             EmitOwnerSubscription(sb, controlFqn, new[] { e.Name }, forwardArgs: true);
-            sb.AppendLine($"            callbackPresent: static el => el.On{e.Name},");
+            sb.AppendLine(command is not null && e.Name == "Click"
+                ? $"            callbackPresent: static el => {CommandBindingsFqn}.EffectiveCallback(el.OnClick, el.Command),"
+                : $"            callbackPresent: static el => el.On{e.Name},");
             sb.AppendLine($"            trampoline: __{e.Name}Trampoline,");
             sb.AppendLine($"            slotIsNull: static p => p.{e.Name}Slot is null,");
             sb.Append($"            setSlot: static (p, h) => p.{e.Name}Slot = h)");
@@ -1703,34 +1790,56 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 // genuine type mismatch throws InvalidCastException instead of silently nulling
                 // the child. The `!` only suppresses the UIElement? nullability of MountChild /
                 // ReconcileChild — casting an actual null reference still yields null (no throw).
+                var mapped = command is not null && command.Slots.ContainsKey(slot.Name);
+                // A [WrapCommand]-mapped slot reads its element through the fallback helper once
+                // per side; an unmapped slot reads the element property directly.
+                var mountGet = mapped ? "__s" : $"e.{slot.Name}";
+                var oldGet = mapped ? "__os" : $"__o.{slot.Name}";
+                var newGet = mapped ? "__ns" : $"__n.{slot.Name}";
                 var mountExpr = narrow
-                    ? $"({slot.ControlPropTypeFqn})ctx.MountChild(e.{slot.Name})!"
-                    : $"ctx.MountChild(e.{slot.Name})!";
+                    ? $"({slot.ControlPropTypeFqn})ctx.MountChild({mountGet})!"
+                    : $"ctx.MountChild({mountGet})!";
                 var nextExpr = narrow ? $"({slot.ControlPropTypeFqn})__next!" : "__next!";
                 sb.AppendLine();
                 sb.AppendLine("        .ImperativeBridged(");
-                sb.AppendLine($"            mount: static (ctx, c, e) => {{ if (e.{slot.Name} is not null) c.{slot.ControlProp} = {mountExpr}; }},");
+                sb.AppendLine(mapped
+                    ? $"            mount: static (ctx, c, e) => {{ if ({SlotGet("e", slot.Name)} is {{ }} __s) c.{slot.ControlProp} = {mountExpr}; }},"
+                    : $"            mount: static (ctx, c, e) => {{ if (e.{slot.Name} is not null) c.{slot.ControlProp} = {mountExpr}; }},");
                 sb.AppendLine("            update: static (ctx, c, __o, __n) =>");
                 sb.AppendLine("            {");
-                sb.AppendLine($"                if (__o.{slot.Name} is null && __n.{slot.Name} is null) return;");
-                sb.AppendLine($"                if (__n.{slot.Name} is null)");
+                if (mapped)
+                {
+                    sb.AppendLine($"                var __os = {SlotGet("__o", slot.Name)};");
+                    sb.AppendLine($"                var __ns = {SlotGet("__n", slot.Name)};");
+                }
+                sb.AppendLine($"                if ({oldGet} is null && {newGet} is null) return;");
+                sb.AppendLine($"                if ({newGet} is null)");
                 sb.AppendLine("                {");
-                sb.AppendLine($"                    if (__o.{slot.Name} is not null) ctx.ReconcileChild(__o.{slot.Name}, null, c.{slot.ControlProp} as {UIElement});");
+                sb.AppendLine($"                    if ({oldGet} is not null) ctx.ReconcileChild({oldGet}, null, c.{slot.ControlProp} as {UIElement});");
                 sb.AppendLine($"                    c.{slot.ControlProp} = null!;");
                 sb.AppendLine("                    return;");
                 sb.AppendLine("                }");
                 sb.AppendLine($"                var __existing = c.{slot.ControlProp} as {UIElement};");
-                sb.AppendLine($"                var __next = ctx.ReconcileChild(__o.{slot.Name}, __n.{slot.Name}, __existing);");
+                sb.AppendLine($"                var __next = ctx.ReconcileChild({oldGet}, {newGet}, __existing);");
                 sb.AppendLine($"                if (!ReferenceEquals(__existing, __next)) c.{slot.ControlProp} = {nextExpr};");
                 sb.AppendLine("            },");
                 sb.AppendLine("            unmount: static (ctx, c) =>");
                 sb.AppendLine("            {");
-                sb.AppendLine($"                if ({Reconciler}.GetElementTag(c) is not {elementName} {{ {slot.Name}: not null }}) return;");
+                sb.AppendLine(mapped
+                    ? $"                if ({Reconciler}.GetElementTag(c) is not {elementName} __t || {SlotGet("__t", slot.Name)} is null) return;"
+                    : $"                if ({Reconciler}.GetElementTag(c) is not {elementName} {{ {slot.Name}: not null }}) return;");
                 sb.AppendLine($"                var __child = c.{slot.ControlProp} as {UIElement};");
                 sb.AppendLine("                if (__child is not null) ctx.Reconciler.UnmountChild(__child);");
                 sb.AppendLine($"                c.{slot.ControlProp} = null!;");
                 sb.Append("            })");
             }
+        if (command is not null)
+        {
+            sb.AppendLine(",");
+            sb.Append(command.DescriptionMapped
+                ? "            static e => e.Command, applyDescription: false)"
+                : "            static e => e.Command)");
+        }
         sb.AppendLine(";");
         sb.AppendLine();
 
@@ -1809,6 +1918,11 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 ? $"{Action}<{string.Join(", ", e.ArgTypes)}>? {arg} = null"
                 : $"{Action}? {arg} = null");
             assigns.Add($"On{e.Name} = {arg}");
+        }
+        if (command is not null)
+        {
+            factoryParams.Add($"{CommandFqn}? command = null");
+            assigns.Add("Command = command");
         }
         if (panelChildren)
         {
@@ -1916,6 +2030,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         public WrapperFactory? Factory { get; init; }
 
         public Diagnostic? MetadataRegistrationDiagnostic { get; init; }
+
+        public Diagnostic? CommandDiagnostic { get; init; }
 
         public static WrapperModel Ok(string hint, string source) => new(hint, source, null);
         public static WrapperModel OkWithDiagnostic(string hint, string source, Diagnostic d) => new(hint, source, d);

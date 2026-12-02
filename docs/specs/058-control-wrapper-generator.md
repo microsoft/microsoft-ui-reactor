@@ -399,6 +399,64 @@ alive. Composite bindings store their actual native delegates in their attached 
 unmount removes those exact delegates before clearing state. Their snapshot-before-callback
 and one-suppression-check-per-native-event rules are unchanged.
 
+### §8.4 Reactor `Command` on `ButtonBase`-derived controls (issue #1793)
+
+A full wrapper of a control deriving from `Microsoft.UI.Xaml.Controls.Primitives.ButtonBase`
+surfaces `Command? Command` (the Reactor `Microsoft.UI.Reactor.Core.Command`) and a trailing
+`command:` factory parameter. It behaves as `Button(Command)` does, through the public
+`CommandBindings` members the generated code calls:
+
+- **Dispatch.** The generated `Click` trampoline runs `OnClick` when present, else
+  `CommandBindings.Invoke(Command)` (`Execute`, or a fire-and-forget `ExecuteAsync`). The
+  subscription gate is `CommandBindings.EffectiveCallback(OnClick, Command)`, so a command with no
+  action subscribes nothing.
+- **Enabled state and metadata.** The descriptor chain is wrapped in
+  `CommandBindings.BindCommand(descriptor, e => e.Command)`. It writes `IsEnabled =
+  Command.IsEnabled` on mount and whenever that value changes, and applies the description
+  (tooltip and UI Automation help text), accelerator and access key field-aware, clearing them when
+  the command is removed.
+- **`.IsEnabled(...)` precedence.** The issue left open whether "disabled while the command can't
+  run" wins over a later `.IsEnabled(true)`. It doesn't: the wrapper matches `Button(Command)`.
+  Modifiers apply after the descriptor, so a `.IsEnabled(...)` modifier wins when it is set or
+  changes, and a command flip under an unchanged modifier wins until the next modifier change.
+  The alternative (the command always wins, as the hand-written #1782 card did) needs a native
+  property-changed callback on every control and would make wrapped controls disagree with
+  `Button(Command)`. The guidance for both is the same: don't combine the two, fold extra
+  conditions into `CanExecute`. When the command is removed, `IsEnabled` goes back to the modifier,
+  or to its default (`ClearValue`). The `WrapperCommand_ButtonBase` selftest renders a wrapped
+  `HyperlinkButton` beside a built-in `Button(Command)` and compares them through these states.
+- **The native `ICommand`.** `ButtonBase.Command` is no longer surfaced under the `Command` name.
+  `[WrapAlias("NativeCommand", "Command")]` keeps it under another name, and `.Set(...)` still
+  reaches it. `CommandParameter` is unchanged.
+- **Opting out.** `Exclude = new[] { "Command" }`, `[WrapManual("Command")]` or an author-declared
+  `Command` member turns the feature off. With `AutoDiscover = false`, including `Command` also
+  includes `Click`. Excluding `Click`, or projecting it with `[WrapEvent]`, also turns it off, since
+  the command dispatches through `Click`. Descriptor-only generation never adds it (the built-in
+  buttons keep their hand-written `Command` handling).
+
+`[WrapCommand(Label = …, Description = …, Icon = …)]` fills control properties from the command
+when the element leaves them unset. Each value names a control property that is a surfaced one-way
+`string`/`object` value prop, the content slot, or a `[WrapElementSlot]` slot (matched by its
+control property). For a value prop the generated getter is the element's value, else the command's
+(an `Optional<T>` prop falls back to `Unset`, so removing the command clears the property). For a
+slot it is the slot's element, else `Icon(command.Icon)` or `TextBlock(text)`. `Icon` must name a
+slot or the content slot. When `Description` is mapped, `BindCommand` is passed
+`applyDescription: false` so the visible description isn't repeated as a tooltip. A target that
+can't be mapped, or `[WrapCommand]` on an element with no Reactor command, reports `REACTORGEN017`
+(error). For the Toolkit card:
+
+```csharp
+[GenerateReactorWrapper(typeof(SettingsCard))]
+[WrapElementSlot("HeaderIcon")]
+[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]
+public partial record SettingsCardElement;
+
+SettingsCard(command: save, isClickEnabled: true)
+```
+
+The generator does not set control-specific switches such as `SettingsCard.IsClickEnabled`; the
+caller sets them.
+
 ## §9 Trimming and AOT
 
 The generated factory holder is the spec-048 §6 Pattern-A trim-root: `ControlRegistry.Register` is called from the holder's static constructor, reachable only through `{Control}.Create()`. An app that never calls the factory lets the whole chain (element + descriptor + handler + control) be trimmed. The `static` lambda in `Register` keeps registration zero-closure. The generator must keep emitting this shape; the consuming app remains responsible for `IsAotCompatible` settings.
@@ -444,7 +502,7 @@ existing registration behavior and do not gain automatic metadata registration.
 
 ## §10 Diagnostics
 
-The generator emits `REACTORGEN001` when a target isn't a non-static `FrameworkElement` with a public parameterless ctor. The companion analyzers emit errors for malformed attributes: **`REACTORGEN002`** (Include/Exclude name), **`REACTORGEN003`/`REACTORGEN004`** (WrapControlled property/change-event), **`REACTORGEN005`** (WrapAlias control property), **`REACTORGEN006`** (WrapOneWay property), **`REACTORGEN007`** (WrapContent property), and **`REACTORGEN008`** (WrapConvert property — must be a public settable property whose type has a public single-argument constructor; recognized for both `[GenerateReactorWrapper]` and `[GenerateReactorDescriptor]`). Candidates to add: ambiguous two-way pair, unsupported property type silently dropped (info-level), duplicate target.
+The generator emits `REACTORGEN001` when a target isn't a non-static `FrameworkElement` with a public parameterless ctor, and `REACTORGEN017` (error) when a `[WrapCommand]` target can't be mapped (§8.4). The companion analyzers emit errors for malformed attributes: **`REACTORGEN002`** (Include/Exclude name), **`REACTORGEN003`/`REACTORGEN004`** (WrapControlled property/change-event), **`REACTORGEN005`** (WrapAlias control property), **`REACTORGEN006`** (WrapOneWay property), **`REACTORGEN007`** (WrapContent property), and **`REACTORGEN008`** (WrapConvert property — must be a public settable property whose type has a public single-argument constructor; recognized for both `[GenerateReactorWrapper]` and `[GenerateReactorDescriptor]`). Candidates to add: ambiguous two-way pair, unsupported property type silently dropped (info-level), duplicate target.
 
 ## §11 Implementation phases
 

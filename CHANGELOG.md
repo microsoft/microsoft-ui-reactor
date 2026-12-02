@@ -28,6 +28,17 @@ Conventions for contributors:
 
 ### Added
 
+- **Generated wrappers of `ButtonBase`-derived controls take a Reactor `Command` (spec 058 §8.4,
+  issue #1793).** `[GenerateReactorWrapper]` on a control such as the Toolkit `SettingsCard` now
+  surfaces `Command? Command` and a `command:` factory parameter. A click runs the command (an
+  `OnClick` callback takes precedence), the control is disabled while `Command.IsEnabled` is false,
+  and the description, accelerator and access key are applied, as with `Button(Command)`.
+  `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` fills those
+  control properties from the command when the element leaves them unset, and `REACTORGEN017`
+  reports a target it can't map. The building blocks are public on `CommandBindings`
+  (`Invoke`, `EffectiveCallback` and the `BindCommand` descriptor entry), so hand-written
+  descriptors get the same behaviour.
+
 - **`.TransformOrigin(x, y)` sets a size-relative pivot for `.Scale()` and `.Rotation()` (spec 066
   §8, issue #773).** `(0.5f, 0.5f)` is the centre. The pivot is a compositor expression on the
   element's visual size, so it follows resizes, and hit-testing and UI Automation bounds honour it. It
@@ -105,6 +116,12 @@ Conventions for contributors:
   described in `docs/_pipeline/ai-author-skill.md` (PR #1692).
 
 ### Changed
+
+- **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
+  `ICommand Command` (spec 058 §8.4, issue #1793).** The name now holds the Reactor `Command`.
+  **Migration:** set the native command with `.Set(c => c.Command = myCommand)`, or keep it as a
+  property under another name with `[WrapAlias("NativeCommand", "Command")]`. `Exclude = new[] {
+  "Command" }` opts out of the Reactor command.
 
 - ReactorGallery now looks closer to WinUI Gallery. Category labels are sentence case
   ("Date & time"), every card has an image, the nav uses WinUI Gallery's category glyphs, and

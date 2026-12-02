@@ -82,6 +82,7 @@ generic modifiers like `.Margin()`, `.Width()`):
 | A public `Children` of `UIElementCollection` (a `Panel`) | a `params Element[]` children slot |
 | A public `Items` whose type is/implements `IList<object>` (an `ItemsControl`) | a `params object[] items` slot; incremental reconciliation, `.WithKey(...)` preserves state across reorders, and writable `IList<object>` sinks get an observable list on mount |
 | A fire-and-forget `RoutedEventHandler` / `TypedEventHandler<,>` / `EventHandler<A>` event | an `On{Event}` callback (typed events auto-surface the whole args as `Action<A>`) |
+| A control deriving from `ButtonBase` (`SettingsCard`, `HyperlinkButton`, …) | a Reactor `Command? Command` + `command:` parameter, as `Button(Command)`: a click runs it (`OnClick` wins), the control is disabled while `Command.IsEnabled` is false, and its description/accelerator/access key apply. Replaces the native `ICommand Command` (`.Set(c => c.Command = …)` still reaches it) |
 
 Two-way auto-pairing keys **strictly on the `{P}Changed` name**. Controls whose
 change event breaks that convention (`ToggleSwitch.IsOn`↔`Toggled`,
@@ -105,6 +106,7 @@ All live in `Microsoft.UI.Reactor.Wrappers`. All are repeatable unless noted.
 | `[WrapPanelChildren(PerChild = …)]` | wire per-child attached props (`Grid.SetRow`, `Canvas.SetLeft`) onto a panel; `AfterAll` for two-pass (RelativePanel). |
 | `[WrapManual("P")]` + `static partial Customize(d)` | hand-chain one entry the generator can't infer while it still generates the rest. |
 | `[WrapElementSlot("Prop", ControlProperty = "…")]` | auto-wire a **secondary single-element slot** that writes a dedicated control property (`TabView.TabStripHeader`, `SettingsCard.HeaderIcon`) — mounts via `ctx.MountChild`, updates via state-preserving `ctx.ReconcileChild`, and terminally unmounts the child before detaching it, independently of the descriptor author's `OnUnmount`. When no slot element is declared, the control's constructor default is left untouched. Use `ControlProperty=` when the element-facing name differs from the control property. The control property must be public-settable and `object`/`UIElement`-typed. For the **primary** child use `[WrapContent]`; for a slot that shares a control prop with a string fallback (`Expander.Header`) stay manual. |
+| `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` | fill control properties from the bound `Command` when the element leaves them unset (`ButtonBase`-derived controls). Targets: a one-way `string`/`object` prop, the content slot, or a `[WrapElementSlot]` slot (icons need a slot; text in a slot renders as a `TextBlock`). A mapped `Description` isn't also shown as a tooltip. `.IsEnabled(...)` set or changed after the command wins, exactly as on `Button(Command)`, so put extra conditions in `CanExecute` instead. Opt out of the command with `Exclude = new[]{ "Command" }`. |
 | `[WrapPolymorphic(nameof(Resolve))]` / `[WrapDecorator(nameof(Create))]` | controls whose concrete type is chosen at runtime, or that need a fully custom mount/update/unmount lifecycle (emit an `IDecoratorElementHandler`, not a descriptor). |
 
 ### Imperative control (lifecycle) — paste-ready
@@ -138,6 +140,19 @@ public partial record SegmentedElement;
 // → Segmented(selectedIndex: idx, onSelectedIndexChanged: setIdx, items: …)
 ```
 
+### Command-driven card — paste-ready
+
+```csharp
+[GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
+[WrapElementSlot("HeaderIcon")]
+[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]
+public partial record SettingsCardElement;
+
+var save = UseCommand(new Command { Label = "Save", Description = "Saves the file",
+    Icon = new SymbolIconData("Save"), Execute = Save, CanExecute = isDirty });
+SettingsCard(command: save, isClickEnabled: true)   // header, description, icon from the command
+```
+
 ## Hand-tuning a single generated member
 
 Write the member yourself in your half of the partial; the generator skips any
@@ -161,7 +176,8 @@ parameterless ctor) · `…002` (bad Include/Exclude name) · `…003`/`…004`
 controlled props share one control) · `…013` (WrapElementSlot control property
 missing/not-settable — set `ControlProperty=`) · `…014` (WrapElementSlot control
 property not `UIElement`-assignable) · `…015` (WrapElementSlot slot name not a valid
-identifier). Run `mur check <path>` — it surfaces these
+identifier) · `…017` (WrapCommand target can't be mapped, or the element has no Reactor
+`Command`). Run `mur check <path>` — it surfaces these
 with skill pointers.
 
 ## When to drop to a hand-written descriptor
