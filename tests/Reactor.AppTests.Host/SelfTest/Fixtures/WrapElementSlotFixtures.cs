@@ -65,4 +65,92 @@ internal static class WrapElementSlotFixtures
             H.Check("WrapElementSlot_HeaderRemoved", tabView.TabStripHeader is null);
         }
     }
+
+    /// <summary>
+    /// A slot owns only the child it mounted. A value written to the control property by
+    /// someone else stays when the slot element is removed.
+    /// </summary>
+    internal class TabStripHeaderLeavesForeignValue(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                var tab = TabView(new TabViewItemData("Tab1", TextBlock("body")))
+                    with { TabStripHeader = phase == 0 ? TextBlock("owned") : null };
+                return VStack(Button("AdvanceForeign", () => set(phase + 1)), tab);
+            });
+
+            await Harness.Render();
+
+            var tabView = H.FindControl<TabView>(_ => true);
+            H.Check("WrapElementSlot_Foreign_TabViewMounted", tabView is not null);
+            if (tabView is null)
+                return;
+
+            var foreign = new TextBlock { Text = "foreign" };
+            tabView.TabStripHeader = foreign;
+
+            H.ClickButton("AdvanceForeign");
+            await Harness.Render();
+            H.Check("WrapElementSlot_Foreign_ValueKept", ReferenceEquals(tabView.TabStripHeader, foreign));
+        }
+    }
+
+    /// <summary>
+    /// TabStripHeader is a dependency property, so removing the slot element and unmounting
+    /// the control both release it with ClearValue and a style value shows again.
+    /// </summary>
+    internal class TabStripHeaderRestoresStyleValue(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                Element? header = phase switch
+                {
+                    0 => TextBlock("owned-1"),
+                    2 => TextBlock("owned-2"),
+                    _ => null,
+                };
+                Element body = phase < 3
+                    ? TabView(new TabViewItemData("Tab1", TextBlock("body"))) with { TabStripHeader = header }
+                    : TextBlock("gone");
+                return VStack(Button("AdvanceStyled", () => set(phase + 1)), body);
+            });
+
+            await Harness.Render();
+
+            var tabView = H.FindControl<TabView>(_ => true);
+            H.Check("WrapElementSlot_Style_TabViewMounted", tabView is not null);
+            if (tabView is null)
+                return;
+
+            const string styled = "styled-header";
+            tabView.Style = new Microsoft.UI.Xaml.Style(typeof(Microsoft.UI.Xaml.Controls.TabView))
+            {
+                Setters = { new Microsoft.UI.Xaml.Setter(Microsoft.UI.Xaml.Controls.TabView.TabStripHeaderProperty, styled) },
+            };
+            H.Check("WrapElementSlot_Style_LocalWins", tabView.TabStripHeader is TextBlock { Text: "owned-1" });
+
+            // Phase 1: slot removed, so the style value comes back.
+            H.ClickButton("AdvanceStyled");
+            await Harness.Render();
+            H.Check("WrapElementSlot_Style_RestoredAfterRemoval", tabView.TabStripHeader as string == styled);
+
+            // Phase 2: a new slot element mounts over the style value.
+            H.ClickButton("AdvanceStyled");
+            await Harness.Render();
+            H.Check("WrapElementSlot_Style_Remounted", tabView.TabStripHeader is TextBlock { Text: "owned-2" });
+
+            // Phase 3: the TabView unmounts, releasing its owned child and the local value.
+            H.ClickButton("AdvanceStyled");
+            await Harness.Render();
+            H.Check("WrapElementSlot_Style_RestoredAfterUnmount", tabView.TabStripHeader as string == styled);
+        }
+    }
 }

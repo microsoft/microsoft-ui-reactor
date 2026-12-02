@@ -50,14 +50,19 @@ Full `[GenerateReactorWrapper]` wrappers now register a **statically constructed
 metadata provider when the control assembly exposes one concrete, public,
 non-generic `IXamlMetadataProvider` with a public parameterless constructor
 (issue #1565). This works without `App.xaml` or app-side provider roots, including
-WCT SettingsCard and SettingsExpander. Registration remains in the element's static
-constructor, so an unused wrapper does not root its provider or control library.
+WCT SettingsCard and SettingsExpander. A hand-written record that generates only its
+descriptor opts in with `[GenerateReactorDescriptor(..., RegisterAssembly = true)]` and
+gets the same registration. When the wrapped control is the compilation's own subclass
+of a library control, the generator registers the nearest base library that has a provider. Registration remains in the
+element's static constructor, so an unused wrapper does not root its provider or
+control library.
 
 Code-only controls without a provider still work. Ambiguous or nonconstructible
 providers produce `REACTORGEN016`; the fallback assembly scan remains best-effort
 and does **not** preserve metadata under trimming. Providers generated later in
 the same compilation, or supplied by another assembly, cannot be discovered by this
-mechanism. Descriptor-only/decorator generation is unchanged. For these cases,
+mechanism. Decorator generation registers nothing, and descriptor-only generation
+registers nothing unless it opts in. For these cases,
 disable automatic registration with `RegisterAssembly = false` where applicable
 and pass the intended provider instance explicitly. For example:
 
