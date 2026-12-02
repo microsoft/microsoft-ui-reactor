@@ -104,6 +104,89 @@ public sealed class GallerySampleBindingTests
         Assert.Equal(expected, count);
     }
 
+    // A card can live in a helper, or call one for its body. Each fixture must compile first.
+    public static TheoryData<string, string, int> HelperCallCases => new()
+    {
+        { "same-name-parameter", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string a)=>SampleCard("1",TextBlock(a),"s"); return VStack(Card(a),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "renamed-parameter", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value)=>SampleCard("1",TextBlock(value),"s"); return VStack(Card(a),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "literal-control", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string a)=>SampleCard("1",TextBlock(a),"s"); return VStack(Card("literal"),SampleCard("2",TextBlock(a),"s")); } }""", 0 },
+        { "split-slot-control", """class P : Kit { object R() { var(a,s)=UseState("x"); var(b,t)=UseState("y"); object Card(string value)=>SampleCard("1",TextBlock(value),"s"); return VStack(Card(b),SampleCard("2",TextBlock(a),"s")); } }""", 0 },
+        { "multiple-helper-hops", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value) { var text=TextBlock(value); return SampleCard("1",text,"s"); } object Forward(string input)=>Card(input); return VStack(Forward(a),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "named-argument", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string ignored,string value)=>SampleCard("1",TextBlock(value),"s"); return VStack(Card(value:a,ignored:"literal"),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "unused-argument-control", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string ignored,string value)=>SampleCard("1",TextBlock(value),"s"); return VStack(Card(value:"literal",ignored:a),SampleCard("2",TextBlock(a),"s")); } }""", 0 },
+        { "default-argument-control", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value="literal")=>SampleCard("1",TextBlock(value),"s"); return VStack(Card(),SampleCard("2",TextBlock(a),"s")); } }""", 0 },
+        { "setter-parameter", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(Action<string> update)=>SampleCard("1",TextBox("literal",update),"s"); return VStack(Card(s),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "generic-method-helper", """class P : Kit { object Card<T>(T value)=>SampleCard("1",TextBlock(value),"s"); object R() { var(a,s)=UseState("x"); return VStack(Card(a),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "overload-control", """class P : Kit { object Card(string value)=>SampleCard("1",TextBlock(value),"s"); object Card(int value)=>TextBlock(value); object R() { var(a,s)=UseState(42); return VStack(Card("literal"),Card(a),SampleCard("2",TextBlock(a),"s")); } }""", 0 },
+        { "captured-slot-in-called-helper", """class P : Kit { object R() { var(a,s)=UseState("x"); object Body()=>TextBlock(a); return VStack(SampleCard("1",Body(),"s"),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "uncalled-helper-control", """class P : Kit { object R() { var(a,s)=UseState("x"); object Body() { object Unused()=>TextBlock(a); return TextBlock("literal"); } return VStack(SampleCard("1",Body(),"s"),SampleCard("2",TextBlock(a),"s")); } }""", 0 },
+        { "call-context-control", """class P : Kit { object Body(string value) { var text=TextBlock(value); return text; } object R() { var(a,s)=UseState("x"); var(b,t)=UseState("y"); return VStack(SampleCard("1",Body(a),"s"),SampleCard("2",Body(b),"s")); } }""", 0 },
+        { "call-context-shared", """class P : Kit { object Body(string value)=>TextBlock(value); object R() { var(a,s)=UseState("x"); return VStack(SampleCard("1",Body(a),"s"),SampleCard("2",Body(a),"s")); } }""", 1 },
+        { "recursive-parameter-hops", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value)=>SampleCard("1",TextBlock(value),"s"); object Forward(string value,int depth)=>depth>0?Forward(value,depth-1):Card(value); return VStack(Forward(a,2),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "recursive-literal-control", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value)=>SampleCard("1",TextBlock(value),"s"); object Forward(string value,int depth)=>depth>0?Forward(value,depth-1):Card(value); return VStack(Forward("literal",2),SampleCard("2",TextBlock(a),"s")); } }""", 0 },
+        { "nested-helper-call-context", """class P : Kit { object Body(string value) { object Capture()=>TextBlock(value); return Capture(); } object R() { var(a,s)=UseState("x"); var(b,t)=UseState("y"); return VStack(SampleCard("1",Body(a),"s"),SampleCard("2",Body(b),"s")); } }""", 0 },
+        { "captured-helper-parameter", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value) { object Body()=>TextBlock(value); return SampleCard("1",Body(),"s"); } return VStack(Card(a),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "params-argument", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(params object[] values)=>SampleCard("1",TextBlock(values),"s"); return VStack(Card("literal",a),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "recursive-captured-slot", """class P : Kit { object R(bool again) { var(a,s)=UseState("x"); object Body()=>again?Body():TextBlock(a); return VStack(SampleCard("1",Body(),"s"),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+    };
+
+    [Theory]
+    [MemberData(nameof(HelperCallCases))]
+    public void SharedState_FollowsBoundHelperCalls(string scenario, string source, int expected) =>
+        Rules_UseTheDeclarationAtEachOccurrence("card", scenario, source, expected);
+
+    // Regression controls for caller reachability and per-call expansion caches. Both ordering
+    // variants must agree, and an uncalled local-function cycle must not bootstrap its own callers.
+    public static TheoryData<string, string, int> HelperContextCases => new()
+    {
+        { "uncalled-caller", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value)=>SampleCard("1",TextBlock(/*probe*/value),"s"); object Never()=>Card(a); return VStack(Card("literal"),SampleCard("2",TextBlock(a),"s")); } }""", 0 },
+        { "uncalled-caller-removed", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value)=>SampleCard("1",TextBlock(value),"s"); return VStack(Card("literal"),SampleCard("2",TextBlock(a),"s")); } }""", 0 },
+        { "called-caller", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value)=>SampleCard("1",TextBlock(value),"s"); object Forward()=>Card(a); return VStack(Forward(),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "recursive-alias-after-call", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value,int depth) { if(depth==0) return TextBlock("done"); var content=TextBlock(/*probe*/value); return SampleCard("1",VStack(Card("literal",0),content),"s"); } return VStack(Card(a,1),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "recursive-alias-before-call", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value,int depth) { if(depth==0) return TextBlock("done"); var content=TextBlock(value); return SampleCard("1",VStack(content,Card("literal",0)),"s"); } return VStack(Card(a,1),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "recursive-direct-read", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value,int depth) { if(depth==0) return TextBlock("done"); return SampleCard("1",VStack(Card("literal",0),TextBlock(value)),"s"); } return VStack(Card(a,1),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "recursive-literal-alias", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value,int depth) { if(depth==0) return TextBlock("done"); var content=TextBlock(value); return SampleCard("1",VStack(Card("literal",0),content),"s"); } return VStack(Card("literal",1),SampleCard("2",TextBlock(a),"s")); } }""", 0 },
+        { "uncalled-caller-chain", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value)=>SampleCard("1",TextBlock(value),"s"); object Never()=>Forward(); object Forward()=>Card(a); return VStack(Card("literal"),SampleCard("2",TextBlock(a),"s")); } }""", 0 },
+        { "uncalled-caller-cycle", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value)=>SampleCard("1",TextBlock(value),"s"); object Never(bool again)=>again?Forward():Card(a); object Forward()=>Never(false); return VStack(Card("literal"),SampleCard("2",TextBlock(a),"s")); } }""", 0 },
+        { "called-caller-cycle", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value)=>SampleCard("1",TextBlock(value),"s"); object Forward(bool again)=>again?Other():Card(a); object Other()=>Forward(false); return VStack(Other(),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "uncalled-caller-in-called-helper", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value)=>SampleCard("1",TextBlock(value),"s"); object Host() { object Never()=>Card(a); return TextBlock("literal"); } return VStack(Card("literal"),Host(),SampleCard("2",TextBlock(a),"s")); } }""", 0 },
+        { "recursive-lifted-lambda", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value,int depth) { if(depth==0) return TextBlock("done"); var content=Wrap(()=>TextBlock(value)); return SampleCard("1",VStack(Card("literal",0),content),"s"); } return VStack(Card(a,1),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+    };
+
+    [Theory]
+    [MemberData(nameof(HelperContextCases))]
+    public void SharedState_KeepsHelperCallContextsSeparate(string scenario, string source, int expected)
+    {
+        Rules_UseTheDeclarationAtEachOccurrence("card", scenario, source, expected);
+
+        // Also exercise the real parser's missing-hook shape, using the same validated body.
+        var root = CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken)
+            .GetRoot(TestContext.Current.CancellationToken);
+        var render = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "R");
+        new GallerySampleLintTests().CrossCardRule_ReportsOnlySlotsSpanningCards(expected,
+            string.Concat(render.Body!.Statements.Select(statement => statement.ToFullString())));
+    }
+
+    // A missing hook is intentional here, as in the real page parser. An error-typed argument
+    // permits unique-candidate recovery, but must not hide a different, definite call-site error.
+    [Theory]
+    [InlineData("Element Card(string value, string required) => SampleCard(\"1\", TextBlock(value), \"s\");", "Card(a)")]
+    [InlineData("Element Card(int number, string value) => SampleCard(\"1\", TextBlock(value), \"s\");", "Card(\"bad\", a)")]
+    [InlineData("Element Card(string value) => SampleCard(\"1\", TextBlock(value), \"s\");", "Card(missing: a)")]
+    [InlineData("Element Card(string value) => SampleCard(\"1\", TextBlock(value), \"s\");", "Card(value: a, value: a)")]
+    [InlineData("Element Card(ref string value) => SampleCard(\"1\", TextBlock(value), \"s\");", "Card(a)")]
+    [InlineData("Element Card(string value) => SampleCard(\"1\", TextBlock(value), \"s\"); Element Card(int value) => TextBlock(value);", "Card(a)")]
+    [InlineData("Element Card(params object[] value) => SampleCard(\"1\", TextBlock(value), \"s\");", "Card(value: a, value: a)")]
+    public void FailedHelperCalls_AreNotGuessed(string helper, string call)
+    {
+        // Member methods can be overloaded; local functions cannot.
+        var source = $"class P : Component {{ {helper} public override Element Render() {{ " +
+            $"var (a, setA) = UseState(\"x\"); return VStack({call}, SampleCard(\"2\", TextBlock(a), \"s\")); }} }}";
+        var root = CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken)
+            .GetRoot(TestContext.Current.CancellationToken);
+        Assert.Empty(GallerySampleLintTests.CrossCardState(root));
+    }
+
     [Fact]
     public void UnresolvedUriArgument_IsNeverTrusted()
     {

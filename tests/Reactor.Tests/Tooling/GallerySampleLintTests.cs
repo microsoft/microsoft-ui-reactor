@@ -1743,43 +1743,173 @@ public sealed class GallerySampleLintTests
             .ToList();
 
     /// <summary>
-    /// Symbols a card reaches, following lifted local initializers to a fixed point. Resolve every
-    /// occurrence at its own position: a lambda parameter or member named like a slot is a different
-    /// symbol, and two disjoint same-named locals lead to their own initializers.
+    /// Symbols a card reaches through local initializers and directly bound source helpers. A card
+    /// inside a helper follows its parameters back to actual arguments; a helper called by a card
+    /// contributes captured reads. Arguments stay at their own call sites, so independent calls do
+    /// not inherit one another's arguments merely because they share a parameter declaration.
     /// </summary>
     /// <remarks>
-    /// This follows ordinary local declarators, as before. Following local-function calls or aliases
-    /// introduced by a deconstruction needs additional data-flow reasoning and is outside this rule.
+    /// This remains a source lint: direct calls in this tree only, not delegate/virtual dispatch,
+    /// runtime card instances, assignments after declaration, or deconstruction aliases.
     /// </remarks>
     static HashSet<ISymbol> ReachableSymbols(InvocationExpressionSyntax card, SemanticModel model)
     {
         var reachable = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        var pending = new Queue<ISymbol>();
-        var member = card.FirstAncestorOrSelf<MemberDeclarationSyntax>();
+        var expandedLocals = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var expandedParameters = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var activeHelpers = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var methods = new Dictionary<InvocationExpressionSyntax, IMethodSymbol?>();
+        List<InvocationExpressionSyntax>? calls = null;
         AddReferences(card);
-
-        while (pending.TryDequeue(out var symbol))
-        {
-            if (symbol is not ILocalSymbol) continue;
-            foreach (var reference in symbol.DeclaringSyntaxReferences)
-            {
-                if (reference.GetSyntax(TestContext.Current.CancellationToken) is VariableDeclaratorSyntax
-                    { Initializer.Value: { } initializer } declaration
-                    && ReferenceEquals(declaration.FirstAncestorOrSelf<MemberDeclarationSyntax>(), member)
-                    && declaration.Ancestors().OfType<InvocationExpressionSyntax>().All(a => InvokedName(a) != "SampleCard"))
-                    AddReferences(initializer);
-            }
-        }
         return reachable;
 
         void AddReferences(SyntaxNode expression)
         {
-            foreach (var identifier in expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+            // A local function declaration is not a call. Lambdas are still scanned because the
+            // DSL uses them for view builders and event handlers, as in the original rule.
+            foreach (var node in expression.DescendantNodesAndSelf(static n => n is not LocalFunctionStatementSyntax))
             {
-                if (model.GetSymbolInfo(identifier, TestContext.Current.CancellationToken).Symbol is { } symbol
-                    && reachable.Add(symbol))
-                    pending.Enqueue(symbol);
+                if (node is InvocationExpressionSyntax invocation && CalledMethod(invocation) is { } method
+                    && method.DeclaringSyntaxReferences.Length > 0 && activeHelpers.Add(method))
+                {
+                    // A callee may read the same declaration with different parameters suppressed
+                    // by activeHelpers. Its memoized expansions must not suppress the caller's reads.
+                    var callerLocals = expandedLocals;
+                    var callerParameters = expandedParameters;
+                    expandedLocals = new(SymbolEqualityComparer.Default);
+                    expandedParameters = new(SymbolEqualityComparer.Default);
+                    foreach (var body in HelperBodies(method)) AddReferences(body);
+                    expandedLocals = callerLocals;
+                    expandedParameters = callerParameters;
+                    activeHelpers.Remove(method);
+                }
+
+                if (node is not IdentifierNameSyntax identifier
+                    || model.GetSymbolInfo(identifier, TestContext.Current.CancellationToken).Symbol is not { } symbol)
+                    continue;
+                reachable.Add(symbol);
+                if (symbol is ILocalSymbol && expandedLocals.Add(symbol))
+                {
+                    foreach (var reference in symbol.DeclaringSyntaxReferences)
+                        if (reference.GetSyntax(TestContext.Current.CancellationToken) is VariableDeclaratorSyntax
+                            { Initializer.Value: { } initializer } declaration
+                            && declaration.Ancestors().OfType<InvocationExpressionSyntax>().All(a => InvokedName(a) != "SampleCard"))
+                            AddReferences(initializer);
+                }
+                else if (symbol is IParameterSymbol parameter
+                    && parameter.ContainingSymbol is IMethodSymbol owner
+                    && !activeHelpers.Contains(owner.OriginalDefinition)
+                    && expandedParameters.Add(parameter))
+                {
+                    // Parameters of a forward-expanded helper are already covered by arguments in
+                    // the caller's syntax. Looking up ALL callers here would mix distinct cards.
+                    calls ??= InvokedCalls();
+                    foreach (var call in calls)
+                        if (SymbolEqualityComparer.Default.Equals(CalledMethod(call), owner.OriginalDefinition))
+                            foreach (var argument in call.ArgumentList.Arguments)
+                                if (SymbolEqualityComparer.Default.Equals(ArgumentParameter(call, argument, owner), parameter))
+                                    AddReferences(argument.Expression);
+                }
             }
+        }
+
+        IEnumerable<SyntaxNode> HelperBodies(IMethodSymbol method)
+        {
+            foreach (var reference in method.DeclaringSyntaxReferences)
+            {
+                if (reference.SyntaxTree != model.SyntaxTree) continue;
+                var body = reference.GetSyntax(TestContext.Current.CancellationToken) switch
+                {
+                    LocalFunctionStatementSyntax local => (SyntaxNode?)local.Body ?? local.ExpressionBody?.Expression,
+                    MethodDeclarationSyntax member => (SyntaxNode?)member.Body ?? member.ExpressionBody?.Expression,
+                    _ => null,
+                };
+                if (body is not null) yield return body;
+            }
+        }
+
+        List<InvocationExpressionSyntax> InvokedCalls()
+        {
+            // Member bodies remain the lint's roots. Local-function bodies contribute calls only
+            // after a direct invocation; an uncalled chain/cycle must not invent incoming arguments.
+            var reached = new HashSet<InvocationExpressionSyntax>();
+            var expandedFunctions = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            var pending = new Queue<SyntaxNode>();
+            pending.Enqueue(model.SyntaxTree.GetRoot(TestContext.Current.CancellationToken));
+            while (pending.TryDequeue(out var source))
+                foreach (var invocation in source.DescendantNodesAndSelf(static n => n is not LocalFunctionStatementSyntax)
+                    .OfType<InvocationExpressionSyntax>())
+                    if (reached.Add(invocation) && CalledMethod(invocation) is { MethodKind: MethodKind.LocalFunction } local
+                        && expandedFunctions.Add(local))
+                        foreach (var body in HelperBodies(local)) pending.Enqueue(body);
+            return reached.ToList();
+        }
+
+        IMethodSymbol? CalledMethod(InvocationExpressionSyntax invocation)
+        {
+            if (methods.TryGetValue(invocation, out var cached)) return cached;
+            var info = model.GetSymbolInfo(invocation, TestContext.Current.CancellationToken);
+            var method = info.Symbol as IMethodSymbol;
+            // A missing UseState definition leaves its local's type unresolved. Roslyn can still
+            // identify a unique source helper, but reports OverloadResolutionFailure for the call.
+            // Recover only that case: no ambiguous targets, invalid arity, or known bad conversions.
+            if (method is null && info.CandidateReason == CandidateReason.OverloadResolutionFailure
+                && info.CandidateSymbols is [IMethodSymbol candidate]
+                && candidate.DeclaringSyntaxReferences.Any(r => r.SyntaxTree == model.SyntaxTree)
+                && invocation.ArgumentList.Arguments.Any(a =>
+                    model.GetTypeInfo(a.Expression, TestContext.Current.CancellationToken).Type?.TypeKind == TypeKind.Error)
+                && ArgumentsMatch(invocation, candidate))
+                method = candidate;
+            // A reduced extension call and virtual dispatch need receiver/dispatch analysis.
+            method = method is { ReducedFrom: null, IsVirtual: false, IsAbstract: false, IsOverride: false }
+                ? method.OriginalDefinition : null;
+            return methods[invocation] = method;
+        }
+
+        bool ArgumentsMatch(InvocationExpressionSyntax invocation, IMethodSymbol method)
+        {
+            var supplied = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            var namedSupplied = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            foreach (var argument in invocation.ArgumentList.Arguments)
+            {
+                var parameter = ArgumentParameter(invocation, argument, method);
+                if (parameter is null || (!supplied.Add(parameter)
+                    && (!parameter.IsParams || argument.NameColon is not null || namedSupplied.Contains(parameter))))
+                    return false;
+                if (argument.NameColon is not null) namedSupplied.Add(parameter);
+                var refKeyword = argument.RefKindKeyword.Kind();
+                if (parameter.RefKind switch
+                    {
+                        RefKind.None => refKeyword != SyntaxKind.None,
+                        RefKind.Ref => refKeyword != SyntaxKind.RefKeyword,
+                        RefKind.Out => refKeyword != SyntaxKind.OutKeyword,
+                        RefKind.In => refKeyword is not (SyntaxKind.None or SyntaxKind.InKeyword),
+                        RefKind.RefReadOnlyParameter => refKeyword is not (SyntaxKind.None or SyntaxKind.RefKeyword or SyntaxKind.InKeyword),
+                        _ => true,
+                    }) return false;
+                if (model.GetTypeInfo(argument.Expression, TestContext.Current.CancellationToken).Type?.TypeKind != TypeKind.Error
+                    && parameter.Type.TypeKind != TypeKind.Error)
+                {
+                    var conversion = model.ClassifyConversion(argument.Expression, parameter.Type);
+                    if (parameter.RefKind is RefKind.Ref or RefKind.Out ? !conversion.IsIdentity : !conversion.IsImplicit)
+                    {
+                        if (!parameter.IsParams || argument.NameColon is not null
+                            || parameter.Type is not IArrayTypeSymbol array
+                            || !model.ClassifyConversion(argument.Expression, array.ElementType).IsImplicit)
+                            return false;
+                    }
+                }
+            }
+            return method.Parameters.All(p => p.IsOptional || p.IsParams || supplied.Contains(p));
+        }
+
+        static IParameterSymbol? ArgumentParameter(InvocationExpressionSyntax invocation, ArgumentSyntax argument, IMethodSymbol method)
+        {
+            if (argument.NameColon is { } named)
+                return method.Parameters.FirstOrDefault(p => p.Name == named.Name.Identifier.ValueText);
+            var index = invocation.ArgumentList.Arguments.IndexOf(argument);
+            if (index < method.Parameters.Length) return method.Parameters[index];
+            return method.Parameters.LastOrDefault() is { IsParams: true } rest ? rest : null;
         }
     }
 
@@ -2044,10 +2174,8 @@ public sealed class GallerySampleLintTests
         return VStack(
             SampleCard(""one"", TextBlock(a), ""snippet""),
             SampleCard(""two"", TextBlock(b), ""snippet""));")]
-    // KNOWN LIMIT: the correct sharing count is 1, but helper arguments are not propagated to
-    // parameters. The old name walk reported this only when the parameter happened to share the
-    // slot's name. Pin the current 0; if call propagation is added, change it to 1, not a suppression.
-    [InlineData(0, @"
+    // Even without the hook's definition, the bound helper parameter leads to its actual argument.
+    [InlineData(1, @"
         var (a, setA) = UseState(""x"");
         Element Card(string a) => SampleCard(""one"", TextBlock(a), ""snippet"");
         return VStack(Card(a), SampleCard(""two"", TextBlock(a), ""snippet""));")]
