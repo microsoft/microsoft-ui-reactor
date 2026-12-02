@@ -183,6 +183,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // framework already loads; a third-party descriptor opts in with RegisterAssembly = true.
         var registerAssembly = !descriptorOnly;
         var clearValueOnUnset = false;
+        var objectMode = ObjectModeAuto;
         ImmutableHashSet<string> include = ImmutableHashSet<string>.Empty;
         ImmutableHashSet<string> exclude = ImmutableHashSet<string>.Empty;
         foreach (var na in attr.NamedArguments)
@@ -192,6 +193,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 case "AutoDiscover" when na.Value.Value is bool b: autoDiscover = b; break;
                 case "RegisterAssembly" when na.Value.Value is bool ra: registerAssembly = ra; break;
                 case "ClearValueOnUnset" when na.Value.Value is bool cv: clearValueOnUnset = cv; break;
+                case "ObjectProperties" when na.Value.Value is int om: objectMode = om; break;
                 case "Include": include = ToStringSet(na.Value); break;
                 case "Exclude": exclude = ToStringSet(na.Value); break;
             }
@@ -418,16 +420,26 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // and give two competing ways to set the same thing. Authors use the
         // modifier (`.Padding(…)`) instead. Descriptor-only built-ins are
         // record-driven and unaffected.
-        if (!descriptorOnly &&
-            compilation.GetTypeByMetadataName("Microsoft.UI.Reactor.Core.Element") is { } elementBase)
+        if (!descriptorOnly)
         {
             var modifierNames = new HashSet<string>(System.StringComparer.Ordinal);
+            var elementBase = compilation.GetTypeByMetadataName("Microsoft.UI.Reactor.Core.Element");
             for (INamedTypeSymbol? t = elementBase; t is not null && t.SpecialType != SpecialType.System_Object; t = t.BaseType)
                 foreach (var ep in t.GetMembers().OfType<IPropertySymbol>())
                     if (!ep.IsStatic && ep.DeclaredAccessibility == Accessibility.Public)
                         modifierNames.Add(ep.Name);
             if (modifierNames.Count > 0)
                 props = props.Where(p => !modifierNames.Contains(p.Name)).ToImmutableArray();
+
+            // Issue #1797: infer element and text-or-element slots no attribute declared.
+            var autoSlots = InferSlots(control, props, contentProp, elementSlots, autoDiscover, include, exclude,
+                authorDeclared, aliases, forceOneWay, modifierNames, events.Select(e => "On" + e.Name), objectMode);
+            if (autoSlots.Count > 0)
+            {
+                var converted = new HashSet<string>(autoSlots.Select(s => s.ControlProp));
+                props = props.Where(p => !converted.Contains(p.ControlProp)).ToImmutableArray();
+                elementSlots.AddRange(autoSlots);
+            }
         }
 
         // Spec 058 §15 (P5) — descriptor-only mode is RECORD-DRIVEN: the existing
@@ -1064,6 +1076,150 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             if (t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Microsoft.UI.Xaml.UIElement")
                 return true;
         return type.SpecialType == SpecialType.System_Object && name == "Content";
+    }
+
+    // ObjectPropertyMode values (Reactor.Wrappers.Abstractions), read as the attribute's int.
+    private const int ObjectModeAuto = 0;
+    private const int ObjectModeValue = 1;
+    private const int ObjectModeTextOrElement = 2;
+
+    // Issue #1797 — full-wrapper slot inference, run after value-prop discovery:
+    //  * a UIElement-derived property other than the content slot becomes an element slot
+    //    (Classify refuses these types, so nothing surfaced them before);
+    //  * a content-like `object` value prop becomes a text-or-element slot: a string `{P}` plus
+    //    an Element? `{P}Content` (`{P}Element` when P already ends in "Content"); a non-slot
+    //    `Content` becomes an element-only `Content`, like the primary content slot.
+    // Each inferred slot gets the same emit as [WrapElementSlot]. A property any attribute
+    // already claims (explicit slot, Exclude, WrapManual, WrapAlias, WrapOneWay) or the record
+    // declares is left alone, and so is one whose generated names would collide.
+    private static List<ElementSlotInfo> InferSlots(
+        INamedTypeSymbol control,
+        ImmutableArray<PropInfo> props,
+        string? contentProp,
+        IReadOnlyList<ElementSlotInfo> explicitSlots,
+        bool autoDiscover,
+        ImmutableHashSet<string> include,
+        ImmutableHashSet<string> exclude,
+        ImmutableHashSet<string> authorDeclared,
+        IReadOnlyDictionary<string, string> aliases,
+        ISet<string> forceOneWay,
+        ISet<string> modifierNames,
+        IEnumerable<string> eventMembers,
+        int objectMode)
+    {
+        var slots = new List<ElementSlotInfo>();
+        var objectValues = props.Where(p => p.ValueType == "object" && !p.Controlled && p.Name == p.ControlProp)
+            .ToDictionary(p => p.ControlProp);
+        // Names the generated record already uses, so an inferred `{P}Content` never duplicates one.
+        var taken = new HashSet<string>(props.Select(p => p.Name), System.StringComparer.Ordinal);
+        foreach (var p in props.Where(p => p.Controlled)) taken.Add("On" + p.Name + "Changed");
+        foreach (var e in eventMembers) taken.Add(e);
+        foreach (var s in explicitSlots)
+        {
+            taken.Add(s.Name);
+            taken.Add(s.ControlProp);
+            if (s.TextProp is not null) taken.Add(s.TextProp);
+        }
+        if (contentProp is not null) taken.Add("Content");
+
+        bool Claimed(string name) =>
+            name == contentProp || taken.Contains(name) || exclude.Contains(name) ||
+            (!autoDiscover && !include.Contains(name)) || aliases.ContainsKey(name) ||
+            authorDeclared.Contains(name) || modifierNames.Contains(name);
+
+        var seen = new HashSet<string>(System.StringComparer.Ordinal);
+        foreach (var t in ControlChain(control, trimFrameworkBase: true))
+        {
+            foreach (var prop in t.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (prop.IsStatic || prop.IsIndexer || prop.DeclaredAccessibility != Accessibility.Public) continue;
+                if (prop.SetMethod is not { DeclaredAccessibility: Accessibility.Public }) continue;
+                if (prop.GetMethod is not { DeclaredAccessibility: Accessibility.Public }) continue;
+                if (!seen.Add(prop.Name)) continue;
+                var name = prop.Name;
+
+                if (DerivesFromUIElement(prop.Type))
+                {
+                    if (Claimed(name) || IsElementReferenceName(name)) continue;
+                    slots.Add(new ElementSlotInfo(name, name,
+                        prop.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)
+                            .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                        ClearDp: FindDependencyPropertyMember(control, name)));
+                    taken.Add(name);
+                    continue;
+                }
+
+                if (!objectValues.ContainsKey(name) || forceOneWay.Contains(name)) continue;
+                if (objectMode == ObjectModeValue || IsDataObjectName(name)) continue;
+                if (objectMode != ObjectModeTextOrElement &&
+                    !IsContentLikeName(name) && !HasTemplateCompanion(control, name)) continue;
+
+                var clearDp = FindDependencyPropertyMember(control, name);
+                if (name == "Content")
+                {
+                    slots.Add(new ElementSlotInfo(name, name, "object", ClearDp: clearDp));
+                    continue;
+                }
+                // The control's name keeps the native string, so string callers still compile.
+                var elementName = name + (name.EndsWith("Content", System.StringComparison.Ordinal) ? "Element" : "Content");
+                if (Claimed(elementName) || HasMember(control, elementName)) continue;
+                slots.Add(new ElementSlotInfo(elementName, name, "object", TextProp: name, DeclareText: true, ClearDp: clearDp));
+                taken.Add(elementName);
+            }
+        }
+        return slots;
+    }
+
+    private static bool DerivesFromUIElement(ITypeSymbol type)
+    {
+        for (ITypeSymbol? t = type; t is not null; t = t.BaseType)
+            if (t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Microsoft.UI.Xaml.UIElement")
+                return true;
+        return false;
+    }
+
+    // A UIElement property that points at a control living elsewhere in the tree
+    // (ContentSizer.TargetControl, ListViewBase.SemanticZoomOwner, ToolTip.PlacementTarget)
+    // rather than holding a child; mounting a new element there would be wrong.
+    private static bool IsElementReferenceName(string name) =>
+        name.IndexOf("Target", System.StringComparison.Ordinal) >= 0 ||
+        EndsWithAny(name, "Owner", "Parent");
+
+    // `object` properties that carry data, not something to display: they stay values even
+    // when a content-like pattern (or TextOrElement mode) would match.
+    private static bool IsDataObjectName(string name) =>
+        name is "CommandParameter" or "Tag" or "Value" or "DataContext" ||
+        name.StartsWith("Selected", System.StringComparison.Ordinal) ||
+        EndsWithAny(name, "Source", "Item", "Items", "Value", "Parameter", "Template", "TemplateSelector", "Style");
+
+    private static bool IsContentLikeName(string name) =>
+        name is "Header" or "Description" or "Footer" or "Title" or "Subtitle" or "Content" ||
+        name.StartsWith("Placeholder", System.StringComparison.Ordinal) ||
+        EndsWithAny(name, "Header", "Footer", "Content");
+
+    private static bool EndsWithAny(string name, params string[] suffixes)
+    {
+        foreach (var s in suffixes)
+            if (name.EndsWith(s, System.StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    // The XAML convention for a displayable object property: a `{Prop}Template` DataTemplate.
+    private static bool HasTemplateCompanion(INamedTypeSymbol control, string name)
+    {
+        for (INamedTypeSymbol? t = control; t is not null; t = t.BaseType)
+            foreach (var p in t.GetMembers(name + "Template").OfType<IPropertySymbol>())
+                if (!p.IsStatic && p.DeclaredAccessibility == Accessibility.Public &&
+                    p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Microsoft.UI.Xaml.DataTemplate")
+                    return true;
+        return false;
+    }
+
+    private static bool HasMember(INamedTypeSymbol control, string name)
+    {
+        for (INamedTypeSymbol? t = control; t is not null; t = t.BaseType)
+            if (!t.GetMembers(name).IsEmpty) return true;
+        return false;
     }
 
     private static IEnumerable<INamedTypeSymbol> ControlChain(INamedTypeSymbol control, bool trimFrameworkBase = false)
@@ -1783,8 +1939,12 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 // ReconcileChild — casting an actual null reference still yields null (no throw).
                 string Cast(string expr) => narrow ? $"({slot.ControlPropTypeFqn}){expr}!" : $"{expr}!";
                 var owned = $"__{slot.Name}Slot.Owned";
-                var prop = $"c.{slot.ControlProp}";
-                var clear = slot.ClearDp is not null ? $"c.ClearValue({slot.ClearDp})" : $"{prop} = null!";
+                // Writes go through the typed setter. A DP-backed property is read through GetValue
+                // so a style value of another type (the Toolkit's glyph string for
+                // SettingsCard.ActionIcon) never reaches a throwing typed getter.
+                var setProp = $"c.{slot.ControlProp}";
+                var prop = slot.ClearDp is not null ? $"c.GetValue({slot.ClearDp})" : setProp;
+                var clear = slot.ClearDp is not null ? $"c.ClearValue({slot.ClearDp})" : $"{setProp} = null!";
                 sb.AppendLine();
                 sb.AppendLine("        .ImperativeBridged(");
                 sb.AppendLine("            mount: static (ctx, c, e) =>");
@@ -1793,10 +1953,10 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine("                {");
                 sb.AppendLine($"                    var __child = ctx.MountChild(e.{slot.Name});");
                 sb.AppendLine($"                    c.SetValue({owned}, __child);");
-                sb.AppendLine($"                    {prop} = {Cast("__child")};");
+                sb.AppendLine($"                    {setProp} = {Cast("__child")};");
                 sb.AppendLine("                }");
                 if (slot.TextProp is { } mountText)
-                    sb.AppendLine($"                else if (e.{mountText} is not null) {prop} = e.{mountText};");
+                    sb.AppendLine($"                else if (e.{mountText} is not null) {setProp} = e.{mountText};");
                 sb.AppendLine("            },");
                 sb.AppendLine("            update: static (ctx, c, __o, __n) =>");
                 sb.AppendLine("            {");
@@ -1807,7 +1967,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     sb.AppendLine($"                if (__o.{slot.Name} is null && __n.{slot.Name} is null)");
                     sb.AppendLine("                {");
                     sb.AppendLine($"                    if (__o.{bothNullText} == __n.{bothNullText}) return;");
-                    sb.AppendLine($"                    if (__n.{bothNullText} is not null) {prop} = __n.{bothNullText};");
+                    sb.AppendLine($"                    if (__n.{bothNullText} is not null) {setProp} = __n.{bothNullText};");
                     sb.AppendLine($"                    else if ({prop} is string __oldText && __oldText == __o.{bothNullText}) {clear};");
                     sb.AppendLine("                    return;");
                     sb.AppendLine("                }");
@@ -1819,7 +1979,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine("                {");
                 sb.AppendLine($"                    var __next = ctx.ReconcileChild(__owned is null ? null : __o.{slot.Name}, __n.{slot.Name}, __owned);");
                 sb.AppendLine($"                    if (!ReferenceEquals(__owned, __next)) c.SetValue({owned}, __next);");
-                sb.AppendLine($"                    if (!ReferenceEquals({prop}, __next)) {prop} = {Cast("__next")};");
+                sb.AppendLine($"                    if (!ReferenceEquals({prop}, __next)) {setProp} = {Cast("__next")};");
                 sb.AppendLine("                    return;");
                 sb.AppendLine("                }");
                 sb.AppendLine("                if (__owned is not null)");
@@ -1828,7 +1988,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine($"                    c.ClearValue({owned});");
                 if (slot.TextProp is { } swapText)
                 {
-                    sb.AppendLine($"                    if (__n.{swapText} is not null) {prop} = __n.{swapText};");
+                    sb.AppendLine($"                    if (__n.{swapText} is not null) {setProp} = __n.{swapText};");
                     sb.AppendLine($"                    else if (ReferenceEquals({prop}, __owned)) {clear};");
                 }
                 else
@@ -1841,7 +2001,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 {
                     // Text-or-element: the old element is gone, so the text is a native string
                     // again. An empty element slot mounted nothing, so its text is written here.
-                    sb.AppendLine($"                if (__n.{text} is not null) {prop} = __n.{text};");
+                    sb.AppendLine($"                if (__n.{text} is not null) {setProp} = __n.{text};");
                     sb.AppendLine($"                else if ({prop} is string __text && __text == __o.{text}) {clear};");
                 }
                 sb.AppendLine("            },");

@@ -147,7 +147,7 @@ Mapping each `ControlDescriptor` capability to how the generator could produce i
 | `HandCodedEvent<TPayload,TDelegate>` | fire-and-forget events | ⚠️ partial | prototype handles `RoutedEventHandler`; generalize to `TypedEventHandler<,>` (§7 Q4) |
 | `CoercingOneWay<T>` | min/max coercion (Slider) | ❌ no | author annotation declaring the coerced sibling |
 | `SingleContent` | one content child | ✅ yes | by `Content` property (prototype) |
-| `ImperativeBridged` (secondary element slot) | a 2nd single-element child written to a *dedicated* control property (e.g. `SettingsCard.HeaderIcon`, `TabView.TabStripHeader`/`TabStripFooter`) | ⚠️ partial | author annotation `[WrapElementSlot("Prop", ControlProperty=…)]` → surfaces an `Element?` slot (+ factory param in full-wrapper mode) and emits mount (`ctx.MountChild`) / state-preserving update (`ctx.ReconcileChild`). The public `ReconcileChild` on `MountContext`/`UpdateContext` lets *external* wrappers (not just built-in descriptors) host stateful secondary slots. Validated by `WrapElementSlotAnalyzer` (REACTORGEN013/014/015). A slot sharing an `object` control prop with a string sets `TextProperty=` (text-or-element: the element wins, else the string is written natively; REACTORGEN017 requires an `object` target), e.g. a Toolkit `SettingsCard.Header`/`Description`. |
+| `ImperativeBridged` (secondary element slot) | a 2nd single-element child written to a *dedicated* control property (e.g. `SettingsCard.HeaderIcon`, `TabView.TabStripHeader`/`TabStripFooter`) | ⚠️ partial | author annotation `[WrapElementSlot("Prop", ControlProperty=…)]` → surfaces an `Element?` slot (+ factory param in full-wrapper mode) and emits mount (`ctx.MountChild`) / state-preserving update (`ctx.ReconcileChild`). The public `ReconcileChild` on `MountContext`/`UpdateContext` lets *external* wrappers (not just built-in descriptors) host stateful secondary slots. Validated by `WrapElementSlotAnalyzer` (REACTORGEN013/014/015). A slot sharing an `object` control prop with a string sets `TextProperty=` (text-or-element: the element wins, else the string is written natively; REACTORGEN017 requires an `object` target), e.g. a Toolkit `SettingsCard.Header`/`Description`. Full wrappers infer both shapes without the attribute (§8.4). |
 | `Panel` children | StackPanel/Grid/Canvas | ✅ yes (collection) | auto-detected by a public `Children` of type `UIElementCollection` → `Panel<…>` strategy + `params Element[]` factory. **Per-child attached-prop hints (Grid.Row, Canvas.Left) are NOT generated** — a separate capability. |
 | items-binder strategies | ListView/ComboBox/ListBox/RadioButtons/… | ✅ yes (collection) | auto-detected by a public `Items` getter whose type is/implements `IList<object>` (ItemsControl `ItemCollection` or bespoke `IList<object>`) → `ItemsHost<…>` strategy (`GetItems`/`GetCollection`) + `params object[] items` factory. Selection is the ordinary controlled-prop path (`[WrapControlled("SelectedIndex", Events=…)]`). **Typed/keyed virtualization (`ListView<T>` item templates) is NOT generated** — a separate capability. |
 | `PoolPolicy` / `Factory` | pooling, custom ctor | ❌ no | annotation; default `new()` |
@@ -308,7 +308,7 @@ Q1–Q8 and Q11 are **resolved** (see §Resolved decisions). Remaining:
 (Prototype rules — subject to §7.)
 
 - **Member walk:** from the most-derived type up to, but excluding, `Microsoft.UI.Xaml.Controls.Control`. Captures control-specific members (`ButtonBase.Click`, `ContentControl.Content`, `SettingsCard.Header`) while skipping `Control`/`FrameworkElement` layout plumbing Reactor already models via modifiers.
-- **Value props:** public instance, public get+set, non-indexer. `string`/`object` → text; `bool`/`int`/`double`/enum → nullable-backed `OneWayConditional`; **value-type structs** (`Thickness`, `CornerRadius`, `Color`, …) → `T?` nullable one-way (write `.Value`); **reference types** (`Brush`, `FontFamily`, …) → `T?` one-way (write when non-null); **`Nullable<U>` tri-state** (`bool?`, `DateTimeOffset?`, …) → **spec-050 `Optional<U?>`** (Unset ⇒ don't touch, `Of(null)` ⇒ write null, `Of(v)` ⇒ write v — `Optional<T>` mirrors `Nullable<T>`'s `.Value`/`.HasValue` so the same one-way/controlled emit handles it). Skipped: delegates, interfaces, arrays, collections (`IEnumerable`), templates/styles, and `UIElement`-derived types (those are content, not value props).
+- **Value props:** public instance, public get+set, non-indexer. `string`/`object` → text; `bool`/`int`/`double`/enum → nullable-backed `OneWayConditional`; **value-type structs** (`Thickness`, `CornerRadius`, `Color`, …) → `T?` nullable one-way (write `.Value`); **reference types** (`Brush`, `FontFamily`, …) → `T?` one-way (write when non-null); **`Nullable<U>` tri-state** (`bool?`, `DateTimeOffset?`, …) → **spec-050 `Optional<U?>`** (Unset ⇒ don't touch, `Of(null)` ⇒ write null, `Of(v)` ⇒ write v — `Optional<T>` mirrors `Nullable<T>`'s `.Value`/`.HasValue` so the same one-way/controlled emit handles it). Skipped: delegates, interfaces, arrays, collections (`IEnumerable`), templates/styles, and `UIElement`-derived types (those are content, not value props: full wrappers infer them as element slots, and content-like `object` props as text-or-element slots, §8.4).
 - **Content slot:** discovered from the control's WinUI `[ContentProperty]` attribute, with a `[WrapContent("Prop")]` override and a property-named-`Content` fallback. Auto-accepted only when unambiguously a child — a `UIElement`-derived property (`Border.Child`, `Viewbox.Child`) or an `object` named exactly `Content` (`ContentControl.Content`). An `object` `[ContentProperty]` with another name (WinUI declares `ToggleSwitch`'s as `Header`) is treated as a value prop, not a child slot; a `[WrapContent]` override forces any single-content-typed property. Collections (`Panel.Children`/`ItemsControl.Items`) are panel/items strategies (P3), not this. The `SingleContent` strategy writes the discovered property (`c.Child`), not a hardcoded `c.Content`.
 - **Two-way props:** a value prop `P` paired with a `{P}Changed` event (auto-pair), a `[WrapControlled(P, ChangedEvent)]` override (single non-conventional event), or a `[WrapControlled(P, Events = new[]{…})]` override (multiple events, e.g. `Checked`+`Unchecked`) ⇒ `Optional<T>` + `On{P}Changed` (spec 050; §5.3). An isolated controlled property uses public `.Controlled<TValue,TArgs>`; composite wrappers use §8.2's grouped binding. For multi-event the value is read back from the control after any event fires. `[WrapOneWay(P)]` opts a prop out of auto-pairing (keeps it one-way despite a `{P}Changed` event — e.g. `ProgressBar.Value`).
 - **Events:** fire-and-forget `RoutedEventHandler` and `TypedEventHandler<,>` events not consumed by a controlled prop ⇒ `Action On{Event}` + `HandCodedEvent` trampoline that reads the subscribed owner's live element via `Reconciler.GetElementTag` (§8.3).
@@ -400,6 +400,64 @@ alive. Composite bindings store their actual native delegates in their attached 
 unmount removes those exact delegates before clearing state. Their snapshot-before-callback
 and one-suppression-check-per-native-event rules are unchanged.
 
+### §8.4 Inferred element and text-or-element slots (issue #1797)
+
+Full wrappers infer the slots `[WrapElementSlot]` used to declare, so a bare
+`[GenerateReactorWrapper(typeof(SettingsCard), Exclude = new[] { "CommandParameter" })]` surfaces
+`Header`/`HeaderContent`, `Description`/`DescriptionContent`, `HeaderIcon` and `ActionIcon`. Each
+inferred slot gets exactly the `[WrapElementSlot]` emit (ownership tracking, `ClearValue` release for
+DP-backed properties). Descriptor-only records are record-driven and infer nothing.
+
+- **Element slots.** A public get/set `UIElement`-derived property other than the content slot
+  becomes an `Element?` slot under its own name, down-cast when narrower than `UIElement`. Nothing
+  surfaced these before (`Classify` refuses the type), so this adds API without changing any.
+  Names containing `Target` or ending in `Owner`/`Parent` (`ContentSizer.TargetControl`,
+  `ListViewBase.SemanticZoomOwner`, `ToolTip.PlacementTarget`) point at a control elsewhere in the
+  tree rather than hold a child, so they stay unsurfaced.
+- **Text-or-element slots.** An `object` property that would surface as an `object?` value becomes
+  a `string?` `{P}` plus an `Element?` `{P}Content` (`{P}Element` when `P` already ends in
+  `Content`, so `ToggleSwitch.OnContent` keeps its string), when it is *content-like*: its name is
+  `Header`, `Description`, `Footer`, `Title`, `Subtitle` or `Content`, starts with `Placeholder`,
+  ends in `Header`/`Footer`/`Content`, **or** it has a `{P}Template` `DataTemplate` companion (the
+  XAML convention). A data name never converts, whatever matches: `CommandParameter`, `Tag`,
+  `Value`, `DataContext`, `Selected*`, `*Source`, `*Item(s)`, `*Value`, `*Parameter`, `*Template`,
+  `*TemplateSelector`, `*Style` (so `Value` stays a value despite a `ValueTemplate`). A `Content`
+  that is not the content slot (an items host's `SettingsExpander.Content`) becomes an element-only
+  `Content`, like the content slot.
+- **Precedence and opt-outs.** An explicit `[WrapElementSlot]`, `Exclude`, `[WrapManual]`,
+  `[WrapAlias]` or an author-declared member claims a property first. `[WrapOneWay("P")]` keeps one
+  `object` property a value. `[GenerateReactorWrapper(..., ObjectProperties = ObjectPropertyMode.Value)]`
+  keeps every one a value (the pre-#1797 shape); `ObjectPropertyMode.TextOrElement` converts every
+  non-data name. A `{P}Content` that collides with a control member or another generated name
+  leaves `P` a value.
+
+**Why the name rule.** The template companion alone misses the target: the Toolkit `SettingsCard`
+has no `HeaderTemplate`/`DescriptionTemplate`. A record-level opt-in alone keeps `SettingsCard`
+from being bare. So the default combines both signals and guards them with the data-name list.
+
+**Measured impact** (generated sources diffed before/after, from builds of `samples/apps/wct-controls`,
+`tests/Reactor.AppTests.Host`, which includes the `tests/external_proof` wrappers, and
+`tests/aot_trim_proof/Reactor.WrapperMetadata`; all build unchanged):
+
+| Wrapper | Change |
+|---|---|
+| `HeaderedContentControl`, `HeaderedItemsControl`, `HeaderedTreeView`, `Segmented`, `TokenizingTextBox`, `TabbedCommandBar`, `RichSuggestBox` (Toolkit) | `Header`/`Footer`/`Description`/`PopupHeader`/`PopupFooter`: `object?` or `Optional<object>` → `string?` + `{P}Content` |
+| WinUI `Slider`, `ToggleSwitch` parity fixtures | `Header` → `string?` + `HeaderContent`; `OnContent`/`OffContent` → `string?` + `{P}Element` |
+| `SettingsCard` / `SettingsExpander` (bare fixtures) | `Header`, `Description` → text-or-element; `SettingsExpander.Content` (not the content slot, the items host is) `Optional<object>` → element-only `Content`; new `HeaderIcon`, `ActionIcon`, `ItemsHeader`, `ItemsFooter` slots |
+| `TabbedCommandBar` (NavigationView) | new `PaneHeader`, `PaneFooter`, `PaneCustomContent`, `ContentOverlay`, `AutoSuggestBox` slots |
+| Annotated wrappers (wct-controls `SettingsCard`/`SettingsExpander`, aot proof) | explicit slots unchanged; unannotated properties are inferred as above (aot `ExpanderElement`: `Description`, `Content`, icons, items header/footer) |
+| `external_proof` probes, panels, gauges, pickers | unchanged |
+
+Every in-repo data `object` (`ItemsSource`, `SelectedItem`, `SelectedValue`, `Value`,
+`ItemTemplate`, `MenuItemsSource`, `SuggestedItemsSource`, `CommandParameter`) stays a value. The
+converted properties stay source-compatible for string and null callers. Callers passing any other
+value (a boxed number, or an `Element` that never mounted) stop compiling, which is the footgun the
+change removes; `ObjectPropertyMode.Value` or `[WrapOneWay]` restores the old shape.
+
+A DP-backed slot reads its control property through `GetValue(dp)`, not the typed getter: after
+`ClearValue`, the Toolkit style's `SettingsCard.ActionIcon` is a glyph `string`, which the
+`IconElement` getter throws on (`InferredSlots_BareSettingsCard` selftest).
+
 ## §9 Trimming and AOT
 
 The generated factory holder is the spec-048 §6 Pattern-A trim-root: `ControlRegistry.Register` is called from the holder's static constructor, reachable only through `{Control}.Create()`. An app that never calls the factory lets the whole chain (element + descriptor + handler + control) be trimmed. The `static` lambda in `Register` keeps registration zero-closure. The generator must keep emitting this shape; the consuming app remains responsible for `IsAotCompatible` settings.
@@ -468,7 +526,7 @@ The generator emits `REACTORGEN001` when a target isn't a non-static `FrameworkE
 ## §13 Open questions
 
 1. For two-way inference, is `{Prop}Changed` a strong enough convention, or do we require `[WrapControlled]` to avoid surprises? (Q3)
-2. Should `object`-typed props (`Header`, `Description`) accept a Reactor `Element` (templated content) in addition to text? Toolkit `Header` is often a control. **Resolved: yes**: `[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]` takes an element and falls back to a native string (issue #1505).
+2. Should `object`-typed props (`Header`, `Description`) accept a Reactor `Element` (templated content) in addition to text? Toolkit `Header` is often a control. **Resolved: yes**: `[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]` takes an element and falls back to a native string (issue #1505). Full wrappers infer it for content-like names and `{P}Template` companions (§8.4, issue #1797).
 3. How do we want shipped `*.Reactor` companion packages to version against the control library they wrap?
 4. Do we surface a `mur` CLI command to scaffold the annotation + sample for a given control?
 5. Resolved: yes — the partial-fill model (Q2) means authors can override a single generated entry by declaring it in their own partial, and the generator skips members it sees already written.

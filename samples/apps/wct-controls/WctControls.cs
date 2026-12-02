@@ -24,7 +24,7 @@ namespace WctControls;
 // content child (a control on the right) and an optional whole-card Click.
 // CommandParameter is an inherited ButtonBase prop with no declarative meaning.
 //
-// Object-valued properties are NOT reconciled Element slots without annotations.
+// Header is mapped by hand here; a bare wrapper would infer Header/HeaderContent.
 // The string overload keeps a native string Header so the Toolkit retains its
 // own group/button/content naming rules. Rich-header callers supply names.
 [GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard),
@@ -375,7 +375,7 @@ public partial record RangeSelectorElement;
 // ── Layout (controls) ──────────────────────────────────────────────────────
 
 // A ContentControl with a Header (and HeaderTemplate). Content is the single
-// child slot; Header surfaces as an object? value prop.
+// child slot; Header surfaces as a string Header plus an Element HeaderContent.
 [GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.HeaderedContentControl))]
 public partial record HeaderedContentControlElement;
 

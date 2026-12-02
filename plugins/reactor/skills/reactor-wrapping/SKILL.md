@@ -76,7 +76,9 @@ generic modifiers like `.Margin()`, `.Width()`):
 
 | Control shape | Becomes |
 |---|---|
-| Settable value prop (`string`/`object`→text, `bool`/`int`/`double`/enum, structs like `Thickness`/`Color`, `Brush`/`FontFamily`, `bool?`/`DateTimeOffset?` tri-state) | a nullable / `Optional<T>` **one-way** init-prop (skipped when unset) |
+| Settable value prop (`string`, data `object`s like `ItemsSource`/`CommandParameter`/`Tag`, `bool`/`int`/`double`/enum, structs like `Thickness`/`Color`, `Brush`/`FontFamily`, `bool?`/`DateTimeOffset?` tri-state) | a nullable / `Optional<T>` **one-way** init-prop (skipped when unset) |
+| A content-like `object` prop (`Header`, `Description`, `Footer`, `Title`, `Subtitle`, `*Header`, `*Footer`, `*Content`, `Placeholder*`, or any `P` with a `{P}Template` companion) | a **text-or-element** pair: `string? P` (written natively) plus `Element? PContent` (`PElement` when `P` ends in `Content`). Opt out per prop with `[WrapOneWay("P")]`, or for the record with `ObjectProperties = ObjectPropertyMode.Value`. |
+| A `UIElement`-derived prop other than the content slot (`SettingsCard.HeaderIcon`/`ActionIcon`, `NavigationView.PaneFooter`) | an **`Element?` slot** under its own name. References to other controls (`*Target*`, `*Owner`, `*Parent`) are skipped. |
 | Value prop `P` **paired with** a `{P}Changed` event | a **two-way controlled** `Optional<T>` prop + `On{P}Changed` callback, with echo suppression |
 | The control's `[ContentProperty]` (a `UIElement` child, or `object` named exactly `Content`) | the single **`content:`** child slot |
 | A public `Children` of `UIElementCollection` (a `Panel`) | a `params Element[]` children slot |
@@ -96,7 +98,7 @@ All live in `Microsoft.UI.Reactor.Wrappers`. All are repeatable unless noted.
 |---|---|
 | `[GenerateReactorWrapper(typeof(T), Exclude/Include/AutoDiscover)]` | wrap `T`; prune noisy inherited props (`Exclude = new[]{ "CommandParameter" }`) or switch to explicit opt-in (`AutoDiscover = false, Include = new[]{ … }`). |
 | `[WrapControlled("P", ChangedEvent = "…")]` | make `P` two-way when its event isn't `{P}Changed`. Use `Events = new[]{ "Checked","Unchecked" }` for multi-event values (read back after any fire). Multiple controlled properties may share an event: each gets its own `On{P}Changed` callback, and unchanged properties do not notify. No `Deferred` workaround is needed; `REACTORGEN012` is retired. For an isolated controlled value, `Deferred = true` selects the suppress-counter path for coercing/deferred boxes such as `PasswordBox.Password`; merged echoes can still strand a counter token on that path. The built-in `AutoSuggestBox` and `RichEditBox` use the value-diff arm instead. Composite bindings track native readback and handle deferred echoes without that counter. |
-| `[WrapOneWay("P")]` | opt a prop **out** of two-way auto-pairing (display-only despite a `{P}Changed`, e.g. `ProgressBar.Value`). |
+| `[WrapOneWay("P")]` | opt a prop **out** of two-way auto-pairing (display-only despite a `{P}Changed`, e.g. `ProgressBar.Value`), or keep a content-like `object` prop a plain `object?` value instead of a text-or-element pair. |
 | `[WrapAlias("FriendlyName", "ControlProperty")]` | surface a control prop under a nicer name (`"Min"`→`"Minimum"`). Aliasing the content property turns it into a string value prop (no child slot). |
 | `[WrapContent("Prop")]` | override which property is the `content:` child slot. |
 | `[WrapConvert("Prop")]` | surface a struct prop (`CornerRadius`, `Thickness`) as an ergonomic scalar via its single-arg constructor (`double?` → `new CornerRadius(v)`). |
@@ -144,13 +146,15 @@ public partial record SegmentedElement;
 Write the member yourself in your half of the partial; the generator skips any
 member you declare and writes nothing for it, so pair it with a `[WrapManual]`
 entry in `Customize`. For rich header content, don't declare `Element? Header`
-(it would never mount); use a text-or-element slot:
+(it would never mount). A content-like `Header` is already inferred as a
+text-or-element pair (`header:` / `headerContent:`); for any other `object` prop,
+declare the slot:
 
 ```csharp
-[GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
-[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "HeaderText")]
-public partial record SettingsCardElement;
-// SettingsCard(headerText: "Wi-Fi") or SettingsCard(headerContent: HStack(...))
+[GenerateReactorWrapper(typeof(MyLib.Badge))]
+[WrapElementSlot("LabelContent", ControlProperty = "Label", TextProperty = "Label")]
+public partial record BadgeElement;
+// Badge(label: "New") or Badge(labelContent: HStack(...))
 ```
 
 ## Diagnostics

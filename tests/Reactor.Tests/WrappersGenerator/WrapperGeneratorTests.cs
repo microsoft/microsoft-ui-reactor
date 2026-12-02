@@ -845,7 +845,7 @@ namespace App
     {
         public Microsoft.UI.Xaml.Thickness Pad { get; set; }      // struct -> nullable one-way
         public Microsoft.UI.Xaml.Media.Brush Fill { get; set; }   // reference -> nullable one-way
-        public Microsoft.UI.Xaml.UIElement Child { get; set; }    // UIElement -> skipped (content, not a value prop)
+        public Microsoft.UI.Xaml.UIElement Child { get; set; }    // UIElement -> element slot, never a value prop
     }
 }
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Fancy))]
@@ -861,8 +861,10 @@ public partial record FancyElement;
         Assert.Contains("public global::Microsoft.UI.Xaml.Media.Brush? Fill { get; init; }", src);
         Assert.Contains(".OneWayConditional<global::Microsoft.UI.Xaml.Media.Brush>(static e => e.Fill!, static (c, v) => c.Fill = v, static e => e.Fill is not null)", src);
 
-        // UIElement-derived props are NOT surfaced as raw value props.
-        Assert.DoesNotContain("Child", src);
+        // UIElement-derived props are NOT surfaced as raw value props; they become element slots (#1797).
+        Assert.DoesNotContain("c.Child = v", src);
+        Assert.DoesNotContain("UIElement? Child", src);
+        Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? Child { get; init; }", src);
 
         Assert.Empty(result.Diagnostics);
     }
@@ -1939,13 +1941,19 @@ public partial record DpSlotControlElement;
         var src = WrapperFor(result, "DpSlotControlElement");
 
         const string clear = "c.ClearValue(global::App.DpSlotControl.BannerProperty)";
-        Assert.Contains($"else if (ReferenceEquals(c.Banner, __owned)) {clear};", src);                       // element removed
-        Assert.Contains($"if (__o.BannerContent is not null && c.Banner is null) {clear};", src);             // empty element unset
-        Assert.Contains($"else if (c.Banner is string __oldText && __oldText == __o.BannerText) {clear};", src); // text unset
-        Assert.Contains($"else if (c.Banner is string __text && __text == __o.BannerText) {clear};", src);       // text unset after an element
-        Assert.Contains($"if (ReferenceEquals(c.Banner, __owned)) {clear};", src);                            // unmount
-        Assert.Contains($"if (__e.BannerContent is not null) {{ if (c.Banner is null) {clear}; }}", src);    // unmount, empty element
-        Assert.Contains($"else if (__e.BannerText is not null && c.Banner is string __unmountText && __unmountText == __e.BannerText) {clear};", src); // unmount, text
+        const string read = "c.GetValue(global::App.DpSlotControl.BannerProperty)";
+        Assert.Contains($"else if (ReferenceEquals({read}, __owned)) {clear};", src);                       // element removed
+        Assert.Contains($"if (__o.BannerContent is not null && {read} is null) {clear};", src);             // empty element unset
+        Assert.Contains($"else if ({read} is string __oldText && __oldText == __o.BannerText) {clear};", src); // text unset
+        Assert.Contains($"else if ({read} is string __text && __text == __o.BannerText) {clear};", src);       // text unset after an element
+        Assert.Contains($"if (ReferenceEquals({read}, __owned)) {clear};", src);                            // unmount
+        Assert.Contains($"if (__e.BannerContent is not null) {{ if ({read} is null) {clear}; }}", src);    // unmount, empty element
+        Assert.Contains($"else if (__e.BannerText is not null && {read} is string __unmountText && __unmountText == __e.BannerText) {clear};", src); // unmount, text
+        // A DP-backed property is read through GetValue, never the typed getter, so a style value
+        // of another type can't throw; writes still use the setter.
+        Assert.Contains($"if (!ReferenceEquals({read}, __next)) c.Banner = __next!;", src);
+        Assert.DoesNotContain("ReferenceEquals(c.Banner,", src);
+        Assert.DoesNotContain("c.Banner is", src);
         Assert.DoesNotContain("c.Banner = null!", src);
 
         Assert.Empty(result.Diagnostics);
@@ -1967,6 +1975,8 @@ public partial record SlotControlElement;
         Assert.Contains("var __child = ctx.MountChild(e.Glyph);", src);
         Assert.Contains("c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__child!;", src);
         Assert.Contains("var __next = ctx.ReconcileChild(__owned is null ? null : __o.Glyph, __n.Glyph, __owned);", src);
+        // The explicit slot claims HeaderIcon, so no inferred HeaderIcon slot writes it too.
+        Assert.DoesNotContain("Element? HeaderIcon", src);
 
         Assert.Empty(result.Diagnostics);
     }
@@ -2051,6 +2061,199 @@ public partial record SlotControlElement(string? Banner) : Microsoft.UI.Reactor.
         Assert.DoesNotContain("{ get; init; }", src);
         // The record's string Banner is the slot's text, not an auto-mapped value prop.
         Assert.DoesNotContain("OneWayConditional<string>(static e => e.Banner", src);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void Bare_SettingsCard_Wrapper_Infers_Text_Or_Element_And_Icon_Slots()
+    {
+        // Issue #1797: the Toolkit SettingsCard shape (ButtonBase → ContentControl) needs no
+        // [WrapElementSlot]. Header and Description have no {Prop}Template companion, so the
+        // name rule picks them up; HeaderIcon and ActionIcon are IconElements.
+        var result = Run(@"
+namespace Microsoft.UI.Xaml
+{
+    public class DependencyObject {}
+    public class DependencyProperty {}
+    public class UIElement : DependencyObject {}
+    public class FrameworkElement : UIElement {}
+    public class DataTemplate {}
+    public delegate void RoutedEventHandler(object sender, object e);
+}
+namespace Microsoft.UI.Xaml.Controls
+{
+    public class Control : Microsoft.UI.Xaml.FrameworkElement {}
+    public class IconElement : Microsoft.UI.Xaml.FrameworkElement {}
+    public class ContentControl : Control
+    {
+        public object Content { get; set; }
+        public Microsoft.UI.Xaml.DataTemplate ContentTemplate { get; set; }
+    }
+}
+namespace Microsoft.UI.Xaml.Controls.Primitives
+{
+    public class ButtonBase : Microsoft.UI.Xaml.Controls.ContentControl
+    {
+        public object CommandParameter { get; set; }
+#pragma warning disable CS0067
+        public event Microsoft.UI.Xaml.RoutedEventHandler Click;
+#pragma warning restore CS0067
+    }
+}
+namespace CommunityToolkit.WinUI.Controls
+{
+    public class SettingsCard : Microsoft.UI.Xaml.Controls.Primitives.ButtonBase
+    {
+        public static readonly Microsoft.UI.Xaml.DependencyProperty HeaderProperty = null!;
+        public static readonly Microsoft.UI.Xaml.DependencyProperty DescriptionProperty = null!;
+        public static readonly Microsoft.UI.Xaml.DependencyProperty HeaderIconProperty = null!;
+        public static readonly Microsoft.UI.Xaml.DependencyProperty ActionIconProperty = null!;
+        public object Header { get; set; }
+        public object Description { get; set; }
+        public Microsoft.UI.Xaml.Controls.IconElement HeaderIcon { get; set; }
+        public Microsoft.UI.Xaml.Controls.IconElement ActionIcon { get; set; }
+        public string ActionIconToolTip { get; set; }
+        public bool IsClickEnabled { get; set; }
+    }
+}
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard),
+    Exclude = new[] { ""CommandParameter"" })]
+public partial record SettingsCardElement;
+");
+        var src = WrapperFor(result, "SettingsCardElement");
+        const string Element = "global::Microsoft.UI.Reactor.Core.Element";
+
+        // Text-or-element pairs: a native string plus an element, sharing the control property.
+        Assert.Contains("public string? Header { get; init; }", src);
+        Assert.Contains($"public {Element}? HeaderContent {{ get; init; }}", src);
+        Assert.Contains("public string? Description { get; init; }", src);
+        Assert.Contains($"public {Element}? DescriptionContent {{ get; init; }}", src);
+        Assert.Contains("var __child = ctx.MountChild(e.HeaderContent);", src);
+        Assert.Contains("else if (e.Header is not null) c.Header = e.Header;", src);
+        Assert.Contains("else if (e.Description is not null) c.Description = e.Description;", src);
+        Assert.Contains("c.ClearValue(global::CommunityToolkit.WinUI.Controls.SettingsCard.HeaderProperty)", src);
+
+        // Element slots for the IconElement properties, down-cast to IconElement.
+        Assert.Contains($"public {Element}? HeaderIcon {{ get; init; }}", src);
+        Assert.Contains($"public {Element}? ActionIcon {{ get; init; }}", src);
+        Assert.Contains("c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__child!;", src);
+        Assert.Contains("c.ActionIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__child!;", src);
+        Assert.Contains("c.ClearValue(global::CommunityToolkit.WinUI.Controls.SettingsCard.ActionIconProperty)", src);
+
+        // Factory parameters for every slot, and the content child is still the content slot.
+        foreach (var param in new[] { "headerContent", "header", "descriptionContent", "description", "headerIcon", "actionIcon" })
+            Assert.Contains(param + " = null", src);
+        Assert.Contains("GetChild: static e => e.Content,", src);
+
+        // None of them is also an object? value prop.
+        Assert.DoesNotContain("object? Header", src);
+        Assert.DoesNotContain("Optional<object> Header", src);
+        Assert.DoesNotContain("c.Header = v", src);
+        Assert.DoesNotContain("c.Description = v", src);
+        Assert.DoesNotContain("CommandParameter", src);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    // A control with content-like and data-like object properties, for the inference rule.
+    private const string ObjectPropStubs = @"
+namespace Microsoft.UI.Xaml { public class DataTemplate {} }
+namespace App
+{
+    public class Shelf : Microsoft.UI.Xaml.Controls.Control
+    {
+        public object Header { get; set; }
+        public object PopupFooter { get; set; }
+        public object Badge { get; set; }
+        public Microsoft.UI.Xaml.DataTemplate BadgeTemplate { get; set; }
+        public object Banner { get; set; }
+        public object Title { get; set; }
+        public string TitleContent { get; set; }
+        public object PaneContent { get; set; }
+        public object Tag2 { get; set; }
+        public object ItemsSource { get; set; }
+        public object SelectedItem { get; set; }
+        public object ItemTemplate { get; set; }
+        public object Value { get; set; }
+        public Microsoft.UI.Xaml.DataTemplate ValueTemplate { get; set; }
+        public Microsoft.UI.Xaml.UIElement Pane { get; set; }
+        public Microsoft.UI.Xaml.UIElement TargetControl { get; set; }
+        public Microsoft.UI.Xaml.FrameworkElement SemanticZoomOwner { get; set; }
+    }
+}
+";
+
+    [Fact]
+    public void Object_Props_Become_Slots_Only_When_Content_Like()
+    {
+        var result = Run(Stubs + ObjectPropStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Shelf))]
+public partial record ShelfElement;
+");
+        var src = WrapperFor(result, "ShelfElement");
+        const string Element = "global::Microsoft.UI.Reactor.Core.Element";
+
+        // Name rule (Header, *Footer) and template companion (BadgeTemplate).
+        Assert.Contains($"public {Element}? HeaderContent {{ get; init; }}", src);
+        Assert.Contains($"public {Element}? PopupFooterContent {{ get; init; }}", src);
+        Assert.Contains($"public {Element}? BadgeContent {{ get; init; }}", src);
+        Assert.Contains("public string? Badge { get; init; }", src);
+        // A name already ending in Content keeps its string and pairs with {P}Element.
+        Assert.Contains("public string? PaneContent { get; init; }", src);
+        Assert.Contains($"public {Element}? PaneContentElement {{ get; init; }}", src);
+        Assert.DoesNotContain("PaneContentContent", src);
+        // A UIElement property is an element slot.
+        Assert.Contains($"public {Element}? Pane {{ get; init; }}", src);
+        Assert.Contains("c.Pane = __child!;", src);
+        // UIElement properties that reference another control are not children to mount.
+        Assert.DoesNotContain("TargetControl", src);
+        Assert.DoesNotContain("SemanticZoomOwner", src);
+
+        // Not content-like, or data, so they stay values, even Value with a ValueTemplate.
+        foreach (var value in new[] { "Banner", "Tag2", "ItemsSource", "SelectedItem", "ItemTemplate", "Value" })
+        {
+            Assert.Contains($"public object? {value} {{ get; init; }}", src);
+            Assert.DoesNotContain(value + "Content", src);
+        }
+        // Title would need a TitleContent, which the control already has, so it stays a value.
+        Assert.Contains("public object? Title { get; init; }", src);
+        Assert.DoesNotContain($"{Element}? TitleContent", src);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void ObjectProperties_Mode_And_WrapOneWay_Opt_Out_Of_Inference()
+    {
+        var result = Run(Stubs + ObjectPropStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Shelf), ObjectProperties = Microsoft.UI.Reactor.Wrappers.ObjectPropertyMode.Value)]
+public partial record ValueShelfElement;
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Shelf))]
+[Microsoft.UI.Reactor.Wrappers.WrapOneWay(""Header"")]
+public partial record OneWayShelfElement;
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Shelf), ObjectProperties = Microsoft.UI.Reactor.Wrappers.ObjectPropertyMode.TextOrElement)]
+public partial record AllShelfElement;
+");
+        // Value: every object property keeps the old object? shape; the UIElement slot remains.
+        var values = WrapperFor(result, "ValueShelfElement");
+        Assert.Contains("public object? Header { get; init; }", values);
+        Assert.Contains("public object? Badge { get; init; }", values);
+        Assert.DoesNotContain("HeaderContent", values);
+        Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? Pane { get; init; }", values);
+
+        // WrapOneWay keeps one property a value; the rest are still inferred.
+        var oneWay = WrapperFor(result, "OneWayShelfElement");
+        Assert.Contains("public object? Header { get; init; }", oneWay);
+        Assert.DoesNotContain("HeaderContent", oneWay);
+        Assert.Contains("BadgeContent", oneWay);
+
+        // TextOrElement: any non-data name, but data names stay values.
+        var all = WrapperFor(result, "AllShelfElement");
+        Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? BannerContent { get; init; }", all);
+        Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? Tag2Content { get; init; }", all);
+        Assert.Contains("public object? ItemsSource { get; init; }", all);
+        Assert.Contains("public object? Value { get; init; }", all);
 
         Assert.Empty(result.Diagnostics);
     }
