@@ -138,6 +138,10 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"Flyout(Button(""b"").Width(100).OnMount(fe => { }), TextBlock(""f"")).Width(50)")]
     [InlineData(@"Flyout(Flyout(Button(""b"").Width(100), TextBlock(""f"")).OnMountAdd(fe => { }), TextBlock(""g"")).Width(50)")]
     [InlineData(@"Flyout(Button(""b"").Width(100).Set(b => { }), TextBlock(""f"")).Width(50)")]
+    // Flyout content mounts after the target, so it can read the target's width through a ref.
+    [InlineData(@"Flyout(Button(""b"").Width(100).Ref(R1), TextBlock(""f"")).Width(50)")]
+    // The target's transition starts from its own value.
+    [InlineData(@"Flyout(Button(""b"").Rotation(45).RotationTransition(TimeSpan.FromSeconds(1)), TextBlock(""f"")).Rotation(90)")]
     // Element content is per layer, so a call that also sets it isn't dead.
     [InlineData(@"Flyout(Button(""b"").WithToolTip(TextBlock(""a""), PlacementMode.Top), TextBlock(""f"")).WithToolTip(TextBlock(""b""), PlacementMode.Bottom)")]
     // A null wrapper value doesn't replace the target's.
@@ -253,6 +257,7 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"TextBlock(""t"").ToolTip(""a very long tooltip text that goes on"")", ".ToolTip(... tooltip text that goes on\")")]
     [InlineData(@"TextBlock(""t"").WithToolTip(TextBlock(""x""), PlacementMode.Bottom)", ".WithToolTip(..., PlacementMode.Bottom)")]
     [InlineData(@"TextBlock(""t"").HorizontalContentAlignment(HorizontalAlignment.Left)", ".HorizontalContentAlignment(...ent.Left)")]
+    [InlineData(@"TextBlock(""t"").ToolTip(""two  spaces"")", ".ToolTip(\"two  spaces\")")]
     public void Call_Text_Is_One_Short_Line(string expression, string expected)
     {
         var invocation = (InvocationExpressionSyntax)SyntaxFactory.ParseExpression(expression);

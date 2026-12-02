@@ -3,8 +3,10 @@
 // A property modifier that a later declaration replaces compiles and runs, so there's no
 // compiler error to hang this on. Like ColorStringLiteralRule, the rule anchors on the analyzer's
 // own diagnostic ID: `dotnet build` (which `mur check` wraps) runs the shipped Reactor.Analyzers
-// bundle and REACTOR_MOD_004 lands in the parsed output. It is Info, so `mur check` shows it only
-// in final mode (`--final`) or with `--emit-threshold` at 0.2 or lower (Ranker/PolicyTable).
+// bundle and REACTOR_MOD_004 lands in the parsed output. At its default Info severity the
+// compiler leaves it out of command-line build output, so the rule only sees it when a project
+// raises it (`dotnet_diagnostic.REACTOR_MOD_004.severity = warning` in .editorconfig), which also
+// puts it above the iteration-mode threshold (Ranker/PolicyTable).
 //
 // The analyzer has already found the dead call and what replaces it, and names both at the start
 // of its message. The rule lifts them out rather than re-deriving them, so it can't disagree with

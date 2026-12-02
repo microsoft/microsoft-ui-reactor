@@ -208,8 +208,9 @@ rules. It changes how the results are shown:
   that the analyzers can't see, because the code does not compile.
 - It has eight rules of its own for common mistakes. Two of them mirror
   analyzers: one turns `REACTOR_DYM_006` into the hex value for an unknown
-  color name, and one turns `REACTOR_MOD_004` into the call to remove (shown
-  with `--final`, since that rule is Info).
+  color name, and one turns `REACTOR_MOD_004` into the call to remove. That
+  rule is Info, which the build doesn't print, so it shows only when a project
+  raises it to a warning in `.editorconfig`.
 
 The
 [`mur check` design notes](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/reference/mur-check-did-you-mean.md)
@@ -405,9 +406,10 @@ into the factory, as `REACTOR_MEMO_001` says.
 
 A call is reported only when every value it sets is replaced, so
 `.Center().HAlign(...)` is fine. A later `null` doesn't replace anything,
-so `.ToolTip("a").ToolTip(null)` keeps `"a"`. A target with `.OnMount(...)`
-or `.Set(...)` isn't reported under a wrapper, because that callback runs
-before the wrapper's value lands. `.Margin()`, `.Padding()` and
+so `.ToolTip("a").ToolTip(null)` keeps `"a"`. Under a wrapper, a target
+with `.OnMount(...)`, `.Set(...)`, `.Ref(...)` or a transition or animation
+isn't reported, because those see the target's value before the wrapper's
+lands. `.Margin()`, `.Padding()` and
 `.BorderThickness()` combine with their inline edges. In one chain a
 `.MarginInlineStart()` lays its edge over the `.Margin()` in either order.
 On a wrapper, a `.Margin()` replaces the target's inline edge, while an

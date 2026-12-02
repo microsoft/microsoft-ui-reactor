@@ -57,9 +57,10 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// <c>.Canvas</c>, <c>.RelativePanel</c>, <c>.Flex</c>) and stops at anything else, since a helper
 /// such as <c>.WithErrorStyling(...)</c> can run user code on the element as it is so far. A chain
 /// with preprocessor directives isn't analysed: which calls exist depends on the build. Across layers, every chain involved must be free of such
-/// stops, and no layer below the winning one may carry a callback that reads the control
-/// (<c>.OnMount</c>, <c>.OnMountAdd</c>, <c>.OnUpdateAdd</c>, <c>.Set</c>): a target's callback runs
-/// before its wrapper applies, so it sees the earlier value.
+/// stops, and no layer below the winning one may observe the control before the wrapper applies:
+/// a callback (<c>.OnMount</c>, <c>.OnMountAdd</c>, <c>.OnUpdateAdd</c>, <c>.Set</c>), a
+/// <c>.Ref</c> that other code can read first, or a transition or animation that starts from the
+/// earlier value.
 /// </para>
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -131,9 +132,19 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
         System.StringComparer.Ordinal,
         ElementExtensionsName, "GridExtensions", "CanvasExtensions", "RelativePanelExtensions", "FlexExtensions");
 
-    /// <summary>Callbacks that can read the control's properties after the layer's modifiers apply.</summary>
-    private static readonly ImmutableHashSet<string> ObserverNames =
-        ImmutableHashSet.Create(System.StringComparer.Ordinal, "OnMount", "OnMountAdd", "OnUpdateAdd", "Set");
+    /// <summary>
+    /// Calls that observe the control once the layer's own modifiers apply, before a wrapper's: a
+    /// callback, a reference other code can read, or an animation that starts from the current
+    /// value. Names ending in <c>Transition</c> (<c>.RotationTransition</c>, …) count too.
+    /// </summary>
+    private static readonly ImmutableHashSet<string> ObserverNames = ImmutableHashSet.Create(
+        System.StringComparer.Ordinal,
+        "OnMount", "OnMountAdd", "OnUpdateAdd", "Set", "Ref",
+        "Animate", "Keyframes", "InteractionStates", "LayoutAnimation", "SpringLayoutAnimation",
+        "Stagger", "ScrollLinked", "Transition", "WithTransitions");
+
+    private static bool IsObserver(string name) =>
+        ObserverNames.Contains(name) || name.EndsWith("Transition", System.StringComparison.Ordinal);
 
     /// <summary>Shared-target decorator factories on <c>Factories</c>, by their target parameter.</summary>
     private static readonly ImmutableHashSet<string> FlyoutFactories =
@@ -337,7 +348,7 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
             if (method is { IsStatic: true, ReducedFrom: null })
                 break;
 
-            if (ObserverNames.Contains(access.Name.Identifier.ValueText))
+            if (IsObserver(access.Name.Identifier.ValueText))
                 chain.Observed = true;
 
             switch (Classify(method, access))
@@ -729,7 +740,7 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
     internal static string CallText(InvocationExpressionSyntax invocation, MemberAccessExpressionSyntax access)
     {
         var name = "." + access.Name.Identifier.ValueText;
-        var arguments = invocation.ArgumentList.Arguments.Select(a => OneLine(a.ToString())).ToList();
+        var arguments = invocation.ArgumentList.Arguments.Select(a => OneLine(a)).ToList();
         var full = name + "(" + string.Join(", ", arguments) + ")";
         if (full.Length <= MaxCallText)
             return full;
@@ -746,21 +757,20 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
         return name + "(..." + (inner.Length <= keep ? inner : inner.Substring(inner.Length - keep)) + ")";
     }
 
-    private static string OneLine(string text)
+    /// <summary>The node's tokens on one line: trivia between them becomes one space, and token text, string literals included, is kept as written.</summary>
+    private static string OneLine(SyntaxNode node)
     {
-        var result = new StringBuilder(text.Length);
-        var whitespace = false;
-        foreach (var c in text)
+        var result = new StringBuilder();
+        SyntaxToken previous = default;
+        foreach (var token in node.DescendantTokens())
         {
-            if (char.IsWhiteSpace(c))
-            {
-                whitespace = true;
-                continue;
-            }
-            if (whitespace && result.Length > 0 && result[result.Length - 1] is not '(' and not '[' && c is not ')' and not ']' and not ',')
+            var spaced = previous != default && (previous.HasTrailingTrivia || token.HasLeadingTrivia);
+            if (spaced
+                && previous.Text is not "(" and not "["
+                && token.Text is not ")" and not "]" and not ",")
                 result.Append(' ');
-            whitespace = false;
-            result.Append(c);
+            result.Append(token.Text);
+            previous = token;
         }
         return result.ToString();
     }
