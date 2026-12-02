@@ -1626,14 +1626,19 @@ public sealed class GallerySampleLintTests
 
     // ── sibling SampleCards do not share one UseState slot ──────────────────
 
-    // Binding is lexical: missing WinUI/Reactor types may produce diagnostics without changing
-    // the identity of source locals, parameters, fields or range variables. Keep the model for the
-    // lifetime of its tree so card scans, URI counting and URI validation share the same binding.
+    // Source binding remains available with missing WinUI/Reactor types. Corlib and Uri metadata
+    // also recover delegate return targets, including Func<string, Uri> and custom delegates.
+    // Reuse the PUA lint's corlib reference and cache one binding model per syntax tree.
+    static readonly Lazy<CSharpCompilation> BindingCompilation = new(CreateBindingCompilation);
     static readonly ConditionalWeakTable<SyntaxTree, SemanticModel> BindingModels = new();
 
+    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("SingleFile", "IL3000", Justification = "Test-only: reads Uri's on-disk assembly Location for target-type binding. This source lint runs in the non-single-file JIT test host.")]
+    static CSharpCompilation CreateBindingCompilation() => PuaCompilation.Value
+        .WithAssemblyName("GalleryBindingLint")
+        .AddReferences(MetadataReference.CreateFromFile(typeof(global::System.Uri).Assembly.Location));
+
     static SemanticModel BindingModel(SyntaxNode node) => BindingModels.GetValue(node.SyntaxTree,
-        static tree => CSharpCompilation.Create("GalleryBindingLint", [tree],
-            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).GetSemanticModel(tree));
+        static tree => BindingCompilation.Value.AddSyntaxTrees(tree).GetSemanticModel(tree));
 
     static ISymbol RequiredDeclaredSymbol(SemanticModel model, SyntaxNode declaration) =>
         model.GetDeclaredSymbol(declaration, TestContext.Current.CancellationToken)
@@ -1819,8 +1824,18 @@ public sealed class GallerySampleLintTests
         // Issue #982 was two cards driven by one slot, so a page that stopped presenting two cards
         // — or whose slots stopped being found — would satisfy the real assertion for the wrong
         // reason. Both counts are what makes the sharing question askable at all.
-        Assert.True(SampleCards(root).Count >= 2, $"{Rel(path)} no longer has two SampleCards to compare.");
-        Assert.True(StateSlots(root).Count() >= 2, $"{Rel(path)} no longer has two UseState slots to compare.");
+        var cards = SampleCards(root);
+        var slots = StateSlots(root).ToList();
+        Assert.True(cards.Count >= 2, $"{Rel(path)} no longer has two SampleCards to compare.");
+        Assert.True(slots.Count >= 2, $"{Rel(path)} no longer has two UseState slots to compare.");
+
+        // Declaration/card floors alone stay green if every use-site binding is dropped.
+        // Both real cards must reach state before their independence is meaningful.
+        var slotSymbols = new HashSet<ISymbol>(slots.SelectMany(slot => slot), SymbolEqualityComparer.Default);
+        var model = BindingModel(root);
+        foreach (var card in cards)
+            Assert.True(ReachableSymbols(card, model).Overlaps(slotSymbols),
+                $"{Where(path, card)} reaches no bound state-slot symbol — the sharing check would pass without inspecting its state.");
 
         var shared = CrossCardState(root)
             .Select(s => $"{Where(path, s.Cards[0])}: `{s.Names}` is read by {s.Cards.Count} cards " +
@@ -2023,6 +2038,19 @@ public sealed class GallerySampleLintTests
             return result;
         }
         { var listing = TextBlock(""literal""); }")]
+    // No hook definition is available in this fragment, matching the real page parser's input.
+    [InlineData(1, @"
+        var ((a, b), setAB) = UseState((""x"", ""y""));
+        return VStack(
+            SampleCard(""one"", TextBlock(a), ""snippet""),
+            SampleCard(""two"", TextBlock(b), ""snippet""));")]
+    // KNOWN LIMIT: the correct sharing count is 1, but helper arguments are not propagated to
+    // parameters. The old name walk reported this only when the parameter happened to share the
+    // slot's name. Pin the current 0; if call propagation is added, change it to 1, not a suppression.
+    [InlineData(0, @"
+        var (a, setA) = UseState(""x"");
+        Element Card(string a) => SampleCard(""one"", TextBlock(a), ""snippet"");
+        return VStack(Card(a), SampleCard(""two"", TextBlock(a), ""snippet""));")]
     public void CrossCardRule_ReportsOnlySlotsSpanningCards(int expected, string body)
     {
         var root = CSharpSyntaxTree.ParseText($@"
@@ -2272,17 +2300,13 @@ public sealed class GallerySampleLintTests
             }).FirstOrDefault(type => type is not null);
 
     /// <summary>
-    /// The declared type a target-typed <c>new(...)</c> is initializing, where the syntax carries
-    /// one. The gallery uses <c>new(...)</c> heavily for record collection initializers, so this
-    /// must key off the declared type rather than flagging every implicit construction.
+    /// The syntactic fallback for a target-typed <c>new(...)</c>. The semantic model supplies lambda
+    /// and custom-delegate return targets; these arms also handle incomplete page fragments whose
+    /// surrounding types or factory declarations are unavailable to the compilation.
     /// </summary>
     /// <remarks>
-    /// A lambda body — <c>Func&lt;string, Uri&gt; f = s =&gt; new(s);</c> — is the known limit. The
-    /// target type there is the delegate's <em>return</em> type, which is not present in the syntax
-    /// at all: recovering it means knowing that <c>Func</c>'s last type argument is the return, which
-    /// is a guess about one BCL delegate rather than a rule, and it is wrong for any custom delegate.
-    /// This remains outside the lexical binding model: recovering referenced delegate return types
-    /// requires type information that the no-reference compilation deliberately does not provide.
+    /// Only the existing declared-type contexts belong here. Delegate return types are resolved by
+    /// <see cref="SemanticUriTarget"/>, not guessed from generic argument positions.
     /// </remarks>
     static TypeSyntax? TargetTypeOf(ImplicitObjectCreationExpressionSyntax creation) => AscendTypePreserving(creation) switch
     {
@@ -2326,13 +2350,28 @@ public sealed class GallerySampleLintTests
             ? named.Name.Identifier.Text == parameter.Name
             : arguments.Arguments.IndexOf(argument) == parameter.Index);
 
+    static bool? SemanticUriTarget(ImplicitObjectCreationExpressionSyntax creation)
+    {
+        var model = BindingModel(creation);
+        var target = model.GetTypeInfo(creation, TestContext.Current.CancellationToken).ConvertedType;
+        // An unresolved `Uri?` can appear as Nullable<error> in an incomplete fragment.
+        if (target is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+            && nullable.TypeArguments[0].TypeKind == TypeKind.Error)
+            return null;
+        // A resolved non-Uri target is authoritative too. Use syntax only when binding is missing.
+        return target is null || target.TypeKind == TypeKind.Error
+            ? null
+            : SymbolEqualityComparer.Default.Equals(target, model.Compilation.GetTypeByMetadataName("System.Uri"));
+    }
+
     static bool IsUriCreation(BaseObjectCreationExpressionSyntax creation, HashSet<string> uriTypeNames) => creation switch
     {
         ObjectCreationExpressionSyntax explicitCreation =>
             RightmostName(explicitCreation.Type) is { } name && uriTypeNames.Contains(name),
         ImplicitObjectCreationExpressionSyntax implicitCreation =>
-            (RightmostName(TargetTypeOf(implicitCreation)) is { } name && uriTypeNames.Contains(name))
-            || IsArgumentToUriTakingFactory(implicitCreation),
+            SemanticUriTarget(implicitCreation)
+            ?? ((RightmostName(TargetTypeOf(implicitCreation)) is { } name && uriTypeNames.Contains(name))
+                || IsArgumentToUriTakingFactory(implicitCreation)),
         _ => false,
     };
 

@@ -10,7 +10,8 @@ namespace Microsoft.UI.Reactor.Tests.Tooling;
 /// <summary>Compiling positive and negative controls for issue #1058's source binding rules.</summary>
 public sealed class GallerySampleBindingTests
 {
-    // Resolve framework types only to validate the fixtures. The detector itself has no references.
+    // Full framework references validate fixtures; the detector itself uses only corlib and Uri.
+    // The bare-model comparison below separately pins lexical declaration identity without references.
     static readonly Lazy<MetadataReference[]> FrameworkReferences = new(() =>
         ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(global::System.IO.Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path)).ToArray());
@@ -60,6 +61,11 @@ public sealed class GallerySampleBindingTests
         { "uri", "initializer-uses-own-scope", """class P { const string Base = "https://example.com"; static readonly string U = Base; void R(string Base) { _ = new Uri(/*probe*/U); } }""", 0 },
         { "uri", "initializer-uses-runtime-shadow", """class Outer { const string Base = "https://example.com"; class P { static readonly string Base = Environment.GetEnvironmentVariable("URL"); static readonly string U = Base; void R() { _ = new Uri(/*probe*/U); } } }""", 1 },
         { "uri", "assignment-target-in-for", """class P { string u; void R(string input) { for (Uri u = null; u is null;) { u = new(/*probe*/input); break; } } }""", 1 },
+        { "uri", "lambda-target-runtime", """class P { void R() { Func<string, Uri> parse = s => new(/*probe*/s); } }""", 1 },
+        { "uri", "lambda-target-literal", """class P { void R() { Func<string, Uri> parse = s => new("https://example.com"); } }""", 0 },
+        { "uri", "custom-delegate-target-runtime", """delegate Uri ParseUri(string input); class P { void R() { ParseUri parse = s => new(/*probe*/s); } }""", 1 },
+        { "uri", "lambda-target-other-uri", """namespace Other { public class Uri { public Uri(string value) { } } } class P { void R() { Func<string, Other.Uri> parse = s => new(/*probe*/s); } }""", 0 },
+        { "uri", "declared-target-other-uri", """namespace Other { public class Uri { public Uri(string value) { } } } class P { void R(string input) { Other.Uri value = new(/*probe*/input); } }""", 0 },
     };
 
     [Theory]
@@ -101,7 +107,7 @@ public sealed class GallerySampleBindingTests
     [Fact]
     public void UnresolvedUriArgument_IsNeverTrusted()
     {
-        // Missing referenced declarations are possible in the bare compilation. A null use-site
+        // Missing referenced declarations are possible in the incomplete page compilation. A null use-site
         // symbol cannot stand in for either an accepted declaration or another null symbol.
         var tree = CSharpSyntaxTree.ParseText("class P { const string url = \"https://example.com\"; void R() { _ = new Uri(missing); } }",
             cancellationToken: TestContext.Current.CancellationToken);
