@@ -632,7 +632,8 @@ through the arm's removal path, as dropping its own modifier would, so its edges
 property's released value. The same release runs in a wrapper that still declares a family every
 layer underneath just dropped, since those inner removals were masked and nothing else clears the
 wrapper's departed fields. A layer that takes the shallow skip still reports the families it and
-the flyout targets it wraps declare, so no layer above releases a family it holds.
+every layer it wraps on the control declare (a decorator's target through its handler's resolver, a
+keyed Memo's body through its recorded edge), so no layer above releases a family it holds.
 
 One mixed case is not resolved. A text `ToolTip` and a `RichToolTip` on different layers both write
 `ToolTipService.ToolTip`, but the rich tooltip is per-layer content.
@@ -642,6 +643,13 @@ live property, and only the owning layer records the overlay it wrote (issue #96
 layers declare the same inline edge, flipping `FlowDirection` leaves the old edge on the other side.
 And the release in the drop transition clears the property as a single-layer removal does, so a
 Border record thickness written in that same update is lost with it (issue #1781).
+
+One Memo case is not resolved either. A keyed Memo that keeps its body (same key, no dropped field
+of its own) does not report that body's families to the drop transition above it unless it took the
+shallow skip with a recorded edge: in `Flyout(Memo(key, () => TextBlock().Margin(2)).MarginInlineStart(3), …).MarginInlineStart(8)`,
+dropping the outer edge rebuilds the Memo layer's edge over a released `Margin` (`3,0,0,0`, where a
+fresh mount gives `3,2,2,2`). Reaching the body would mean re-running the factory on every such
+update.
 
 ### §6.4 Theme bindings
 

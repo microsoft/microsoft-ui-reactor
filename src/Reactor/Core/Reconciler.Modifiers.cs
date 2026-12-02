@@ -193,17 +193,39 @@ public sealed partial class Reconciler
 
     /// <summary>
     /// A shared layer that took the shallow skip still reports the composite families it declares, and
-    /// those of the flyout targets it wraps (they share the control and are not visited either), to the
-    /// layer above, whose family release depends on whether any layer underneath still declares the
-    /// family. Only families: any other field a layer above dropped declines the skip, except the
-    /// restorable composition fields, which the remaining-owner walk restores from the layer above.
+    /// those of every layer it wraps on the same control (a decorator's target, or a keyed Memo's body
+    /// through its recorded edge; none of them is visited either), to the layer above, whose family
+    /// release depends on whether any layer underneath still declares the family. Only families: any
+    /// other field a layer above dropped declines the skip, except the restorable composition fields,
+    /// which the remaining-owner walk restores from the layer above.
     /// </summary>
-    private void ReportSkippedSharedLayer(Element newEl, ElementModifiers? modifiers)
+    private void ReportSkippedSharedLayer(Element newEl, ElementModifiers? modifiers, UIElement control)
     {
         var families = modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
-        for (var layer = newEl; layer is FlyoutElement { Target: var target }; layer = target)
-            families |= target.Modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
+        var layer = SharedTargetOf(newEl, control);
+        for (var depth = 0; layer is not null && depth <= ReactorSourceMap.MaxDecoratorDepth; depth++)
+        {
+            families |= layer.Modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
+            layer = SharedTargetOf(layer, control);
+        }
         _sharedFamiliesSkippedBelow |= families;
+    }
+
+    // The element a shared layer wraps on its control, resolved as FindRemainingModifierOwner does: the
+    // per-host handler's resolver, a built-in decorator's target, else a recorded shared edge (a keyed Memo's body).
+    private Element? SharedTargetOf(Element layer, UIElement control)
+    {
+        var type = layer.GetType();
+        Element? next = null;
+        if (_v1Handlers.TryGet(type, out var handler))
+            next = (handler as IV1SourceTargetResolver)?.GetSourceTarget(layer);
+        else if (!_typeRegistry.ContainsKey(type))
+            next = ReactorSourceMap.DecoratorTarget(layer);
+        if (next is null && _hasModifierTargets
+            && control.GetValue(ReactorAttached.StateProperty) is ReactorState { ModifierTargets: { } targets })
+            foreach (var target in targets)
+                if (ReferenceEquals(target.Parent, layer)) { next = target.Target; break; }
+        return next;
     }
 
     /// <summary>

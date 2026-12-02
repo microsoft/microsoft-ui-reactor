@@ -213,7 +213,7 @@ public sealed partial class Reconciler
             // reads the LOCAL effectiveTheme at line ~109), so it cannot leak.
             // Finish a shared-target release before a forwarding handler continues after its skipped child.
             ReleaseDeferredFlyoutForeground(control);
-            if (modifierParent is not null) ReportSkippedSharedLayer(newEl, modifiers);
+            if (modifierParent is not null) ReportSkippedSharedLayer(newEl, modifiers, control);
             return null; // null = keep existing control as-is
         }
 
@@ -627,8 +627,11 @@ public sealed partial class Reconciler
                 ownsControl: ownsControl && result is null,
                 foregroundUpdate: ReferenceEquals(target, control) ? foregroundUpdate : ForegroundModifier.UpdateAction.NewTarget,
                 preserveInteractionBrushes: result is null && outerRetainsInteractionStates && newEl.InteractionStates is null);
-        if (rewritesBackground && target is FrameworkElement backgroundFe)
-            InteractionStateApplier.KeepActiveBackground(backgroundFe, applyNew?.Background);
+        // Only while the states survive this update (else they are being cleared and the normal brush stays),
+        // and only when this layer still declares Background (else the restore value underneath stands).
+        if (rewritesBackground && applyNew?.Background is { } rewrittenBackground
+            && (newEl.InteractionStates is not null || outerRetainsInteractionStates) && target is FrameworkElement backgroundFe)
+            InteractionStateApplier.KeepActiveBackground(backgroundFe, rewrittenBackground);
         if (target is FrameworkElement dragFe)
             ApplyDragAttached(dragFe, newEl.GetAttached<DragAttached>());
         // Issue #1262 — re-bind (or withdraw) the attached verdict. The old element is

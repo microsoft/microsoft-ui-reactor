@@ -236,6 +236,12 @@ internal static class LayeredModifierPrecedenceFixture
             Run("ThreeLayersOuterEdgeDropped_Margin",
                 Wrap(Wrap(Target(e => e.Margin(2)), w => w.MarginInlineStart(3)), w => w.MarginInlineStart(8)),
                 Wrap(Wrap(Target(e => e.Margin(2)), w => w.MarginInlineStart(3)), w => w), Margin);
+            // The same through a skipped MenuFlyout (one instance in both renders, so it takes the shallow
+            // skip), whose target the registered resolver names.
+            var menu = MenuFlyout(Target(e => e.Margin(2)), MenuItem("item"));
+            Run("ThreeLayersOverMenuFlyoutOuterEdgeDropped_Margin",
+                Wrap(Wrap(menu, w => w.MarginInlineStart(3)), w => w.MarginInlineStart(8)),
+                Wrap(Wrap(menu, w => w.MarginInlineStart(3)), w => w), Margin);
         }
 
         // The wrapper's active hover background survives an update that changes only the target.
@@ -298,22 +304,39 @@ internal static class LayeredModifierPrecedenceFixture
 
             // While the wrapper's hover background shows, it stays, and leaving the state shows the wrapper's brush.
             var orange = new SolidColorBrush(Microsoft.UI.Colors.Orange);
-            Element Hovered(int i) => Flyout(i == 0 ? Border(TextBlock("child")) : Border(TextBlock("child")) with { Background = Brushes[1] },
-                TextBlock("flyout")).Background(Brushes[2]).InteractionStates(s => s.PointerOver(background: orange));
-            using var hoverReconciler = new Reconciler();
-            var hoverInitial = Hovered(0);
-            var hovered = (WinUI.Border)hoverReconciler.Mount(hoverInitial, static () => { })!;
-            try
+            static Element Target(int i) => i == 0 ? Border(TextBlock("child")) : Border(TextBlock("child")) with { Background = Brushes[1] };
+            Hovered("Hovered", i => Flyout(Target(i), TextBlock("flyout")).Background(Brushes[2]).InteractionStates(s => s.PointerOver(background: orange)),
+                orange.Color.ToString(), Brushes[2].Color.ToString());
+            // Dropping the states in the same update leaves the wrapper's normal brush, not the hover one.
+            Hovered("HoveredStatesDropped", i =>
             {
-                InteractionStateApplier.SimulatePointerOverForTests(hovered, true);
-                hoverReconciler.Update(hoverInitial, Hovered(1), hovered, static () => { });
-                var during = ColorOf(hovered.Background);
-                InteractionStateApplier.SimulatePointerOverForTests(hovered, false);
-                H.Check("LayeredPrecedence_WrapperBackgroundOverBorderRecord_Hovered",
-                    during == orange.Color.ToString() && ColorOf(hovered.Background) == Brushes[2].Color.ToString(),
-                    $"during={during} after={ColorOf(hovered.Background)}");
+                Element wrapper = Flyout(Target(i), TextBlock("flyout")).Background(Brushes[2]);
+                return i == 0 ? wrapper.InteractionStates(s => s.PointerOver(background: orange)) : wrapper;
+            }, Brushes[2].Color.ToString(), Brushes[2].Color.ToString());
+            // Dropping the wrapper's Background in the same update hands it to the Border's record brush.
+            Hovered("HoveredWrapperDropsBackground", i =>
+            {
+                Element wrapper = Flyout(Target(i), TextBlock("flyout"));
+                return (i == 0 ? wrapper.Background(Brushes[2]) : wrapper).InteractionStates(s => s.PointerOver(background: orange));
+            }, null, Brushes[1].Color.ToString());
+
+            void Hovered(string name, Func<int, Element> render, string? expectedDuring, string expectedAfter)
+            {
+                using var hoverReconciler = new Reconciler();
+                var hoverInitial = render(0);
+                var hovered = (WinUI.Border)hoverReconciler.Mount(hoverInitial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(hovered, true);
+                    hoverReconciler.Update(hoverInitial, render(1), hovered, static () => { });
+                    var during = ColorOf(hovered.Background);
+                    InteractionStateApplier.SimulatePointerOverForTests(hovered, false);
+                    H.Check($"LayeredPrecedence_WrapperBackgroundOverBorderRecord_{name}",
+                        (expectedDuring is null || during == expectedDuring) && ColorOf(hovered.Background) == expectedAfter,
+                        $"during={during} after={ColorOf(hovered.Background)}");
+                }
+                finally { hoverReconciler.UnmountChild(hovered); }
             }
-            finally { hoverReconciler.UnmountChild(hovered); }
         }
 
         private string Expected(Shape shape, int value)
