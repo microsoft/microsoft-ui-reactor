@@ -335,7 +335,8 @@ Conventions for contributors:
   unrelated update switched to the record brush. Removing the modifier cleared the property even
   while the record still declared a brush, and setting the record to `null` left the old brush in
   place. A hover state now exits to whichever brush wins, and keeps showing while a removed
-  modifier hands the property to the record.
+  modifier hands the property to the record. The same holds, for these and a `Border`'s
+  `Background`, when the modifier sits on a legacy `ModifiedElement` wrapper.
 
 - **Reusing a brush instance no longer leaves a hover brush on screen, or lets a `Border`'s record
   `Background` replace its `.Background(brush)` modifier (issue #1780).** The modifier apply arms
