@@ -230,8 +230,8 @@ internal enum SkipEquality
     NotCompared,       // requires a reason
 }
 
-// How the apply arm decides a field changed. Brushes and FontFamily are compared by reference
-// here today but by value in the skip gate (§6.6), and the schema has to say both.
+// How the apply arm decides a field changed. Value uses the skip gate's comparison (BrushesEqual,
+// FontFamiliesEqual, or !=); Reference is for callback, flyout and reference-edge slots (§6.6).
 internal enum WriteEquality { Value, Reference }
 
 // What CleanElement does for one (slot, poolable receiver arm). Declared, never derived (§6.2).
@@ -329,7 +329,7 @@ internal static partial class ModifierSchema
             .On(Control, TextBlock, roles: Apply | Theme | Pool) // plain write, ThemeRef, ClearValue
             .Theme(RichTextBlock)                                // Theme only, no plain write
             .Pool(RichTextBlock, ClearValue)                     // Pool only (ElementPool.cs:618)
-            .Equality(skip: BrushValue, write: Reference),
+            .Equality(skip: BrushValue),                         // Write = Value (§6.6)
         Attached("AutomationName", Root, "string", Family.Automation,
             owner: "Microsoft.UI.Xaml.Automation.AutomationProperties", property: "Name"),
         // … AutomationId, IsDragRegion, ElementSoundMode (fluent "SoundMode"), HeadingLevel, …
@@ -680,11 +680,20 @@ this slot (§10.2).
 
 The skip gate compares brushes by colour and opacity (`BrushesEqual`, `Element.cs:1197`) and
 font families by value (`FontFamiliesEqual`, `Element.cs:1221`), because fluent helpers allocate a fresh brush per
-render. The apply arms compare the same fields by reference
-(`Reconciler.Modifiers.cs:575, 589, 667`). So when something else forces an update, a value-equal
-but fresh brush is rewritten. That is a harmless extra write, but it is a real difference between
-two seams, and the schema records it as `Skip = BrushValue, Write = Reference` instead of leaving
-it implicit. Unifying them is a perf question for a later change (§13, Q5).
+render. The apply arms used to compare the same fields by reference, so when something else forced
+an update a value-equal but fresh brush was written again, and WinUI marked the control for redraw.
+The schema recorded that as `Skip = BrushValue, Write = Reference`.
+
+Since Q5 (§13) the `Background`, `BorderBrush`, `Foreground` and `FontFamily` slots write by value
+too (`Write = Value`, the schema default), so the generated and hand-coded arms skip a fresh brush
+or font family that equals the previous one. One exception stays by reference: `Foreground` on a
+control with an interaction tracker (`ForegroundModifier.Unchanged`). The tracker's override and
+restore bookkeeping keys on the declared instance. Value compare there broke 134 interaction
+selftests before the #1780 fix, and still breaks `FlyoutRebuiltForeground_ExitRestoresRebuiltBrush`
+and its repeated-rebuild twin after it. Writing by value first needed the latent bugs it exposed fixed: a cached brush already
+compared equal by reference, so issue #1780 (hover brushes left behind, a Border record background
+beating its modifier) and issue #1784 (shared-target precedence) reproduced on main with a shared
+brush instance.
 
 ---
 
@@ -708,7 +717,8 @@ Requirements on every layer:
 
 - **No new allocations, delegates, closures or boxing on `ApplyModifiers`.** The generated arms
   use the field types directly (`Thickness?`, `double?`, enums), so `EqualityComparer<T>` is never
-  involved. Brush and string arms keep their existing `ReferenceEquals` / `==`.
+  involved. Brush and font-family arms compare by value (`BrushesEqual` / `FontFamiliesEqual`),
+  which costs a colour read but no allocation (§13 Q5). String arms keep `==`.
 - **Same shape as today.** The generated code for a migrated family is reviewed side by side with
   the hand-written arms it replaces in the same PR. The diff for that file is the review artifact.
 - **Measured, not argued.** Each layer from 2 on runs the `perf-compare` skill
@@ -1210,8 +1220,25 @@ bucket design that keeps the common case to one or two small records.
    `ModifierPoolResetFixture`, `ModifierPoolResetTests`, the `CleanElementScan` checks) are
    unchanged.
 5. **Skip vs write equality for brushes and fonts** (§6.6). Comparing by value on the apply side
-   too would remove redundant writes but adds a colour read per brush arm. Needs perf data.
-   *Open: a measurement is in progress.*
+   too would remove redundant writes but adds a colour read per brush arm. *Resolved: value
+   compare, except `Foreground` on a control with an interaction tracker* (§6.6). Measured with
+   `tests/perf_bench/PerfBench.BrushWrite` (4,800 TextBlocks with a fluent `.Foreground()`, every
+   update forced by a changed text or automation id) on a hosted runner, 8 interleaved paired
+   reps, against the #1780 and #1784 fixes as the base (run 46754717951). A probe counts
+   `Foreground` property changes per update: 4,800 (every cell) on the base in every mode, and with
+   value compare 0 when the colours are equal and 2,400 when half are.
+
+   | Mode | Updates/s, base → value compare | Δ (95% CI) |
+   |---|---|---|
+   | Equal colours, text change | 1.65 → 1.81 | +9.7% [+4.2, +15.3] |
+   | Equal colours, id change | 1.91 → 4.79 | +150% [+141, +160] |
+   | Half equal, text change | 1.68 → 1.71 | +1.5% [−1.0, +4.0] |
+   | Half equal, id change | 1.96 → 2.60 | +32.5% [+28.5, +36.4] |
+   | Different colours, text change | 1.68 → 1.66 | −1.2% [−4.0, +1.6] |
+   | Different colours, id change | 1.95 → 1.97 | +1.1% [−1.6, +3.7] |
+
+   The colour read costs nothing measurable when colours differ. The standard stress harness
+   (StocksGrid, keyed list, Flex, DataGrid, 12 paired reps) was within noise on every metric.
 6. **Generator invocation.** *Resolved.* A dedicated `tools/Reactor.ModifierGen` rather than a
    `mur` subcommand next to `mur --regen-api`.
 7. **Interaction with the parallel `ApplyModifiers` extraction.** *Resolved.* The extraction

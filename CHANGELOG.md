@@ -106,6 +106,17 @@ Conventions for contributors:
 
 ### Changed
 
+- **Modifier brushes and font families are compared by value before they're written (spec 067
+  §6.6, §13 Q5).** `.Background()`, `.BorderBrush()`, `.Foreground()` and `.FontFamily()` used to
+  write a fresh brush or font family every time an element updated for another reason, even when
+  the colour or family was the same, which marked the control for redraw. That hit any element
+  declaring a hex or named colour string (`.Foreground("Red")` allocates a new brush per render)
+  or a new `SolidColorBrush`. Now an equal solid-colour brush or font family is skipped, and the
+  control keeps the instance it already has, so to change a brush in place mutate the one on the
+  control or declare a different value. Gradient and other brushes still compare by instance, and
+  so does the foreground of a control with `.InteractionStates()`. On a 4,800-cell grid whose
+  updates leave the colours alone, updates per second rose 10% when the text changed and 150% when
+  only an automation id did.
 - **A concrete brush modifier now wins over the record brush on every update, as it already did at
   mount (spec 047 §6.2, issues #1780, #1781).** This covers a `Border`'s `.Background(brush)`
   and `.BorderBrush(brush)` against its record `Background` and `BorderBrush`, and a `Canvas`'s

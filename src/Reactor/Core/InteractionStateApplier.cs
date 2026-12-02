@@ -30,6 +30,7 @@ internal static class InteractionStateApplier
     private static InteractionStateTracker? InteractionTrackerOf(object sender)
         => sender is UIElement uie ? Reconciler.GetCompositionState(uie)?.InteractionTracker : null;
 
+    internal static bool HasInteractionTracker(UIElement element) => AnyTrackers && InteractionTrackerOf(element) is not null;
 
     /// <summary>Whether a state's BorderBrush is still the local value, so a normal write would replace it.</summary>
     internal static bool ShowsInteractionBorderBrush(FrameworkElement element)

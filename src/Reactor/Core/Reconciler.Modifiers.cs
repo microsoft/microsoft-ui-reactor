@@ -661,7 +661,7 @@ public sealed partial class Reconciler
         bool keepRemovedBorderBrush)
     {
         // BorderBrush / BorderThickness (Control, Border, and concrete panels)
-        bool borderBrushChanged = !ReferenceEquals(m.BorderBrush, oldM?.BorderBrush);
+        bool borderBrushChanged = !BrushHelper.BrushesEqual(m.BorderBrush, oldM?.BorderBrush);
         var borderTracker = borderBrushChanged ? GetCompositionState(fe)?.InteractionTracker : null;
         bool hasInteractionStates = _reconcilingElement?.InteractionStates is not null || preserveInteractionBrushes;
         bool keepBorderBrush = false;
@@ -727,7 +727,7 @@ public sealed partial class Reconciler
         ForegroundModifier.UpdateAction foregroundUpdate, bool preserveInteractionBrushes)
     {
         // Background (Panel, Control, or Border)
-        if (m.Background is not null && !ReferenceEquals(m.Background, oldM?.Background))
+        if (m.Background is not null && !BrushHelper.BrushesEqual(m.Background, oldM?.Background))
         {
             if (preserveInteractionBrushes || InteractionStateApplier.AnyTrackers)
                 InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(fe, m.Background);

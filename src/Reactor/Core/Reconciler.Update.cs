@@ -405,7 +405,7 @@ public sealed partial class Reconciler
         bool restoresOwnInteractionForeground = !outerRetainsInteractionStates && oldEl.InteractionStates is not null;
 
         bool WritesCommonForegroundAfterSetters() => foregroundUpdate == ForegroundModifier.UpdateAction.None
-            && !ReferenceEquals(ownOldForeground, ownForeground);
+            && !ForegroundModifier.Unchanged(control, ownOldForeground, ownForeground);
 
         void ReleaseDeferredTargetForeground() => ReleaseDeferredFlyoutForeground(control, WritesCommonForegroundAfterSetters(),
             restoresExplicitForeground: foregroundUpdate == ForegroundModifier.UpdateAction.RemovalRestorePrepared);
@@ -497,7 +497,7 @@ public sealed partial class Reconciler
                 else if (clearsInteractionStates
                     && (foregroundUpdate == ForegroundModifier.UpdateAction.RemovalRestorePrepared
                         || (modifierParent is null && foreground is not null
-                            && ReferenceEquals(oldForeground, foreground) && entry.OwnsControl(newEl))))
+                            && ForegroundModifier.Unchanged(control, oldForeground, foreground) && entry.OwnsControl(newEl))))
                     InteractionStateApplier.ReleaseRemovedInteractionForeground(control, config: null);
                 v1Result = entry.Update(handlerOldEl, handlerNewEl, control, requestRerender, this);
             }
@@ -751,7 +751,8 @@ public sealed partial class Reconciler
         else if (clearsInteractionStates)
             InteractionStateApplier.ClearInteractionStatesForUpdate(target,
                 restoreUnchangedForeground: modifierParent is not null
-                    && Equals(oldModifiers?.Foreground, modifiers?.Foreground)
+                    && BrushHelper.BrushesEqual(oldModifiers?.Foreground, modifiers?.Foreground)
+                    // The RichTextBlock descriptor writes its typed foreground whenever the instance changes.
                     && Equals((oldEl as RichTextBlockElement)?.Foreground, (newEl as RichTextBlockElement)?.Foreground));
         else if (outerRetainsInteractionStates && !replacedControl)
             InteractionStateApplier.PreserveUpdatedBorderBrush(target);
