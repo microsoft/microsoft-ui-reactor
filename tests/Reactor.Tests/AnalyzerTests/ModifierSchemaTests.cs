@@ -495,18 +495,22 @@ public class ModifierSchemaTests
         Assert.Equal(wired, edges);
     }
 
+    /// <summary>
+    /// Spec 067 §6.3, issue #1784: on a shared target a layer skips the property fields a layer
+    /// above declares. These non-behaviour slots still apply per layer: element content mounted
+    /// per layer and the reference edges wired once their target resolves.
+    /// </summary>
+    internal static readonly string[] PerLayerSlots =
+    [
+        "RichToolTip", "AttachedFlyout", "ContextFlyout",
+        "XYFocusUpRef", "XYFocusDownRef", "XYFocusLeftRef", "XYFocusRightRef", "ToolTipPlacementTargetRef",
+        "LabeledByRef", "DescribedByRefs", "FlowsToRefs", "FlowsFromRefs",
+    ];
+
     [Fact]
     public void Shared_Target_Layering_Covers_Every_Property_Slot_But_The_Frozen_Per_Layer_Set()
     {
-        // Spec 067 §6.3, issue #1784: on a shared target a layer skips the property fields a layer
-        // above declares. These non-behaviour slots still apply per layer: element content mounted
-        // per layer and the reference edges wired once their target resolves.
-        string[] perLayer =
-        [
-            "RichToolTip", "AttachedFlyout", "ContextFlyout",
-            "XYFocusUpRef", "XYFocusDownRef", "XYFocusLeftRef", "XYFocusRightRef", "ToolTipPlacementTargetRef",
-            "LabeledByRef", "DescribedByRefs", "FlowsToRefs", "FlowsFromRefs",
-        ];
+        var perLayer = PerLayerSlots;
         var root = Microsoft.UI.Reactor.Cli.Pack.RepoRootFinder.FindRepoRoot()!;
         var generated = global::System.IO.File.ReadAllText(
             global::System.IO.Path.Join(root, "src", "Reactor", "Core", "Element.Modifiers.Generated.cs"));
