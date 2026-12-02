@@ -342,6 +342,44 @@ internal static class LatentBrushReproFixture
             var green = Microsoft.UI.Colors.Green;
             foreach (var pair in new[] { "BorderBrush", "CanvasBackground" })
             {
+                // A changed modifier first writes over the state's brush; removing it later must still hand the
+                // property to the record, and the exit must not bring the removed modifier back.
+                {
+                    using var reconciler = new Reconciler();
+                    Element Displaced(int step)
+                    {
+                        var purple = Solid(Microsoft.UI.Colors.Purple);
+                        if (pair == "BorderBrush")
+                        {
+                            var b = Border(TextBlock("child")).InteractionStates(s => s.PointerOver(borderBrush: Solid(orange)));
+                            if (step == 0) b = b.BorderBrush(Modifier()); else if (step == 1) b = b.BorderBrush(purple);
+                            return b with { BorderBrush = stableBlue };
+                        }
+                        var c = Canvas(TextBlock("child")).InteractionStates(s => s.PointerOver(background: Solid(orange)));
+                        if (step == 0) c = c.Background(Modifier()); else if (step == 1) c = c.Background(purple);
+                        return c with { Background = stableBlue };
+                    }
+                    var property = PropertyOf(pair);
+                    var e0 = Displaced(0);
+                    var control = (Microsoft.UI.Xaml.FrameworkElement)reconciler.Mount(e0, static () => { })!;
+                    try
+                    {
+                        InteractionStateApplier.SimulatePointerOverForTests(control, true);
+                        var e1 = Displaced(1);
+                        reconciler.Update(e0, e1, control, static () => { });
+                        var displaced = ColorOf(control.GetValue(property) as Brush);
+                        reconciler.Update(e1, Displaced(2), control, static () => { });
+                        var handedOver = ColorOf(control.GetValue(property) as Brush);
+                        InteractionStateApplier.SimulatePointerOverForTests(control, false);
+                        var exited = ColorOf(control.GetValue(property) as Brush);
+                        // The BorderBrush arm keeps a state's brush through a modifier change; the Background arm writes over it.
+                        bool held = displaced == orange;
+                        H.Check($"LatentBrush_{kind}_{pair}_DisplacedHoverThenModifierRemovalShowsRecord",
+                            (held ? handedOver == orange : displaced == Microsoft.UI.Colors.Purple && handedOver == blue) && exited == blue,
+                            $"displaced={displaced} handedOver={handedOver} exited={exited}");
+                    }
+                    finally { reconciler.UnmountChild(control); }
+                }
                 Run(pair, "UnrelatedUpdateKeepsModifier", Make(pair, 0, true), Make(pair, 0, true), redColor, redColor);
                 Run(pair, "RecordChangeKeepsModifier", Make(pair, 0, true), Make(pair, 1, true), redColor, redColor);
                 Run(pair, "ModifierRemovalShowsRecord", Make(pair, 0, true), Make(pair, 0, false), redColor, blue);
