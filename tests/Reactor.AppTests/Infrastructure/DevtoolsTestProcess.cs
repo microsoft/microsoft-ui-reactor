@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace Microsoft.UI.Reactor.AppTests.Infrastructure;
 
@@ -18,13 +16,6 @@ internal static class DevtoolsTestProcess
         foreach (var arg in args) psi.ArgumentList.Add(arg);
 
         return Process.Start(psi) ?? throw new InvalidOperationException($"Failed to start {exe}.");
-    }
-
-    internal static string LockfilePathFor(string projectIdentifier)
-    {
-        var canonical = Path.GetFullPath(projectIdentifier).Replace('/', '\\').ToLowerInvariant();
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
-        return Path.Combine(Path.GetTempPath(), "reactor-devtools", $"{Convert.ToHexStringLower(bytes.AsSpan(0, 8))}.json");
     }
 
     internal static void KillProcess(Process process)
