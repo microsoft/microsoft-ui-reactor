@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.UI.Reactor.Analyzers.Modifiers;
+using Microsoft.UI.Reactor.AppTests.Host.SelfTest;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Tests.AnalyzerTests;
 using Xunit;
@@ -20,13 +21,14 @@ namespace Microsoft.UI.Reactor.Tests;
 /// <remarks>
 /// The layered set is every non-behaviour slot but <see cref="ModifierSchemaTests.PerLayerSlots"/>,
 /// which that class pins against the generated code. Brush and FontFamily slots can't get a value
-/// headless, so they are left out by <see cref="NonHeadlessSlots"/>, a frozen list.
+/// headless (<see cref="ModifierFieldContractSelfTestFields.Names"/>), so for them
+/// <see cref="The_Xaml_Typed_Slots_Generated_Arms_Name_Their_Own_Field"/> reads the generated source instead.
 /// </remarks>
 [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Test-only: constructs empty modifier bucket records by type. JIT-only host, never trimmed.")]
 public class ModifierLayeringTests
 {
     /// <summary>Slots whose value is a XAML object, which a headless test can't construct.</summary>
-    private static readonly string[] NonHeadlessSlots = ["BorderBrush", "Background", "Foreground", "FontFamily"];
+    private static readonly string[] NonHeadlessSlots = ModifierFieldContractSelfTestFields.Names;
 
     /// <summary>The physical field of each composite family. Its inline edges are the family's other slots.</summary>
     private static readonly Dictionary<string, string> PhysicalField = new(StringComparer.Ordinal)
@@ -42,7 +44,20 @@ public class ModifierLayeringTests
 
     private static readonly ModifierSlot[] Testable = Layered.Where(s => !NonHeadlessSlots.Contains(s.Name)).ToArray();
 
+    /// <summary>Slots every layer applies itself (behaviours, per-layer content, reference edges) that a
+    /// headless test can give a value.</summary>
+    private static readonly ModifierSlot[] PerLayer = ModifierSchema.Slots
+        .Where(s => !Layered.Contains(s) && !NonHeadlessSlots.Contains(s.Name))
+        .ToArray();
+
     public static TheoryData<string> LayeredSlots() => Names(_ => true);
+
+    public static TheoryData<string> PerLayerSlotNames()
+    {
+        var data = new TheoryData<string>();
+        foreach (var slot in PerLayer) data.Add(slot.Name);
+        return data;
+    }
 
     public static TheoryData<string> PlainSlots() => Names(s => s.CompositeFamily is null);
 
@@ -74,8 +89,46 @@ public class ModifierLayeringTests
             })
             .Select(s => s.Name)
             .Order(StringComparer.Ordinal);
+        // Every Brush / FontFamily slot is layered today. A new one that isn't fails here too, as it would go untested.
         Assert.Equal(NonHeadlessSlots.Order(StringComparer.Ordinal), xamlTyped);
-        Assert.All(Testable, s => Assert.NotNull(ModifierFieldContractTests.Samples(ModifierFieldContractTests.Property(F(s)).PropertyType).V2));
+        Assert.All(Testable.Concat(PerLayer), s => Assert.NotNull(ModifierFieldContractTests.Samples(ModifierFieldContractTests.Property(F(s)).PropertyType).V2));
+        Assert.NotEmpty(PerLayer);
+    }
+
+    [Fact]
+    public void The_Xaml_Typed_Slots_Generated_Arms_Name_Their_Own_Field()
+    {
+        // The headless tests can't set these slots, so check the generated source names the slot's own field
+        // in each of its layering arms: the WithoutPropertiesOf detection clause and drop assignment, and the
+        // DeclaresPropertiesNotIn clause. The rules are checked on every arm, so a positive control is built in.
+        var root = Microsoft.UI.Reactor.Cli.Pack.RepoRootFinder.FindRepoRoot()!;
+        var source = global::System.IO.File.ReadAllText(
+            global::System.IO.Path.Join(root, "src", "Reactor", "Core", "Element.Modifiers.Generated.cs"));
+        var start = source.IndexOf("internal ElementModifiers WithoutPropertiesOf(", StringComparison.Ordinal);
+        var end = source.IndexOf("internal ModifierFamilies DeclaredFamilies(", StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start, "Layering helpers not found in Element.Modifiers.Generated.cs.");
+        var layering = source[start..end];
+
+        (string Rule, string Pattern)[] rules =
+        [
+            ("detection", @"\((?:\w+\.)?(?<a>\w+) is not null && !\(declared\.(?:\w+\?\.)?(?<b>\w+) is null"),
+            ("drop", @"^\s+(?<a>\w+) = declared\.(?:\w+\?\.)?(?<b>\w+) is null.*\? (?:\w+\.)?(?<c>\w+) : null,"),
+            ("not-in", @"\(this\.(?:\w+\?\.)?(?<a>\w+) is not null && other\?\.(?:\w+\?\.)?(?<b>\w+) is null"),
+        ];
+        foreach (var (rule, pattern) in rules)
+        {
+            var matches = global::System.Text.RegularExpressions.Regex.Matches(
+                layering, pattern, global::System.Text.RegularExpressions.RegexOptions.Multiline);
+            var wrong = matches
+                .Where(m => m.Groups["b"].Value != m.Groups["a"].Value
+                    || (m.Groups["c"].Success && m.Groups["c"].Value != m.Groups["a"].Value))
+                .Select(m => m.Value.Trim());
+            Assert.Empty(wrong);
+            var named = matches.Select(m => m.Groups["a"].Value).ToHashSet(StringComparer.Ordinal);
+            Assert.All(NonHeadlessSlots, n => Assert.True(named.Contains(n), $"No {rule} arm for {n}."));
+            Assert.All(Testable.Where(s => !s.RestorableOwner || rule != "not-in"),
+                s => Assert.True(named.Contains(s.Name), $"No {rule} arm for {s.Name}."));
+        }
     }
 
     [Fact]
@@ -132,6 +185,47 @@ public class ModifierLayeringTests
             else
                 Assert.True(Equals(Read(s, mine), Read(s, result)), $"Declaring {name}: {s.Name} should stay.");
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(LayeredSlots))]
+    public void WithoutPropertiesOf_Keeps_Each_Slot_Its_Own_Value(string name)
+    {
+        // Samples are per type, so a bag of every slot can't tell Width from Height. Here the bag holds only the
+        // kept slot (second sample) and the declared one (first sample): a kept slot that reads a sibling field
+        // comes back as the other sample or null.
+        var slot = ModifierSchema.Find(name)!;
+        var declared = Build([slot], second: false);
+        foreach (var s in Testable.Where(s => s != slot))
+        {
+            var mine = Build([(s, true), (slot, false)]);
+            var result = mine.WithoutPropertiesOf(declared);
+            if (Coverers(s).Contains(slot))
+                Assert.True(Read(s, result) is null, $"Declaring {name}: {s.Name} should go.");
+            else
+                Assert.True(Equals(Read(s, mine), Read(s, result)), $"Declaring {name}: {s.Name} should keep its own value, got {Read(s, result) ?? "null"}.");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(PerLayerSlotNames))]
+    public void A_Per_Layer_Slot_Is_Never_Masked_Or_Reported(string name)
+    {
+        // Handlers, per-layer content and reference edges: every layer applies its own (spec 067 §6.3).
+        var slot = ModifierSchema.Find(name)!;
+        var mine = Build([slot], second: true);
+
+        Assert.Same(mine, mine.WithoutPropertiesOf(Build([slot], second: false)));
+        Assert.False(mine.DeclaresPropertiesNotIn(null));
+        Assert.Equal(ModifierFamilies.None, mine.DeclaredFamilies());
+        Assert.Equal(ModifierFamilies.None, mine.FamiliesNotCoveredBy(null));
+
+        // Alongside a layered slot the declared layer does mask, it still keeps its own value.
+        var layered = Testable[0];
+        var both = Build([(slot, true), (layered, true)]);
+        var result = both.WithoutPropertiesOf(Build(Testable.Append(slot), second: false));
+        Assert.True(Read(layered, result) is null, $"{layered.Name} should go.");
+        Assert.True(Equals(Read(slot, both), Read(slot, result)), $"{name} should stay.");
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -238,6 +332,14 @@ public class ModifierLayeringTests
             else
                 Assert.True(Equals(Read(s, mine), Read(s, result)), $"WithoutFamilies({family}): {s.Name} should stay.");
         }
+
+        // Per-type samples can't tell same-typed fields apart above: each kept slot alone with this one.
+        foreach (var s in Testable.Where(s => s.CompositeFamily != slot.CompositeFamily))
+        {
+            var pair = Build([(s, true), (slot, false)]);
+            Assert.True(Equals(Read(s, pair), Read(s, pair.WithoutFamilies(family))),
+                $"WithoutFamilies({family}): {s.Name} should keep its own value.");
+        }
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -258,11 +360,14 @@ public class ModifierLayeringTests
 
     /// <summary>A bag that sets each of <paramref name="slots"/> to its first or second sample value,
     /// written into the bucket record directly so the root shims aren't involved.</summary>
-    private static ElementModifiers Build(IEnumerable<ModifierSlot> slots, bool second)
+    private static ElementModifiers Build(IEnumerable<ModifierSlot> slots, bool second) =>
+        Build(slots.Select(s => (s, second)));
+
+    private static ElementModifiers Build(IEnumerable<(ModifierSlot Slot, bool Second)> values)
     {
         var root = new ElementModifiers();
         var buckets = new Dictionary<Bucket, object>();
-        foreach (var slot in slots)
+        foreach (var (slot, second) in values)
         {
             var f = F(slot);
             var property = ModifierFieldContractTests.Property(f);
