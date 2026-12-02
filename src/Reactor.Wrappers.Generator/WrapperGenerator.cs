@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
+using Microsoft.UI.Reactor.SourceMap.Generator;
 
 namespace Microsoft.UI.Reactor.Wrappers.Generator;
 
@@ -25,7 +26,9 @@ namespace Microsoft.UI.Reactor.Wrappers.Generator;
 /// control property, a <c>Content</c> child slot, <c>On{Event}</c> callbacks, a
 /// <c>ControlDescriptor</c>, the spec-048 Pattern-A registration static
 /// constructor, and a <b>parameterized factory</b> static method named after
-/// the control.
+/// the control. Beside the record it emits a <c>static partial class
+/// {Element}Extensions</c> of fluent modifiers, one per surfaced member
+/// (<c>WrapperGenerator.Modifiers.cs</c>).
 ///
 /// <para><b>Two-way / controlled props (spec 058 Phase 2, spec 050).</b> A
 /// value property <c>P</c> paired with a sibling <c>PChanged</c> event is
@@ -85,6 +88,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         {
             if (model!.Diagnostic is { } d) spc.ReportDiagnostic(d);
             if (model.MetadataRegistrationDiagnostic is { } metadataDiagnostic) spc.ReportDiagnostic(metadataDiagnostic);
+            if (model.ModifierDiagnostics is { } modifierDiagnostics)
+                foreach (var modifierDiagnostic in modifierDiagnostics.Items) spc.ReportDiagnostic(modifierDiagnostic);
             if (model.Source is { } src) spc.AddSource(model.HintName!, SourceText.From(src, Encoding.UTF8));
         });
 
@@ -180,6 +185,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         var autoDiscover = true;
         var registerAssembly = true;
         var clearValueOnUnset = false;
+        var generateModifiers = !descriptorOnly && WrapperModifiers.Enabled(attr);
         ImmutableHashSet<string> include = ImmutableHashSet<string>.Empty;
         ImmutableHashSet<string> exclude = ImmutableHashSet<string>.Empty;
         foreach (var na in attr.NamedArguments)
@@ -539,7 +545,20 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
 
         var hint = descriptorOnly ? $"{elementName}.Descriptor.g.cs" : $"{elementName}.Wrapper.g.cs";
 
-        return WrapperModel.Ok(hint, source) with { Factory = factory, MetadataRegistrationDiagnostic = metadataDiagnostic };
+        var modifierDiagnostics = ImmutableArray<Diagnostic>.Empty;
+        if (generateModifiers && element.ContainingType is null && !element.IsGenericType)
+        {
+            var plan = PlanModifiers(element, control, compilation, props, contentProp, elementSlots, events, authorDeclared);
+            modifierDiagnostics = plan.Diagnostics;
+            source += EmitModifiers(element, compilation, plan.Modifiers, ref modifierDiagnostics);
+        }
+
+        return WrapperModel.Ok(hint, source) with
+        {
+            Factory = factory,
+            MetadataRegistrationDiagnostic = metadataDiagnostic,
+            ModifierDiagnostics = modifierDiagnostics.IsEmpty ? null : new DiagnosticList(modifierDiagnostics),
+        };
     }
 
     private static ImmutableHashSet<string> ToStringSet(TypedConstant tc)
@@ -1916,6 +1935,9 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         public WrapperFactory? Factory { get; init; }
 
         public Diagnostic? MetadataRegistrationDiagnostic { get; init; }
+
+        /// <summary>REACTORGEN017/018 — fluent modifiers the generator had to skip.</summary>
+        public DiagnosticList? ModifierDiagnostics { get; init; }
 
         public static WrapperModel Ok(string hint, string source) => new(hint, source, null);
         public static WrapperModel OkWithDiagnostic(string hint, string source, Diagnostic d) => new(hint, source, d);

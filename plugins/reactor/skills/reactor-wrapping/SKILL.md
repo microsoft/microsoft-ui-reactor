@@ -44,7 +44,8 @@ The generator fills the rest of that partial: one init-property per surfaced
 control property, the single-content/children slot, `On{Event}` callbacks, the
 `ControlDescriptor`, the trim-rooting `static` cctor registration, and the
 `SettingsCard(...)` factory. `Setters` is always emitted as an escape hatch
-(`.Set(c => c.Foo = …)`) for anything not surfaced.
+(`.Set(c => c.Foo = …)`) for anything not surfaced. It also emits a fluent
+modifier per surfaced member (see [Fluent modifiers](#fluent-modifiers)).
 
 The generator emits `ReactorApp.TryRegisterControlAssembly(typeof(X).Assembly)`
 in the element's static constructor to discover a control library's metadata
@@ -88,13 +89,39 @@ change event breaks that convention (`ToggleSwitch.IsOn`↔`Toggled`,
 `Segmented.SelectedIndex`↔`SelectionChanged`) stay one-way until you add
 `[WrapControlled]`.
 
+## Fluent modifiers
+
+Every surfaced member also gets a type-preserving modifier, generated into
+`static partial class {Element}Extensions` in the record's namespace (import that
+namespace to see them):
+
+```csharp
+SettingsCard(header: "Wi-Fi")
+    .Description(wifiOn ? "Connected" : "Disconnected")  // value prop P → .P(value)
+    .Content(ToggleSwitch(isOn: wifiOn, onIsOnChanged: setWifiOn))  // content / [WrapElementSlot] → .Slot(element)
+    .Click(() => setClicks(clicks + 1))                  // event E → .E(handler), never .OnE(...)
+    .Margin(8);                                          // core modifiers still chain
+// controlled P also gets .PChanged(handler), e.g. expander.IsExpandedChanged(setOpen)
+```
+
+- A name that is already a core modifier for every element (`Width`, `Margin`,
+  `IsEnabled`, `Background`, `Opacity`, …), a member of the record, or an extension
+  you already wrote for the record is **not**
+  generated, and `REACTORGEN017` (Info) says so. The core modifier keeps working;
+  set the wrapper's own prop through the factory or `with { … }`, or rename it with
+  `[WrapAlias]` to get a modifier.
+- Add your own modifiers in a `static partial class {Element}Extensions`; it merges
+  with the generated one. Any other type of that name blocks them (`REACTORGEN018`).
+- `GenerateModifiers = false` on `[GenerateReactorWrapper]` turns them off, for
+  example when you hand-write the same extensions.
+
 ## Annotation cheat-sheet (opt-in, when inference isn't enough)
 
 All live in `Microsoft.UI.Reactor.Wrappers`. All are repeatable unless noted.
 
 | Attribute | Use it to… |
 |---|---|
-| `[GenerateReactorWrapper(typeof(T), Exclude/Include/AutoDiscover)]` | wrap `T`; prune noisy inherited props (`Exclude = new[]{ "CommandParameter" }`) or switch to explicit opt-in (`AutoDiscover = false, Include = new[]{ … }`). |
+| `[GenerateReactorWrapper(typeof(T), Exclude/Include/AutoDiscover)]` | wrap `T`; prune noisy inherited props (`Exclude = new[]{ "CommandParameter" }`) or switch to explicit opt-in (`AutoDiscover = false, Include = new[]{ … }`). `GenerateModifiers = false` skips the fluent modifiers. |
 | `[WrapControlled("P", ChangedEvent = "…")]` | make `P` two-way when its event isn't `{P}Changed`. Use `Events = new[]{ "Checked","Unchecked" }` for multi-event values (read back after any fire). Multiple controlled properties may share an event: each gets its own `On{P}Changed` callback, and unchanged properties do not notify. No `Deferred` workaround is needed; `REACTORGEN012` is retired. For an isolated controlled value, `Deferred = true` selects the suppress-counter path for coercing/deferred boxes such as `PasswordBox.Password`; merged echoes can still strand a counter token on that path. The built-in `AutoSuggestBox` and `RichEditBox` use the value-diff arm instead. Composite bindings track native readback and handle deferred echoes without that counter. |
 | `[WrapOneWay("P")]` | opt a prop **out** of two-way auto-pairing (display-only despite a `{P}Changed`, e.g. `ProgressBar.Value`). |
 | `[WrapAlias("FriendlyName", "ControlProperty")]` | surface a control prop under a nicer name (`"Min"`→`"Minimum"`). Aliasing the content property turns it into a string value prop (no child slot). |
@@ -161,7 +188,9 @@ parameterless ctor) · `…002` (bad Include/Exclude name) · `…003`/`…004`
 controlled props share one control) · `…013` (WrapElementSlot control property
 missing/not-settable — set `ControlProperty=`) · `…014` (WrapElementSlot control
 property not `UIElement`-assignable) · `…015` (WrapElementSlot slot name not a valid
-identifier). Run `mur check <path>` — it surfaces these
+identifier) · `…017` (Info: a fluent modifier was skipped, its name is a core modifier, a
+record member or your own extension) · `…018` (a non-static-partial `{Element}Extensions` type blocks the
+modifiers). Run `mur check <path>` — it surfaces these
 with skill pointers.
 
 ## When to drop to a hand-written descriptor

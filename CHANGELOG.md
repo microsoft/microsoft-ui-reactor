@@ -28,6 +28,16 @@ Conventions for contributors:
 
 ### Added
 
+- **Generated wrappers get fluent modifiers (spec 058 §5.5, issue #1792).** A
+  `[GenerateReactorWrapper]` record now also gets a type-preserving modifier per surfaced value
+  property, element slot, controlled change callback and event, in a generated
+  `static partial class {Element}Extensions`, so `SettingsCard(header: "Wi-Fi").Description("On").Click(onClick)`
+  reads like a built-in. Events use the bare event name (`Click`), not `OnClick`, which is the record's
+  delegate property. A name that is already a core modifier for every element (`Width`, `Margin`,
+  `IsEnabled`, …) or a member of the record is skipped and reported as `REACTORGEN017` (Info), and a
+  conflicting `{Element}Extensions` type is reported as `REACTORGEN018`. `GenerateModifiers = false`
+  turns them off.
+
 - **`.TransformOrigin(x, y)` sets a size-relative pivot for `.Scale()` and `.Rotation()` (spec 066
   §8, issue #773).** `(0.5f, 0.5f)` is the centre. The pivot is a compositor expression on the
   element's visual size, so it follows resizes, and hit-testing and UI Automation bounds honour it. It

@@ -11,9 +11,9 @@ namespace Microsoft.UI.Reactor.SourceMap.Tests;
 
 /// <summary>
 /// Spec 010 — an extension method that binds on a wrapper value here, where the instance
-/// member the wrapper generator adds to the record (<c>Set(Action&lt;TControl&gt;)</c>) is not in
-/// view, and loses to it in the real compilation. A file of its own: only it imports the
-/// rival extension.
+/// member the wrapper generator adds to the record (<c>Set(Action&lt;TControl&gt;)</c>), or a
+/// fluent modifier it generates for the record (spec 058 §15), is not in view, and loses to
+/// it in the real compilation. A file of its own: only it imports the rival extensions.
 /// </summary>
 [Collection("SourceMap")]
 public sealed class WrapperGeneratedMemberTests : IDisposable
@@ -58,6 +58,22 @@ public sealed class WrapperGeneratedMemberTests : IDisposable
     }
 
     internal static T ApplySet<T>(global::System.Func<global::System.Action<FakeDial>, T> configure) => configure(_ => { });
+
+    [Fact]
+    public void ExtensionThatAGeneratedModifierOutranks_IsNotTrusted()
+    {
+        // border.BackgroundSizing(...) is the rival's string here and the generated modifier's
+        // record there (an extension on the record beats one on object), so PairUp(Element,
+        // Element) runs. BackgroundSizing is auto-discovered, not spelled in any attribute.
+        WrappedBorderElement border = WrappedBorderElement.Border();
+        var paired = PairUp(border, border.BackgroundSizing(WinUI.BackgroundSizing.OuterBorderEdge));
+        var chained = PairUp(border, WrappedBorderElement.Border().BackgroundSizing(WinUI.BackgroundSizing.OuterBorderEdge));
+
+        Assert.Equal(WinUI.Orientation.Horizontal, ((StackElement)paired).Orientation);
+        Assert.Equal(WinUI.Orientation.Horizontal, ((StackElement)chained).Orientation);
+        Assert.Null(paired.CallSite);
+        Assert.Null(chained.CallSite);
+    }
 
     [Fact]
     public void MethodGroupThatTheGeneratedMemberWouldReplace_IsNotTrusted()

@@ -6,4 +6,6 @@ public static class SetRivalExtensions
     public static string Set(this object value, global::System.Action<FakeGauge> configure) => "rival";
 
     public static string Set(this object value, global::System.Action<FakeDial> configure) => "rival";
+
+    public static string BackgroundSizing(this object value, global::Microsoft.UI.Xaml.Controls.BackgroundSizing sizing) => "rival";
 }

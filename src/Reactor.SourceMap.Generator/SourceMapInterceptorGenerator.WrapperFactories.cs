@@ -1358,7 +1358,7 @@ public sealed partial class SourceMapInterceptorGenerator
                     {
                         // A member the wrapper generator adds to the record would beat whatever
                         // extension binds here, and it is not in view.
-                        if (WrapperFactoryCalls.MayGainInvocableMember(record!, name)) return null;
+                        if (WrapperFactoryCalls.MayGainInvocableMember(record!, name, _model.Compilation)) return null;
                         if (_model.Compilation.GetTypeByMetadataName(ElementMetadataName) is { } element)
                             symbols.AddRange(_model.LookupSymbols(position, element, name, includeReducedExtensionMethods: true));
                         symbols.AddRange(_model.LookupSymbols(position, record, name, includeReducedExtensionMethods: true));

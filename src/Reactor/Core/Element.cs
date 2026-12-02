@@ -6829,14 +6829,16 @@ public record ItemsRepeaterElement<T>(
 // the descriptor, the registration cctor, and a static factory are all generated.
 // RegisterAssembly = false because WinUI's built-in control assembly has no
 // IXamlMetadataProvider (the call throws in the headless test host).
+// GenerateModifiers = false: the shape modifiers are the hand-written ones in
+// ElementExtensions (.Fill), so no generated RectangleElementExtensions joins the public API.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(WinShapes.Rectangle),
-    AutoDiscover = false, RegisterAssembly = false,
+    AutoDiscover = false, RegisterAssembly = false, GenerateModifiers = false,
     Include = new[] { "Fill", "Stroke", "StrokeThickness", "RadiusX", "RadiusY" })]
 public partial record RectangleElement;
 
 // Spec 058 §15 (P5.4) — FULL wrapper generation (see RectangleElement above).
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(WinShapes.Ellipse),
-    AutoDiscover = false, RegisterAssembly = false,
+    AutoDiscover = false, RegisterAssembly = false, GenerateModifiers = false,
     Include = new[] { "Fill", "Stroke", "StrokeThickness" })]
 public partial record EllipseElement;
 

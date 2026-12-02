@@ -284,6 +284,36 @@ SettingsCard(header: "Wi-Fi") with { IsClickEnabled = true }
 
 **Option C — auto-discover + opt-out** (`Exclude = new[]{ "CommandParameter" }`).
 
+### 5.5 Fluent modifiers (issue #1792)
+
+A full wrapper also gets Reactor's usual fluent, type-preserving modifiers, so a wrapped control reads like a built-in:
+
+```csharp
+SettingsCard(header: "Wi-Fi")
+    .Description(wifiOn ? "Connected" : "Disconnected")
+    .ActionIconToolTip("Open")
+    .Click(() => setClicks(clicks + 1))
+    .Margin(8);   // a core modifier still chains, and the type stays SettingsCardElement
+```
+
+The generator emits one modifier per surfaced value property, per element slot (`Content` and each `[WrapElementSlot]`), per controlled change callback and per event. Each is `public static TElement Name(this TElement element, T value) => element with { Member = value }`, in a generated `static partial class {Element}Extensions` in the record's namespace, with the record's accessibility. `GenerateModifiers = false` on `[GenerateReactorWrapper]` turns it off. Panel `Children` and `Items` get no modifier; they stay the factory's `params` arguments. Descriptor-only, `[WrapPolymorphic]` and `[WrapDecorator]` generation emit none, and neither do nested or generic records.
+
+| Member | Modifier | Sets |
+|---|---|---|
+| value prop `P` (`T?`, or `Optional<T>`) | `P(T value)`, reference types stay `T?` | `P` |
+| controlled prop `P` | `P(T value)` and `PChanged(Action<T>? handler)` | `P`, `OnPChanged` |
+| content slot | `Content(Element? value)` | `Content` |
+| `[WrapElementSlot("S")]` | `S(Element? value)` | `S` |
+| event `E` | `E(Action? handler)` or `E(Action<TArgs>? handler)` | `OnE` |
+
+**Decisions.**
+
+- **Extension methods, not record members.** A method cannot share its name with the property it sets (CS0102), so a static or instance `Header(...)` on the record is impossible. An extension works because member lookup for an invocation drops the non-invocable `Header` property and falls back to extensions. Keeping them off the record also keeps them out of `using static TElement;`, where a static `Header(...)` would compete with same-named factories.
+- **Events use the bare event name** (`Click`, matching the built-in `ButtonElement.Click`), and controlled callbacks use `{P}Changed` (matching `IsExpandedChanged`, `IsOnChanged`). `On{Event}` is not an option: the record's `On{Event}` delegate property is invocable, so `card.OnClick(handler)` would invoke the delegate instead of reaching the extension.
+- **Collisions are skipped and reported** (`REACTORGEN017`, Info). A name is skipped when it is a core modifier that applies to any element (an extension in Reactor's core assembly whose receiver is a type parameter constrained to `Element` or a base, or `Element` itself, such as `Width`, `Margin`, `IsEnabled`, `Background`, `Opacity`), because a non-generic extension on the record would silently outrank it. It is also skipped when the record already has a member of that name (author-declared, synthesized, `Set`, the factory, an `On*` delegate or an `Element` method), when the project already declares an extension of that name on the record (a duplicate or an ambiguous call otherwise, as with Reactor's own `RectangleElement.Fill`), or when another generated modifier took it. The member stays settable through the factory and `with`. `[WrapAlias]` gives it a modifier under another name.
+- **The class merges with an author's `static partial class {Element}Extensions`**, so hand-written modifiers can sit beside the generated ones. Any other type of that name skips the modifiers with `REACTORGEN018` (Warning).
+- **Source mapping (spec 010).** The source-map generator cannot see the generated modifiers, so a call that one would win (`gauge.Value(5)` binding to a visible `Value(this object, …)` before generation) is treated as untrusted, like the generated `Set` and `On*` members. Both generators decide which names may be modifiers through the shared `WrapperModifiers` helper in `SourceMapShared.cs`. A consequence is that an element built with a generated modifier inside an outer factory call (`VStack(card.Header("x"))`) leaves that outer call unstamped, as `.Set(...)` already does.
+
 ## §6 Distribution model
 
 Wrappers can be **owned by whoever owns the control** — an app, a vendor, or a control-library maintainer — under a `*.Reactor` companion-package convention. Two ways the generator supports this:
@@ -444,7 +474,7 @@ existing registration behavior and do not gain automatic metadata registration.
 
 ## §10 Diagnostics
 
-The generator emits `REACTORGEN001` when a target isn't a non-static `FrameworkElement` with a public parameterless ctor. The companion analyzers emit errors for malformed attributes: **`REACTORGEN002`** (Include/Exclude name), **`REACTORGEN003`/`REACTORGEN004`** (WrapControlled property/change-event), **`REACTORGEN005`** (WrapAlias control property), **`REACTORGEN006`** (WrapOneWay property), **`REACTORGEN007`** (WrapContent property), and **`REACTORGEN008`** (WrapConvert property — must be a public settable property whose type has a public single-argument constructor; recognized for both `[GenerateReactorWrapper]` and `[GenerateReactorDescriptor]`). Candidates to add: ambiguous two-way pair, unsupported property type silently dropped (info-level), duplicate target.
+The generator emits `REACTORGEN001` when a target isn't a non-static `FrameworkElement` with a public parameterless ctor. The companion analyzers emit errors for malformed attributes: **`REACTORGEN002`** (Include/Exclude name), **`REACTORGEN003`/`REACTORGEN004`** (WrapControlled property/change-event), **`REACTORGEN005`** (WrapAlias control property), **`REACTORGEN006`** (WrapOneWay property), **`REACTORGEN007`** (WrapContent property), and **`REACTORGEN008`** (WrapConvert property — must be a public settable property whose type has a public single-argument constructor; recognized for both `[GenerateReactorWrapper]` and `[GenerateReactorDescriptor]`). The generator itself also reports **`REACTORGEN017`** (Info: a fluent modifier was skipped because its name is a core modifier, a member of the record, a hand-written extension on it, or already generated) and **`REACTORGEN018`** (Warning: a type named `{Element}Extensions` that is not a static partial class blocks the generated modifiers) — see §5.5. Candidates to add: ambiguous two-way pair, unsupported property type silently dropped (info-level), duplicate target.
 
 ## §11 Implementation phases
 
