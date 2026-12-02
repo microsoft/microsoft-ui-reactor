@@ -18,7 +18,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`Button`](../factories/buttons.md#button)
 
-**Modifiers:** [`AccentButton`](../modifiers/buttons.md#accentbutton), [`Click`](../modifiers/buttons.md#click), [`Command`](../modifiers/buttons.md#command), [`DisabledFocusable`](../modifiers/buttons.md#disabledfocusable), [`IsDisabledFocusable`](../modifiers/buttons.md#isdisabledfocusable), [`Set`](../modifiers/native-properties.md#set), [`SubtleButton`](../modifiers/buttons.md#subtlebutton), [`TextLink`](../modifiers/buttons.md#textlink)
+**Modifiers:** [`AccentButton`](../modifiers/buttons.md#accentbutton), [`Click`](../modifiers/shared-controls.md#click), [`Command`](../modifiers/buttons.md#command), [`DisabledFocusable`](../modifiers/buttons.md#disabledfocusable), [`IsDisabledFocusable`](../modifiers/buttons.md#isdisabledfocusable), [`Set`](../modifiers/native-properties.md#set), [`SubtleButton`](../modifiers/buttons.md#subtlebutton), [`TextLink`](../modifiers/buttons.md#textlink)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -61,7 +61,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`HyperlinkButton`](../factories/buttons.md#hyperlinkbutton)
 
-**Modifiers:** [`Click`](../modifiers/buttons.md#click), [`Command`](../modifiers/buttons.md#command), [`NavigateUri`](../modifiers/buttons.md#navigateuri), [`Set`](../modifiers/native-properties.md#set), [`TextLink`](../modifiers/buttons.md#textlink)
+**Modifiers:** [`Click`](../modifiers/shared-controls.md#click), [`Command`](../modifiers/buttons.md#command), [`NavigateUri`](../modifiers/buttons.md#navigateuri), [`Set`](../modifiers/native-properties.md#set), [`TextLink`](../modifiers/buttons.md#textlink)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -83,7 +83,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`RepeatButton`](../factories/buttons.md#repeatbutton)
 
-**Modifiers:** [`Click`](../modifiers/buttons.md#click), [`Command`](../modifiers/buttons.md#command), [`Delay`](../modifiers/buttons.md#delay), [`Interval`](../modifiers/buttons.md#interval), [`Set`](../modifiers/native-properties.md#set)
+**Modifiers:** [`Click`](../modifiers/shared-controls.md#click), [`Command`](../modifiers/buttons.md#command), [`Delay`](../modifiers/buttons.md#delay), [`Interval`](../modifiers/buttons.md#interval), [`Set`](../modifiers/native-properties.md#set)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -106,7 +106,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`SplitButton`](../factories/buttons.md#splitbutton)
 
-**Modifiers:** [`AccentButton`](../modifiers/buttons.md#accentbutton), [`Click`](../modifiers/buttons.md#click), [`Set`](../modifiers/native-properties.md#set), [`SubtleButton`](../modifiers/buttons.md#subtlebutton)
+**Modifiers:** [`AccentButton`](../modifiers/buttons.md#accentbutton), [`Click`](../modifiers/shared-controls.md#click), [`Set`](../modifiers/native-properties.md#set), [`SubtleButton`](../modifiers/buttons.md#subtlebutton)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |

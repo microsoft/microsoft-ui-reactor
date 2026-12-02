@@ -44,6 +44,34 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `handler` | `Action<bool?>?` |  |
 
+## `Click`
+
+```csharp
+SettingsCardElement Click(this SettingsCardElement el, Action? handler)
+ButtonElement Click(this ButtonElement el, Action? handler)
+HyperlinkButtonElement Click(this HyperlinkButtonElement el, Action? handler)
+RepeatButtonElement Click(this RepeatButtonElement el, Action? handler)
+SplitButtonElement Click(this SplitButtonElement el, Action? handler)
+```
+
+Declared in `ElementExtensions`, `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
+
+| Overload | Description |
+| --- | --- |
+| `Click(SettingsCardElement, Action?)` | Wires the click handler (sets [`SettingsCardElement.OnClick`](../elements/settings.md#settingscardelement)), which makes the card clickable. Passing `null` clears it; a card made from a [`Command`](../input/Command.md) stays clickable through its command. |
+| `Click(ButtonElement, Action?)` | Wires a click handler (sets [`ButtonElement.OnClick`](../elements/buttons.md#buttonelement)). Passing `null` clears any existing handler. |
+| `Click(HyperlinkButtonElement, Action?)` | Wires a click handler (sets [`HyperlinkButtonElement.OnClick`](../elements/buttons.md#hyperlinkbuttonelement)). Passing `null` clears. |
+| `Click(RepeatButtonElement, Action?)` | Wires a click handler that fires repeatedly while held. Passing `null` clears. |
+| `Click(SplitButtonElement, Action?)` | Wires the primary-button click handler. Passing `null` clears. |
+
+**Applies to:** [`SettingsCardElement`](../elements/settings.md#settingscardelement), [`ButtonElement`](../elements/buttons.md#buttonelement), [`HyperlinkButtonElement`](../elements/buttons.md#hyperlinkbuttonelement), [`RepeatButtonElement`](../elements/buttons.md#repeatbuttonelement), [`SplitButtonElement`](../elements/buttons.md#splitbuttonelement).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `handler` | `Action?` |  |
+
 ## `Closed`
 
 ```csharp
@@ -135,6 +163,28 @@ Declared in `ElementExtensions`.
 | `IsCheckedChanged(ToggleSplitButtonElement, Action<bool>?)` | Wires the toggle-state-changed handler for the primary button. Passing `null` clears. |
 
 **Applies to:** [`CheckBoxElement`](../elements/input.md#checkboxelement), [`RadioButtonElement`](../elements/input.md#radiobuttonelement), [`ToggleButtonElement`](../elements/buttons.md#togglebuttonelement), [`ToggleSplitButtonElement`](../elements/buttons.md#togglesplitbuttonelement).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `handler` | `Action<bool>?` |  |
+
+## `IsExpandedChanged`
+
+```csharp
+SettingsExpanderElement IsExpandedChanged(this SettingsExpanderElement el, Action<bool>? handler)
+ExpanderElement IsExpandedChanged(this ExpanderElement el, Action<bool>? handler)
+```
+
+Declared in `ElementExtensions`, `SettingsElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
+
+| Overload | Description |
+| --- | --- |
+| `IsExpandedChanged(SettingsExpanderElement, Action<bool>?)` | Wires the expand-state-changed handler of a settings expander. Passing `null` clears. |
+| `IsExpandedChanged(ExpanderElement, Action<bool>?)` | Wires the expand-state-changed handler. Passing `null` clears. |
+
+**Applies to:** [`SettingsExpanderElement`](../elements/settings.md#settingsexpanderelement), [`ExpanderElement`](../elements/layout.md#expanderelement).
 
 **Parameters**
 

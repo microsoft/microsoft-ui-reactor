@@ -41,32 +41,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `state` | `bool?` |  |
 
-## `Click`
-
-```csharp
-ButtonElement Click(this ButtonElement el, Action? handler)
-HyperlinkButtonElement Click(this HyperlinkButtonElement el, Action? handler)
-RepeatButtonElement Click(this RepeatButtonElement el, Action? handler)
-SplitButtonElement Click(this SplitButtonElement el, Action? handler)
-```
-
-Declared in `ElementExtensions`.
-
-| Overload | Description |
-| --- | --- |
-| `Click(ButtonElement, Action?)` | Wires a click handler (sets [`ButtonElement.OnClick`](../elements/buttons.md#buttonelement)). Passing `null` clears any existing handler. |
-| `Click(HyperlinkButtonElement, Action?)` | Wires a click handler (sets [`HyperlinkButtonElement.OnClick`](../elements/buttons.md#hyperlinkbuttonelement)). Passing `null` clears. |
-| `Click(RepeatButtonElement, Action?)` | Wires a click handler that fires repeatedly while held. Passing `null` clears. |
-| `Click(SplitButtonElement, Action?)` | Wires the primary-button click handler. Passing `null` clears. |
-
-**Applies to:** [`ButtonElement`](../elements/buttons.md#buttonelement), [`HyperlinkButtonElement`](../elements/buttons.md#hyperlinkbuttonelement), [`RepeatButtonElement`](../elements/buttons.md#repeatbuttonelement), [`SplitButtonElement`](../elements/buttons.md#splitbuttonelement).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `handler` | `Action?` |  |
-
 ## `Command`
 
 ```csharp

@@ -3,7 +3,8 @@ name: reactor-advanced
 description: >
   Reactor.Advanced Win2D canvases: choosing Win2DCanvas, Win2DAnimatedCanvas,
   or Win2DVirtualCanvas; using UseDrawState, UseCanvasResources, and
-  UseDrawCommand; and following Win2D threading/device-loss rules.
+  UseDrawCommand; following Win2D threading/device-loss rules; and the
+  Toolkit SettingsCard / SettingsExpander settings rows.
 ---
 
 # Reactor Advanced
@@ -65,3 +66,21 @@ For multiple canvases, use `.UseSharedDevice()` on the elements to share a singl
 ## Performance proof
 
 The Particle Storm sample (`samples/apps/particle-storm/`) is the canonical pattern: pure Reactor chrome controls parameters; `Win2DAnimatedCanvas` renders the hot particle path; `UseDrawState` holds the particle buffers; `UseCanvasResources` owns sprites and other device resources.
+
+## Settings cards
+
+`Microsoft.UI.Reactor.Advanced` also ships the Windows Community Toolkit's `SettingsCard` and `SettingsExpander` (issue #1505). Import `using Microsoft.UI.Reactor.Advanced;` and `using static Microsoft.UI.Reactor.Advanced.Factories;`.
+
+```csharp
+SettingsExpander("Display", description: "Brightness and scale", icon: FontIcon("\uE7F4"),
+    content: ComboBox(["100%", "125%"], scale, setScale),
+    isExpanded: open, onIsExpandedChanged: setOpen,
+    items: [
+        SettingsCard("Brightness", content: Slider(brightness, 0, 100, setBrightness)),
+        SettingsCard("Storage", description: "Free up space", onClick: OpenStorage),
+    ]);
+```
+
+- Pass a string header: the Toolkit names the content and a clickable card from it. An `Element` header (rich content) needs `.AutomationName(...)` on a clickable card and on its content.
+- `onClick` or `SettingsCard(command)` makes the card a button with a chevron (`.ActionIcon`, `.ActionIconVisible`), and UI Automation can invoke it.
+- `.ContentAlignment(SettingsCardContentAlignment.Vertical)` (or `Left`), `.ItemsHeader`, `.ItemsFooter`, and `.Set(card => ...)` for any other Toolkit property.

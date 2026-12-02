@@ -90,24 +90,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `mode` | `ScrollingScrollMode` or `ScrollMode` |  |
 
-## `IsExpandedChanged`
-
-Wires the expand-state-changed handler. Passing `null` clears.
-
-```csharp
-ExpanderElement IsExpandedChanged(this ExpanderElement el, Action<bool>? handler)
-```
-
-Declared in `ElementExtensions`.
-
-**Applies to:** [`ExpanderElement`](../elements/layout.md#expanderelement).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `handler` | `Action<bool>?` |  |
-
 ## `LightDismissOverlayMode`
 
 How the light-dismiss overlay reacts to taps in Overlay mode.

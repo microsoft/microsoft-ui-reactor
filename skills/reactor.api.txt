@@ -6613,6 +6613,11 @@ DataGrid<T>(IDataSource<T> source, IReadOnlyList<FieldDescriptor> columns, TypeR
 DataGrid<T>(IDataSource<T> source, TypeRegistry registry, Func<FieldDescriptor, FieldDescriptor> columnOverrides = null, SelectionMode selectionMode = SelectionMode.None, Action<IReadOnlySet<RowKey>> onSelectionChanged = null, Func<RowKey, T, Task> onRowChanged = null, double? rowHeight = 40, bool editable = false, EditMode editMode = EditMode.Cell, Element loadingTemplate = null, Element emptyTemplate = null) → ComponentElement<DataGridElement<T>>
 Markdown(string markdown) → Element
 Markdown(string markdown, MarkdownOptions options) → Element
+SettingsCard(Command command) → SettingsCardElement
+SettingsCard(Element header, Element description = null, IconData icon = null, Element content = null, Action onClick = null) → SettingsCardElement
+SettingsCard(string header, string description = null, IconData icon = null, Element content = null, Action onClick = null) → SettingsCardElement
+SettingsExpander(Element header, Element description = null, IconData icon = null, Element content = null, Optional<bool> isExpanded = default, Action<bool> onIsExpandedChanged = null, Element[] items = null) → SettingsExpanderElement
+SettingsExpander(string header, string description = null, IconData icon = null, Element content = null, Optional<bool> isExpanded = default, Action<bool> onIsExpandedChanged = null, Element[] items = null) → SettingsExpanderElement
 Win2DAnimatedCanvas(Action<CanvasAnimatedUpdateEventArgs, object> onUpdate, Action<CanvasDrawingSession, CanvasAnimatedDrawEventArgs, object> onDraw, object drawState = null, bool isPaused = false) → Win2DAnimatedCanvasElement
 Win2DCanvas(Action<CanvasDrawingSession, CanvasDrawEventArgs> onDraw, Func<CanvasControl, Task> onCreateResources, object redrawKey = null) → Win2DCanvasElement
 Win2DCanvas(Action<CanvasDrawingSession, CanvasDrawEventArgs> onDraw, object redrawKey = null) → Win2DCanvasElement
@@ -6643,6 +6648,16 @@ DockManager.ToolWindowClosed(Action<DockToolWindowClosedEventArgs> handler) → 
 DockManager.ToolWindowClosing(Action<DockToolWindowClosingEventArgs> handler) → DockManager
 DockManager.ToolWindowHidden(Action<DockToolWindowHiddenEventArgs> handler) → DockManager
 DockManager.ToolWindowHiding(Action<DockToolWindowHidingEventArgs> handler) → DockManager
+SettingsCardElement.ActionIcon(IconData icon) → SettingsCardElement
+SettingsCardElement.ActionIconToolTip(string toolTip) → SettingsCardElement
+SettingsCardElement.ActionIconVisible(bool visible) → SettingsCardElement
+SettingsCardElement.Click(Action handler) → SettingsCardElement
+SettingsCardElement.ContentAlignment(SettingsCardContentAlignment alignment) → SettingsCardElement
+SettingsCardElement.Set(Action<SettingsCard> configure) → SettingsCardElement
+SettingsExpanderElement.IsExpandedChanged(Action<bool> handler) → SettingsExpanderElement
+SettingsExpanderElement.ItemsFooter(Element footer) → SettingsExpanderElement
+SettingsExpanderElement.ItemsHeader(Element header) → SettingsExpanderElement
+SettingsExpanderElement.Set(Action<SettingsExpander> configure) → SettingsExpanderElement
 Win2DAnimatedCanvasElement.ClearColor(Color color) → Win2DAnimatedCanvasElement
 Win2DAnimatedCanvasElement.Paused(bool paused = true) → Win2DAnimatedCanvasElement
 Win2DAnimatedCanvasElement.Set(Action<CanvasAnimatedControl> setter) → Win2DAnimatedCanvasElement
@@ -6671,6 +6686,7 @@ RenderContext.UsePane() → DockPaneInfo
 
 ## Advanced enums (public, under Microsoft.UI.Reactor.*)
 
+SettingsCardContentAlignment { Right, Left, Vertical }
 ChartAxisType { X, Y }
 DashStyle { Solid, Dash4_2, Dash2_2, Dash6_2_2_2, Dash8_4, Dash1_1 }
 MarkerShape { Circle, Square, Triangle, Diamond, Plus, Cross, Star, Hexagon }
@@ -8298,6 +8314,47 @@ int Depth { get; }
 int Height { get; }
 string Id { get; init; }
 string Label { get; set; }
+
+### record SettingsCardElement
+new(string Header, string Description = null, IconData Icon = null, Element Content = null, Action OnClick = null)
+Action OnClick { get; init; }
+Command Command { get; init; }
+Element Content { get; init; }
+Element DescriptionContent { get; init; }
+Element HeaderContent { get; init; }
+IconData ActionIcon { get; init; }
+IconData Icon { get; init; }
+SettingsCardContentAlignment ContentAlignment { get; init; }
+bool IsActionIconVisible { get; init; }
+string ActionIconToolTip { get; init; }
+string Description { get; init; }
+string Header { get; init; }
+Deconstruct(ref string Header, ref string Description, ref IconData Icon, ref Element Content, ref Action OnClick) → void
+Equals(Element other) → bool
+Equals(SettingsCardElement other) → bool
+Equals(object obj) → bool
+GetHashCode() → int
+ToString() → string
+
+### record SettingsExpanderElement
+new(string Header, string Description = null, IconData Icon = null, Element Content = null, Optional<bool> IsExpanded = default, Action<bool> OnIsExpandedChanged = null, Element[] Items = null)
+Action<bool> OnIsExpandedChanged { get; init; }
+Element Content { get; init; }
+Element DescriptionContent { get; init; }
+Element HeaderContent { get; init; }
+Element ItemsFooter { get; init; }
+Element ItemsHeader { get; init; }
+Element[] Items { get; init; }
+IconData Icon { get; init; }
+Optional<bool> IsExpanded { get; init; }
+string Description { get; init; }
+string Header { get; init; }
+Deconstruct(ref string Header, ref string Description, ref IconData Icon, ref Element Content, ref Optional<bool> IsExpanded, ref Action<bool> OnIsExpandedChanged, ref Element[] Items) → void
+Equals(Element other) → bool
+Equals(SettingsExpanderElement other) → bool
+Equals(object obj) → bool
+GetHashCode() → int
+ToString() → string
 
 ### static class StackGenerator
 Create<T>() → StackGenerator<T>

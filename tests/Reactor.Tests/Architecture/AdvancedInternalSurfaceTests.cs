@@ -120,7 +120,16 @@ public class AdvancedInternalSurfaceTests
         // ── Known gaps (see the GetAttached/SetAttached note above) ───────────
         "member: Microsoft.UI.Reactor.Core.Element::GetAttached",
         "member: Microsoft.UI.Reactor.Core.Element::SetAttached",
-        "member: Microsoft.UI.Reactor.ElementExtensions::OnUpdateAdd");
+        "member: Microsoft.UI.Reactor.ElementExtensions::OnUpdateAdd",
+
+        // ── Toolkit settings cards (issue #1505) ─────────────────────────────────
+        // SettingsCard(Element header, ...) renders a plain TextBlock("x") as the native
+        // string header (so the Toolkit names the card and its content from it). Telling
+        // "plain" from styled text needs the TextBlock prop diff and the call-site-only
+        // extras test the reconciler uses; there is no public "is this unstyled text" API.
+        "member: Microsoft.UI.Reactor.Core.Element::HasBehavioralExtras",
+        "member: Microsoft.UI.Reactor.Core.TextBlockElement::DiffProps",
+        "type: Microsoft.UI.Reactor.Core.TextPropChanged");
 
     [Fact]
     [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("SingleFile", "IL3000", Justification = "Test-only: reads the on-disk Location of Microsoft.UI.Reactor.dll / Microsoft.UI.Reactor.Advanced.dll to feed the metadata scanner (PEReader). IL3000 only affects single-file publish (Location is empty there); this metadata-scanning test cannot run single-file and this host is not single-file-published. Behaviour-neutral.")]

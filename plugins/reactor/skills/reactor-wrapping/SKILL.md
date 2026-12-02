@@ -20,6 +20,10 @@ handler, or registration code.**
 
 ## The whole feature in one example
 
+> `SettingsCard` and `SettingsExpander` already ship in `Microsoft.UI.Reactor.Advanced`
+> (`using static Microsoft.UI.Reactor.Advanced.Factories;`): use those rather than wrapping them
+> again. The example below shows the generator on the same control.
+
 ```csharp
 using Microsoft.UI.Reactor.Wrappers;   // the [Wrap*] authoring attributes
 
@@ -104,7 +108,8 @@ All live in `Microsoft.UI.Reactor.Wrappers`. All are repeatable unless noted.
 | `[WrapLifecycle(nameof(Start), OnUnmounted = nameof(Stop))]` | run a `static void M(TControl)` on mount/unmount for imperative controls (`CameraPreview.StartAsync`) — **no call-site boilerplate**. |
 | `[WrapPanelChildren(PerChild = …)]` | wire per-child attached props (`Grid.SetRow`, `Canvas.SetLeft`) onto a panel; `AfterAll` for two-pass (RelativePanel). |
 | `[WrapManual("P")]` + `static partial Customize(d)` | hand-chain one entry the generator can't infer while it still generates the rest. |
-| `[WrapElementSlot("Prop", ControlProperty = "…")]` | auto-wire a **secondary single-element slot** that writes a dedicated control property (`TabView.TabStripHeader`, `SettingsCard.HeaderIcon`) — mounts via `ctx.MountChild`, updates via state-preserving `ctx.ReconcileChild`, and terminally unmounts the child before detaching it, independently of the descriptor author's `OnUnmount`. When no slot element is declared, the control's constructor default is left untouched. Use `ControlProperty=` when the element-facing name differs from the control property. The control property must be public-settable and `object`/`UIElement`-typed. For the **primary** child use `[WrapContent]`; for a slot that shares a control prop with a string fallback (`Expander.Header`) stay manual. |
+| `[WrapElementSlot("Prop", ControlProperty = "…")]` | auto-wire a **secondary single-element slot** that writes a dedicated control property (`TabView.TabStripHeader`, `SettingsCard.HeaderIcon`) — mounts via `ctx.MountChild`, updates via state-preserving `ctx.ReconcileChild`, and terminally unmounts the child before detaching it, independently of the descriptor author's `OnUnmount`. When no slot element is declared, the control's constructor default is left untouched. Use `ControlProperty=` when the element-facing name differs from the control property. The control property must be public-settable and `object`/`UIElement`-typed. For the **primary** child use `[WrapContent]`. For a slot that shares an `object` control prop with a string (`SettingsCard.Header`), add `TextProperty = "HeaderText"`: the element wins, otherwise the string is written natively, so the control keeps its own string-only behavior (accessible names). Full-wrapper mode declares the text property and a factory parameter for it. |
+| `[GenerateReactorDescriptor(typeof(T), RegisterAssembly = true)]` | keep a **hand-written** record (your own API and factories) and generate only its descriptor and registration. `RegisterAssembly = true` registers a third-party control's XAML metadata, also when `T` is your own subclass of that control (the descriptor is then `internal` if `T` is). Microsoft.UI.Reactor.Advanced's `SettingsCard` / `SettingsExpander` are built this way. |
 | `[WrapPolymorphic(nameof(Resolve))]` / `[WrapDecorator(nameof(Create))]` | controls whose concrete type is chosen at runtime, or that need a fully custom mount/update/unmount lifecycle (emit an `IDecoratorElementHandler`, not a descriptor). |
 
 ### Imperative control (lifecycle) — paste-ready
@@ -160,8 +165,9 @@ parameterless ctor) · `…002` (bad Include/Exclude name) · `…003`/`…004`
 `…009`/`…010` (WrapEvent target / arg) · `…011` (WrapLifecycle method) · `…012` (two
 controlled props share one control) · `…013` (WrapElementSlot control property
 missing/not-settable — set `ControlProperty=`) · `…014` (WrapElementSlot control
-property not `UIElement`-assignable) · `…015` (WrapElementSlot slot name not a valid
-identifier). Run `mur check <path>` — it surfaces these
+property not `UIElement`-assignable) · `…015` (WrapElementSlot slot or text name not a valid
+identifier) · `…016` (XAML metadata provider needs explicit registration) · `…017`
+(WrapElementSlot `TextProperty` on a control property that is not `object`). Run `mur check <path>` — it surfaces these
 with skill pointers.
 
 ## When to drop to a hand-written descriptor

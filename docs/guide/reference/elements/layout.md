@@ -75,7 +75,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`Expander`](../factories/layout.md#expander)
 
-**Modifiers:** [`ContentTransitions`](../modifiers/animation.md#contenttransitions), [`Direction`](../modifiers/layout.md#direction), [`HeaderContent`](../modifiers/layout.md#headercontent), [`IsExpandedChanged`](../modifiers/layout.md#isexpandedchanged), [`Set`](../modifiers/native-properties.md#set)
+**Modifiers:** [`ContentTransitions`](../modifiers/animation.md#contenttransitions), [`Direction`](../modifiers/layout.md#direction), [`HeaderContent`](../modifiers/layout.md#headercontent), [`IsExpandedChanged`](../modifiers/shared-controls.md#isexpandedchanged), [`Set`](../modifiers/native-properties.md#set)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
