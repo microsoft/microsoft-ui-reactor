@@ -286,7 +286,14 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // — the control event is typed and the record's On{Event} callback is
         // Action<T> (or Action<T1,T2,…>): project args.{Arg}(s) (or the whole args
         // when neither is set) into the callback (spec 058 §15 / P5.6).
+        // `Enables` names the bool property the event needs turned on (issue #1794); an
+        // empty string opts the event out of the Is{Event}Enabled convention. An
+        // Enables-only attribute leaves the callback shape to auto-discovery, unless
+        // another [WrapEvent] on the same event states one.
         var eventArgs = new Dictionary<string, string[]?>();
+        var eventEnables = new Dictionary<string, string>();
+        var enablesOnly = new HashSet<string>();
+        var shapedEvents = new HashSet<string>();
         var weSymbol = compilation.GetTypeByMetadataName("Microsoft.UI.Reactor.Wrappers.WrapEventAttribute");
         if (weSymbol is not null)
         {
@@ -296,18 +303,32 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 if (a.ConstructorArguments.Length < 1 || a.ConstructorArguments[0].Value is not string en) continue;
                 string? single = null;
                 string[]? multi = null;
+                string? enables = null;
                 foreach (var na in a.NamedArguments)
                 {
                     if (na.Key == "Arg" && na.Value.Value is string s) single = s;
                     else if (na.Key == "Args" && !na.Value.Values.IsDefaultOrEmpty)
                         multi = na.Value.Values.Select(v => v.Value as string).Where(x => x is not null).Select(x => x!).ToArray();
+                    else if (na.Key == "Enables" && na.Value.Value is string en2) enables = en2;
                 }
+                if (enables is not null)
+                {
+                    eventEnables[en] = enables;
+                    if (single is null && multi is not { Length: > 0 })
+                    {
+                        enablesOnly.Add(en);
+                        if (!eventArgs.ContainsKey(en)) eventArgs[en] = null;
+                        continue;
+                    }
+                }
+                shapedEvents.Add(en);
                 // Args[] takes precedence; else single Arg; else null (whole args).
                 eventArgs[en] = multi is { Length: > 0 } ? multi
                     : single is not null ? new[] { single }
                     : null;
             }
         }
+        enablesOnly.ExceptWith(shapedEvents);
 
         // [WrapManual("Prop")] — the author handles this prop manually in the
         // Customize hook; exclude it from auto-discovery and emit the hook
@@ -395,7 +416,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // them. Discover the full control surface (empty skip-set), then filter
         // down to the record's real members below.
         var collectAuthorDeclared = descriptorOnly ? ImmutableHashSet<string>.Empty : authorDeclared;
-        var (props, contentProp, panelChildren, items, events) = CollectMembers(control, autoDiscover, include, exclude, collectAuthorDeclared, overrides, aliases, forceOneWay, wrapContent, convert, eventArgs, deferredControlled, suppressDp: descriptorOnly);
+        var (props, contentProp, panelChildren, items, events) = CollectMembers(control, autoDiscover, include, exclude, collectAuthorDeclared, overrides, aliases, forceOneWay, wrapContent, convert, eventArgs, enablesOnly, deferredControlled, suppressDp: descriptorOnly);
 
         // Full-wrapper ergonomics: drop any discovered prop whose name is already a
         // generic element modifier on the Reactor `Element` base (Padding, Width,
@@ -499,6 +520,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                         : p).ToImmutableArray();
         }
 
+        props = PairEnablingEvents(props, events, eventEnables, convention: !descriptorOnly);
+
         var ns = element.ContainingNamespace.IsGlobalNamespace
             ? null
             : element.ContainingNamespace.ToDisplayString();
@@ -552,6 +575,46 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             .ToImmutableHashSet();
     }
 
+    // Issue #1794: some controls raise an event only while a sibling bool is on
+    // (SettingsCard raises ButtonBase.Click only when IsClickEnabled is true). A
+    // surfaced event names that bool through [WrapEvent(Enables = "…")], or, in
+    // full-wrapper mode, by the Is{Event}Enabled convention. The paired prop's
+    // descriptor entry then writes true while On{Event} is set and the element
+    // leaves the prop unset. Only a one-way, unconverted bool prop pairs.
+    private static ImmutableArray<PropInfo> PairEnablingEvents(
+        ImmutableArray<PropInfo> props,
+        ImmutableArray<EventInfo> events,
+        IReadOnlyDictionary<string, string> explicitEnables,
+        bool convention)
+    {
+        Dictionary<string, List<string>>? enablers = null;
+        foreach (var e in events)
+        {
+            string target;
+            if (explicitEnables.TryGetValue(e.Name, out var named))
+            {
+                if (named.Length == 0) continue;
+                target = named;
+            }
+            else if (convention)
+                target = "Is" + e.Name + "Enabled";
+            else
+                continue;
+
+            enablers ??= new Dictionary<string, List<string>>(System.StringComparer.Ordinal);
+            if (!enablers.TryGetValue(target, out var list))
+                enablers[target] = list = new List<string>();
+            list.Add("On" + e.Name);
+        }
+        if (enablers is null) return props;
+
+        return props.Select(p =>
+            !p.Controlled && p.Convert is null && p.ValueType == "bool" &&
+            enablers.TryGetValue(p.ControlProp, out var callbacks)
+                ? p with { EnabledBy = callbacks.ToImmutableArray() }
+                : p).ToImmutableArray();
+    }
+
     private static bool IsValidTarget(INamedTypeSymbol control, Compilation compilation)
     {
         if (control.TypeKind != TypeKind.Class || control.IsStatic || control.IsAbstract) return false;
@@ -585,6 +648,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         string? wrapContent,
         ISet<string> convert,
         IReadOnlyDictionary<string, string[]?> eventArgs,
+        ISet<string> enablesOnly,
         ISet<string> deferredControlled,
         bool suppressDp)
     {
@@ -779,6 +843,9 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             var argsType = del.DelegateInvokeMethod?.Parameters is { Length: 2 } aps ? aps[1].Type : null;
             var autoTyped = !suppressDp && (isTyped || isEventHandlerOfT)
                 && argsType is not null && !IsUninterestingArgs(argsType);
+            // An Enables-only [WrapEvent] keeps the signature the event would get without it.
+            if (hasWrapEvent && enablesOnly.Contains(evt.Name) && (isRouted || isTyped || autoTyped))
+                hasWrapEvent = false;
 
             if (isRouted || isTyped || hasWrapEvent || autoTyped)
             {
@@ -1425,7 +1492,9 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             }
             else
             {
-                sb.AppendLine($"    /// <summary>Maps <c>{controlName}.{p.Name}</c>.</summary>");
+                sb.AppendLine(p.EnabledBy.IsDefaultOrEmpty
+                    ? $"    /// <summary>Maps <c>{controlName}.{p.Name}</c>.</summary>"
+                    : $"    /// <summary>Maps <c>{controlName}.{p.Name}</c>. When unset, <c>true</c> is written while {string.Join(" or ", p.EnabledBy.Select(cb => $"<c>{cb}</c>"))} is set.</summary>");
                 sb.AppendLine($"    public {p.ElementType} {p.Name} {{ get; init; }}");
             }
         }
@@ -1633,6 +1702,22 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine($"            unsubscribe: static (fe, h) => {{ }},");
                 sb.AppendLine($"            callback:    static e => e.On{p.Name}Changed,");
                 sb.Append($"            readBack:    static c => c.{p.ControlProp})");
+            }
+            else if (!p.EnabledBy.IsDefaultOrEmpty)
+            {
+                // Issue #1794: the prop gates an event. While any enabling On{Event} is
+                // set, an unset prop projects true; an explicitly supplied value wins.
+                var present = string.Join(" || ", p.EnabledBy.Select(cb => $"e.{cb} is not null"));
+                const string Opt = "global::Microsoft.UI.Reactor.Optional<bool>";
+                if (p.Unconditional)
+                    sb.Append($"        .OneWay<bool>(static e => e.{p.Name} || {present}, static (c, v) => c.{p.ControlProp} = v)");
+                else if (p.Dp is not null)
+                {
+                    var explicitValue = descriptorOnly ? $"{Opt}.Of(e.{p.Name}.Value)" : $"e.{p.Name}";
+                    sb.Append($"        .OneWay<bool>(static e => e.{p.Name}.HasValue ? {explicitValue} : ({present}) ? {Opt}.Of(true) : {Opt}.Unset, static (c, v) => c.{p.ControlProp} = v, {p.Dp})");
+                }
+                else
+                    sb.Append($"        .OneWayConditional<bool>(static e => e.{p.Name} ?? true, static (c, v) => c.{p.ControlProp} = v, static e => e.{p.Name}.HasValue || {present})");
             }
             else if (p.Unconditional)
             {
@@ -1901,7 +1986,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         bool Unconditional = false,
         bool Deferred = false,
         string? ControlledDelegate = null,
-        ImmutableArray<string> ChangedDelegates = default);
+        ImmutableArray<string> ChangedDelegates = default,
+        ImmutableArray<string> EnabledBy = default);
 
     private sealed record EventInfo(string Name, string DelegateType, bool Typed = false, ImmutableArray<string> ArgProperties = default, ImmutableArray<string> ArgTypes = default, string NativeArgsType = "object");
 

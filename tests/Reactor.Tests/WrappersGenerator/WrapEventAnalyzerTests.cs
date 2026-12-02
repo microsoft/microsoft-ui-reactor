@@ -10,7 +10,8 @@ namespace Microsoft.UI.Reactor.Tests.WrappersGenerator;
 /// Tests for <see cref="WrapEventAnalyzer"/> — REACTORGEN009 (the
 /// <c>[WrapEvent]</c> event name is not a public event of the control) and
 /// REACTORGEN010 (an <c>Arg</c>/<c>Args</c> entry is not a public property of the
-/// event's argument type). Catches author typos at the attribute site instead of
+/// event's argument type) and REACTORGEN017 (<c>Enables</c> is not a public settable
+/// <c>bool</c> property of the control). Catches author typos at the attribute site instead of
 /// as a cryptic generated-code error.
 /// </summary>
 public class WrapEventAnalyzerTests
@@ -35,6 +36,7 @@ namespace Microsoft.UI.Reactor.Wrappers
         public WrapEventAttribute(string eventName) { }
         public string? Arg { get; set; }
         public string[]? Args { get; set; }
+        public string? Enables { get; set; }
     }
 }
 public sealed class FailedArgs { public string Error { get; set; } public int Code { get; set; } }
@@ -42,6 +44,9 @@ public sealed class FailedArgs { public string Error { get; set; } public int Co
 public class Ctl
 {
     public event EventHandler<FailedArgs> Failed;
+    public bool IsFailedEnabled { get; set; }
+    public bool IsReadOnlyFlag { get; }
+    public int Count { get; set; }
 }
 #pragma warning restore CS0067
 ";
@@ -93,5 +98,25 @@ partial class CtlElement { }
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(Ctl))]
 [{|REACTORGEN009:Microsoft.UI.Reactor.Wrappers.WrapEvent(""Ghost"")|}]
 partial class CtlElement { }
+");
+
+    [Fact]
+    public Task Settable_Bool_Enables_And_Empty_OptOut_Are_Clean() => Verify(@"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Ctl))]
+[Microsoft.UI.Reactor.Wrappers.WrapEvent(""Failed"", Enables = ""IsFailedEnabled"")]
+partial class CtlElement { }
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Ctl))]
+[Microsoft.UI.Reactor.Wrappers.WrapEvent(""Failed"", Enables = """")]
+partial class OptOutElement { }
+");
+
+    [Theory]
+    [InlineData("Missing")]
+    [InlineData("IsReadOnlyFlag")]
+    [InlineData("Count")]
+    public Task Enables_Not_A_Settable_Bool_Errors_REACTORGEN017(string enables) => Verify($@"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Ctl))]
+[{{|REACTORGEN017:Microsoft.UI.Reactor.Wrappers.WrapEvent(""Failed"", Enables = ""{enables}"")|}}]
+partial class CtlElement {{ }}
 ");
 }

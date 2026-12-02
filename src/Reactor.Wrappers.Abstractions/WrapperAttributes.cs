@@ -241,6 +241,16 @@ namespace Microsoft.UI.Reactor.Wrappers
         /// (e.g. <c>new[]{ "SourcePageType", "Exception" }</c> → <c>Action&lt;Type,Exception&gt;</c>).
         /// Takes precedence over <see cref="Arg"/>.</summary>
         public string[]? Args { get; set; }
+
+        /// <summary>Names the control's <c>bool</c> property that must be on for the event to fire
+        /// (e.g. <c>Enables = "IsClickEnabled"</c>). While <c>On{Event}</c> is set and the element leaves
+        /// that property unset, the generated descriptor writes <c>true</c>; an explicitly supplied value
+        /// wins. Without this, a surfaced event pairs with a public settable <c>bool Is{Event}Enabled</c>
+        /// by convention in full-wrapper mode. Set it to an empty string to turn the pairing off.
+        /// <para>When this is the only setting, the attribute does not change the <c>On{Event}</c>
+        /// callback's shape: an event the generator already surfaces keeps its signature. To pass the
+        /// whole args as well, add a separate bare <c>[WrapEvent("Event")]</c>.</para></summary>
+        public string? Enables { get; set; }
     }
 
     /// <summary>Spec 058 §15 (P5.19) — declares an <b>attached-property panel</b>. The generator
