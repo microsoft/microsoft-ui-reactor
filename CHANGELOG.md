@@ -308,6 +308,14 @@ Conventions for contributors:
 
 ### Fixed
 
+- RichTextBlock scroll anchors discard unreachable intent after a bounded recovery
+  episode that overlapping edits cannot extend. Expiry is checked before rearming or
+  restoring, so later growth after a quiet period cannot replay an old offset.
+  Deferred work from older arms or pooled renters cannot alter the current arm.
+  Fresh arms refresh their offset/extent baseline; active overlapping arms retain
+  clamp-filtered intent (issue #718). See the
+  [design and validation notes](docs/research/rich-text-scroll-anchor-hardening.md).
+
 - Samples built from source now compile Reactor source mapping whenever an app using the
   package would, which by default means Debug builds, so DevTools shows the C# line that
   created each element (spec 010). `samples/Directory.Build.targets` wires

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -19,38 +20,40 @@ namespace Microsoft.UI.Reactor.Core;
 // as "the scroll position jumps to the top whenever I touch an inline control".
 //
 // Reactor's incremental UpdateRichTextBlocks is correct (no remount). The fix here
-// is invisible to authors: ScrollViewer(RichTextBlock(...)) "Just Works". Before a
-// RichTextBlock that hosts inline UI is mutated we arm an anchor on the nearest
+// is invisible to authors: ScrollViewer(RichTextBlock(...)) "Just Works". After a
+// RichTextBlock that hosts inline UI is mutated, before yielding, we arm the nearest
 // ancestor scroll host; after layout settles we restore the user's real offset if
 // the content recovered. Five mechanisms — learned from the hand-rolled prototype —
 // are ALL load-bearing (see the numbered notes inline below).
 //
-// This anchor is the reactive mitigation. The ROOT cause (issue #717) is not a
-// standalone WinUI defect: the transient RemoveEmbeddedElements re-measure coalesces
-// invisibly in pure WinUI, but Reactor's reconcile applies the document mutation and
-// returns to the dispatcher, letting the compositor commit the collapsed frame before
-// the inline UI re-attaches — and the (correct) scroll host clamps against it. The
-// primary fix lives alongside this file in PinExtentAcrossInlineUiMutation (below):
-// after an inline-UI-bearing block is mutated, UpdateRichTextBlocks pins the block's
-// MinHeight to its full pre-collapse height (releasing it a few frames later) so the
-// transient collapse can never shrink the scroll host's extent and there is no clamp.
-// With that in place this anchor degrades to a belt-and-suspenders safety net. See
-// microsoft/microsoft-ui-reactor#487 (mitigation) and #717 (root-cause fix) for the
-// full diagnosis.
+// This anchor is the reactive mitigation from #649. #717's proposed synchronous
+// coalescing fix was disproved and superseded by #720's MinHeight extent pin.
+// The mechanism described above records the historical diagnosis: the natural
+// drift is not currently reproducible, even on a pre-#649 build without either
+// mitigation. #718 retains and hardens the anchor's state and callback lifetime;
+// it does not establish that the original live symptom is cured. The extent pin
+// remains defense-in-depth alongside it. See
+// docs/research/rich-text-scroll-anchor-hardening.md for the decision, runtime
+// contract and controlled regression evidence.
 public sealed partial class Reconciler
 {
     // Mechanism #1 — per-scroll-host state keyed off the host instance via an
     // attached DP (matching ReactorAttached.StateProperty), NOT a captured
     // closure local (which would be reset on every render) and NOT a
     // ConditionalWeakTable (whose GC timing is unreliable for layout state).
-    private sealed class RichTextScrollAnchorState
+    internal sealed class RichTextScrollAnchorState
     {
         public bool Wired;            // Mechanism #2 — one-time wiring guard.
-        public bool Armed;            // Set just before a mutation; gates restore.
+        public int CommittedOffsetEvents; // Test observation of lifetime-wired ViewChanged calls.
+        public bool Armed;            // Set before yielding after a mutation; gates restore.
         public bool RestorePending;   // Single in-flight deferred restore.
         public bool SawClamp;         // True once we've observed the clamp (drift) this arm.
         public int RestoreAttempts;   // Bounded self-retry counter (mechanism #5).
         public int PreClampWaits;     // Bounded passes spent armed-but-not-yet-clamped.
+        public int RecoveryWaits;     // Bounded passes whose extent cannot hold the intent.
+        public long Generation;      // Invalidates callbacks from a previous arm or renter.
+        public long ArmedAt;          // Monotonic deadline, also checked before deferred writes.
+        public long UnreachableSince; // First unreachable sample; survives overlapping arms.
         public double Intended = double.NaN;            // User's last committed offset.
         public double LastScrollableHeight = double.NaN; // Full (pre-clamp) content height.
     }
@@ -79,9 +82,15 @@ public sealed partial class Reconciler
     // post-arm layout pass, so this is effectively never reached; it only exists so
     // an arm that never sees a clamp (e.g. the mutation didn't actually shrink the
     // block) eventually releases instead of staying armed forever.
-    private const int MaxPreClampWaits = 64;
+    internal const int MaxPreClampWaits = 64;
+    internal const int MaxRecoveryWaits = 64;
 
-    private static RichTextScrollAnchorState GetAnchorState(FrameworkElement host)
+    // Inline re-measure normally settles within a few frames. The deadline is a
+    // backstop checked on the next arm, layout or deferred restore. Quiet
+    // hosts need no timer: later growth must pass this check before any replay.
+    internal static readonly TimeSpan ScrollAnchorTimeout = TimeSpan.FromSeconds(2);
+
+    internal static RichTextScrollAnchorState GetAnchorState(FrameworkElement host)
     {
         if (host.GetValue(s_richTextScrollAnchorProperty) is RichTextScrollAnchorState s)
             return s;
@@ -92,7 +101,7 @@ public sealed partial class Reconciler
 
     /// <summary>
     /// Issue #487 — invoked from <see cref="UpdateRichTextBlocks"/> immediately
-    /// before the document is mutated. If the block hosts any inline UI and lives
+    /// after the document is mutated, before yielding. If it hosts inline UI and lives
     /// inside a <see cref="WinUI.ScrollViewer"/>/<see cref="WinUI.ScrollView"/>,
     /// arm a scroll anchor on that host so the silent offset clamp WinUI performs
     /// during the inline-UI re-measure is restored once layout settles.
@@ -125,8 +134,8 @@ public sealed partial class Reconciler
         return false;
     }
 
-    // Issue #717 — root-cause fix for the RichTextBlock inline-UI scroll drift that
-    // #487's anchor (above) mitigates reactively.
+    // Issue #720 — extent pin, superseding #717's coalescing proposal.
+    // The trace below records the historical investigation; see #718 status above.
     //
     // Mutating a Run.Text inside an inline-UI-bearing paragraph makes WinUI's text
     // engine re-measure that paragraph from scratch: ParagraphNode::Measure calls
@@ -308,7 +317,7 @@ public sealed partial class Reconciler
         s_inlineUiExtentPins.Remove(rtb);
     }
 
-    private static FrameworkElement? FindAncestorScrollHost(DependencyObject start)
+    internal static FrameworkElement? FindAncestorScrollHost(DependencyObject start)
     {
         var cur = VisualTreeHelper.GetParent(start);
         while (cur is not null)
@@ -328,8 +337,9 @@ public sealed partial class Reconciler
     // would never fire. Detect the clamp (ScrollableHeight decreased AND
     // VerticalOffset pinned to the new max AND previous intent exceeded that new
     // max) and refuse to record it.
-    private static void RecordCommittedOffset(RichTextScrollAnchorState st, double verticalOffset, double scrollableHeight)
+    internal static void RecordCommittedOffset(RichTextScrollAnchorState st, double verticalOffset, double scrollableHeight)
     {
+        st.CommittedOffsetEvents++;
         bool isClamp =
             !double.IsNaN(st.LastScrollableHeight)
             && scrollableHeight < st.LastScrollableHeight - ScrollAnchorEpsilon
@@ -341,6 +351,71 @@ public sealed partial class Reconciler
 
         st.Intended = verticalOffset;
         st.LastScrollableHeight = scrollableHeight;
+        st.RecoveryWaits = 0;
+        st.UnreachableSince = 0;
+    }
+
+    private static void DisarmScrollAnchor(RichTextScrollAnchorState st, bool forgetIntent = false)
+    {
+        st.Generation++;
+        st.Armed = false;
+        st.RestorePending = false;
+        st.SawClamp = false;
+        st.RestoreAttempts = 0;
+        st.PreClampWaits = 0;
+        st.RecoveryWaits = 0;
+        st.UnreachableSince = 0;
+        if (forgetIntent)
+        {
+            st.Intended = double.NaN;
+            st.LastScrollableHeight = double.NaN;
+        }
+    }
+
+    private static void ArmScrollAnchor(
+        RichTextScrollAnchorState st, double verticalOffset, double scrollableHeight)
+    {
+        // Overlapping edits keep the filtered intent and its unreachable episode,
+        // but own a new generation of callbacks. New edits cannot renew stale intent.
+        bool wasArmed = IsCurrentScrollAnchorArm(st, st.Generation);
+        int recoveryWaits = st.RecoveryWaits;
+        long unreachableSince = st.UnreachableSince;
+        DisarmScrollAnchor(st);
+        if (!wasArmed || double.IsNaN(st.Intended))
+        {
+            st.Intended = verticalOffset;
+            st.LastScrollableHeight = scrollableHeight;
+        }
+        else
+        {
+            st.RecoveryWaits = recoveryWaits;
+            st.UnreachableSince = unreachableSince;
+            if (Math.Abs(verticalOffset - st.Intended) <= ScrollAnchorEpsilon
+                && scrollableHeight >= st.Intended)
+                st.LastScrollableHeight = scrollableHeight;
+        }
+        st.ArmedAt = Stopwatch.GetTimestamp();
+        st.Armed = true;
+        if (scrollableHeight + ScrollAnchorEpsilon >= st.Intended)
+        {
+            st.RecoveryWaits = 0;
+            st.UnreachableSince = 0;
+        }
+        else if (st.UnreachableSince == 0)
+            st.UnreachableSince = st.ArmedAt;
+    }
+
+    internal static bool IsCurrentScrollAnchorArm(RichTextScrollAnchorState st, long generation)
+    {
+        if (!st.Armed || st.Generation != generation) return false;
+        // Expire lazily before any state or offset write. Rearming can renew the
+        // arm deadline, but not the deadline of a continuously unreachable intent.
+        if (Stopwatch.GetElapsedTime(st.ArmedAt) < ScrollAnchorTimeout
+            && (st.UnreachableSince == 0
+                || Stopwatch.GetElapsedTime(st.UnreachableSince) < ScrollAnchorTimeout))
+            return true;
+        DisarmScrollAnchor(st, forgetIntent: true);
+        return false;
     }
 
     // Mechanism #5 — restore evaluation, run from LayoutUpdated. While the inline
@@ -356,7 +431,7 @@ public sealed partial class Reconciler
     // we never fight a later genuine user scroll (a real user scroll updates the
     // intent through the committed-ViewChanged path and lands here as "no drift").
     //
-    // Clamp-observed gate: we arm BEFORE the document mutation, but the silent clamp
+    // Clamp-observed gate: we arm before yielding after mutation, but the silent clamp
     // only materializes once WinUI re-measures the inline UI in a later layout pass.
     // A no-drift LayoutUpdated can fire in that window (offset still == intent,
     // content not yet shrunk). Disarming on it would release the anchor a beat before
@@ -364,59 +439,50 @@ public sealed partial class Reconciler
     // disarm-on-no-drift until we've actually observed the clamp (a drift) at least
     // once this arm; until then a no-drift pass just waits (bounded by
     // MaxPreClampWaits so an arm whose mutation never shrank anything still releases).
-    private static void EvaluateRestore(
+    internal static void EvaluateRestore(
         RichTextScrollAnchorState st,
         Func<(double offset, double scrollableHeight)> read,
         DispatcherQueue dispatcher,
         Action<double> applyOffset)
     {
-        if (!st.Armed || double.IsNaN(st.Intended)) return;
+        long generation = st.Generation;
+        if (!IsCurrentScrollAnchorArm(st, generation) || double.IsNaN(st.Intended)) return;
         if (st.RestorePending) return;
 
         var (verticalOffset, scrollableHeight) = read();
-
         bool recovered = scrollableHeight + ScrollAnchorEpsilon >= st.Intended;
-        if (!recovered) return; // still mid re-measure — keep waiting.
-
-        bool drifted = verticalOffset + ScrollAnchorEpsilon < st.Intended;
-        if (!drifted)
+        if (!recovered)
         {
-            if (!st.SawClamp)
-            {
-                // Armed but the clamp hasn't materialized yet — don't disarm into the
-                // pre-clamp window. Wait a bounded number of passes for it to appear.
-                if (++st.PreClampWaits >= MaxPreClampWaits)
-                {
-                    st.Armed = false;
-                    st.PreClampWaits = 0;
-                }
-                return;
-            }
-
-            // Recovered with the offset already correct after the clamp was handled —
-            // disarm so we never fight a later genuine user scroll, and reset state.
-            st.Armed = false;
-            st.RestoreAttempts = 0;
-            st.PreClampWaits = 0;
-            st.SawClamp = false;
+            // A genuine permanent shrink never reaches the write/retry path. Count
+            // these passes here so it cannot keep an unreachable intent armed forever.
+            if (st.UnreachableSince == 0)
+                st.UnreachableSince = Stopwatch.GetTimestamp();
+            if (++st.RecoveryWaits >= MaxRecoveryWaits)
+                DisarmScrollAnchor(st, forgetIntent: true);
             return;
         }
 
-        // Observed the clamp (or a still-clamped offset) — from here disarm-on-no-drift
-        // is allowed because we know the correction is genuine, not the pre-clamp window.
-        st.SawClamp = true;
+        st.RecoveryWaits = 0;
+        st.UnreachableSince = 0;
+        bool drifted = verticalOffset + ScrollAnchorEpsilon < st.Intended;
+        if (!drifted)
+        {
+            // Do not release into the pre-clamp window: WinUI may not have committed
+            // the transient shrink yet. A mutation with no clamp still expires.
+            if (!st.SawClamp)
+            {
+                if (++st.PreClampWaits >= MaxPreClampWaits)
+                    DisarmScrollAnchor(st);
+                return;
+            }
+            DisarmScrollAnchor(st);
+            return;
+        }
 
+        st.SawClamp = true;
         if (st.RestoreAttempts >= MaxRestoreAttempts)
         {
-            // Intent unreachable after the retry budget (e.g. the content genuinely
-            // shrank below the old intent and will never hold it again) — give up
-            // rather than fight the user indefinitely. This budget is the intentional
-            // backstop for the permanent-shrink case (corr-b): a clamp we can never
-            // satisfy still self-disarms here instead of staying armed forever.
-            st.Armed = false;
-            st.RestoreAttempts = 0;
-            st.PreClampWaits = 0;
-            st.SawClamp = false;
+            DisarmScrollAnchor(st, forgetIntent: true);
             return;
         }
 
@@ -424,39 +490,33 @@ public sealed partial class Reconciler
         st.RestoreAttempts++;
         if (!dispatcher.TryEnqueue(() =>
             {
+                // Check before touching any flags: a new arm can already have its
+                // own restore pending on this same state object.
+                if (!IsCurrentScrollAnchorArm(st, generation)) return;
                 st.RestorePending = false;
-                // corr-a: re-read the intent at apply time rather than capturing it
-                // at enqueue time. A genuine user scroll that commits between arming
-                // and this deferred callback updates st.Intended through the
-                // committed-ViewChanged path; applying a stale captured offset would
-                // yank the user back and violate the "never fight a real scroll"
-                // contract. If the anchor was disarmed in the interim, skip the write.
-                if (st.Armed && !double.IsNaN(st.Intended))
+                // Read at apply time so a genuine committed user scroll wins.
+                if (!double.IsNaN(st.Intended))
                     applyOffset(st.Intended);
-                // Self-retry independent of LayoutUpdated: a live window raises
-                // LayoutUpdated every frame, but under load (or once layout goes
-                // quiescent) it may not, and a single ChangeView can be dropped
-                // mid-pass. Re-evaluate on a later tick until the offset lands at
-                // the intent or the retry budget is exhausted; the no-drift branch
-                // above disarms on success.
-                dispatcher.TryEnqueue(
+                // Applying can synchronously rearm/unmount the host through events.
+                if (!IsCurrentScrollAnchorArm(st, generation)) return;
+                if (!dispatcher.TryEnqueue(
                     DispatcherQueuePriority.Low,
-                    () => EvaluateRestore(st, read, dispatcher, applyOffset));
+                    () =>
+                    {
+                        if (IsCurrentScrollAnchorArm(st, generation))
+                            EvaluateRestore(st, read, dispatcher, applyOffset);
+                    }))
+                    DisarmScrollAnchor(st, forgetIntent: true);
             }))
         {
-            // Dispatcher rejected the enqueue (host tearing down) — don't strand
-            // the guard flags.
-            st.RestorePending = false;
-            st.Armed = false;
-            st.RestoreAttempts = 0;
-            st.PreClampWaits = 0;
-            st.SawClamp = false;
+            // Dispatcher rejected the enqueue (host tearing down).
+            DisarmScrollAnchor(st, forgetIntent: true);
         }
     }
 
     // ── ScrollViewer (classic) ───────────────────────────────────────────────
 
-    private void ArmScrollViewer(WinUI.ScrollViewer sv)
+    internal void ArmScrollViewer(WinUI.ScrollViewer sv)
     {
         var st = GetAnchorState(sv);
         if (!st.Wired)
@@ -480,23 +540,14 @@ public sealed partial class Reconciler
             st.Wired = true;
         }
 
-        // Seed the intent from the current (pre-mutation) committed offset if the
-        // user hasn't scrolled since wiring — the descriptor runs synchronously
-        // before WinUI re-measures, so VerticalOffset is still the real offset.
-        if (double.IsNaN(st.Intended))
-        {
-            st.Intended = sv.VerticalOffset;
-            st.LastScrollableHeight = sv.ScrollableHeight;
-        }
-        st.RestoreAttempts = 0;
-        st.PreClampWaits = 0;
-        st.SawClamp = false;
-        st.Armed = true;
+        // Called after the document mutation, before yielding for re-measure.
+        // Fresh arms snapshot the current view; overlapping arms retain filtered intent.
+        ArmScrollAnchor(st, sv.VerticalOffset, sv.ScrollableHeight);
     }
 
     // ── ScrollView (modern, InteractionTracker-backed) ───────────────────────
 
-    private void ArmScrollView(WinUI.ScrollView sv)
+    internal void ArmScrollView(WinUI.ScrollView sv)
     {
         var st = GetAnchorState(sv);
         if (!st.Wired)
@@ -520,15 +571,7 @@ public sealed partial class Reconciler
             st.Wired = true;
         }
 
-        if (double.IsNaN(st.Intended))
-        {
-            st.Intended = sv.VerticalOffset;
-            st.LastScrollableHeight = sv.ScrollableHeight;
-        }
-        st.RestoreAttempts = 0;
-        st.PreClampWaits = 0;
-        st.SawClamp = false;
-        st.Armed = true;
+        ArmScrollAnchor(st, sv.VerticalOffset, sv.ScrollableHeight);
     }
 
     // corr-c / #487-H1: invoked from ElementPool.CleanElement when a pooled scroll
@@ -552,13 +595,7 @@ public sealed partial class Reconciler
         if (host.GetValue(s_richTextScrollAnchorProperty) is not RichTextScrollAnchorState st)
             return;
 
-        st.Armed = false;
-        st.RestorePending = false;
-        st.SawClamp = false;
-        st.RestoreAttempts = 0;
-        st.PreClampWaits = 0;
-        st.Intended = double.NaN;
-        st.LastScrollableHeight = double.NaN;
+        DisarmScrollAnchor(st, forgetIntent: true);
         // st.Wired stays true: the existing handler trampolines remain valid for the
         // recycled host and must not be re-subscribed on the next arm.
     }
