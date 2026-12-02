@@ -206,14 +206,21 @@ namespace Microsoft.UI.Reactor.Wrappers
     /// <para>A slot that shares an <c>object</c>-typed control property with a sibling text prop (e.g. a string
     /// <c>Header</c> and an element <c>HeaderContent</c> that both write <c>Header</c>) sets
     /// <see cref="TextProperty"/>: the element wins when present, otherwise the text is written as a native
-    /// string, so the control keeps its own string-only behavior (automation names, text styling).</para></summary>
+    /// string, so the control keeps its own string-only behavior (automation names, text styling).</para>
+    /// <para><b>Icon slots.</b> When the control property is an <c>IconElement</c> (or derives from it), the
+    /// slot is an <c>IconData?</c> instead, so callers pass <c>FontIcon("\uE701")</c> or <c>SymbolIcon("Home")</c>
+    /// directly. The generator mounts <c>Factories.Icon(data)</c> into the property with the same in-place
+    /// reconcile, ownership and release rules; equal icon data leaves the mounted icon alone. To mount a custom
+    /// icon element instead, declare the slot member on the record yourself as <c>Element?</c>: a member the
+    /// record declares decides the slot's type (<c>IconData</c> ⇒ icon slot, anything else ⇒ element slot),
+    /// which is also how a descriptor-only record opts in.</para></summary>
     [global::System.AttributeUsage(global::System.AttributeTargets.Class | global::System.AttributeTargets.Struct, AllowMultiple = true)]
     public sealed class WrapElementSlotAttribute : global::System.Attribute
     {
         /// <summary>Declares <paramref name="property"/> as a secondary element slot.</summary>
         public WrapElementSlotAttribute(string property) { Property = property; }
 
-        /// <summary>The element-facing <c>Element?</c> slot property name.</summary>
+        /// <summary>The element-facing slot property name: <c>Element?</c>, or <c>IconData?</c> for an icon slot.</summary>
         public string Property { get; }
 
         /// <summary>The control property the mounted element is assigned to. Defaults to <see cref="Property"/>.</summary>

@@ -153,4 +153,85 @@ internal static class WrapElementSlotFixtures
             H.Check("WrapElementSlot_Style_RestoredAfterUnmount", tabView.TabStripHeader as string == styled);
         }
     }
+
+    /// <summary>
+    /// An icon slot (an <c>IconElement</c> control property surfaced as <c>IconData?</c>) against
+    /// the live Toolkit <see cref="CommunityToolkit.WinUI.Controls.SettingsCard"/>: the icon mounts,
+    /// a glyph change patches the same icon, equal data keeps it, a different icon kind swaps it,
+    /// and removal and unmount release <c>HeaderIcon</c>.
+    /// </summary>
+    internal class HeaderIconData(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            // The code-only selftest Application does not load the Toolkit's XAML metadata itself.
+            ReactorApp.RegisterControlAssembly(new global::CommunityToolkit.WinUI.Controls.SettingsControlsRns.
+                CommunityToolkit_WinUI_Controls_SettingsControls_XamlTypeInfo.XamlMetaDataProvider());
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                IconData? icon = phase switch
+                {
+                    0 => FontIcon("\uE701"),
+                    1 or 2 => FontIcon("\uE702"),
+                    3 => SymbolIcon("Home"),
+                    5 => SymbolIcon("Add"),
+                    _ => null,
+                };
+                Element card = phase < 6
+                    ? IconSlotCardElement.SettingsCard(header: $"card-{phase}", headerIcon: icon)
+                    : TextBlock("gone");
+                return VStack(Button("AdvanceIcon", () => set(phase + 1)), card);
+            });
+
+            await Harness.Render();
+
+            var card = H.FindControl<CommunityToolkit.WinUI.Controls.SettingsCard>(_ => true);
+            H.Check("WrapElementSlot_Icon_CardMounted", card is not null);
+            if (card is null)
+                return;
+
+            var font0 = card.HeaderIcon as FontIcon;
+            H.Check("WrapElementSlot_Icon_Mounted", font0 is { Glyph: "\uE701" });
+
+            async Task Advance()
+            {
+                H.ClickButton("AdvanceIcon");
+                await Harness.Render();
+            }
+
+            await Advance();
+            H.Check("WrapElementSlot_Icon_PatchedInPlace",
+                card.HeaderIcon is FontIcon { Glyph: "\uE702" } font1 && ReferenceEquals(font0, font1));
+
+            // Equal data on a re-render (the header still changes) keeps the mounted icon.
+            await Advance();
+            H.Check("WrapElementSlot_Icon_EqualDataKept",
+                ReferenceEquals(card.HeaderIcon, font0) && card.Header as string == "card-2");
+
+            await Advance();
+            H.Check("WrapElementSlot_Icon_KindSwapped",
+                card.HeaderIcon is SymbolIcon { Symbol: Symbol.Home });
+
+            await Advance();
+            H.Check("WrapElementSlot_Icon_Removed",
+                card.HeaderIcon is null && card.ReadLocalValue(CommunityToolkit.WinUI.Controls.SettingsCard.HeaderIconProperty)
+                    == Microsoft.UI.Xaml.DependencyProperty.UnsetValue);
+
+            // An icon comes back, then the card unmounts: the icon property is released.
+            await Advance();
+            H.Check("WrapElementSlot_Icon_Remounted", card.HeaderIcon is SymbolIcon { Symbol: Symbol.Add });
+
+            await Advance();
+            H.Check("WrapElementSlot_Icon_ReleasedOnUnmount",
+                card.ReadLocalValue(CommunityToolkit.WinUI.Controls.SettingsCard.HeaderIconProperty)
+                    == Microsoft.UI.Xaml.DependencyProperty.UnsetValue);
+        }
+    }
 }
+
+/// <summary>The Toolkit SettingsCard with its <c>IconElement</c> HeaderIcon as an icon slot.</summary>
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot("HeaderIcon")]
+internal partial record IconSlotCardElement;
