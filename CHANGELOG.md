@@ -154,8 +154,7 @@ Conventions for contributors:
 
 - **A `Border`'s concrete `.Background(brush)` modifier now wins over its record `Background` on
   every update, as it already did at mount (spec 047 §6.2, issue #1780).** Before, whichever of
-  the two had changed last won. `.Background(Theme.X)` still yields to the record, and `BorderBrush`
-  and `Canvas` keep their old rule for now (issue #1781).
+  the two had changed last won. `.Background(Theme.X)` still yields to the record.
 - **Wrapper generator: element slots track the child they mounted (spec 058).** A
   `[WrapElementSlot]` now reconciles, unmounts and clears only the child it put in the control
   property. A value written there by a `.Set(...)` setter or an `OnUnmount` callback is left alone,
@@ -373,6 +372,14 @@ Conventions for contributors:
 
 ### Fixed
 
+- **A `Border`'s `.BorderBrush(brush)` and a `Canvas`'s `.Background(brush)` modifier now win over
+  the record brush on every update, as they already did at mount (issue #1781).** This is the
+  contract `Border`'s `Background` got in #1780. Before, whichever of the two had changed last
+  won, so `Border(c).BorderBrush(brush) with { BorderBrush = other }` could switch to the record
+  brush on an unrelated update when the modifier reused one brush instance, or on any update that
+  changed the record. Removing the modifier also cleared the property even though the record
+  still declared a brush. It now shows the record brush, and a hover state exits to whichever
+  brush wins. A `Theme.X` brush still yields to the record.
 - **Reusing a brush instance no longer leaves a hover brush on screen, or lets a `Border`'s record
   `Background` replace its `.Background(brush)` modifier (issue #1780).** The modifier apply arms
   skip a brush that is the same instance as last render, so these bugs only showed up for a cached
