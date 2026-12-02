@@ -32,11 +32,13 @@ Conventions for contributors:
   An Info hint, like `REACTOR_MOD_001`, for dead values such as the `100` in
   `TextBlock(t).Width(100).Width(50)`. It also covers a shared target, where a flyout or keyed
   `Memo(key, …)` wrapper applies its modifiers last on the control of the element it wraps:
-  `Flyout(TextBlock(t).Width(100), menu).Width(50)` is 50. A call is reported only when everything
-  it sets is replaced, so a `.MarginInlineStart(…)` laid over a `.Margin(…)` isn't, and handlers,
-  `.Ref()`, reference modifiers and `.WithToolTip()`/`.WithFlyout()` content never are. The set of
-  property modifiers comes from the modifier schema. `mur check` mirrors it with
-  `OverlappingModifierRule`, which suggests the call to remove.
+  `Flyout(TextBlock(t).Width(100), menu).Width(50)` is 50 (with the update-time precedence fix for
+  the same issue). A call is reported only when everything it sets is replaced, so a
+  `.MarginInlineStart(…)` laid over a `.Margin(…)` isn't, a later `null` replaces nothing, and
+  handlers, `.Ref()`, reference modifiers and `.WithToolTip()`/`.WithFlyout()` content never are.
+  The set of property modifiers comes from the modifier schema, whose fluent names now also list
+  `.HAlign`, `.VAlign`, `.Center`, `.Size` and `.WithBorder`. A code fix removes the dead call, and
+  `mur check --final` mirrors the hint with `OverlappingModifierRule`.
 
 - **`.TransformOrigin(x, y)` sets a size-relative pivot for `.Scale()` and `.Rotation()` (spec 066
   §8, issue #773).** `(0.5f, 0.5f)` is the centre. The pivot is a compositor expression on the

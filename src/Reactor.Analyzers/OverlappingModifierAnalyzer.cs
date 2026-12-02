@@ -18,38 +18,44 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// <item>a plain chain, <c>TextBlock("t").Width(100).Width(50)</c> (50 wins);</item>
 /// <item>a shared target, <c>Flyout(TextBlock("t").Width(100), menu).Width(50)</c>: a flyout
 /// decorator or keyed <c>Memo(key, factory)</c> puts its modifiers on the control of the element it
-/// wraps, and the wrapper applies last, so its 50 wins (issue #1784, spec 067 §6.3).</item>
+/// wraps, and the wrapper's declaration wins (issue #1784, spec 067 §6.3).</item>
 /// </list>
 /// </summary>
 /// <remarks>
 /// <para>
-/// A nudge, not a correctness rule: the result is well defined (last wins), but the earlier value
-/// is dead code that reads as if it mattered. Only literal, same-expression cases are visible to
-/// an analyzer; a helper returning <c>Card().Padding(8)</c> with the caller adding
-/// <c>.Padding(16)</c> is out of reach.
+/// A nudge, not a correctness rule: the result is well defined, but the earlier value is dead code
+/// that reads as if it mattered. Only literal, same-expression cases are visible to an analyzer; a
+/// helper returning <c>Card().Padding(8)</c> with the caller adding <c>.Padding(16)</c> is out of
+/// reach.
 /// </para>
 /// <para>
 /// <b>Which modifiers.</b> The property slots in <see cref="ModifierSchema.Slots"/> that layer on a
 /// shared target: everything but behaviours (handlers, gestures, lifecycle, <c>.Ref</c>), reference
 /// edges, and the element-content slots (<c>.WithToolTip</c>/<c>.WithFlyout</c>/<c>.WithContextFlyout</c>),
-/// which apply per layer. <see cref="Writers"/> maps each fluent modifier to the slots it writes;
-/// <c>OverlappingModifierAnalyzerTests</c> re-derives that map from the <c>ElementExtensions</c>
-/// source, so a new or changed modifier can't drift from it. Overloads taking a <c>ThemeRef</c>
-/// (a theme binding, not a modifier field) or an <c>ElementRef</c> (a reference edge) are skipped.
+/// which apply per layer. <see cref="Writers"/> inverts each slot's <c>FluentNames</c>, so a fluent
+/// modifier maps to the slots it writes; <c>OverlappingModifierAnalyzerTests</c> checks that map
+/// against the <c>ElementExtensions</c> source. Overloads taking a <c>ThemeRef</c> (a theme binding,
+/// not a modifier field) or an <c>ElementRef</c> (a reference edge) are skipped.
+/// </para>
+/// <para>
+/// <b>What replaces a value.</b> The modifier merges keep the earlier value when the later one is
+/// null (<c>other.X ?? X</c>), so a later call whose reference-typed or nullable argument may be
+/// null replaces nothing. A call is reported only when every field it writes is replaced.
 /// </para>
 /// <para>
 /// <b>Composite families.</b> <c>Margin</c>/<c>Padding</c>/<c>BorderThickness</c> compose with their
 /// inline edges. In one chain both land on the same record and the edge overlays the physical value
 /// whatever the call order, so only the same field twice is dead. Across layers a wrapper's
 /// physical value replaces the target's inline edges too, while a wrapper's inline edge overlays the
-/// target's physical value, which stays live. A call is reported only when every field it writes is
-/// replaced.
+/// target's physical value, which stays live.
 /// </para>
 /// <para>
 /// <b>Conservative chain walk.</b> A call is compared only with calls on the same element: the walk
 /// crosses Reactor extensions that return their receiver's type and stops at anything else (a user
 /// helper could read the earlier value). Across layers, every chain involved must be free of such
-/// stops.
+/// stops, and no layer below the winning one may carry a callback that reads the control
+/// (<c>.OnMount</c>, <c>.OnMountAdd</c>, <c>.OnUpdateAdd</c>, <c>.Set</c>): a target's callback runs
+/// before its wrapper applies, so it sees the earlier value.
 /// </para>
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -66,85 +72,33 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
     /// <summary>The <c>where</c> phrase for a value replaced later in its own chain.</summary>
     internal const string SameChainPhrase = "later in this chain";
 
+    /// <summary>The advice for a value replaced later in its own chain.</summary>
+    internal const string SameChainAdvice = "Remove the earlier call";
+
+    /// <summary>The advice for a target value a flyout wrapper replaces.</summary>
+    internal const string WrapperAdvice = "Remove it";
+
+    /// <summary>The advice for a target value a keyed <c>Memo</c> wrapper replaces (REACTOR_MEMO_001 also fires on the wrapper's call).</summary>
+    internal const string MemoAdvice = "Remove it, then move the wrapper's call into the factory (REACTOR_MEMO_001)";
+
     /// <summary>
-    /// Generic <c>ElementExtensions</c> modifier → the <see cref="ModifierSchema"/> slots it writes.
-    /// A <c>Name/N</c> key pins the overload with N parameters (after <c>this</c>) where overloads
-    /// differ; a bare name covers every overload. Slots outside <see cref="LayeredSlots"/> may
-    /// appear (<c>WithToolTip/2</c> writes <c>RichToolTip</c>): such a call can replace an earlier
-    /// value but is never reported itself. Kept in step with the source by
-    /// <c>OverlappingModifierAnalyzerTests.Writers_Match_The_ElementExtensions_Source</c>.
+    /// Overloads that write more than the bare name's slots. The key is <c>Name/N</c>, N being the
+    /// parameter count after <c>this</c>.
     /// </summary>
-    internal static readonly IReadOnlyDictionary<string, string[]> Writers =
-        new Dictionary<string, string[]>(System.StringComparer.Ordinal)
-        {
-            ["AccessibilityHidden"] = new[] { "AccessibilityView" },
-            ["AccessibilityView"] = new[] { "AccessibilityView" },
-            ["AccessKey"] = new[] { "AccessKey" },
-            ["AutomationId"] = new[] { "AutomationId" },
-            ["AutomationName"] = new[] { "AutomationName" },
-            ["Background"] = new[] { "Background" },
-            ["BorderBrush"] = new[] { "BorderBrush" },
-            ["BorderInlineStart"] = new[] { "BorderInlineStart" },
-            ["BorderThickness"] = new[] { "BorderThickness" },
-            ["Center"] = new[] { "HorizontalAlignment", "VerticalAlignment" },
-            ["CenterPoint"] = new[] { "CenterPoint" },
-            ["CornerRadius"] = new[] { "CornerRadius" },
-            ["Disabled"] = new[] { "IsEnabled" },
-            ["FontFamily"] = new[] { "FontFamily" },
-            ["FontSize"] = new[] { "FontSize" },
-            ["FontWeight"] = new[] { "FontWeight" },
-            ["Foreground"] = new[] { "Foreground" },
-            ["FullDescription"] = new[] { "FullDescription" },
-            ["HAlign"] = new[] { "HorizontalAlignment" },
-            ["HeadingLevel"] = new[] { "HeadingLevel" },
-            ["Height"] = new[] { "Height" },
-            ["HelpText"] = new[] { "HelpText" },
-            ["HierarchyLevel"] = new[] { "Level" },
-            ["HorizontalAlignment"] = new[] { "HorizontalAlignment" },
-            ["HorizontalContentAlignment"] = new[] { "HorizontalContentAlignment" },
-            ["IsDragRegion"] = new[] { "IsDragRegion" },
-            ["IsEnabled"] = new[] { "IsEnabled" },
-            ["IsHitTestVisible"] = new[] { "IsHitTestVisible" },
-            ["IsTabStop"] = new[] { "IsTabStop" },
-            ["IsVisible"] = new[] { "IsVisible" },
-            ["ItemStatus"] = new[] { "ItemStatus" },
-            ["LabeledBy"] = new[] { "LabeledBy" },
-            ["Landmark"] = new[] { "LandmarkType" },
-            ["LiveRegion"] = new[] { "LiveSetting" },
-            ["Margin"] = new[] { "Margin" },
-            ["MarginInlineEnd"] = new[] { "MarginInlineEnd" },
-            ["MarginInlineStart"] = new[] { "MarginInlineStart" },
-            ["MaxHeight"] = new[] { "MaxHeight" },
-            ["MaxWidth"] = new[] { "MaxWidth" },
-            ["MinHeight"] = new[] { "MinHeight" },
-            ["MinWidth"] = new[] { "MinWidth" },
-            ["Opacity"] = new[] { "Opacity" },
-            ["Padding"] = new[] { "Padding" },
-            ["PaddingInlineEnd"] = new[] { "PaddingInlineEnd" },
-            ["PaddingInlineStart"] = new[] { "PaddingInlineStart" },
-            ["PositionInSet"] = new[] { "PositionInSet", "SizeOfSet" },
-            ["RequestedTheme"] = new[] { "RequestedTheme" },
-            ["Required"] = new[] { "IsRequiredForForm" },
-            ["Rotation"] = new[] { "Rotation" },
-            ["Scale"] = new[] { "Scale" },
-            ["Size"] = new[] { "Width", "Height" },
-            ["SoundMode"] = new[] { "ElementSoundMode" },
-            ["TabIndex"] = new[] { "TabIndex" },
-            ["TabNavigation"] = new[] { "TabFocusNavigation" },
-            ["ToolTip/1"] = new[] { "ToolTip" },
-            ["ToolTip/2"] = new[] { "ToolTip", "ToolTipPlacement" },
-            ["ToolTipPlacement"] = new[] { "ToolTipPlacement" },
-            ["TransformOrigin"] = new[] { "TransformOrigin" },
-            ["Translation"] = new[] { "Translation" },
-            ["VAlign"] = new[] { "VerticalAlignment" },
-            ["VerticalAlignment"] = new[] { "VerticalAlignment" },
-            ["VerticalContentAlignment"] = new[] { "VerticalContentAlignment" },
-            ["Visible"] = new[] { "IsVisible" },
-            ["Width"] = new[] { "Width" },
-            ["WithBorder"] = new[] { "BorderBrush", "BorderThickness" },
-            ["WithToolTip/2"] = new[] { "RichToolTip", "ToolTipPlacement" },
-            ["XYFocusKeyboardNavigation"] = new[] { "XYFocusKeyboardNavigation" },
-        };
+    private static readonly Dictionary<string, string[]> ArityOverrides = new(System.StringComparer.Ordinal)
+    {
+        ["ToolTip/2"] = new[] { "ToolTip", "ToolTipPlacement" },
+        ["WithToolTip/2"] = new[] { "RichToolTip", "ToolTipPlacement" },
+    };
+
+    /// <summary>
+    /// Generic <c>ElementExtensions</c> modifier → the <see cref="ModifierSchema"/> slots it writes,
+    /// inverted from each property slot's <c>FluentNames</c> plus <see cref="ArityOverrides"/>. A
+    /// <c>Name/N</c> key pins one arity; a bare name covers every overload. Slots outside
+    /// <see cref="LayeredSlots"/> may appear (<c>WithToolTip/2</c> writes <c>RichToolTip</c>): such a
+    /// call can replace an earlier value but is never reported itself.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string[]> Writers = BuildWriters();
 
     /// <summary>
     /// The slots a wrapper's declaration wins on a shared target (spec 067 §6.3): every schema slot
@@ -168,6 +122,10 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
         .Select(k => k.IndexOf('/') is var slash && slash >= 0 ? k.Substring(0, slash) : k)
         .ToImmutableHashSet(System.StringComparer.Ordinal);
 
+    /// <summary>Callbacks that can read the control's properties after the layer's modifiers apply.</summary>
+    private static readonly ImmutableHashSet<string> ObserverNames =
+        ImmutableHashSet.Create(System.StringComparer.Ordinal, "OnMount", "OnMountAdd", "OnUpdateAdd", "Set");
+
     /// <summary>Shared-target decorator factories on <c>Factories</c>, by their target parameter.</summary>
     private static readonly ImmutableHashSet<string> FlyoutFactories =
         ImmutableHashSet.Create(System.StringComparer.Ordinal, "Flyout", "MenuFlyout", "CommandBarFlyout");
@@ -178,23 +136,22 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
         "A later modifier replaces this one, so its value has no effect";
 
     private static readonly LocalizableString MessageFormat =
-        "'{0}' is overridden by '{1}' {2}, so it has no effect. {3}.";
+        "'{0}' is overridden by {1} {2}, so it has no effect. {3}.";
 
     private static readonly LocalizableString Description =
         "A common property modifier keeps one value per element, and the last declaration wins: in " +
         "'TextBlock(t).Width(100).Width(50)' the width is 50. A flyout decorator or keyed " +
-        "'Memo(key, factory)' puts its modifiers on the control of the element it wraps and applies " +
-        "them last, so 'Flyout(TextBlock(t).Width(100), menu).Width(50)' is 50 too. The earlier value " +
-        "is dead code. Remove it, or keep the call that should win. Composite families compose: a later " +
-        "'.MarginInlineStart(...)' overlays an earlier '.Margin(...)', so only a declaration the later " +
-        "ones fully replace is reported.";
+        "'Memo(key, factory)' puts its modifiers on the control of the element it wraps, and the " +
+        "wrapper's declaration wins, so 'Flyout(TextBlock(t).Width(100), menu).Width(50)' is 50 too. " +
+        "The earlier value is dead code. Composite families compose: a later '.MarginInlineStart(...)' " +
+        "overlays an earlier '.Margin(...)', so only a declaration the later ones fully replace is reported.";
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         Title,
         MessageFormat,
         "Reactor.Modifier",
-        // Info, like REACTOR_MOD_001: last-wins is well defined, so this is a nudge about dead code.
+        // Info, like REACTOR_MOD_001: the outcome is well defined, so this is a nudge about dead code.
         DiagnosticSeverity.Info,
         isEnabledByDefault: true,
         description: Description);
@@ -207,6 +164,27 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
         context.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
+    }
+
+    private static Dictionary<string, string[]> BuildWriters()
+    {
+        var map = new Dictionary<string, List<string>>(System.StringComparer.Ordinal);
+        foreach (var slot in ModifierSchema.Slots)
+        {
+            if (slot.Shape is ApplyShape.Behavior or ApplyShape.ReferenceEdge)
+                continue;
+            foreach (var fluent in slot.FluentNames)
+            {
+                if (!map.TryGetValue(fluent, out var slots))
+                    map[fluent] = slots = new List<string>();
+                slots.Add(slot.Name);
+            }
+        }
+
+        var writers = map.ToDictionary(p => p.Key, p => p.Value.ToArray(), System.StringComparer.Ordinal);
+        foreach (var pair in ArityOverrides)
+            writers[pair.Key] = pair.Value;
+        return writers;
     }
 
     private static Dictionary<string, string> BuildPhysicalOfInlineEdge()
@@ -226,17 +204,21 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
     /// <summary>One modifier call in a chain.</summary>
     private sealed class Call
     {
-        public Call(InvocationExpressionSyntax node, MemberAccessExpressionSyntax access, string[] slots)
+        public Call(InvocationExpressionSyntax node, MemberAccessExpressionSyntax access, string[] slots, bool mayPassNull)
         {
             Node = node;
             Access = access;
             Slots = slots;
+            MayPassNull = mayPassNull;
             Reportable = slots.All(LayeredSlots.Contains);
         }
 
         public InvocationExpressionSyntax Node { get; }
         public MemberAccessExpressionSyntax Access { get; }
         public string[] Slots { get; }
+
+        /// <summary>An argument may be null, which the merge treats as "not set", so the call replaces nothing.</summary>
+        public bool MayPassNull { get; }
 
         /// <summary>Every slot it writes layers, so the call as a whole can be dead.</summary>
         public bool Reportable { get; }
@@ -247,16 +229,28 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
     /// <summary>The modifier calls one element carries in a shared-target stack.</summary>
     private sealed class Layer
     {
-        public Layer(List<Call> calls, string? wrapper)
+        public Layer(List<Call> calls, string? wrapper, bool observed)
         {
             Calls = calls;
             Wrapper = wrapper;
+            Observed = observed;
         }
 
         public List<Call> Calls { get; }
 
         /// <summary>The factory that built this layer's element (<c>Flyout</c>, <c>Memo</c>), or null for the target.</summary>
         public string? Wrapper { get; }
+
+        /// <summary>The layer carries a callback that reads the control after its own modifiers apply.</summary>
+        public bool Observed { get; }
+    }
+
+    private sealed class Chain
+    {
+        public List<List<Call>> Segments { get; } = new List<List<Call>> { new List<Call>() };
+        public ExpressionSyntax Root { get; set; } = null!;
+        public bool Observed { get; set; }
+        public bool Clean => Segments.Count == 1;
     }
 
     // ── Entry ──────────────────────────────────────────────────────────────
@@ -293,25 +287,25 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
     /// </summary>
     private static List<Layer> Collect(ExpressionSyntax top, SemanticModel model, SyntaxNodeAnalysisContext context, System.Threading.CancellationToken ct)
     {
-        var (segments, root, clean) = ParseChain(top, model, ct);
-        foreach (var segment in segments)
+        var chain = ParseChain(top, model, ct);
+        foreach (var segment in chain.Segments)
             ReportWithinSegment(segment, context);
 
         var stack = new List<Layer>();
         string? wrapper = null;
-        if (TryGetSharedTarget(root, model, ct, out var target, out var wrapperName))
+        if (TryGetSharedTarget(chain.Root, model, ct, out var target, out var wrapperName))
         {
             var inner = Collect(target, model, context, ct);
-            if (clean)
+            if (chain.Clean)
             {
                 stack.AddRange(inner);
                 wrapper = wrapperName;
             }
         }
 
-        if (!clean)
+        if (!chain.Clean)
             return new List<Layer>();
-        stack.Add(new Layer(segments.Count == 0 ? new List<Call>() : segments[0], wrapper));
+        stack.Add(new Layer(chain.Segments[0], wrapper, chain.Observed));
         return stack;
     }
 
@@ -319,13 +313,11 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Splits the chain ending at <paramref name="top"/> into segments of modifier calls (source
-    /// order) separated by stops, and returns its root expression. <c>clean</c> is false when the
-    /// chain has a stop.
+    /// order) separated by stops, and finds its root expression.
     /// </summary>
-    private static (List<List<Call>> Segments, ExpressionSyntax Root, bool Clean) ParseChain(
-        ExpressionSyntax top, SemanticModel model, System.Threading.CancellationToken ct)
+    private static Chain ParseChain(ExpressionSyntax top, SemanticModel model, System.Threading.CancellationToken ct)
     {
-        var segments = new List<List<Call>> { new List<Call>() };
+        var chain = new Chain();
         var expr = Unparenthesize(top);
         while (expr is InvocationExpressionSyntax
                {
@@ -337,23 +329,28 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
             if (method is { IsStatic: true, ReducedFrom: null })
                 break;
 
+            if (ObserverNames.Contains(access.Name.Identifier.ValueText))
+                chain.Observed = true;
+
             switch (Classify(method, access))
             {
                 case LinkKind.Modifier:
-                    segments[segments.Count - 1].Add(new Call(invocation, access, LookupWriters(method!)!));
+                    chain.Segments[chain.Segments.Count - 1].Add(
+                        new Call(invocation, access, LookupWriters(method!)!, MayPassNull(invocation, model, ct)));
                     break;
                 case LinkKind.Stop:
-                    segments.Add(new List<Call>());
+                    chain.Segments.Add(new List<Call>());
                     break;
             }
             expr = Unparenthesize(access.Expression);
         }
 
         // Walked outermost-first; flip to source order (innermost link first, then outward).
-        segments.Reverse();
-        foreach (var segment in segments)
+        chain.Segments.Reverse();
+        foreach (var segment in chain.Segments)
             segment.Reverse();
-        return (segments, expr, segments.Count == 1);
+        chain.Root = expr;
+        return chain;
     }
 
     private enum LinkKind { Modifier, Neutral, Stop }
@@ -368,6 +365,30 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
         if (WriterNames.Contains(access.Name.Identifier.ValueText) && LookupWriters(method) is not null)
             return LinkKind.Modifier;
         return LinkKind.Neutral;
+    }
+
+    /// <summary>
+    /// True when an argument of a reference or nullable type may be null: a null constant, or a
+    /// maybe-null flow state.
+    /// </summary>
+    private static bool MayPassNull(InvocationExpressionSyntax invocation, SemanticModel model, System.Threading.CancellationToken ct)
+    {
+        foreach (var argument in invocation.ArgumentList.Arguments)
+        {
+            var info = model.GetTypeInfo(argument.Expression, ct);
+            var type = info.ConvertedType;
+            if (type is null || !(type.IsReferenceType || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T))
+                continue;
+            var constant = model.GetConstantValue(argument.Expression, ct);
+            if (constant.HasValue && constant.Value is null)
+                return true;
+            if (info.Nullability.FlowState == NullableFlowState.MaybeNull)
+                return true;
+            if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+                && info.Type?.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>The slots the generic <c>ElementExtensions</c> modifier <paramref name="method"/> writes, or null.</summary>
@@ -538,19 +559,20 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
             if (!call.Reportable)
                 continue;
 
-            Call? winner = null;
+            var winners = new List<Call>();
             var covered = true;
             foreach (var slot in call.Slots)
             {
                 var writer = LastWriter(segment, i + 1, slot);
                 if (writer is null) { covered = false; break; }
-                winner ??= writer;
+                if (!winners.Contains(writer))
+                    winners.Add(writer);
             }
-            if (!covered || winner is null)
+            if (!covered || winners.Count == 0)
                 continue;
 
             call.Reported = true;
-            Report(context, call, winner, SameChainPhrase, "Remove the earlier call");
+            Report(context, call, winners, SameChainPhrase, SameChainAdvice);
         }
     }
 
@@ -565,82 +587,135 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
                 if (!call.Reportable || call.Reported)
                     continue;
 
-                Call? winner = null;
+                var winners = new List<Call>();
                 string? winnerWrapper = null;
                 var covered = true;
                 foreach (var slot in call.Slots)
                 {
-                    if (LastWriter(calls, i + 1, slot) is not null)
+                    if (LastWriter(calls, i + 1, slot) is { } sameLayer)
+                    {
+                        if (!winners.Contains(sameLayer))
+                            winners.Add(sameLayer);
                         continue;
+                    }
 
-                    // The outermost layer that replaces the slot wins.
-                    Call? outer = null;
-                    string? outerWrapper = null;
-                    for (var j = stack.Count - 1; j > layerIndex && outer is null; j--)
+                    // The nearest layer above that replaces the slot decides what a callback below it
+                    // sees; the outermost one is the value that shows.
+                    var nearest = -1;
+                    Call? outermost = null;
+                    for (var j = layerIndex + 1; j < stack.Count; j++)
                     {
-                        outer = LastWriter(stack[j].Calls, 0, slot)
-                            ?? (PhysicalOfInlineEdge.TryGetValue(slot, out var physical) ? LastWriter(stack[j].Calls, 0, physical) : null);
-                        outerWrapper = stack[j].Wrapper;
+                        if (WriterOf(stack[j].Calls, slot) is not { } writer)
+                            continue;
+                        if (nearest < 0)
+                            nearest = j;
+                        outermost = writer;
+                        winnerWrapper = stack[j].Wrapper;
                     }
-                    if (outer is null) { covered = false; break; }
-                    if (winner is null)
-                    {
-                        winner = outer;
-                        winnerWrapper = outerWrapper;
-                    }
+                    if (outermost is null || AnyObserved(stack, layerIndex, nearest)) { covered = false; break; }
+                    if (!winners.Contains(outermost))
+                        winners.Add(outermost);
                 }
-                if (!covered || winner is null)
+                if (!covered || winnerWrapper is null)
                     continue;
 
                 call.Reported = true;
-                Report(context, call, winner,
-                    $"on the enclosing '{winnerWrapper}(...)', which shares this control and applies last",
-                    "Remove one of the two calls");
+                Report(context, call, winners,
+                    $"on the enclosing '{winnerWrapper}(...)', which shares this control and wins",
+                    winnerWrapper == MemoFactory ? MemoAdvice : WrapperAdvice);
             }
         }
+    }
+
+    /// <summary>The last call in <paramref name="calls"/> that replaces <paramref name="slot"/>, an inline edge counting its family's physical value.</summary>
+    private static Call? WriterOf(List<Call> calls, string slot) =>
+        LastWriter(calls, 0, slot)
+        ?? (PhysicalOfInlineEdge.TryGetValue(slot, out var physical) ? LastWriter(calls, 0, physical) : null);
+
+    private static bool AnyObserved(List<Layer> stack, int from, int to)
+    {
+        for (var k = from; k < to; k++)
+        {
+            if (stack[k].Observed)
+                return true;
+        }
+        return false;
     }
 
     private static Call? LastWriter(List<Call> calls, int from, string slot)
     {
         for (var k = calls.Count - 1; k >= from; k--)
         {
-            if (System.Array.IndexOf(calls[k].Slots, slot) >= 0)
+            if (!calls[k].MayPassNull && System.Array.IndexOf(calls[k].Slots, slot) >= 0)
                 return calls[k];
         }
         return null;
     }
 
-    private static void Report(SyntaxNodeAnalysisContext context, Call dead, Call winner, string where, string advice)
+    private static void Report(SyntaxNodeAnalysisContext context, Call dead, List<Call> winners, string where, string advice)
     {
         var span = TextSpan.FromBounds(dead.Access.OperatorToken.SpanStart, dead.Node.Span.End);
         context.ReportDiagnostic(Diagnostic.Create(
             Rule,
             Location.Create(dead.Node.SyntaxTree, span),
-            CallText(dead),
-            CallText(winner),
+            CallText(dead.Node, dead.Access),
+            QuotedList(winners.OrderBy(w => w.Node.SpanStart).Select(w => CallText(w.Node, w.Access)).ToList()),
             where,
             advice));
     }
 
-    /// <summary><c>.Name(args)</c> on one line, shortened past 40 characters.</summary>
+    /// <summary><c>'a'</c>, <c>'a' and 'b'</c>, <c>'a', 'b' and 'c'</c>.</summary>
+    internal static string QuotedList(IReadOnlyList<string> items)
+    {
+        var quoted = items.Select(i => "'" + i + "'").ToList();
+        return quoted.Count == 1
+            ? quoted[0]
+            : string.Join(", ", quoted.Take(quoted.Count - 1)) + " and " + quoted[quoted.Count - 1];
+    }
+
+    private const int MaxCallText = 40;
+
+    /// <summary>
+    /// <c>.Name(args)</c> on one line. Past 40 characters the leading arguments give way to
+    /// <c>...</c> first, then the start of what remains, so the end of the call (usually the value
+    /// that differs) stays visible.
+    /// </summary>
     internal static string CallText(InvocationExpressionSyntax invocation, MemberAccessExpressionSyntax access)
     {
-        var text = new StringBuilder(".").Append(access.Name.Identifier.ValueText);
+        var name = "." + access.Name.Identifier.ValueText;
+        var arguments = invocation.ArgumentList.Arguments.Select(a => OneLine(a.ToString())).ToList();
+        var full = name + "(" + string.Join(", ", arguments) + ")";
+        if (full.Length <= MaxCallText)
+            return full;
+
+        for (var skip = 1; skip < arguments.Count; skip++)
+        {
+            var shorter = name + "(..., " + string.Join(", ", arguments.Skip(skip)) + ")";
+            if (shorter.Length <= MaxCallText)
+                return shorter;
+        }
+
+        var inner = string.Join(", ", arguments);
+        var keep = System.Math.Max(8, MaxCallText - name.Length - 5);
+        return name + "(..." + (inner.Length <= keep ? inner : inner.Substring(inner.Length - keep)) + ")";
+    }
+
+    private static string OneLine(string text)
+    {
+        var result = new StringBuilder(text.Length);
         var whitespace = false;
-        foreach (var c in invocation.ArgumentList.ToString())
+        foreach (var c in text)
         {
             if (char.IsWhiteSpace(c))
             {
                 whitespace = true;
                 continue;
             }
-            if (whitespace && text[text.Length - 1] is not '(' and not '[' && c is not ')' and not ']' and not ',')
-                text.Append(' ');
+            if (whitespace && result.Length > 0 && result[result.Length - 1] is not '(' and not '[' && c is not ')' and not ']' and not ',')
+                result.Append(' ');
             whitespace = false;
-            text.Append(c);
+            result.Append(c);
         }
-        return text.Length <= 40 ? text.ToString() : text.ToString(0, 36) + "...)";
+        return result.ToString();
     }
-
-    private static string CallText(Call call) => CallText(call.Node, call.Access);
 }

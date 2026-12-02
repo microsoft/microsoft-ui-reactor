@@ -145,14 +145,16 @@ internal static class ModifierSchema
             .Analyzer(gateOnlyInReconciler: "Reactor-only BiDi logical modifier, the mirror of PaddingInlineStart; same guard, same gate, same reasoning."),
 
         // ── Size and alignment ──
-        S("Width", ModifierBucket.Layout, "double", ModifierFamily.Size).OnFrameworkElement(),
-        S("Height", ModifierBucket.Layout, "double", ModifierFamily.Size).OnFrameworkElement(),
+        S("Width", ModifierBucket.Layout, "double", ModifierFamily.Size).OnFrameworkElement().Fluent("Width", "Size"),
+        S("Height", ModifierBucket.Layout, "double", ModifierFamily.Size).OnFrameworkElement().Fluent("Height", "Size"),
         S("MinWidth", ModifierBucket.Layout, "double", ModifierFamily.Size).OnFrameworkElement(),
         S("MinHeight", ModifierBucket.Layout, "double", ModifierFamily.Size).OnFrameworkElement(),
         S("MaxWidth", ModifierBucket.Layout, "double", ModifierFamily.Size).OnFrameworkElement(),
         S("MaxHeight", ModifierBucket.Layout, "double", ModifierFamily.Size).OnFrameworkElement(),
-        S("HorizontalAlignment", ModifierBucket.Layout, "Microsoft.UI.Xaml.HorizontalAlignment", ModifierFamily.Alignment).OnFrameworkElement(),
-        S("VerticalAlignment", ModifierBucket.Layout, "Microsoft.UI.Xaml.VerticalAlignment", ModifierFamily.Alignment).OnFrameworkElement(),
+        S("HorizontalAlignment", ModifierBucket.Layout, "Microsoft.UI.Xaml.HorizontalAlignment", ModifierFamily.Alignment).OnFrameworkElement()
+            .Fluent("HorizontalAlignment", "HAlign", "Center"),
+        S("VerticalAlignment", ModifierBucket.Layout, "Microsoft.UI.Xaml.VerticalAlignment", ModifierFamily.Alignment).OnFrameworkElement()
+            .Fluent("VerticalAlignment", "VAlign", "Center"),
         // Control-gated with a null analyzer gate and deliberately no GateOnlyInReconciler row: the
         // gate reader can't attribute a bare `if (fe is Control …)` to a property (ModifierTable).
         S("HorizontalContentAlignment", ModifierBucket.Layout, "Microsoft.UI.Xaml.HorizontalAlignment", ModifierFamily.Alignment)
@@ -224,11 +226,11 @@ internal static class ModifierSchema
         // Hand-coded: a hovered control keeps its interaction brush (spec 067 §6.5).
         BoxReceivers(S("BorderBrush", ModifierBucket.Visual, Brush, ModifierFamily.Brush, ApplyShape.HandCoded)
                 .Method("ApplyBorderModifiers"), "BorderBrush", text: false, ReceiverRole.Apply | ReceiverRole.Theme)
-            .Equality(SkipEquality.BrushValue, WriteEquality.Reference)
+            .Equality(SkipEquality.BrushValue, WriteEquality.Reference).Fluent("BorderBrush", "WithBorder")
             .Analyzer(controlGate: ControlBorderGridStackRelative),
         BoxReceivers(S("BorderThickness", ModifierBucket.Visual, Thickness, ModifierFamily.Border, ApplyShape.Composite)
                 .Composite("Border", "ApplyBorderModifiers"), "BorderThickness", text: false)
-            .Analyzer(controlGate: ControlBorderGridStackRelative),
+            .Fluent("BorderThickness", "WithBorder").Analyzer(controlGate: ControlBorderGridStackRelative),
         BoxReceivers(S("BorderInlineStart", ModifierBucket.Layout, Thickness, ModifierFamily.Border, ApplyShape.Composite)
                 .Composite("Border", "ApplyBorderModifiers"), "BorderThickness", text: false)
             .Analyzer(gateOnlyInReconciler: "Reactor-only BiDi logical modifier; folds into the BorderThickness write and inherits its Control/Border/Grid/StackPanel/RelativePanel gate. Not a WinUI property name — same reasoning as PaddingInlineStart. (There is no BorderInlineEnd modifier.)"),

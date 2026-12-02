@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.CSharp.Testing;
+using Microsoft.CodeAnalysis.Testing;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.UI.Reactor.Analyzers;
 using Microsoft.UI.Reactor.Analyzers.Modifiers;
@@ -25,21 +27,23 @@ public class OverlappingModifierAnalyzerTests
     // ── Plain chains ───────────────────────────────────────────────────────
 
     [Theory]
-    [InlineData(@"TextBlock(""t"").Width(100).Width(50)", ".Width(100)", ".Width(50)")]
-    [InlineData(@"TextBlock(""t"").Margin(4).Margin(8, 2)", ".Margin(4)", ".Margin(8, 2)")]
-    [InlineData(@"TextBlock(""t"").Size(1, 2).Width(3).Height(4)", ".Size(1, 2)", ".Width(3)")]
-    [InlineData(@"TextBlock(""t"").HAlign(HorizontalAlignment.Left).Center()", ".HAlign(HorizontalAlignment.Left)", ".Center()")]
-    [InlineData(@"Button(""b"").IsEnabled(false).Disabled()", ".IsEnabled(false)", ".Disabled()")]
-    [InlineData(@"Button(""b"").ToolTipPlacement(PlacementMode.Top).WithToolTip(TextBlock(""x""), PlacementMode.Bottom)", ".ToolTipPlacement(PlacementMode.Top)", ".WithToolTip(TextBlock(\"x\"), Placeme...)")]
-    [InlineData(@"Button(""b"").ToolTip(""a"").ToolTip(""b"", PlacementMode.Top)", ".ToolTip(\"a\")", ".ToolTip(\"b\", PlacementMode.Top)")]
-    [InlineData(@"Button(""b"").Opacity(0.5).OnTapped((s, e) => { }).Opacity(1)", ".Opacity(0.5)", ".Opacity(1)")]
-    [InlineData(@"Button(""b"").MarginInlineStart(4).MarginInlineStart(8)", ".MarginInlineStart(4)", ".MarginInlineStart(8)")]
-    [InlineData(@"Button(""b"").Background(""Red"").Background(""Blue"")", ".Background(\"Red\")", ".Background(\"Blue\")")]
-    public async Task Reports_A_Value_Replaced_Later_In_The_Same_Chain(string expression, string dead, string winner)
+    [InlineData(@"TextBlock(""t"").Width(100).Width(50)", ".Width(100)", "'.Width(50)'")]
+    [InlineData(@"TextBlock(""t"").Margin(4).Margin(8, 2)", ".Margin(4)", "'.Margin(8, 2)'")]
+    [InlineData(@"TextBlock(""t"").Size(1, 2).Width(3).Height(4)", ".Size(1, 2)", "'.Width(3)' and '.Height(4)'")]
+    [InlineData(@"TextBlock(""t"").HAlign(HorizontalAlignment.Left).Center()", ".HAlign(HorizontalAlignment.Left)", "'.Center()'")]
+    [InlineData(@"Button(""b"").IsEnabled(false).Disabled()", ".IsEnabled(false)", "'.Disabled()'")]
+    [InlineData(@"Button(""b"").ToolTipPlacement(PlacementMode.Top).WithToolTip(TextBlock(""x""), PlacementMode.Bottom)", ".ToolTipPlacement(PlacementMode.Top)", "'.WithToolTip(..., PlacementMode.Bottom)'")]
+    [InlineData(@"Button(""b"").ToolTip(""a"").ToolTip(""b"", PlacementMode.Top)", ".ToolTip(\"a\")", "'.ToolTip(\"b\", PlacementMode.Top)'")]
+    [InlineData(@"Button(""b"").Opacity(0.5).OnTapped((s, e) => { }).Opacity(1)", ".Opacity(0.5)", "'.Opacity(1)'")]
+    [InlineData(@"Button(""b"").MarginInlineStart(4).MarginInlineStart(8)", ".MarginInlineStart(4)", "'.MarginInlineStart(8)'")]
+    [InlineData(@"Button(""b"").Background(""Red"").Background(""Blue"")", ".Background(\"Red\")", "'.Background(\"Blue\")'")]
+    [InlineData(@"Button(""b"").Width(1).OnMount(fe => { }).Width(2)", ".Width(1)", "'.Width(2)'")]
+    [InlineData(@"Button(""b"").AccessKey(""F"").AccessKey(""G"")", ".AccessKey(\"F\")", "'.AccessKey(\"G\")'")]
+    public async Task Reports_A_Value_Replaced_Later_In_The_Same_Chain(string expression, string dead, string winners)
     {
         var (text, message) = Assert.Single(await AnalyzeAsync(expression));
         Assert.Equal(dead, text);
-        Assert.Equal($"'{dead}' is overridden by '{winner}' {Plain}, so it has no effect. Remove the earlier call.", message);
+        Assert.Equal($"'{dead}' is overridden by {winners} {Plain}, so it has no effect. Remove the earlier call.", message);
     }
 
     [Theory]
@@ -66,6 +70,11 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"Button(""b"").Width(1).Custom().Width(2)")]
     // Different properties.
     [InlineData(@"Button(""b"").Width(1).Height(2).MinWidth(3)")]
+    // A null later value keeps the earlier one (the merges are `other.X ?? X`).
+    [InlineData(@"Button(""b"").AccessKey(""F"").AccessKey(null)")]
+    [InlineData(@"Button(""b"").ToolTip(""a"").ToolTip(null)")]
+    [InlineData(@"Button(""b"").Background(""Red"").Background(On ? ""Blue"" : null)")]
+    [InlineData(@"Button(""b"").IsDragRegion(true).IsDragRegion(Flag)")]
     public async Task Ignores_Values_That_Still_Take_Effect(string expression) =>
         Assert.Empty(await AnalyzeAsync(expression));
 
@@ -73,9 +82,8 @@ public class OverlappingModifierAnalyzerTests
 
     [Theory]
     [InlineData(@"Flyout(TextBlock(""t"").Width(100), TextBlock(""f"")).Width(50)", ".Width(100)", ".Width(50)", "Flyout")]
+    [InlineData(@"Flyout(TextBlock(""t"").Width(100), TextBlock(""f"")).Width(50).OnMount(fe => { })", ".Width(100)", ".Width(50)", "Flyout")]
     [InlineData(@"Flyout(flyoutContent: TextBlock(""f""), target: TextBlock(""t"").Width(100)).Width(50)", ".Width(100)", ".Width(50)", "Flyout")]
-    [InlineData(@"Memo(1, () => TextBlock(""t"").Padding(4)).Padding(8)", ".Padding(4)", ".Padding(8)", "Memo")]
-    [InlineData(@"Memo(1, () => { return TextBlock(""t"").Padding(4); }).Padding(8)", ".Padding(4)", ".Padding(8)", "Memo")]
     [InlineData(@"MenuFlyout(Button(""b"").Foreground(""Red""), MenuItem(""x"")).Foreground(""Blue"")", ".Foreground(\"Red\")", ".Foreground(\"Blue\")", "MenuFlyout")]
     [InlineData(@"Flyout(Flyout(TextBlock(""t"").Width(1), TextBlock(""f"")), TextBlock(""g"")).Width(3)", ".Width(1)", ".Width(3)", "Flyout")]
     // A wrapper's physical value replaces the target's inline edge.
@@ -87,7 +95,20 @@ public class OverlappingModifierAnalyzerTests
         var (text, message) = Assert.Single(await AnalyzeAsync(expression));
         Assert.Equal(dead, text);
         Assert.Equal(
-            $"'{dead}' is overridden by '{winner}' on the enclosing '{wrapper}(...)', which shares this control and applies last, so it has no effect. Remove one of the two calls.",
+            $"'{dead}' is overridden by '{winner}' on the enclosing '{wrapper}(...)', which shares this control and wins, so it has no effect. Remove it.",
+            message);
+    }
+
+    [Theory]
+    [InlineData(@"Memo(1, () => TextBlock(""t"").Padding(4)).Padding(8)")]
+    [InlineData(@"Memo(1, () => { return TextBlock(""t"").Padding(4); }).Padding(8)")]
+    public async Task On_A_Keyed_Memo_Says_To_Move_The_Wrapper_Call_Into_The_Factory(string expression)
+    {
+        var (text, message) = Assert.Single(await AnalyzeAsync(expression));
+        Assert.Equal(".Padding(4)", text);
+        Assert.Equal(
+            "'.Padding(4)' is overridden by '.Padding(8)' on the enclosing 'Memo(...)', which shares this control and wins, so it has no effect. "
+            + "Remove it, then move the wrapper's call into the factory (REACTOR_MEMO_001).",
             message);
     }
 
@@ -106,6 +127,14 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"Flyout(TextBlock(""t"").Width(1), TextBlock(""f"")).Custom().Width(2)")]
     [InlineData(@"Flyout(TextBlock(""t"").Width(1).Custom(), TextBlock(""f"")).Width(2)")]
     [InlineData(@"Flyout(Wrap(TextBlock(""t"").Width(1)), TextBlock(""f"")).Width(2)")]
+    // A target callback runs before the wrapper applies, so it sees the target value.
+    [InlineData(@"Flyout(Button(""b"").Width(100).OnMount(fe => { }), TextBlock(""f"")).Width(50)")]
+    [InlineData(@"Flyout(Flyout(Button(""b"").Width(100), TextBlock(""f"")).OnMountAdd(fe => { }), TextBlock(""g"")).Width(50)")]
+    [InlineData(@"Flyout(Button(""b"").Width(100).Set(b => { }), TextBlock(""f"")).Width(50)")]
+    // Element content is per layer, so a call that also sets it isn't dead.
+    [InlineData(@"Flyout(Button(""b"").WithToolTip(TextBlock(""a""), PlacementMode.Top), TextBlock(""f"")).WithToolTip(TextBlock(""b""), PlacementMode.Bottom)")]
+    // A null wrapper value doesn't replace the target's.
+    [InlineData(@"Flyout(Button(""b"").ToolTip(""a""), TextBlock(""f"")).ToolTip(null)")]
     public async Task Ignores_Target_Values_That_Still_Take_Effect(string expression) =>
         Assert.Empty(await AnalyzeAsync(expression));
 
@@ -174,8 +203,9 @@ public class OverlappingModifierAnalyzerTests
                 continue;
             var writers = OverlappingModifierAnalyzer.LookupWriters(o.Name, o.Arity);
             var pure = !o.Foreign && o.Writes.All(w => ModifierSchema.Find(w) is not null);
-            if (pure && o.Writes.Any(OverlappingModifierAnalyzer.LayeredSlots.Contains))
+            if (pure && (writers is not null || o.Writes.Any(OverlappingModifierAnalyzer.LayeredSlots.Contains)))
             {
+                // A pure modifier writing a layered slot must be mapped, and a mapped one exactly.
                 if (writers is null || !o.Writes.SetEquals(writers))
                     problems.Add($"{o.Signature} writes [{string.Join(", ", o.Writes.Order(StringComparer.Ordinal))}], Writers has [{string.Join(", ", writers ?? Array.Empty<string>())}]");
             }
@@ -207,11 +237,78 @@ public class OverlappingModifierAnalyzerTests
     [Theory]
     [InlineData(@"TextBlock(""t"").Width( 100 )", ".Width(100)")]
     [InlineData("TextBlock(\"t\").Margin(\n    left: 1,\n    top: 2)", ".Margin(left: 1, top: 2)")]
-    [InlineData(@"TextBlock(""t"").ToolTip(""a very long tooltip text that goes on"")", ".ToolTip(\"a very long tooltip text t...)")]
+    [InlineData(@"TextBlock(""t"").ToolTip(""a very long tooltip text that goes on"")", ".ToolTip(... tooltip text that goes on\")")]
+    [InlineData(@"TextBlock(""t"").WithToolTip(TextBlock(""x""), PlacementMode.Bottom)", ".WithToolTip(..., PlacementMode.Bottom)")]
+    [InlineData(@"TextBlock(""t"").HorizontalContentAlignment(HorizontalAlignment.Left)", ".HorizontalContentAlignment(...ent.Left)")]
     public void Call_Text_Is_One_Short_Line(string expression, string expected)
     {
         var invocation = (InvocationExpressionSyntax)SyntaxFactory.ParseExpression(expression);
         Assert.Equal(expected, OverlappingModifierAnalyzer.CallText(invocation, (MemberAccessExpressionSyntax)invocation.Expression));
+    }
+
+    // ── Code fix ───────────────────────────────────────────────────────────
+
+    private const string FixStubs = @"
+namespace System.Runtime.CompilerServices { public static class IsExternalInit { } }
+namespace Microsoft.UI.Reactor.Core
+{
+    public abstract record Element { }
+    public sealed record TextBlockElement(string Text) : Element { }
+    public sealed record FlyoutElement(Element Target, Element Content) : Element { }
+}
+namespace Microsoft.UI.Reactor
+{
+    using Microsoft.UI.Reactor.Core;
+    public static class Factories
+    {
+        public static TextBlockElement TextBlock(string s) => new(s);
+        public static FlyoutElement Flyout(Element target, Element flyoutContent) => new(target, flyoutContent);
+    }
+    public static class ElementExtensions
+    {
+        public static T Width<T>(this T el, double width) where T : Element => el;
+        public static T Height<T>(this T el, double height) where T : Element => el;
+    }
+}
+namespace App
+{
+    using Microsoft.UI.Reactor;
+    using Microsoft.UI.Reactor.Core;
+    using static Microsoft.UI.Reactor.Factories;
+    public static class C
+    {
+        static double Compute() => 1;
+        public static Element Build() =>
+";
+
+    private static string FixSource(string expression) => FixStubs + "            " + expression + ";\n    }\n}\n";
+
+    [Theory]
+    [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width(100)|}.Width(50)", @"TextBlock(""t"").Width(50)")]
+    [InlineData("TextBlock(\"t\")\n                {|REACTOR_MOD_004:.Width(100)|}\n                .Height(2)\n                .Width(50)", "TextBlock(\"t\")\n                .Height(2)\n                .Width(50)")]
+    [InlineData(@"Flyout(TextBlock(""t""){|REACTOR_MOD_004:.Width(100)|}, TextBlock(""f"")).Width(50)", @"Flyout(TextBlock(""t""), TextBlock(""f"")).Width(50)")]
+    public async Task CodeFix_Removes_The_Replaced_Call(string before, string after)
+    {
+        await new CSharpCodeFixTest<OverlappingModifierAnalyzer, OverlappingModifierCodeFix, DefaultVerifier>
+        {
+            TestCode = FixSource(before),
+            FixedCode = FixSource(after),
+            CodeActionEquivalenceKey = OverlappingModifierCodeFix.EquivalenceKey,
+        }.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    // Removing the call would skip evaluating its argument.
+    [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width(Compute())|}.Width(50)")]
+    // The removed text carries a comment.
+    [InlineData("TextBlock(\"t\")\n                // wide on purpose\n                {|REACTOR_MOD_004:.Width(100)|}\n                .Width(50)")]
+    public async Task CodeFix_Is_Withheld_When_Removal_Could_Lose_Something(string source)
+    {
+        await new CSharpCodeFixTest<OverlappingModifierAnalyzer, OverlappingModifierCodeFix, DefaultVerifier>
+        {
+            TestCode = FixSource(source),
+            FixedCode = FixSource(source),
+        }.RunAsync(TestContext.Current.CancellationToken);
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────
@@ -239,6 +336,8 @@ static class Probe
 {{
     static readonly ElementRef R1 = new();
     static readonly ElementRef R2 = new();
+    static readonly bool On = true;
+    static readonly bool? Flag = null;
     static Element Wrap(Element e) => e;
     static object M() => {expression};
 }}
@@ -256,8 +355,10 @@ namespace Other
     }}
 }}", path: "Probe.cs", cancellationToken: TestContext.Current.CancellationToken);
 
-        var compilation = Microsoft.UI.Reactor.Tests.CheckCommandTests.Rules.RuleTargetResolutionTests
-            .BuildLiveReactorCompilation()
+        var live = Microsoft.UI.Reactor.Tests.CheckCommandTests.Rules.RuleTargetResolutionTests.BuildLiveReactorCompilation();
+        // Nullable on, as in a new Reactor app, so a maybe-null argument is visible as one.
+        var compilation = live
+            .WithOptions(live.Options.WithNullableContextOptions(NullableContextOptions.Enable))
             .AddSyntaxTrees(source);
         var errors = compilation.GetDiagnostics(TestContext.Current.CancellationToken)
             .Where(d => d.Severity == DiagnosticSeverity.Error && d.Location.SourceTree == source)

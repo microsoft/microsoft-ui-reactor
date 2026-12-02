@@ -110,8 +110,8 @@ mur check <path>
    │             fuzzy-match against the real Reactor API surface.
    │
    │   Tier 3 — induced + vocabulary rules   (SHIPPED in part, Phase 3)
-   │             Small symbol-bound rewriters. Seven rules live today
-   │             (4 Class-A + 2 Class-B + 1 analyzer mirror).
+   │             Small symbol-bound rewriters. Eight rules live today
+   │             (4 Class-A + 2 Class-B + 2 analyzer mirrors).
    │             Rules can cover diagnostic codes Tier-2 doesn't
    │             (e.g. CS1955). Rules WIN over Tier-2 when both match.
    │
@@ -180,7 +180,7 @@ Each rule passes a six-bar **Validation Gate** before merge (frequency, cross-ag
 | `TextBlockStyleHintRule` | A | CS1061 / CS0117 | `TextBlockElement` | fluent text helpers (`.FontSize`, `.SemiBold`, …); Reactor has no `Style` member | 5 across both `.Style(...)` and `with { Style = ... }` shapes |
 | `ThemeRawResourceKeyRule` | A | CS0117 | `Theme` | real `Theme.*` aliases (`Theme.LayerFill`, `Theme.Accent`, …) for WinUI `<X>FillColor<Y>` ThemeResource key names | run5 opus-4.7 only; bar #2 partial |
 | `ColorStringLiteralRule` | analyzer mirror | `REACTOR_DYM_006` | `BrushHelper` / `ResourceBuilder` / `ElementExtensions` | the hex for an unparseable constant color string (`"orange"` → `"#FFA500"`, `"#888"` → `"#888888"`), or `new FontFamily("…")` under a `*FontFamily` resource key when that `ResourceBuilder.Set` overload exists. **First rule anchored on an analyzer ID**: the mistake compiles, so there is no CS code to hang it on (issue #1375); the rewrite is read from the analyzer's message | n/a — mirrors the in-build analyzer |
-| `OverlappingModifierRule` | analyzer mirror | `REACTOR_MOD_004` | `ElementExtensions` | `remove .Width(100)` for a property modifier a later call replaces, or names the flyout / keyed `Memo` wrapper whose declaration wins on the shared control (issue #1784). Read from the analyzer's message, so the action survives `mur check`'s 100-character message cut | n/a — mirrors the in-build analyzer |
+| `OverlappingModifierRule` | analyzer mirror | `REACTOR_MOD_004` | `ElementExtensions` | `remove .Width(100)` for a property modifier a later call replaces, with the winning call (or the flyout / keyed `Memo` wrapper whose declaration wins on the shared control) as evidence; on a keyed `Memo` it also says to move the wrapper's call into the factory (issue #1784). It never suggests removing the winner, which can set more than the overlap. Read from the analyzer's message, so the action survives `mur check`'s 100-character message cut. The analyzer is Info, so this shows only with `--final` or `--emit-threshold` at 0.2 or lower | n/a — mirrors the in-build analyzer |
 
 ### Suggest-gate carve-out for Tier-3 rules
 
