@@ -39,6 +39,7 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"Button(""b"").Background(""Red"").Background(""Blue"")", ".Background(\"Red\")", "'.Background(\"Blue\")'")]
     [InlineData(@"Button(""b"").Width(1).OnMount(fe => { }).Width(2)", ".Width(1)", "'.Width(2)'")]
     [InlineData(@"Button(""b"").AccessKey(""F"").AccessKey(""G"")", ".AccessKey(\"F\")", "'.AccessKey(\"G\")'")]
+    [InlineData(@"Button(""b"").Width(1).Grid(row: 1).Width(2)", ".Width(1)", "'.Width(2)'")]
     public async Task Reports_A_Value_Replaced_Later_In_The_Same_Chain(string expression, string dead, string winners)
     {
         var (text, message) = Assert.Single(await AnalyzeAsync(expression));
@@ -75,6 +76,12 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"Button(""b"").ToolTip(""a"").ToolTip(null)")]
     [InlineData(@"Button(""b"").Background(""Red"").Background(On ? ""Blue"" : null)")]
     [InlineData(@"Button(""b"").IsDragRegion(true).IsDragRegion(Flag)")]
+    // A user-defined conversion can produce null.
+    [InlineData(@"Button(""b"").AccessKey(""F"").AccessKey(Tok)")]
+    // A helper that runs user code on the element so far stops the walk.
+    [InlineData(@"Button(""b"").Width(100).WithErrorStyling(Ctx, ""f"").Width(50)")]
+    // Which calls exist depends on the build.
+    [InlineData("Button(\"b\")\n#if true\n            .Width(100)\n#endif\n            .Width(50)")]
     public async Task Ignores_Values_That_Still_Take_Effect(string expression) =>
         Assert.Empty(await AnalyzeAsync(expression));
 
@@ -164,6 +171,16 @@ public class OverlappingModifierAnalyzerTests
         Assert.Single(await AnalyzeAsync(@"TextBlock(""t"").Width(1).Width(2)"));   // positive control
     }
 
+    [Fact]
+    public async Task Without_Nullable_Analysis_Only_A_Known_Non_Null_Value_Replaces()
+    {
+        // Positive controls: a constant and an annotated Reactor factory result still count.
+        Assert.Single(await AnalyzeAsync(@"Button(""b"").AccessKey(""F"").AccessKey(""G"")", nullable: false));
+        Assert.Single(await AnalyzeAsync(@"Button(""b"").ToolTipPlacement(PlacementMode.Top).WithToolTip(TextBlock(""x""), PlacementMode.Bottom)", nullable: false));
+        // A plain string field could hold null, and the merge would then keep "F".
+        Assert.Empty(await AnalyzeAsync(@"Button(""b"").AccessKey(""F"").AccessKey(Name)", nullable: false));
+    }
+
     // ── The modifier map ───────────────────────────────────────────────────
 
     [Fact]
@@ -197,10 +214,8 @@ public class OverlappingModifierAnalyzerTests
         Assert.Contains(overloads, o => o.Name == "OpacityTransition" && o.Foreign);                       // and foreign
 
         var problems = new List<string>();
-        foreach (var o in overloads)
+        foreach (var o in overloads.Where(o => !o.Skipped))
         {
-            if (o.Skipped)
-                continue;
             var writers = OverlappingModifierAnalyzer.LookupWriters(o.Name, o.Arity);
             var pure = !o.Foreign && o.Writes.All(w => ModifierSchema.Find(w) is not null);
             if (pure && (writers is not null || o.Writes.Any(OverlappingModifierAnalyzer.LayeredSlots.Contains)))
@@ -223,11 +238,9 @@ public class OverlappingModifierAnalyzerTests
                 problems.Add($"Writers row '{key}' matches no generic ElementExtensions overload");
         }
 
-        foreach (var slot in OverlappingModifierAnalyzer.Writers.Values.SelectMany(v => v).Distinct())
-        {
-            if (ModifierSchema.Find(slot) is null)
-                problems.Add($"Writers names '{slot}', which is not a ModifierSchema slot");
-        }
+        problems.AddRange(OverlappingModifierAnalyzer.Writers.Values.SelectMany(v => v).Distinct()
+            .Where(slot => ModifierSchema.Find(slot) is null)
+            .Select(slot => $"Writers names '{slot}', which is not a ModifierSchema slot"));
 
         Assert.True(problems.Count == 0,
             "OverlappingModifierAnalyzer.Writers is out of step with src/Reactor/Elements/ElementExtensions*.cs:\n  "
@@ -272,12 +285,21 @@ namespace Microsoft.UI.Reactor
 }
 namespace App
 {
+    public struct Money
+    {
+        public static implicit operator double(Money m) => 1;
+        public static double operator +(Money a, Money b) => 2;
+    }
+}
+namespace App
+{
     using Microsoft.UI.Reactor;
     using Microsoft.UI.Reactor.Core;
     using static Microsoft.UI.Reactor.Factories;
     public static class C
     {
         static double Compute() => 1;
+        static readonly Money Amount = default;
         public static Element Build() =>
 ";
 
@@ -302,6 +324,9 @@ namespace App
     [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width(Compute())|}.Width(50)")]
     // The removed text carries a comment.
     [InlineData("TextBlock(\"t\")\n                // wide on purpose\n                {|REACTOR_MOD_004:.Width(100)|}\n                .Width(50)")]
+    // A user-defined conversion or operator runs user code the syntactic check can't see.
+    [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width(Amount)|}.Width(50)")]
+    [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width(Amount + Amount)|}.Width(50)")]
     public async Task CodeFix_Is_Withheld_When_Removal_Could_Lose_Something(string source)
     {
         await new CSharpCodeFixTest<OverlappingModifierAnalyzer, OverlappingModifierCodeFix, DefaultVerifier>
@@ -313,19 +338,20 @@ namespace App
 
     // ── Helpers ────────────────────────────────────────────────────────────
 
-    internal static async Task<(string Text, string Message)[]> AnalyzeAsync(string expression)
+    internal static async Task<(string Text, string Message)[]> AnalyzeAsync(string expression, bool nullable = true)
     {
-        var (diagnostics, _) = await AnalyzeRawAsync(expression);
+        var (diagnostics, _) = await AnalyzeRawAsync(expression, nullable);
         return diagnostics
             .Select(d => (d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan), d.GetMessage(global::System.Globalization.CultureInfo.InvariantCulture)))
             .ToArray();
     }
 
-    internal static async Task<(Diagnostic[] Diagnostics, CSharpCompilation Compilation)> AnalyzeRawAsync(string expression)
+    internal static async Task<(Diagnostic[] Diagnostics, CSharpCompilation Compilation)> AnalyzeRawAsync(string expression, bool nullable = true)
     {
         var source = CSharpSyntaxTree.ParseText($@"
 using System;
 using Microsoft.UI.Reactor;
+using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Input;
 using Microsoft.UI.Xaml;
@@ -338,8 +364,16 @@ static class Probe
     static readonly ElementRef R2 = new();
     static readonly bool On = true;
     static readonly bool? Flag = null;
+    static readonly string Name = ""name"";
+    static readonly Token Tok = default;
+    static readonly ValidationContext Ctx = new();
     static Element Wrap(Element e) => e;
     static object M() => {expression};
+}}
+
+struct Token
+{{
+    public static implicit operator string(Token t) => null!;
 }}
 
 static class UserExtensions
@@ -358,7 +392,7 @@ namespace Other
         var live = Microsoft.UI.Reactor.Tests.CheckCommandTests.Rules.RuleTargetResolutionTests.BuildLiveReactorCompilation();
         // Nullable on, as in a new Reactor app, so a maybe-null argument is visible as one.
         var compilation = live
-            .WithOptions(live.Options.WithNullableContextOptions(NullableContextOptions.Enable))
+            .WithOptions(live.Options.WithNullableContextOptions(nullable ? NullableContextOptions.Enable : NullableContextOptions.Disable))
             .AddSyntaxTrees(source);
         var errors = compilation.GetDiagnostics(TestContext.Current.CancellationToken)
             .Where(d => d.Severity == DiagnosticSeverity.Error && d.Location.SourceTree == source)
@@ -397,6 +431,12 @@ namespace Other
         string[] containers = ["Layout", "Visual", "Accessibility", "Modifiers"];
         string[] bucketWriters = ["Modify", "WithLayout", "ModifyVisual", "ModifyA11y"];
 
+        IEnumerable<string> AssignedNames(InitializerExpressionSyntax init) =>
+            init.Expressions.OfType<AssignmentExpressionSyntax>()
+                .Select(a => a.Left is IdentifierNameSyntax id ? id.Identifier.Text : null)
+                .OfType<string>()
+                .Where(name => !containers.Contains(name));
+
         (HashSet<string> Writes, bool Foreign) Walk(MethodDeclarationSyntax method, ImmutableHashSet<MethodDeclarationSyntax> visiting)
         {
             visiting = visiting.Add(method);
@@ -411,19 +451,14 @@ namespace Other
                 switch (node)
                 {
                     case ObjectCreationExpressionSyntax { Initializer: { } init } creation when buckets.Contains(creation.Type.ToString()):
-                        foreach (var a in init.Expressions.OfType<AssignmentExpressionSyntax>())
-                            if (a.Left is IdentifierNameSyntax id && !containers.Contains(id.Identifier.Text))
-                                writes.Add(id.Identifier.Text);
+                        writes.UnionWith(AssignedNames(init));
                         break;
                     case WithExpressionSyntax with when with.Expression.ToString() == self:
-                        foreach (var a in with.Initializer.Expressions.OfType<AssignmentExpressionSyntax>())
-                            if (a.Left is IdentifierNameSyntax { Identifier.Text: not "Modifiers" })
-                                foreign = true;
+                        foreign |= with.Initializer.Expressions.OfType<AssignmentExpressionSyntax>()
+                            .Any(a => a.Left is IdentifierNameSyntax { Identifier.Text: not "Modifiers" });
                         break;
                     case WithExpressionSyntax with:
-                        foreach (var a in with.Initializer.Expressions.OfType<AssignmentExpressionSyntax>())
-                            if (a.Left is IdentifierNameSyntax id && !containers.Contains(id.Identifier.Text))
-                                writes.Add(id.Identifier.Text);
+                        writes.UnionWith(AssignedNames(with.Initializer));
                         break;
                     case InvocationExpressionSyntax invocation:
                         string? callee = null;

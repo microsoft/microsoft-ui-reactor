@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace Microsoft.UI.Reactor.Analyzers;
 
@@ -19,8 +20,10 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// <remarks>
 /// The call's value never takes effect, so removing it changes nothing unless evaluating its
 /// arguments does. The fix withholds itself when an argument isn't provably side-effect-free (the
-/// purity check <see cref="DuplicateAtomicModifierCodeFix"/> uses) or when the removed text carries
-/// a comment. The diagnostic still fires in those cases.
+/// purity check <see cref="DuplicateAtomicModifierCodeFix"/> uses, plus no user-defined conversion
+/// or operator anywhere in it, including the conversion to the parameter type), when the removed
+/// text carries a comment, or when the statement has preprocessor directives. The diagnostic still
+/// fires in those cases.
 /// </remarks>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(OverlappingModifierCodeFix))]
 [Shared]
@@ -73,9 +76,35 @@ public sealed class OverlappingModifierCodeFix : CodeFixProvider
         if (removed.Any(PoolResetSetCodeFix.IsComment))
             return false;
 
-        return invocation.ArgumentList.Arguments.All(a =>
-            DuplicateAtomicModifierCodeFix.IsSideEffectFreeExpression(a.Expression, model, ct));
+        // Removing text inside #if/#endif can unbalance it, and which call wins depends on the build.
+        var scope = invocation.Ancestors().FirstOrDefault(n =>
+            n is StatementSyntax or ArrowExpressionClauseSyntax or EqualsValueClauseSyntax) ?? invocation;
+        if (scope.ContainsDirectives)
+            return false;
+
+        if (!invocation.ArgumentList.Arguments.All(a =>
+                DuplicateAtomicModifierCodeFix.IsSideEffectFreeExpression(a.Expression, model, ct)))
+            return false;
+
+        // The syntactic check doesn't see user code run by a conversion or an operator.
+        if (model.GetOperation(invocation, ct) is not IInvocationOperation operation)
+            return false;
+        foreach (var argument in operation.Arguments.Where(a => a.Syntax is ArgumentSyntax))
+        {
+            if (argument.InConversion.IsUserDefined || RunsUserOperator(argument.Value))
+                return false;
+        }
+        return true;
     }
+
+    private static bool RunsUserOperator(IOperation operation) =>
+        operation.DescendantsAndSelf().Any(o => o switch
+        {
+            IConversionOperation conversion => conversion.Conversion.IsUserDefined,
+            IBinaryOperation binary => binary.OperatorMethod is not null,
+            IUnaryOperation unary => unary.OperatorMethod is not null,
+            _ => false,
+        });
 
     private static async Task<Document> RemoveAsync(Document document, InvocationExpressionSyntax invocation, CancellationToken ct)
     {

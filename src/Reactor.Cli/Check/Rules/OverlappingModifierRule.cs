@@ -41,7 +41,7 @@ internal sealed partial class OverlappingModifierRule : IRulePattern
         if (!match.Success) return RuleSuggestion.Silent;
 
         var dead = match.Groups["dead"].Value;
-        var winners = match.Groups["winners"].Value.Replace("'", "", StringComparison.Ordinal);
+        var winners = Unquote(match.Groups["winners"].Value);
         var wrapper = match.Groups["wrapper"];
         if (!wrapper.Success)
         {
@@ -57,6 +57,19 @@ internal sealed partial class OverlappingModifierRule : IRulePattern
                 : $"remove {dead}",
             Confidence: 0.9,
             Evidence: Truncate($"the {wrapper.Value}(...) wrapper's {winners} wins"));
+    }
+
+    // `'.A(…)', '.B(…)' and '.C(…)'` → `.A(…), .B(…) and .C(…)`. Only the delimiters go: an
+    // apostrophe inside a call's string literal stays.
+    [GeneratedRegex(@"'(?<call>\..+?)'(?=(?:, | and )'\.|$)", RegexOptions.Singleline)]
+    private static partial Regex QuotedCall();
+
+    static string Unquote(string quoted)
+    {
+        var calls = QuotedCall().Matches(quoted).Select(m => m.Groups["call"].Value).ToList();
+        return calls.Count <= 1
+            ? (calls.Count == 1 ? calls[0] : quoted)
+            : string.Join(", ", calls.Take(calls.Count - 1)) + " and " + calls[^1];
     }
 
     static string Truncate(string s) => s.Length <= 64 ? s : s[..61] + "...";

@@ -40,7 +40,9 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// <para>
 /// <b>What replaces a value.</b> The modifier merges keep the earlier value when the later one is
 /// null (<c>other.X ?? X</c>), so a later call whose reference-typed or nullable argument may be
-/// null replaces nothing. A call is reported only when every field it writes is replaced.
+/// null replaces nothing: a null constant, a maybe-null flow state (after any conversion), a
+/// user-defined conversion, or, where nullable analysis is off, anything not known to be non-null.
+/// A call is reported only when every field it writes is replaced.
 /// </para>
 /// <para>
 /// <b>Composite families.</b> <c>Margin</c>/<c>Padding</c>/<c>BorderThickness</c> compose with their
@@ -51,8 +53,10 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// </para>
 /// <para>
 /// <b>Conservative chain walk.</b> A call is compared only with calls on the same element: the walk
-/// crosses Reactor extensions that return their receiver's type and stops at anything else (a user
-/// helper could read the earlier value). Across layers, every chain involved must be free of such
+/// crosses the common and attached-placement modifiers (<c>ElementExtensions</c>, <c>.Grid</c>,
+/// <c>.Canvas</c>, <c>.RelativePanel</c>, <c>.Flex</c>) and stops at anything else, since a helper
+/// such as <c>.WithErrorStyling(...)</c> can run user code on the element as it is so far. A chain
+/// with preprocessor directives isn't analysed: which calls exist depends on the build. Across layers, every chain involved must be free of such
 /// stops, and no layer below the winning one may carry a callback that reads the control
 /// (<c>.OnMount</c>, <c>.OnMountAdd</c>, <c>.OnUpdateAdd</c>, <c>.Set</c>): a target's callback runs
 /// before its wrapper applies, so it sees the earlier value.
@@ -122,6 +126,11 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
         .Select(k => k.IndexOf('/') is var slash && slash >= 0 ? k.Substring(0, slash) : k)
         .ToImmutableHashSet(System.StringComparer.Ordinal);
 
+    /// <summary>Extension classes whose calls only record values on the element, so the walk crosses them.</summary>
+    private static readonly ImmutableHashSet<string> NeutralClasses = ImmutableHashSet.Create(
+        System.StringComparer.Ordinal,
+        ElementExtensionsName, "GridExtensions", "CanvasExtensions", "RelativePanelExtensions", "FlexExtensions");
+
     /// <summary>Callbacks that can read the control's properties after the layer's modifiers apply.</summary>
     private static readonly ImmutableHashSet<string> ObserverNames =
         ImmutableHashSet.Create(System.StringComparer.Ordinal, "OnMount", "OnMountAdd", "OnUpdateAdd", "Set");
@@ -169,10 +178,8 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
     private static Dictionary<string, string[]> BuildWriters()
     {
         var map = new Dictionary<string, List<string>>(System.StringComparer.Ordinal);
-        foreach (var slot in ModifierSchema.Slots)
+        foreach (var slot in ModifierSchema.Slots.Where(s => s.Shape is not (ApplyShape.Behavior or ApplyShape.ReferenceEdge)))
         {
-            if (slot.Shape is ApplyShape.Behavior or ApplyShape.ReferenceEdge)
-                continue;
             foreach (var fluent in slot.FluentNames)
             {
                 if (!map.TryGetValue(fluent, out var slots))
@@ -259,8 +266,9 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
     {
         var invocation = (InvocationExpressionSyntax)context.Node;
 
-        // Start from the top of a chain only; the walk below covers the links under it.
-        if (IsReceiverOfFluentCall(invocation))
+        // Start from the top of a chain only; the walk below covers the links under it. A chain
+        // with #if/#region directives in it depends on the build, so leave it alone.
+        if (IsReceiverOfFluentCall(invocation) || invocation.ContainsDirectives)
             return;
 
         // Cheap syntactic gate: two candidate modifier names somewhere in the chain or the
@@ -359,7 +367,9 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
     {
         if (method?.ReducedFrom is not { } extension)
             return LinkKind.Stop;
-        if (!IsInReactorNamespace(extension.ContainingType)
+        if (extension.ContainingType is not { } type
+            || !NeutralClasses.Contains(type.Name)
+            || type.ContainingNamespace?.ToDisplayString() != ReactorNamespace
             || !SymbolEqualityComparer.Default.Equals(method.ReturnType, method.ReceiverType))
             return LinkKind.Stop;
         if (WriterNames.Contains(access.Name.Identifier.ValueText) && LookupWriters(method) is not null)
@@ -368,27 +378,63 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// True when an argument of a reference or nullable type may be null: a null constant, or a
-    /// maybe-null flow state.
+    /// True when an argument of a reference or nullable type may be null, as the parameter sees it.
     /// </summary>
-    private static bool MayPassNull(InvocationExpressionSyntax invocation, SemanticModel model, System.Threading.CancellationToken ct)
+    private static bool MayPassNull(InvocationExpressionSyntax invocation, SemanticModel model, System.Threading.CancellationToken ct) =>
+        invocation.ArgumentList.Arguments.Any(argument => MayBeNull(argument.Expression, model, ct));
+
+    private static bool MayBeNull(ExpressionSyntax expression, SemanticModel model, System.Threading.CancellationToken ct)
     {
-        foreach (var argument in invocation.ArgumentList.Arguments)
+        var info = model.GetTypeInfo(expression, ct);
+        var converted = info.ConvertedType;
+        if (converted is null)
+            return true;
+        var nullableValue = converted.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+        if (!converted.IsReferenceType && !nullableValue)
+            return false;
+
+        var constant = model.GetConstantValue(expression, ct);
+        if (constant.HasValue)
+            return constant.Value is null;
+        // A user-defined conversion can return null whatever its input.
+        if (model.GetConversion(expression, ct).IsUserDefined)
+            return true;
+        if (nullableValue)
+            return info.Type?.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T || info.Type is null;
+
+        switch (info.ConvertedNullability.FlowState)
         {
-            var info = model.GetTypeInfo(argument.Expression, ct);
-            var type = info.ConvertedType;
-            if (type is null || !(type.IsReferenceType || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T))
-                continue;
-            var constant = model.GetConstantValue(argument.Expression, ct);
-            if (constant.HasValue && constant.Value is null)
+            case NullableFlowState.MaybeNull:
                 return true;
-            if (info.Nullability.FlowState == NullableFlowState.MaybeNull)
-                return true;
-            if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
-                && info.Type?.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+            case NullableFlowState.NotNull:
+                return false;
+        }
+
+        // Nullable analysis is off here, so only a value that can't be null counts.
+        return !IsKnownNonNull(expression, model, ct);
+    }
+
+    private static bool IsKnownNonNull(ExpressionSyntax expression, SemanticModel model, System.Threading.CancellationToken ct)
+    {
+        switch (Unparenthesize(expression))
+        {
+            case ObjectCreationExpressionSyntax:
+            case ImplicitObjectCreationExpressionSyntax:
+            case ArrayCreationExpressionSyntax:
+            case InterpolatedStringExpressionSyntax:
+            case LambdaExpressionSyntax:
+            case AnonymousMethodExpressionSyntax:
                 return true;
         }
-        return false;
+
+        // A member declared non-null in an annotated library, such as a Reactor factory.
+        return model.GetSymbolInfo(expression, ct).Symbol switch
+        {
+            IMethodSymbol method => method.ReturnNullableAnnotation == NullableAnnotation.NotAnnotated,
+            IPropertySymbol property => property.NullableAnnotation == NullableAnnotation.NotAnnotated,
+            IFieldSymbol field => field.NullableAnnotation == NullableAnnotation.NotAnnotated,
+            _ => false,
+        };
     }
 
     /// <summary>The slots the generic <c>ElementExtensions</c> modifier <paramref name="method"/> writes, or null.</summary>
@@ -561,9 +607,9 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
 
             var winners = new List<Call>();
             var covered = true;
-            foreach (var slot in call.Slots)
+            var from = i + 1;
+            foreach (var writer in call.Slots.Select(slot => LastWriter(segment, from, slot)))
             {
-                var writer = LastWriter(segment, i + 1, slot);
                 if (writer is null) { covered = false; break; }
                 if (!winners.Contains(writer))
                     winners.Add(writer);

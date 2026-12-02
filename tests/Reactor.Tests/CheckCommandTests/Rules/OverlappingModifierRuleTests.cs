@@ -58,6 +58,13 @@ public class OverlappingModifierRuleTests
     }
 
     [Fact]
+    public async Task Keeps_apostrophes_inside_the_calls()
+    {
+        var s = await RunAsync(@"Memo(1, () => Button(""b"").ToolTip(""old"")).ToolTip(""don't"")");
+        Assert.Equal(@"remove .ToolTip(""old""), then move .ToolTip(""don't"") into the Memo factory", s!.Text);
+    }
+
+    [Fact]
     public async Task Silent_on_other_codes_and_unrecognised_messages()
     {
         var (diags, c) = await AnalyzeAsync(@"TextBlock(""t"").Width(100).Width(50)");
