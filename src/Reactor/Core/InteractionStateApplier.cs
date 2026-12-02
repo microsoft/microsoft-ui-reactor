@@ -30,6 +30,14 @@ internal static class InteractionStateApplier
     private static InteractionStateTracker? InteractionTrackerOf(object sender)
         => sender is UIElement uie ? Reconciler.GetCompositionState(uie)?.InteractionTracker : null;
 
+    /// <summary>Whether a state's BorderBrush is on the control now, so a normal write would replace it.</summary>
+    internal static bool ShowsInteractionBorderBrush(UIElement element)
+        => AnyTrackers && InteractionTrackerOf(element) is { BorderBrushOverrideApplied: true };
+
+    /// <summary>Whether a state's Background is on the control now, so a normal write would replace it.</summary>
+    internal static bool ShowsInteractionBackground(UIElement element)
+        => AnyTrackers && InteractionTrackerOf(element) is { BackgroundOverrideApplied: true };
+
     // Test-only: drives a hover-in / hover-out transition without synthesizing pointer input.
     internal static void SimulatePointerOverForTests(UIElement uie, bool isOver)
     {

@@ -1,4 +1,5 @@
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using static Microsoft.UI.Reactor.Factories;
 using WinUI = Microsoft.UI.Xaml.Controls;
@@ -262,59 +263,102 @@ internal static class LatentBrushReproFixture
         }
 
         // Issue #1781: Border BorderBrush and Canvas Background pair the record with a concrete
-        // modifier the same way, and the modifier wins.
+        // modifier the same way, and the modifier wins. Record 0 and 1 are fresh brushes, 2 is one
+        // instance reused across renders, -1 is no record.
         private void CheckRecordModifierPairs(string kind, bool shared)
         {
             var red = Solid(Microsoft.UI.Colors.Red);
+            var stableBlue = Solid(Microsoft.UI.Colors.Blue);
             Brush Modifier() => shared ? red : Solid(Microsoft.UI.Colors.Red);
-            static Brush Record(int i) => Solid(i == 0 ? Microsoft.UI.Colors.Blue : Microsoft.UI.Colors.Green);
+            Brush Record(int i) => i == 2 ? stableBlue : Solid(i == 0 ? Microsoft.UI.Colors.Blue : Microsoft.UI.Colors.Green);
             var redColor = Microsoft.UI.Colors.Red;
+            var orange = Microsoft.UI.Colors.Orange;
 
-            Element BorderBrushed(int record, bool modifier, string label = "a", bool states = false)
+            // How each pair declares itself: the record, a concrete modifier, a theme brush, the element's own
+            // hover states, or hover states on a flyout wrapping it (retained on the shared control).
+            Element Make(string pair, int record, bool modifier, bool theme = false, bool states = false, bool retained = false)
             {
-                var b = Border(TextBlock(label));
-                if (modifier) b = b.BorderBrush(Modifier());
-                if (states) b = b.InteractionStates(s => s.PointerOver(borderBrush: Solid(Microsoft.UI.Colors.Orange)));
-                return record < 0 ? b : b with { BorderBrush = Record(record) };
-            }
-            Element CanvasFilled(int record, bool modifier, string label = "a", bool states = false)
-            {
-                var c = Canvas(TextBlock(label));
-                if (modifier) c = c.Background(Modifier());
-                if (states) c = c.InteractionStates(s => s.PointerOver(background: Solid(Microsoft.UI.Colors.Orange)));
-                return record < 0 ? c : c with { Background = Record(record) };
+                Element target;
+                if (pair == "BorderBrush")
+                {
+                    var b = Border(TextBlock("child"));
+                    if (theme) b = b.BorderBrush(Theme.Ref("CardStrokeColorDefaultBrush"));
+                    if (modifier) b = b.BorderBrush(Modifier());
+                    if (states) b = b.InteractionStates(s => s.PointerOver(borderBrush: Solid(orange)));
+                    target = record < 0 ? b : b with { BorderBrush = Record(record) };
+                }
+                else
+                {
+                    var c = Canvas(TextBlock("child"));
+                    if (theme) c = c.Background(Theme.Ref("CardBackgroundFillColorDefaultBrush"));
+                    if (modifier) c = c.Background(Modifier());
+                    if (states) c = c.InteractionStates(s => s.PointerOver(background: Solid(orange)));
+                    target = record < 0 ? c : c with { Background = Record(record) };
+                }
+                return !retained ? target
+                    : pair == "BorderBrush"
+                        ? Flyout(target, TextBlock("flyout")).InteractionStates(s => s.PointerOver(borderBrush: Solid(orange)))
+                        : Flyout(target, TextBlock("flyout")).InteractionStates(s => s.PointerOver(background: Solid(orange)));
             }
 
-            void Run<T>(string name, Element initial, Element next, Func<T, Brush?> read, global::Windows.UI.Color expected, bool hover = false)
-                where T : Microsoft.UI.Xaml.FrameworkElement
+            static DependencyProperty PropertyOf(string pair) => pair == "BorderBrush" ? WinUI.Border.BorderBrushProperty : WinUI.Panel.BackgroundProperty;
+
+            // `expected` null means the property must hold no local value (the theme or style shows through).
+            void Run(string pair, string name, Element initial, Element next, global::Windows.UI.Color? mountedExpected,
+                global::Windows.UI.Color? expected, bool hover = false, bool holdsHover = false)
             {
                 using var reconciler = new Reconciler();
-                var control = (T)reconciler.Mount(initial, static () => { })!;
+                var control = (Microsoft.UI.Xaml.FrameworkElement)reconciler.Mount(initial, static () => { })!;
+                var property = PropertyOf(pair);
+                global::Windows.UI.Color Read() => ColorOf(control.GetValue(property) as Brush);
                 try
                 {
-                    var mounted = ColorOf(read(control));
-                    if (hover) InteractionStateApplier.SimulatePointerOverForTests(control, true);
+                    var mounted = Read();
+                    bool ok = mountedExpected is not { } m || mounted == m;
+                    string midHover = "-";
+                    if (hover)
+                    {
+                        InteractionStateApplier.SimulatePointerOverForTests(control, true);
+                        ok &= Read() == orange;
+                    }
                     reconciler.Update(initial, next, control, static () => { });
-                    if (hover) InteractionStateApplier.SimulatePointerOverForTests(control, false);
-                    H.Check($"LatentBrush_{kind}_{name}", ColorOf(read(control)) == expected,
-                        $"mounted={mounted} updated={ColorOf(read(control))}");
+                    if (hover)
+                    {
+                        // When this change takes over a removed modifier, a state's brush stays on screen until the
+                        // pointer leaves. (A fresh modifier brush the arm writes is outside this change.)
+                        midHover = Read().ToString();
+                        if (holdsHover) ok &= Read() == orange;
+                        InteractionStateApplier.SimulatePointerOverForTests(control, false);
+                    }
+                    var local = control.ReadLocalValue(property);
+                    ok &= expected is { } color ? Read() == color : ReferenceEquals(local, DependencyProperty.UnsetValue);
+                    H.Check($"LatentBrush_{kind}_{pair}_{name}", ok,
+                        $"mounted={mounted} midHover={midHover} updated={Read()} local={(ReferenceEquals(local, DependencyProperty.UnsetValue) ? "unset" : "set")}");
                 }
                 finally { reconciler.UnmountChild(control); }
             }
 
-            foreach (var (pair, make, read) in new (string, Func<int, bool, string, bool, Element>, Func<Microsoft.UI.Xaml.FrameworkElement, Brush?>)[]
+            var blue = Microsoft.UI.Colors.Blue;
+            var green = Microsoft.UI.Colors.Green;
+            foreach (var pair in new[] { "BorderBrush", "CanvasBackground" })
             {
-                ("BorderBrush", (r, m, l, s) => BorderBrushed(r, m, l, s), static c => ((WinUI.Border)c).BorderBrush),
-                ("CanvasBackground", (r, m, l, s) => CanvasFilled(r, m, l, s), static c => ((WinUI.Canvas)c).Background),
-            })
-            {
-                Run(pair + "_UnrelatedUpdateKeepsModifier", make(0, true, "a", false), make(0, true, "b", false), read, redColor);
-                Run(pair + "_RecordChangeKeepsModifier", make(0, true, "a", false), make(1, true, "a", false), read, redColor);
-                Run(pair + "_ModifierRemovalShowsRecord", make(0, true, "a", false), make(0, false, "a", false), read, Microsoft.UI.Colors.Blue);
-                Run(pair + "_RecordRemovalKeepsModifier", make(0, true, "a", false), make(-1, true, "a", false), read, redColor);
-                Run(pair + "_HoverExitAfterRecordChangeShowsModifier", make(0, true, "a", true), make(1, true, "a", true), read, redColor, hover: true);
-                Run(pair + "_HoverExitAfterModifierRemovalShowsRecord", make(0, true, "a", true), make(1, false, "a", true), read,
-                    Microsoft.UI.Colors.Green, hover: true);
+                Run(pair, "UnrelatedUpdateKeepsModifier", Make(pair, 0, true), Make(pair, 0, true), redColor, redColor);
+                Run(pair, "RecordChangeKeepsModifier", Make(pair, 0, true), Make(pair, 1, true), redColor, redColor);
+                Run(pair, "ModifierRemovalShowsRecord", Make(pair, 0, true), Make(pair, 0, false), redColor, blue);
+                Run(pair, "ModifierRemovalNoRecordReleases", Make(pair, -1, true), Make(pair, -1, false), redColor, null);
+                Run(pair, "RecordRemovalKeepsModifier", Make(pair, 0, true), Make(pair, -1, true), redColor, redColor);
+                Run(pair, "RecordRemovalReleasesToTheme", Make(pair, 0, false, theme: true), Make(pair, -1, false, theme: true), blue, null);
+                Run(pair, "ModifierAddedOverRecordWins", Make(pair, 0, false), Make(pair, 0, true), blue, redColor);
+                foreach (var retained in new[] { false, true })
+                {
+                    string where = retained ? "Retained" : "Own";
+                    Run(pair, $"{where}HoverRecordChangeExitShowsModifier", Make(pair, 0, true, states: !retained, retained: retained),
+                        Make(pair, 1, true, states: !retained, retained: retained), redColor, redColor, hover: true);
+                    Run(pair, $"{where}HoverModifierRemovalExitShowsRecord", Make(pair, 0, true, states: !retained, retained: retained),
+                        Make(pair, 1, false, states: !retained, retained: retained), redColor, green, hover: true, holdsHover: true);
+                    Run(pair, $"{where}HoverModifierRemovalStableRecordExitShowsRecord", Make(pair, 2, true, states: !retained, retained: retained),
+                        Make(pair, 2, false, states: !retained, retained: retained), redColor, blue, hover: true, holdsHover: true);
+                }
             }
         }
     }

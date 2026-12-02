@@ -4662,22 +4662,53 @@ public partial record BorderElement(Element? Child) : Element
                 : (e.Background, e.Modifiers?.Background),
             static (border, brushes) => border.Background = brushes.Modifier ?? brushes.Record,
             WinUI.Border.BackgroundProperty)
-        .OneWay<Brush?>(
-            // BorderBrush (issue #1781): the record is written only while no concrete modifier is
-            // declared, so the modifier wins and its arm (with its interaction-state handling) owns
-            // every write it makes. Like the auto-mapped entry this replaces, it never clears.
-            static e => e.Modifiers?.BorderBrush is null ? e.BorderBrush : null,
-            static (border, brush) => { if (brush is not null) border.BorderBrush = brush; })
-        // Tell the reconciler the removed modifier was handled here, so ApplyModifiers keeps the
-        // brush this entry restored. A custom handler for BorderElement never marks it.
+        // BorderBrush (issue #1781): the record is written only while no concrete modifier is
+        // declared, so the modifier wins and its arm (with its interaction-state handling) owns
+        // every write it makes. Tell the reconciler a removed modifier was handled here, so
+        // ApplyModifiers keeps the brush this entry restored. A custom handler for BorderElement
+        // never marks it.
         .ImperativeBridged(
-            static (_, _, _) => { },
+            static (_, border, e) => RecordModifierBrush.Mount(border, WinUI.Border.BorderBrushProperty, e.BorderBrush, e.Modifiers?.BorderBrush),
             static (ctx, border, oldEl, newEl) =>
                 ctx.Reconciler.MarkModifierRemovalHandled(border,
                     (oldEl.Modifiers?.Background is not null && newEl.Modifiers?.Background is null
                         ? Reconciler.ModifierRemovalHandled.Background : Reconciler.ModifierRemovalHandled.None)
-                    | (oldEl.Modifiers?.BorderBrush is not null && newEl.Modifiers?.BorderBrush is null && newEl.BorderBrush is not null
+                    | (RecordModifierBrush.Update(border, WinUI.Border.BorderBrushProperty,
+                            oldEl.BorderBrush, oldEl.Modifiers?.BorderBrush, newEl.BorderBrush, newEl.Modifiers?.BorderBrush,
+                            InteractionStateApplier.ShowsInteractionBorderBrush(border))
                         ? Reconciler.ModifierRemovalHandled.BorderBrush : Reconciler.ModifierRemovalHandled.None)));
+}
+
+/// <summary>
+/// A record brush paired with a concrete modifier brush on the same property, where the modifier wins
+/// (issue #1781). The record is written only while no modifier is declared; the modifier's apply arm
+/// owns every write it makes, including its interaction-state handling.
+/// </summary>
+internal static class RecordModifierBrush
+{
+    internal static void Mount(FrameworkElement control, DependencyProperty property, Brush? record, Brush? modifier)
+    {
+        if (modifier is null && record is not null) control.SetValue(property, record);
+    }
+
+    /// <summary>Writes the record when it should show, and returns whether it took over a removed modifier.</summary>
+    internal static bool Update(FrameworkElement control, DependencyProperty property, Brush? oldRecord, Brush? oldModifier,
+        Brush? record, Brush? modifier, bool showsInteractionBrush)
+    {
+        if (modifier is not null) return false;
+        if (oldModifier is not null)
+        {
+            // With no record the modifier arm releases the property, through its hover handling.
+            if (record is null) return false;
+            // A state's brush on screen stays; the reconciler makes the record its restore value.
+            if (!showsInteractionBrush) control.SetValue(property, record);
+            return true;
+        }
+        if (Equals(oldRecord, record)) return false;
+        if (record is not null) control.SetValue(property, record);
+        else if (!showsInteractionBrush) control.ClearValue(property);
+        return false;
+    }
 }
 
 /// <summary>Expander element. <c>IsExpanded</c> defaults to <see cref="Optional{T}.Unset"/> so the control owns its expansion state until explicitly set.</summary>
@@ -4904,19 +4935,14 @@ public partial record CanvasElement(Element[] Children) : Element
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<CanvasElement, WinUI.Canvas> d)
     {
         d.Children = global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.CanvasChildrenStrategy.Strategy;
-        return d.OneWay<Brush?>(
-                // The record is written only while no concrete modifier is declared, so the
-                // modifier wins and its arm owns every write it makes. Like the auto-mapped entry
-                // this replaces, it never clears.
-                static e => e.Modifiers?.Background is null ? e.Background : null,
-                static (canvas, brush) => { if (brush is not null) canvas.Background = brush; })
-            .ImperativeBridged(
-                static (_, _, _) => { },
-                static (ctx, canvas, oldEl, newEl) =>
-                {
-                    if (oldEl.Modifiers?.Background is not null && newEl.Modifiers?.Background is null && newEl.Background is not null)
-                        ctx.Reconciler.MarkModifierRemovalHandled(canvas, Reconciler.ModifierRemovalHandled.Background);
-                });
+        return d.ImperativeBridged(
+            static (_, canvas, e) => RecordModifierBrush.Mount(canvas, WinUI.Panel.BackgroundProperty, e.Background, e.Modifiers?.Background),
+            static (ctx, canvas, oldEl, newEl) =>
+            {
+                if (RecordModifierBrush.Update(canvas, WinUI.Panel.BackgroundProperty, oldEl.Background, oldEl.Modifiers?.Background,
+                        newEl.Background, newEl.Modifiers?.Background, InteractionStateApplier.ShowsInteractionBackground(canvas)))
+                    ctx.Reconciler.MarkModifierRemovalHandled(canvas, Reconciler.ModifierRemovalHandled.Background);
+            });
     }
 }
 

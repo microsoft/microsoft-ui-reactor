@@ -259,7 +259,7 @@ public sealed partial class Reconciler
     }
 
     // Test seam: marks still held after an update (always 0 once Update returns or throws).
-    internal int BackgroundRemovalMarkCount => _modifierRemovalHandled.Count;
+    internal int ModifierRemovalMarkCount => _modifierRemovalHandled.Count;
 
     internal interface ITypeRegistration
     {
