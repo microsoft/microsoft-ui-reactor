@@ -54,13 +54,15 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// <para>
 /// <b>Conservative chain walk.</b> A call is compared only with calls on the same element: the walk
 /// crosses the common and attached-placement modifiers (<c>ElementExtensions</c>, <c>.Grid</c>,
-/// <c>.Canvas</c>, <c>.RelativePanel</c>, <c>.Flex</c>) and stops at anything else, since a helper
-/// such as <c>.WithErrorStyling(...)</c> can run user code on the element as it is so far. A chain
+/// <c>.Canvas</c>, <c>.RelativePanel</c>, <c>.Flex</c>) that return the element they were given, and
+/// stops at anything else: a helper such as <c>.WithErrorStyling(...)</c> can run user code on the
+/// element as it is so far, and <c>.Semantics(...)</c> wraps it in a new element. A chain
 /// with preprocessor directives isn't analysed: which calls exist depends on the build. Across layers, every chain involved must be free of such
 /// stops, and no layer below the winning one may observe the control before the wrapper applies:
 /// a callback (<c>.OnMount</c>, <c>.OnMountAdd</c>, <c>.OnUpdateAdd</c>, <c>.Set</c>), a
 /// <c>.Ref</c> that other code can read first, or a transition or animation that starts from the
-/// earlier value.
+/// earlier value. <c>RequestedTheme</c> is never reported across layers: the target's theme
+/// already decides how its resources resolve before the wrapper's lands.
 /// </para>
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -151,6 +153,9 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
         ImmutableHashSet.Create(System.StringComparer.Ordinal, "Flyout", "MenuFlyout", "CommandBarFlyout");
 
     private const string MemoFactory = "Memo";
+
+    /// <summary>Resolves the layer's theme resources before a wrapper applies, so it isn't dead across layers.</summary>
+    private const string ThemeSlot = "RequestedTheme";
 
     private static readonly LocalizableString Title =
         "A later modifier replaces this one, so its value has no effect";
@@ -378,10 +383,14 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
     {
         if (method?.ReducedFrom is not { } extension)
             return LinkKind.Stop;
+        // The declaration must return its `this` type (T, or the typed receiver): `.Semantics()`
+        // returns a new SemanticElement, which matches only when the receiver already is one.
+        var definition = extension.OriginalDefinition;
         if (extension.ContainingType is not { } type
             || !NeutralClasses.Contains(type.Name)
             || type.ContainingNamespace?.ToDisplayString() != ReactorNamespace
-            || !SymbolEqualityComparer.Default.Equals(method.ReturnType, method.ReceiverType))
+            || definition.Parameters.Length == 0
+            || !SymbolEqualityComparer.Default.Equals(definition.ReturnType, definition.Parameters[0].Type))
             return LinkKind.Stop;
         if (WriterNames.Contains(access.Name.Identifier.ValueText) && LookupWriters(method) is not null)
             return LinkKind.Modifier;
@@ -641,7 +650,7 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
             for (var i = 0; i < calls.Count; i++)
             {
                 var call = calls[i];
-                if (!call.Reportable || call.Reported)
+                if (!call.Reportable || call.Reported || System.Array.IndexOf(call.Slots, ThemeSlot) >= 0)
                     continue;
 
                 var winners = new List<Call>();
@@ -732,15 +741,19 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
 
     private const int MaxCallText = 40;
 
+    private static readonly char[] LineBreaks = { '\r', '\n', '\u2028', '\u2029', '\u0085' };
+
     /// <summary>
-    /// <c>.Name(args)</c> on one line. Past 40 characters the leading arguments give way to
-    /// <c>...</c> first, then the start of what remains, so the end of the call (usually the value
-    /// that differs) stays visible.
+    /// <c>.Name(args)</c> on one line. An argument whose literal spans lines shows as <c>...</c>.
+    /// Past 40 characters the leading arguments give way to <c>...</c> first, then the start of what
+    /// remains, so the end of the call (usually the value that differs) stays visible.
     /// </summary>
     internal static string CallText(InvocationExpressionSyntax invocation, MemberAccessExpressionSyntax access)
     {
         var name = "." + access.Name.Identifier.ValueText;
-        var arguments = invocation.ArgumentList.Arguments.Select(a => OneLine(a)).ToList();
+        var arguments = invocation.ArgumentList.Arguments
+            .Select(a => OneLine(a) is var line && line.IndexOfAny(LineBreaks) < 0 ? line : "...")
+            .ToList();
         var full = name + "(" + string.Join(", ", arguments) + ")";
         if (full.Length <= MaxCallText)
             return full;

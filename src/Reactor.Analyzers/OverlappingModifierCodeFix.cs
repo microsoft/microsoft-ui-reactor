@@ -21,7 +21,8 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// The call's value never takes effect, so removing it changes nothing unless evaluating its
 /// arguments does. The fix withholds itself when an argument isn't provably side-effect-free (the
 /// purity check <see cref="DuplicateAtomicModifierCodeFix"/> uses, plus no user-defined conversion
-/// or operator anywhere in it, including the conversion to the parameter type), when the removed
+/// or operator anywhere in it, including the conversion to the parameter type, no <c>dynamic</c>
+/// value, and no string concatenation that calls <c>ToString()</c> on a non-string), when the removed
 /// text carries a comment, or when the statement has preprocessor directives. The diagnostic still
 /// fires in those cases.
 /// </remarks>
@@ -98,10 +99,14 @@ public sealed class OverlappingModifierCodeFix : CodeFixProvider
     }
 
     private static bool RunsUserOperator(IOperation operation) =>
-        operation.DescendantsAndSelf().Any(o => o switch
+        operation.DescendantsAndSelf().Any(o => o.Type?.TypeKind == TypeKind.Dynamic || o switch
         {
-            IConversionOperation conversion => conversion.Conversion.IsUserDefined,
-            IBinaryOperation binary => binary.OperatorMethod is not null,
+            IConversionOperation conversion => conversion.Conversion.IsUserDefined
+                || conversion.Operand.Type?.TypeKind == TypeKind.Dynamic,
+            IBinaryOperation binary => binary.OperatorMethod is not null
+                || (binary.Type?.SpecialType == SpecialType.System_String
+                    && (binary.LeftOperand.Type?.SpecialType != SpecialType.System_String
+                        || binary.RightOperand.Type?.SpecialType != SpecialType.System_String)),
             IUnaryOperation unary => unary.OperatorMethod is not null,
             _ => false,
         });

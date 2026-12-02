@@ -40,6 +40,7 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"Button(""b"").Width(1).OnMount(fe => { }).Width(2)", ".Width(1)", "'.Width(2)'")]
     [InlineData(@"Button(""b"").AccessKey(""F"").AccessKey(""G"")", ".AccessKey(\"F\")", "'.AccessKey(\"G\")'")]
     [InlineData(@"Button(""b"").Width(1).Grid(row: 1).Width(2)", ".Width(1)", "'.Width(2)'")]
+    [InlineData(@"Button(""b"").RequestedTheme(ElementTheme.Dark).RequestedTheme(ElementTheme.Light)", ".RequestedTheme(ElementTheme.Dark)", "'.RequestedTheme(ElementTheme.Light)'")]
     public async Task Reports_A_Value_Replaced_Later_In_The_Same_Chain(string expression, string dead, string winners)
     {
         var (text, message) = Assert.Single(await AnalyzeAsync(expression));
@@ -69,6 +70,8 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"Button(""b"").WithFlyout(TextBlock(""a"")).WithFlyout(TextBlock(""b""))")]
     // A user helper between the calls may read the earlier value.
     [InlineData(@"Button(""b"").Width(1).Custom().Width(2)")]
+    // .Semantics() wraps the element in a new one, even when the receiver is already wrapped.
+    [InlineData(@"TextBlock(""t"").Semantics().Width(100).Semantics().Width(50)")]
     // Different properties.
     [InlineData(@"Button(""b"").Width(1).Height(2).MinWidth(3)")]
     // A null later value keeps the earlier one (the merges are `other.X ?? X`).
@@ -142,6 +145,8 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"Flyout(Button(""b"").Width(100).Ref(R1), TextBlock(""f"")).Width(50)")]
     // The target's transition starts from its own value.
     [InlineData(@"Flyout(Button(""b"").Rotation(45).RotationTransition(TimeSpan.FromSeconds(1)), TextBlock(""f"")).Rotation(90)")]
+    // The target's theme decides how its resources resolve before the wrapper's lands.
+    [InlineData(@"Flyout(Button(""b"").RequestedTheme(ElementTheme.Dark), TextBlock(""f"")).RequestedTheme(ElementTheme.Light)")]
     // Element content is per layer, so a call that also sets it isn't dead.
     [InlineData(@"Flyout(Button(""b"").WithToolTip(TextBlock(""a""), PlacementMode.Top), TextBlock(""f"")).WithToolTip(TextBlock(""b""), PlacementMode.Bottom)")]
     // A null wrapper value doesn't replace the target's.
@@ -258,6 +263,7 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"TextBlock(""t"").WithToolTip(TextBlock(""x""), PlacementMode.Bottom)", ".WithToolTip(..., PlacementMode.Bottom)")]
     [InlineData(@"TextBlock(""t"").HorizontalContentAlignment(HorizontalAlignment.Left)", ".HorizontalContentAlignment(...ent.Left)")]
     [InlineData(@"TextBlock(""t"").ToolTip(""two  spaces"")", ".ToolTip(\"two  spaces\")")]
+    [InlineData("TextBlock(\"t\").ToolTip(@\"two\nlines\")", ".ToolTip(...)")]
     public void Call_Text_Is_One_Short_Line(string expression, string expected)
     {
         var invocation = (InvocationExpressionSyntax)SyntaxFactory.ParseExpression(expression);
@@ -286,6 +292,7 @@ namespace Microsoft.UI.Reactor
     {
         public static T Width<T>(this T el, double width) where T : Element => el;
         public static T Height<T>(this T el, double height) where T : Element => el;
+        public static T ToolTip<T>(this T el, string tip) where T : Element => el;
     }
 }
 namespace App
@@ -305,6 +312,8 @@ namespace App
     {
         static double Compute() => 1;
         static readonly Money Amount = default;
+        static readonly dynamic Loose = 1.0;
+        static readonly object Thing = new object();
         public static Element Build() =>
 ";
 
@@ -332,6 +341,9 @@ namespace App
     // A user-defined conversion or operator runs user code the syntactic check can't see.
     [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width(Amount)|}.Width(50)")]
     [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width(Amount + Amount)|}.Width(50)")]
+    // A dynamic cast picks its conversion at run time, and concatenation calls ToString().
+    [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width((double)Loose)|}.Width(50)")]
+    [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.ToolTip(""old: "" + Thing)|}.ToolTip(""new"")")]
     public async Task CodeFix_Is_Withheld_When_Removal_Could_Lose_Something(string source)
     {
         await new CSharpCodeFixTest<OverlappingModifierAnalyzer, OverlappingModifierCodeFix, DefaultVerifier>
