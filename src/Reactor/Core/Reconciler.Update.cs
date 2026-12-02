@@ -425,16 +425,20 @@ public sealed partial class Reconciler
                     || !Equals(oldBorder.Modifiers?.Background, newBorder.Modifiers?.Background))
                     InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(border,
                         (object?)newBorder.Modifiers?.Background ?? newBorder.Background ?? DependencyProperty.UnsetValue);
-                // The conditional BorderBrush entry only writes non-null values.
-                if (newBorder.BorderBrush is { } borderBrush && !Equals(oldBorder.BorderBrush, borderBrush))
-                    InteractionStateApplier.UpdateInteractionBorderBrushRestoreValue(border, borderBrush);
+                // BorderBrush pairs the same way (issue #1781).
+                if (!Equals(oldBorder.BorderBrush, newBorder.BorderBrush)
+                    || !Equals(oldBorder.Modifiers?.BorderBrush, newBorder.Modifiers?.BorderBrush))
+                    InteractionStateApplier.UpdateInteractionBorderBrushRestoreValue(border,
+                        newBorder.Modifiers?.BorderBrush ?? newBorder.BorderBrush);
             }
             else if (refreshesRestoreValues && control is WinUI.Canvas canvas
-                && oldEl is CanvasElement oldCanvas && newEl is CanvasElement { Background: { } background } newCanvas
-                && !Equals(oldCanvas.Background, background)
+                && oldEl is CanvasElement oldCanvas && newEl is CanvasElement newCanvas
+                && (!Equals(oldCanvas.Background, newCanvas.Background)
+                    || !Equals(oldCanvas.Modifiers?.Background, newCanvas.Modifiers?.Background))
                 && entry is V1Protocol.V1HandlerAdapter<CanvasElement, WinUI.Canvas> canvasAdapter
                 && canvasAdapter.IsBackedByDescriptor(CanvasElement.Descriptor))
-                InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(canvas, background);
+                InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(canvas,
+                    (object?)newCanvas.Modifiers?.Background ?? newCanvas.Background ?? DependencyProperty.UnsetValue);
             if (oldForeground is not null || foreground is not null || refreshesRestoreValues)
                 foregroundUpdate = ForegroundModifier.PrepareUpdate(entry, control, oldEl, newEl, oldForeground, foreground,
                     refreshesRestoreValues);
@@ -594,12 +598,16 @@ public sealed partial class Reconciler
                 .ObserveAfterSetters(preModCtl);
         }
 
-        // Set by BorderElement's built-in descriptor when it already released or replaced a removed
-        // Background modifier before native setters ran; clearing here would discard both.
-        var keepRemovedBackground = _backgroundRemovalHandled.Count > 0
-            && _backgroundRemovalHandled.Remove(control) && ReferenceEquals(target, control);
+        // Set by the built-in Border and Canvas descriptors when they already released or replaced a
+        // removed Background or BorderBrush modifier before native setters ran; clearing here would
+        // discard both.
+        var removalHandled = ModifierRemovalHandled.None;
+        if (_modifierRemovalHandled.Count > 0 && _modifierRemovalHandled.Remove(control, out var handled) && ReferenceEquals(target, control))
+            removalHandled = handled;
         if ((modifiers is not null || oldModifiers is not null) && target is FrameworkElement fe)
-            ApplyModifiers(fe, oldModifiers, modifiers ?? new ElementModifiers(), requestRerender, keepRemovedBackground,
+            ApplyModifiers(fe, oldModifiers, modifiers ?? new ElementModifiers(), requestRerender,
+                keepRemovedBackground: (removalHandled & ModifierRemovalHandled.Background) != 0,
+                keepRemovedBorderBrush: (removalHandled & ModifierRemovalHandled.BorderBrush) != 0,
                 ownsControl: ownsControl && result is null,
                 foregroundUpdate: ReferenceEquals(target, control) ? foregroundUpdate : ForegroundModifier.UpdateAction.NewTarget,
                 preserveInteractionBrushes: result is null && outerRetainsInteractionStates && newEl.InteractionStates is null);
@@ -744,8 +752,8 @@ public sealed partial class Reconciler
             _ambientRequestedTheme = prevAmbientTheme;
             // A throw between the descriptor's mark and its consumption above must not leave
             // the set holding this control.
-            if (_backgroundRemovalHandled.Count > 0)
-                _backgroundRemovalHandled.Remove(control);
+            if (_modifierRemovalHandled.Count > 0)
+                _modifierRemovalHandled.Remove(control);
         }
 
         return result;

@@ -4632,11 +4632,13 @@ public partial record ScrollViewElement(Element Child) : Element
 /// <summary>Border element — a single-child container with brush/corner/thickness chrome.</summary>
 // Spec 058 §15 (P5.18) — Child is the single-content slot ([WrapContent]); CornerRadius and
 // BorderThickness are ergonomic double scalars converted to the WinUI structs ([WrapConvert]);
-// BorderBrush auto-maps; unset Background restores a concrete modifier or releases local
-// precedence to theme styles. No events. Replaces BorderHandler + BorderDescriptor.
+// Background and BorderBrush pair the record with a concrete modifier, which wins (issues #1780,
+// #1781); unset releases local precedence to theme styles. No events. Replaces BorderHandler +
+// BorderDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.Border))]
 [global::Microsoft.UI.Reactor.Wrappers.WrapContent("Child")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Background")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("BorderBrush")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapConvert("CornerRadius")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapConvert("BorderThickness")]
 public partial record BorderElement(Element? Child) : Element
@@ -4660,15 +4662,22 @@ public partial record BorderElement(Element? Child) : Element
                 : (e.Background, e.Modifiers?.Background),
             static (border, brushes) => border.Background = brushes.Modifier ?? brushes.Record,
             WinUI.Border.BackgroundProperty)
+        .OneWay<Brush?>(
+            // BorderBrush (issue #1781): the record is written only while no concrete modifier is
+            // declared, so the modifier wins and its arm (with its interaction-state handling) owns
+            // every write it makes. Like the auto-mapped entry this replaces, it never clears.
+            static e => e.Modifiers?.BorderBrush is null ? e.BorderBrush : null,
+            static (border, brush) => { if (brush is not null) border.BorderBrush = brush; })
         // Tell the reconciler the removed modifier was handled here, so ApplyModifiers keeps the
         // brush this entry restored. A custom handler for BorderElement never marks it.
         .ImperativeBridged(
             static (_, _, _) => { },
             static (ctx, border, oldEl, newEl) =>
-            {
-                if (oldEl.Modifiers?.Background is not null && newEl.Modifiers?.Background is null)
-                    ctx.Reconciler.MarkBackgroundRemovalHandled(border);
-            });
+                ctx.Reconciler.MarkModifierRemovalHandled(border,
+                    (oldEl.Modifiers?.Background is not null && newEl.Modifiers?.Background is null
+                        ? Reconciler.ModifierRemovalHandled.Background : Reconciler.ModifierRemovalHandled.None)
+                    | (oldEl.Modifiers?.BorderBrush is not null && newEl.Modifiers?.BorderBrush is null && newEl.BorderBrush is not null
+                        ? Reconciler.ModifierRemovalHandled.BorderBrush : Reconciler.ModifierRemovalHandled.None)));
 }
 
 /// <summary>Expander element. <c>IsExpanded</c> defaults to <see cref="Optional{T}.Unset"/> so the control owns its expansion state until explicitly set.</summary>
@@ -4879,6 +4888,7 @@ public partial record ViewboxElement;
 
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.Canvas))]  // spec 058 §15 (P5.4)
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Children")]  // bespoke per-child Canvas.Left/Top + anchor recompute strategy
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Background")]  // paired with the modifier in Customize (issue #1781)
 public partial record CanvasElement(Element[] Children) : Element
 {
     public double? Width { get; init; }
@@ -4888,12 +4898,25 @@ public partial record CanvasElement(Element[] Children) : Element
 
     // Children carries bespoke per-child attached-position machinery (Canvas.Left/Top
     // + AnchorX/AnchorY post-layout recompute); the auto panel strategy can't express
-    // it, so we swap in the hand-written strategy holder. Value props auto-map.
+    // it, so we swap in the hand-written strategy holder. Background pairs the record with a
+    // concrete modifier, which wins, as on Border (issue #1781). Other value props auto-map.
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<CanvasElement, WinUI.Canvas> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<CanvasElement, WinUI.Canvas> d)
     {
         d.Children = global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.CanvasChildrenStrategy.Strategy;
-        return d;
+        return d.OneWay<Brush?>(
+                // The record is written only while no concrete modifier is declared, so the
+                // modifier wins and its arm owns every write it makes. Like the auto-mapped entry
+                // this replaces, it never clears.
+                static e => e.Modifiers?.Background is null ? e.Background : null,
+                static (canvas, brush) => { if (brush is not null) canvas.Background = brush; })
+            .ImperativeBridged(
+                static (_, _, _) => { },
+                static (ctx, canvas, oldEl, newEl) =>
+                {
+                    if (oldEl.Modifiers?.Background is not null && newEl.Modifiers?.Background is null && newEl.Background is not null)
+                        ctx.Reconciler.MarkModifierRemovalHandled(canvas, Reconciler.ModifierRemovalHandled.Background);
+                });
     }
 }
 

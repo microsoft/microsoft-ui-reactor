@@ -108,8 +108,7 @@ Conventions for contributors:
 
 - **A `Border`'s concrete `.Background(brush)` modifier now wins over its record `Background` on
   every update, as it already did at mount (spec 047 §6.2, issue #1780).** Before, whichever of
-  the two had changed last won. `.Background(Theme.X)` still yields to the record, and `BorderBrush`
-  and `Canvas` keep their old rule for now (issue #1781).
+  the two had changed last won. `.Background(Theme.X)` still yields to the record.
 - ReactorGallery now looks closer to WinUI Gallery. Category labels are sentence case
   ("Date & time"), every card has an image, the nav uses WinUI Gallery's category glyphs, and
   page titles use the regular title weight. Category keys, deep-link slugs and the search index
@@ -312,6 +311,14 @@ Conventions for contributors:
 
 ### Fixed
 
+- **A `Border`'s `.BorderBrush(brush)` and a `Canvas`'s `.Background(brush)` modifier now win over
+  the record brush on every update, as they already did at mount (issue #1781).** This is the
+  contract `Border`'s `Background` got in #1780. Before, whichever of the two had changed last
+  won, so `Border(c).BorderBrush(brush) with { BorderBrush = other }` could switch to the record
+  brush on an unrelated update when the modifier reused one brush instance, or on any update that
+  changed the record. Removing the modifier also cleared the property even though the record
+  still declared a brush. It now shows the record brush, and a hover state exits to whichever
+  brush wins. A `Theme.X` brush still yields to the record.
 - **Reusing a brush instance no longer leaves a hover brush on screen, or lets a `Border`'s record
   `Background` replace its `.Background(brush)` modifier (issue #1780).** The modifier apply arms
   skip a brush that is the same instance as last render, so these bugs only showed up for a cached

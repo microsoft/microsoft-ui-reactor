@@ -140,12 +140,13 @@ internal static class InteractionStateApplier
             tracker.NormalBackground = restoreValue;
     }
 
-    internal static void UpdateInteractionBorderBrushRestoreValue(UIElement element, Brush restoreValue)
+    // A null restore value releases the local value on exit, as removing the brush did.
+    internal static void UpdateInteractionBorderBrushRestoreValue(UIElement element, Brush? restoreValue)
     {
         if (InteractionTrackerOf(element) is { BorderBrushOverrideApplied: true } tracker)
         {
             tracker.NormalBorderBrush = restoreValue;
-            tracker.NormalBorderBrushHasLocalValue = true;
+            tracker.NormalBorderBrushHasLocalValue = restoreValue is not null;
         }
     }
 

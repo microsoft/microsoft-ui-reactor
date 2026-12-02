@@ -24,6 +24,7 @@ internal static class LatentBrushReproFixture
                 CheckPanelStatesRemovedWhileHovered(kind, shared);
                 CheckTextStatesRemovedWhileHovered(kind, shared);
                 CheckBorderRecordAndModifier(kind, shared);
+                CheckRecordModifierPairs(kind, shared);
                 CheckFlyoutTargetDropsStates(kind, shared);
                 CheckLayeredFlyoutForegrounds(kind, shared);
                 CheckRecordTakesHoverInstance(kind, shared);
@@ -258,6 +259,63 @@ internal static class LatentBrushReproFixture
                     $"mounted={mounted} updated={ColorOf(border.Background)}");
             }
             finally { reconciler.UnmountChild(border); }
+        }
+
+        // Issue #1781: Border BorderBrush and Canvas Background pair the record with a concrete
+        // modifier the same way, and the modifier wins.
+        private void CheckRecordModifierPairs(string kind, bool shared)
+        {
+            var red = Solid(Microsoft.UI.Colors.Red);
+            Brush Modifier() => shared ? red : Solid(Microsoft.UI.Colors.Red);
+            static Brush Record(int i) => Solid(i == 0 ? Microsoft.UI.Colors.Blue : Microsoft.UI.Colors.Green);
+            var redColor = Microsoft.UI.Colors.Red;
+
+            Element BorderBrushed(int record, bool modifier, string label = "a", bool states = false)
+            {
+                var b = Border(TextBlock(label));
+                if (modifier) b = b.BorderBrush(Modifier());
+                if (states) b = b.InteractionStates(s => s.PointerOver(borderBrush: Solid(Microsoft.UI.Colors.Orange)));
+                return record < 0 ? b : b with { BorderBrush = Record(record) };
+            }
+            Element CanvasFilled(int record, bool modifier, string label = "a", bool states = false)
+            {
+                var c = Canvas(TextBlock(label));
+                if (modifier) c = c.Background(Modifier());
+                if (states) c = c.InteractionStates(s => s.PointerOver(background: Solid(Microsoft.UI.Colors.Orange)));
+                return record < 0 ? c : c with { Background = Record(record) };
+            }
+
+            void Run<T>(string name, Element initial, Element next, Func<T, Brush?> read, global::Windows.UI.Color expected, bool hover = false)
+                where T : Microsoft.UI.Xaml.FrameworkElement
+            {
+                using var reconciler = new Reconciler();
+                var control = (T)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    var mounted = ColorOf(read(control));
+                    if (hover) InteractionStateApplier.SimulatePointerOverForTests(control, true);
+                    reconciler.Update(initial, next, control, static () => { });
+                    if (hover) InteractionStateApplier.SimulatePointerOverForTests(control, false);
+                    H.Check($"LatentBrush_{kind}_{name}", ColorOf(read(control)) == expected,
+                        $"mounted={mounted} updated={ColorOf(read(control))}");
+                }
+                finally { reconciler.UnmountChild(control); }
+            }
+
+            foreach (var (pair, make, read) in new (string, Func<int, bool, string, bool, Element>, Func<Microsoft.UI.Xaml.FrameworkElement, Brush?>)[]
+            {
+                ("BorderBrush", (r, m, l, s) => BorderBrushed(r, m, l, s), static c => ((WinUI.Border)c).BorderBrush),
+                ("CanvasBackground", (r, m, l, s) => CanvasFilled(r, m, l, s), static c => ((WinUI.Canvas)c).Background),
+            })
+            {
+                Run(pair + "_UnrelatedUpdateKeepsModifier", make(0, true, "a", false), make(0, true, "b", false), read, redColor);
+                Run(pair + "_RecordChangeKeepsModifier", make(0, true, "a", false), make(1, true, "a", false), read, redColor);
+                Run(pair + "_ModifierRemovalShowsRecord", make(0, true, "a", false), make(0, false, "a", false), read, Microsoft.UI.Colors.Blue);
+                Run(pair + "_RecordRemovalKeepsModifier", make(0, true, "a", false), make(-1, true, "a", false), read, redColor);
+                Run(pair + "_HoverExitAfterRecordChangeShowsModifier", make(0, true, "a", true), make(1, true, "a", true), read, redColor, hover: true);
+                Run(pair + "_HoverExitAfterModifierRemovalShowsRecord", make(0, true, "a", true), make(1, false, "a", true), read,
+                    Microsoft.UI.Colors.Green, hover: true);
+            }
         }
     }
 }
