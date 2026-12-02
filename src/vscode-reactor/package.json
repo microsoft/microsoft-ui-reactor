@@ -34,6 +34,7 @@
   },
   "scripts": {
     "compile": "tsc -p ./",
+    "smoke": "node --test test/extension.test.cjs",
     "watch": "tsc -watch -p ./"
   },
   "devDependencies": {
