@@ -531,8 +531,9 @@ themselves, and they do **not** share one contract today:
   analyzer exception: `NoOpModifierAnalyzer.DescriptorAppliedModifiers` lists only
   `RichTextBlockElement|Padding` (`NoOpModifierAnalyzer.cs:159-163`), yet
   `AppliedModifierMap.PaddingOwner` still returns null for `RichTextBlock`.
-- `BorderElement`'s descriptor coordinates the `Background` *removal* with `ApplyModifiers`
-  (`MarkBackgroundRemovalHandled`, `keepRemovedBackground`). That is apply-path coordination only.
+- The `BorderElement` and `CanvasElement` descriptors coordinate a `Background` or `BorderBrush`
+  *removal* with `ApplyModifiers` (`MarkModifierRemovalHandled`, `keepRemovedBackground`,
+  `keepRemovedBorderBrush`, issue #1781). That is apply-path coordination only.
   The descriptor-hook scan deliberately excludes Border's record-owned `Background`
   (`ModifierTableIntegrityTests.cs:1046-1080`), and no analyzer exception exists for it.
 

@@ -152,9 +152,13 @@ Conventions for contributors:
   reads its property through `GetValue`, so a style value of another type (the Toolkit's glyph
   `ActionIcon`) can't throw.
 
-- **A `Border`'s concrete `.Background(brush)` modifier now wins over its record `Background` on
-  every update, as it already did at mount (spec 047 §6.2, issue #1780).** Before, whichever of
-  the two had changed last won. `.Background(Theme.X)` still yields to the record.
+- **A concrete brush modifier now wins over the record brush on every update, as it already did at
+  mount (spec 047 §6.2, issues #1780, #1781).** This covers a `Border`'s `.Background(brush)`
+  and `.BorderBrush(brush)` against its record `Background` and `BorderBrush`, and a `Canvas`'s
+  `.Background(brush)` against its record `Background`. Before, whichever of the two had changed
+  last won. Removing the modifier shows the record brush, and setting the record to `null` with no
+  modifier releases the property, so a `.Background(Theme.X)` or `.BorderBrush(Theme.X)` brush,
+  which still yields to the record, shows again.
 - **Wrapper generator: element slots track the child they mounted (spec 058).** A
   `[WrapElementSlot]` now reconciles, unmounts and clears only the child it put in the control
   property. A value written there by a `.Set(...)` setter or an `OnUnmount` callback is left alone,
@@ -372,14 +376,13 @@ Conventions for contributors:
 
 ### Fixed
 
-- **A `Border`'s `.BorderBrush(brush)` and a `Canvas`'s `.Background(brush)` modifier now win over
-  the record brush on every update, as they already did at mount (issue #1781).** This is the
-  contract `Border`'s `Background` got in #1780. Before, whichever of the two had changed last
-  won, so `Border(c).BorderBrush(brush) with { BorderBrush = other }` could switch to the record
-  brush on an unrelated update when the modifier reused one brush instance, or on any update that
-  changed the record. Removing the modifier also cleared the property even though the record
-  still declared a brush. It now shows the record brush, and a hover state exits to whichever
-  brush wins. A `Theme.X` brush still yields to the record.
+- **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
+  update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an
+  unrelated update switched to the record brush. Removing the modifier cleared the property even
+  while the record still declared a brush, and setting the record to `null` left the old brush in
+  place. A hover state now exits to whichever brush wins, and keeps showing while a removed
+  modifier hands the property to the record.
+
 - **Reusing a brush instance no longer leaves a hover brush on screen, or lets a `Border`'s record
   `Background` replace its `.Background(brush)` modifier (issue #1780).** The modifier apply arms
   skip a brush that is the same instance as last render, so these bugs only showed up for a cached
