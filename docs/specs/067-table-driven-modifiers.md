@@ -609,7 +609,8 @@ field it still declares was masked in every layer underneath, so no inner arm wr
 above leaves it alone, along with any interaction-state brush showing over it. The exception is a
 Border, whose descriptor writes its record `Background` (else its own modifier `Background`) itself:
 when that write happens, the Border reports it upward and the layer above writes its `Background`
-again. A layer whose layer above dropped a field declines the shallow skip, so the declaration
+again. If an interaction state's background is showing, it goes back on and the layer's brush
+becomes the one leaving the state restores. A layer whose layer above dropped a field declines the shallow skip, so the declaration
 underneath is written (`DeclaresPropertiesNotIn`), and a same-key keyed Memo under such a drop, its
 own or a layer's above it, reconciles the element it wraps for the same reason. It uses its
 recorded shared edge when it has one and runs the factory once more otherwise, and either way the
@@ -630,7 +631,8 @@ declares only inline edges and no deeper layer declares the family, it first rel
 through the arm's removal path, as dropping its own modifier would, so its edges land on the
 property's released value. The same release runs in a wrapper that still declares a family every
 layer underneath just dropped, since those inner removals were masked and nothing else clears the
-wrapper's departed fields.
+wrapper's departed fields. A layer that takes the shallow skip still reports the families it and
+the flyout targets it wraps declare, so no layer above releases a family it holds.
 
 One mixed case is not resolved. A text `ToolTip` and a `RichToolTip` on different layers both write
 `ToolTipService.ToolTip`, but the rich tooltip is per-layer content.
