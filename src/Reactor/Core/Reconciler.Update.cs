@@ -415,30 +415,47 @@ public sealed partial class Reconciler
             // A record write while the states stay (retained by a flyout, or this element's own) is the
             // new normal brush a state's exit restores.
             bool refreshesRestoreValues = preserveInteractionBrushes || newEl.InteractionStates is not null;
-            if (refreshesRestoreValues && control is WinUI.Border border
+            // Border's and Canvas's descriptors pair the record brush with the modifier (issues #1780,
+            // #1781). A legacy ModifiedElement's modifiers merge outside the element, so hand them the
+            // merged ones, or a wrapper's brush loses to the record.
+            Element handlerOldEl = oldEl, handlerNewEl = newEl;
+            bool mergedWrapperModifiers = !ReferenceEquals(oldModifiers, oldEl.Modifiers) || !ReferenceEquals(modifiers, newEl.Modifiers);
+            if ((refreshesRestoreValues || mergedWrapperModifiers) && control is WinUI.Border border
                 && oldEl is BorderElement oldBorder && newEl is BorderElement newBorder
                 && entry is V1Protocol.V1HandlerAdapter<BorderElement, WinUI.Border> borderAdapter
                 && borderAdapter.IsBackedByDescriptor(BorderElement.Descriptor))
             {
+                if (mergedWrapperModifiers)
+                {
+                    handlerOldEl = oldBorder = oldBorder with { Modifiers = oldModifiers };
+                    handlerNewEl = newBorder = newBorder with { Modifiers = modifiers };
+                }
                 // Border's descriptor writes its record/modifier fallback before setters.
-                if (!Equals(oldBorder.Background, newBorder.Background)
-                    || !Equals(oldBorder.Modifiers?.Background, newBorder.Modifiers?.Background))
+                if (refreshesRestoreValues && (!Equals(oldBorder.Background, newBorder.Background)
+                    || !Equals(oldBorder.Modifiers?.Background, newBorder.Modifiers?.Background)))
                     InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(border,
                         (object?)newBorder.Modifiers?.Background ?? newBorder.Background ?? DependencyProperty.UnsetValue);
                 // BorderBrush pairs the same way (issue #1781).
-                if (!Equals(oldBorder.BorderBrush, newBorder.BorderBrush)
-                    || !Equals(oldBorder.Modifiers?.BorderBrush, newBorder.Modifiers?.BorderBrush))
+                if (refreshesRestoreValues && (!Equals(oldBorder.BorderBrush, newBorder.BorderBrush)
+                    || !Equals(oldBorder.Modifiers?.BorderBrush, newBorder.Modifiers?.BorderBrush)))
                     InteractionStateApplier.UpdateInteractionBorderBrushRestoreValue(border,
                         newBorder.Modifiers?.BorderBrush ?? newBorder.BorderBrush);
             }
-            else if (refreshesRestoreValues && control is WinUI.Canvas canvas
+            else if ((refreshesRestoreValues || mergedWrapperModifiers) && control is WinUI.Canvas canvas
                 && oldEl is CanvasElement oldCanvas && newEl is CanvasElement newCanvas
-                && (!Equals(oldCanvas.Background, newCanvas.Background)
-                    || !Equals(oldCanvas.Modifiers?.Background, newCanvas.Modifiers?.Background))
                 && entry is V1Protocol.V1HandlerAdapter<CanvasElement, WinUI.Canvas> canvasAdapter
                 && canvasAdapter.IsBackedByDescriptor(CanvasElement.Descriptor))
-                InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(canvas,
-                    (object?)newCanvas.Modifiers?.Background ?? newCanvas.Background ?? DependencyProperty.UnsetValue);
+            {
+                if (mergedWrapperModifiers)
+                {
+                    handlerOldEl = oldCanvas = oldCanvas with { Modifiers = oldModifiers };
+                    handlerNewEl = newCanvas = newCanvas with { Modifiers = modifiers };
+                }
+                if (refreshesRestoreValues && (!Equals(oldCanvas.Background, newCanvas.Background)
+                    || !Equals(oldCanvas.Modifiers?.Background, newCanvas.Modifiers?.Background)))
+                    InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(canvas,
+                        (object?)newCanvas.Modifiers?.Background ?? newCanvas.Background ?? DependencyProperty.UnsetValue);
+            }
             if (oldForeground is not null || foreground is not null || refreshesRestoreValues)
                 foregroundUpdate = ForegroundModifier.PrepareUpdate(entry, control, oldEl, newEl, oldForeground, foreground,
                     refreshesRestoreValues);
@@ -461,7 +478,7 @@ public sealed partial class Reconciler
                         || (modifierParent is null && foreground is not null
                             && ReferenceEquals(oldForeground, foreground) && entry.OwnsControl(newEl))))
                     InteractionStateApplier.ReleaseRemovedInteractionForeground(control, config: null);
-                v1Result = entry.Update(oldEl, newEl, control, requestRerender, this);
+                v1Result = entry.Update(handlerOldEl, handlerNewEl, control, requestRerender, this);
             }
             ownsControl = entry.OwnsControl(newEl);
             return ReferenceEquals(v1Result, control) ? null : v1Result;
