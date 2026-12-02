@@ -1585,14 +1585,55 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // ── Descriptor ────────────────────────────────────────────────────
         // Each [WrapElementSlot] remembers the child it mounted on the control itself, so
         // its update and teardown never act on a value someone else put in the property.
+        // A dependency-property-backed slot also remembers the control's own local value from
+        // before its first write (a default the constructor set, say) and puts it back on
+        // release, where a plain ClearValue would lose it.
         if (elementSlots is not null)
             foreach (var slot in elementSlots)
             {
+                const string Dp = "global::Microsoft.UI.Xaml.DependencyProperty";
                 sb.AppendLine($"    private sealed class __{slot.Name}Slot");
                 sb.AppendLine("    {");
-                sb.AppendLine("        internal static readonly global::Microsoft.UI.Xaml.DependencyProperty Owned =");
-                sb.AppendLine("            global::Microsoft.UI.Xaml.DependencyProperty.RegisterAttached(");
+                sb.AppendLine($"        internal static readonly {Dp} Owned =");
+                sb.AppendLine($"            {Dp}.RegisterAttached(");
                 sb.AppendLine($"                \"ReactorOwned{slot.Name}\", typeof(object), typeof(__{slot.Name}Slot), new global::Microsoft.UI.Xaml.PropertyMetadata(null));");
+                if (slot.ClearDp is { } dp)
+                {
+                    sb.AppendLine($"        private static readonly {Dp} Default =");
+                    sb.AppendLine($"            {Dp}.RegisterAttached(");
+                    sb.AppendLine($"                \"ReactorDefault{slot.Name}\", typeof(object), typeof(__{slot.Name}Slot), new global::Microsoft.UI.Xaml.PropertyMetadata(null));");
+                    sb.AppendLine($"        private static readonly {Dp} Holds =");
+                    sb.AppendLine($"            {Dp}.RegisterAttached(");
+                    sb.AppendLine($"                \"ReactorHolds{slot.Name}\", typeof(bool), typeof(__{slot.Name}Slot), new global::Microsoft.UI.Xaml.PropertyMetadata(false));");
+                    sb.AppendLine();
+                    // Take runs before every slot write and snapshots only the first one; mount
+                    // snapshots afresh so a re-rented control never restores a stale value. A
+                    // binding is not snapshotted: the slot's write already replaced it.
+                    sb.AppendLine($"        internal static void Take({controlFqn} c, bool mount = false)");
+                    sb.AppendLine("        {");
+                    sb.AppendLine("            if (!mount && (bool)c.GetValue(Holds)) return;");
+                    sb.AppendLine($"            var __local = c.ReadLocalValue({dp});");
+                    sb.AppendLine($"            if (__local != {Dp}.UnsetValue && __local is not global::Microsoft.UI.Xaml.Data.BindingExpressionBase) c.SetValue(Default, __local);");
+                    sb.AppendLine("            else if (mount) c.ClearValue(Default);");
+                    sb.AppendLine("            c.SetValue(Holds, true);");
+                    sb.AppendLine("        }");
+                    sb.AppendLine();
+                    // Release drops the snapshot. While the property still holds the slot's own
+                    // value it puts the snapshot back, or clears the property when there was no
+                    // local value (so a style value shows) or when the remembered UIElement now
+                    // has another parent.
+                    sb.AppendLine($"        internal static void Release({controlFqn} c, bool mine)");
+                    sb.AppendLine("        {");
+                    sb.AppendLine("            var __default = c.ReadLocalValue(Default);");
+                    sb.AppendLine($"            if (__default != {Dp}.UnsetValue) c.ClearValue(Default);");
+                    sb.AppendLine("            c.ClearValue(Holds);");
+                    sb.AppendLine("            if (!mine) return;");
+                    sb.AppendLine($"            if (__default == {Dp}.UnsetValue");
+                    sb.AppendLine($"                || __default is {UIElement} __u && global::Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(__u) is not null)");
+                    sb.AppendLine($"                c.ClearValue({dp});");
+                    sb.AppendLine($"            else c.SetValue({dp}, __default);");
+                    sb.AppendLine("        }");
+                }
                 sb.AppendLine("    }");
                 sb.AppendLine();
             }
@@ -1771,7 +1812,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // reading the control property back: code outside Reactor (a .Set(...) setter, an
         // OnUnmount callback) may replace or clear that property, and the slot must then
         // neither reconcile nor unmount the foreign value, nor leak its own child. The
-        // property is cleared only while it still holds the slot's own value.
+        // property is released only while it still holds the slot's own value.
         if (elementSlots is not null)
             foreach (var slot in elementSlots)
             {
@@ -1784,19 +1825,31 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 string Cast(string expr) => narrow ? $"({slot.ControlPropTypeFqn}){expr}!" : $"{expr}!";
                 var owned = $"__{slot.Name}Slot.Owned";
                 var prop = $"c.{slot.ControlProp}";
-                var clear = slot.ClearDp is not null ? $"c.ClearValue({slot.ClearDp})" : $"{prop} = null!";
+                // A DP-backed slot snapshots the control's local value before its first write
+                // (Take) and gives it back on release (Release, see __{Slot}Slot). Any other
+                // slot releases by writing null.
+                var restoring = slot.ClearDp is not null;
+                var helper = $"__{slot.Name}Slot";
+                string Write(string value, bool mount = false) => restoring
+                    ? $"{{ {helper}.Take(c{(mount ? ", mount: true" : "")}); {prop} = {value}; }}"
+                    : $"{prop} = {value};";
+                string Release(string mine) => restoring
+                    ? $"{helper}.Release(c, {mine});"
+                    : $"if ({mine}) {prop} = null!;";
                 sb.AppendLine();
                 sb.AppendLine("        .ImperativeBridged(");
                 sb.AppendLine("            mount: static (ctx, c, e) =>");
                 sb.AppendLine("            {");
                 sb.AppendLine($"                if (e.{slot.Name} is not null)");
                 sb.AppendLine("                {");
+                if (restoring)
+                    sb.AppendLine($"                    {helper}.Take(c, mount: true);");
                 sb.AppendLine($"                    var __child = ctx.MountChild(e.{slot.Name});");
                 sb.AppendLine($"                    c.SetValue({owned}, __child);");
                 sb.AppendLine($"                    {prop} = {Cast("__child")};");
                 sb.AppendLine("                }");
                 if (slot.TextProp is { } mountText)
-                    sb.AppendLine($"                else if (e.{mountText} is not null) {prop} = e.{mountText};");
+                    sb.AppendLine($"                else if (e.{mountText} is not null) {Write($"e.{mountText}", mount: true)}");
                 sb.AppendLine("            },");
                 sb.AppendLine("            update: static (ctx, c, __o, __n) =>");
                 sb.AppendLine("            {");
@@ -1807,8 +1860,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     sb.AppendLine($"                if (__o.{slot.Name} is null && __n.{slot.Name} is null)");
                     sb.AppendLine("                {");
                     sb.AppendLine($"                    if (__o.{bothNullText} == __n.{bothNullText}) return;");
-                    sb.AppendLine($"                    if (__n.{bothNullText} is not null) {prop} = __n.{bothNullText};");
-                    sb.AppendLine($"                    else if ({prop} is string __oldText && __oldText == __o.{bothNullText}) {clear};");
+                    sb.AppendLine($"                    if (__n.{bothNullText} is not null) {Write($"__n.{bothNullText}")}");
+                    sb.AppendLine($"                    else {Release($"{prop} is string __oldText && __oldText == __o.{bothNullText}")}");
                     sb.AppendLine("                    return;");
                     sb.AppendLine("                }");
                 }
@@ -1819,7 +1872,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine("                {");
                 sb.AppendLine($"                    var __next = ctx.ReconcileChild(__owned is null ? null : __o.{slot.Name}, __n.{slot.Name}, __owned);");
                 sb.AppendLine($"                    if (!ReferenceEquals(__owned, __next)) c.SetValue({owned}, __next);");
-                sb.AppendLine($"                    if (!ReferenceEquals({prop}, __next)) {prop} = {Cast("__next")};");
+                sb.AppendLine($"                    if (!ReferenceEquals({prop}, __next)) {Write(Cast("__next"))}");
                 sb.AppendLine("                    return;");
                 sb.AppendLine("                }");
                 sb.AppendLine("                if (__owned is not null)");
@@ -1828,22 +1881,32 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine($"                    c.ClearValue({owned});");
                 if (slot.TextProp is { } swapText)
                 {
-                    sb.AppendLine($"                    if (__n.{swapText} is not null) {prop} = __n.{swapText};");
-                    sb.AppendLine($"                    else if (ReferenceEquals({prop}, __owned)) {clear};");
+                    sb.AppendLine($"                    if (__n.{swapText} is not null) {Write($"__n.{swapText}")}");
+                    sb.AppendLine($"                    else {Release($"ReferenceEquals({prop}, __owned)")}");
                 }
                 else
-                    sb.AppendLine($"                    if (ReferenceEquals({prop}, __owned)) {clear};");
+                    sb.AppendLine($"                    {Release($"ReferenceEquals({prop}, __owned)")}");
                 sb.AppendLine("                    return;");
                 sb.AppendLine("                }");
                 // An empty element mounted nothing but wrote null; release that local null.
-                sb.AppendLine($"                if (__o.{slot.Name} is not null && {prop} is null) {clear};");
                 if (slot.TextProp is { } text)
                 {
                     // Text-or-element: the old element is gone, so the text is a native string
                     // again. An empty element slot mounted nothing, so its text is written here.
-                    sb.AppendLine($"                if (__n.{text} is not null) {prop} = __n.{text};");
-                    sb.AppendLine($"                else if ({prop} is string __text && __text == __o.{text}) {clear};");
+                    if (restoring)
+                    {
+                        sb.AppendLine($"                if (__n.{text} is not null) {Write($"__n.{text}")}");
+                        sb.AppendLine($"                else {Release($"{prop} is null || {prop} is string __text && __text == __o.{text}")}");
+                    }
+                    else
+                    {
+                        sb.AppendLine($"                {Release($"__o.{slot.Name} is not null && {prop} is null")}");
+                        sb.AppendLine($"                if (__n.{text} is not null) {Write($"__n.{text}")}");
+                        sb.AppendLine($"                else {Release($"{prop} is string __text && __text == __o.{text}")}");
+                    }
                 }
+                else
+                    sb.AppendLine($"                {Release($"__o.{slot.Name} is not null && {prop} is null")}");
                 sb.AppendLine("            },");
                 sb.AppendLine("            unmount: static (ctx, c) =>");
                 sb.AppendLine("            {");
@@ -1851,7 +1914,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine("                {");
                 sb.AppendLine($"                    c.ClearValue({owned});");
                 sb.AppendLine("                    ctx.Reconciler.UnmountChild(__owned);");
-                sb.AppendLine($"                    if (ReferenceEquals({prop}, __owned)) {clear};");
+                sb.AppendLine($"                    {Release($"ReferenceEquals({prop}, __owned)")}");
                 sb.AppendLine("                    return;");
                 sb.AppendLine("                }");
                 // No mounted child: an empty element wrote a local null, or the slot wrote its
@@ -1859,11 +1922,15 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine($"                if ({Reconciler}.GetElementTag(c) is not {elementName} __e) return;");
                 if (slot.TextProp is { } unmountText)
                 {
-                    sb.AppendLine($"                if (__e.{slot.Name} is not null) {{ if ({prop} is null) {clear}; }}");
-                    sb.AppendLine($"                else if (__e.{unmountText} is not null && {prop} is string __unmountText && __unmountText == __e.{unmountText}) {clear};");
+                    sb.AppendLine($"                if (__e.{slot.Name} is not null) {{ {Release($"{prop} is null")} }}");
+                    sb.AppendLine(restoring
+                        ? $"                else if (__e.{unmountText} is not null) {Release($"{prop} is string __unmountText && __unmountText == __e.{unmountText}")}"
+                        : $"                else {Release($"__e.{unmountText} is not null && {prop} is string __unmountText && __unmountText == __e.{unmountText}")}");
                 }
                 else
-                    sb.AppendLine($"                if (__e.{slot.Name} is not null && {prop} is null) {clear};");
+                    sb.AppendLine(restoring
+                        ? $"                if (__e.{slot.Name} is not null) {Release($"{prop} is null")}"
+                        : $"                {Release($"__e.{slot.Name} is not null && {prop} is null")}");
                 sb.Append("            })");
             }
         sb.AppendLine(";");

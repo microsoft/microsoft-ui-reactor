@@ -795,6 +795,10 @@ internal static class SelfTestFixtureRegistry
         ("WrapElementSlot_TabStripHeaderMountUpdateRemove", static harness => new WrapElementSlotFixtures.TabStripHeaderMountUpdateRemove(harness)),
         ("WrapElementSlot_TabStripHeaderLeavesForeignValue", static harness => new WrapElementSlotFixtures.TabStripHeaderLeavesForeignValue(harness)),
         ("WrapElementSlot_TabStripHeaderRestoresStyleValue", static harness => new WrapElementSlotFixtures.TabStripHeaderRestoresStyleValue(harness)),
+        ("WrapElementSlot_CtorDefaultRestored", static harness => new WrapElementSlotCtorDefaultFixtures.RestoresConstructorDefault(harness)),
+        ("WrapElementSlot_CtorDefaultLeavesForeignValue", static harness => new WrapElementSlotCtorDefaultFixtures.LeavesForeignValue(harness)),
+        ("WrapElementSlot_CtorDefaultRestoresSetterValue", static harness => new WrapElementSlotCtorDefaultFixtures.RestoresSetterValue(harness)),
+        ("WrapElementSlot_CtorDefaultClearsWhenReparented", static harness => new WrapElementSlotCtorDefaultFixtures.ClearsWhenDefaultReparented(harness)),
         ("TabViewFill_ToggleFillContentArea", static harness => new TabViewFillContentAreaFixtures.ToggleFillContentArea(harness)),
         ("TabViewFill_ExplicitAlignmentWins", static harness => new TabViewFillContentAreaFixtures.ExplicitAlignmentWins(harness)),
         // Modifier and event handler tests
