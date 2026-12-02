@@ -639,6 +639,11 @@ Conventions for contributors:
   inside the enclosing `ScrollView`/`ScrollViewer` no longer causes autoscroll
   (PR #1631, openclaw/openclaw-windows-node#1844).
 
+- Markdown edge-drag autoscroll tries the next enclosing scroller when a nested
+  `ScrollView` or `ScrollViewer` cannot move farther in the drag direction or
+  declines the request, but only if the pointer is beyond the enclosing
+  scroller's visible edge (PR #1500, follow-up to #1475).
+
 - Removing the last `.Scale()`, `.Rotation()`, `.Translation()` or `.CenterPoint()`
   declaration restores its identity value and releases modifier-owned composition
   animations. Removing `.Opacity()` also releases its compositor override so styles
