@@ -409,7 +409,10 @@ A call is reported only when every value it sets is replaced, so
 so `.ToolTip("a").ToolTip(null)` keeps `"a"`. Under a wrapper, a target
 with `.OnMount(...)`, `.Set(...)`, `.Ref(...)` or a transition or animation
 isn't reported, because those see the target's value before the wrapper's
-lands. `.Margin()`, `.Padding()` and
+lands. The same goes for a target built by a helper rather than a factory
+call, a wrapper that animates, `.RequestedTheme()`, and composition
+modifiers such as `.Rotation()`, whose target value can take the
+composition visual on its own. `.Margin()`, `.Padding()` and
 `.BorderThickness()` combine with their inline edges. In one chain a
 `.MarginInlineStart()` lays its edge over the `.Margin()` in either order.
 On a wrapper, a `.Margin()` replaces the target's inline edge, while an

@@ -61,8 +61,14 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// stops, and no layer below the winning one may observe the control before the wrapper applies:
 /// a callback (<c>.OnMount</c>, <c>.OnMountAdd</c>, <c>.OnUpdateAdd</c>, <c>.Set</c>), a
 /// <c>.Ref</c> that other code can read first, or a transition or animation that starts from the
-/// earlier value. <c>RequestedTheme</c> is never reported across layers: the target's theme
-/// already decides how its resources resolve before the wrapper's lands.
+/// earlier value. A target whose root isn't a Reactor factory call counts as observed too: a helper
+/// that returns <c>Button().OnMount(...)</c> carries a callback the analyzer can't see. An
+/// animation on the replacing layer itself starts from the earlier value, so it blocks as well.
+/// <c>RequestedTheme</c> is never reported across layers, since the target's theme already decides
+/// how its resources resolve, and neither are the composition slots (<c>.Opacity</c>,
+/// <c>.Rotation</c>, <c>.Scale</c>, …): a target's non-identity transform takes the composition
+/// visual even when the wrapper's value wouldn't (spec 066), which changes the pool lane and later
+/// facade writes.
 /// </para>
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -146,7 +152,25 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
         "Stagger", "ScrollLinked", "Transition", "WithTransitions");
 
     private static bool IsObserver(string name) =>
-        ObserverNames.Contains(name) || name.EndsWith("Transition", System.StringComparison.Ordinal);
+        ObserverNames.Contains(name) || IsAnimation(name);
+
+    /// <summary>The observers that animate from the value on the control when they start.</summary>
+    private static readonly ImmutableHashSet<string> AnimationNames = ImmutableHashSet.Create(
+        System.StringComparer.Ordinal,
+        "Animate", "Keyframes", "InteractionStates", "LayoutAnimation", "SpringLayoutAnimation",
+        "Stagger", "ScrollLinked", "WithTransitions");
+
+    private static bool IsAnimation(string name) =>
+        AnimationNames.Contains(name) || name.EndsWith("Transition", System.StringComparison.Ordinal);
+
+    /// <summary>
+    /// Composition slots (spec 066): a target's value can take the composition visual or seed an
+    /// owner restore that the wrapper's value alone wouldn't, so they aren't reported across layers.
+    /// </summary>
+    private static readonly ImmutableHashSet<string> CompositionSlots = ModifierSchema.Slots
+        .Where(s => s.RestorableOwner || s.TakesVisualAtMount)
+        .Select(s => s.Name)
+        .ToImmutableHashSet(System.StringComparer.Ordinal);
 
     /// <summary>Shared-target decorator factories on <c>Factories</c>, by their target parameter.</summary>
     private static readonly ImmutableHashSet<string> FlyoutFactories =
@@ -252,11 +276,12 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
     /// <summary>The modifier calls one element carries in a shared-target stack.</summary>
     private sealed class Layer
     {
-        public Layer(List<Call> calls, string? wrapper, bool observed)
+        public Layer(List<Call> calls, string? wrapper, bool observed, bool animated)
         {
             Calls = calls;
             Wrapper = wrapper;
             Observed = observed;
+            Animated = animated;
         }
 
         public List<Call> Calls { get; }
@@ -266,6 +291,9 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
 
         /// <summary>The layer carries a callback that reads the control after its own modifiers apply.</summary>
         public bool Observed { get; }
+
+        /// <summary>The layer animates, starting from whatever the layers below left on the control.</summary>
+        public bool Animated { get; }
     }
 
     private sealed class Chain
@@ -273,6 +301,7 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
         public List<List<Call>> Segments { get; } = new List<List<Call>> { new List<Call>() };
         public ExpressionSyntax Root { get; set; } = null!;
         public bool Observed { get; set; }
+        public bool Animated { get; set; }
         public bool Clean => Segments.Count == 1;
     }
 
@@ -317,6 +346,8 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
 
         var stack = new List<Layer>();
         string? wrapper = null;
+        // A root the analyzer can't see into (a helper call, a variable) may carry an observer.
+        var observed = chain.Observed;
         if (TryGetSharedTarget(chain.Root, model, ct, out var target, out var wrapperName))
         {
             var inner = Collect(target, model, context, ct);
@@ -326,12 +357,21 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
                 wrapper = wrapperName;
             }
         }
+        else if (!IsFactoryCall(chain.Root, model, ct))
+        {
+            observed = true;
+        }
 
         if (!chain.Clean)
             return new List<Layer>();
-        stack.Add(new Layer(chain.Segments[0], wrapper, chain.Observed));
+        stack.Add(new Layer(chain.Segments[0], wrapper, observed, chain.Animated));
         return stack;
     }
+
+    private static bool IsFactoryCall(ExpressionSyntax root, SemanticModel model, System.Threading.CancellationToken ct) =>
+        root is InvocationExpressionSyntax invocation
+        && model.GetSymbolInfo(invocation, ct).Symbol is IMethodSymbol { ContainingType: { Name: FactoriesName } factories }
+        && IsInReactorNamespace(factories);
 
     // ── Chain walk ─────────────────────────────────────────────────────────
 
@@ -353,8 +393,11 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
             if (method is { IsStatic: true, ReducedFrom: null })
                 break;
 
-            if (IsObserver(access.Name.Identifier.ValueText))
+            var linkName = access.Name.Identifier.ValueText;
+            if (IsObserver(linkName))
                 chain.Observed = true;
+            if (IsAnimation(linkName))
+                chain.Animated = true;
 
             switch (Classify(method, access))
             {
@@ -650,7 +693,9 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
             for (var i = 0; i < calls.Count; i++)
             {
                 var call = calls[i];
-                if (!call.Reportable || call.Reported || System.Array.IndexOf(call.Slots, ThemeSlot) >= 0)
+                if (!call.Reportable || call.Reported
+                    || System.Array.IndexOf(call.Slots, ThemeSlot) >= 0
+                    || call.Slots.Any(CompositionSlots.Contains))
                     continue;
 
                 var winners = new List<Call>();
@@ -678,7 +723,13 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
                         outermost = writer;
                         winnerWrapper = stack[j].Wrapper;
                     }
-                    if (outermost is null || AnyObserved(stack, layerIndex, nearest)) { covered = false; break; }
+                    // Observers below the nearest replacing layer see the earlier value, and so does an
+                    // animation on that layer, which starts from what it finds on the control.
+                    if (outermost is null || AnyObserved(stack, layerIndex, nearest) || stack[nearest].Animated)
+                    {
+                        covered = false;
+                        break;
+                    }
                     if (!winners.Contains(outermost))
                         winners.Add(outermost);
                 }

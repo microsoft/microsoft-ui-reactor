@@ -77,6 +77,13 @@ public sealed class OverlappingModifierCodeFix : CodeFixProvider
         if (removed.Any(PoolResetSetCodeFix.IsComment))
             return false;
 
+        // An explicit type argument (`.Width<Element>(100)`) can widen the chain's static type, and
+        // removing the call would change how later calls and the enclosing expression bind.
+        var receiverType = model.GetTypeInfo(access.Expression, ct).Type;
+        if (receiverType is null
+            || !SymbolEqualityComparer.Default.Equals(receiverType, model.GetTypeInfo(invocation, ct).Type))
+            return false;
+
         // Removing text inside #if/#endif can unbalance it, and which call wins depends on the build.
         var scope = invocation.Ancestors().FirstOrDefault(n =>
             n is StatementSyntax or ArrowExpressionClauseSyntax or EqualsValueClauseSyntax) ?? invocation;

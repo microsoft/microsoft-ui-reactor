@@ -40,6 +40,8 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"Button(""b"").Width(1).OnMount(fe => { }).Width(2)", ".Width(1)", "'.Width(2)'")]
     [InlineData(@"Button(""b"").AccessKey(""F"").AccessKey(""G"")", ".AccessKey(\"F\")", "'.AccessKey(\"G\")'")]
     [InlineData(@"Button(""b"").Width(1).Grid(row: 1).Width(2)", ".Width(1)", "'.Width(2)'")]
+    [InlineData(@"Observed().Width(1).Width(2)", ".Width(1)", "'.Width(2)'")]
+    [InlineData(@"Button(""b"").Rotation(45).Rotation(0)", ".Rotation(45)", "'.Rotation(0)'")]
     [InlineData(@"Button(""b"").RequestedTheme(ElementTheme.Dark).RequestedTheme(ElementTheme.Light)", ".RequestedTheme(ElementTheme.Dark)", "'.RequestedTheme(ElementTheme.Light)'")]
     public async Task Reports_A_Value_Replaced_Later_In_The_Same_Chain(string expression, string dead, string winners)
     {
@@ -147,6 +149,13 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"Flyout(Button(""b"").Rotation(45).RotationTransition(TimeSpan.FromSeconds(1)), TextBlock(""f"")).Rotation(90)")]
     // The target's theme decides how its resources resolve before the wrapper's lands.
     [InlineData(@"Flyout(Button(""b"").RequestedTheme(ElementTheme.Dark), TextBlock(""f"")).RequestedTheme(ElementTheme.Light)")]
+    // A target's composition value can take the visual even when the wrapper's value wouldn't.
+    [InlineData(@"Flyout(Button(""b"").Rotation(45), TextBlock(""f"")).Rotation(0)")]
+    [InlineData(@"Flyout(Button(""b"").Opacity(0.5), TextBlock(""f"")).Opacity(1)")]
+    // A helper's result may already carry a callback that reads the target value.
+    [InlineData(@"Flyout(Observed().Width(100), TextBlock(""f"")).Width(50)")]
+    // The replacing layer's animation starts from the target value.
+    [InlineData(@"Flyout(Button(""b"").Width(100), TextBlock(""f"")).Width(50).LayoutAnimation()")]
     // Element content is per layer, so a call that also sets it isn't dead.
     [InlineData(@"Flyout(Button(""b"").WithToolTip(TextBlock(""a""), PlacementMode.Top), TextBlock(""f"")).WithToolTip(TextBlock(""b""), PlacementMode.Bottom)")]
     // A null wrapper value doesn't replace the target's.
@@ -343,6 +352,8 @@ namespace App
     [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width(Amount + Amount)|}.Width(50)")]
     // A dynamic cast picks its conversion at run time, and concatenation calls ToString().
     [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width((double)Loose)|}.Width(50)")]
+    // An explicit type argument widens the chain's static type.
+    [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width<Element>(100)|}.Width(50)")]
     [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.ToolTip(""old: "" + Thing)|}.ToolTip(""new"")")]
     public async Task CodeFix_Is_Withheld_When_Removal_Could_Lose_Something(string source)
     {
@@ -385,6 +396,7 @@ static class Probe
     static readonly Token Tok = default;
     static readonly ValidationContext Ctx = new();
     static Element Wrap(Element e) => e;
+    static ButtonElement Observed() => Button(""b"").OnMount(fe => {{ }});
     static object M() => {expression};
 }}
 
