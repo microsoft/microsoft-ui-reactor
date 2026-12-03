@@ -143,9 +143,11 @@ public class PreviewSwitchRequestTests
     /// </summary>
     /// <remarks>
     /// Runs on <see cref="SteppingClock"/>, so the number of polls before the timeout is
-    /// fixed by the arithmetic, not by how fast the runner is. The stalled case is the CI
-    /// failure from issue #1802: a first read that alone took longer than the old 300 ms
-    /// wall-clock timeout, which left room for only one poll.
+    /// fixed by the arithmetic, not by how fast the runner is. That is the fix for issue
+    /// #1802, where a first read that alone outlasted the old 300 ms wall-clock timeout left
+    /// room for only one poll. The stalled row replays that slow first read to show it no
+    /// longer changes the outcome. It is not an independent check, since any leak of real
+    /// time into the budget fails the unstalled row too.
     /// </remarks>
     [Theory]
     [InlineData(0)]
