@@ -472,6 +472,9 @@ stamp for an argument implicitly converted to an <code>Element</code> such as a 
 that takes one as an argument — <code>VStack(8, MyControl(...))</code>, or any value of the
 wrapper’s element type such as a local, a field or a helper’s result — as if the
 wrapper element were already an <code>Element</code>, so the container keeps its location too.
+That includes the wrapper’s generated fluent modifiers (<code>VStack(8, MyControl().Header("x"))</code>)
+when nothing else of that name is in scope; with another method of that name in view the
+container is left unstamped, since the generated one would win once it exists.
 Where a call’s overload could change once the wrapper records are complete (for
 example <code>Show(card)</code> with both <code>Show(Element)</code> and <code>Show(MyControlElement)</code> overloads,
 or an overload taking an interface the record implements), the call is left unstamped
