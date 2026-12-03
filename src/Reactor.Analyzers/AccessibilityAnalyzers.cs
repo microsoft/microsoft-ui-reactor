@@ -631,14 +631,15 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// True when the card a settings factory call builds gets an element header, or loses its
-    /// header, after the call: <c>SettingsCard(header: "x", ...) with { HeaderContent = ... }</c>,
-    /// <c>with { Header = null }</c>, or the fluent <c>.HeaderContent(...)</c> /
-    /// <c>.Header(null)</c>. The element form wins over the string, so the content is no longer
-    /// named from it. A null element form leaves the string header in place.
+    /// True when, after the settings factory call, the card ends up without the string header it
+    /// names its content from. Tracks the final <c>Header</c> and <c>HeaderContent</c> through
+    /// <c>with { ... }</c> initializers and the fluent <c>.Header(...)</c> /
+    /// <c>.HeaderContent(...)</c> calls, in order: a non-null element form wins over the string,
+    /// and a null <c>Header</c> removes it. A later call can restore either.
     /// </summary>
     private static bool HeaderOverriddenAfter(InvocationExpressionSyntax call)
     {
+        bool stringHeader = true, elementHeader = false;
         SyntaxNode node = call;
         while (true)
         {
@@ -651,30 +652,27 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
                     foreach (var assignment in with.Initializer.Expressions.OfType<AssignmentExpressionSyntax>()
                         .Where(a => a.Left is IdentifierNameSyntax))
                     {
-                        if (ReplacesStringHeader(((IdentifierNameSyntax)assignment.Left).Identifier.Text, assignment.Right))
-                            return true;
+                        Apply(((IdentifierNameSyntax)assignment.Left).Identifier.Text, assignment.Right);
                     }
                     node = with;
                     continue;
                 case MemberAccessExpressionSyntax access
                     when access.Expression == node && access.Parent is InvocationExpressionSyntax fluent:
-                    if (fluent.ArgumentList.Arguments.Count == 1
-                        && ReplacesStringHeader(access.Name.Identifier.Text, fluent.ArgumentList.Arguments[0].Expression))
-                        return true;
+                    if (fluent.ArgumentList.Arguments.Count == 1)
+                        Apply(access.Name.Identifier.Text, fluent.ArgumentList.Arguments[0].Expression);
                     node = fluent;
                     continue;
                 default:
-                    return false;
+                    return !stringHeader || elementHeader;
             }
         }
-    }
 
-    private static bool ReplacesStringHeader(string member, ExpressionSyntax value) => member switch
-    {
-        "HeaderContent" => !IsNullLiteral(value),
-        "Header" => IsNullLiteral(value),
-        _ => false,
-    };
+        void Apply(string member, ExpressionSyntax value)
+        {
+            if (member == "HeaderContent") elementHeader = !IsNullLiteral(value);
+            else if (member == "Header") stringHeader = !IsNullLiteral(value);
+        }
+    }
 
     /// <summary>
     /// For a container that names its <c>content</c> from one of its own arguments at runtime,
