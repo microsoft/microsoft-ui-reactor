@@ -824,10 +824,24 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
         _ => null,
     };
 
-    private static bool IsNullLiteral(ExpressionSyntax expression) =>
-        expression.IsKind(SyntaxKind.NullLiteralExpression)
-        || expression.IsKind(SyntaxKind.DefaultLiteralExpression)
-        || expression.IsKind(SyntaxKind.DefaultExpression);
+    private static bool IsNullLiteral(ExpressionSyntax expression)
+    {
+        while (true)
+        {
+            switch (expression)
+            {
+                case ParenthesizedExpressionSyntax parenthesized:
+                    expression = parenthesized.Expression;
+                    continue;
+                case CastExpressionSyntax cast:
+                    expression = cast.Expression;
+                    continue;
+            }
+            return expression.IsKind(SyntaxKind.NullLiteralExpression)
+                || expression.IsKind(SyntaxKind.DefaultLiteralExpression)
+                || expression.IsKind(SyntaxKind.DefaultExpression);
+        }
+    }
 }
 
 /// <summary>

@@ -625,7 +625,9 @@ class C
         SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).Header(null).Header(""Wi-Fi""),
         SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).HeaderContent(TextBlock(""Rich"")).HeaderContent(null),
         SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).Header(null) with { Header = ""Wi-Fi"" },
-        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}).HeaderContent(null) with { HeaderContent = TextBlock(""Rich"") });
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}).HeaderContent(null) with { HeaderContent = TextBlock(""Rich"") },
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}).Header((null)),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).HeaderContent((Element)(null)));
 }");
 
     /// <summary>
