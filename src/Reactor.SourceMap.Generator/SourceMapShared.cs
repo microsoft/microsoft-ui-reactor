@@ -341,9 +341,18 @@ internal static class WrapperFactoryCalls
     /// an extension on the record's own type, which outranks a visible extension on a wider one.
     /// </summary>
     internal static bool MayGainInvocableMember(INamedTypeSymbol record, string name, Compilation compilation)
-    {
-        if (string.Equals(name, "Set", StringComparison.Ordinal)) return true;
+        => IsInstanceMemberName(name) ? MayGainInstanceMember(record, name) : MayGainModifier(record, name, compilation);
 
+    /// <summary>
+    /// The names an invocable instance member the generator adds can have: <c>Set</c> and the
+    /// <c>On*</c> delegate properties. Every other generated invocable name is a modifier.
+    /// </summary>
+    internal static bool IsInstanceMemberName(string name)
+        => string.Equals(name, "Set", StringComparison.Ordinal) || name.StartsWith("On", StringComparison.Ordinal);
+
+    /// <summary>True when the generator may emit a fluent modifier <paramref name="name"/> for <paramref name="record"/>.</summary>
+    internal static bool MayGainModifier(INamedTypeSymbol record, string name, Compilation compilation)
+    {
         foreach (var attribute in record.GetAttributes())
         {
             if (attribute.AttributeClass?.ToDisplayString() == WrapperAttributeMetadataName
@@ -354,6 +363,12 @@ internal static class WrapperFactoryCalls
                 return true;
             }
         }
+        return false;
+    }
+
+    private static bool MayGainInstanceMember(INamedTypeSymbol record, string name)
+    {
+        if (string.Equals(name, "Set", StringComparison.Ordinal)) return true;
 
         // Names the record's own attributes spell — [WrapAlias("Level", "Value")] makes the
         // generated property Level and its callback OnLevelChanged, [WrapControlled],
@@ -394,9 +409,10 @@ internal static class WrapperFactoryCalls
         return false;
     }
 
-    private static IEnumerable<string> AttributeStrings(AttributeData attribute)
+    internal static IEnumerable<string> AttributeStrings(AttributeData attribute)
         => attribute.ConstructorArguments.Concat(attribute.NamedArguments.Select(static n => n.Value))
-            .SelectMany(static c => c.Kind == TypedConstantKind.Array ? c.Values : ImmutableArray.Create(c))
+            // `Exclude = null` is an array constant whose Values is a default ImmutableArray.
+            .SelectMany(static c => c.Kind == TypedConstantKind.Array ? (c.IsNull ? ImmutableArray<TypedConstant>.Empty : c.Values) : ImmutableArray.Create(c))
             .Select(static c => c.Value as string)
             .Where(static s => !string.IsNullOrEmpty(s))!;
 
@@ -429,10 +445,12 @@ internal static class WrapperFactoryCalls
         if (receiver is null || name is null) return false;
         // Set and On* are instance members of every wrapper; any other name can only be one of
         // the fluent modifiers the generator emits for a particular record (WrapperModifiers).
-        var instanceName = string.Equals(name, "Set", StringComparison.Ordinal) || name.StartsWith("On", StringComparison.Ordinal);
+        var instanceName = IsInstanceMemberName(name);
         var compilation = model.Compilation;
         var sources = SourceWrapperRecords(compilation);
         if (!instanceName && sources.IsEmpty) return false;
+        // `WinUI.Orientation.Horizontal`: a namespace or type qualifier reaches no extension method.
+        if (!instanceName && model.GetSymbolInfo(receiver, ct).Symbol is INamespaceOrTypeSymbol) return false;
         // The method-group form is judged at its call when it has one.
         if (expression is not InvocationExpressionSyntax && expression.Parent is InvocationExpressionSyntax call && call.Expression == expression) return false;
 
@@ -467,11 +485,32 @@ internal static class WrapperFactoryCalls
         static bool ImplicitReceiverMayGain(SemanticModel model, ExpressionSyntax expression, SimpleNameSyntax simple, CancellationToken ct)
         {
             var name = simple.Identifier.ValueText;
-            if (!string.Equals(name, "Set", StringComparison.Ordinal) && !name.StartsWith("On", StringComparison.Ordinal)) return false;
             if (expression is not InvocationExpressionSyntax && expression.Parent is InvocationExpressionSyntax call && call.Expression == expression) return false;
             var sources = SourceWrapperRecords(model.Compilation);
             if (sources.IsEmpty) return false;
             var enclosing = model.GetEnclosingSymbol(simple.SpanStart, ct);
+            if (!IsInstanceMemberName(name))
+            {
+                // `Header(card, "x")` written inside the author's half of {Element}Extensions: the
+                // generated modifier joins that class and is found before anything outside it.
+                for (var outer = enclosing as INamedTypeSymbol ?? enclosing?.ContainingType; outer is not null; outer = outer.ContainingType)
+                {
+                    foreach (var record in sources)
+                    {
+                        if (!string.Equals(outer.Name, WrapperModifiers.ClassName(record.Name), StringComparison.Ordinal)
+                            || !SymbolEqualityComparer.Default.Equals(outer.ContainingNamespace, record.ContainingNamespace)
+                            || !MayGainModifier(record, name, model.Compilation))
+                        {
+                            continue;
+                        }
+                        var bound = model.GetSymbolInfo(simple, ct).Symbol;
+                        if (bound is ILocalSymbol or IParameterSymbol or IRangeVariableSymbol) return false;
+                        return bound is null
+                               || !bound.Locations.Any(static l => l.SourceTree?.FilePath.EndsWith(".Wrapper.g.cs", StringComparison.OrdinalIgnoreCase) == true);
+                    }
+                }
+                return false;
+            }
             for (var outer = enclosing as INamedTypeSymbol ?? enclosing?.ContainingType; outer is not null; outer = outer.ContainingType)
             {
                 if (WrapperBehind(outer, sources, name, model.Compilation, depth: 0) is not { } record) continue;
@@ -864,7 +903,7 @@ internal static class ReactorSourceTransparency
 }
 
 /// <summary>
-/// Spec 058 §15 — the fluent modifiers <c>[GenerateReactorWrapper]</c> emits into a
+/// Spec 058 §5.5 — the fluent modifiers <c>[GenerateReactorWrapper]</c> emits into a
 /// <c>static partial class {Element}Extensions</c> (issue #1792). Shared by the wrapper
 /// generator, which emits them, and the source-map generator, which cannot see them and must
 /// treat a call that one of them would win as untrusted. Both ask the same questions here, so
@@ -930,7 +969,7 @@ internal static class WrapperModifiers
         });
     }
 
-    private static bool AppliesToAnyElement(ITypeSymbol receiver, INamedTypeSymbol element)
+    internal static bool AppliesToAnyElement(ITypeSymbol receiver, INamedTypeSymbol element)
     {
         if (receiver is ITypeParameterSymbol parameter)
         {
@@ -950,7 +989,11 @@ internal static class WrapperModifiers
     /// <summary>
     /// The control types whose members a full wrapper surfaces: the control and its bases,
     /// stopping at <c>Control</c>, <c>FrameworkElement</c>, <c>ContentPresenter</c> and
-    /// <c>Panel</c> (the generator's full-wrapper cutoff).
+    /// <c>Panel</c>. The generator's full-wrapper member discovery walks exactly this chain
+    /// (<c>WrapperGenerator.ControlChain</c>). The UIElement/FrameworkElement layout and input
+    /// plumbing (Width, Margin, Background, Loaded, …) is modeled by Reactor's generic element
+    /// modifiers, not per-control props, so ContentPresenter- and Panel-derived wrappers surface
+    /// only their own members, as Control-derived ones do.
     /// </summary>
     internal static IEnumerable<INamedTypeSymbol> SurfacedChain(INamedTypeSymbol control)
     {
@@ -980,12 +1023,9 @@ internal static class WrapperModifiers
         if (CoreNames(compilation).Contains(name)) return false;
         if (string.Equals(name, ContentName, StringComparison.Ordinal)) return true;
 
-        foreach (var spelled in record.GetAttributes().SelectMany(static a => a.ConstructorArguments.Concat(a.NamedArguments.Select(static n => n.Value)))
-                     .SelectMany(static c => c.Kind == TypedConstantKind.Array ? c.Values : ImmutableArray.Create(c))
-                     .Select(static c => c.Value as string))
+        foreach (var spelled in record.GetAttributes().SelectMany(static a => WrapperFactoryCalls.AttributeStrings(a)))
         {
-            if (spelled is { Length: > 0 }
-                && (string.Equals(name, spelled, StringComparison.Ordinal) || string.Equals(name, ChangedName(spelled), StringComparison.Ordinal)))
+            if ((string.Equals(name, spelled, StringComparison.Ordinal) || string.Equals(name, ChangedName(spelled), StringComparison.Ordinal)))
             {
                 return true;
             }

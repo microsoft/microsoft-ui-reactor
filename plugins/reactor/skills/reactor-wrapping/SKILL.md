@@ -32,6 +32,8 @@ public partial record SettingsCardElement;
 
 ```csharp
 // 2. Consume the generated factory via `using static` (named after the control).
+//    Import the namespace too: it holds the generated fluent modifiers.
+using MyApp;
 using static MyApp.SettingsCardElement;
 
 SettingsCard(
@@ -92,8 +94,9 @@ change event breaks that convention (`ToggleSwitch.IsOn`↔`Toggled`,
 ## Fluent modifiers
 
 Every surfaced member also gets a type-preserving modifier, generated into
-`static partial class {Element}Extensions` in the record's namespace (import that
-namespace to see them):
+`static partial class {Element}Extensions` in the record's namespace. Import that
+namespace (`using MyApp;`): `using static` on the record brings in the factory only,
+and a modifier call then fails with CS1955 on the property of the same name.
 
 ```csharp
 SettingsCard(header: "Wi-Fi")
@@ -108,12 +111,15 @@ SettingsCard(header: "Wi-Fi")
   `IsEnabled`, `Background`, `Opacity`, …), a member of the record, or an extension
   you already wrote for the record is **not**
   generated, and `REACTORGEN017` (Info) says so. The core modifier keeps working;
-  set the wrapper's own prop through the factory or `with { … }`, or rename it with
-  `[WrapAlias]` to get a modifier.
+  set the wrapper's own prop through the factory or `with { … }`, rename a value prop
+  with `[WrapAlias]` to get a modifier, or write one in your half of the class.
 - Add your own modifiers in a `static partial class {Element}Extensions`; it merges
   with the generated one. Any other type of that name blocks them (`REACTORGEN018`).
 - `GenerateModifiers = false` on `[GenerateReactorWrapper]` turns them off, for
   example when you hand-write the same extensions.
+- Panel `Children` and `Items` get no modifier (they stay `params` factory
+  arguments), and `[WrapPolymorphic]` / `[WrapDecorator]` wrappers and nested or
+  generic records get none.
 
 ## Annotation cheat-sheet (opt-in, when inference isn't enough)
 

@@ -68,11 +68,16 @@ public sealed class WrapperGeneratedMemberTests : IDisposable
         WrappedBorderElement border = WrappedBorderElement.Border();
         var paired = PairUp(border, border.BackgroundSizing(WinUI.BackgroundSizing.OuterBorderEdge));
         var chained = PairUp(border, WrappedBorderElement.Border().BackgroundSizing(WinUI.BackgroundSizing.OuterBorderEdge));
+        // A `var` local of an invisible factory's result has no type here at all.
+        var untyped = WrappedBorderElement.Border();
+        var viaVar = PairUp(border, untyped.BackgroundSizing(WinUI.BackgroundSizing.OuterBorderEdge));
 
         Assert.Equal(WinUI.Orientation.Horizontal, ((StackElement)paired).Orientation);
         Assert.Equal(WinUI.Orientation.Horizontal, ((StackElement)chained).Orientation);
+        Assert.Equal(WinUI.Orientation.Horizontal, ((StackElement)viaVar).Orientation);
         Assert.Null(paired.CallSite);
         Assert.Null(chained.CallSite);
+        Assert.Null(viaVar.CallSite);
     }
 
     [Fact]
@@ -111,3 +116,15 @@ public sealed class WrapperGeneratedMemberTests : IDisposable
 
 /// <summary>Inherits the members the wrapper generator adds to <see cref="FakeDialElement"/>.</summary>
 public record DerivedDial : FakeDialElement;
+
+/// <summary>
+/// A wrapper whose attribute passes a null array. Every source wrapper's attribute strings are
+/// read when a modifier call's receiver has no type here (the <c>var</c> case above), so a
+/// crash on <c>Exclude = null</c> would drop every interceptor in this project.
+/// </summary>
+public partial class NullExcludeProbe : WinUI.Control
+{
+}
+
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(NullExcludeProbe), AutoDiscover = false, RegisterAssembly = false, Exclude = null)]
+public partial record NullExcludeProbeElement;

@@ -7,5 +7,8 @@ public static class SetRivalExtensions
 
     public static string Set(this object value, global::System.Action<FakeDial> configure) => "rival";
 
-    public static string BackgroundSizing(this object value, global::Microsoft.UI.Xaml.Controls.BackgroundSizing sizing) => "rival";
+    // Applies to the record (records implement IEquatable<Self>) without applying to every
+    // element, so the wrapper generator still emits its own BackgroundSizing modifier, which
+    // outranks this one once it exists.
+    internal static string BackgroundSizing(this global::System.IEquatable<WrappedBorderElement> value, global::Microsoft.UI.Xaml.Controls.BackgroundSizing sizing) => "rival";
 }

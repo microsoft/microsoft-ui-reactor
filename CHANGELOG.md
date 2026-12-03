@@ -36,7 +36,9 @@ Conventions for contributors:
   delegate property. A name that is already a core modifier for every element (`Width`, `Margin`,
   `IsEnabled`, …) or a member of the record is skipped and reported as `REACTORGEN017` (Info), and a
   conflicting `{Element}Extensions` type is reported as `REACTORGEN018`. `GenerateModifiers = false`
-  turns them off.
+  turns them off. Upgrading: if you already hand-wrote modifiers in a non-partial
+  `{Element}Extensions` class, make it `static partial` (same-named members in it win) or set
+  `GenerateModifiers = false`.
 
 - **`.TransformOrigin(x, y)` sets a size-relative pivot for `.Scale()` and `.Rotation()` (spec 066
   §8, issue #773).** `(0.5f, 0.5f)` is the centre. The pivot is a compositor expression on the

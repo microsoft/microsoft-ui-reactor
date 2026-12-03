@@ -8,7 +8,7 @@ using Microsoft.UI.Reactor.SourceMap.Generator;
 
 namespace Microsoft.UI.Reactor.Wrappers.Generator;
 
-// Spec 058 §15 (issue #1792) — fluent modifiers for full wrappers. Every surfaced value
+// Spec 058 §5.5 (issue #1792) — fluent modifiers for full wrappers. Every surfaced value
 // property, element slot, controlled change callback and event gets a type-preserving
 // extension in a generated `static partial class {Element}Extensions`:
 //
@@ -28,7 +28,7 @@ public sealed partial class WrapperGenerator
         category: "Reactor.Wrappers",
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true,
-        description: "A [GenerateReactorWrapper] record gets one fluent modifier per surfaced member. A modifier whose name is already a core Reactor modifier (it would silently outrank it), a member of the record, an extension already written for the record, or another generated modifier is not emitted. Rename the member with [WrapAlias] to get a modifier under another name.");
+        description: "A [GenerateReactorWrapper] record gets one fluent modifier per surfaced member. A modifier whose name is already a core Reactor modifier (it would silently outrank it), a member of the record, an extension already written for the record or for every element, or another generated modifier is not emitted. Rename a value property with [WrapAlias] to get its modifier under another name, or write the modifier yourself in your half of the static partial {Element}Extensions.");
 
     private static readonly DiagnosticDescriptor ModifierClassConflict = new(
         id: "REACTORGEN018",
@@ -62,6 +62,11 @@ public sealed partial class WrapperGenerator
         const string ElementFqn = "global::Microsoft.UI.Reactor.Core.Element";
 
         var core = WrapperModifiers.CoreNames(compilation);
+        var elementBase = compilation.GetTypeByMetadataName("Microsoft.UI.Reactor.Core.Element");
+        // The author's half of {Element}Extensions, if any: the generated members join it.
+        var className = WrapperModifiers.ClassName(element.Name);
+        var mergeTarget = compilation.Assembly.GetTypeByMetadataName(
+            element.ContainingNamespace.IsGlobalNamespace ? className : element.ContainingNamespace.ToDisplayString() + "." + className);
 
         // Names an extension cannot take because member lookup would find something
         // invocable on the record first: the generated Set, the factory, object/record
@@ -73,7 +78,7 @@ public sealed partial class WrapperGenerator
             "MemberwiseClone", "ReferenceEquals", "Deconstruct", "PrintMembers",
         };
         reserved.UnionWith(authorDeclared);
-        if (compilation.GetTypeByMetadataName("Microsoft.UI.Reactor.Core.Element") is { } elementBase)
+        if (elementBase is not null)
         {
             for (INamedTypeSymbol? t = elementBase; t is not null; t = t.BaseType)
                 foreach (var m in t.GetMembers())
@@ -95,8 +100,7 @@ public sealed partial class WrapperGenerator
             var reason = core.Contains(name) ? "a core Reactor modifier"
                 : reserved.Contains(name) ? "already a member of the record"
                 : taken.Contains(name) ? "already used by another generated modifier"
-                : HandWrittenExtension(name) ? $"already a hand-written extension on '{element.Name}'"
-                : null;
+                : ExistingMember(name);
             if (reason is not null)
             {
                 diagnostics.Add(Diagnostic.Create(ModifierSkipped, location, name, element.Name, reason, member));
@@ -139,13 +143,25 @@ public sealed partial class WrapperGenerator
 
         return (modifiers.ToImmutable(), diagnostics.ToImmutable());
 
-        // An extension of that name the author already wrote for this record (in any static
-        // class of this compilation, including their half of {Element}Extensions) would make
-        // the call ambiguous (CS0121) or the generated one a duplicate (CS0111). Looked up by
-        // name in the declaration table, so only same-named source methods are bound.
-        bool HandWrittenExtension(string name) => compilation.GetSymbolsWithName(name, SymbolFilter.Member)
-            .OfType<IMethodSymbol>()
-            .Any(m => m.IsExtensionMethod && m.Parameters.Length > 0 && Receives(m.Parameters[0].Type));
+        // A member of that name the author already wrote: anything in their half of
+        // {Element}Extensions (a duplicate, CS0111/CS0102), an extension on this record (an
+        // ambiguous call, CS0121), or an extension for every element (which the non-generic
+        // generated one would silently outrank). Looked up by name in the declaration table,
+        // so only same-named source members are bound.
+        string? ExistingMember(string name)
+        {
+            foreach (var member in compilation.GetSymbolsWithName(name, SymbolFilter.Member))
+            {
+                if (mergeTarget is not null && SymbolEqualityComparer.Default.Equals(member.ContainingType, mergeTarget))
+                    return $"already declared in '{className}'";
+                if (member is not IMethodSymbol { IsExtensionMethod: true } method || method.Parameters.Length == 0) continue;
+                if (Receives(method.Parameters[0].Type))
+                    return $"already a hand-written extension on '{element.Name}'";
+                if (elementBase is not null && WrapperModifiers.AppliesToAnyElement(method.Parameters[0].Type, elementBase))
+                    return "already an extension for every element in this project";
+            }
+            return null;
+        }
 
         bool Receives(ITypeSymbol receiver) => receiver is ITypeParameterSymbol parameter
             ? parameter.ConstraintTypes.Any(c => SymbolEqualityComparer.Default.Equals(c.OriginalDefinition, element))
@@ -188,13 +204,15 @@ public sealed partial class WrapperGenerator
 
         var sb = new StringBuilder();
         sb.AppendLine();
-        sb.AppendLine($"/// <summary>Generated fluent modifiers for <see cref=\"{element.Name}\"/> (spec 058 §15). Each returns a copy with one member set.</summary>");
+        sb.AppendLine($"/// <summary>Generated fluent modifiers for <see cref=\"{element.Name}\"/> (spec 058 §5.5). Each returns a copy with one member set.</summary>");
         sb.AppendLine($"{accessibility}static partial class {className}");
         sb.AppendLine("{");
         foreach (var m in modifiers)
         {
             sb.AppendLine($"    /// <summary>{m.Summary}</summary>");
-            sb.AppendLine($"    public static {element.Name} {m.Name}(this {element.Name} element, {m.ParameterType} {m.ParameterName})");
+            // A bool flag defaults to true, like the built-in `.IsEnabled()`.
+            var defaultValue = m.ParameterType == "bool" ? " = true" : "";
+            sb.AppendLine($"    public static {element.Name} {m.Name}(this {element.Name} element, {m.ParameterType} {m.ParameterName}{defaultValue})");
             sb.AppendLine($"        => element with {{ {m.Member} = {m.Value} }};");
         }
         sb.AppendLine("}");

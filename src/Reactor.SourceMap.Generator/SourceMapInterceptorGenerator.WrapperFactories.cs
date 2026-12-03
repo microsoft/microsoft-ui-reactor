@@ -1338,7 +1338,33 @@ public sealed partial class SourceMapInterceptorGenerator
         }
 
         /// <summary>
-        /// Every method the call could resolve to, as open definitions, or null when that set
+        /// <c>card.Header("x")</c> on a value of the wrapper record itself, where nothing of that
+        /// name is visible on the record or on Element: the only thing it can bind to in the real
+        /// compilation is the generated modifier <c>TRecord Header(this TRecord, …)</c> (spec 058
+        /// §5.5), which returns the receiver's type, like a core fluent modifier. Without it the
+        /// call does not compile at all, so trusting it cannot misplace an interceptor.
+        /// </summary>
+        private bool OnlyAGeneratedModifierCanBind(InvocationExpressionSyntax call, INamedTypeSymbol record)
+        {
+            if (call.Expression is not MemberAccessExpressionSyntax { Name: IdentifierNameSyntax name } member
+                || !member.IsKind(SyntaxKind.SimpleMemberAccessExpression))
+            {
+                return false;
+            }
+            var text = name.Identifier.ValueText;
+            if (WrapperFactoryCalls.IsInstanceMemberName(text)
+                || !WrapperFactoryCalls.MayGainModifier(record, text, _model.Compilation))
+            {
+                return false;
+            }
+            var position = call.SpanStart;
+            if (_model.Compilation.GetTypeByMetadataName(ElementMetadataName) is { } element
+                && !_model.LookupSymbols(position, element, text, includeReducedExtensionMethods: true).IsEmpty)
+            {
+                return false;
+            }
+            return _model.LookupSymbols(position, record, text, includeReducedExtensionMethods: true).IsEmpty;
+        }
         /// cannot be determined. With <paramref name="receiverRecord"/>, the receiver is a
         /// wrapper value, so members reachable from the finished record (and so from Element)
         /// are included too.
@@ -1421,13 +1447,45 @@ public sealed partial class SourceMapInterceptorGenerator
 
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
-            if (_model.GetSymbolInfo(node, _ct) is { Symbol: null, CandidateSymbols.IsEmpty: true }
-                && WrapperFactoryCalls.ResolveUnboundCall(_model, node, _ct) is { } element)
+            if (_model.GetSymbolInfo(node, _ct) is { Symbol: null, CandidateSymbols.IsEmpty: true })
             {
-                return Placeholder(element, node);
+                if (WrapperFactoryCalls.ResolveUnboundCall(_model, node, _ct) is { } element)
+                    return Placeholder(element, node);
+                // `Gauge().Header("x")`: a generated fluent modifier returns its record, so the
+                // whole call stands in for the record (its arguments cannot change that).
+                if (GeneratedModifierRecord(node) is { } modified)
+                    return Placeholder(modified, node);
             }
 
             return base.VisitInvocationExpression(node);
+        }
+
+        /// <summary>
+        /// The record a call to one of its generated fluent modifiers (spec 058 §5.5) returns,
+        /// when the receiver is certainly that record (a wrapper factory call, another such
+        /// modifier call, or a value certainly typed as the record) and the modifier is the only
+        /// thing the call can bind to. Null otherwise.
+        /// </summary>
+        private INamedTypeSymbol? GeneratedModifierRecord(InvocationExpressionSyntax call)
+        {
+            if (call.Expression is not MemberAccessExpressionSyntax { Expression: var receiver } member
+                || !member.IsKind(SyntaxKind.SimpleMemberAccessExpression))
+            {
+                return null;
+            }
+            INamedTypeSymbol? record = null;
+            if (receiver is InvocationExpressionSyntax inner
+                && _model.GetSymbolInfo(inner, _ct) is { Symbol: null, CandidateSymbols.IsEmpty: true })
+            {
+                record = WrapperFactoryCalls.ResolveUnboundCall(_model, inner, _ct) ?? GeneratedModifierRecord(inner);
+            }
+            else if (ValueType(receiver) is INamedTypeSymbol typed
+                     && WrapperFactoryCalls.IsIncompleteWrapperElement(typed, _model.Compilation)
+                     && CertainlyRecord(receiver, typed))
+            {
+                record = typed;
+            }
+            return record is not null && OnlyAGeneratedModifierCanBind(call, record) ? record : null;
         }
 
         public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node)

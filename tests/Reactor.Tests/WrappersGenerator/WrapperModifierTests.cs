@@ -11,7 +11,7 @@ using Xunit;
 namespace Microsoft.UI.Reactor.Tests.WrappersGenerator;
 
 /// <summary>
-/// Spec 058 §15 (issue #1792) — the fluent modifiers a full wrapper gets in its generated
+/// Spec 058 §5.5 (issue #1792) — the fluent modifiers a full wrapper gets in its generated
 /// <c>{Element}Extensions</c> class. Unlike <see cref="WrapperGeneratorTests"/>, these compile
 /// the generated output against the real Reactor and WinUI references and check what calls
 /// bind to: an extension sharing its name with the property it sets only works because
@@ -40,6 +40,7 @@ public class WrapperModifierTests
                 public string? Header { get; set; }
                 public string? Description { get; set; }
                 public bool IsClickEnabled { get; set; }
+                public bool? IsThreeState { get; set; }
                 public Placement Placement { get; set; }
                 public new double Opacity { get; set; }
                 public double Value { get; set; }
@@ -48,6 +49,7 @@ public class WrapperModifierTests
         #pragma warning disable CS0067
                 public event Windows.Foundation.TypedEventHandler<TestCard, TestCardChangedEventArgs>? ValueChanged;
                 public event Microsoft.UI.Xaml.RoutedEventHandler? Click;
+                public event Windows.Foundation.TypedEventHandler<TestCard, TestCardChangedEventArgs>? Committed;
         #pragma warning restore CS0067
             }
         }
@@ -110,20 +112,22 @@ public class WrapperModifierTests
                             .Header("Title")
                             .Description("Details")
                             .Tags(new[] { "a" })
-                            .IsClickEnabled(true)
+                            .IsClickEnabled()
+                            .IsThreeState(null)
                             .Placement(Placement.Right)
                             .Value(3)
                             .ValueChanged(v => { })
                             .Content(child)
                             .Footer(child)
-                            .Click(() => { });
+                            .Click(() => { })
+                            .Committed(args => { });
                 }
             }
             """);
 
         var calls = CallsIn(output);
         Assert.Equal(
-            ["Click", "Footer", "Content", "ValueChanged", "Value", "Placement", "IsClickEnabled", "Tags", "Description", "Header"],
+            ["Committed", "Click", "Footer", "Content", "ValueChanged", "Value", "Placement", "IsThreeState", "IsClickEnabled", "Tags", "Description", "Header"],
             calls.Select(c => c.Name));
         Assert.All(calls, c =>
         {
@@ -139,7 +143,10 @@ public class WrapperModifierTests
         Assert.Contains("public static TestCardElement Description(this TestCardElement element, string? value)\n        => element with { Description = global::Microsoft.UI.Reactor.Optional<string>.Of(value!) };", src);
         // An interface-typed Optional<T> cannot use the implicit conversion (CS0029).
         Assert.Contains("public static TestCardElement Tags(this TestCardElement element, global::System.Collections.Generic.IEnumerable<string>? value)\n        => element with { Tags = global::Microsoft.UI.Reactor.Optional<global::System.Collections.Generic.IEnumerable<string>>.Of(value!) };", src);
-        Assert.Contains("public static TestCardElement IsClickEnabled(this TestCardElement element, bool value)\n        => element with { IsClickEnabled = value };", src);
+        // A bool flag defaults to true like `.IsEnabled()`; a tri-state bool? does not.
+        Assert.Contains("public static TestCardElement IsClickEnabled(this TestCardElement element, bool value = true)\n        => element with { IsClickEnabled = value };", src);
+        Assert.Contains("public static TestCardElement IsThreeState(this TestCardElement element, bool? value)\n        => element with { IsThreeState = global::Microsoft.UI.Reactor.Optional<bool?>.Of(value) };", src);
+        Assert.Contains("public static TestCardElement Committed(this TestCardElement element, global::System.Action<global::Local.TestCardChangedEventArgs>? handler)\n        => element with { OnCommitted = handler };", src);
         Assert.Contains("public static TestCardElement Value(this TestCardElement element, double value)\n        => element with { Value = global::Microsoft.UI.Reactor.Optional<double>.Of(value) };", src);
         Assert.Contains("public static TestCardElement ValueChanged(this TestCardElement element, global::System.Action<double>? handler)\n        => element with { OnValueChanged = handler };", src);
         Assert.Contains("public static TestCardElement Content(this TestCardElement element, global::Microsoft.UI.Reactor.Core.Element? value)\n        => element with { Content = value };", src);
@@ -215,6 +222,71 @@ public class WrapperModifierTests
         Assert.DoesNotContain("TestCardElement Header(this", WrapperSource(result));
         Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN017" && d.GetMessage().Contains("'Header'") && d.GetMessage().Contains("hand-written extension"));
         Assert.Equal("Local.HandWritten", Assert.Single(CallsIn(output)).ContainingType.ToDisplayString());
+    }
+
+    [Fact]
+    public void ProjectExtensionForEveryElement_IsNotOutranked()
+    {
+        // A non-generic generated Header(this TestCardElement) would silently win over the
+        // app's own element-wide modifier, as it would over a core one.
+        var (result, output) = Run(Control + Wrapper + """
+            namespace Local
+            {
+                public static class AppModifiers
+                {
+                    public static T Header<T>(this T element, string? header) where T : Microsoft.UI.Reactor.Core.Element => element;
+                }
+                public static class Usage
+                {
+                    public static TestCardElement Use(TestCardElement card) => card.Header("Title");
+                }
+            }
+            """);
+
+        Assert.DoesNotContain("TestCardElement Header(this", WrapperSource(result));
+        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN017" && d.GetMessage().Contains("'Header'") && d.GetMessage().Contains("every element"));
+        Assert.Equal("Local.AppModifiers", Assert.Single(CallsIn(output)).ContainingType.ToDisplayString());
+    }
+
+    [Fact]
+    public void OrdinaryMemberInTheAuthorsHalf_BlocksTheSameNamedModifier()
+    {
+        // `this` is not part of a C# signature: a plain static Header(TestCardElement, string?)
+        // in the merged class would collide with the generated extension (CS0111).
+        var (result, _) = Run(Control + Wrapper + """
+            namespace Local
+            {
+                public static partial class TestCardElementExtensions
+                {
+                    public static TestCardElement Header(TestCardElement card, string? header) => card with { Header = header };
+                }
+            }
+            """);
+
+        Assert.DoesNotContain("TestCardElement Header(this", WrapperSource(result));
+        Assert.Contains("TestCardElement Description(this", WrapperSource(result));
+        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN017" && d.GetMessage().Contains("'Header'") && d.GetMessage().Contains("already declared in 'TestCardElementExtensions'"));
+    }
+
+    [Fact]
+    public void TwoMembersWantingOneName_KeepTheFirstAndReportTheOther()
+    {
+        // Placement aliased to ValueChanged: the aliased prop's modifier and the controlled
+        // Value's callback modifier both want `ValueChanged`. Two same-named extensions would be
+        // a duplicate or an ambiguous overload.
+        var (result, _) = Run(Control + """
+            namespace Local
+            {
+                [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(TestCard), RegisterAssembly = false)]
+                [Microsoft.UI.Reactor.Wrappers.WrapAlias("ValueChanged", "Placement")]
+                public partial record TestCardElement;
+            }
+            """);
+
+        var src = WrapperSource(result);
+        Assert.Contains("public static TestCardElement ValueChanged(this TestCardElement element, global::System.Action<double>? handler)", src);
+        Assert.Single(global::System.Text.RegularExpressions.Regex.Matches(src, @"TestCardElement ValueChanged\("));
+        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN017" && d.GetMessage().Contains("'ValueChanged'") && d.GetMessage().Contains("another generated modifier"));
     }
 
     [Fact]
