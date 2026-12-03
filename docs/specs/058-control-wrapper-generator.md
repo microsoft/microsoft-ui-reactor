@@ -185,13 +185,14 @@ public sealed partial record RatingControlElement;
 ```
 
 **Hand-tune a single entry** by writing it in your own partial; the generator skips members you declare
-and writes nothing for them, so pair such a member with a `[WrapManual]` entry. For rich header
-content, use a text-or-element slot instead:
+and writes nothing for them, so pair such a member with a `[WrapManual]` entry. A content-like `object`
+such as `SettingsCard.Header` is already inferred as text or an element (`header:` / `headerContent:`,
+§8.4); for any other `object` property, declare a text-or-element slot:
 ```csharp
-[GenerateReactorWrapper(typeof(SettingsCard))]
-[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "HeaderText")]
-public sealed partial record SettingsCardElement;
-// → SettingsCard(headerText: "Wi-Fi") or SettingsCard(headerContent: HStack(...))
+[GenerateReactorWrapper(typeof(Badge))]
+[WrapElementSlot("LabelContent", ControlProperty = "Label", TextProperty = "Label")]
+public sealed partial record BadgeElement;
+// → Badge(label: "New") or Badge(labelContent: HStack(...))
 ```
 
 **Selection opt-out / opt-in is per-target on the attribute:**
@@ -411,8 +412,8 @@ DP-backed properties). Descriptor-only records are record-driven and infer nothi
 - **Element slots.** A public get/set `UIElement`-derived property other than the content slot
   becomes an `Element?` slot under its own name, down-cast when narrower than `UIElement`. Nothing
   surfaced these before (`Classify` refuses the type), so this adds API without changing any.
-  Names containing `Target` or ending in `Owner`/`Parent` (`ContentSizer.TargetControl`,
-  `ListViewBase.SemanticZoomOwner`, `ToolTip.PlacementTarget`) point at a control elsewhere in the
+  Names containing `Target` or ending in `Owner`/`Parent`/`Source` (`ContentSizer.TargetControl`,
+  `ListViewBase.SemanticZoomOwner`, `ToolTip.PlacementTarget`, `ParallaxView.Source`) point at a control elsewhere in the
   tree rather than hold a child, so they stay unsurfaced.
 - **Text-or-element slots.** An `object` property that would surface as an `object?` value becomes
   a `string?` `{P}` plus an `Element?` `{P}Content` (`{P}Element` when `P` already ends in
@@ -429,11 +430,23 @@ DP-backed properties). Descriptor-only records are record-driven and infer nothi
   `object` property a value. `[GenerateReactorWrapper(..., ObjectProperties = ObjectPropertyMode.Value)]`
   keeps every one a value (the pre-#1797 shape); `ObjectPropertyMode.TextOrElement` converts every
   non-data name. A `{P}Content` that collides with a control member or another generated name
-  leaves `P` a value.
+  leaves `P` a value. With `AutoDiscover = false` only included properties are inferred, and an
+  included content-like `Header` still gets its `HeaderContent` (which `Include` cannot name).
+- **Factory shape.** A converted property keeps its member and its factory parameter position
+  (retyped to `string?`, or `Element?` for an element-only `Content`), and every new parameter
+  (`{P}Content`, inferred element slots) goes after the events, before any `params` children or
+  items. So a positional call written before inference binds to the same parameters.
 
 **Why the name rule.** The template companion alone misses the target: the Toolkit `SettingsCard`
 has no `HeaderTemplate`/`DescriptionTemplate`. A record-level opt-in alone keeps `SettingsCard`
 from being bare. So the default combines both signals and guards them with the data-name list.
+
+**Why a converting default rather than an additive one.** An additive default (keep `object? Header`
+and only add `HeaderContent`) would compile every existing caller, but it keeps the footgun this
+work removes: an `Element` passed to `object? Header` compiles and never mounts, and a bare
+wrapper would offer two parameters for one property. The measurement below shows the conversion
+only breaks callers that pass a non-string value (none in the repo), so the default converts and
+`ObjectPropertyMode.Value` / `[WrapOneWay]` is the opt-out, rather than the reverse.
 
 **Measured impact** (generated sources diffed before/after, from builds of `samples/apps/wct-controls`,
 `tests/Reactor.AppTests.Host`, which includes the `tests/external_proof` wrappers, and
@@ -450,9 +463,9 @@ from being bare. So the default combines both signals and guards them with the d
 
 Every in-repo data `object` (`ItemsSource`, `SelectedItem`, `SelectedValue`, `Value`,
 `ItemTemplate`, `MenuItemsSource`, `SuggestedItemsSource`, `CommandParameter`) stays a value. The
-converted properties stay source-compatible for string and null callers. Callers passing any other
-value (a boxed number, or an `Element` that never mounted) stop compiling, which is the footgun the
-change removes; `ObjectPropertyMode.Value` or `[WrapOneWay]` restores the old shape.
+converted properties stay source-compatible for string, null and positional callers. Callers passing
+any other value (a boxed number, or an `Element` that never mounted) stop compiling, which is the
+footgun the change removes, and so does a string passed to an element-only `Content`; `ObjectPropertyMode.Value` or `[WrapOneWay]` restores the old shape.
 
 A DP-backed slot reads its control property through `GetValue(dp)`, not the typed getter: after
 `ClearValue`, the Toolkit style's `SettingsCard.ActionIcon` is a glyph `string`, which the

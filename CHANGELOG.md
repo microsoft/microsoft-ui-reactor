@@ -115,16 +115,20 @@ Conventions for contributors:
 
 ### Changed
 
-- **Wrapper generator: full wrappers infer element and text-or-element slots (spec 058 §8.4, issue
-  #1797).** A `UIElement`-typed property other than the content slot (`SettingsCard.HeaderIcon` and
-  `ActionIcon`, `SettingsExpander.ItemsHeader`) becomes an `Element?` slot instead of being dropped.
-  A content-like `object` property (`Header`, `Description`, `Footer`, `*Header`, `*Footer`, or one
-  with a `{Prop}Template` companion) becomes a `string?` plus an `Element?` `{Prop}Content`, so a bare
-  `[GenerateReactorWrapper(typeof(SettingsCard))]` needs no `[WrapElementSlot]`. Data properties
-  (`CommandParameter`, `Tag`, `ItemsSource`, `SelectedItem`, `Value`) stay `object?` values. String
-  callers still compile; to keep the old `object?` shape, add `[WrapOneWay("Header")]` or set
-  `ObjectProperties = ObjectPropertyMode.Value`. A DP-backed slot now reads its property through
-  `GetValue`, so a style value of another type (the Toolkit's glyph `ActionIcon`) can't throw.
+- **Breaking: wrapper generator full wrappers infer element and text-or-element slots (spec 058
+  §8.4, issue #1797).** A `UIElement`-typed property other than the content slot
+  (`SettingsCard.HeaderIcon` and `ActionIcon`, `SettingsExpander.ItemsHeader`) becomes an `Element?`
+  slot instead of being dropped. A content-like `object` property (`Header`, `Description`, `Footer`,
+  `*Header`, `*Footer`, or one with a `{Prop}Template` companion) becomes a `string?` plus an
+  `Element?` `{Prop}Content`, so a bare `[GenerateReactorWrapper(typeof(SettingsCard))]` needs no
+  `[WrapElementSlot]`. Data properties (`CommandParameter`, `Tag`, `ItemsSource`, `SelectedItem`,
+  `Value`) stay `object?` values. Strings, null and positional calls keep working: the converted
+  parameter keeps its place and new ones go after the events. What breaks is passing any other value
+  to a converted property, and passing a string to a `Content` that is not the content slot (an items
+  host's `SettingsExpander.Content`), which is now element-only. To keep the old `object?` shape, add
+  `[WrapOneWay("Header")]` or set `ObjectProperties = ObjectPropertyMode.Value`. A DP-backed slot now
+  reads its property through `GetValue`, so a style value of another type (the Toolkit's glyph
+  `ActionIcon`) can't throw.
 
 - **Wrapper generator: element slots track the child they mounted (spec 058).** A
   `[WrapElementSlot]` now reconciles, unmounts and clears only the child it put in the control

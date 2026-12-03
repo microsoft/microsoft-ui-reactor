@@ -48,7 +48,7 @@ namespace Microsoft.UI.Reactor.Wrappers
     }
 
     /// <summary>How a full wrapper surfaces <c>object</c>-typed control properties that are not the
-    /// content slot (spec 058 §15, issue #1797).</summary>
+    /// content slot (spec 058 §8.4, issue #1797).</summary>
     public enum ObjectPropertyMode
     {
         /// <summary>Content-like properties become text-or-element slots: a <c>string?</c> <c>{Prop}</c> plus an
@@ -163,7 +163,8 @@ namespace Microsoft.UI.Reactor.Wrappers
 
     /// <summary>Forces <c>property</c> to be one-way even though it has a matching
     /// <c>{property}Changed</c> event (opts out of two-way auto-pairing — e.g. <c>ProgressBar.Value</c>
-    /// is display-only despite <c>ValueChanged</c>).</summary>
+    /// is display-only despite <c>ValueChanged</c>). On a full wrapper it also keeps a content-like <c>object</c>
+    /// property an <c>object?</c> value instead of inferring a text-or-element slot (spec 058 §8.4).</summary>
     [global::System.AttributeUsage(global::System.AttributeTargets.Class | global::System.AttributeTargets.Struct, AllowMultiple = true)]
     public sealed class WrapOneWayAttribute : global::System.Attribute
     {

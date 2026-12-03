@@ -246,6 +246,7 @@ public class WrapperMetadataRegistrationTests
 
         var source = Wrapper(result, "BannerElement");
         Assert.Contains("public string? BannerText { get; init; }", source);
+        Assert.Contains("string? bannerText = null", source);
         Assert.Empty(result.Diagnostics);
     }
 

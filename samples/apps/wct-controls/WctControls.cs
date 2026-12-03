@@ -24,7 +24,8 @@ namespace WctControls;
 // content child (a control on the right) and an optional whole-card Click.
 // CommandParameter is an inherited ButtonBase prop with no declarative meaning.
 //
-// Header is mapped by hand here; a bare wrapper would infer Header/HeaderContent.
+// Header is mapped by hand to keep this sample's Header/HeaderText overloads and naming helpers;
+// a bare wrapper infers string Header plus Element HeaderContent, the shape new wrappers should use.
 // The string overload keeps a native string Header so the Toolkit retains its
 // own group/button/content naming rules. Rich-header callers supply names.
 [GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard),
@@ -436,7 +437,7 @@ public partial record WrapPanelElement;
 
 // HeaderedTreeView derives from WinUI TreeView (not ItemsControl): its hierarchy
 // comes from ItemsSource/RootNodes, not a flat Items/Children collection, so it
-// surfaces as plain value props (Header + ItemsSource) — bind data declaratively.
+// surfaces as value props (ItemsSource) plus a text-or-element Header — bind data declaratively.
 [GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.HeaderedTreeView))]
 public partial record HeaderedTreeViewElement;
 

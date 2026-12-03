@@ -1149,6 +1149,9 @@ public partial record FrameElement;
         Assert.Contains("SetChild: static (c, ui) => c.Child = ui", src);
         Assert.Contains("GetCurrentChild = static c => c.Child as global::Microsoft.UI.Xaml.UIElement", src);
         Assert.Contains("global::Microsoft.UI.Reactor.Core.Element? content = null", src);
+        // The UIElement content property is the content slot, never also an inferred slot.
+        Assert.DoesNotContain("Element? Child", src);
+        Assert.DoesNotContain("c.Child = __child", src);
 
         Assert.Empty(result.Diagnostics);
     }
@@ -1178,6 +1181,8 @@ public partial record HolderElement;
 
         Assert.Contains("SetChild: static (c, ui) => c.Body = ui", src);
         Assert.Contains("GetCurrentChild = static c => c.Body as global::Microsoft.UI.Xaml.UIElement", src);
+        Assert.DoesNotContain("Element? Body", src);
+        Assert.DoesNotContain("c.Body = __child", src);
 
         Assert.Empty(result.Diagnostics);
     }
@@ -2142,9 +2147,20 @@ public partial record SettingsCardElement;
         Assert.Contains("c.ClearValue(global::CommunityToolkit.WinUI.Controls.SettingsCard.ActionIconProperty)", src);
 
         // Factory parameters for every slot, and the content child is still the content slot.
-        foreach (var param in new[] { "headerContent", "header", "descriptionContent", "description", "headerIcon", "actionIcon" })
-            Assert.Contains(param + " = null", src);
+        // The text keeps the old value prop's position; the new element parameters come after
+        // the events, so a positional call written before inference binds the same way.
+        Assert.Contains("string? header = default", src);
+        Assert.Contains("string? description = default", src);
+        foreach (var param in new[] { "headerContent", "descriptionContent", "headerIcon", "actionIcon" })
+            Assert.Contains($"{Element}? {param} = null", src);
+        int At(string p) => src.IndexOf(p, StringComparison.Ordinal);
+        Assert.True(At("string? header = default") < At("? content = null"));
+        Assert.True(At("string? description = default") < At("? content = null"));
+        Assert.True(At("onClick = null") < At("? headerContent = null"));
+        Assert.True(At("onClick = null") < At("? actionIcon = null"));
         Assert.Contains("GetChild: static e => e.Content,", src);
+        // A narrow slot says which control its element must render.
+        Assert.Contains("The element must render a <see cref=\"global::Microsoft.UI.Xaml.Controls.IconElement\"/>.", src);
 
         // None of them is also an object? value prop.
         Assert.DoesNotContain("object? Header", src);
@@ -2219,6 +2235,8 @@ public partial record ShelfElement;
         // Title would need a TitleContent, which the control already has, so it stays a value.
         Assert.Contains("public object? Title { get; init; }", src);
         Assert.DoesNotContain($"{Element}? TitleContent", src);
+        // New element parameters come after every value parameter.
+        Assert.True(src.IndexOf("object? value = default", StringComparison.Ordinal) < src.IndexOf("? headerContent = null", StringComparison.Ordinal));
 
         Assert.Empty(result.Diagnostics);
     }
@@ -2234,7 +2252,25 @@ public partial record ValueShelfElement;
 public partial record OneWayShelfElement;
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Shelf), ObjectProperties = Microsoft.UI.Reactor.Wrappers.ObjectPropertyMode.TextOrElement)]
 public partial record AllShelfElement;
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Shelf), AutoDiscover = false, Include = new[] { ""Header"" })]
+public partial record IncludedShelfElement;
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Shelf), Exclude = new[] { ""Pane"" })]
+public partial record ExcludedShelfElement;
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Shelf))]
+public partial record DeclaredShelfElement { public object? Pane { get; init; } }
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Shelf))]
+public partial record AutoShelfElement;
 ");
+        // Positional calls keep their bindings: the inferred wrapper's parameters start with the
+        // same names in the same order as the pre-#1797 (Value) shape, and only append new ones.
+        static string[] Params(string src) => global::System.Text.RegularExpressions.Regex
+            .Matches(src, @"^\s+\S+ @?(\w+) = (?:default|null),?\r?$", global::System.Text.RegularExpressions.RegexOptions.Multiline)
+            .Select(m => m.Groups[1].Value).ToArray();
+        var before = Params(WrapperFor(result, "ValueShelfElement")).Where(p => p != "pane").ToArray();
+        var after = Params(WrapperFor(result, "AutoShelfElement"));
+        Assert.True(before.Length > 5, string.Join(",", before));
+        Assert.Equal(before, after.Take(before.Length));
+        Assert.Contains("headerContent", after.Skip(before.Length));
         // Value: every object property keeps the old object? shape; the UIElement slot remains.
         var values = WrapperFor(result, "ValueShelfElement");
         Assert.Contains("public object? Header { get; init; }", values);
@@ -2254,6 +2290,61 @@ public partial record AllShelfElement;
         Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? Tag2Content { get; init; }", all);
         Assert.Contains("public object? ItemsSource { get; init; }", all);
         Assert.Contains("public object? Value { get; init; }", all);
+
+        // AutoDiscover = false: the included Header is still inferred (the made-up HeaderContent
+        // can't be listed in Include), and nothing that wasn't included becomes a slot.
+        var included = WrapperFor(result, "IncludedShelfElement");
+        Assert.Contains("public string? Header { get; init; }", included);
+        Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? HeaderContent { get; init; }", included);
+        Assert.DoesNotContain("Pane", included);
+        Assert.DoesNotContain("Badge", included);
+
+        // Exclude and an author-declared member keep a UIElement property from becoming a slot.
+        foreach (var name in new[] { "ExcludedShelfElement", "DeclaredShelfElement" })
+        {
+            var src = WrapperFor(result, name);
+            Assert.DoesNotContain("Element? Pane {", src);
+            Assert.DoesNotContain("c.Pane = __child", src);
+            Assert.Contains("HeaderContent", src);
+        }
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void Content_Of_An_Items_Host_Becomes_An_Element_Only_Slot_In_Place()
+    {
+        // With an items host the control's `object Content` is not the content slot, so it is
+        // inferred as an element-only Content, in the old value prop's factory position.
+        var result = Run(Stubs + @"
+namespace Microsoft.UI.Xaml { public class DependencyProperty {} }
+namespace App
+{
+    public class Expanderish : Microsoft.UI.Xaml.Controls.Control
+    {
+        public static readonly Microsoft.UI.Xaml.DependencyProperty ContentProperty = null!;
+        public object Content { get; set; }
+        public bool IsOpen { get; set; }
+        public System.Collections.Generic.IList<object> Items { get; } = new System.Collections.Generic.List<object>();
+    }
+}
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Expanderish))]
+public partial record ExpanderishElement;
+");
+        var src = WrapperFor(result, "ExpanderishElement");
+        const string Element = "global::Microsoft.UI.Reactor.Core.Element";
+
+        Assert.Contains($"public {Element}? Content {{ get; init; }}", src);
+        Assert.Contains("var __child = ctx.MountChild(e.Content);", src);
+        Assert.Contains("c.ClearValue(global::App.Expanderish.ContentProperty)", src);
+        Assert.DoesNotContain("string? Content", src);
+        Assert.DoesNotContain("ContentElement", src);
+        Assert.DoesNotContain("c.Content = v", src);
+        // Declared once, and its factory parameter keeps its place ahead of IsOpen and the items.
+        Assert.Equal(1, src.Split($"{Element}? Content {{ get; init; }}").Length - 1);
+        Assert.True(src.IndexOf($"{Element}? content = default", StringComparison.Ordinal)
+            < src.IndexOf("bool? isOpen = default", StringComparison.Ordinal));
+        Assert.Contains("params object[] items", src);
 
         Assert.Empty(result.Diagnostics);
     }
