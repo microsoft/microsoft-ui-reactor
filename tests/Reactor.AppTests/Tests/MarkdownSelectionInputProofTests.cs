@@ -258,6 +258,7 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
                 var anchorGlyph = Glyph(longText.DocumentRange, 7);
                 double anchorX = anchorGlyph[0] + anchorGlyph[2] / 2;
                 double anchorY = anchorGlyph[1] + anchorGlyph[3] / 2;
+                int dragPress = PressCount(longElement.Current.HelpText) + clickCount;
                 for (int click = 1; click < clickCount; click++) Click(anchorX, anchorY);
                 Mouse(2); mouseHeld = true;
                 string initial = clickCount == 2 ? "paragraph " : "drag paragraph 00";
@@ -295,8 +296,7 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
                     lastLength = selected.Length;
                 }
                 Mouse(4); mouseHeld = false;
-                WaitRouted(longElement, () => longElement.Current.HelpText is var routing &&
-                    Routed(routing, "release", PressCount(routing)) is { } release &&
+                WaitRouted(longElement, () => Routed(longElement.Current.HelpText, "release", dragPress) is { } release &&
                     release.Contains("captures=0", StringComparison.Ordinal),
                     $"click count {clickCount} drag release delivered before resetting the scroller");
                 Console.WriteLine($"Granular stationary edge drag passed: clicks={clickCount}; scroll={lastScroll}; selectedLength={lastLength}");
@@ -304,6 +304,7 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
             ResetLongScroll();
             var firstGlyph = Glyph(longText.DocumentRange, 1);
             Point(firstGlyph[0] + firstGlyph[2] / 2, firstGlyph[1] + firstGlyph[3] / 2);
+            int characterDragPress = PressCount(longElement.Current.HelpText) + 1;
             Mouse(2); mouseHeld = true;
             Wait(() => longText.GetSelection().Single().CompareEndpoints(TextPatternRangeEndpoint.Start,
                 longText.DocumentRange, TextPatternRangeEndpoint.Start) > 0, "long-message press delivered");
@@ -330,8 +331,7 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
                 Console.WriteLine($"Stationary drag sample {sample}: pointer={stationary.X},{stationary.Y}; scrollPercent={previousScroll}; selectedLength={previousLength}");
             }
             Mouse(4); mouseHeld = false;
-            WaitRouted(longElement, () => longElement.Current.HelpText is var routing &&
-                Routed(routing, "release", PressCount(routing)) is { } release &&
+            WaitRouted(longElement, () => Routed(longElement.Current.HelpText, "release", characterDragPress) is { } release &&
                 release.Contains("captures=0", StringComparison.Ordinal),
                 "character drag release delivered before sampling the stopped scroller");
             Thread.Sleep(SampleIntervalMs);
@@ -566,6 +566,7 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
             Stable(scroll.Current.VerticalScrollPercent, "release outside viewport stops scrolling");
 
             Begin();
+            int heldPress = PressCount(message.Current.HelpText);
             viewport = scrollElement.Current.BoundingRectangle;
             before = scroll.Current.VerticalScrollPercent;
             Point(x, viewport.Top - 12);
@@ -574,8 +575,7 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
             Assert.AreEqual("Capture not released", Find("SelectionCaptureStatus").Current.Name,
                 "Capture-loss positive control has not already run");
             ((InvokePattern)Find("SelectionReleaseCapture").GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            WaitRouted(message, () => message.Current.HelpText is var routing &&
-                Routed(routing, "capture-lost", PressCount(routing)) is { } lost
+            WaitRouted(message, () => Routed(message.Current.HelpText, "capture-lost", heldPress) is { } lost
                 && lost.Contains("left=True", StringComparison.Ordinal)
                 && Find("SelectionCaptureStatus").Current.Name == "Released captures=0",
                 "native capture-lost event delivered while button remains held");
@@ -677,18 +677,25 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
 
     /// <summary>
     /// Finds the traced <paramref name="kind"/> entry for press <paramref name="press"/>. The event a step
-    /// caused need not be the last entry: WinUI re-raises PointerMoved at a stationary pointer, carrying the
-    /// press's own timestamp, so replayed moves can follow a press or release before the next poll (#1811).
+    /// caused need not be the last entry: WinUI re-raises PointerMoved at a stationary pointer, so replayed
+    /// moves can follow a press or release before the next poll (#1811).
     /// </summary>
     private static string? Routed(string routing, string kind, int press) =>
         routing.Split(" | ").LastOrDefault(entry =>
             entry.StartsWith($"{kind} pressCount={press} ", StringComparison.Ordinal));
 
+    /// <summary>
+    /// The fixture's running press count, read from the newest entry of any kind: every entry carries it,
+    /// while the press entry itself can age out of the 20-entry trace during a long drag.
+    /// </summary>
     private static int PressCount(string routing)
     {
-        const string prefix = "press pressCount=";
-        string? press = routing.Split(" | ").LastOrDefault(entry => entry.StartsWith(prefix, StringComparison.Ordinal));
-        return press is null ? 0 : int.Parse(press.AsSpan(prefix.Length, press.IndexOf(' ', prefix.Length) - prefix.Length),
+        const string marker = " pressCount=";
+        string latest = routing.Split(" | ")[^1];
+        int start = latest.IndexOf(marker, StringComparison.Ordinal);
+        if (start < 0) return 0;
+        start += marker.Length;
+        return int.Parse(latest.AsSpan(start, latest.IndexOf(' ', start) - start),
             global::System.Globalization.CultureInfo.InvariantCulture);
     }
 
