@@ -237,7 +237,8 @@ internal sealed class WrapperCommandFixture(Harness h) : SelfTestFixtureBase(h)
         }
 
         using var host = H.CreateHost();
-        var card = await ShowCard(host, CommandSettingsCardElement.SettingsCard(command: Cmd(), isClickEnabled: true));
+        var card = await ShowCard(host, CommandSettingsCardElement.SettingsCard(command: Cmd()));
+        H.Check($"{Name}_Card_CommandMakesCardClickable", card.IsClickEnabled);
         H.Check($"{Name}_Card_LabelIsHeader", card.Header as string == "Save", $"header={card.Header}");
         H.Check($"{Name}_Card_DescriptionMapped", card.Description as string == "Saves the file",
             $"description={card.Description}");
@@ -257,6 +258,12 @@ internal sealed class WrapperCommandFixture(Harness h) : SelfTestFixtureBase(h)
         card = await ShowCard(host, CommandSettingsCardElement.SettingsCard(header: "Custom", command: Cmd(), isClickEnabled: true));
         H.Check($"{Name}_Card_ExplicitHeaderWins", card.Header as string == "Custom" && card.IsEnabled,
             $"header={card.Header}, enabled={card.IsEnabled}");
+
+        // A command with only metadata doesn't make the card clickable; an explicit value still wins.
+        card = await ShowCard(host, CommandSettingsCardElement.SettingsCard(command: new Command { Label = "Info" }));
+        H.Check($"{Name}_Card_MetadataOnlyCommandNotClickable", !card.IsClickEnabled);
+        card = await ShowCard(host, CommandSettingsCardElement.SettingsCard(command: Cmd(), isClickEnabled: false));
+        H.Check($"{Name}_Card_ExplicitIsClickEnabledWins", !card.IsClickEnabled);
 
         card = await ShowCard(host, CommandSettingsCardElement.SettingsCard(isClickEnabled: true));
         H.Check($"{Name}_Card_CommandRemovedClearsMetadata",

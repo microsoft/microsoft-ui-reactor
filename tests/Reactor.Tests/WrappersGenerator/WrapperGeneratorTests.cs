@@ -2300,12 +2300,14 @@ public partial record FakeControlElement;
         Assert.Contains("Command = command", src);
 
         // Click runs OnClick when present, else the command; the subscription gate agrees.
-        Assert.Contains("if (live.OnClick is not null) live.OnClick();", src);
-        Assert.Contains($"else if (live.Command is {{ IsEnabled: true }} __command) {CommandBindingsFqn}.Invoke(__command);", src);
+        Assert.Contains("if (__target.OnClick is not null) __target.OnClick();", src);
+        Assert.Contains($"else if (__target.Command is {{ IsEnabled: true }} __command) {CommandBindingsFqn}.Invoke(__command);", src);
         Assert.Contains($"callbackPresent: static el => {CommandBindingsFqn}.EffectiveCallback(el.OnClick, el.Command),", src);
 
         // Enabled state + metadata through the public entry, description applied as a tooltip.
         Assert.Contains($"{CommandBindingsFqn}.BindCommand(", src);
+        // A command with an action turns on IsClickEnabled like OnClick does (issue #1794 pairing).
+        Assert.Contains($"{CommandBindingsFqn}.EffectiveCallback(e.OnClick, e.Command) is not null)", src);
         Assert.Contains("            static e => e.Command);", src);
         Assert.DoesNotContain("applyDescription", src);
         Assert.DoesNotContain("OrCommand", src);
@@ -2414,7 +2416,7 @@ public partial record CardElement;
         var src = WrapperFor(result, "CardElement");
 
         Assert.Contains("private static string? __HeaderContentTextOrCommand(CardElement e) => e.Header ?? e.Command?.Label;", src);
-        Assert.Contains("else if (__HeaderContentTextOrCommand(e) is not null) c.Header = __HeaderContentTextOrCommand(e)!;", src);
+        Assert.Contains("else if (__HeaderContentTextOrCommand(e) is not null) { __HeaderContentSlot.Take(c); c.Header = __HeaderContentTextOrCommand(e)!; }", src);
         Assert.Contains("if (__HeaderContentTextOrCommand(__o) == __HeaderContentTextOrCommand(__n)) return;", src);
         // The element side is untouched: no TextBlock fallback.
         Assert.DoesNotContain("__HeaderContentOrCommand", src);

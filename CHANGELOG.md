@@ -33,12 +33,24 @@ Conventions for contributors:
   surfaces `Command? Command` and a `command:` factory parameter. A click runs the command (an
   `OnClick` callback takes precedence, and a command that can't run never runs), the control is
   disabled while `Command.IsEnabled` is false, and the description, accelerator and access key are
-  applied, as with `Button(Command)`. The label shows only where `[WrapCommand]` maps it:
+  applied, as with `Button(Command)`. A command with an action also turns on the click's gating
+  bool, so `SettingsCard(command: save)` is clickable as with `onClick`. The label shows only where
+  `[WrapCommand]` maps it:
   `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` fills those
   control properties from the command when the element leaves them unset, and `REACTORGEN024`
   reports a target it can't map. The building blocks are public on `CommandBindings`
   (`Invoke`, `EffectiveCallback` and the `BindCommand` descriptor entry), so hand-written
   descriptors get the same behaviour.
+
+- **A generated wrapper's event turns on the bool that gates it (spec 058 §8, issue #1794).** When
+  a wrapped control has a surfaced `{Event}` and a settable `bool Is{Event}Enabled`, setting
+  `On{Event}` writes `Is{Event}Enabled = true` while the element leaves it unset, so the Toolkit
+  `SettingsCard(onClick: …)` is clickable without `isClickEnabled: true`. An explicit value still
+  wins, and dropping the callback clears a DP-backed property back to the control or style default.
+  `[WrapEvent("E", Enables = "Prop")]` names a bool that doesn't follow the convention (and works in
+  descriptor-only mode), `Enables = ""` turns the pairing off, `REACTORGEN020` reports an
+  `Enables` that isn't a public settable `bool`, and `REACTORGEN021` warns when an explicit `Enables`
+  pairs nothing.
 
 - **Wrapper generator: text-or-element slots and descriptor-mode metadata registration (spec 058).**
   `[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]` writes the
