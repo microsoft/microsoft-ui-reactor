@@ -6,8 +6,8 @@ namespace Microsoft.UI.Reactor.Hosting.Shell;
 
 /// <summary>
 /// Internal state for a window's thumbnail toolbar. Hidden behind
-/// <see cref="ReactorWindow.SetThumbnailToolbar(IReadOnlyList{ThumbnailToolbarButton})"/>
-/// / <see cref="ReactorWindow.ClearThumbnailToolbar"/>.
+/// <see cref="TaskbarItem.SetThumbnailToolbar(IReadOnlyList{ThumbnailToolbarButton})"/>
+/// / <see cref="TaskbarItem.ClearThumbnailToolbar"/>.
 /// </summary>
 internal sealed class ThumbnailToolbarState
 {

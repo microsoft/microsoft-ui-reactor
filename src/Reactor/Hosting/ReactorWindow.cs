@@ -137,12 +137,10 @@ public sealed partial class ReactorWindow : IDisposable
     /// refer to the same object before combining them.</para>
     /// </remarks>
     internal string? UnloadableConventionIconPath { get; private set; }
-    // Lazy-init shell wrappers — apps that never read these never instantiate
-    // them, keeping the cold-start budget clean (spec 036 §0.7 / §11.7).
-    private TaskbarProgress? _taskbarProgress;
-    private TaskbarOverlay? _taskbarOverlay;
+    // Lazy-init shell wrapper — apps that never read it never instantiate it,
+    // keeping the cold-start budget clean (spec 036 §0.7 / §11.7). TaskbarItem
+    // in turn allocates progress, overlay and thumbnail toolbar on first use.
     private TaskbarItem? _taskbarItem;
-    private Hosting.Shell.ThumbnailToolbarState? _thumbnailToolbar;
     private readonly Lock _shellLock = new();
     // Owned windows (this window's children). Copy-on-write so the cascade
     // path can iterate without holding a lock during user-supplied close
@@ -326,7 +324,12 @@ public sealed partial class ReactorWindow : IDisposable
     /// <summary>Last applied <see cref="WindowSpec"/> snapshot.</summary>
     public WindowSpec Spec => Volatile.Read(ref _spec);
 
-    /// <summary>Grouped taskbar features for this window. Lazily allocated.</summary>
+    /// <summary>
+    /// Taskbar features for this window: progress, overlay badge, thumbnail tooltip
+    /// and thumbnail toolbar. Lazily allocated on first read, as is each feature on
+    /// it, so apps that never touch the taskbar pay no shell-COM init cost.
+    /// (spec 036 §11, spec 054 Phase 6)
+    /// </summary>
     public TaskbarItem TaskbarItem
     {
         get
@@ -336,48 +339,9 @@ public sealed partial class ReactorWindow : IDisposable
             lock (_shellLock)
             {
                 if (_taskbarItem is not null) return _taskbarItem;
-                _taskbarItem = new TaskbarItem(this, _hwnd);
-                return _taskbarItem;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Taskbar progress indicator for this window. Lazily allocated on first
-    /// read; apps that never touch it pay no shell-COM init cost. Shortcut kept
-    /// for compatibility; equivalent to <c>TaskbarItem.Progress</c>.
-    /// (spec 036 §11.1)
-    /// </summary>
-    public TaskbarProgress Progress
-    {
-        get
-        {
-            var existing = Volatile.Read(ref _taskbarProgress);
-            if (existing is not null) return existing;
-            lock (_shellLock)
-            {
-                if (_taskbarProgress is not null) return _taskbarProgress;
-                _taskbarProgress = new TaskbarProgress(_hwnd, () => _disposed);
-                return _taskbarProgress;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Taskbar overlay icon ("badge"). Lazily allocated. Shortcut kept for
-    /// compatibility; equivalent to <c>TaskbarItem.Overlay</c>. (spec 036 §11.2)
-    /// </summary>
-    public TaskbarOverlay Overlay
-    {
-        get
-        {
-            var existing = Volatile.Read(ref _taskbarOverlay);
-            if (existing is not null) return existing;
-            lock (_shellLock)
-            {
-                if (_taskbarOverlay is not null) return _taskbarOverlay;
-                _taskbarOverlay = new TaskbarOverlay(_hwnd, () => _disposed);
-                return _taskbarOverlay;
+                var created = new TaskbarItem(_hwnd, () => _disposed);
+                Volatile.Write(ref _taskbarItem, created);
+                return created;
             }
         }
     }
@@ -1534,10 +1498,10 @@ public sealed partial class ReactorWindow : IDisposable
                     // notification code (0 for thumb buttons, but we don't
                     // filter on it — non-thumb commands are just ignored when
                     // the iId doesn't match a slot). (spec 036 §11.5)
-                    var bar = Volatile.Read(ref _thumbnailToolbar);
-                    if (bar is null) break;
+                    var taskbarItem = Volatile.Read(ref _taskbarItem);
+                    if (taskbarItem is null) break;
                     var slot = (uint)(args.WParam & 0xFFFF);
-                    if (bar.TryDispatchClick(slot))
+                    if (taskbarItem.TryDispatchThumbnailClick(slot))
                     {
                         args.Handled = true;
                         args.Result = 0;
@@ -3483,46 +3447,6 @@ public sealed partial class ReactorWindow : IDisposable
         { DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.CenterOnScreen", ex); }
     }
 
-    /// <summary>
-    /// Replace the thumbnail-toolbar buttons for this window. Shortcut kept for
-    /// compatibility; equivalent to <c>TaskbarItem.SetThumbnailToolbar(...)</c>.
-    /// Up to seven buttons; duplicate ids throw. The first call adds the button
-    /// set, later calls diff and update only the changed slots. (spec 036 §11.5)
-    /// </summary>
-    /// <exception cref="ArgumentException">
-    /// Thrown when more than seven buttons are supplied or when ids are
-    /// duplicated.
-    /// </exception>
-    [UIThreadOnly]
-    public void SetThumbnailToolbar(IReadOnlyList<ThumbnailToolbarButton> buttons)
-    {
-        ThreadAffinity.ThrowIfNotOnUIThread(nameof(SetThumbnailToolbar));
-        if (_disposed) throw new ObjectDisposedException(nameof(ReactorWindow));
-        ArgumentNullException.ThrowIfNull(buttons);
-
-        Hosting.Shell.ThumbnailToolbarState state;
-        lock (_shellLock)
-        {
-            state = _thumbnailToolbar ??= new Hosting.Shell.ThumbnailToolbarState(_hwnd);
-        }
-        state.Replace(buttons);
-    }
-
-    /// <summary>
-    /// Hide all thumbnail-toolbar buttons. Shortcut kept for compatibility;
-    /// equivalent to <c>TaskbarItem.ClearThumbnailToolbar()</c>. Idempotent;
-    /// safe to call before <see cref="SetThumbnailToolbar"/> has been called.
-    /// (spec 036 §11.5)
-    /// </summary>
-    [UIThreadOnly]
-    public void ClearThumbnailToolbar()
-    {
-        ThreadAffinity.ThrowIfNotOnUIThread(nameof(ClearThumbnailToolbar));
-        if (_disposed) return;
-        var state = Volatile.Read(ref _thumbnailToolbar);
-        state?.Replace(global::System.Array.Empty<ThumbnailToolbarButton>());
-    }
-
     /// <summary>Mount a new component root. UI-thread only.</summary>
     [UIThreadOnly]
     public void Mount(Component root)
@@ -3607,7 +3531,7 @@ public sealed partial class ReactorWindow : IDisposable
                     // Release thumbnail-toolbar HICONs and clear the
                     // click-dispatch map so a late WM_COMMAND can't reach
                     // freed handlers. (spec 036 §11.5)
-                    Volatile.Read(ref _thumbnailToolbar)?.Dispose();
+                    Volatile.Read(ref _taskbarItem)?.ReleaseThumbnailToolbar();
                 }
             }
         }
