@@ -60,6 +60,11 @@ internal static class LayeredModifierPrecedenceFixture
             // Border's descriptor writes its modifier Background itself, before ApplyModifiers.
             new("BorderBackground", static (e, i) => e.Background(Brushes[i]), static c => ColorOf(((WinUI.Border)c).Background),
                 static () => Border(TextBlock("child"))),
+            // Since #1790 the Border and Canvas descriptors also write the modifier BorderBrush and Background themselves.
+            new("BorderBorderBrush", static (e, i) => e.BorderBrush(Brushes[i]), static c => ColorOf(((WinUI.Border)c).BorderBrush),
+                static () => Border(TextBlock("child"))),
+            new("CanvasBackground", static (e, i) => e.Background(Brushes[i]), static c => ColorOf(((WinUI.Canvas)c).Background),
+                static () => Canvas(TextBlock("child"))),
         ];
 
         private static Element Layered(Shape shape, Layering layering, int? inner, int? outer)
