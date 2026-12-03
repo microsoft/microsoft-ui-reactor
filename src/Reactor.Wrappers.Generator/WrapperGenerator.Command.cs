@@ -76,6 +76,13 @@ public sealed partial class WrapperGenerator
                 if (member == "Description") descriptionMapped = true;
                 continue;
             }
+            // An IconData slot takes the command's icon as data; it has nowhere to put text.
+            if (slot is { Icon: true })
+            {
+                if (isIcon) slots[slot.Name] = member;
+                else problems.Add($"{member} target '{target}' is an icon slot, which can't hold text");
+                continue;
+            }
             if ((slot is not null || isContent) && !AcceptsFallback(slotTypeFqn, isIcon))
             {
                 problems.Add($"{member} target '{target}' is a slot of type '{slotTypeFqn}', which can't hold {(isIcon ? "an icon" : "a TextBlock")}");
@@ -114,10 +121,20 @@ public sealed partial class WrapperGenerator
     // The element a slot (or the content slot) mounts: its own element, else the command's metadata
     // as an element (an icon through Icon(...), text through TextBlock(...)). A text-or-element
     // slot's own text also outranks the command, so the fallback applies only when both are unset.
-    private static void EmitCommandSlotFallback(StringBuilder sb, string elementName, string helper, string slot, string member, string? textProp = null)
+    private static void EmitCommandSlotFallback(StringBuilder sb, string elementName, string helper, string slot, string member, string? textProp = null, bool iconSlot = false)
     {
-        var build = member == "Icon" ? $"{FactoriesFqn}.Icon(__v)" : $"{FactoriesFqn}.TextBlock(__v)";
         var textUnset = textProp is null ? "" : $"e.{textProp} is null && ";
+        if (iconSlot)
+        {
+            // An IconData slot: the command's icon is the data itself.
+            sb.AppendLine($"    private static global::Microsoft.UI.Reactor.Core.IconData? {helper}({elementName} e) =>");
+            sb.AppendLine(textProp is null
+                ? $"        e.{slot} ?? e.Command?.{member};"
+                : $"        e.{slot} ?? ({textUnset}e.Command?.{member} is {{ }} __v ? __v : null);");
+            sb.AppendLine();
+            return;
+        }
+        var build = member == "Icon" ? $"{FactoriesFqn}.Icon(__v)" : $"{FactoriesFqn}.TextBlock(__v)";
         sb.AppendLine($"    private static global::Microsoft.UI.Reactor.Core.Element? {helper}({elementName} e) =>");
         sb.AppendLine($"        e.{slot} ?? ({textUnset}e.Command?.{member} is {{ }} __v ? {build} : null);");
         sb.AppendLine();

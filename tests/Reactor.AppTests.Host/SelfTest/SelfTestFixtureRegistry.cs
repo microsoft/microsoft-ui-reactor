@@ -797,6 +797,7 @@ internal static class SelfTestFixtureRegistry
         ("WrapElementSlot_TabStripHeaderMountUpdateRemove", static harness => new WrapElementSlotFixtures.TabStripHeaderMountUpdateRemove(harness)),
         ("WrapElementSlot_TabStripHeaderLeavesForeignValue", static harness => new WrapElementSlotFixtures.TabStripHeaderLeavesForeignValue(harness)),
         ("WrapElementSlot_TabStripHeaderRestoresStyleValue", static harness => new WrapElementSlotFixtures.TabStripHeaderRestoresStyleValue(harness)),
+        ("WrapElementSlot_HeaderIconData", static harness => new WrapElementSlotFixtures.HeaderIconData(harness)),
         ("WrapElementSlot_TextOrElementSlot", static harness => new WrapElementSlotFixtures.TextOrElementSlot(harness)),
         ("TabViewFill_ToggleFillContentArea", static harness => new TabViewFillContentAreaFixtures.ToggleFillContentArea(harness)),
         ("TabViewFill_ExplicitAlignmentWins", static harness => new TabViewFillContentAreaFixtures.ExplicitAlignmentWins(harness)),
