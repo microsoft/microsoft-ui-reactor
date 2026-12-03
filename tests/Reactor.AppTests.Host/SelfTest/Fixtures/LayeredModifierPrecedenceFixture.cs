@@ -455,6 +455,33 @@ internal static class LayeredModifierPrecedenceFixture
                 finally { reconciler.UnmountChild(border); }
             }
 
+            // Two updates while hovered: the wrapper's Background changes (displacing the hover brush), then drops. The
+            // Border's record brush goes on, and leaving the state keeps it.
+            {
+                var hover = new SolidColorBrush(Microsoft.UI.Colors.Orange);
+                Element Render(int i)
+                {
+                    Element wrapper = Flyout(Border(TextBlock("child")) with { Background = Brushes[0] }, TextBlock("flyout"));
+                    if (i < 2) wrapper = wrapper.Background(Brushes[i == 0 ? 2 : 1]);
+                    return wrapper.InteractionStates(s => s.PointerOver(background: hover));
+                }
+                using var reconciler = new Reconciler();
+                var first = Render(0);
+                var border = (WinUI.Border)reconciler.Mount(first, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(border, true);
+                    var second = Render(1);
+                    reconciler.Update(first, second, border, static () => { });
+                    reconciler.Update(second, Render(2), border, static () => { });
+                    var during = ColorOf(border.Background);
+                    InteractionStateApplier.SimulatePointerOverForTests(border, false);
+                    H.Check("LayeredPrecedence_WrapperDropsBackgroundOverBorderRecord_AfterDisplacedHover",
+                        ReferenceEquals(border.Background, Brushes[0]), $"during={during} after={ColorOf(border.Background)}");
+                }
+                finally { reconciler.UnmountChild(border); }
+            }
+
             // While the wrapper's hover background shows, it stays, and leaving the state shows the wrapper's brush.
             var orange = new SolidColorBrush(Microsoft.UI.Colors.Orange);
             static Element Target(int i) => i == 0 ? Border(TextBlock("child")) : Border(TextBlock("child")) with { Background = Brushes[1] };

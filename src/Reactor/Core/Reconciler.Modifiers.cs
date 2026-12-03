@@ -203,10 +203,10 @@ public sealed partial class Reconciler
     private static bool DescriptorWritesBackground(Element oldEl, Element newEl, ElementModifiers? oldModifiers, ElementModifiers? modifiers) =>
         (oldEl, newEl) switch
         {
-            (BorderElement o, BorderElement n) => !ReferenceEquals(o.Background, n.Background)
-                || !ReferenceEquals(oldModifiers?.Background, modifiers?.Background),
-            (CanvasElement o, CanvasElement n) => !ReferenceEquals(o.Background, n.Background)
-                || !ReferenceEquals(oldModifiers?.Background, modifiers?.Background),
+            (BorderElement o, BorderElement n) => !Equals(o.Background, n.Background)
+                || !Equals(oldModifiers?.Background, modifiers?.Background),
+            (CanvasElement o, CanvasElement n) => !Equals(o.Background, n.Background)
+                || !Equals(oldModifiers?.Background, modifiers?.Background),
             _ => false,
         };
 

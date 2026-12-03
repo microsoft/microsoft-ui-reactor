@@ -151,14 +151,15 @@ internal static class InteractionStateApplier
     }
 
     /// <summary>
-    /// Writes a Border's normal background, or, while a state's background shows, makes it the brush the
-    /// state's exit restores (issue #1784).
+    /// Writes a Border's normal background, or, while a state's background still shows on it, makes it the brush
+    /// the state's exit restores (issue #1784). Once another write displaced the state's brush, there is nothing
+    /// to defer to, so the brush is written and still becomes the restore value.
     /// </summary>
     internal static void WriteNormalBackground(WinUI.Border border, Brush background)
     {
-        if (InteractionTrackerOf(border) is { BackgroundOverrideApplied: true } tracker)
-            tracker.NormalBackground = background;
-        else
+        bool deferred = ShowsInteractionBackground(border);
+        UpdateInteractionBackgroundRestoreValue(border, background);
+        if (!deferred)
             border.Background = background;
     }
 
