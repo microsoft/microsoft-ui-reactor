@@ -56,7 +56,8 @@ public sealed partial class WrapperGenerator
         string? contentProp,
         IReadOnlyList<ElementSlotInfo> elementSlots,
         ImmutableArray<EventInfo> events,
-        ImmutableHashSet<string> authorDeclared)
+        ImmutableHashSet<string> authorDeclared,
+        bool hasCommand)
     {
         const string Action = "global::System.Action";
         const string ElementFqn = "global::Microsoft.UI.Reactor.Core.Element";
@@ -135,6 +136,10 @@ public sealed partial class WrapperGenerator
         if (contentProp is not null)
             Add(WrapperModifiers.ContentName, "Content", ElementFqn + "?", "value", "value",
                 $"Sets the <see cref=\"{element.Name}.Content\"/> child.");
+        // The Reactor Command of a ButtonBase wrapper (issue #1793), like the built-in `Button(...).Command(cmd)`.
+        if (hasCommand)
+            Add("Command", "Command", CommandFqn + "?", "value", "value",
+                $"Sets the Reactor <see cref=\"{element.Name}.Command\"/> a click runs.");
         foreach (var slot in elementSlots)
         {
             // An icon slot holds IconData (#1795); a slot member the author declares is theirs.
