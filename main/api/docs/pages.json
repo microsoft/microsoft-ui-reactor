@@ -1,5 +1,5 @@
 {
-  "count": 441,
+  "count": 442,
   "generator": "blume@2.2.7",
   "pages": [
     {
@@ -3576,6 +3576,16 @@
       "title": "Command<T>",
       "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/Command-1",
       "description": "Immutable (init-only) parameterized command descriptor. The action receives an argument of type T, enabling a single command definition to operate on different targets: var delete = new Command<Item> { Label = \"Delete\", Execute = item => Remove(item) }; MenuItem(delete, selectedItem)"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://microsoft.github.io/microsoft-ui-reactor/main/api/docs/pages/reference/input/CommandBindings.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/CommandBindings.md",
+      "route": "/reference/input/CommandBindings",
+      "title": "CommandBindings",
+      "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/CommandBindings"
     },
     {
       "contentType": "doc",

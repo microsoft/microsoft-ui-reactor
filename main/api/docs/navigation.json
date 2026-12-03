@@ -1562,6 +1562,12 @@
               "route": "/reference/input/Command"
             },
             {
+              "kind": "page",
+              "label": "CommandBindings",
+              "pageId": "filesystem:reference/09-input/CommandBindings.md",
+              "route": "/reference/input/CommandBindings"
+            },
+            {
               "description": "Bridges ICommand (MVVM/CommunityToolkit) to Command, enabling migration from ViewModel-based patterns to Reactor's declarative commanding. var reactorCmd = CommandInterop.FromCommand(viewModel.SaveCommand, \"Save\", icon: new SymbolIconData(\"Save\"), accelerator: Accelerator(VirtualKey.S, Control));",
               "kind": "page",
               "label": "CommandInterop",

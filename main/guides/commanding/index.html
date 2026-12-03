@@ -324,6 +324,14 @@ so a bare <code>new SplitButtonElement(cmd.Label) { Command = cmd }</code> dispa
 disables exactly like the <code>SplitButton(cmd)</code> factory. (The <code>.Command()</code>
 modifier is the convenience for the clickable-content subset above; the typed
 property covers the split buttons too.)</p>
+<p>A control wrapped with <code>[GenerateReactorWrapper]</code> that derives from <code>ButtonBase</code>,
+such as the Toolkit <code>SettingsCard</code>, gets the same typed <code>Command</code> property and a
+<code>command:</code> factory parameter: a click runs it, the control is disabled while the
+command can’t run, and <code>.IsEnabled(...)</code> follows the same rules as on <code>Button</code>.
+<code>[WrapCommand]</code> decides where the label, description and icon appear; see the
+<code>reactor-wrapping</code> skill. A hand-written descriptor gets the same behaviour from
+the public <code>CommandBindings</code> helpers (see
+<a href="/microsoft-ui-reactor/main/how-it-works/extending-reactor-controls">Extending Reactor controls</a>).</p>
 <p>One precedence rule applies when both a command and an explicit callback are
 present on the same element:</p>
 <ul>

@@ -329,6 +329,7 @@
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/hosting</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/Command-1</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/Command</loc></url>
+  <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/CommandBindings</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/CommandInterop</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/FocusManager</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/StandardCommand</loc></url>

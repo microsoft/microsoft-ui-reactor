@@ -564,6 +564,14 @@ round-trip a DP — <code>Button.Click</code>, <code>Image.ImageOpened</code>,
 is the canonical example of <code>.HandCodedEvent</code> — including the
 short-circuit for <code>IsDisabledFocusable</code> and the
 <code>Reconciler.GetElementTag</code> tag refresh.</p>
+<p>A control that takes a Reactor <code>Command</code> binds it like <code>Button(Command)</code> with
+the public <code>CommandBindings</code> helpers: gate the click subscription on
+<code>CommandBindings.EffectiveCallback(el.OnClick, el.Command)</code>, have the trampoline
+call <code>OnClick</code> when present and otherwise <code>CommandBindings.Invoke(command)</code> when
+<code>command.IsEnabled</code>, and add <code>.BindCommand(static e =&gt; e.Command)</code> for the enabled
+state, tooltip, accelerator and access key. Pass <code>applyDescription: false</code> when
+the control already shows the description. Wrappers generated with
+<code>[GenerateReactorWrapper]</code> emit exactly this for <code>ButtonBase</code>-derived controls.</p>
 <h2 id="step-5-declare-a-child-strategy"><a class="blume-heading-anchor" href="#step-5-declare-a-child-strategy">Step 5 — Declare a child strategy</a></h2>
 <p><code>StarMeterElement</code> is a leaf, so the descriptor declares
 <code>Children = new None&lt;…&gt;()</code>. The dispatch surface is the same as the

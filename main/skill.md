@@ -291,6 +291,7 @@ This skill points you at the Reactor docs, at https://microsoft.github.io/micros
 - [Gestures](https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/gestures.md): Gesture events and their options.
 - [Command<T>](https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/Command-1.md): Immutable (init-only) parameterized command descriptor. The action receives an argument of type T, enabling a single command definition to operate on different targets: var delete = new Command<Item> { Label = "Delete", Execute = item => Remove(item) }; MenuItem(delete, selectedItem)
 - [Command](https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/Command.md): Immutable (init-only) command descriptor that bundles an action with its metadata (label, icon, keyboard accelerator, enabled state). Define once, use in any surface: var save = new Command { Label = "Save", Execute = () => Save(), Icon = SymbolIcon("Save") }; AppBarButton(save) // toolbar MenuItem(save) // menu Button(save) // inline
+- [CommandBindings](https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/CommandBindings.md)
 - [CommandInterop](https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/CommandInterop.md): Bridges ICommand (MVVM/CommunityToolkit) to Command, enabling migration from ViewModel-based patterns to Reactor's declarative commanding. var reactorCmd = CommandInterop.FromCommand(viewModel.SaveCommand, "Save", icon: new SymbolIconData("Save"), accelerator: Accelerator(VirtualKey.S, Control));
 - [FocusManager](https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/FocusManager.md): Imperative focus helpers (spec 027 Tier 5). These operate on ElementRef refs obtained via the UseElementFocus hook or an explicit .Ref(...) modifier; use them when declarative focus (.Focus(...) form helpers, UIElement.IsTabStop) is not enough.
 - [StandardCommand](https://microsoft.github.io/microsoft-ui-reactor/main/reference/input/StandardCommand.md)
@@ -301,6 +302,5 @@ This skill points you at the Reactor docs, at https://microsoft.github.io/micros
 - [Async values](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/async-values.md): The value a resource hook returns while it loads, after it loads and after it fails.
 - [Column attributes](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/column-attributes.md): Attributes that change how a property shows as a column.
 - [Enums](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/enums.md): The enumerations in this category.
-- [Paging](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/paging.md): Types for infinite and paged resources.
 
-…and 234 more. [llms.txt](https://microsoft.github.io/microsoft-ui-reactor/main/llms.txt) lists every page.
+…and 235 more. [llms.txt](https://microsoft.github.io/microsoft-ui-reactor/main/llms.txt) lists every page.
