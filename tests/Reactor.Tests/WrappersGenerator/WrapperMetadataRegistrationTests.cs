@@ -368,6 +368,30 @@ public class WrapperMetadataRegistrationTests
         Assert.Contains("public string? Header { get; init; }", source);
         Assert.Contains("HeaderContent { get; init; }", source);
         Assert.Contains("c.GetValue(global::Slots.CardControl.ActionIconProperty)", source);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void FullWrapper_DpTextSlot_Snapshot_Compiles()
+    {
+        // A dependency-property-backed text-or-element slot emits the snapshot helpers and the
+        // local-value ownership checks; they must compile against the real WinUI surface.
+        var result = Run("""
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Slots.DpBannerControl), RegisterAssembly = false)]
+            [Microsoft.UI.Reactor.Wrappers.WrapElementSlot("BannerContent", ControlProperty = "Banner", TextProperty = "BannerText")]
+            public partial record DpBannerElement;
+            """, Library("Slots", """
+            public class DpBannerControl : Microsoft.UI.Xaml.Controls.Control
+            {
+                public static readonly Microsoft.UI.Xaml.DependencyProperty BannerProperty = null!;
+                public object? Banner { get; set; }
+            }
+            """));
+
+        var source = Wrapper(result, "DpBannerElement");
+        Assert.Contains("internal static void Take(global::Slots.DpBannerControl c)", source);
+        Assert.Contains("__BannerContentSlot.Release(c, ", source);
         Assert.Empty(result.Diagnostics);
     }
 

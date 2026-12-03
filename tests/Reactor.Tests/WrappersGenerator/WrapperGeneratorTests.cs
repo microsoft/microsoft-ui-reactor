@@ -1900,6 +1900,9 @@ public partial record SlotControlElement;
         Assert.True(src.IndexOf("if (__o.Badge is null && __n.Badge is null) return;", StringComparison.Ordinal)
             < src.IndexOf("var __owned = c.GetValue(__BadgeSlot.Owned)", StringComparison.Ordinal));
         Assert.Contains("if (__owned is not null)", src);
+        // A slot without a DependencyProperty has no snapshot to take or restore.
+        Assert.DoesNotContain("__BadgeSlot.Take(", src);
+        Assert.DoesNotContain("ReactorDefaultBadge", src);
         // Only icon slots build an Icon element (HeaderIcon is one, inferred; Badge is not).
         Assert.DoesNotContain("Factories.Icon(e.Badge", src);
         Assert.DoesNotContain("Factories.Icon(__n.Badge", src);
@@ -2079,11 +2082,13 @@ public partial record SlotControlElement;
     }
 
     [Fact]
-    public void WrapElementSlot_DpBackedSlot_Releases_With_ClearValue_On_Every_Branch()
+    public void WrapElementSlot_DpBackedSlot_Releases_Through_The_Snapshot_On_Every_Branch()
     {
-        // A slot whose control property has a DependencyProperty is released with ClearValue,
-        // not a null write, so a style or template value comes back: when the element goes
-        // away, when an empty element is unset, when the text is unset, and on unmount.
+        // A slot whose control property has a DependencyProperty snapshots the control's local
+        // value before its first write and releases through that snapshot, never a null write:
+        // when the element goes away, when an empty element is unset, when the text is unset,
+        // and on unmount. Release restores the snapshot, or clears the property when there was
+        // none, so a constructor default and a style value both come back.
         var result = Run(Stubs + SlotStubs + @"
 namespace Microsoft.UI.Xaml { public class DependencyProperty { } }
 namespace App
@@ -2100,20 +2105,111 @@ public partial record DpSlotControlElement;
 ");
         var src = WrapperFor(result, "DpSlotControlElement");
 
-        const string clear = "c.ClearValue(global::App.DpSlotControl.BannerProperty)";
         const string read = "c.GetValue(global::App.DpSlotControl.BannerProperty)";
-        Assert.Contains($"else if (ReferenceEquals({read}, __owned)) {clear};", src);                       // element removed
-        Assert.Contains($"if (__o.BannerContent is not null && {read} is null) {clear};", src);             // empty element unset
-        Assert.Contains($"else if ({read} is string __oldText && __oldText == __o.BannerText) {clear};", src); // text unset
-        Assert.Contains($"if (ReferenceEquals({read}, __owned)) {clear};", src);                            // unmount
-        Assert.Contains($"if (__e.BannerContent is not null) {{ if ({read} is null) {clear}; }}", src);    // unmount, empty element
-        Assert.Contains($"else if (__e.BannerText is not null && {read} is string __unmountText && __unmountText == __e.BannerText) {clear};", src); // unmount, text
+        const string dp = "global::App.DpSlotControl.BannerProperty";
+        const string unset = "global::Microsoft.UI.Xaml.DependencyProperty.UnsetValue";
+
+        // The snapshot and the holding flag live in the slot's own attached properties.
+        Assert.Contains("\"ReactorDefaultBannerContent\", typeof(object), typeof(__BannerContentSlot)", src);
+        Assert.Contains("\"ReactorHoldsBannerContent\", typeof(bool), typeof(__BannerContentSlot)", src);
+
+        // Take: the first write snapshots the local value, a binding as its Binding (read through
+        // GetBindingExpression, which NativeAOT projects reliably).
+        Assert.Contains("internal static void Take(global::App.DpSlotControl c)", src);
+        Assert.Contains("if ((bool)c.GetValue(Holds)) return;", src);
+        Assert.Contains($"var __local = c.ReadLocalValue({dp});", src);
+        Assert.Contains($"if (__local != {unset}) c.SetValue(Default, __local is null ? null : (object?)c.GetBindingExpression({dp})?.ParentBinding ?? __local);", src);
+
+        // Release: drops the snapshot, and only while the value is the slot's own writes it back,
+        // or clears the property when there was none or the remembered element is parented elsewhere.
+        Assert.Contains("internal static void Release(global::App.DpSlotControl c, bool mine)", src);
+        // A slot that never wrote the property leaves it alone.
+        Assert.Contains("if (!(bool)c.GetValue(Holds)) return;", src);
+        Assert.True(src.IndexOf("if (!(bool)c.GetValue(Holds)) return;", StringComparison.Ordinal)
+            < src.IndexOf("var __default = c.ReadLocalValue(Default);", StringComparison.Ordinal));
+        Assert.Contains("c.ClearValue(Holds);", src);
+        Assert.Contains("if (!mine) return;", src);
+        Assert.Contains($"if (__default == {unset}", src);
+        Assert.Contains("|| __default is global::Microsoft.UI.Xaml.UIElement __u && global::Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(__u) is not null)", src);
+        Assert.Contains($"else if (__default is global::Microsoft.UI.Xaml.Data.BindingBase __binding) c.SetBinding({dp}, __binding);", src);
+        Assert.Contains($"else c.SetValue({dp}, __default);", src);
+        Assert.True(src.IndexOf("if (!mine) return;", StringComparison.Ordinal)
+            < src.IndexOf($"else c.SetValue({dp}, __default);", StringComparison.Ordinal));
+        // The property itself is cleared only inside Release.
+        var clearDp = $"c.ClearValue({dp})";
+        Assert.Contains(clearDp, src);
+        Assert.Equal(src.IndexOf(clearDp, StringComparison.Ordinal), src.LastIndexOf(clearDp, StringComparison.Ordinal));
+
+        // Mount drops any snapshot an earlier lifetime left, then every write snapshots first.
+        Assert.Contains(
+            "c.ClearValue(__BannerContentSlot.Owned);\n                __BannerContentSlot.Release(c, false);\n                if (e.BannerContent is not null)\n                {\n                    __BannerContentSlot.Take(c);\n                    var __child = ctx.MountChild(e.BannerContent);",
+            src.Replace("\r\n", "\n"));
+        Assert.Contains("else if (e.BannerText is not null) { __BannerContentSlot.Take(c); c.Banner = e.BannerText; }", src);
+        // A text write over a value another writer put where the slot's previous value was
+        // drops the old snapshot first: after text, after an element, and after Empty().
+        Assert.Contains($"if (__n.BannerText is not null) {{ if (__o.BannerText is not null && !(c.ReadLocalValue({dp}) is string __prevText && __prevText == __o.BannerText)) __BannerContentSlot.Release(c, false); __BannerContentSlot.Take(c); c.Banner = __n.BannerText; }}", src);
+        Assert.Contains($"if (__n.BannerText is not null) {{ if (!ReferenceEquals(c.ReadLocalValue({dp}), __owned)) __BannerContentSlot.Release(c, false); __BannerContentSlot.Take(c); c.Banner = __n.BannerText; }}", src);
+        Assert.Contains($"if (__n.BannerText is not null) {{ if (c.ReadLocalValue({dp}) is not null) __BannerContentSlot.Release(c, false); __BannerContentSlot.Take(c); c.Banner = __n.BannerText; }}", src);
+        // Rewriting over another writer's value first forgets the old snapshot, so Take remembers that value.
+        Assert.Contains($"if (__o.BannerContent is not null ? !ReferenceEquals(c.ReadLocalValue({dp}), __owned) : __o.BannerText is not null && !(c.ReadLocalValue({dp}) is string __prevText && __prevText == __o.BannerText)) __BannerContentSlot.Release(c, false);", src);
+        // The displacement check also runs when Empty() writes nothing (a foreign null), and
+        // otherwise only before a write.
+        Assert.Contains($"if (__next is null || !ReferenceEquals({read}, __next))", src);
+        Assert.Contains(
+            "__BannerContentSlot.Release(c, false);\n                        if (!ReferenceEquals(c.GetValue(global::App.DpSlotControl.BannerProperty), __next)) { __BannerContentSlot.Take(c); c.Banner = __next!; }",
+            src.Replace("\r\n", "\n"));
+
+        // Every release goes through the snapshot, and ownership of a null or a string is judged
+        // by the local value, so a value another writer cleared is not taken for the slot's own.
+        const string release = "__BannerContentSlot.Release(c, ";
+        const string local = $"c.ReadLocalValue({dp})";
+        Assert.Contains($"else {release}ReferenceEquals({read}, __owned));", src);                                  // element removed
+        Assert.Contains($"else {release}{local} is null);", src);                                                    // empty element unset, no text
+        Assert.Contains($"else {release}{local} is string __oldText && __oldText == __o.BannerText);", src);           // text unset
+        Assert.Contains($"                    {release}ReferenceEquals({read}, __owned));", src);                   // unmount
+        Assert.Contains($"if (__e.BannerContent is not null) {{ {release}{local} is null); }}", src);                 // unmount, empty element
+        Assert.Contains($"else if (__e.BannerText is not null) {release}{local} is string __unmountText && __unmountText == __e.BannerText);", src); // unmount, text
         // A DP-backed property is read through GetValue, never the typed getter, so a style value
         // of another type can't throw; writes still use the setter.
-        Assert.Contains($"if (!ReferenceEquals({read}, __next)) c.Banner = __next!;", src);
         Assert.DoesNotContain("ReferenceEquals(c.Banner,", src);
         Assert.DoesNotContain("c.Banner is", src);
         Assert.DoesNotContain("c.Banner = null!", src);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapElementSlot_DpBackedSlot_Without_Text_Releases_Through_The_Snapshot()
+    {
+        var result = Run(Stubs + SlotStubs + @"
+namespace Microsoft.UI.Xaml { public class DependencyProperty { } }
+namespace App
+{
+    public class DpSlotControl : Microsoft.UI.Xaml.Controls.Control
+    {
+        public static readonly Microsoft.UI.Xaml.DependencyProperty HeaderIconProperty = null!;
+        public Microsoft.UI.Xaml.Controls.IconElement HeaderIcon { get; set; }
+    }
+}
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.DpSlotControl))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""HeaderIcon"")]
+public partial record DpSlotControlElement;
+");
+        var src = WrapperFor(result, "DpSlotControlElement");
+
+        Assert.Contains("__HeaderIconSlot.Take(c);", src);
+        const string local = "c.ReadLocalValue(global::App.DpSlotControl.HeaderIconProperty)";
+        const string read = "c.GetValue(global::App.DpSlotControl.HeaderIconProperty)";
+        // HeaderIcon is an icon slot: putting the kept icon back over a foreign value also retakes the snapshot.
+        Assert.Contains($"if (!ReferenceEquals({read}, __owned)) {{ if (!ReferenceEquals({local}, __owned)) __HeaderIconSlot.Release(c, false); __HeaderIconSlot.Take(c); c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__owned!; }}", src);
+        Assert.Contains($"if (__o.HeaderIcon is not null && !ReferenceEquals({local}, __owned)) __HeaderIconSlot.Release(c, false);", src);
+        Assert.Contains("c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__next!;", src);
+        Assert.Contains($"__HeaderIconSlot.Release(c, ReferenceEquals({read}, __owned));", src);
+        // Reads go through GetValue: a style value of another type would throw in the typed getter.
+        Assert.DoesNotContain("ReferenceEquals(c.HeaderIcon,", src);
+        Assert.Contains($"__HeaderIconSlot.Release(c, __o.HeaderIcon is not null && {local} is null);", src);
+        Assert.Contains($"if (__e.HeaderIcon is not null) __HeaderIconSlot.Release(c, {local} is null);", src);
+        Assert.DoesNotContain("c.HeaderIcon = null!", src);
 
         Assert.Empty(result.Diagnostics);
     }
@@ -2317,8 +2413,12 @@ public partial record SettingsCardElement;
         Assert.Contains("public string? Description { get; init; }", src);
         Assert.Contains($"public {Element}? DescriptionContent {{ get; init; }}", src);
         Assert.Contains("var __child = ctx.MountChild(e.HeaderContent);", src);
-        Assert.Contains("else if (e.Header is not null) c.Header = e.Header;", src);
-        Assert.Contains("else if (e.Description is not null) c.Description = e.Description;", src);
+        // Inferred DP-backed slots snapshot before writing and restore on release (#1807).
+        Assert.Contains("else if (e.Header is not null) { __HeaderContentSlot.Take(c); c.Header = e.Header; }", src);
+        Assert.Contains("else if (e.Description is not null) { __DescriptionContentSlot.Take(c); c.Description = e.Description; }", src);
+        Assert.Contains("internal static void Release(global::CommunityToolkit.WinUI.Controls.SettingsCard c, bool mine)", src);
+        Assert.Contains("__ActionIconSlot.Take(c);", src);
+        Assert.Contains("__ActionIconSlot.Release(c, ", src);
         Assert.Contains("c.ClearValue(global::CommunityToolkit.WinUI.Controls.SettingsCard.HeaderProperty)", src);
 
         // The IconElement properties are icon slots: IconData mounted through Icon(data) (#1800).
