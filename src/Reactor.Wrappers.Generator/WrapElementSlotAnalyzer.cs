@@ -155,7 +155,7 @@ public sealed class WrapElementSlotAnalyzer : DiagnosticAnalyzer
         ISymbol? member = null;
         for (var t = record; t is not null && member is null; t = t.BaseType)
             member = t.GetMembers(textProp).FirstOrDefault(m => m is IPropertySymbol or IFieldSymbol);
-        if (member is null) return descriptorOnly ? "is not declared on the record" : null;
+        if (member is null) return descriptorOnly ? $"is not declared on the record; declare 'public string? {textProp} {{ get; init; }}'" : null;
         var memberType = member is IPropertySymbol p ? p.Type : ((IFieldSymbol)member).Type;
         return memberType.SpecialType == SpecialType.System_String ? null : $"is '{memberType.ToDisplayString()}', not string";
     }

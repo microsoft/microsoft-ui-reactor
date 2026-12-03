@@ -14,6 +14,14 @@ public sealed partial class WrapperGenerator
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor UnregisteredDescriptorMetadata = new(
+        id: "REACTORGEN019",
+        title: "Descriptor for a third-party control does not register its XAML metadata",
+        messageFormat: "'{0}' wraps a control from '{1}', which has XAML metadata, but descriptor-only generation registers nothing by default. Set RegisterAssembly = true on [GenerateReactorDescriptor] so the control's default style resolves, or RegisterAssembly = false if the app registers it.",
+        category: "Reactor.Wrappers",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     private static (string? TypeName, bool Unsupported) FindMetadataProvider(
         IAssemblySymbol assembly, Compilation compilation)
     {
