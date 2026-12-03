@@ -1826,12 +1826,13 @@ public partial record FakeControlElement;
             t => t.FilePath.EndsWith("FakeControlElement.Wrapper.g.cs", StringComparison.Ordinal));
     }
 
-    // A control with a secondary element slot (UIElement-derived HeaderIcon +
+    // A control with secondary element slots (IconElement HeaderIcon, FrameworkElement Badge,
     // object-typed Banner), used by the [WrapElementSlot] tests below.
     private const string SlotStubs = @"
 namespace Microsoft.UI.Xaml.Controls
 {
     public class IconElement : Microsoft.UI.Xaml.FrameworkElement {}
+    public class FontIcon : IconElement {}
 }
 namespace App
 {
@@ -1839,6 +1840,8 @@ namespace App
     {
         public object Content { get; set; }
         public Microsoft.UI.Xaml.Controls.IconElement HeaderIcon { get; set; }
+        public Microsoft.UI.Xaml.Controls.FontIcon GlyphIcon { get; set; }
+        public Microsoft.UI.Xaml.FrameworkElement Badge { get; set; }
         public object Banner { get; set; }
         public string HeaderText { get; set; }
     }
@@ -1848,11 +1851,62 @@ namespace App
     [Fact]
     public void WrapElementSlot_FullWrapper_Emits_InitProp_Factory_And_CastBridge()
     {
-        // [WrapElementSlot("HeaderIcon")] on a full wrapper surfaces an Element?
+        // [WrapElementSlot("Badge")] on a full wrapper surfaces an Element?
         // init prop + factory param, and emits a state-preserving ImperativeBridged
         // entry (mount via ctx.MountChild, update via ctx.ReconcileChild). Because
-        // HeaderIcon's control type is narrower than UIElement, the mounted child is
+        // Badge's control type is narrower than UIElement, the mounted child is
         // down-cast to that type.
+        var result = Run(Stubs + SlotStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""Badge"")]
+public partial record SlotControlElement;
+");
+        var src = WrapperFor(result, "SlotControlElement");
+
+        // Element-facing init prop + factory param.
+        Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? Badge { get; init; }", src);
+        Assert.Contains("global::Microsoft.UI.Reactor.Core.Element? badge = null", src);
+        Assert.Contains("Badge = badge", src);
+
+        // ImperativeBridged mount/reconcile with a hard cast to the narrow control type.
+        Assert.Contains(".ImperativeBridged(", src);
+        Assert.Contains("unmount: static (ctx, c) =>", src);
+        // The slot tracks the child it mounted, so a value written by someone else is never
+        // reconciled, unmounted or cleared.
+        Assert.Contains("private sealed class __BadgeSlot", src);
+        Assert.Contains("if (c.GetValue(__BadgeSlot.Owned) is global::Microsoft.UI.Xaml.UIElement __owned)", src);
+        // With no mounted child, unmount releases only a local null an empty element wrote.
+        Assert.Contains("if (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(c) is not SlotControlElement __e) return;", src);
+        Assert.Contains("if (__e.Badge is not null && c.Badge is null) c.Badge = null!;", src);
+        Assert.Contains("ctx.Reconciler.UnmountChild(__owned);", src);
+        Assert.Contains("c.SetValue(__BadgeSlot.Owned, __child);", src);
+        Assert.Contains("c.Badge = (global::Microsoft.UI.Xaml.FrameworkElement)__child!;", src);
+        Assert.Contains("var __next = ctx.ReconcileChild(__owned is null ? null : __o.Badge, __n.Badge, __owned);", src);
+        Assert.Contains("if (!ReferenceEquals(c.Badge, __next)) c.Badge = (global::Microsoft.UI.Xaml.FrameworkElement)__next!;", src);
+
+        // Explicit removal: when the new slot is null but the old was not, the child is
+        // unmounted and the control property is cleared.
+        Assert.Contains("ctx.ReconcileChild(__o.Badge, null, __owned);", src);
+        Assert.Contains("if (ReferenceEquals(c.Badge, __owned)) c.Badge = null!;", src);
+        // Both-null returns before reading the native owned-child slot.
+        Assert.Contains("if (__o.Badge is null && __n.Badge is null) return;", src);
+        Assert.True(src.IndexOf("if (__o.Badge is null && __n.Badge is null) return;", StringComparison.Ordinal)
+            < src.IndexOf("var __owned = c.GetValue(__BadgeSlot.Owned)", StringComparison.Ordinal));
+        Assert.Contains("if (__owned is not null)", src);
+        // Only icon slots build an Icon element.
+        Assert.DoesNotContain("Factories.Icon", src);
+
+        // The slot's control property is NOT also surfaced as a value prop.
+        Assert.DoesNotContain("c.Badge = v", src);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapElementSlot_IconElementProperty_Surfaces_IconData_And_Mounts_Icon()
+    {
+        // An IconElement-typed control property is an icon slot: IconData? on the record and
+        // the factory, mounted and reconciled as Factories.Icon(data) through the same bridge.
         var result = Run(Stubs + SlotStubs + @"
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
 [Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""HeaderIcon"")]
@@ -1860,39 +1914,137 @@ public partial record SlotControlElement;
 ");
         var src = WrapperFor(result, "SlotControlElement");
 
-        // Element-facing init prop + factory param.
-        Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? HeaderIcon { get; init; }", src);
+        const string icon = "global::Microsoft.UI.Reactor.Factories.Icon";
+        Assert.Contains("public global::Microsoft.UI.Reactor.Core.IconData? HeaderIcon { get; init; }", src);
+        Assert.Contains("global::Microsoft.UI.Reactor.Core.IconData? headerIcon = null", src);
+        Assert.Contains("HeaderIcon = headerIcon", src);
+        Assert.DoesNotContain("Element? HeaderIcon", src);
+        Assert.DoesNotContain("Element? headerIcon", src);
+
+        Assert.Contains($"var __child = ctx.MountChild({icon}(e.HeaderIcon));", src);
+        Assert.Contains("c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__child!;", src);
+        Assert.Contains($"var __next = ctx.ReconcileChild(__owned is null || __o.HeaderIcon is null ? null : {icon}(__o.HeaderIcon), {icon}(__n.HeaderIcon), __owned);", src);
+        Assert.Contains($"ctx.ReconcileChild(__o.HeaderIcon is null ? null : {icon}(__o.HeaderIcon), null, __owned);", src);
+        // Equal data keeps the mounted icon (putting it back if replaced) and skips the reconcile.
+        Assert.Contains("if (__owned is not null && global::System.Object.Equals(__o.HeaderIcon, __n.HeaderIcon))", src);
+        Assert.Contains("if (!ReferenceEquals(c.HeaderIcon, __owned)) c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__owned!;", src);
+        Assert.True(src.IndexOf("global::System.Object.Equals(__o.HeaderIcon", StringComparison.Ordinal)
+            < src.IndexOf("var __next = ctx.ReconcileChild(", StringComparison.Ordinal));
+        // Ownership and release rules are the element slot's.
+        Assert.Contains("ctx.Reconciler.UnmountChild(__owned);", src);
+        Assert.Contains("if (ReferenceEquals(c.HeaderIcon, __owned)) c.HeaderIcon = null!;", src);
+        Assert.DoesNotContain("c.HeaderIcon = v", src);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapElementSlot_ConcreteIconProperty_Stays_An_Element_Slot()
+    {
+        // A FontIcon-typed property cannot hold every IconData kind (a SymbolIcon would fail the
+        // cast), so only an exactly IconElement-typed property becomes an icon slot.
+        var result = Run(Stubs + SlotStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""GlyphIcon"")]
+public partial record SlotControlElement;
+");
+        var src = WrapperFor(result, "SlotControlElement");
+
+        Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? GlyphIcon { get; init; }", src);
+        Assert.Contains("var __child = ctx.MountChild(e.GlyphIcon);", src);
+        Assert.Contains("c.GlyphIcon = (global::Microsoft.UI.Xaml.Controls.FontIcon)__child!;", src);
+        Assert.DoesNotContain("Factories.Icon", src);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapElementSlot_Declared_Narrower_Slot_Type_Is_The_Factory_Parameter_Type()
+    {
+        // The factory parameter is the declared member's type, so a narrower declaration (one
+        // IconData kind here) still assigns in the generated object initializer.
+        var result = Run(Stubs + SlotStubs + @"
+namespace Microsoft.UI.Reactor.Core { public abstract record IconData; public record FontIconData(string Glyph) : IconData; }
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""HeaderIcon"")]
+public partial record SlotControlElement
+{
+    public Microsoft.UI.Reactor.Core.FontIconData? HeaderIcon { get; init; }
+}
+");
+        var src = WrapperFor(result, "SlotControlElement");
+
+        Assert.Contains("global::Microsoft.UI.Reactor.Core.FontIconData? headerIcon = null", src);
+        Assert.Contains("HeaderIcon = headerIcon", src);
+        Assert.Contains("var __child = ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(e.HeaderIcon));", src);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapElementSlot_IconProperty_Declared_As_Element_Keeps_An_Element_Slot()
+    {
+        // The escape hatch: a record that declares the slot as Element? mounts a custom icon
+        // element. The generator neither redeclares it nor builds an Icon, and the factory
+        // takes the declared type.
+        var result = Run(Stubs + SlotStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""HeaderIcon"")]
+public partial record SlotControlElement
+{
+    public Microsoft.UI.Reactor.Core.Element? HeaderIcon { get; init; }
+}
+");
+        var src = WrapperFor(result, "SlotControlElement");
+
+        Assert.DoesNotContain("HeaderIcon { get; init; }", src);
         Assert.Contains("global::Microsoft.UI.Reactor.Core.Element? headerIcon = null", src);
         Assert.Contains("HeaderIcon = headerIcon", src);
-
-        // ImperativeBridged mount/reconcile with a hard cast to the narrow control type.
-        Assert.Contains(".ImperativeBridged(", src);
-        Assert.Contains("unmount: static (ctx, c) =>", src);
-        // The slot tracks the child it mounted, so a value written by someone else is never
-        // reconciled, unmounted or cleared.
-        Assert.Contains("private sealed class __HeaderIconSlot", src);
-        Assert.Contains("if (c.GetValue(__HeaderIconSlot.Owned) is global::Microsoft.UI.Xaml.UIElement __owned)", src);
-        // With no mounted child, unmount releases only a local null an empty element wrote.
-        Assert.Contains("if (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(c) is not SlotControlElement __e) return;", src);
-        Assert.Contains("if (__e.HeaderIcon is not null && c.HeaderIcon is null) c.HeaderIcon = null!;", src);
-        Assert.Contains("ctx.Reconciler.UnmountChild(__owned);", src);
-        Assert.Contains("c.SetValue(__HeaderIconSlot.Owned, __child);", src);
-        Assert.Contains("c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__child!;", src);
+        Assert.Contains("var __child = ctx.MountChild(e.HeaderIcon);", src);
         Assert.Contains("var __next = ctx.ReconcileChild(__owned is null ? null : __o.HeaderIcon, __n.HeaderIcon, __owned);", src);
-        Assert.Contains("if (!ReferenceEquals(c.HeaderIcon, __next)) c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__next!;", src);
+        Assert.DoesNotContain("Factories.Icon", src);
 
-        // Explicit removal: when the new slot is null but the old was not, the child is
-        // unmounted and the control property is cleared.
-        Assert.Contains("ctx.ReconcileChild(__o.HeaderIcon, null, __owned);", src);
-        Assert.Contains("if (ReferenceEquals(c.HeaderIcon, __owned)) c.HeaderIcon = null!;", src);
-        // Both-null returns before reading the native owned-child slot.
-        Assert.Contains("if (__o.HeaderIcon is null && __n.HeaderIcon is null) return;", src);
-        Assert.True(src.IndexOf("if (__o.HeaderIcon is null && __n.HeaderIcon is null) return;", StringComparison.Ordinal)
-            < src.IndexOf("var __owned = c.GetValue(__HeaderIconSlot.Owned)", StringComparison.Ordinal));
-        Assert.Contains("if (__owned is not null)", src);
+        Assert.Empty(result.Diagnostics);
+    }
 
-        // The slot's control property is NOT also surfaced as a value prop.
-        Assert.DoesNotContain("c.HeaderIcon = v", src);
+    [Fact]
+    public void WrapElementSlot_Declared_Computed_Slot_Gets_No_Factory_Parameter()
+    {
+        // A get-only member the record computes (e.g. from another property) is still the slot,
+        // but a factory cannot assign it.
+        var result = Run(Stubs + SlotStubs + @"
+namespace Microsoft.UI.Reactor.Core { public abstract record IconData; }
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""HeaderIcon"")]
+public partial record SlotControlElement
+{
+    public Microsoft.UI.Reactor.Core.IconData? HeaderIcon => null;
+}
+");
+        var src = WrapperFor(result, "SlotControlElement");
+
+        Assert.DoesNotContain("headerIcon", src);
+        Assert.Contains("var __child = ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(e.HeaderIcon));", src);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapElementSlot_DescriptorOnly_IconData_Member_Is_An_Icon_Slot()
+    {
+        // A descriptor-only record opts in by declaring the slot as IconData?. Badge is not an
+        // IconElement, so only the declared type can make this an icon slot.
+        var result = Run(Stubs + SlotStubs + @"
+namespace Microsoft.UI.Reactor.Core { public abstract record Element; public abstract record IconData; }
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(App.SlotControl))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""Icon"", ControlProperty = ""Badge"")]
+public partial record SlotControlElement(Microsoft.UI.Reactor.Core.IconData? Icon) : Microsoft.UI.Reactor.Core.Element
+{
+    public Microsoft.UI.Reactor.Core.Element? Content { get; init; }
+}
+");
+        var src = DescriptorFor(result, "SlotControlElement");
+
+        Assert.Contains("var __child = ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(e.Icon));", src);
+        Assert.Contains("c.Badge = (global::Microsoft.UI.Xaml.FrameworkElement)__child!;", src);
+        Assert.Contains("global::System.Object.Equals(__o.Icon, __n.Icon)", src);
 
         Assert.Empty(result.Diagnostics);
     }
@@ -1955,18 +2107,18 @@ public partial record DpSlotControlElement;
     public void WrapElementSlot_ControlPropertyMapping_Writes_TargetProperty()
     {
         // ControlProperty renames the element-facing slot relative to the control
-        // property it writes: element prop `Glyph` -> control `HeaderIcon`.
+        // property it writes: element prop `Marker` -> control `Badge`.
         var result = Run(Stubs + SlotStubs + @"
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
-[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""Glyph"", ControlProperty = ""HeaderIcon"")]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""Marker"", ControlProperty = ""Badge"")]
 public partial record SlotControlElement;
 ");
         var src = WrapperFor(result, "SlotControlElement");
 
-        Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? Glyph { get; init; }", src);
-        Assert.Contains("var __child = ctx.MountChild(e.Glyph);", src);
-        Assert.Contains("c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__child!;", src);
-        Assert.Contains("var __next = ctx.ReconcileChild(__owned is null ? null : __o.Glyph, __n.Glyph, __owned);", src);
+        Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? Marker { get; init; }", src);
+        Assert.Contains("var __child = ctx.MountChild(e.Marker);", src);
+        Assert.Contains("c.Badge = (global::Microsoft.UI.Xaml.FrameworkElement)__child!;", src);
+        Assert.Contains("var __next = ctx.ReconcileChild(__owned is null ? null : __o.Marker, __n.Marker, __owned);", src);
 
         Assert.Empty(result.Diagnostics);
     }
