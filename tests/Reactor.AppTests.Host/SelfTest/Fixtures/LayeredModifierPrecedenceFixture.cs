@@ -260,6 +260,29 @@ internal static class LayeredModifierPrecedenceFixture
                 return i == 0 ? wrapper.Width(120) : wrapper;
             });
 
+            // Dropping the wrapper's states while hovered, as the target's own (masked) background changes, shows the
+            // wrapper's normal brush, not a stuck hover one (the dropped state's brush is released, #1780).
+            using (var dropReconciler = new Reconciler())
+            {
+                Element Render(int i)
+                {
+                    Element wrapper = Flyout(Button("target", static () => { }).Background(Brushes[i]), TextBlock("flyout")).Background(Brushes[2]);
+                    return i == 0 ? wrapper.InteractionStates(s => s.PointerOver(background: orange)) : wrapper;
+                }
+                var dropInitial = Render(0);
+                var dropButton = (WinUI.Button)dropReconciler.Mount(dropInitial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(dropButton, true);
+                    var entered = ColorOf(dropButton.Background);
+                    dropReconciler.Update(dropInitial, Render(1), dropButton, static () => { });
+                    H.Check("LayeredPrecedence_HoveredWrapperBackground_StatesDroppedTargetChanges",
+                        entered == orange.Color.ToString() && ColorOf(dropButton.Background) == Brushes[2].Color.ToString(),
+                        $"entered={entered} updated={ColorOf(dropButton.Background)}");
+                }
+                finally { dropReconciler.UnmountChild(dropButton); }
+            }
+
             void Run(string name, Func<int, Element> render)
             {
                 Element Hovered(int i) => render(i).InteractionStates(s => s.PointerOver(background: orange));
