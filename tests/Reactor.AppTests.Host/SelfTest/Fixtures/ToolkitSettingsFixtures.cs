@@ -343,6 +343,7 @@ internal sealed class ToolkitSettingsCardClickableFixture(Harness h) : SelfTestF
 
         var reconciler = new Reconciler();
         int clicks = 0, laterClicks = 0;
+        var unmounted = false;
         var current = SettingsCard(header: "Storage", description: "Free up space and manage drives",
             headerIcon: FontIcon("\uEDA2"), onClick: () => clicks++);
         var card = (Wct.SettingsCard)reconciler.Mount(current, ToolkitSettingsTestKit.Noop)!;
@@ -402,10 +403,22 @@ internal sealed class ToolkitSettingsCardClickableFixture(Harness h) : SelfTestF
             ToolkitSettingsTestKit.Invoker(card)?.Invoke();
             H.Check("ToolkitSettings_Clickable_InvokeRunsNativeCommand", finalClicks == 1 && nativeRuns == 1,
                 $"clicks={finalClicks} native={nativeRuns}");
+
+            // A UI Automation client can keep the provider after the card unmounts. Invoking it
+            // then must run neither the Reactor callback nor the native command.
+            var retained = ToolkitSettingsTestKit.Invoker(card);
+            reconciler.UnmountChild(card);
+            unmounted = true;
+            host.Children.Remove(card);
+            await Harness.Render();
+            retained?.Invoke();
+            H.Check("ToolkitSettings_Clickable_InvokeAfterUnmountIsInert",
+                retained is not null && finalClicks == 1 && nativeRuns == 1,
+                $"retained={retained is not null} clicks={finalClicks} native={nativeRuns}");
         }
         finally
         {
-            reconciler.UnmountChild(card);
+            if (!unmounted) reconciler.UnmountChild(card);
             H.SetContent(null);
         }
 

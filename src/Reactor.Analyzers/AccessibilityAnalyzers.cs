@@ -500,7 +500,7 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
                         .Type?.SpecialType == SpecialType.System_String)
                     labeled = true;
             }
-            return labeled;
+            return labeled && !HeaderOverriddenAfter(call);
         }
 
         return ForwardsLabel(context, method.ReducedFrom ?? method.OriginalDefinition, parameterName, depth: 0);
@@ -631,15 +631,57 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
+    /// True when the card a settings factory call builds gets an element header, or loses its
+    /// header, after the call: <c>SettingsCard(header: "x", ...) with { HeaderContent = ... }</c>,
+    /// <c>with { Header = null }</c>, or a fluent <c>.HeaderContent(...)</c>. The element form wins
+    /// over the string, so the content is no longer named from it.
+    /// </summary>
+    private static bool HeaderOverriddenAfter(InvocationExpressionSyntax call)
+    {
+        SyntaxNode node = call;
+        while (true)
+        {
+            switch (node.Parent)
+            {
+                case ParenthesizedExpressionSyntax parenthesized:
+                    node = parenthesized;
+                    continue;
+                case WithExpressionSyntax with when with.Expression == node:
+                    foreach (var assignment in with.Initializer.Expressions.OfType<AssignmentExpressionSyntax>())
+                    {
+                        if (assignment.Left is not IdentifierNameSyntax { Identifier.Text: var property })
+                            continue;
+                        if (property == "HeaderContent" && !IsNullLiteral(assignment.Right))
+                            return true;
+                        if (property == "Header" && IsNullLiteral(assignment.Right))
+                            return true;
+                    }
+                    node = with;
+                    continue;
+                case MemberAccessExpressionSyntax access
+                    when access.Expression == node && access.Parent is InvocationExpressionSyntax fluent:
+                    if (access.Name.Identifier.Text == "HeaderContent")
+                        return true;
+                    node = fluent;
+                    continue;
+                default:
+                    return false;
+            }
+        }
+    }
+
+    /// <summary>
     /// For a container that names its <c>content</c> from one of its own arguments at runtime,
     /// the name of that argument's parameter; otherwise null.
     /// <list type="bullet">
     /// <item>Reactor's <c>FormField(content, label)</c> — <c>ApplyFormFieldAutomation</c> sets the
     /// content's <c>AutomationProperties.Name</c> from the label.</item>
-    /// <item>A <c>[GenerateReactorWrapper]</c> or <c>[GenerateReactorDescriptor]</c> record's
-    /// <c>SettingsCard</c> / <c>SettingsExpander</c> factory for the Community Toolkit control, or
-    /// the factory named after a subclass of it (the generator names a wrapper's factory after the
-    /// wrapped type) — the Toolkit names the content from a string <c>Header</c>.</item>
+    /// <item>The generated factory of a <c>[GenerateReactorWrapper]</c> record for the Community
+    /// Toolkit <c>SettingsCard</c> / <c>SettingsExpander</c>, or for a subclass of either (the
+    /// generator names the factory after the wrapped type) — the generated <c>header</c> parameter
+    /// is written as the native string <c>Header</c>, which the Toolkit names the content from. A
+    /// <c>[GenerateReactorDescriptor]</c> record's factories are hand-written, so what their
+    /// <c>header</c> becomes is unknown and they are not recognized.</item>
     /// </list>
     /// </summary>
     private static string? KnownContainerLabelParameter(IMethodSymbol method)
@@ -652,11 +694,11 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
         {
             foreach (var attribute in type.GetAttributes())
             {
-                if (attribute.AttributeClass?.Name is "GenerateReactorWrapperAttribute" or "GenerateReactorDescriptorAttribute"
+                if (attribute.AttributeClass?.Name == "GenerateReactorWrapperAttribute"
                     && attribute.ConstructorArguments.Length > 0
                     && attribute.ConstructorArguments[0].Value is ITypeSymbol wrapped
-                    && ToolkitSettingsAncestor(wrapped) is { } toolkitName
-                    && (method.Name == toolkitName || method.Name == wrapped.Name))
+                    && method.Name == wrapped.Name
+                    && IsToolkitSettingsControl(wrapped))
                     return "header";
             }
         }
@@ -664,20 +706,18 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// The simple name of the Community Toolkit <c>SettingsCard</c> or <c>SettingsExpander</c> that
-    /// <paramref name="type"/> is or derives from; otherwise null.
+    /// True when <paramref name="type"/> is or derives from the Community Toolkit
+    /// <c>SettingsCard</c> or <c>SettingsExpander</c>.
     /// </summary>
-    private static string? ToolkitSettingsAncestor(ITypeSymbol type)
+    private static bool IsToolkitSettingsControl(ITypeSymbol type)
     {
         for (ITypeSymbol? t = type; t is not null; t = t.BaseType)
         {
-            switch (t.ToDisplayString())
-            {
-                case "CommunityToolkit.WinUI.Controls.SettingsCard": return "SettingsCard";
-                case "CommunityToolkit.WinUI.Controls.SettingsExpander": return "SettingsExpander";
-            }
+            if (t.ToDisplayString() is "CommunityToolkit.WinUI.Controls.SettingsCard"
+                or "CommunityToolkit.WinUI.Controls.SettingsExpander")
+                return true;
         }
-        return null;
+        return false;
     }
 
     /// <summary>

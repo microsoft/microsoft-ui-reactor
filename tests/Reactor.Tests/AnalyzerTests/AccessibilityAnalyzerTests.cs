@@ -428,7 +428,14 @@ public sealed class GenerateReactorDescriptorAttribute : Attribute
 [GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
 public partial record SettingsCardElement : Element
 {
+    public Element HeaderContent { get; init; }
     public static SettingsCardElement SettingsCard(string description = null, string header = null, Element content = null, Element headerContent = null) => null;
+}
+
+public static class SettingsCardElementExtensions
+{
+    public static SettingsCardElement HeaderContent(this SettingsCardElement e, Element value) => e;
+    public static SettingsCardElement Margin(this SettingsCardElement e, double value) => e;
 }
 
 [GenerateReactorWrapper(typeof(MySettingsCard))]
@@ -598,18 +605,32 @@ class C
 }");
 
     /// <summary>
-    /// A hand-written record that generates only its descriptor names its content the same way,
-    /// including when it wraps its own subclass of the Toolkit card; the factory name must match
-    /// the Toolkit control the record wraps.
+    /// A string header set by the factory no longer names the content once the element form
+    /// replaces it after the call, or the header is cleared.
     /// </summary>
     [Fact]
-    public Task Toolkit_Settings_Descriptor_Records_Header_Names_Their_Content() => VerifyAsync(@"
+    public Task Toolkit_SettingsCard_Header_Overridden_After_The_Factory_Does_Not_Name_Its_Content() => VerifyAsync(@"
 class C
 {
     Element M() => VStack(
-        DescribedCardElement.SettingsCard(""Wi-Fi"", content: ToggleSwitch()),
-        DescribedCardElement.SettingsCard(TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
-        DescribedExpanderElement.SettingsExpander(""Display"", content: ToggleSwitch()),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).Margin(4),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()) with { HeaderContent = null },
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}) with { HeaderContent = TextBlock(""Rich"") },
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}) with { Header = null },
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}).Margin(4).HeaderContent(TextBlock(""Rich"")));
+}");
+
+    /// <summary>
+    /// A descriptor-only record's factories are hand-written, so the analyzer can't tell what their
+    /// header becomes and keeps reporting the content, whatever the record wraps.
+    /// </summary>
+    [Fact]
+    public Task Toolkit_Settings_Descriptor_Records_Are_Not_Trusted_To_Name_Their_Content() => VerifyAsync(@"
+class C
+{
+    Element M() => VStack(
+        DescribedCardElement.SettingsCard(""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        DescribedExpanderElement.SettingsExpander(""Display"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
         MislabeledElement.SettingsCard(""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}));
 }");
 

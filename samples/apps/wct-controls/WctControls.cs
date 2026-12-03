@@ -59,6 +59,9 @@ internal sealed partial class InvokableSettingsCardAutomationPeer(SettingsCard o
         if (!IsEnabled())
             throw new System.Runtime.InteropServices.COMException("The settings card is not enabled.", UiaElementNotEnabled);
         if (Owner is not SettingsCard { IsClickEnabled: true } card) return;
+        // A client can keep this provider after the card unmounts, and Reactor leaves the element
+        // tag in place. An unmounted card is out of the live tree, where a click can't reach it either.
+        if (!card.IsLoaded) return;
         RaiseAutomationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.InvokePatternOnInvoked);
         // Same dispatch as the generated Click handler: OnClick wins, otherwise the Reactor command.
         // Invoke can't raise ButtonBase.Click, so other Click subscribers (a .Set(c => c.Click += ...)
