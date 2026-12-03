@@ -71,7 +71,7 @@ internal static class InferredSlotFixtures
             H.Check("InferredSlots_ActionIconReleased", !ReferenceEquals(styled, actionIcon) &&
                 card.ReadLocalValue(SettingsCard.ActionIconProperty) == Microsoft.UI.Xaml.DependencyProperty.UnsetValue);
             // The remount check below only guards the GetValue read while this holds.
-            H.Check("InferredSlots_StyleActionIconIsNotIconElement", styled is not null and not IconElement);
+            H.Check("InferredSlots_StyleActionIconIsNotIconElement", styled is not null and not Microsoft.UI.Xaml.Controls.IconElement);
 
             // Re-adding the icon over that style value must not read it through the typed getter.
             H.ClickButton("AdvanceInferred");
