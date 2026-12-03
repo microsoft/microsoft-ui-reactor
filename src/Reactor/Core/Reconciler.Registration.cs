@@ -244,14 +244,22 @@ public sealed partial class Reconciler
         _v1Handlers.AddForDerivedTypes(typeof(TBase), new V1Protocol.V1DecoratorHandlerAdapter<TBase>(handler));
     }
 
-    // Borders whose built-in BorderElement descriptor already released or replaced a removed
-    // Background modifier in the current update; Update consumes the mark before ApplyModifiers.
-    private readonly HashSet<UIElement> _backgroundRemovalHandled = new(ReferenceEqualityComparer.Instance);
+    // Borders and Canvases whose built-in descriptor already released or replaced a removed
+    // Background or BorderBrush modifier in the current update; Update consumes the mark before
+    // ApplyModifiers.
+    private readonly Dictionary<UIElement, ModifierRemovalHandled> _modifierRemovalHandled = new(ReferenceEqualityComparer.Instance);
 
-    internal void MarkBackgroundRemovalHandled(UIElement control) => _backgroundRemovalHandled.Add(control);
+    [Flags]
+    internal enum ModifierRemovalHandled { None = 0, Background = 1, BorderBrush = 2 }
+
+    internal void MarkModifierRemovalHandled(UIElement control, ModifierRemovalHandled handled)
+    {
+        if (handled == ModifierRemovalHandled.None) return;
+        _modifierRemovalHandled[control] = _modifierRemovalHandled.GetValueOrDefault(control) | handled;
+    }
 
     // Test seam: marks still held after an update (always 0 once Update returns or throws).
-    internal int BackgroundRemovalMarkCount => _backgroundRemovalHandled.Count;
+    internal int ModifierRemovalMarkCount => _modifierRemovalHandled.Count;
 
     internal interface ITypeRegistration
     {
