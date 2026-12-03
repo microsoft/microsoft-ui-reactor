@@ -37769,19 +37769,10 @@ reads these.
 ```csharp
 public UIElement? Mount(Element element, Action requestRerender)
 {
-    var modifierTarget = element;
-    // Unwrap legacy ModifiedElement (backward compat)
     ElementModifiers? modifiers = element.Modifiers;
-    if (element is ModifiedElement mod)
-    {
-        modifiers = mod.WrappedModifiers;
-        if (mod.Inner.Modifiers is not null)
-            modifiers = modifiers.Merge(mod.Inner.Modifiers);
-        element = mod.Inner;
-    }
 ```
 
-`Mount` unwraps modifiers, enters the context/theme scopes, and then
+`Mount` reads the element's modifiers, enters the context/theme scopes, and then
 resolves the element through four dispatch arms: per-host `_v1Handlers`,
 per-host `_typeRegistry`, the global `ControlRegistry`, and finally a
 small switch for composition primitives. Built-in and custom WinUI
@@ -66332,21 +66323,6 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 | --- | --- | --- | --- |
 | `Dependencies` | `object?[]?` | `null` |  |
 | `RenderFunc` | `Func<RenderContext, Element>` |  |  |
-
-## `ModifiedElement` [#modifiedelement]
-
-Wraps any element with layout modifiers (margin, alignment, size, etc.). Kept for backward compatibility. New code stores modifiers inline on Element.Modifiers.
-
-```csharp
-public record ModifiedElement(Element Inner, ElementModifiers WrappedModifiers) : Element
-```
-
-Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-reactor/main/reference/elements/Element).
-
-| Property | Type | Description |
-| --- | --- | --- |
-| `Inner` | [`Element`](/microsoft-ui-reactor/main/reference/elements/Element) |  |
-| `WrappedModifiers` | [`ElementModifiers`](/microsoft-ui-reactor/main/reference/modifiers/ElementModifiers) |  |
 
 ## `SemanticElement` [#semanticelement]
 

@@ -168,21 +168,6 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 | `Dependencies` | `object?[]?` | `null` |  |
 | `RenderFunc` | `Func<RenderContext, Element>` |  |  |
 
-## `ModifiedElement` [#modifiedelement]
-
-Wraps any element with layout modifiers (margin, alignment, size, etc.). Kept for backward compatibility. New code stores modifiers inline on Element.Modifiers.
-
-```csharp
-public record ModifiedElement(Element Inner, ElementModifiers WrappedModifiers) : Element
-```
-
-Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-reactor/main/reference/elements/Element).
-
-| Property | Type | Description |
-| --- | --- | --- |
-| `Inner` | [`Element`](/microsoft-ui-reactor/main/reference/elements/Element) |  |
-| `WrappedModifiers` | [`ElementModifiers`](/microsoft-ui-reactor/main/reference/modifiers/ElementModifiers) |  |
-
 ## `SemanticElement` [#semanticelement]
 
 Wraps a child element in a SemanticPanel that provides custom automation semantics to screen readers. This solves the problem where Reactor components can't override OnCreateAutomationPeer().
