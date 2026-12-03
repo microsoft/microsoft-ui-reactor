@@ -81,11 +81,11 @@ public sealed partial class WrapperGenerator
         if (elementBase is not null)
         {
             for (INamedTypeSymbol? t = elementBase; t is not null; t = t.BaseType)
-                foreach (var m in t.GetMembers())
-                    if (m is IMethodSymbol { MethodKind: MethodKind.Ordinary }
-                        || (m is IPropertySymbol { Type.TypeKind: TypeKind.Delegate })
-                        || (m is IFieldSymbol { Type.TypeKind: TypeKind.Delegate }))
-                        reserved.Add(m.Name);
+                reserved.UnionWith(t.GetMembers()
+                    .Where(static m => m is IMethodSymbol { MethodKind: MethodKind.Ordinary }
+                        or IPropertySymbol { Type.TypeKind: TypeKind.Delegate }
+                        or IFieldSymbol { Type.TypeKind: TypeKind.Delegate })
+                    .Select(static m => m.Name));
         }
         foreach (var p in props.Where(static p => p.Controlled)) reserved.Add("On" + p.Name + "Changed");
         foreach (var e in events) reserved.Add("On" + e.Name);
@@ -97,7 +97,9 @@ public sealed partial class WrapperGenerator
 
         void Add(string name, string member, string parameterType, string parameterName, string value, string summary)
         {
-            var reason = core.Contains(name) ? "a core Reactor modifier"
+            // A member cannot share its enclosing type's name (CS0542).
+            var reason = name == className ? $"the name of the generated class '{className}'"
+                : core.Contains(name) ? "a core Reactor modifier"
                 : reserved.Contains(name) ? "already a member of the record"
                 : taken.Contains(name) ? "already used by another generated modifier"
                 : ExistingMember(name);
@@ -189,6 +191,9 @@ public sealed partial class WrapperGenerator
         // An author-declared `static partial class {Element}Extensions` merges with this one
         // (and keeps its own accessibility); any other type of that name would collide.
         var accessibility = element.DeclaredAccessibility == Accessibility.Public ? "public " : "internal ";
+        // The methods never outgrow the record they take and return, even when an author's
+        // public half of the class sets the class's accessibility (CS0050/CS0051).
+        var memberAccessibility = accessibility.Trim();
         if (compilation.Assembly.GetTypeByMetadataName(metadataName) is { } existing)
         {
             var mergeable = existing is { TypeKind: TypeKind.Class, IsStatic: true }
@@ -214,7 +219,7 @@ public sealed partial class WrapperGenerator
             sb.AppendLine($"    /// <summary>{m.Summary}</summary>");
             // A bool flag defaults to true, like the built-in `.IsEnabled()`.
             var defaultValue = m.ParameterType == "bool" ? " = true" : "";
-            sb.AppendLine($"    public static {element.Name} {m.Name}(this {element.Name} element, {m.ParameterType} {m.ParameterName}{defaultValue})");
+            sb.AppendLine($"    {memberAccessibility} static {element.Name} {m.Name}(this {element.Name} element, {m.ParameterType} {m.ParameterName}{defaultValue})");
             sb.AppendLine($"        => element with {{ {m.Member} = {m.Value} }};");
         }
         sb.AppendLine("}");

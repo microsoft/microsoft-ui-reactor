@@ -950,20 +950,14 @@ internal static class WrapperModifiers
             {
                 var ns = pending.Pop();
                 foreach (var child in ns.GetNamespaceMembers()) pending.Push(child);
-                foreach (var type in ns.GetTypeMembers())
-                {
-                    if (!type.IsStatic || !type.MightContainExtensionMethods) continue;
-                    foreach (var member in type.GetMembers())
-                    {
-                        if (member is IMethodSymbol { IsExtensionMethod: true } method
-                            && method.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal
-                            && method.Parameters.Length > 0
-                            && AppliesToAnyElement(method.Parameters[0].Type, element))
-                        {
-                            names.Add(method.Name);
-                        }
-                    }
-                }
+                var methods = ns.GetTypeMembers()
+                    .Where(static type => type.IsStatic && type.MightContainExtensionMethods)
+                    .SelectMany(static type => type.GetMembers().OfType<IMethodSymbol>())
+                    .Where(method => method.IsExtensionMethod
+                        && method.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal
+                        && method.Parameters.Length > 0
+                        && AppliesToAnyElement(method.Parameters[0].Type, element));
+                foreach (var method in methods) names.Add(method.Name);
             }
             return names.ToImmutable();
         });

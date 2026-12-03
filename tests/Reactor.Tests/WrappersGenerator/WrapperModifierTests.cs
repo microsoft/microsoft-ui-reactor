@@ -297,6 +297,40 @@ public class WrapperModifierTests
     }
 
     [Fact]
+    public void InternalRecord_MergedIntoAPublicHalf_KeepsItsModifiersInternal()
+    {
+        // The author's public half sets the class's accessibility; the generated methods must
+        // not expose the internal record (CS0050/CS0051), which Run's compile check catches.
+        var (result, _) = Run(Control + """
+            namespace Local
+            {
+                [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(TestCard), RegisterAssembly = false)]
+                internal partial record TestCardElement;
+                public static partial class TestCardElementExtensions { }
+            }
+            """);
+
+        Assert.Contains("internal static TestCardElement Header(this TestCardElement element, string? value)", WrapperSource(result));
+    }
+
+    [Fact]
+    public void SlotNamedLikeTheGeneratedClass_IsSkipped()
+    {
+        // A member cannot share its enclosing type's name (CS0542).
+        var (result, _) = Run(Control + """
+            namespace Local
+            {
+                [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(TestCard), RegisterAssembly = false)]
+                [Microsoft.UI.Reactor.Wrappers.WrapElementSlot("TestCardElementExtensions", ControlProperty = "Footer")]
+                public partial record TestCardElement;
+            }
+            """);
+
+        Assert.DoesNotContain("TestCardElement TestCardElementExtensions(this", WrapperSource(result));
+        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN022" && d.GetMessage().Contains("the name of the generated class"));
+    }
+
+    [Fact]
     public void GenerateModifiersFalse_EmitsNoModifiersAndNoDiagnostics()
     {
         var (result, _) = Run(Control + """
