@@ -420,7 +420,7 @@ internal sealed class HeaderedContentPage : Component
     public override Element Render() =>
         Gallery.Page(
             "HeaderedContentControl",
-            "A ContentControl with a Header (an object? value prop) above its single content child.",
+            "A ContentControl with a Header (text or an element) above its single content child.",
             HeaderedContentControlElement.HeaderedContentControl(
                 header: "Shipping address",
                 content: Border(
