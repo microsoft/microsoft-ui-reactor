@@ -799,6 +799,11 @@ internal static class SelfTestFixtureRegistry
         ("WrapElementSlot_CtorDefaultLeavesForeignValue", static harness => new WrapElementSlotCtorDefaultFixtures.LeavesForeignValue(harness)),
         ("WrapElementSlot_CtorDefaultRestoresSetterValue", static harness => new WrapElementSlotCtorDefaultFixtures.RestoresSetterValue(harness)),
         ("WrapElementSlot_CtorDefaultClearsWhenReparented", static harness => new WrapElementSlotCtorDefaultFixtures.ClearsWhenDefaultReparented(harness)),
+        ("WrapElementSlot_CtorDefaultRetakesOverForeignValue", static harness => new WrapElementSlotCtorDefaultFixtures.RetakesOverForeignValue(harness)),
+        ("WrapElementSlot_CtorDefaultEmptySuppresses", static harness => new WrapElementSlotCtorDefaultFixtures.EmptySuppressesDefault(harness)),
+        ("WrapElementSlot_CtorDefaultEmptyLeavesExternalClear", static harness => new WrapElementSlotCtorDefaultFixtures.EmptyLeavesExternalClear(harness)),
+        ("WrapElementSlot_CtorDefaultTextSlot", static harness => new WrapElementSlotCtorDefaultFixtures.TextSlotRestoresDefault(harness)),
+        ("WrapElementSlot_CtorDefaultTemplatedPresenter", static harness => new WrapElementSlotCtorDefaultFixtures.TemplatedControlRestoresPresentedDefault(harness)),
         ("TabViewFill_ToggleFillContentArea", static harness => new TabViewFillContentAreaFixtures.ToggleFillContentArea(harness)),
         ("TabViewFill_ExplicitAlignmentWins", static harness => new TabViewFillContentAreaFixtures.ExplicitAlignmentWins(harness)),
         // Modifier and event handler tests

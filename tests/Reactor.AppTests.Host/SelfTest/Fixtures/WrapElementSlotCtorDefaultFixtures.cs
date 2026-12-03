@@ -36,6 +36,65 @@ public sealed partial class CtorDefaultBadgeControl : FrameworkElement
 [WrapElementSlot("BadgeContent", ControlProperty = "Badge")]
 public partial record CtorDefaultBadgeElement;
 
+/// <summary>A text-or-element slot over the same dependency property.</summary>
+[GenerateReactorWrapper(typeof(CtorDefaultBadgeControl), AutoDiscover = false, RegisterAssembly = false)]
+[WrapElementSlot("BadgeContent", ControlProperty = "Badge", TextProperty = "BadgeText")]
+public partial record CtorDefaultTextBadgeElement;
+
+/// <summary>
+/// A templated control that presents its constructor default through a
+/// <see cref="ContentPresenter"/>, as Toolkit <c>SettingsCard</c> presents <c>ActionIcon</c>.
+/// </summary>
+public sealed partial class CtorDefaultPresentedControl : Control
+{
+    public static readonly DependencyProperty BadgeProperty = DependencyProperty.Register(
+        nameof(Badge), typeof(object), typeof(CtorDefaultPresentedControl), new PropertyMetadata(null, OnBadgeChanged));
+
+    private const string TemplateXaml =
+        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' "
+        + "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Control'>"
+        + "<ContentPresenter x:Name='BadgePresenter'/></ControlTemplate>";
+
+    private ContentPresenter? _presenter;
+
+    public CtorDefaultPresentedControl()
+    {
+        Template = (ControlTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(TemplateXaml);
+        DefaultBadge = new TextBlock { Text = "presented-default" };
+        Badge = DefaultBadge;
+    }
+
+    public object? Badge
+    {
+        get => GetValue(BadgeProperty);
+        set => SetValue(BadgeProperty, value);
+    }
+
+    /// <summary>The local value the constructor wrote.</summary>
+    public TextBlock DefaultBadge { get; }
+
+    /// <summary>The template's presenter, once the template is applied.</summary>
+    public ContentPresenter? Presenter => _presenter;
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+        _presenter = GetTemplateChild("BadgePresenter") as ContentPresenter;
+        if (_presenter is not null)
+            _presenter.Content = Badge;
+    }
+
+    private static void OnBadgeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (((CtorDefaultPresentedControl)d)._presenter is { } presenter)
+            presenter.Content = e.NewValue;
+    }
+}
+
+[GenerateReactorWrapper(typeof(CtorDefaultPresentedControl), AutoDiscover = false, RegisterAssembly = false)]
+[WrapElementSlot("BadgeContent", ControlProperty = "Badge")]
+public partial record CtorDefaultPresentedElement;
+
 /// <summary>
 /// A dependency-property-backed <c>[WrapElementSlot]</c> gives back the local value the
 /// property held before the slot first wrote it (issue #1796).
@@ -45,7 +104,10 @@ internal static class WrapElementSlotCtorDefaultFixtures
     private static CtorDefaultBadgeElement Badge(Element? content) =>
         CtorDefaultBadgeElement.CtorDefaultBadgeControl(badgeContent: content);
 
-    /// <summary>Removing the slot element and unmounting both restore the constructor default.</summary>
+    /// <summary>
+    /// Removing the slot element and unmounting both restore the constructor default. A child
+    /// the slot replaces while it holds the property is not snapshotted.
+    /// </summary>
     internal class RestoresConstructorDefault(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
@@ -57,10 +119,11 @@ internal static class WrapElementSlotCtorDefaultFixtures
                 Element? content = phase switch
                 {
                     0 => TextBlock("owned-1"),
-                    2 => TextBlock("owned-2"),
+                    1 => Button("owned-b", () => { }),
+                    3 => TextBlock("owned-2"),
                     _ => null,
                 };
-                Element body = phase < 3 ? Badge(content) : TextBlock("gone");
+                Element body = phase < 4 ? Badge(content) : TextBlock("gone");
                 return VStack(Button("AdvanceCtorDefault", () => set(phase + 1)), body);
             });
 
@@ -73,17 +136,23 @@ internal static class WrapElementSlotCtorDefaultFixtures
             var ctorDefault = control.DefaultBadge;
             H.Check("SlotCtorDefault_SlotWins", control.Badge is TextBlock { Text: "owned-1" });
 
-            // Phase 1: slot element removed, so the constructor's local value comes back.
+            // Phase 1: the slot's child is replaced by one of another type while it holds the
+            // property; that second write must not snapshot the slot's own first child.
+            H.ClickButton("AdvanceCtorDefault");
+            await Harness.Render();
+            H.Check("SlotCtorDefault_ChildReplaced", control.Badge is Microsoft.UI.Xaml.Controls.Button);
+
+            // Phase 2: slot element removed, so the constructor's local value comes back.
             H.ClickButton("AdvanceCtorDefault");
             await Harness.Render();
             H.Check("SlotCtorDefault_RestoredAfterRemoval", ReferenceEquals(control.Badge, ctorDefault));
 
-            // Phase 2: a new slot element mounts over it again.
+            // Phase 3: a new slot element mounts over it again.
             H.ClickButton("AdvanceCtorDefault");
             await Harness.Render();
             H.Check("SlotCtorDefault_Remounted", control.Badge is TextBlock { Text: "owned-2" });
 
-            // Phase 3: the control unmounts while the slot still holds the property.
+            // Phase 4: the control unmounts while the slot still holds the property.
             H.ClickButton("AdvanceCtorDefault");
             await Harness.Render();
             H.Check("SlotCtorDefault_RestoredAfterUnmount", ReferenceEquals(control.Badge, ctorDefault));
@@ -219,6 +288,213 @@ internal static class WrapElementSlotCtorDefaultFixtures
             {
                 root.Children.Remove(elsewhere);
             }
+        }
+    }
+
+    /// <summary>
+    /// When the slot writes its child back over another writer's value (a re-render while it
+    /// holds the property), it remembers that value and gives it back on release.
+    /// </summary>
+    internal class RetakesOverForeignValue(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                return VStack(
+                    Button("AdvanceCtorRetake", () => set(phase + 1)),
+                    TextBlock($"phase {phase}"),
+                    Badge(phase < 2 ? TextBlock("owned") : null));
+            });
+
+            await Harness.Render();
+
+            var control = H.FindControl<CtorDefaultBadgeControl>(_ => true);
+            H.Check("SlotCtorRetake_Mounted", control is not null);
+            if (control is null)
+                return;
+
+            var foreign = new TextBlock { Text = "foreign" };
+            control.Badge = foreign;
+
+            // Phase 1: a re-render; the slot writes its child back over the foreign value.
+            H.ClickButton("AdvanceCtorRetake");
+            await Harness.Render();
+            H.Check("SlotCtorRetake_SlotRewrote", control.Badge is TextBlock { Text: "owned" });
+
+            // Phase 2: released, it gives back the value it wrote over, not the constructor default.
+            H.ClickButton("AdvanceCtorRetake");
+            await Harness.Render();
+            H.Check("SlotCtorRetake_RestoresOverwrittenValue", ReferenceEquals(control.Badge, foreign));
+        }
+    }
+
+    /// <summary>
+    /// <c>Empty()</c> suppresses the default while it is set; removing it, or unmounting, puts
+    /// the default back.
+    /// </summary>
+    internal class EmptySuppressesDefault(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                Element body = phase < 3 ? Badge(phase == 1 ? null : Empty()) : TextBlock("gone");
+                return VStack(Button("AdvanceCtorEmpty", () => set(phase + 1)), body);
+            });
+
+            await Harness.Render();
+
+            var control = H.FindControl<CtorDefaultBadgeControl>(_ => true);
+            H.Check("SlotCtorEmpty_Mounted", control is not null);
+            if (control is null)
+                return;
+            var ctorDefault = control.DefaultBadge;
+            H.Check("SlotCtorEmpty_Suppressed", control.Badge is null);
+
+            H.ClickButton("AdvanceCtorEmpty");
+            await Harness.Render();
+            H.Check("SlotCtorEmpty_RestoredAfterRemoval", ReferenceEquals(control.Badge, ctorDefault));
+
+            H.ClickButton("AdvanceCtorEmpty");
+            await Harness.Render();
+            H.Check("SlotCtorEmpty_SuppressedAgain", control.Badge is null);
+
+            H.ClickButton("AdvanceCtorEmpty");
+            await Harness.Render();
+            H.Check("SlotCtorEmpty_RestoredAfterUnmount", ReferenceEquals(control.Badge, ctorDefault));
+        }
+    }
+
+    /// <summary>
+    /// After another writer clears the local null an <c>Empty()</c> element wrote, removing the
+    /// element leaves the property cleared instead of bringing the default back.
+    /// </summary>
+    internal class EmptyLeavesExternalClear(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                return VStack(
+                    Button("AdvanceCtorEmptyClear", () => set(phase + 1)),
+                    Badge(phase == 0 ? Empty() : null));
+            });
+
+            await Harness.Render();
+
+            var control = H.FindControl<CtorDefaultBadgeControl>(_ => true);
+            H.Check("SlotCtorEmptyClear_Mounted", control is not null);
+            if (control is null)
+                return;
+
+            control.ClearValue(CtorDefaultBadgeControl.BadgeProperty);
+            H.Check("SlotCtorEmptyClear_Precondition", control.Badge is null
+                && control.ReadLocalValue(CtorDefaultBadgeControl.BadgeProperty) == DependencyProperty.UnsetValue);
+
+            H.ClickButton("AdvanceCtorEmptyClear");
+            await Harness.Render();
+            H.Check("SlotCtorEmptyClear_NotResurrected",
+                control.ReadLocalValue(CtorDefaultBadgeControl.BadgeProperty) == DependencyProperty.UnsetValue);
+        }
+    }
+
+    /// <summary>A text-or-element slot restores the default after both its text and its element.</summary>
+    internal class TextSlotRestoresDefault(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                var badge = phase switch
+                {
+                    0 => CtorDefaultTextBadgeElement.CtorDefaultBadgeControl(badgeText: "t1"),
+                    1 => CtorDefaultTextBadgeElement.CtorDefaultBadgeControl(badgeContent: TextBlock("owned")),
+                    2 => CtorDefaultTextBadgeElement.CtorDefaultBadgeControl(badgeText: "t2"),
+                    3 => CtorDefaultTextBadgeElement.CtorDefaultBadgeControl(),
+                    _ => CtorDefaultTextBadgeElement.CtorDefaultBadgeControl(badgeText: "t3"),
+                };
+                Element body = phase < 5 ? badge : TextBlock("gone");
+                return VStack(Button("AdvanceCtorText", () => set(phase + 1)), body);
+            });
+
+            await Harness.Render();
+
+            var control = H.FindControl<CtorDefaultBadgeControl>(_ => true);
+            H.Check("SlotCtorText_Mounted", control is not null);
+            if (control is null)
+                return;
+            var ctorDefault = control.DefaultBadge;
+            H.Check("SlotCtorText_TextWritten", control.Badge as string == "t1");
+
+            H.ClickButton("AdvanceCtorText");
+            await Harness.Render();
+            H.Check("SlotCtorText_ElementWins", control.Badge is TextBlock { Text: "owned" });
+
+            H.ClickButton("AdvanceCtorText");
+            await Harness.Render();
+            H.Check("SlotCtorText_TextAgain", control.Badge as string == "t2");
+
+            H.ClickButton("AdvanceCtorText");
+            await Harness.Render();
+            H.Check("SlotCtorText_RestoredAfterTextRemoved", ReferenceEquals(control.Badge, ctorDefault));
+
+            H.ClickButton("AdvanceCtorText");
+            await Harness.Render();
+            H.Check("SlotCtorText_TextRetaken", control.Badge as string == "t3");
+
+            H.ClickButton("AdvanceCtorText");
+            await Harness.Render();
+            H.Check("SlotCtorText_RestoredAfterUnmount", ReferenceEquals(control.Badge, ctorDefault));
+        }
+    }
+
+    /// <summary>
+    /// A default the control's template presented is released by the presenter when the slot
+    /// replaces it, so removing the slot element presents the default again.
+    /// </summary>
+    internal class TemplatedControlRestoresPresentedDefault(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                return VStack(
+                    Button("AdvanceCtorPresented", () => set(phase + 1)),
+                    CtorDefaultPresentedElement.CtorDefaultPresentedControl(
+                        badgeContent: phase == 1 ? TextBlock("owned") : null));
+            });
+
+            await Harness.Render();
+
+            var control = H.FindControl<CtorDefaultPresentedControl>(_ => true);
+            H.Check("SlotCtorPresented_Mounted", control is not null);
+            if (control is null)
+                return;
+            var ctorDefault = control.DefaultBadge;
+            H.Check("SlotCtorPresented_Precondition", control.Presenter is { } p0
+                && ReferenceEquals(VisualTreeHelper.GetParent(ctorDefault), p0));
+
+            H.ClickButton("AdvanceCtorPresented");
+            await Harness.Render();
+            H.Check("SlotCtorPresented_SlotPresented", control.Badge is TextBlock { Text: "owned" }
+                && VisualTreeHelper.GetParent(ctorDefault) is null);
+
+            H.ClickButton("AdvanceCtorPresented");
+            await Harness.Render();
+            H.Check("SlotCtorPresented_Restored", ReferenceEquals(control.Badge, ctorDefault));
+            H.Check("SlotCtorPresented_PresentedAgain", control.Presenter is { } p2
+                && ReferenceEquals(VisualTreeHelper.GetParent(ctorDefault), p2));
         }
     }
 }

@@ -1950,11 +1950,12 @@ public partial record DpSlotControlElement;
         Assert.Contains("\"ReactorDefaultBannerContent\", typeof(object), typeof(__BannerContentSlot)", src);
         Assert.Contains("\"ReactorHoldsBannerContent\", typeof(bool), typeof(__BannerContentSlot)", src);
 
-        // Take: the first write snapshots the local value (not a binding); mount always re-snapshots.
+        // Take: the first write snapshots the local value, a binding as its Binding (read through
+        // GetBindingExpression, which NativeAOT projects reliably); mount always re-snapshots.
         Assert.Contains("internal static void Take(global::App.DpSlotControl c, bool mount = false)", src);
         Assert.Contains("if (!mount && (bool)c.GetValue(Holds)) return;", src);
         Assert.Contains($"var __local = c.ReadLocalValue({dp});", src);
-        Assert.Contains($"if (__local != {unset} && __local is not global::Microsoft.UI.Xaml.Data.BindingExpressionBase) c.SetValue(Default, __local);", src);
+        Assert.Contains($"if (__local != {unset}) c.SetValue(Default, __local is null ? null : (object?)c.GetBindingExpression({dp})?.ParentBinding ?? __local);", src);
         Assert.Contains("else if (mount) c.ClearValue(Default);", src);
 
         // Release: drops the snapshot, and only while the value is the slot's own writes it back,
@@ -1964,6 +1965,7 @@ public partial record DpSlotControlElement;
         Assert.Contains("if (!mine) return;", src);
         Assert.Contains($"if (__default == {unset}", src);
         Assert.Contains("|| __default is global::Microsoft.UI.Xaml.UIElement __u && global::Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(__u) is not null)", src);
+        Assert.Contains($"else if (__default is global::Microsoft.UI.Xaml.Data.BindingBase __binding) c.SetBinding({dp}, __binding);", src);
         Assert.Contains($"else c.SetValue({dp}, __default);", src);
         Assert.True(src.IndexOf("if (!mine) return;", StringComparison.Ordinal)
             < src.IndexOf($"else c.SetValue({dp}, __default);", StringComparison.Ordinal));
@@ -1977,16 +1979,22 @@ public partial record DpSlotControlElement;
             < src.IndexOf("var __child = ctx.MountChild(e.BannerContent);", StringComparison.Ordinal));
         Assert.Contains("else if (e.BannerText is not null) { __BannerContentSlot.Take(c, mount: true); c.Banner = e.BannerText; }", src);
         Assert.Contains("if (__n.BannerText is not null) { __BannerContentSlot.Take(c); c.Banner = __n.BannerText; }", src);
-        Assert.Contains("if (!ReferenceEquals(c.Banner, __next)) { __BannerContentSlot.Take(c); c.Banner = __next!; }", src);
+        // Rewriting over another writer's value first forgets the old snapshot, so Take remembers that value.
+        Assert.Contains($"if (__o.BannerContent is not null && !ReferenceEquals(c.ReadLocalValue({dp}), __owned)) __BannerContentSlot.Release(c, false);", src);
+        Assert.Contains(
+            "__BannerContentSlot.Release(c, false);\n                        __BannerContentSlot.Take(c);\n                        c.Banner = __next!;",
+            src.Replace("\r\n", "\n"));
 
-        // Every release goes through the snapshot.
+        // Every release goes through the snapshot, and ownership of a null or a string is judged
+        // by the local value, so a value another writer cleared is not taken for the slot's own.
         const string release = "__BannerContentSlot.Release(c, ";
+        const string local = $"c.ReadLocalValue({dp})";
         Assert.Contains($"else {release}ReferenceEquals(c.Banner, __owned));", src);                                  // element removed
-        Assert.Contains($"else {release}c.Banner is null || c.Banner is string __text && __text == __o.BannerText);", src); // empty element or text unset after an element
-        Assert.Contains($"else {release}c.Banner is string __oldText && __oldText == __o.BannerText);", src);           // text unset
+        Assert.Contains($"else {release}{local} is null || {local} is string __text && __text == __o.BannerText);", src); // empty element or text unset after an element
+        Assert.Contains($"else {release}{local} is string __oldText && __oldText == __o.BannerText);", src);           // text unset
         Assert.Contains($"                    {release}ReferenceEquals(c.Banner, __owned));", src);                   // unmount
-        Assert.Contains($"if (__e.BannerContent is not null) {{ {release}c.Banner is null); }}", src);                 // unmount, empty element
-        Assert.Contains($"else if (__e.BannerText is not null) {release}c.Banner is string __unmountText && __unmountText == __e.BannerText);", src); // unmount, text
+        Assert.Contains($"if (__e.BannerContent is not null) {{ {release}{local} is null); }}", src);                 // unmount, empty element
+        Assert.Contains($"else if (__e.BannerText is not null) {release}{local} is string __unmountText && __unmountText == __e.BannerText);", src); // unmount, text
         Assert.DoesNotContain("c.Banner = null!", src);
 
         Assert.Empty(result.Diagnostics);
@@ -2012,10 +2020,12 @@ public partial record DpSlotControlElement;
         var src = WrapperFor(result, "DpSlotControlElement");
 
         Assert.Contains("__HeaderIconSlot.Take(c, mount: true);", src);
-        Assert.Contains("if (!ReferenceEquals(c.HeaderIcon, __next)) { __HeaderIconSlot.Take(c); c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__next!; }", src);
+        const string local = "c.ReadLocalValue(global::App.DpSlotControl.HeaderIconProperty)";
+        Assert.Contains($"if (__o.HeaderIcon is not null && !ReferenceEquals({local}, __owned)) __HeaderIconSlot.Release(c, false);", src);
+        Assert.Contains("c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__next!;", src);
         Assert.Contains("__HeaderIconSlot.Release(c, ReferenceEquals(c.HeaderIcon, __owned));", src);
-        Assert.Contains("__HeaderIconSlot.Release(c, __o.HeaderIcon is not null && c.HeaderIcon is null);", src);
-        Assert.Contains("if (__e.HeaderIcon is not null) __HeaderIconSlot.Release(c, c.HeaderIcon is null);", src);
+        Assert.Contains($"__HeaderIconSlot.Release(c, __o.HeaderIcon is not null && {local} is null);", src);
+        Assert.Contains($"if (__e.HeaderIcon is not null) __HeaderIconSlot.Release(c, {local} is null);", src);
         Assert.DoesNotContain("c.HeaderIcon = null!", src);
 
         Assert.Empty(result.Diagnostics);

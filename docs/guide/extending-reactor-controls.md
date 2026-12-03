@@ -478,7 +478,7 @@ that binding automatically. Unmount the owned child while it is still
 parented, then detach it. Property teardown runs before the descriptor's
 own `OnUnmount`; an undeclared generated slot leaves the control's
 constructor default untouched, and a slot on a dependency property puts
-back the local value it found (a constructor default) when it releases.
+back the local value it found (such as a constructor default) when it releases.
 
 The standard strategies cover everything in the built-in catalog. The
 `Imperative<TElement, TControl>` escape hatch exists for the case
