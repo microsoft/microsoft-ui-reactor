@@ -435,7 +435,11 @@ DP-backed properties). Descriptor-only records are record-driven and infer nothi
 - **Factory shape.** A converted property keeps its member and its factory parameter position
   (retyped to `string?`, or `Element?` for an element-only `Content`), and every new parameter
   (`{P}Content`, inferred element slots) goes after the events, before any `params` children or
-  items. So a positional call written before inference binds to the same parameters.
+  items. So a positional call written before inference binds to the same parameters. The exception
+  is a call that fills every optional parameter positionally and then passes expanded `params`
+  items: its first item now lands on the first new slot. Value props are emitted alphabetically, so
+  such positions already move whenever the wrapped control gains a property; pass the leading
+  arguments by name when combining them with positional children or items.
 
 **Why the name rule.** The template companion alone misses the target: the Toolkit `SettingsCard`
 has no `HeaderTemplate`/`DescriptionTemplate`. A record-level opt-in alone keeps `SettingsCard`
