@@ -228,7 +228,7 @@ namespace Microsoft.UI.Reactor.Wrappers
     /// control property). A text value written to a slot is shown as a <c>TextBlock</c>, so the slot must
     /// accept one. <see cref="Icon"/> must name a slot or the content slot; the icon is mounted as an
     /// <c>Icon(...)</c> element. When <see cref="Description"/> is mapped, the command sets no tooltip.
-    /// A target that can't be mapped reports <c>REACTORGEN017</c>.</para></summary>
+    /// A target that can't be mapped reports <c>REACTORGEN024</c>.</para></summary>
     [global::System.AttributeUsage(global::System.AttributeTargets.Class | global::System.AttributeTargets.Struct, AllowMultiple = false)]
     public sealed class WrapCommandAttribute : global::System.Attribute
     {

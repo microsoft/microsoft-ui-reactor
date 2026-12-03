@@ -78,6 +78,10 @@ internal sealed class WrapperCommandFixture(Harness h) : SelfTestFixtureBase(h)
         var builtIn = H.FindControl<WinUI.Button>(b => b.Content as string == "Pooled");
         H.Check($"{Name}_Pooled_BuiltInHasAccelerator", builtIn?.KeyboardAccelerators.Count == 1,
             $"accelerators={builtIn?.KeyboardAccelerators.Count}");
+        // The command has no description, so it hides the shortcut tooltip.
+        H.Check($"{Name}_Pooled_BuiltInHidPlacement",
+            builtIn?.KeyboardAcceleratorPlacementMode == Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden,
+            $"placement={builtIn?.KeyboardAcceleratorPlacementMode}");
 
         // Removing the trailing child returns the Button to the pool (as in Issue950's pool fixture).
         host.Mount(_ => VStack(TextBlock("pool-anchor")));
@@ -90,6 +94,10 @@ internal sealed class WrapperCommandFixture(Harness h) : SelfTestFixtureBase(h)
         H.Check($"{Name}_Pooled_RentedSameControl", wrapped is not null && ReferenceEquals(wrapped, builtIn));
         H.Check($"{Name}_Pooled_CommandlessMountDropsCommandAccelerator", wrapped?.KeyboardAccelerators.Count == 0,
             $"accelerators={wrapped?.KeyboardAccelerators.Count}");
+        // The hidden placement that accelerator set goes with it.
+        H.Check($"{Name}_Pooled_CommandlessMountClearsPlacement",
+            wrapped?.KeyboardAcceleratorPlacementMode == Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Auto,
+            $"placement={wrapped?.KeyboardAcceleratorPlacementMode}");
     }
 
     private static Command HyperlinkCommand(bool canExecute, Action execute) => new()

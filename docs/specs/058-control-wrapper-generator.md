@@ -454,7 +454,7 @@ the command clears the property. For a slot it is the slot's element, else `Icon
 `FrameworkElement`, or `IconElement` for an icon). `Icon` must name a slot or the content slot. When
 `Description` is mapped, `BindCommand` is passed `applyDescription: false`, so the command sets no
 tooltip or help text (not even its label next to an accelerator). A target that can't be mapped,
-or `[WrapCommand]` on an element with no Reactor command, reports `REACTORGEN017` (error) naming
+or `[WrapCommand]` on an element with no Reactor command, reports `REACTORGEN024` (error) naming
 the specific reason. For the Toolkit card:
 
 ```csharp
@@ -518,7 +518,7 @@ existing registration behavior and do not gain automatic metadata registration.
 
 ## §10 Diagnostics
 
-The generator emits `REACTORGEN001` when a target isn't a non-static `FrameworkElement` with a public parameterless ctor, and `REACTORGEN017` (error) when a `[WrapCommand]` target can't be mapped (§8.4). The companion analyzers emit errors for malformed attributes: **`REACTORGEN002`** (Include/Exclude name), **`REACTORGEN003`/`REACTORGEN004`** (WrapControlled property/change-event), **`REACTORGEN005`** (WrapAlias control property), **`REACTORGEN006`** (WrapOneWay property), **`REACTORGEN007`** (WrapContent property), and **`REACTORGEN008`** (WrapConvert property — must be a public settable property whose type has a public single-argument constructor; recognized for both `[GenerateReactorWrapper]` and `[GenerateReactorDescriptor]`). Candidates to add: ambiguous two-way pair, unsupported property type silently dropped (info-level), duplicate target.
+The generator emits `REACTORGEN001` when a target isn't a non-static `FrameworkElement` with a public parameterless ctor, and `REACTORGEN024` (error) when a `[WrapCommand]` target can't be mapped (§8.4). The companion analyzers emit errors for malformed attributes: **`REACTORGEN002`** (Include/Exclude name), **`REACTORGEN003`/`REACTORGEN004`** (WrapControlled property/change-event), **`REACTORGEN005`** (WrapAlias control property), **`REACTORGEN006`** (WrapOneWay property), **`REACTORGEN007`** (WrapContent property), and **`REACTORGEN008`** (WrapConvert property — must be a public settable property whose type has a public single-argument constructor; recognized for both `[GenerateReactorWrapper]` and `[GenerateReactorDescriptor]`). Candidates to add: ambiguous two-way pair, unsupported property type silently dropped (info-level), duplicate target.
 
 ## §11 Implementation phases
 

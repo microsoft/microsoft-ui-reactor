@@ -35,7 +35,7 @@ Conventions for contributors:
   disabled while `Command.IsEnabled` is false, and the description, accelerator and access key are
   applied, as with `Button(Command)`. The label shows only where `[WrapCommand]` maps it:
   `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` fills those
-  control properties from the command when the element leaves them unset, and `REACTORGEN017`
+  control properties from the command when the element leaves them unset, and `REACTORGEN024`
   reports a target it can't map. The building blocks are public on `CommandBindings`
   (`Invoke`, `EffectiveCallback` and the `BindCommand` descriptor entry), so hand-written
   descriptors get the same behaviour.

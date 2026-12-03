@@ -176,7 +176,7 @@ parameterless ctor) · `…002` (bad Include/Exclude name) · `…003`/`…004`
 controlled props share one control) · `…013` (WrapElementSlot control property
 missing/not-settable — set `ControlProperty=`) · `…014` (WrapElementSlot control
 property not `UIElement`-assignable) · `…015` (WrapElementSlot slot name not a valid
-identifier) · `…017` (WrapCommand target can't be mapped, or the element has no Reactor
+identifier) · `…024` (WrapCommand target can't be mapped, or the element has no Reactor
 `Command`). Run `mur check <path>` — it surfaces these
 with skill pointers.
 

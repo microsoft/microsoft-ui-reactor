@@ -2125,7 +2125,7 @@ public partial record CardElement;
     }
 
     [Fact]
-    public void WrapCommand_Text_Into_Icon_Slot_Reports_REACTORGEN017()
+    public void WrapCommand_Text_Into_Icon_Slot_Reports_REACTORGEN024()
     {
         // The label would mount as a TextBlock, which an IconElement property can't hold.
         var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"
@@ -2135,7 +2135,7 @@ public partial record CardElement;
 public partial record CardElement;
 ");
         var diagnostic = Assert.Single(result.Diagnostics);
-        Assert.Equal("REACTORGEN017", diagnostic.Id);
+        Assert.Equal("REACTORGEN024", diagnostic.Id);
         Assert.Contains("Label target 'HeaderIcon' is a slot of type 'global::Microsoft.UI.Xaml.Controls.IconElement', which can't hold a TextBlock",
             diagnostic.GetMessage(), StringComparison.Ordinal);
         // The icon mapping onto the same slot is still valid and emitted.
@@ -2166,7 +2166,7 @@ public partial record CardElement" + body + @"
             + "#nullable enable\n[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card))]\n[Microsoft.UI.Reactor.Wrappers.WrapCommand(Label = \"Header\")]\n"
             + declaration);
         var diagnostic = Assert.Single(mapped.Diagnostics);
-        Assert.Equal("REACTORGEN017", diagnostic.Id);
+        Assert.Equal("REACTORGEN024", diagnostic.Id);
         Assert.Contains(reason, diagnostic.GetMessage(), StringComparison.Ordinal);
     }
 
@@ -2178,7 +2178,7 @@ public partial record CardElement" + body + @"
     [InlineData("typeof(App.Card)", @"Description = ""Nope""", "Description target 'Nope'")]
     // A control without ButtonBase has no Reactor command to map.
     [InlineData("typeof(App.FakeControl)", @"Label = ""Header""", "doesn't derive from ButtonBase")]
-    public void WrapCommand_Unmappable_Target_Reports_REACTORGEN017(string control, string mapping, string reason)
+    public void WrapCommand_Unmappable_Target_Reports_REACTORGEN024(string control, string mapping, string reason)
     {
         var result = Run(Stubs + SlotStubs + ButtonBaseStubs + $@"
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper({control})]
@@ -2186,7 +2186,7 @@ public partial record CardElement" + body + @"
 public partial record CardElement;
 ");
         var diagnostic = Assert.Single(result.Diagnostics);
-        Assert.Equal("REACTORGEN017", diagnostic.Id);
+        Assert.Equal("REACTORGEN024", diagnostic.Id);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
         Assert.Contains(reason, diagnostic.GetMessage(), StringComparison.Ordinal);
     }

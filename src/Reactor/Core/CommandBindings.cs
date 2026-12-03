@@ -139,14 +139,13 @@ public static class CommandBindings
     }
 
     /// <summary>Removes the accelerator a prior <see cref="Command"/> added to <paramref name="btn"/>,
-    /// if any, leaving every other accelerator alone.</summary>
-    private static void RemoveCommandAccelerator(Control btn)
+    /// if any, leaving every other accelerator alone. Returns whether one was removed.</summary>
+    private static bool RemoveCommandAccelerator(Control btn)
     {
-        if (_commandAccelerators.TryGetValue(btn, out var prior))
-        {
-            btn.KeyboardAccelerators.Remove(prior);
-            _commandAccelerators.Remove(btn);
-        }
+        if (!_commandAccelerators.TryGetValue(btn, out var prior)) return false;
+        btn.KeyboardAccelerators.Remove(prior);
+        _commandAccelerators.Remove(btn);
+        return true;
     }
 
     /// <summary>
@@ -240,8 +239,10 @@ public static class CommandBindings
                 {
                     // A pooled control can arrive with a previous element's command accelerator,
                     // which would otherwise invoke this element's click. Other metadata belongs to
-                    // the control (or the pool reset) and is left alone.
-                    RemoveCommandAccelerator(c);
+                    // the control (or the pool reset) and is left alone, except the placement mode
+                    // that accelerator set.
+                    if (RemoveCommandAccelerator(c))
+                        c.ClearValue(UIElement.KeyboardAcceleratorPlacementModeProperty);
                     return;
                 }
                 c.IsEnabled = cmd.IsEnabled;

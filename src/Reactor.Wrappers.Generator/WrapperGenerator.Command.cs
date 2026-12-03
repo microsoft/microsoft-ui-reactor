@@ -18,7 +18,7 @@ public sealed partial class WrapperGenerator
     private const string FactoriesFqn = "global::Microsoft.UI.Reactor.Factories";
 
     private static readonly DiagnosticDescriptor UnmappableWrapCommand = new(
-        id: "REACTORGEN017",
+        id: "REACTORGEN024",
         title: "WrapCommand can't be applied",
         messageFormat: "WrapCommand on '{0}' can't be applied: {1}",
         category: "Reactor.Wrappers",
