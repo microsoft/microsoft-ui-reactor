@@ -50,6 +50,7 @@ public class WrapperModifierTests
                 public object? Content { get; set; }
                 public Microsoft.UI.Xaml.UIElement? Footer { get; set; }
                 public object? Badge { get; set; }
+                public Microsoft.UI.Xaml.Controls.IconElement? HeaderIcon { get; set; }
         #pragma warning disable CS0067
                 public event Windows.Foundation.TypedEventHandler<TestCard, TestCardChangedEventArgs>? ValueChanged;
                 public event Microsoft.UI.Xaml.RoutedEventHandler? Click;
@@ -189,6 +190,50 @@ public class WrapperModifierTests
         Assert.Contains("public static TestCardElement BadgeContent(this TestCardElement element, global::Microsoft.UI.Reactor.Core.Element? value)\n        => element with { BadgeContent = value };", src);
         Assert.All(CallsIn(output), c => Assert.Equal("Local.TestCardElementExtensions", c.ContainingType.ToDisplayString()));
         Assert.Equal(2, CallsIn(output).Length);
+    }
+
+    [Fact]
+    public void IconSlot_ModifierTakesIconData()
+    {
+        // An IconElement-typed slot is IconData? on the record (#1795), so its modifier takes
+        // IconData too: `card.HeaderIcon(FontIcon(...))`, not an element.
+        var (result, output) = Run(Control + """
+            namespace Local
+            {
+                [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(TestCard), RegisterAssembly = false)]
+                [Microsoft.UI.Reactor.Wrappers.WrapElementSlot("HeaderIcon")]
+                public partial record TestCardElement;
+                public static class Usage
+                {
+                    public static TestCardElement Use(TestCardElement card) =>
+                        card.HeaderIcon(Microsoft.UI.Reactor.Factories.FontIcon("\uE701"));
+                }
+            }
+            """);
+
+        Assert.Contains("public static TestCardElement HeaderIcon(this TestCardElement element, global::Microsoft.UI.Reactor.Core.IconData? value)\n        => element with { HeaderIcon = value };", WrapperSource(result));
+        Assert.Equal("Local.TestCardElementExtensions", Assert.Single(CallsIn(output)).ContainingType.ToDisplayString());
+    }
+
+    [Fact]
+    public void SlotMemberTheAuthorDeclares_GetsNoModifierAndNoDiagnostic()
+    {
+        // The record's own slot member decides its type (#1795); like any author-declared
+        // member, it is the author's to give a modifier.
+        var (result, _) = Run(Control + """
+            namespace Local
+            {
+                [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(TestCard), RegisterAssembly = false)]
+                [Microsoft.UI.Reactor.Wrappers.WrapElementSlot("HeaderIcon")]
+                public partial record TestCardElement
+                {
+                    public Microsoft.UI.Reactor.Core.Element? HeaderIcon { get; init; }
+                }
+            }
+            """);
+
+        Assert.DoesNotContain("TestCardElement HeaderIcon(this", WrapperSource(result));
+        Assert.DoesNotContain(result.Diagnostics, d => d.GetMessage().Contains("'HeaderIcon'"));
     }
 
     [Fact]

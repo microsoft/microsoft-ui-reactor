@@ -137,7 +137,12 @@ public sealed partial class WrapperGenerator
                 $"Sets the <see cref=\"{element.Name}.Content\"/> child.");
         foreach (var slot in elementSlots)
         {
-            Add(slot.Name, slot.Name, ElementFqn + "?", "value", "value", $"Sets the <see cref=\"{element.Name}.{slot.Name}\"/> element slot.");
+            // An icon slot holds IconData (#1795); a slot member the author declares is theirs.
+            if (slot.DeclareSlot)
+                Add(slot.Name, slot.Name, (slot.Icon ? IconDataFqn : ElementFqn) + "?", "value", "value",
+                    slot.Icon
+                        ? $"Sets the <see cref=\"{element.Name}.{slot.Name}\"/> icon slot."
+                        : $"Sets the <see cref=\"{element.Name}.{slot.Name}\"/> element slot.");
             // A text-or-element slot's generated string member (written while the slot is null).
             if (slot.DeclareText && slot.TextProp is { } text)
                 Add(text, text, "string?", "value", "value",

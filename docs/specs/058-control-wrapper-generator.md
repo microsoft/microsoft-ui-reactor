@@ -147,7 +147,7 @@ Mapping each `ControlDescriptor` capability to how the generator could produce i
 | `HandCodedEvent<TPayload,TDelegate>` | fire-and-forget events | ⚠️ partial | prototype handles `RoutedEventHandler`; generalize to `TypedEventHandler<,>` (§7 Q4) |
 | `CoercingOneWay<T>` | min/max coercion (Slider) | ❌ no | author annotation declaring the coerced sibling |
 | `SingleContent` | one content child | ✅ yes | by `Content` property (prototype) |
-| `ImperativeBridged` (secondary element slot) | a 2nd single-element child written to a *dedicated* control property (e.g. `SettingsCard.HeaderIcon`, `TabView.TabStripHeader`/`TabStripFooter`) | ⚠️ partial | author annotation `[WrapElementSlot("Prop", ControlProperty=…)]` → surfaces an `Element?` slot (+ factory param in full-wrapper mode) and emits mount (`ctx.MountChild`) / state-preserving update (`ctx.ReconcileChild`). The public `ReconcileChild` on `MountContext`/`UpdateContext` lets *external* wrappers (not just built-in descriptors) host stateful secondary slots. Validated by `WrapElementSlotAnalyzer` (REACTORGEN013/014/015). A slot sharing an `object` control prop with a string sets `TextProperty=` (text-or-element: the element wins, else the string is written natively; REACTORGEN017 requires an `object` target), e.g. a Toolkit `SettingsCard.Header`/`Description`. |
+| `ImperativeBridged` (secondary element slot) | a 2nd single-element child written to a *dedicated* control property (e.g. `SettingsCard.HeaderIcon`, `TabView.TabStripHeader`/`TabStripFooter`) | ⚠️ partial | author annotation `[WrapElementSlot("Prop", ControlProperty=…)]` → surfaces an `Element?` slot (+ factory param in full-wrapper mode) and emits mount (`ctx.MountChild`) / state-preserving update (`ctx.ReconcileChild`). The public `ReconcileChild` on `MountContext`/`UpdateContext` lets *external* wrappers (not just built-in descriptors) host stateful secondary slots. Validated by `WrapElementSlotAnalyzer` (REACTORGEN013/014/015). A slot sharing an `object` control prop with a string sets `TextProperty=` (text-or-element: the element wins, else the string is written natively; REACTORGEN017 requires an `object` target), e.g. a Toolkit `SettingsCard.Header`/`Description`. A control prop typed exactly `IconElement` is an **icon slot**: it surfaces as `IconData?` and mounts `Factories.Icon(data)` through the same bridge (equal data skips the reconcile, a different `IconData` kind swaps the icon). A slot member the record declares decides the type instead (`IconData` ⇒ icon slot, `Element` ⇒ element slot), which is how a descriptor-only record opts in and how a full wrapper keeps a custom icon element; the factory parameter takes the declared type. A prop typed as a concrete icon (`FontIcon`, …) stays an element slot, since it cannot hold every `IconData` kind (issue #1795). |
 | `Panel` children | StackPanel/Grid/Canvas | ✅ yes (collection) | auto-detected by a public `Children` of type `UIElementCollection` → `Panel<…>` strategy + `params Element[]` factory. **Per-child attached-prop hints (Grid.Row, Canvas.Left) are NOT generated** — a separate capability. |
 | items-binder strategies | ListView/ComboBox/ListBox/RadioButtons/… | ✅ yes (collection) | auto-detected by a public `Items` getter whose type is/implements `IList<object>` (ItemsControl `ItemCollection` or bespoke `IList<object>`) → `ItemsHost<…>` strategy (`GetItems`/`GetCollection`) + `params object[] items` factory. Selection is the ordinary controlled-prop path (`[WrapControlled("SelectedIndex", Events=…)]`). **Typed/keyed virtualization (`ListView<T>` item templates) is NOT generated** — a separate capability. |
 | `PoolPolicy` / `Factory` | pooling, custom ctor | ❌ no | annotation; default `new()` |
@@ -192,6 +192,14 @@ content, use a text-or-element slot instead:
 [WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]
 public sealed partial record SettingsCardElement;
 // → SettingsCard(header: "Wi-Fi") or SettingsCard(headerContent: HStack(...))
+```
+
+An icon property is an icon slot, so callers pass the same icon data as the rest of Reactor:
+```csharp
+[GenerateReactorWrapper(typeof(SettingsCard))]
+[WrapElementSlot("HeaderIcon")]
+public sealed partial record SettingsCardElement;
+// → SettingsCard(headerIcon: FontIcon("\uE701")) — HeaderIcon is IconData?, mounted as Icon(data)
 ```
 
 **Selection opt-out / opt-in is per-target on the attribute:**
@@ -304,7 +312,7 @@ The generator emits one modifier per surfaced value property, per element slot (
 | value prop `P` (`T?`, or `Optional<T>`) | `P(T value)`, reference types stay `T?`, a `bool` defaults to `true` like `.IsEnabled()` | `P` |
 | controlled prop `P` | `P(T value)` and `PChanged(Action<T>? handler)` | `P`, `OnPChanged` |
 | content slot | `Content(Element? value)` | `Content` |
-| `[WrapElementSlot("S")]` | `S(Element? value)` | `S` |
+| `[WrapElementSlot("S")]` | `S(Element? value)`, or `S(IconData? value)` for an icon slot; none when the record declares `S` itself | `S` |
 | `[WrapElementSlot("S", TextProperty = "T")]` (text-or-element) | `S(Element? value)` and `T(string? value)` | `S`, `T` |
 | event `E` | `E(Action? handler)` or `E(Action<TArgs>? handler)` | `OnE` |
 
@@ -505,6 +513,7 @@ The generator emits `REACTORGEN001` when a target isn't a non-static `FrameworkE
 3. How do we want shipped `*.Reactor` companion packages to version against the control library they wrap?
 4. Do we surface a `mur` CLI command to scaffold the annotation + sample for a given control?
 5. Resolved: yes — the partial-fill model (Q2) means authors can override a single generated entry by declaring it in their own partial, and the generator skips members it sees already written.
+6. Should an icon slot keep an `Element` escape hatch for a custom icon element? **Resolved: yes, through the record's declared type** rather than a new attribute knob: declare the slot member as `Element?` and the slot mounts that element; declare it (or leave it to the generator) as `IconData?` and it mounts `Icon(data)`. `IconData` subtypes are records, so two renders with equal data compare equal and the mounted icon is kept without a reconcile (issue #1795). Slots the generator would find with no annotation are tracked in issue #1797 and reuse the same `IconElement` test.
 
 ## §14 Appendix — ToggleSwitch parity spike (first built-in smoke test)
 
