@@ -105,8 +105,9 @@ All live in `Microsoft.UI.Reactor.Wrappers`. All are repeatable unless noted.
 | `[WrapLifecycle(nameof(Start), OnUnmounted = nameof(Stop))]` | run a `static void M(TControl)` on mount/unmount for imperative controls (`CameraPreview.StartAsync`) — **no call-site boilerplate**. |
 | `[WrapPanelChildren(PerChild = …)]` | wire per-child attached props (`Grid.SetRow`, `Canvas.SetLeft`) onto a panel; `AfterAll` for two-pass (RelativePanel). |
 | `[WrapManual("P")]` + `static partial Customize(d)` | hand-chain one entry the generator can't infer while it still generates the rest. |
-| `[WrapElementSlot("Prop", ControlProperty = "…")]` | auto-wire a **secondary single-element slot** that writes a dedicated control property (`TabView.TabStripHeader`, `SettingsCard.HeaderIcon`) — mounts via `ctx.MountChild`, updates via state-preserving `ctx.ReconcileChild`, and terminally unmounts the child before detaching it, independently of the descriptor author's `OnUnmount`. When no slot element is declared, the control's constructor default is left untouched. Use `ControlProperty=` when the element-facing name differs from the control property. The control property must be public-settable and `object`/`UIElement`-typed. For the **primary** child use `[WrapContent]`; for a slot that shares a control prop with a string fallback (`Expander.Header`) stay manual. |
-| `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` | fill control properties from the bound `Command` when the element leaves them unset (`ButtonBase`-derived controls). Targets: a one-way `string`/`object` prop, the content slot, or a `[WrapElementSlot]` slot whose property can hold the fallback (text renders as a `TextBlock`, icons as `Icon(...)`). A mapped `Description` means the command sets no tooltip. `.IsEnabled(...)` set or changed after the command wins, exactly as on `Button(Command)`, so put extra conditions in `CanExecute` instead. Opt out of the command with `Exclude = new[]{ "Command" }`. |
+| `[WrapElementSlot("Prop", ControlProperty = "…")]` | auto-wire a **secondary single-element slot** that writes a dedicated control property (`TabView.TabStripHeader`, `SettingsCard.HeaderIcon`) — mounts via `ctx.MountChild`, updates via state-preserving `ctx.ReconcileChild`, and terminally unmounts the child before detaching it, independently of the descriptor author's `OnUnmount`. When no slot element is declared, the control's constructor default is left untouched. Use `ControlProperty=` when the element-facing name differs from the control property. The control property must be public-settable and `object`/`UIElement`-typed. For the **primary** child use `[WrapContent]`. For a slot that shares an `object` control prop with a string (`SettingsCard.Header`), add `TextProperty = "Header"` (with the slot named `HeaderContent`): the element wins, otherwise the string is written natively, so the control keeps its own string-only behavior (accessible names). Full-wrapper mode declares the text property and a factory parameter for it, so the call reads `SettingsCard(header: "Wi-Fi")` or `SettingsCard(headerContent: HStack(...))`. |
+| `[GenerateReactorDescriptor(typeof(T), RegisterAssembly = true)]` | keep a **hand-written** record (your own API and factories) and generate only its descriptor and registration. `RegisterAssembly = true` registers a third-party control's XAML metadata, also when `T` is your own subclass of that control (the descriptor is then `internal` if `T` is). |
+| `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` | fill control properties from the bound `Command` when the element leaves them unset (`ButtonBase`-derived controls). Targets: a one-way `string`/`object` prop, the content slot, or a `[WrapElementSlot]` slot whose property can hold the fallback (text renders as a `TextBlock`, icons as `Icon(...)`; text onto a `TextProperty` slot is written as the native string). A mapped `Description` means the command sets no tooltip. `.IsEnabled(...)` set or changed after the command wins, exactly as on `Button(Command)`, so put extra conditions in `CanExecute` instead. Opt out of the command with `Exclude = new[]{ "Command" }`. |
 | `[WrapPolymorphic(nameof(Resolve))]` / `[WrapDecorator(nameof(Create))]` | controls whose concrete type is chosen at runtime, or that need a fully custom mount/update/unmount lifecycle (emit an `IDecoratorElementHandler`, not a descriptor). |
 
 ### Imperative control (lifecycle) — paste-ready
@@ -144,6 +145,7 @@ public partial record SegmentedElement;
 
 ```csharp
 [GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
+[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]
 [WrapElementSlot("HeaderIcon")]
 [WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]
 public partial record SettingsCardElement;
@@ -156,14 +158,15 @@ SettingsCard(command: save, isClickEnabled: true)   // header, description, icon
 ## Hand-tuning a single generated member
 
 Write the member yourself in your half of the partial; the generator skips any
-member you declare. Example — treat `Header` as templated Reactor content instead
-of plain text:
+member you declare and writes nothing for it, so pair it with a `[WrapManual]`
+entry in `Customize`. For rich header content, don't declare `Element? Header`
+(it would never mount); use a text-or-element slot:
 
 ```csharp
-public partial record SettingsCardElement
-{
-    public Element? Header { get; init; }
-}
+[GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
+[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]
+public partial record SettingsCardElement;
+// SettingsCard(header: "Wi-Fi") or SettingsCard(headerContent: HStack(...))
 ```
 
 ## Diagnostics
@@ -175,10 +178,13 @@ parameterless ctor) · `…002` (bad Include/Exclude name) · `…003`/`…004`
 `…009`/`…010` (WrapEvent target / arg) · `…011` (WrapLifecycle method) · `…012` (two
 controlled props share one control) · `…013` (WrapElementSlot control property
 missing/not-settable — set `ControlProperty=`) · `…014` (WrapElementSlot control
-property not `UIElement`-assignable) · `…015` (WrapElementSlot slot name not a valid
-identifier) · `…024` (WrapCommand target can't be mapped, or the element has no Reactor
-`Command`). Run `mur check <path>` — it surfaces these
-with skill pointers.
+property not `UIElement`-assignable) · `…015` (WrapElementSlot slot or text name not a valid
+identifier) · `…016` (XAML metadata provider needs explicit registration) · `…017`
+(WrapElementSlot `TextProperty` on a control property that is not `object`) · `…018`
+(WrapElementSlot `TextProperty` not a separate `string` member) · `…019` (a descriptor for a
+third-party control with XAML metadata doesn't set `RegisterAssembly`) · `…024` (WrapCommand
+target can't be mapped, or the element has no Reactor `Command`). They surface as build
+diagnostics, including under `mur check <path>`.
 
 ## When to drop to a hand-written descriptor
 

@@ -26,10 +26,13 @@ public sealed partial class WrapperGenerator
         isEnabledByDefault: true);
 
     /// <summary>The resolved [WrapCommand] mappings. Each map goes from the element-facing member
-    /// name to the <c>Command</c> member (<c>Label</c>, <c>Description</c> or <c>Icon</c>) it falls back to.</summary>
+    /// name to the <c>Command</c> member (<c>Label</c>, <c>Description</c> or <c>Icon</c>) it falls back to.
+    /// <see cref="SlotTexts"/> holds text mapped onto a text-or-element slot's string, so the control
+    /// gets a native string rather than a <c>TextBlock</c>.</summary>
     private sealed record CommandInfo(
         ImmutableDictionary<string, string> ValueProps,
         ImmutableDictionary<string, string> Slots,
+        ImmutableDictionary<string, string> SlotTexts,
         string? ContentMember,
         bool DescriptionMapped);
 
@@ -45,10 +48,11 @@ public sealed partial class WrapperGenerator
         diagnostic = null;
         var valueProps = ImmutableDictionary.CreateBuilder<string, string>(System.StringComparer.Ordinal);
         var slots = ImmutableDictionary.CreateBuilder<string, string>(System.StringComparer.Ordinal);
+        var slotTexts = ImmutableDictionary.CreateBuilder<string, string>(System.StringComparer.Ordinal);
         string? contentMember = null;
         var descriptionMapped = false;
         if (wrapCommand is null)
-            return new CommandInfo(valueProps.ToImmutable(), slots.ToImmutable(), null, false);
+            return new CommandInfo(valueProps.ToImmutable(), slots.ToImmutable(), slotTexts.ToImmutable(), null, false);
 
         var contentTypeFqn = contentProp is not null && FindContentProperty(control, contentProp) is { } cps
             ? cps.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
@@ -65,6 +69,13 @@ public sealed partial class WrapperGenerator
             // A slot holds the mounted fallback (an IconElement, or a TextBlock for text), so its
             // control property must accept that element.
             var slotTypeFqn = slot is not null ? slot.ControlPropTypeFqn : isContent ? contentTypeFqn : null;
+            // A text-or-element slot writes text as the control's own string.
+            if (!isIcon && slot is { TextProp: not null })
+            {
+                slotTexts[slot.Name] = member;
+                if (member == "Description") descriptionMapped = true;
+                continue;
+            }
             if ((slot is not null || isContent) && !AcceptsFallback(slotTypeFqn, isIcon))
             {
                 problems.Add($"{member} target '{target}' is a slot of type '{slotTypeFqn}', which can't hold {(isIcon ? "an icon" : "a TextBlock")}");
@@ -90,7 +101,7 @@ public sealed partial class WrapperGenerator
             diagnostic = Diagnostic.Create(UnmappableWrapCommand,
                 wrapCommand.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? element.Locations.FirstOrDefault(),
                 element.Name, string.Join("; ", problems));
-        return new CommandInfo(valueProps.ToImmutable(), slots.ToImmutable(), contentMember, descriptionMapped);
+        return new CommandInfo(valueProps.ToImmutable(), slots.ToImmutable(), slotTexts.ToImmutable(), contentMember, descriptionMapped);
     }
 
     // Whether a slot's control property can hold the mounted fallback: any object/UIElement/
@@ -107,6 +118,14 @@ public sealed partial class WrapperGenerator
         var build = member == "Icon" ? $"{FactoriesFqn}.Icon(__v)" : $"{FactoriesFqn}.TextBlock(__v)";
         sb.AppendLine($"    private static global::Microsoft.UI.Reactor.Core.Element? {helper}({elementName} e) =>");
         sb.AppendLine($"        e.{slot} ?? (e.Command?.{member} is {{ }} __v ? {build} : null);");
+        sb.AppendLine();
+    }
+
+    // The string a text-or-element slot writes when it has no element: its own text, else the
+    // command's text metadata.
+    private static void EmitCommandTextFallback(StringBuilder sb, string elementName, string helper, string textProp, string member)
+    {
+        sb.AppendLine($"    private static string? {helper}({elementName} e) => e.{textProp} ?? e.Command?.{member};");
         sb.AppendLine();
     }
 

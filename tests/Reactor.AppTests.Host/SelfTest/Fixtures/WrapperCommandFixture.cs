@@ -16,6 +16,7 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 internal partial record CommandHyperlinkWrapperElement;
 
 [GenerateReactorWrapper(typeof(SettingsCard))]
+[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]
 [WrapElementSlot("HeaderIcon")]
 [WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]
 internal partial record CommandSettingsCardElement;

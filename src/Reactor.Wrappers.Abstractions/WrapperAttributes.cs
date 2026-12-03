@@ -68,6 +68,12 @@ namespace Microsoft.UI.Reactor.Wrappers
         /// Default false.</summary>
         public bool ClearValueOnUnset { get; set; }
 
+        /// <summary>When true, the generated registration cctor also registers the control assembly's XAML
+        /// metadata, exactly as <see cref="GenerateReactorWrapperAttribute.RegisterAssembly"/> does. Set it when
+        /// the record wraps a third-party control library whose <c>Themes/Generic.xaml</c> must be resolvable.
+        /// Default false: built-in WinUI controls already have their metadata loaded by the framework.</summary>
+        public bool RegisterAssembly { get; set; }
+
         /// <summary>Property names to surface when <see cref="AutoDiscover"/> is false.</summary>
         public string[]? Include { get; set; }
 
@@ -197,9 +203,10 @@ namespace Microsoft.UI.Reactor.Wrappers
     /// public <c>ctx.ReconcileChild(...)</c> primitive, so the same emit works for both built-in descriptors
     /// and external wrappers. Use <see cref="ControlProperty"/> when the control property name differs from the
     /// element-facing slot name.</para>
-    /// <para><b>Not for</b> a slot that shares a control property with a sibling value prop needing precedence
-    /// gating (e.g. <c>Expander.HeaderContent</c> vs. the string <c>Header</c>) — keep those in <c>Customize</c>,
-    /// where write order is explicit.</para></summary>
+    /// <para>A slot that shares an <c>object</c>-typed control property with a sibling text prop (e.g. a string
+    /// <c>Header</c> and an element <c>HeaderContent</c> that both write <c>Header</c>) sets
+    /// <see cref="TextProperty"/>: the element wins when present, otherwise the text is written as a native
+    /// string, so the control keeps its own string-only behavior (automation names, text styling).</para></summary>
     [global::System.AttributeUsage(global::System.AttributeTargets.Class | global::System.AttributeTargets.Struct, AllowMultiple = true)]
     public sealed class WrapElementSlotAttribute : global::System.Attribute
     {
@@ -211,6 +218,12 @@ namespace Microsoft.UI.Reactor.Wrappers
 
         /// <summary>The control property the mounted element is assigned to. Defaults to <see cref="Property"/>.</summary>
         public string? ControlProperty { get; set; }
+
+        /// <summary>Names a <c>string?</c> element property written to the same control property while the
+        /// element slot is <c>null</c> ("text or element"). The control property must be <c>object</c>-typed.
+        /// In full-wrapper mode the generator declares the text property (and a factory parameter) unless the
+        /// record already declares it.</summary>
+        public string? TextProperty { get; set; }
     }
 
     /// <summary>Issue #1793 — maps the metadata of the element's Reactor <c>Command</c> onto control
