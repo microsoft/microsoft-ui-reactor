@@ -257,7 +257,10 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
                 // A [GenerateReactorWrapper] element's generated factory lives in the app's
                 // namespace, and its Command-typed `command:` parameter binds the command
                 // (issue #1793). Other parameters, such as `object? commandParameter`, are data.
-                || (IsGeneratedWrapperFactory(method) && BindsToReactorCommandParameter(argument, ctx));
+                || (IsGeneratedWrapperFactory(method) && BindsToReactorCommandParameter(argument, ctx))
+                // ...and so does its generated `.Command(cmd)` fluent modifier, an extension in the
+                // app's `{Element}Extensions` class.
+                || (IsGeneratedWrapperCommandModifier(method) && BindsToReactorCommandParameter(argument, ctx));
 
         // Symbol info unavailable (unresolved / incomplete code mid-edit) — fall back to a
         // conservative syntactic match so the footgun is still surfaced: a known binding factory,
@@ -283,6 +286,20 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
         && SymbolEqualityComparer.Default.Equals(method.ReturnType.OriginalDefinition, type.OriginalDefinition)
         && type.GetAttributes().Any(a =>
             a.AttributeClass?.ToDisplayString() == "Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapperAttribute");
+
+    // The generated modifier is `static {Element} Command(this {Element} element, Command? value)` in
+    // `{Element}Extensions`, where the element is a [GenerateReactorWrapper] record. Requiring that
+    // receiver, return type and class keeps an unrelated user `.Command(...)` extension out.
+    private static bool IsGeneratedWrapperCommandModifier(IMethodSymbol method)
+    {
+        var definition = method.ReducedFrom ?? method;
+        return definition is { IsExtensionMethod: true, Name: "Command", Parameters.Length: 2 }
+            && definition.Parameters[0].Type is INamedTypeSymbol receiver
+            && SymbolEqualityComparer.Default.Equals(definition.ReturnType.OriginalDefinition, receiver.OriginalDefinition)
+            && definition.ContainingType?.Name == receiver.Name + "Extensions"
+            && receiver.GetAttributes().Any(a =>
+                a.AttributeClass?.ToDisplayString() == "Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapperAttribute");
+    }
 
     // True when ns is the Reactor root namespace or a descendant of it. Shared by the binding-sink
     // check, the UseCommand routing check, and the code fix's UseCommand-in-scope gate so all three

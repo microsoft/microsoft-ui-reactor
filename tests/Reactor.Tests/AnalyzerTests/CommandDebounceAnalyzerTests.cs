@@ -425,6 +425,57 @@ namespace TestApp
         }.RunAsync(TestContext.Current.CancellationToken);
     }
 
+    [Theory]
+    // The generated `.Command(cmd)` modifier binds like the `command:` parameter.
+    [InlineData("CardElement", "CardElementExtensions", true)]
+    // A user `.Command(...)` extension on another record, or in another class, isn't the generated one.
+    [InlineData("OtherElement", "OtherElementExtensions", false)]
+    [InlineData("CardElement", "MyHelpers", false)]
+    public async Task Generated_Wrapper_Command_Modifier_Is_A_Binding(string receiver, string className, bool fires)
+    {
+        var argument = @"new Command { Label = ""Save"", Execute = Save, DebounceMs = 1500 }";
+        if (fires) argument = "{|REACTOR_HOOKS_009:" + argument + "|}";
+        var source = Stubs + @"
+namespace Microsoft.UI.Reactor.Wrappers
+{
+    [System.AttributeUsage(System.AttributeTargets.Class)]
+    public sealed class GenerateReactorWrapperAttribute : System.Attribute
+    {
+        public GenerateReactorWrapperAttribute(System.Type controlType) { }
+    }
+}
+
+namespace TestApp
+{
+    using Microsoft.UI.Reactor.Core;
+
+    public sealed class Card { }
+
+    [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Card))]
+    public sealed partial record CardElement : Element;
+
+    public sealed record OtherElement : Element;
+
+    public static partial class " + className + @"
+    {
+        public static " + receiver + @" Command(this " + receiver + @" element, Command value) => element;
+    }
+
+    public sealed class Comp : Component
+    {
+        void Save() { }
+
+        public Element Render()
+            => new " + receiver + @"().Command(" + argument + @");
+    }
+}";
+
+        await new CSharpAnalyzerTest<CommandDebounceAnalyzer, DefaultVerifier>
+        {
+            TestCode = source,
+        }.RunAsync(TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public async Task No_Diagnostic_When_Command_Is_Run_Through_CommandBindings()
     {
