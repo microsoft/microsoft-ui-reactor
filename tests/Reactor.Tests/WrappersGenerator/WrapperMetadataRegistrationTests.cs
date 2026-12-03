@@ -286,6 +286,25 @@ public class WrapperMetadataRegistrationTests
     }
 
     [Fact]
+    public void ReferencedCodeOnlySubclass_RegistersItsBaseLibrarysProvider()
+    {
+        var toolkit = Library("Lib", "public class Provider " + ProviderBody);
+        var middle = Emitted(Compilation("Middle", "namespace Middle; public class MiddleControl : Lib.TestControl {}", toolkit));
+        var result = Run("""
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(Middle.MiddleControl), RegisterAssembly = true)]
+            public partial record DescriptorElement : Microsoft.UI.Reactor.Core.Element
+            {
+                public Action<Middle.MiddleControl>[] Setters { get; init; } = [];
+            }
+            """, toolkit, middle);
+
+        var source = Descriptor(result, "DescriptorElement");
+        Assert.Contains("RegisterControlAssembly(new global::Lib.Provider())", source);
+        Assert.DoesNotContain("TryRegisterControlAssembly", source);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
     public void SourceSubclass_ReportsAndProbesTheBaseLibraryWhenItsProvidersAreAmbiguous()
     {
         var result = Run("""
