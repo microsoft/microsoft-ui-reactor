@@ -194,18 +194,19 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
         // keyboard accelerators and rarely debounced; widening to array elements would enlarge the
         // heuristic's false-positive surface for little gain, so it is intentionally left out.
         return usages
-            .Select(static usage => ClimbParentheses(usage).Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax invocation } }
-                ? invocation
-                : null)
-            .Where(static invocation => invocation is not null)
-            .Any(invocation =>
+            .Select(static usage => ClimbParentheses(usage).Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax invocation } } argument
+                ? (invocation, argument)
+                : (null, null))
+            .Where(static pair => pair.invocation is not null)
+            .Any(pair =>
             {
-                var calleeName = GetInvokedName(invocation!);
+                var invocation = pair.invocation!;
+                var calleeName = GetInvokedName(invocation);
                 var calleeIsUseCommand = calleeName == UseCommandName;
 
                 return isUseCommand
-                    ? calleeIsUseCommand && IsReactorUseCommand(invocation!, ctx)
-                    : !calleeIsUseCommand && IsReactorBinding(invocation!, calleeName, ctx);
+                    ? calleeIsUseCommand && IsReactorUseCommand(invocation, ctx)
+                    : !calleeIsUseCommand && IsReactorBinding(invocation, pair.argument!, calleeName, ctx);
             });
     }
 
@@ -235,7 +236,7 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
         return true;
     }
 
-    private static bool IsReactorBinding(InvocationExpressionSyntax invocation, string? calleeName, SyntaxNodeAnalysisContext ctx)
+    private static bool IsReactorBinding(InvocationExpressionSyntax invocation, ArgumentSyntax argument, string? calleeName, SyntaxNodeAnalysisContext ctx)
     {
         // When Roslyn can resolve the callee, trust it: a binding only counts if the method lives
         // in a Reactor namespace (a Dsl factory or the `.Command(...)` modifier). A resolved callee
@@ -254,8 +255,9 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
                     && !(method.ContainingType?.Name == "CommandBindings"
                         && method.ContainingNamespace?.ToDisplayString() == CommandNamespace))
                 // A [GenerateReactorWrapper] element's generated factory lives in the app's
-                // namespace, and its `command:` parameter binds the command (issue #1793).
-                || IsGeneratedWrapperFactory(method);
+                // namespace, and its Command-typed `command:` parameter binds the command
+                // (issue #1793). Other parameters, such as `object? commandParameter`, are data.
+                || (IsGeneratedWrapperFactory(method) && BindsToReactorCommandParameter(argument, ctx));
 
         // Symbol info unavailable (unresolved / incomplete code mid-edit) — fall back to a
         // conservative syntactic match so the footgun is still surfaced: a known binding factory,
@@ -265,6 +267,13 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
 
         return false;
     }
+
+    // Whether the argument lands on a parameter typed as the Reactor Command (the generated
+    // `command:` parameter), rather than on an object-typed data parameter.
+    private static bool BindsToReactorCommandParameter(ArgumentSyntax argument, SyntaxNodeAnalysisContext ctx) =>
+        ctx.SemanticModel.GetOperation(argument, ctx.CancellationToken)
+            is Microsoft.CodeAnalysis.Operations.IArgumentOperation { Parameter.Type: INamedTypeSymbol { Name: "Command" } type }
+        && type.ContainingNamespace?.ToDisplayString() == CommandNamespace;
 
     // A generated factory is a static method on the [GenerateReactorWrapper] element that returns
     // that element; a static helper on the same record that returns anything else isn't a bind.

@@ -344,6 +344,47 @@ namespace TestApp
     }
 
     [Fact]
+    public async Task No_Diagnostic_When_Command_Is_Data_For_A_Wrapper_Object_Parameter()
+    {
+        // Only the Command-typed `command:` parameter binds; `commandParameter:` is data.
+        var source = Stubs + @"
+namespace Microsoft.UI.Reactor.Wrappers
+{
+    [System.AttributeUsage(System.AttributeTargets.Class)]
+    public sealed class GenerateReactorWrapperAttribute : System.Attribute
+    {
+        public GenerateReactorWrapperAttribute(System.Type controlType) { }
+    }
+}
+
+namespace TestApp
+{
+    using Microsoft.UI.Reactor.Core;
+
+    public sealed class Card { }
+
+    [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Card))]
+    public sealed partial record CardElement : Element
+    {
+        public static CardElement SettingsCard(object commandParameter = null, Command command = null) => new CardElement();
+    }
+
+    public sealed class Comp : Component
+    {
+        void Save() { }
+
+        public Element Render()
+            => CardElement.SettingsCard(commandParameter: new Command { Label = ""data"", Execute = Save, DebounceMs = 1500 });
+    }
+}";
+
+        await new CSharpAnalyzerTest<CommandDebounceAnalyzer, DefaultVerifier>
+        {
+            TestCode = source,
+        }.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task No_Diagnostic_For_NonFactory_Helper_On_Wrapper_Element()
     {
         // A static helper on the wrapper record that doesn't return the element isn't a bind.
