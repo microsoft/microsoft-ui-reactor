@@ -37,10 +37,20 @@ public static class CommandBindings
     /// disabled button <see cref="Control.IsEnabled"/>=true (reachable via Tab) even when the
     /// bound command is disabled. (issue #133, PR review M1)
     /// </param>
-    internal static void ApplyButtonBaseCommon(Control btn, Command cmd, bool applyIsEnabled = true)
+    /// <param name="applyDescription">
+    /// When false, the command's description is not shown as a tooltip or help text, and no
+    /// label tooltip replaces it: both are cleared. Used when the control already shows the
+    /// description (issue #1793).
+    /// </param>
+    internal static void ApplyButtonBaseCommon(Control btn, Command cmd, bool applyIsEnabled = true, bool applyDescription = true)
     {
         if (applyIsEnabled) btn.IsEnabled = cmd.IsEnabled;
-        if (cmd.Description is not null)
+        if (!applyDescription)
+        {
+            ToolTipService.SetToolTip(btn, null);
+            btn.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
+        }
+        else if (cmd.Description is not null)
         {
             ToolTipService.SetToolTip(btn, cmd.Description);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(btn, cmd.Description);
@@ -89,7 +99,7 @@ public static class CommandBindings
             // being generated. Callers that want the chord visible set
             // cmd.Description — WinUI shows that as the explicit tooltip and the
             // chord remains discoverable via the keyboard hint overlay.
-            if (cmd.Description is null)
+            if (cmd.Description is null || !applyDescription)
                 btn.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
             else
                 btn.ClearValue(UIElement.KeyboardAcceleratorPlacementModeProperty);
@@ -184,23 +194,27 @@ public static class CommandBindings
     /// <item><see cref="Control.IsEnabled"/> is set to <see cref="Command.IsEnabled"/> on mount and
     /// whenever that value changes. A later <c>.IsEnabled(...)</c> modifier is applied after the
     /// entry, so like <c>Button(Command)</c> it overrides the command when the modifier is set or
-    /// changes. Don't combine the two: fold extra conditions into <see cref="Command.CanExecute"/>.
-    /// When the command is removed, <c>IsEnabled</c> goes back to the <c>.IsEnabled(...)</c>
-    /// modifier, or to its default.</item>
+    /// changes, and removing the modifier resets <c>IsEnabled</c> to its default. Don't combine the
+    /// two: fold extra conditions into <see cref="Command.CanExecute"/>. When the command is
+    /// removed, <c>IsEnabled</c> goes back to the <c>.IsEnabled(...)</c> modifier, or to its default.</item>
     /// <item>The description becomes the tooltip and UI Automation help text, and the accelerator
     /// and access key are applied. They are re-applied only when a rendered command field
-    /// changes, and cleared when the command is removed.</item>
+    /// changes, and cleared when the command is removed. A control mounted without a command
+    /// keeps its own values.</item>
     /// </list>
     /// Click dispatch is not part of this entry: wire the control's click event through
-    /// <see cref="EffectiveCallback"/> and <see cref="Invoke"/>.
+    /// <see cref="EffectiveCallback"/> and <see cref="Invoke"/>. Because a modifier can leave the
+    /// control enabled, check <see cref="Command.IsEnabled"/> before invoking, as generated
+    /// wrappers do.
     /// </summary>
     /// <typeparam name="TElement">The element record type.</typeparam>
     /// <typeparam name="TControl">The command-capable control type.</typeparam>
     /// <param name="descriptor">The descriptor to add the entry to.</param>
     /// <param name="getCommand">Reads the bound command from the element; <see langword="null"/> when none is bound.</param>
     /// <param name="applyDescription">When <see langword="false"/>, the command's description is not
-    /// applied as a tooltip or help text. Pass <see langword="false"/> when the description is already
-    /// shown on the control, such as a <c>SettingsCard</c> description.</param>
+    /// applied as a tooltip or help text, and no tooltip is set from the command. Pass
+    /// <see langword="false"/> when the description is already shown on the control, such as a
+    /// <c>SettingsCard</c> description.</param>
     /// <returns><paramref name="descriptor"/>, for chaining.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="descriptor"/> or <paramref name="getCommand"/> is <see langword="null"/>.</exception>
     public static global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TElement, TControl> BindCommand<TElement, TControl>(
@@ -212,22 +226,28 @@ public static class CommandBindings
     {
         ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentNullException.ThrowIfNull(getCommand);
-        var metadata = applyDescription
-            ? getCommand
-            : e => getCommand(e) is { Description: not null } cmd ? cmd with { Description = null } : getCommand(e);
-        return descriptor
-            .Imperative(
-                mount: (c, e) => { if (getCommand(e) is { } cmd) c.IsEnabled = cmd.IsEnabled; },
-                update: (c, o, n) =>
+        return descriptor.Imperative(
+            mount: (c, e) =>
+            {
+                if (getCommand(e) is not { } cmd) return;
+                c.IsEnabled = cmd.IsEnabled;
+                ApplyButtonBaseCommon(c, cmd, applyIsEnabled: false, applyDescription);
+            },
+            update: (c, o, n) =>
+            {
+                var prev = getCommand(o);
+                var next = getCommand(n);
+                var enabled = next?.IsEnabled;
+                if (enabled != prev?.IsEnabled)
                 {
-                    var next = getCommand(n);
-                    var enabled = next?.IsEnabled;
-                    if (enabled == getCommand(o)?.IsEnabled) return;
                     if (enabled is { } value) c.IsEnabled = value;
                     else if (n.Modifiers?.IsEnabled is { } modifier) c.IsEnabled = modifier;
                     else c.ClearValue(Control.IsEnabledProperty);
-                })
-            .OneWayCommand(metadata, applyIsEnabled: false);
+                }
+                if (CommandsEqual(prev, next)) return;
+                if (next is not null) ApplyButtonBaseCommon(c, next, applyIsEnabled: false, applyDescription);
+                else ClearButtonCommandMetadata(c);
+            });
     }
 
     /// <summary>

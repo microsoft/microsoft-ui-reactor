@@ -447,6 +447,26 @@ is the canonical example of `.HandCodedEvent` — including the
 short-circuit for `IsDisabledFocusable` and the
 `Reconciler.GetElementTag` tag refresh.
 
+A control that takes a Reactor `Command` binds it like `Button(Command)` with
+the public `CommandBindings` helpers: gate the click subscription on
+`CommandBindings.EffectiveCallback(el.OnClick, el.Command)`, have the trampoline
+call `OnClick` when present and otherwise `CommandBindings.Invoke(command)` when
+`command.IsEnabled`, and add `.BindCommand(static e => e.Command)` for the enabled
+state, tooltip, accelerator and access key. Pass `applyDescription: false` when
+the control already shows the description.
+
+```csharp
+private static readonly Action<MyButton, object> ClickTrampoline = static (c, _) =>
+{
+    if (Reconciler.GetElementTag(c) is not MyButtonElement live) return;
+    if (live.OnClick is not null) live.OnClick();
+    else if (live.Command is { IsEnabled: true } command) CommandBindings.Invoke(command);
+};
+```
+
+Wrappers generated with `[GenerateReactorWrapper]` emit exactly this for
+`ButtonBase`-derived controls.
+
 ## Step 5 — Declare a child strategy
 
 `StarMeterElement` is a leaf, so the descriptor declares

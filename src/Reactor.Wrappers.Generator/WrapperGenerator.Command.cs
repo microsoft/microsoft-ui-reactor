@@ -38,6 +38,7 @@ public sealed partial class WrapperGenerator
         ImmutableArray<PropInfo> props,
         string? contentProp,
         IReadOnlyList<ElementSlotInfo> elementSlots,
+        INamedTypeSymbol control,
         INamedTypeSymbol element,
         out Diagnostic? diagnostic)
     {
@@ -49,6 +50,9 @@ public sealed partial class WrapperGenerator
         if (wrapCommand is null)
             return new CommandInfo(valueProps.ToImmutable(), slots.ToImmutable(), null, false);
 
+        var contentTypeFqn = contentProp is not null && FindContentProperty(control, contentProp) is { } cps
+            ? cps.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+            : null;
         var problems = new List<string>();
         foreach (var na in wrapCommand.NamedArguments)
         {
@@ -57,9 +61,18 @@ public sealed partial class WrapperGenerator
             var isIcon = member == "Icon";
             var slot = elementSlots.FirstOrDefault(s => s.ControlProp == target);
             var prop = props.FirstOrDefault(p => p.ControlProp == target);
+            var isContent = contentProp is not null && contentProp == target;
+            // A slot holds the mounted fallback (an IconElement, or a TextBlock for text), so its
+            // control property must accept that element.
+            var slotTypeFqn = slot is not null ? slot.ControlPropTypeFqn : isContent ? contentTypeFqn : null;
+            if ((slot is not null || isContent) && !AcceptsFallback(slotTypeFqn, isIcon))
+            {
+                problems.Add($"{member} target '{target}' is a slot of type '{slotTypeFqn}', which can't hold {(isIcon ? "an icon" : "a TextBlock")}");
+                continue;
+            }
             if (slot is not null)
                 slots[slot.Name] = member;
-            else if (contentProp is not null && contentProp == target)
+            else if (isContent)
                 contentMember = member;
             else if (!isIcon && prop is { Controlled: false, Convert: null, Unconditional: false }
                 && prop.ValueType is "string" or "object")
@@ -79,6 +92,13 @@ public sealed partial class WrapperGenerator
                 element.Name, string.Join("; ", problems));
         return new CommandInfo(valueProps.ToImmutable(), slots.ToImmutable(), contentMember, descriptionMapped);
     }
+
+    // Whether a slot's control property can hold the mounted fallback: any object/UIElement/
+    // FrameworkElement property, plus an IconElement property for an icon.
+    private static bool AcceptsFallback(string? typeFqn, bool isIcon) =>
+        typeFqn is null or "object" or "global::System.Object"
+            or "global::Microsoft.UI.Xaml.UIElement" or "global::Microsoft.UI.Xaml.FrameworkElement"
+        || (isIcon && typeFqn == "global::Microsoft.UI.Xaml.Controls.IconElement");
 
     // The element a slot (or the content slot) mounts: its own element, else the command's metadata
     // as an element (an icon through Icon(...), text through TextBlock(...)).

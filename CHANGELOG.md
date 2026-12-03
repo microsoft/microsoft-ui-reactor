@@ -31,8 +31,9 @@ Conventions for contributors:
 - **Generated wrappers of `ButtonBase`-derived controls take a Reactor `Command` (spec 058 §8.4,
   issue #1793).** `[GenerateReactorWrapper]` on a control such as the Toolkit `SettingsCard` now
   surfaces `Command? Command` and a `command:` factory parameter. A click runs the command (an
-  `OnClick` callback takes precedence), the control is disabled while `Command.IsEnabled` is false,
-  and the description, accelerator and access key are applied, as with `Button(Command)`.
+  `OnClick` callback takes precedence, and a command that can't run never runs), the control is
+  disabled while `Command.IsEnabled` is false, and the description, accelerator and access key are
+  applied, as with `Button(Command)`. The label shows only where `[WrapCommand]` maps it:
   `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` fills those
   control properties from the command when the element leaves them unset, and `REACTORGEN017`
   reports a target it can't map. The building blocks are public on `CommandBindings`
@@ -119,9 +120,10 @@ Conventions for contributors:
 
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.4, issue #1793).** The name now holds the Reactor `Command`.
-  **Migration:** set the native command with `.Set(c => c.Command = myCommand)`, or keep it as a
-  property under another name with `[WrapAlias("NativeCommand", "Command")]`. `Exclude = new[] {
-  "Command" }` opts out of the Reactor command.
+  **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`
+  to keep the new behaviour. To keep the native `ICommand`, set it with `.Set(c => c.Command = myCommand)`,
+  or keep it as a property under another name with `[WrapAlias("NativeCommand", "Command")]`.
+  `Exclude = new[] { "Command" }` opts out of the Reactor command.
 
 - ReactorGallery now looks closer to WinUI Gallery. Category labels are sentence case
   ("Date & time"), every card has an image, the nav uses WinUI Gallery's category glyphs, and

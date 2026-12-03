@@ -250,9 +250,12 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
         // for "is a bind." Revisit (whitelist actual binding APIs) if another *public* non-bind
         // Command-taking API is ever added to a Reactor namespace.
         if (ctx.SemanticModel.GetSymbolInfo(invocation, ctx.CancellationToken).Symbol is IMethodSymbol method)
-            return IsReactorNamespace(method.ContainingNamespace?.ToDisplayString())
-                && !(method.ContainingType?.Name == "CommandBindings"
-                    && method.ContainingNamespace?.ToDisplayString() == CommandNamespace);
+            return (IsReactorNamespace(method.ContainingNamespace?.ToDisplayString())
+                    && !(method.ContainingType?.Name == "CommandBindings"
+                        && method.ContainingNamespace?.ToDisplayString() == CommandNamespace))
+                // A [GenerateReactorWrapper] element's generated factory lives in the app's
+                // namespace, and its `command:` parameter binds the command (issue #1793).
+                || IsGeneratedWrapperFactory(method);
 
         // Symbol info unavailable (unresolved / incomplete code mid-edit) — fall back to a
         // conservative syntactic match so the footgun is still surfaced: a known binding factory,
@@ -262,6 +265,12 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
 
         return false;
     }
+
+    private static bool IsGeneratedWrapperFactory(IMethodSymbol method) =>
+        method.IsStatic
+        && method.ContainingType is { } type
+        && type.GetAttributes().Any(a =>
+            a.AttributeClass?.ToDisplayString() == "Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapperAttribute");
 
     // True when ns is the Reactor root namespace or a descendant of it. Shared by the binding-sink
     // check, the UseCommand routing check, and the code fix's UseCommand-in-scope gate so all three

@@ -522,13 +522,21 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         {
             // The native ICommand keeps its name only when [WrapAlias] renamed it.
             props = props.Where(p => p.Name != "Command").ToImmutableArray();
-            command = ResolveCommand(wrapCommand, props, contentProp, elementSlots, element, out commandDiagnostic);
+            command = ResolveCommand(wrapCommand, props, contentProp, elementSlots, control, element, out commandDiagnostic);
         }
         if (command is null && wrapCommand is not null && commandDiagnostic is null)
+        {
+            var reason =
+                descriptorOnly ? "[GenerateReactorDescriptor] elements don't get a Reactor Command"
+                : buttonBase is null || !InheritsFrom(control, buttonBase) ? $"'{control.Name}' doesn't derive from ButtonBase"
+                : exclude.Contains("Command") ? "Command is excluded or marked [WrapManual]"
+                : authorDeclared.Contains("Command") ? "the element declares its own Command member"
+                : !wantsCommand ? "AutoDiscover is false and Include doesn't list Command"
+                : "the Click event is excluded, declared as OnClick, or projected with [WrapEvent]";
             commandDiagnostic = Diagnostic.Create(UnmappableWrapCommand,
                 wrapCommand.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? element.Locations.FirstOrDefault(),
-                element.Name,
-                "the element has no Reactor Command: the control must derive from ButtonBase, surface its Click event, and keep Command unexcluded and undeclared");
+                element.Name, $"the element has no Reactor Command: {reason}");
+        }
 
         var ns = element.ContainingNamespace.IsGlobalNamespace
             ? null
@@ -1549,10 +1557,11 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine("    {");
                 if (command is not null && e.Name == "Click")
                 {
-                    // Button(Command) dispatch: OnClick wins, else the command runs.
+                    // Button(Command) dispatch: OnClick wins, else the command runs. A modifier can
+                    // leave the control enabled while the command can't run, so check it here too.
                     sb.AppendLine($"        if ({Reconciler}.GetElementTag(c) is not {elementName} live) return;");
                     sb.AppendLine("        if (live.OnClick is not null) live.OnClick();");
-                    sb.AppendLine($"        else if (live.Command is not null) {CommandBindingsFqn}.Invoke(live.Command);");
+                    sb.AppendLine($"        else if (live.Command is {{ IsEnabled: true }} __command) {CommandBindingsFqn}.Invoke(__command);");
                 }
                 else
                 {
@@ -1736,7 +1745,17 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             }
             else if (p.IsReference && command is not null && command.ValueProps.ContainsKey(p.Name))
             {
-                sb.Append($"        .OneWayConditional<{p.ValueType}>(static e => __{p.Name}OrCommand(e)!, static (c, v) => c.{p.ControlProp} = {ConvertRhs(p)}, static e => __{p.Name}OrCommand(e) is not null)");
+                // Like OneWayConditional (nothing to write leaves the control's value), except that
+                // a value that disappears, such as the command's text when the command is removed,
+                // is reset to null instead of staying on the control.
+                sb.AppendLine("        .Imperative(");
+                sb.AppendLine($"            mount: static (c, e) => {{ if (__{p.Name}OrCommand(e) is {{ }} __v) c.{p.ControlProp} = __v; }},");
+                sb.AppendLine("            update: static (c, __o, __n) =>");
+                sb.AppendLine("            {");
+                sb.AppendLine($"                var __v = __{p.Name}OrCommand(__n);");
+                sb.AppendLine($"                if (__v is not null ? !global::System.Object.Equals(__v, __{p.Name}OrCommand(__o)) : __{p.Name}OrCommand(__o) is not null)");
+                sb.AppendLine($"                    c.{p.ControlProp} = __v!;");
+                sb.Append("            })");
             }
             else if (p.IsReference)
             {

@@ -302,6 +302,48 @@ namespace TestApp
     }
 
     [Fact]
+    public async Task Fires_On_Generated_Wrapper_Factory_Command_Parameter()
+    {
+        // A [GenerateReactorWrapper] factory lives in the app's namespace; its `command:`
+        // parameter still binds the command (issue #1793).
+        var source = Stubs + @"
+namespace Microsoft.UI.Reactor.Wrappers
+{
+    [System.AttributeUsage(System.AttributeTargets.Class)]
+    public sealed class GenerateReactorWrapperAttribute : System.Attribute
+    {
+        public GenerateReactorWrapperAttribute(System.Type controlType) { }
+    }
+}
+
+namespace TestApp
+{
+    using Microsoft.UI.Reactor.Core;
+
+    public sealed class Card { }
+
+    [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Card))]
+    public sealed partial record CardElement : Element
+    {
+        public static CardElement SettingsCard(string header = null, Command command = null) => new CardElement();
+    }
+
+    public sealed class Comp : Component
+    {
+        void Save() { }
+
+        public Element Render()
+            => CardElement.SettingsCard(command: {|REACTOR_HOOKS_009:new Command { Label = ""Save"", Execute = Save, DebounceMs = 1500 }|});
+    }
+}";
+
+        await new CSharpAnalyzerTest<CommandDebounceAnalyzer, DefaultVerifier>
+        {
+            TestCode = source,
+        }.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task No_Diagnostic_When_Command_Is_Run_Through_CommandBindings()
     {
         // CommandBindings.Invoke runs a command; it doesn't bind it to a control (issue #1793).
