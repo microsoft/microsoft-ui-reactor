@@ -1480,8 +1480,10 @@ public sealed partial class SourceMapInterceptorGenerator
             {
                 record = WrapperFactoryCalls.ResolveUnboundCall(_model, inner, _ct) ?? GeneratedModifierRecord(inner);
             }
+            // Any source wrapper, complete or not: a record that spells its own `: Element`
+            // base still lacks its generated modifiers here.
             else if (ValueType(receiver) is INamedTypeSymbol typed
-                     && WrapperFactoryCalls.IsIncompleteWrapperElement(typed, _model.Compilation)
+                     && WrapperFactoryCalls.SourceWrapperRecords(_model.Compilation).Contains(typed.OriginalDefinition)
                      && CertainlyRecord(receiver, typed))
             {
                 record = typed;

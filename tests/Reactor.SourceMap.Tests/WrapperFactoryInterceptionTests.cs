@@ -466,6 +466,17 @@ public sealed class WrapperFactoryInterceptionTests : IDisposable
     }
 
     [Fact]
+    public void GeneratedModifierOnAWrapperThatSpellsItsOwnBase_KeepsTheContainerStamped()
+    {
+        // FakeBeaconElement declares `: Element` itself, so it is complete here, but its generated
+        // Online modifier is still invisible; with no rival in scope the call can only bind to it.
+        FakeBeaconElement beacon = FakeBeaconElement.FakeBeacon();
+        var stack = VStack(8, beacon.Online(true)); var line = Line();
+
+        AssertStampedAt(stack, line, "VStack(");
+    }
+
+    [Fact]
     public void WrapperFactory_StampsNothingWhileMappingIsOff()
     {
         ReactorSourceMap.Enabled = false;
