@@ -1,4 +1,5 @@
-using CommunityToolkit.WinUI.Controls;
+// The sample also declares WctControls.SettingsCard (the Invoke-capable card); this fixture reads the Toolkit type.
+using SettingsCard = CommunityToolkit.WinUI.Controls.SettingsCard;
 using Microsoft.UI.Xaml;
 using WctControls;
 

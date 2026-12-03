@@ -96,10 +96,21 @@ internal sealed class CardsPage : Component
     {
         var (wifiOn, setWifiOn) = UseState(true);
         var (clicks, setClicks) = UseState(0);
+        var (theme, setTheme) = UseState(2);
+        var (sync, setSync) = UseState(true);
+        var (lastSync, setLastSync) = UseState("Not synced yet");
+        var syncNow = new Command
+        {
+            Label = "Sync now",
+            Description = lastSync,
+            Icon = FontIcon("\uE895"),
+            CanExecute = sync,
+            Execute = () => setLastSync($"Last synced {DateTime.Now:T}"),
+        };
 
         return Gallery.Page(
             "SettingsCard",
-            "A settings row: header + description, content on the right, and an optional whole-card click.",
+            "A settings row: header + description, content on the right, and an optional whole-card click. String headers stay native, so the Toolkit names the card and its content.",
             VStack(12,
                 SettingsCardElement.SettingsCard(
                     header: "Wi-Fi",
@@ -107,13 +118,36 @@ internal sealed class CardsPage : Component
                     content: ToggleSwitch(isOn: wifiOn, onIsOnChanged: setWifiOn),
                     headerIcon: FontIcon("\uE701"))
                     .AutomationId("Toolkit.SettingsCard"),
+                // Rich header and description: an element header does not name the card, so name it.
+                // onClick makes the card clickable (it turns on IsClickEnabled).
                 SettingsCardElement.SettingsCard(
-                    header: HStack(8, Icon(FontIcon("\uE946")), TextBlock("About")),
-                    description: TextBlock($"Tapped {clicks} time(s) — click anywhere on this card")
+                    headerContent: HStack(8, Icon(FontIcon("\uE946")), TextBlock("About")),
+                    descriptionContent: TextBlock($"Tapped {clicks} time(s) — click anywhere on this card")
                         .AutomationId("SettingsCard.Clicks"),
-                    isClickEnabled: true,
                     onClick: () => setClicks(clicks + 1))
-                    .AutomationName("About").AutomationId("SettingsCard.About")));
+                    .AutomationName("About").AutomationId("SettingsCard.About"),
+                SettingsCardElement.SettingsCard(
+                    header: "Get more themes",
+                    description: "A custom action icon on a clickable card",
+                    headerIcon: FontIcon("\uE719"),
+                    onClick: () => setClicks(clicks + 1))
+                    .ActionIcon(FontIcon("\uE8A7"))
+                    .ActionIconToolTip("Opens in a new window"),
+                // A Reactor Command fills the header, description and icon, runs on a click, and
+                // disables the card while it cannot run.
+                SettingsCardElement.SettingsCard(command: syncNow).AutomationId("SettingsCard.Sync"),
+                SettingsCardElement.SettingsCard(
+                    header: "Theme",
+                    description: "Content below the header",
+                    headerIcon: FontIcon("\uE790"),
+                    content: ComboBox(["Light", "Dark", "Use system setting"], theme, setTheme))
+                    .ContentAlignment(CommunityToolkit.WinUI.Controls.ContentAlignment.Vertical),
+                // Left-aligned content hides the header, so name the check box yourself.
+                SettingsCardElement.SettingsCard(
+                    header: "Sync",
+                    content: CheckBox(sync, setSync, "Sync settings across devices")
+                        .AutomationName("Sync settings across devices"))
+                    .ContentAlignment(CommunityToolkit.WinUI.Controls.ContentAlignment.Left)));
     }
 }
 
@@ -146,7 +180,8 @@ internal sealed class ExpanderPage : Component
                     SettingsCardElement.SettingsCard(
                         header: "Play sounds",
                         content: ToggleSwitch(isOn: sounds, onIsOnChanged: setSounds)),
-                }).AutomationId("Toolkit.SettingsExpander"));
+                }).ItemsFooter(Caption("An items footer sits inside the expanding body, below the items."))
+                .AutomationId("Toolkit.SettingsExpander"));
     }
 }
 

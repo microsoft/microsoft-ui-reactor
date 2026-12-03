@@ -397,7 +397,8 @@ using System.Linq;
 using static F;
 
 namespace System.Runtime.CompilerServices { public static class IsExternalInit { } }
-namespace CommunityToolkit.WinUI.Controls { public class SettingsCard { } }
+namespace CommunityToolkit.WinUI.Controls { public class SettingsCard { } public class SettingsExpander { } }
+public class MySettingsCard : CommunityToolkit.WinUI.Controls.SettingsCard { }
 namespace Microsoft.UI.Reactor.Controls.Validation
 {
     public static class FormFieldDsl
@@ -419,10 +420,34 @@ public sealed class GenerateReactorWrapperAttribute : Attribute
     public GenerateReactorWrapperAttribute(Type wrapped) { }
 }
 
+public sealed class GenerateReactorDescriptorAttribute : Attribute
+{
+    public GenerateReactorDescriptorAttribute(Type wrapped) { }
+}
+
 [GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
 public partial record SettingsCardElement : Element
 {
     public static SettingsCardElement SettingsCard(object header = null, string description = null, Element content = null) => null;
+}
+
+[GenerateReactorDescriptor(typeof(MySettingsCard))]
+public partial record DescribedCardElement : Element
+{
+    public static DescribedCardElement SettingsCard(string header, string description = null, Element content = null) => null;
+    public static DescribedCardElement SettingsCard(Element header, Element description = null, Element content = null) => null;
+}
+
+[GenerateReactorDescriptor(typeof(CommunityToolkit.WinUI.Controls.SettingsExpander))]
+public partial record DescribedExpanderElement : Element
+{
+    public static DescribedExpanderElement SettingsExpander(string header, string description = null, Element content = null) => null;
+}
+
+[GenerateReactorDescriptor(typeof(CommunityToolkit.WinUI.Controls.SettingsExpander))]
+public partial record MislabeledElement : Element
+{
+    public static MislabeledElement SettingsCard(string header, Element content = null) => null;
 }
 
 public static class F
@@ -549,6 +574,22 @@ class C
         SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()),
         SettingsCardElement.SettingsCard(description: ""No header"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
         SettingsCardElement.SettingsCard(header: TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}));
+}");
+
+    /// <summary>
+    /// A hand-written record that generates only its descriptor names its content the same way,
+    /// including when it wraps its own subclass of the Toolkit card; the factory name must match
+    /// the Toolkit control the record wraps.
+    /// </summary>
+    [Fact]
+    public Task Toolkit_Settings_Descriptor_Records_Header_Names_Their_Content() => VerifyAsync(@"
+class C
+{
+    Element M() => VStack(
+        DescribedCardElement.SettingsCard(""Wi-Fi"", content: ToggleSwitch()),
+        DescribedCardElement.SettingsCard(TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        DescribedExpanderElement.SettingsExpander(""Display"", content: ToggleSwitch()),
+        MislabeledElement.SettingsCard(""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}));
 }");
 
     /// <summary>

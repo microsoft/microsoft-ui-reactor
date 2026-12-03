@@ -629,9 +629,9 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
     /// <list type="bullet">
     /// <item>Reactor's <c>FormField(content, label)</c> — <c>ApplyFormFieldAutomation</c> sets the
     /// content's <c>AutomationProperties.Name</c> from the label.</item>
-    /// <item>A <c>[GenerateReactorWrapper]</c> factory for the Community Toolkit
-    /// <c>SettingsCard</c> — its <c>SetAccessibleContentName</c> names the content from a string
-    /// <c>Header</c>.</item>
+    /// <item>A <c>[GenerateReactorWrapper]</c> or <c>[GenerateReactorDescriptor]</c> record's
+    /// <c>SettingsCard</c> / <c>SettingsExpander</c> factory for the Community Toolkit control (or
+    /// a subclass of it) — the Toolkit names the content from a string <c>Header</c>.</item>
     /// </list>
     /// </summary>
     private static string? KnownContainerLabelParameter(IMethodSymbol method)
@@ -640,18 +640,26 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
             && CommandDebounceAnalyzer.IsReactorNamespace(method.ContainingNamespace?.ToDisplayString()))
             return "label";
 
-        if (method.Name == "SettingsCard" && method.ContainingType is { } type)
+        if (method.Name is "SettingsCard" or "SettingsExpander" && method.ContainingType is { } type)
         {
+            var toolkitType = "CommunityToolkit.WinUI.Controls." + method.Name;
             foreach (var attribute in type.GetAttributes())
             {
-                if (attribute.AttributeClass?.Name == "GenerateReactorWrapperAttribute"
+                if (attribute.AttributeClass?.Name is "GenerateReactorWrapperAttribute" or "GenerateReactorDescriptorAttribute"
                     && attribute.ConstructorArguments.Length > 0
                     && attribute.ConstructorArguments[0].Value is ITypeSymbol wrapped
-                    && wrapped.ToDisplayString() == "CommunityToolkit.WinUI.Controls.SettingsCard")
+                    && IsOrDerivesFrom(wrapped, toolkitType))
                     return "header";
             }
         }
         return null;
+    }
+
+    private static bool IsOrDerivesFrom(ITypeSymbol type, string fullName)
+    {
+        for (ITypeSymbol? t = type; t is not null; t = t.BaseType)
+            if (t.ToDisplayString() == fullName) return true;
+        return false;
     }
 
     /// <summary>

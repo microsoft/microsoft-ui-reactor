@@ -1,9 +1,6 @@
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
 using Microsoft.UI.Reactor.Wrappers;
-using Microsoft.UI.Xaml;
-using static Microsoft.UI.Reactor.Factories;
 using System.Runtime.CompilerServices;
 
 namespace WctControls;
@@ -17,169 +14,70 @@ namespace WctControls;
 //  that same partial: one init-property per surfaced control property, child /
 //  items slots, On{Event} callbacks, the ControlDescriptor, Pattern-A
 //  registration, and a parameterized factory method named after the control.
-//  The string-header helpers below preserve accessible naming for rich slots.
 // ─────────────────────────────────────────────────────────────────────────
 
 // A settings "row": Header + Description + an optional HeaderIcon, with a
 // content child (a control on the right) and an optional whole-card Click.
-// CommandParameter is an inherited ButtonBase prop with no declarative meaning.
-//
-// Header is mapped by hand to keep this sample's Header/HeaderText overloads and naming helpers;
-// a bare wrapper infers string Header plus Element HeaderContent, the shape new wrappers should use.
-// The string overload keeps a native string Header so the Toolkit retains its
-// own group/button/content naming rules. Rich-header callers supply names.
-[GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard),
-    Exclude = new[] { "CommandParameter" })]
-[WrapElementSlot("HeaderIcon")]
-[WrapElementSlot("Description")]
-[WrapManual("Header")]
-[WrapManual("HeaderText")]
-public partial record SettingsCardElement
+// Everything is inferred (issue #1797): Header and Description become text-or-element
+// slots (a string stays native, so the Toolkit keeps its own accessible naming), HeaderIcon
+// and ActionIcon take IconData, onClick turns on IsClickEnabled, and a Reactor Command fills
+// the header, description and icon. CommandParameter is an inherited ButtonBase prop with
+// no declarative meaning. The wrapped type is this sample's SettingsCard (below): the Toolkit
+// card plus a working UI Automation Invoke. It shares the Toolkit's name so the generated
+// factory is still SettingsCardElement.SettingsCard(...).
+[GenerateReactorWrapper(typeof(SettingsCard), Exclude = new[] { "CommandParameter" })]
+[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]
+public partial record SettingsCardElement;
+
+/// <summary>
+/// The Toolkit's <c>SettingsCard</c> with a working UI Automation Invoke pattern. The Toolkit's
+/// peer reports the pattern on a clickable card but does not implement
+/// <see cref="Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider"/>, so an Invoke from Narrator
+/// or a test client fails (CommunityToolkit/Windows#391). Drop this subclass once the Toolkit fix ships.
+/// </summary>
+/// <remarks>
+/// The XAML runtime only knows the Toolkit's types: a subclass it cannot resolve is treated as its
+/// nearest WinRT base (<c>ButtonBase</c>), and the Toolkit's style then fails its <c>TargetType</c>
+/// check. Reporting the Toolkit's runtime class name keeps the card's style and template.
+/// </remarks>
+[global::WinRT.WinRTRuntimeClassName("CommunityToolkit.WinUI.Controls.SettingsCard")]
+public sealed partial class SettingsCard : CommunityToolkit.WinUI.Controls.SettingsCard
 {
-    public Element? Header { get; init; }
-    public string? HeaderText { get; init; }
-
-    public static SettingsCardElement SettingsCard(
-        Element header, Element? description = null, Element? content = null,
-        IconData? headerIcon = null, Optional<bool> isClickEnabled = default, Action? onClick = null) =>
-        SettingsCardElement.SettingsCard(
-            description: description, content: content, headerIcon: headerIcon,
-            isClickEnabled: isClickEnabled, onClick: onClick) with { Header = header };
-
-    public static SettingsCardElement SettingsCard(
-        string header, string? description = null, Element? content = null,
-        IconData? headerIcon = null, Optional<bool> isClickEnabled = default, Action? onClick = null) =>
-        SettingsCardElement.SettingsCard(
-            description: description is null ? null : TextBlock(description),
-            content: content,
-            headerIcon: headerIcon, isClickEnabled: isClickEnabled, onClick: onClick)
-            with { HeaderText = header };
-
-    private static partial ControlDescriptor<SettingsCardElement, CommunityToolkit.WinUI.Controls.SettingsCard>
-        Customize(ControlDescriptor<SettingsCardElement, CommunityToolkit.WinUI.Controls.SettingsCard> d) =>
-        d.WithSettingsHeader(static e => e.Header, static e => e.HeaderText,
-            static () => CommunityToolkit.WinUI.Controls.SettingsCard.HeaderProperty);
+    protected override Microsoft.UI.Xaml.Automation.Peers.AutomationPeer OnCreateAutomationPeer()
+        => new InvokableSettingsCardAutomationPeer(this);
 }
 
-// A settings group that expands to reveal child SettingsCards (its Items).
+internal sealed partial class InvokableSettingsCardAutomationPeer(SettingsCard owner)
+    : CommunityToolkit.WinUI.Controls.SettingsCardAutomationPeer(owner),
+      Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider
+{
+    // UIA_E_ELEMENTNOTENABLED, the ElementNotEnabledException UI Automation clients expect.
+    private const int UiaElementNotEnabled = unchecked((int)0x80040200);
+
+    public void Invoke()
+    {
+        if (!IsEnabled())
+            throw new System.Runtime.InteropServices.COMException("The settings card is not enabled.", UiaElementNotEnabled);
+        if (Owner is not SettingsCard { IsClickEnabled: true } card) return;
+        RaiseAutomationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.InvokePatternOnInvoked);
+        // Same dispatch as the generated Click handler: OnClick wins, otherwise the Reactor command.
+        if (Reconciler.GetElementTag(card) is SettingsCardElement element)
+        {
+            if (element.OnClick is { } onClick) onClick();
+            else if (element.Command is { IsEnabled: true } command) CommandBindings.Invoke(command);
+        }
+        // A native ICommand set through .Set(...) runs on a click, so it runs on Invoke too.
+        if (card.Command is { } native && native.CanExecute(card.CommandParameter))
+            native.Execute(card.CommandParameter);
+    }
+}
+
+// A settings group that expands to reveal child cards (its Items). Header, Description,
+// HeaderIcon, Content and the items header/footer are inferred slots; IsExpanded's change
+// events don't follow the {Prop}Changed convention, so [WrapControlled] names them.
 [GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsExpander))]
-[WrapManual("Header")]
-[WrapElementSlot("Description")]
-[WrapElementSlot("Content")]
-[WrapElementSlot("HeaderIcon")]
 [WrapControlled("IsExpanded", Events = new[] { "Expanded", "Collapsed" })]
-[WrapManual("HeaderText")]
-public partial record SettingsExpanderElement
-{
-    public Element? Header { get; init; }
-    public string? HeaderText { get; init; }
-
-    public static SettingsExpanderElement SettingsExpander(
-        Element header, Element? description = null, Element? content = null,
-        IconData? headerIcon = null, Optional<bool> isExpanded = default,
-        Action<bool>? onIsExpandedChanged = null, IReadOnlyList<object>? items = null) =>
-        SettingsExpanderElement.SettingsExpander(
-            description: description, content: content, headerIcon: headerIcon,
-            isExpanded: isExpanded, onIsExpandedChanged: onIsExpandedChanged,
-            items: items?.ToArray() ?? []) with { Header = header };
-
-    public static SettingsExpanderElement SettingsExpander(
-        string header, string? description = null, Element? content = null,
-        IconData? headerIcon = null, Optional<bool> isExpanded = default,
-        Action<bool>? onIsExpandedChanged = null, IReadOnlyList<object>? items = null) =>
-        SettingsExpanderElement.SettingsExpander(
-            description: description is null ? null : TextBlock(description),
-            content: content,
-            headerIcon: headerIcon, isExpanded: isExpanded,
-            onIsExpandedChanged: onIsExpandedChanged, items: items?.ToArray() ?? [])
-            with { HeaderText = header };
-
-    private static partial ControlDescriptor<SettingsExpanderElement, CommunityToolkit.WinUI.Controls.SettingsExpander>
-        Customize(ControlDescriptor<SettingsExpanderElement, CommunityToolkit.WinUI.Controls.SettingsExpander> d) =>
-        d.WithSettingsHeader(static e => e.Header, static e => e.HeaderText,
-            static () => CommunityToolkit.WinUI.Controls.SettingsExpander.HeaderProperty);
-}
-
-internal static class SettingsHeaderBridge
-{
-    private sealed class HeaderState
-    {
-        internal UIElement? Child;
-        internal object? Value;
-    }
-
-    // Keep ownership on the native control even when Header is replaced or its RCW is collected.
-    // Register lazily so constructing a descriptor does not touch WinUI.
-    private static DependencyProperty? s_ownedHeaderProperty;
-    private static DependencyProperty OwnedHeaderProperty => s_ownedHeaderProperty ??=
-        DependencyProperty.RegisterAttached(
-            "ReactorOwnedSettingsHeader", typeof(object), typeof(SettingsHeaderBridge), new PropertyMetadata(null));
-
-    private static HeaderState? GetOwnedHeader(FrameworkElement control) =>
-        s_ownedHeaderProperty is { } property ? control.GetValue(property) as HeaderState : null;
-
-    internal static ControlDescriptor<TElement, TControl> WithSettingsHeader<TElement, TControl>(
-        this ControlDescriptor<TElement, TControl> descriptor,
-        Func<TElement, Element?> getHeader,
-        Func<TElement, string?> getText,
-        Func<DependencyProperty> getHeaderProperty)
-        where TElement : Element
-        where TControl : FrameworkElement, new() =>
-        descriptor.ImperativeBridged(
-            mount: (ctx, control, element) =>
-            {
-                var header = getHeader(element);
-                var text = getText(element);
-                if (header is null && text is null) return;
-                var state = new HeaderState();
-                control.SetValue(OwnedHeaderProperty, state);
-                state.Child = header is null ? null : ctx.MountChild(header);
-                state.Value = header is null ? text : state.Child;
-                control.SetValue(getHeaderProperty(), state.Value);
-            },
-            update: (ctx, control, oldElement, newElement) =>
-            {
-                var oldHeader = getHeader(oldElement);
-                var header = getHeader(newElement);
-                if (header is not null)
-                {
-                    var state = GetOwnedHeader(control);
-                    var hadHeader = state is not null;
-                    if (state is null)
-                    {
-                        state = new HeaderState();
-                        control.SetValue(OwnedHeaderProperty, state);
-                    }
-                    state.Child = ctx.ReconcileChild(hadHeader ? oldHeader : null, header, state.Child);
-                    state.Value = state.Child;
-                    if (!ReferenceEquals(control.GetValue(getHeaderProperty()), state.Value))
-                        control.SetValue(getHeaderProperty(), state.Value);
-                    return;
-                }
-                var text = getText(newElement);
-                if (oldHeader is null && getText(oldElement) == text) return;
-                ReleaseHeader(ctx.Reconciler, control, getHeaderProperty(), clearHeader: text is null);
-                if (text is not null)
-                {
-                    control.SetValue(OwnedHeaderProperty, new HeaderState { Value = text });
-                    control.SetValue(getHeaderProperty(), text);
-                }
-            },
-            unmount: (ctx, control) =>
-                ReleaseHeader(ctx.Reconciler, control, getHeaderProperty(), clearHeader: true));
-
-    private static void ReleaseHeader(
-        Reconciler reconciler, FrameworkElement control, DependencyProperty headerProperty, bool clearHeader)
-    {
-        if (GetOwnedHeader(control) is not { } state) return;
-        control.ClearValue(OwnedHeaderProperty);
-        if (state.Child is { } child) reconciler.UnmountChild(child);
-        var current = control.GetValue(headerProperty);
-        if (clearHeader && (ReferenceEquals(current, state.Value) ||
-            current is string text && state.Value is string ownedText && text == ownedText))
-            control.ClearValue(headerProperty);
-    }
-}
+public partial record SettingsExpanderElement;
 
 // A circular gauge — pure value props (Value/Minimum/Maximum/Unit/…) plus a
 // ValueChanged event, so it surfaces as a two-way controlled Value.

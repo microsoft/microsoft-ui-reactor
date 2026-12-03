@@ -55,9 +55,20 @@ if ($ConsumerProject) {
         }
     }
 }
-$declarations = [regex]::Matches([IO.File]::ReadAllText($mapping),
-    '\[GenerateReactorWrapper\(typeof\(CommunityToolkit\.WinUI\.Controls\.(\w+)\)')
-$controls = @($declarations | ForEach-Object { $_.Groups[1].Value })
+# The SettingsCard wrapper targets the sample's own subclass (for the UI Automation Invoke
+# fix), which reports the Toolkit's runtime class name; map it back to the Toolkit control.
+$mappingText = [IO.File]::ReadAllText($mapping)
+$subclasses = @{}
+foreach ($match in [regex]::Matches($mappingText,
+    'WinRTRuntimeClassName\("CommunityToolkit\.WinUI\.Controls\.(\w+)"\)\]\s*(?:\w+\s+)*class\s+(\w+)')) {
+    $subclasses[$match.Groups[2].Value] = $match.Groups[1].Value
+}
+$declarations = [regex]::Matches($mappingText,
+    '\[GenerateReactorWrapper\(typeof\((?:CommunityToolkit\.WinUI\.Controls\.)?(\w+)\)')
+$controls = @($declarations | ForEach-Object {
+    $name = $_.Groups[1].Value
+    if ($subclasses.ContainsKey($name)) { $subclasses[$name] } else { $name }
+})
 if ($controls.Count -ne 25 -or @($controls | Sort-Object -Unique).Count -ne 25) {
     throw "Expected exactly 25 distinct actual sample mappings, found $($controls.Count)."
 }
