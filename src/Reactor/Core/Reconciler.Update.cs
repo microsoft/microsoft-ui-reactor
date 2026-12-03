@@ -312,6 +312,8 @@ public sealed partial class Reconciler
         _sharedLayersBelowOld = null;
         _sharedBackgroundWrittenBelow = false;
         _sharedFamiliesSkippedBelow = ModifierFamilies.None;
+        if (clearsInteractionStates)
+            InteractionStateApplier.ReleaseRemovedInteractionBrushes(control);
         // Publish the effective theme for the subtree now that we're committed to the
         // non-skip path — INSIDE the try so the finally restores it on every exit
         // (including an exception in the recursion below). Children recursed inside
@@ -431,7 +433,10 @@ public sealed partial class Reconciler
             var oldForeground = ownOldForeground;
             var foreground = ownForeground;
             bool preserveInteractionBrushes = outerRetainsInteractionStates && newEl.InteractionStates is null;
-            if (preserveInteractionBrushes && control is WinUI.Border border
+            // A record write while the states stay (retained by a flyout, or this element's own) is the
+            // new normal brush a state's exit restores.
+            bool refreshesRestoreValues = preserveInteractionBrushes || newEl.InteractionStates is not null;
+            if (refreshesRestoreValues && control is WinUI.Border border
                 && oldEl is BorderElement oldBorder && newEl is BorderElement newBorder
                 && entry is V1Protocol.V1HandlerAdapter<BorderElement, WinUI.Border> borderAdapter
                 && borderAdapter.IsBackedByDescriptor(BorderElement.Descriptor))
@@ -440,20 +445,20 @@ public sealed partial class Reconciler
                 if (!Equals(oldBorder.Background, newBorder.Background)
                     || !Equals(oldBorder.Modifiers?.Background, newBorder.Modifiers?.Background))
                     InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(border,
-                        (object?)newBorder.Background ?? newBorder.Modifiers?.Background ?? DependencyProperty.UnsetValue);
+                        (object?)newBorder.Modifiers?.Background ?? newBorder.Background ?? DependencyProperty.UnsetValue);
                 // The conditional BorderBrush entry only writes non-null values.
                 if (newBorder.BorderBrush is { } borderBrush && !Equals(oldBorder.BorderBrush, borderBrush))
                     InteractionStateApplier.UpdateInteractionBorderBrushRestoreValue(border, borderBrush);
             }
-            else if (preserveInteractionBrushes && control is WinUI.Canvas canvas
+            else if (refreshesRestoreValues && control is WinUI.Canvas canvas
                 && oldEl is CanvasElement oldCanvas && newEl is CanvasElement { Background: { } background } newCanvas
                 && !Equals(oldCanvas.Background, background)
                 && entry is V1Protocol.V1HandlerAdapter<CanvasElement, WinUI.Canvas> canvasAdapter
                 && canvasAdapter.IsBackedByDescriptor(CanvasElement.Descriptor))
                 InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(canvas, background);
-            if (oldForeground is not null || foreground is not null || preserveInteractionBrushes)
+            if (oldForeground is not null || foreground is not null || refreshesRestoreValues)
                 foregroundUpdate = ForegroundModifier.PrepareUpdate(entry, control, oldEl, newEl, oldForeground, foreground,
-                    preserveInteractionBrushes);
+                    refreshesRestoreValues);
             bool hasDeferredRelease = ReferenceEquals(_pendingFlyoutForegroundRelease.Control, control);
             UIElement v1Result;
             if (sharedFlyout && restoresOwnInteractionForeground && !hasDeferredRelease)
@@ -719,7 +724,10 @@ public sealed partial class Reconciler
         if (newEl.InteractionStates is not null)
             InteractionStateApplier.ApplyInteractionStates(target, newEl.InteractionStates);
         else if (clearsInteractionStates)
-            InteractionStateApplier.ClearInteractionStates(target);
+            InteractionStateApplier.ClearInteractionStatesForUpdate(target,
+                restoreUnchangedForeground: modifierParent is not null
+                    && Equals(oldModifiers?.Foreground, modifiers?.Foreground)
+                    && Equals((oldEl as RichTextBlockElement)?.Foreground, (newEl as RichTextBlockElement)?.Foreground));
         else if (outerRetainsInteractionStates && !replacedControl)
             InteractionStateApplier.PreserveUpdatedBorderBrush(target);
 

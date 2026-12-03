@@ -68,6 +68,12 @@ namespace Microsoft.UI.Reactor.Wrappers
         /// Default false.</summary>
         public bool ClearValueOnUnset { get; set; }
 
+        /// <summary>When true, the generated registration cctor also registers the control assembly's XAML
+        /// metadata, exactly as <see cref="GenerateReactorWrapperAttribute.RegisterAssembly"/> does. Set it when
+        /// the record wraps a third-party control library whose <c>Themes/Generic.xaml</c> must be resolvable.
+        /// Default false: built-in WinUI controls already have their metadata loaded by the framework.</summary>
+        public bool RegisterAssembly { get; set; }
+
         /// <summary>Property names to surface when <see cref="AutoDiscover"/> is false.</summary>
         public string[]? Include { get; set; }
 
@@ -197,20 +203,34 @@ namespace Microsoft.UI.Reactor.Wrappers
     /// public <c>ctx.ReconcileChild(...)</c> primitive, so the same emit works for both built-in descriptors
     /// and external wrappers. Use <see cref="ControlProperty"/> when the control property name differs from the
     /// element-facing slot name.</para>
-    /// <para><b>Not for</b> a slot that shares a control property with a sibling value prop needing precedence
-    /// gating (e.g. <c>Expander.HeaderContent</c> vs. the string <c>Header</c>) — keep those in <c>Customize</c>,
-    /// where write order is explicit.</para></summary>
+    /// <para>A slot that shares an <c>object</c>-typed control property with a sibling text prop (e.g. a string
+    /// <c>Header</c> and an element <c>HeaderContent</c> that both write <c>Header</c>) sets
+    /// <see cref="TextProperty"/>: the element wins when present, otherwise the text is written as a native
+    /// string, so the control keeps its own string-only behavior (automation names, text styling).</para>
+    /// <para><b>Icon slots.</b> When the control property is typed exactly <c>IconElement</c>, the
+    /// slot is an <c>IconData?</c> instead, so callers pass <c>FontIcon("\uE701")</c> or <c>SymbolIcon("Home")</c>
+    /// directly. The generator mounts <c>Factories.Icon(data)</c> into the property with the same in-place
+    /// reconcile, ownership and release rules; equal icon data leaves the mounted icon alone. To mount a custom
+    /// icon element instead, declare the slot member on the record yourself as <c>Element?</c>: a member the
+    /// record declares decides the slot's type (<c>IconData</c> ⇒ icon slot, anything else ⇒ element slot),
+    /// which is also how a descriptor-only record opts in.</para></summary>
     [global::System.AttributeUsage(global::System.AttributeTargets.Class | global::System.AttributeTargets.Struct, AllowMultiple = true)]
     public sealed class WrapElementSlotAttribute : global::System.Attribute
     {
         /// <summary>Declares <paramref name="property"/> as a secondary element slot.</summary>
         public WrapElementSlotAttribute(string property) { Property = property; }
 
-        /// <summary>The element-facing <c>Element?</c> slot property name.</summary>
+        /// <summary>The element-facing slot property name: <c>Element?</c>, or <c>IconData?</c> for an icon slot.</summary>
         public string Property { get; }
 
         /// <summary>The control property the mounted element is assigned to. Defaults to <see cref="Property"/>.</summary>
         public string? ControlProperty { get; set; }
+
+        /// <summary>Names a <c>string?</c> element property written to the same control property while the
+        /// element slot is <c>null</c> ("text or element"). The control property must be <c>object</c>-typed.
+        /// In full-wrapper mode the generator declares the text property (and a factory parameter) unless the
+        /// record already declares it.</summary>
+        public string? TextProperty { get; set; }
     }
 
     /// <summary>Spec 058 §15 — projects an event's args into a <b>typed</b> <c>On{Event}</c> callback.
@@ -241,6 +261,24 @@ namespace Microsoft.UI.Reactor.Wrappers
         /// (e.g. <c>new[]{ "SourcePageType", "Exception" }</c> → <c>Action&lt;Type,Exception&gt;</c>).
         /// Takes precedence over <see cref="Arg"/>.</summary>
         public string[]? Args { get; set; }
+
+        /// <summary>Names the control's <c>bool</c> property that must be on for the event to fire
+        /// (e.g. <c>Enables = "IsClickEnabled"</c>). While <c>On{Event}</c> is set and the element leaves
+        /// that property unset, the generated descriptor writes <c>true</c>; an explicitly supplied value
+        /// wins. A descriptor-only record that declares the property as a non-nullable <c>bool</c> can't
+        /// be unset, so it writes <c>Prop || On{Event} is not null</c>; declare <c>bool?</c> to let an
+        /// explicit <c>false</c> win. When this is null (the default), a surfaced event pairs with a public
+        /// settable <c>bool Is{Event}Enabled</c> by convention in full-wrapper mode. Set it to an empty
+        /// string to turn the pairing off.
+        /// <para>A gate written through the dependency-property channel returns to its default when the
+        /// callback is removed. A full wrapper uses that channel whenever the property has one. A
+        /// descriptor-only record uses it only for a <c>bool?</c> property with
+        /// <c>ClearValueOnUnset = true</c>. Otherwise the property keeps <c>true</c> after the callback
+        /// is removed.</para>
+        /// <para>When this is the only setting, the attribute does not change the <c>On{Event}</c>
+        /// callback's shape: an event the generator already surfaces keeps its signature. To pass the
+        /// whole args as well, add a separate bare <c>[WrapEvent("Event")]</c>.</para></summary>
+        public string? Enables { get; set; }
     }
 
     /// <summary>Spec 058 §15 (P5.19) — declares an <b>attached-property panel</b>. The generator

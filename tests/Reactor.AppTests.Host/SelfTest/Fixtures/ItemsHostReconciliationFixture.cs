@@ -12,7 +12,12 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 [GenerateReactorWrapper(typeof(SettingsExpander))]
 [WrapElementSlot("Content")]
 [WrapElementSlot("HeaderIcon")]
-internal partial record ObservableExpanderElement;
+internal partial record ObservableExpanderElement
+{
+    // Declared as Element? rather than left to the generator (which would make it IconData?), so
+    // the icon can carry the OnUnmount probe below: the custom-icon-element escape hatch.
+    public Element? HeaderIcon { get; init; }
+}
 
 [GenerateReactorWrapper(typeof(SettingsCard))]
 internal partial record ObservableCardElement;
