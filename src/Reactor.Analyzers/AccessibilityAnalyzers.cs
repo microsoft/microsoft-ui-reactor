@@ -483,17 +483,24 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
             if (parameterName != "content")
                 return false;
             var args = list.Arguments;
+            var labeled = false;
             for (var i = 0; i < args.Count; i++)
             {
+                var name = ParameterName(args[i], i, method);
+                if (IsNullLiteral(args[i].Expression))
+                    continue;
+                // A text-or-element slot's element form (`headerContent:`) wins over the string,
+                // so the Header the Toolkit sees is an element and the content stays unnamed.
+                if (name == labelParameter + "Content")
+                    return false;
                 // String-typed only: WCT's SettingsCard names its content from `Header is string`,
                 // so an element header (an icon, a TextBlock) leaves the content unnamed.
-                if (ParameterName(args[i], i, method) == labelParameter
-                    && !IsNullLiteral(args[i].Expression)
+                if (name == labelParameter
                     && context.SemanticModel.GetTypeInfo(args[i].Expression, context.CancellationToken)
                         .Type?.SpecialType == SpecialType.System_String)
-                    return true;
+                    labeled = true;
             }
-            return false;
+            return labeled;
         }
 
         return ForwardsLabel(context, method.ReducedFrom ?? method.OriginalDefinition, parameterName, depth: 0);
@@ -630,8 +637,9 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
     /// <item>Reactor's <c>FormField(content, label)</c> — <c>ApplyFormFieldAutomation</c> sets the
     /// content's <c>AutomationProperties.Name</c> from the label.</item>
     /// <item>A <c>[GenerateReactorWrapper]</c> or <c>[GenerateReactorDescriptor]</c> record's
-    /// <c>SettingsCard</c> / <c>SettingsExpander</c> factory for the Community Toolkit control (or
-    /// a subclass of it) — the Toolkit names the content from a string <c>Header</c>.</item>
+    /// <c>SettingsCard</c> / <c>SettingsExpander</c> factory for the Community Toolkit control, or
+    /// the factory named after a subclass of it (the generator names a wrapper's factory after the
+    /// wrapped type) — the Toolkit names the content from a string <c>Header</c>.</item>
     /// </list>
     /// </summary>
     private static string? KnownContainerLabelParameter(IMethodSymbol method)
@@ -640,26 +648,36 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
             && CommandDebounceAnalyzer.IsReactorNamespace(method.ContainingNamespace?.ToDisplayString()))
             return "label";
 
-        if (method.Name is "SettingsCard" or "SettingsExpander" && method.ContainingType is { } type)
+        if (method.ContainingType is { } type)
         {
-            var toolkitType = "CommunityToolkit.WinUI.Controls." + method.Name;
             foreach (var attribute in type.GetAttributes())
             {
                 if (attribute.AttributeClass?.Name is "GenerateReactorWrapperAttribute" or "GenerateReactorDescriptorAttribute"
                     && attribute.ConstructorArguments.Length > 0
                     && attribute.ConstructorArguments[0].Value is ITypeSymbol wrapped
-                    && IsOrDerivesFrom(wrapped, toolkitType))
+                    && ToolkitSettingsAncestor(wrapped) is { } toolkitName
+                    && (method.Name == toolkitName || method.Name == wrapped.Name))
                     return "header";
             }
         }
         return null;
     }
 
-    private static bool IsOrDerivesFrom(ITypeSymbol type, string fullName)
+    /// <summary>
+    /// The simple name of the Community Toolkit <c>SettingsCard</c> or <c>SettingsExpander</c> that
+    /// <paramref name="type"/> is or derives from; otherwise null.
+    /// </summary>
+    private static string? ToolkitSettingsAncestor(ITypeSymbol type)
     {
         for (ITypeSymbol? t = type; t is not null; t = t.BaseType)
-            if (t.ToDisplayString() == fullName) return true;
-        return false;
+        {
+            switch (t.ToDisplayString())
+            {
+                case "CommunityToolkit.WinUI.Controls.SettingsCard": return "SettingsCard";
+                case "CommunityToolkit.WinUI.Controls.SettingsExpander": return "SettingsExpander";
+            }
+        }
+        return null;
     }
 
     /// <summary>

@@ -428,7 +428,13 @@ public sealed class GenerateReactorDescriptorAttribute : Attribute
 [GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
 public partial record SettingsCardElement : Element
 {
-    public static SettingsCardElement SettingsCard(object header = null, string description = null, Element content = null) => null;
+    public static SettingsCardElement SettingsCard(string description = null, string header = null, Element content = null, Element headerContent = null) => null;
+}
+
+[GenerateReactorWrapper(typeof(MySettingsCard))]
+public partial record MyCardElement : Element
+{
+    public static MyCardElement MySettingsCard(string header = null, Element content = null, Element headerContent = null) => null;
 }
 
 [GenerateReactorDescriptor(typeof(MySettingsCard))]
@@ -573,7 +579,22 @@ class C
     Element M() => VStack(
         SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()),
         SettingsCardElement.SettingsCard(description: ""No header"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
-        SettingsCardElement.SettingsCard(header: TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}));
+        SettingsCardElement.SettingsCard(headerContent: TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", headerContent: null, content: ToggleSwitch()),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", headerContent: TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}));
+}");
+
+    /// <summary>
+    /// The generator names a wrapper's factory after the wrapped type, so a wrapper for a subclass
+    /// of the Toolkit card gets a factory named after the subclass, and that is recognized too.
+    /// </summary>
+    [Fact]
+    public Task Toolkit_SettingsCard_Subclass_Wrapper_Header_Names_Its_Content() => VerifyAsync(@"
+class C
+{
+    Element M() => VStack(
+        MyCardElement.MySettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()),
+        MyCardElement.MySettingsCard(headerContent: TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}));
 }");
 
     /// <summary>

@@ -96,6 +96,7 @@ internal sealed class CardsPage : Component
     {
         var (wifiOn, setWifiOn) = UseState(true);
         var (clicks, setClicks) = UseState(0);
+        var (themeClicks, setThemeClicks) = UseState(0);
         var (theme, setTheme) = UseState(2);
         var (sync, setSync) = UseState(true);
         var (lastSync, setLastSync) = UseState("Not synced yet");
@@ -128,9 +129,11 @@ internal sealed class CardsPage : Component
                     .AutomationName("About").AutomationId("SettingsCard.About"),
                 SettingsCardElement.SettingsCard(
                     header: "Get more themes",
-                    description: "A custom action icon on a clickable card",
+                    description: themeClicks == 0
+                        ? "A custom action icon on a clickable card"
+                        : $"Opened {themeClicks} time(s)",
                     headerIcon: FontIcon("\uE719"),
-                    onClick: () => setClicks(clicks + 1))
+                    onClick: () => setThemeClicks(themeClicks + 1))
                     .ActionIcon(FontIcon("\uE8A7"))
                     .ActionIconToolTip("Opens in a new window"),
                 // A Reactor Command fills the header, description and icon, runs on a click, and

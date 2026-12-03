@@ -247,7 +247,8 @@ internal sealed class ToolkitSettingsCardHeaderOwnershipFixture(Harness h) : Sel
             var ownedIcon = card.ActionIcon;
             card.ActionIcon = foreignIcon;
             await Update(current.ActionIcon(FontIcon("\uE72A")));
-            var reconciledOwned = ReferenceEquals(card.ActionIcon, ownedIcon) && foreignIcon.Glyph == "\uE713";
+            var reconciledOwned = ReferenceEquals(card.ActionIcon, ownedIcon) && (ownedIcon as WinUI.FontIcon)?.Glyph == "\uE72A"
+                && foreignIcon.Glyph == "\uE713";
             card.ActionIcon = foreignIcon;
             await Update(current with { ActionIcon = null });
             H.Check("ToolkitSettings_Ownership_ForeignActionIconUntouched",
@@ -656,6 +657,19 @@ internal sealed class ToolkitSettingsExpanderFixture(Harness h) : SelfTestFixtur
             H.Check("ToolkitSettings_Expander_HeaderUpdatesAndSlotsClear",
                 expander.Header as string == "Screen" && expander.ItemsHeader is null && expander.ItemsFooter is null
                 && H.FindText("Items header") is null);
+
+            // A rich header mounts into the header row, reconciles in place, and is unmounted once
+            // when the header goes back to text.
+            int richCleanups = 0;
+            await Update(current with { Header = null, HeaderContent = TextBlock("Rich display").OnUnmount(_ => richCleanups++) });
+            var rich = expander.Header as WinUI.TextBlock;
+            var richShown = H.FindText("Rich display") is { ActualHeight: > 0 };
+            await Update(current with { HeaderContent = TextBlock("Rich display 2").OnUnmount(_ => richCleanups++) });
+            var richKept = rich is not null && ReferenceEquals(expander.Header, rich) && rich.Text == "Rich display 2" && richCleanups == 0;
+            await Update(current with { Header = "Screen", HeaderContent = null });
+            H.Check("ToolkitSettings_Expander_RichHeaderSlot",
+                richShown && richKept && richCleanups == 1 && expander.Header as string == "Screen",
+                $"shown={richShown} kept={richKept} cleanups={richCleanups} header={expander.Header}");
 
             // No items (the factory default) is an empty list, and back.
             var cleanupsBefore = itemCleanups;

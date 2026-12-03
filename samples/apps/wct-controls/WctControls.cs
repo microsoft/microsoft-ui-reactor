@@ -61,6 +61,8 @@ internal sealed partial class InvokableSettingsCardAutomationPeer(SettingsCard o
         if (Owner is not SettingsCard { IsClickEnabled: true } card) return;
         RaiseAutomationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.InvokePatternOnInvoked);
         // Same dispatch as the generated Click handler: OnClick wins, otherwise the Reactor command.
+        // Invoke can't raise ButtonBase.Click, so other Click subscribers (a .Set(c => c.Click += ...)
+        // handler) still run only on a pointer or keyboard click.
         if (Reconciler.GetElementTag(card) is SettingsCardElement element)
         {
             if (element.OnClick is { } onClick) onClick();
