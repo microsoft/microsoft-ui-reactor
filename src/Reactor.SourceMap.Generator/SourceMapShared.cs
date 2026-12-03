@@ -341,11 +341,12 @@ internal static class WrapperFactoryCalls
     /// an extension on the record's own type, which outranks a visible extension on a wider one.
     /// </summary>
     internal static bool MayGainInvocableMember(INamedTypeSymbol record, string name, Compilation compilation)
-        => IsInstanceMemberName(name) ? MayGainInstanceMember(record, name) : MayGainModifier(record, name, compilation);
+        => (IsInstanceMemberName(name) && MayGainInstanceMember(record, name)) || MayGainModifier(record, name, compilation);
 
     /// <summary>
     /// The names an invocable instance member the generator adds can have: <c>Set</c> and the
-    /// <c>On*</c> delegate properties. Every other generated invocable name is a modifier.
+    /// <c>On*</c> delegate properties. A modifier can have such a name too (a control property
+    /// <c>Online</c>), so this only says which names need the instance-member checks as well.
     /// </summary>
     internal static bool IsInstanceMemberName(string name)
         => string.Equals(name, "Set", StringComparison.Ordinal) || name.StartsWith("On", StringComparison.Ordinal);
@@ -366,7 +367,7 @@ internal static class WrapperFactoryCalls
         return false;
     }
 
-    private static bool MayGainInstanceMember(INamedTypeSymbol record, string name)
+    internal static bool MayGainInstanceMember(INamedTypeSymbol record, string name)
     {
         if (string.Equals(name, "Set", StringComparison.Ordinal)) return true;
 
@@ -489,10 +490,9 @@ internal static class WrapperFactoryCalls
             var sources = SourceWrapperRecords(model.Compilation);
             if (sources.IsEmpty) return false;
             var enclosing = model.GetEnclosingSymbol(simple.SpanStart, ct);
-            if (!IsInstanceMemberName(name))
+            // `Header(card, "x")` written inside the author's half of {Element}Extensions: the
+            // generated modifier joins that class and is found before anything outside it.
             {
-                // `Header(card, "x")` written inside the author's half of {Element}Extensions: the
-                // generated modifier joins that class and is found before anything outside it.
                 for (var outer = enclosing as INamedTypeSymbol ?? enclosing?.ContainingType; outer is not null; outer = outer.ContainingType)
                 {
                     foreach (var record in sources)
@@ -509,8 +509,8 @@ internal static class WrapperFactoryCalls
                                || !bound.Locations.Any(static l => l.SourceTree?.FilePath.EndsWith(".Wrapper.g.cs", StringComparison.OrdinalIgnoreCase) == true);
                     }
                 }
-                return false;
             }
+            if (!IsInstanceMemberName(name)) return false;
             for (var outer = enclosing as INamedTypeSymbol ?? enclosing?.ContainingType; outer is not null; outer = outer.ContainingType)
             {
                 if (WrapperBehind(outer, sources, name, model.Compilation, depth: 0) is not { } record) continue;

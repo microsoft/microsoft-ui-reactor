@@ -44,11 +44,15 @@ public class WrapperModifierTests
                 public Placement Placement { get; set; }
                 public new double Opacity { get; set; }
                 public double Value { get; set; }
+                // Non-nullable on the control (a `string?` one trips existing descriptor nullable
+                // warnings); the modifier must still accept null as an explicit value.
+                public string Selection { get; set; } = "";
                 public object? Content { get; set; }
                 public Microsoft.UI.Xaml.UIElement? Footer { get; set; }
         #pragma warning disable CS0067
                 public event Windows.Foundation.TypedEventHandler<TestCard, TestCardChangedEventArgs>? ValueChanged;
                 public event Microsoft.UI.Xaml.RoutedEventHandler? Click;
+                public event Windows.Foundation.TypedEventHandler<TestCard, TestCardChangedEventArgs>? SelectionChanged;
                 public event Windows.Foundation.TypedEventHandler<TestCard, TestCardChangedEventArgs>? Committed;
         #pragma warning restore CS0067
             }
@@ -117,6 +121,7 @@ public class WrapperModifierTests
                             .Placement(Placement.Right)
                             .Value(3)
                             .ValueChanged(v => { })
+                            .Selection(null)
                             .Content(child)
                             .Footer(child)
                             .Click(() => { })
@@ -127,7 +132,7 @@ public class WrapperModifierTests
 
         var calls = CallsIn(output);
         Assert.Equal(
-            ["Committed", "Click", "Footer", "Content", "ValueChanged", "Value", "Placement", "IsThreeState", "IsClickEnabled", "Tags", "Description", "Header"],
+            ["Committed", "Click", "Footer", "Content", "Selection", "ValueChanged", "Value", "Placement", "IsThreeState", "IsClickEnabled", "Tags", "Description", "Header"],
             calls.Select(c => c.Name));
         Assert.All(calls, c =>
         {
@@ -147,6 +152,8 @@ public class WrapperModifierTests
         Assert.Contains("public static TestCardElement IsClickEnabled(this TestCardElement element, bool value = true)\n        => element with { IsClickEnabled = value };", src);
         Assert.Contains("public static TestCardElement IsThreeState(this TestCardElement element, bool? value)\n        => element with { IsThreeState = global::Microsoft.UI.Reactor.Optional<bool?>.Of(value) };", src);
         Assert.Contains("public static TestCardElement Committed(this TestCardElement element, global::System.Action<global::Local.TestCardChangedEventArgs>? handler)\n        => element with { OnCommitted = handler };", src);
+        // A controlled reference prop takes null as an explicit value (Optional<T>.Of(null), not Unset).
+        Assert.Contains("public static TestCardElement Selection(this TestCardElement element, string? value)\n        => element with { Selection = global::Microsoft.UI.Reactor.Optional<string>.Of(value!) };", src);
         Assert.Contains("public static TestCardElement Value(this TestCardElement element, double value)\n        => element with { Value = global::Microsoft.UI.Reactor.Optional<double>.Of(value) };", src);
         Assert.Contains("public static TestCardElement ValueChanged(this TestCardElement element, global::System.Action<double>? handler)\n        => element with { OnValueChanged = handler };", src);
         Assert.Contains("public static TestCardElement Content(this TestCardElement element, global::Microsoft.UI.Reactor.Core.Element? value)\n        => element with { Content = value };", src);
@@ -173,7 +180,7 @@ public class WrapperModifierTests
 
         Assert.DoesNotContain("TestCardElement Opacity(", WrapperSource(result));
         var skipped = Assert.Single(result.Diagnostics);
-        Assert.Equal("REACTORGEN017", skipped.Id);
+        Assert.Equal("REACTORGEN022", skipped.Id);
         Assert.Equal(DiagnosticSeverity.Info, skipped.Severity);
         Assert.Contains("'Opacity'", skipped.GetMessage());
         Assert.Contains("core Reactor modifier", skipped.GetMessage());
@@ -197,7 +204,7 @@ public class WrapperModifierTests
             """);
 
         Assert.DoesNotContain("TestCardElement Click(this", WrapperSource(result));
-        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN017" && d.GetMessage().Contains("'Click'") && d.GetMessage().Contains("member of the record"));
+        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN022" && d.GetMessage().Contains("'Click'") && d.GetMessage().Contains("member of the record"));
     }
 
     [Fact]
@@ -220,7 +227,7 @@ public class WrapperModifierTests
             """);
 
         Assert.DoesNotContain("TestCardElement Header(this", WrapperSource(result));
-        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN017" && d.GetMessage().Contains("'Header'") && d.GetMessage().Contains("hand-written extension"));
+        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN022" && d.GetMessage().Contains("'Header'") && d.GetMessage().Contains("hand-written extension"));
         Assert.Equal("Local.HandWritten", Assert.Single(CallsIn(output)).ContainingType.ToDisplayString());
     }
 
@@ -244,7 +251,7 @@ public class WrapperModifierTests
             """);
 
         Assert.DoesNotContain("TestCardElement Header(this", WrapperSource(result));
-        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN017" && d.GetMessage().Contains("'Header'") && d.GetMessage().Contains("every element"));
+        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN022" && d.GetMessage().Contains("'Header'") && d.GetMessage().Contains("every element"));
         Assert.Equal("Local.AppModifiers", Assert.Single(CallsIn(output)).ContainingType.ToDisplayString());
     }
 
@@ -265,7 +272,7 @@ public class WrapperModifierTests
 
         Assert.DoesNotContain("TestCardElement Header(this", WrapperSource(result));
         Assert.Contains("TestCardElement Description(this", WrapperSource(result));
-        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN017" && d.GetMessage().Contains("'Header'") && d.GetMessage().Contains("already declared in 'TestCardElementExtensions'"));
+        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN022" && d.GetMessage().Contains("'Header'") && d.GetMessage().Contains("already declared in 'TestCardElementExtensions'"));
     }
 
     [Fact]
@@ -286,7 +293,7 @@ public class WrapperModifierTests
         var src = WrapperSource(result);
         Assert.Contains("public static TestCardElement ValueChanged(this TestCardElement element, global::System.Action<double>? handler)", src);
         Assert.Single(global::System.Text.RegularExpressions.Regex.Matches(src, @"TestCardElement ValueChanged\("));
-        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN017" && d.GetMessage().Contains("'ValueChanged'") && d.GetMessage().Contains("another generated modifier"));
+        Assert.Contains(result.Diagnostics, d => d.Id == "REACTORGEN022" && d.GetMessage().Contains("'ValueChanged'") && d.GetMessage().Contains("another generated modifier"));
     }
 
     [Fact]
@@ -331,7 +338,7 @@ public class WrapperModifierTests
         var (result, _) = Run(Control + Wrapper + "namespace Local { public class TestCardElementExtensions {} }", failAt: DiagnosticSeverity.Error);
 
         Assert.DoesNotContain("static partial class TestCardElementExtensions", WrapperSource(result));
-        var conflict = Assert.Single(result.Diagnostics, d => d.Id == "REACTORGEN018");
+        var conflict = Assert.Single(result.Diagnostics, d => d.Id == "REACTORGEN023");
         Assert.Equal(DiagnosticSeverity.Warning, conflict.Severity);
     }
 }

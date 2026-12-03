@@ -1352,7 +1352,8 @@ public sealed partial class SourceMapInterceptorGenerator
                 return false;
             }
             var text = name.Identifier.ValueText;
-            if (WrapperFactoryCalls.IsInstanceMemberName(text)
+            // An On* name may also be a generated instance member (an On{Event} delegate).
+            if ((WrapperFactoryCalls.IsInstanceMemberName(text) && WrapperFactoryCalls.MayGainInstanceMember(record, text))
                 || !WrapperFactoryCalls.MayGainModifier(record, text, _model.Compilation))
             {
                 return false;

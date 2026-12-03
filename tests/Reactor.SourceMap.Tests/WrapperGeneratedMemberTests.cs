@@ -81,6 +81,18 @@ public sealed class WrapperGeneratedMemberTests : IDisposable
     }
 
     [Fact]
+    public void ModifierWhoseNameStartsWithOn_IsNotTrusted()
+    {
+        // FakeBeacon.Online gets a generated Online(bool) modifier. FakeBeaconElement spells its
+        // own Element base, so beacon.Online(true) binds the string-returning rival here.
+        FakeBeaconElement beacon = FakeBeaconElement.FakeBeacon();
+        var paired = PairUp(beacon, beacon.Online(true));
+
+        Assert.Equal(WinUI.Orientation.Horizontal, ((StackElement)paired).Orientation);
+        Assert.Null(paired.CallSite);
+    }
+
+    [Fact]
     public void MethodGroupThatTheGeneratedMemberWouldReplace_IsNotTrusted()
     {
         // dial.Set as a method group: the rival returns a string here, the generated Set the
@@ -128,3 +140,12 @@ public partial class NullExcludeProbe : WinUI.Control
 
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(NullExcludeProbe), AutoDiscover = false, RegisterAssembly = false, Exclude = null)]
 public partial record NullExcludeProbeElement;
+
+/// <summary>A control with a value property whose name starts with <c>On</c>.</summary>
+public partial class FakeBeacon : WinUI.Control
+{
+    public bool Online { get; set; }
+}
+
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(FakeBeacon), RegisterAssembly = false)]
+public partial record FakeBeaconElement : Element;

@@ -38,7 +38,7 @@ namespace Microsoft.UI.Reactor.Wrappers
         /// (<c>card.Header("Title")</c>), element slot (<c>card.Content(...)</c>), controlled change callback
         /// (<c>expander.IsExpandedChanged(...)</c>) and event (<c>card.Click(...)</c>). A name that is already a
         /// core Reactor modifier (<c>Width</c>, <c>Margin</c>, <c>IsEnabled</c>, …) or a member of the record is
-        /// skipped and reported as <c>REACTORGEN017</c>. Set false to hand-write the modifiers instead.</summary>
+        /// skipped and reported as <c>REACTORGEN022</c>. Set false to hand-write the modifiers instead.</summary>
         public bool GenerateModifiers { get; set; } = true;
 
         /// <summary>Property names to surface when <see cref="AutoDiscover"/> is false.</summary>

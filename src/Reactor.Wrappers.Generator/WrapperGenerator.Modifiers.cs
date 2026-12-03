@@ -22,7 +22,7 @@ namespace Microsoft.UI.Reactor.Wrappers.Generator;
 public sealed partial class WrapperGenerator
 {
     private static readonly DiagnosticDescriptor ModifierSkipped = new(
-        id: "REACTORGEN017",
+        id: "REACTORGEN022",
         title: "Generated fluent modifier skipped",
         messageFormat: "No fluent modifier '{0}' is generated for '{1}': the name is {2}. Set '{3}' through the factory parameter or 'with {{ {3} = ... }}'.",
         category: "Reactor.Wrappers",
@@ -31,7 +31,7 @@ public sealed partial class WrapperGenerator
         description: "A [GenerateReactorWrapper] record gets one fluent modifier per surfaced member. A modifier whose name is already a core Reactor modifier (it would silently outrank it), a member of the record, an extension already written for the record or for every element, or another generated modifier is not emitted. Rename a value property with [WrapAlias] to get its modifier under another name, or write the modifier yourself in your half of the static partial {Element}Extensions.");
 
     private static readonly DiagnosticDescriptor ModifierClassConflict = new(
-        id: "REACTORGEN018",
+        id: "REACTORGEN023",
         title: "Generated modifier class name is taken",
         messageFormat: "'{0}' already declares a type '{1}' that is not a static partial class, so no fluent modifiers are generated for '{2}'. Make '{1}' a static partial class, rename it, or set GenerateModifiers = false.",
         category: "Reactor.Wrappers",
@@ -114,7 +114,9 @@ public sealed partial class WrapperGenerator
         {
             if (p.Controlled)
             {
-                Add(p.Name, p.Name, p.ValueType, "value", OptionalOf(p.ValueType, "value"), $"Sets the controlled <see cref=\"{element.Name}.{p.Name}\"/>.");
+                // null is an explicit value for a reference type (Optional<T>.Of(null), not Unset).
+                Add(p.Name, p.Name, p.ControlledReference ? p.ValueType + "?" : p.ValueType, "value",
+                    OptionalOf(p.ValueType, p.ControlledReference ? "value!" : "value"), $"Sets the controlled <see cref=\"{element.Name}.{p.Name}\"/>.");
                 Add(WrapperModifiers.ChangedName(p.Name), $"On{p.Name}Changed", $"{Action}<{p.ValueType}>?", "handler", "handler",
                     $"Sets <see cref=\"{element.Name}.On{p.Name}Changed\"/>, invoked when the user changes it.");
                 continue;

@@ -734,7 +734,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                         surfacedName, prop.Name, c.ValueType,
                         ElementType: $"global::Microsoft.UI.Reactor.Optional<{c.ValueType}>",
                         IsReference: false, Controlled: true, ChangedEvents: resolved, ArgsType: argsType, Dp: null,
-                        Deferred: deferred, ControlledDelegate: ctrlDelegate,
+                        Deferred: deferred, ControlledDelegate: ctrlDelegate, ControlledReference: c.IsReference,
                         ChangedDelegates: resolved.Select(ev => eventsByName[ev].Type
                             .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).ToImmutableArray()));
                     continue;
@@ -1913,7 +1913,10 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         bool Unconditional = false,
         bool Deferred = false,
         string? ControlledDelegate = null,
-        ImmutableArray<string> ChangedDelegates = default);
+        ImmutableArray<string> ChangedDelegates = default,
+        // A controlled prop keeps IsReference false (its descriptor channel is Optional<T>);
+        // this records whether T is a reference type, for the nullable modifier parameter.
+        bool ControlledReference = false);
 
     private sealed record EventInfo(string Name, string DelegateType, bool Typed = false, ImmutableArray<string> ArgProperties = default, ImmutableArray<string> ArgTypes = default, string NativeArgsType = "object");
 
@@ -1929,7 +1932,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
 
         public Diagnostic? MetadataRegistrationDiagnostic { get; init; }
 
-        /// <summary>REACTORGEN017/018 — fluent modifiers the generator had to skip.</summary>
+        /// <summary>REACTORGEN022/018 — fluent modifiers the generator had to skip.</summary>
         public DiagnosticList? ModifierDiagnostics { get; init; }
 
         public static WrapperModel Ok(string hint, string source) => new(hint, source, null);

@@ -34,8 +34,8 @@ Conventions for contributors:
   `static partial class {Element}Extensions`, so `SettingsCard(header: "Wi-Fi").Description("On").Click(onClick)`
   reads like a built-in. Events use the bare event name (`Click`), not `OnClick`, which is the record's
   delegate property. A name that is already a core modifier for every element (`Width`, `Margin`,
-  `IsEnabled`, …) or a member of the record is skipped and reported as `REACTORGEN017` (Info), and a
-  conflicting `{Element}Extensions` type is reported as `REACTORGEN018`. `GenerateModifiers = false`
+  `IsEnabled`, …) or a member of the record is skipped and reported as `REACTORGEN022` (Info), and a
+  conflicting `{Element}Extensions` type is reported as `REACTORGEN023`. `GenerateModifiers = false`
   turns them off. Upgrading: if you already hand-wrote modifiers in a non-partial
   `{Element}Extensions` class, make it `static partial` (same-named members in it win) or set
   `GenerateModifiers = false`.

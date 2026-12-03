@@ -110,11 +110,11 @@ SettingsCard(header: "Wi-Fi")
 - A name that is already a core modifier for every element (`Width`, `Margin`,
   `IsEnabled`, `Background`, `Opacity`, …), a member of the record, or an extension
   you already wrote for the record is **not**
-  generated, and `REACTORGEN017` (Info) says so. The core modifier keeps working;
+  generated, and `REACTORGEN022` (Info) says so. The core modifier keeps working;
   set the wrapper's own prop through the factory or `with { … }`, rename a value prop
   with `[WrapAlias]` to get a modifier, or write one in your half of the class.
 - Add your own modifiers in a `static partial class {Element}Extensions`; it merges
-  with the generated one. Any other type of that name blocks them (`REACTORGEN018`).
+  with the generated one. Any other type of that name blocks them (`REACTORGEN023`).
 - `GenerateModifiers = false` on `[GenerateReactorWrapper]` turns them off, for
   example when you hand-write the same extensions.
 - Panel `Children` and `Items` get no modifier (they stay `params` factory
@@ -194,8 +194,8 @@ parameterless ctor) · `…002` (bad Include/Exclude name) · `…003`/`…004`
 controlled props share one control) · `…013` (WrapElementSlot control property
 missing/not-settable — set `ControlProperty=`) · `…014` (WrapElementSlot control
 property not `UIElement`-assignable) · `…015` (WrapElementSlot slot name not a valid
-identifier) · `…017` (Info: a fluent modifier was skipped, its name is a core modifier, a
-record member or your own extension) · `…018` (a non-static-partial `{Element}Extensions` type blocks the
+identifier) · `…022` (Info: a fluent modifier was skipped, its name is a core modifier, a
+record member or your own extension) · `…023` (a non-static-partial `{Element}Extensions` type blocks the
 modifiers). Run `mur check <path>` — it surfaces these
 with skill pointers.
 
