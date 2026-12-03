@@ -344,6 +344,47 @@ namespace TestApp
     }
 
     [Fact]
+    public async Task No_Diagnostic_For_NonFactory_Helper_On_Wrapper_Element()
+    {
+        // A static helper on the wrapper record that doesn't return the element isn't a bind.
+        var source = Stubs + @"
+namespace Microsoft.UI.Reactor.Wrappers
+{
+    [System.AttributeUsage(System.AttributeTargets.Class)]
+    public sealed class GenerateReactorWrapperAttribute : System.Attribute
+    {
+        public GenerateReactorWrapperAttribute(System.Type controlType) { }
+    }
+}
+
+namespace TestApp
+{
+    using Microsoft.UI.Reactor.Core;
+
+    public sealed class Card { }
+
+    [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Card))]
+    public sealed partial record CardElement : Element
+    {
+        public static Command Normalize(Command command) => command;
+    }
+
+    public sealed class Comp : Component
+    {
+        void Save() { }
+
+        public Command Make()
+            => CardElement.Normalize(new Command { Label = ""Save"", Execute = Save, DebounceMs = 1500 });
+    }
+}";
+
+        await new CSharpAnalyzerTest<CommandDebounceAnalyzer, DefaultVerifier>
+        {
+            TestCode = source,
+        }.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task No_Diagnostic_When_Command_Is_Run_Through_CommandBindings()
     {
         // CommandBindings.Invoke runs a command; it doesn't bind it to a control (issue #1793).

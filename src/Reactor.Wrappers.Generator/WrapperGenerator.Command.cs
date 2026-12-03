@@ -54,10 +54,10 @@ public sealed partial class WrapperGenerator
             ? cps.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
             : null;
         var problems = new List<string>();
-        foreach (var na in wrapCommand.NamedArguments)
+        foreach (var (member, target) in wrapCommand.NamedArguments
+            .Where(na => na.Key is "Label" or "Description" or "Icon" && na.Value.Value is string)
+            .Select(na => (na.Key, (string)na.Value.Value!)))
         {
-            if (na.Key is not ("Label" or "Description" or "Icon") || na.Value.Value is not string target) continue;
-            var member = na.Key;
             var isIcon = member == "Icon";
             var slot = elementSlots.FirstOrDefault(s => s.ControlProp == target);
             var prop = props.FirstOrDefault(p => p.ControlProp == target);

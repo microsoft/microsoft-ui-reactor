@@ -37,6 +37,10 @@ public sealed partial class CommandCaptionButton : WinUI.Primitives.ButtonBase
 [WrapCommand(Label = "Caption")]
 internal partial record CommandCaptionButtonElement;
 
+// Button is a pooled type, so a commandless mount can rent a control a command-bound Button used.
+[GenerateReactorWrapper(typeof(WinUI.Button), RegisterAssembly = false)]
+internal partial record CommandButtonWrapperElement;
+
 /// <summary>
 /// Issue #1793. A generated wrapper of a ButtonBase-derived control binds a Reactor
 /// <see cref="Command"/> the way <c>Button(Command)</c> does. The hyperlink half invokes the
@@ -54,6 +58,38 @@ internal sealed class WrapperCommandFixture(Harness h) : SelfTestFixtureBase(h)
         await HyperlinkMountsDisabled();
         await SettingsCardMetadata();
         await CaptionClrProperty();
+        await PooledButtonDropsCommandAccelerator();
+    }
+
+    // A built-in Button(Command) adds a command accelerator; after the button returns to the pool,
+    // a commandless wrapped Button that rents the same control must not keep it.
+    private async Task PooledButtonDropsCommandAccelerator()
+    {
+        using var host = H.CreateHost();
+        var command = new Command
+        {
+            Label = "Pooled",
+            Accelerator = new KeyboardAcceleratorData(VirtualKey.P, VirtualKeyModifiers.Control),
+            Execute = static () => { },
+        };
+        host.Mount(_ => VStack(TextBlock("pool-anchor"), Button(command)));
+        await host.WaitForIdleAsync();
+        await Harness.Render();
+        var builtIn = H.FindControl<WinUI.Button>(b => b.Content as string == "Pooled");
+        H.Check($"{Name}_Pooled_BuiltInHasAccelerator", builtIn?.KeyboardAccelerators.Count == 1,
+            $"accelerators={builtIn?.KeyboardAccelerators.Count}");
+
+        // Removing the trailing child returns the Button to the pool (as in Issue950's pool fixture).
+        host.Mount(_ => VStack(TextBlock("pool-anchor")));
+        await host.WaitForIdleAsync();
+        await Harness.Render();
+        host.Mount(_ => VStack(TextBlock("pool-anchor"), CommandButtonWrapperElement.Button(onClick: static () => { })));
+        await host.WaitForIdleAsync();
+        await Harness.Render();
+        var wrapped = H.FindControl<WinUI.Button>(_ => true);
+        H.Check($"{Name}_Pooled_RentedSameControl", wrapped is not null && ReferenceEquals(wrapped, builtIn));
+        H.Check($"{Name}_Pooled_CommandlessMountDropsCommandAccelerator", wrapped?.KeyboardAccelerators.Count == 0,
+            $"accelerators={wrapped?.KeyboardAccelerators.Count}");
     }
 
     private static Command HyperlinkCommand(bool canExecute, Action execute) => new()

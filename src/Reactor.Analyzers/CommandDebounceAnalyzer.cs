@@ -266,9 +266,12 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
+    // A generated factory is a static method on the [GenerateReactorWrapper] element that returns
+    // that element; a static helper on the same record that returns anything else isn't a bind.
     private static bool IsGeneratedWrapperFactory(IMethodSymbol method) =>
         method.IsStatic
         && method.ContainingType is { } type
+        && SymbolEqualityComparer.Default.Equals(method.ReturnType.OriginalDefinition, type.OriginalDefinition)
         && type.GetAttributes().Any(a =>
             a.AttributeClass?.ToDisplayString() == "Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapperAttribute");
 

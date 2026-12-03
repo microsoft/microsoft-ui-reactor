@@ -134,12 +134,19 @@ public static class CommandBindings
         ToolTipService.SetToolTip(btn, null);
         btn.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
         btn.AccessKey = "";
+        RemoveCommandAccelerator(btn);
+        btn.ClearValue(UIElement.KeyboardAcceleratorPlacementModeProperty);
+    }
+
+    /// <summary>Removes the accelerator a prior <see cref="Command"/> added to <paramref name="btn"/>,
+    /// if any, leaving every other accelerator alone.</summary>
+    private static void RemoveCommandAccelerator(Control btn)
+    {
         if (_commandAccelerators.TryGetValue(btn, out var prior))
         {
             btn.KeyboardAccelerators.Remove(prior);
             _commandAccelerators.Remove(btn);
         }
-        btn.ClearValue(UIElement.KeyboardAcceleratorPlacementModeProperty);
     }
 
     /// <summary>
@@ -229,7 +236,14 @@ public static class CommandBindings
         return descriptor.Imperative(
             mount: (c, e) =>
             {
-                if (getCommand(e) is not { } cmd) return;
+                if (getCommand(e) is not { } cmd)
+                {
+                    // A pooled control can arrive with a previous element's command accelerator,
+                    // which would otherwise invoke this element's click. Other metadata belongs to
+                    // the control (or the pool reset) and is left alone.
+                    RemoveCommandAccelerator(c);
+                    return;
+                }
                 c.IsEnabled = cmd.IsEnabled;
                 ApplyButtonBaseCommon(c, cmd, applyIsEnabled: false, applyDescription);
             },

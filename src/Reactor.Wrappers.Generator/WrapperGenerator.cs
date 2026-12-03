@@ -1593,15 +1593,13 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // ── [WrapCommand] fallbacks: the element's own value, else the command's ──
         if (command is not null)
         {
-            foreach (var p in props)
-                if (command.ValueProps.TryGetValue(p.Name, out var member))
-                    EmitCommandValueFallback(sb, elementName, p, member);
+            foreach (var p in props.Where(p => command.ValueProps.ContainsKey(p.Name)))
+                EmitCommandValueFallback(sb, elementName, p, command.ValueProps[p.Name]);
             if (command.ContentMember is { } contentMember && contentProp is not null)
                 EmitCommandSlotFallback(sb, elementName, "__ContentOrCommand", "Content", contentMember);
             if (elementSlots is not null)
-                foreach (var slot in elementSlots)
-                    if (command.Slots.TryGetValue(slot.Name, out var member))
-                        EmitCommandSlotFallback(sb, elementName, $"__{slot.Name}OrCommand", slot.Name, member);
+                foreach (var slot in elementSlots.Where(s => command.Slots.ContainsKey(s.Name)))
+                    EmitCommandSlotFallback(sb, elementName, $"__{slot.Name}OrCommand", slot.Name, command.Slots[slot.Name]);
         }
         string SlotGet(string target, string slotName) =>
             command is not null && command.Slots.ContainsKey(slotName)
