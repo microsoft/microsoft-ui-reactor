@@ -506,20 +506,36 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
         // (issue #1816). Wait for the message and a scrollable ancestor rather than finding them once.
         var realizing = global::System.Diagnostics.Stopwatch.StartNew();
         AutomationElement? foundMessage = null, foundScroller = null;
-        Wait(() =>
+        string lastRealization = "not polled";
+        try
         {
-            try
+            Wait(() =>
             {
-                foundMessage = window.FindFirst(TreeScope.Descendants,
-                    new PropertyCondition(AutomationElement.AutomationIdProperty, "SelectionEdgeMessage"));
-                foundScroller = foundMessage is null ? null : TreeWalker.ControlViewWalker.GetParent(foundMessage);
-                while (foundScroller is not null && !foundScroller.TryGetCurrentPattern(ScrollPattern.Pattern, out _))
-                    foundScroller = TreeWalker.ControlViewWalker.GetParent(foundScroller);
-                return foundScroller is not null &&
-                    ((ScrollPattern)foundScroller.GetCurrentPattern(ScrollPattern.Pattern)).Current.VerticallyScrollable;
-            }
-            catch (ElementNotAvailableException) { return false; }
-        }, "edge message inside a scroller with a nonzero scrolling extent");
+                try
+                {
+                    foundMessage = window.FindFirst(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "SelectionEdgeMessage"));
+                    foundScroller = foundMessage is null ? null : TreeWalker.ControlViewWalker.GetParent(foundMessage);
+                    while (foundScroller is not null && !foundScroller.TryGetCurrentPattern(ScrollPattern.Pattern, out _))
+                        foundScroller = TreeWalker.ControlViewWalker.GetParent(foundScroller);
+                    bool? scrollable = foundScroller is null ? null
+                        : ((ScrollPattern)foundScroller.GetCurrentPattern(ScrollPattern.Pattern)).Current.VerticallyScrollable;
+                    lastRealization = $"message={foundMessage is not null}; scroller={foundScroller?.Current.ClassName ?? "none"}; " +
+                        $"verticallyScrollable={scrollable?.ToString() ?? "n/a"}";
+                    return scrollable == true;
+                }
+                catch (ElementNotAvailableException ex)
+                {
+                    lastRealization = "element not available: " + ex.Message;
+                    return false;
+                }
+            }, "edge message inside a scroller with a nonzero scrolling extent");
+        }
+        catch (AssertFailedException)
+        {
+            Console.WriteLine($"{fixture}: last realization state after {realizing.ElapsedMilliseconds}ms: {lastRealization}");
+            throw;
+        }
         Console.WriteLine($"{fixture}: message and scroller realized {realizing.ElapsedMilliseconds}ms after Loaded");
         var message = foundMessage!;
         var scrollElement = foundScroller!;
