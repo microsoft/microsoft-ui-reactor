@@ -552,10 +552,13 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             contentPropTypeFqn = cps.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)
                                         .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
+        var controlInCompilation = SymbolEqualityComparer.Default.Equals(control.ContainingAssembly, compilation.Assembly);
         // A descriptor that doesn't say whether to register is checked too, so a third-party
         // control whose library has XAML metadata doesn't silently go without it (REACTORGEN019).
-        var checkUnregistered = descriptorOnly && !registerAssemblyExplicit;
-        var metadataProvider = registerAssembly || checkUnregistered
+        // WinUI's own metadata is always loaded, so built-in descriptors skip the scan.
+        var checkUnregistered = descriptorOnly && !registerAssemblyExplicit &&
+            control.ContainingAssembly.Name != "Microsoft.WinUI";
+        var metadataProvider = registerAssembly || (checkUnregistered && !controlInCompilation)
             ? FindMetadataProvider(control.ContainingAssembly, compilation)
             : default;
         // The type whose assembly the registration (and REACTORGEN016) is about.
@@ -563,7 +566,6 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // A library's own subclass of a third-party control has no XAML of its own: its default
         // style comes from the nearest base library that has a provider, so register that one.
         // Code-only libraries in between are skipped; WinUI's own metadata is always loaded.
-        var controlInCompilation = SymbolEqualityComparer.Default.Equals(control.ContainingAssembly, compilation.Assembly);
         if ((registerAssembly || checkUnregistered) && metadataProvider.TypeName is null && !metadataProvider.Unsupported &&
             controlInCompilation)
         {
