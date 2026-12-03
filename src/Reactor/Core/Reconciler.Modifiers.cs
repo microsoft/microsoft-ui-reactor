@@ -168,8 +168,11 @@ public sealed partial class Reconciler
     // at mount, so its value wins. On update each layer applies its bags without the property fields
     // a layer above declares in either render, a layer above rewrites (and never clears) a field an
     // inner layer declares, and a layer whose wrapper dropped a field declines the shallow skip so
-    // the declaration underneath is written. All of these are null outside a shared target, so ordinary
-    // updates pay a few field writes.
+    // the declaration underneath is written. Only a layer, or an element that may wrap one on its control
+    // (anything but a control-owning handler), publishes this state; an ordinary control's update leaves it alone.
+    // The element whose layer state is published. A layer reads it only when this is its parent on the
+    // control, so a parent that published nothing can't hand it an enclosing layer's state.
+    private Element? _sharedLayerHost;
     private (ElementModifiers? Old, ElementModifiers? New) _sharedLayersAbove;
     // The current layer's own old and new modifiers, merged into the above set only when a layer under it reads it.
     private (ElementModifiers? Old, ElementModifiers? New) _sharedLayerOwn;
