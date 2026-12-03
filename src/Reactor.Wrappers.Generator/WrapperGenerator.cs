@@ -544,11 +544,11 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             : default;
         // The type whose assembly the registration (and REACTORGEN016) is about.
         INamedTypeSymbol metadataSource = control;
-        // A library's own subclass of a third-party control has no XAML of its own: its default
-        // style comes from the nearest base library that has a provider, so register that one.
-        // Code-only libraries in between are skipped; WinUI's own metadata is always loaded.
-        if ((registerAssembly || checkUnregistered) && metadataProvider.TypeName is null && !metadataProvider.Unsupported &&
-            controlInCompilation)
+        // A code-only subclass of a third-party control (the compilation's own, or a referenced
+        // library's) has no XAML of its own: its default style comes from the nearest base library
+        // that has a provider, so register that one. Code-only libraries in between are skipped;
+        // WinUI's own metadata is always loaded.
+        if ((registerAssembly || checkUnregistered) && metadataProvider.TypeName is null && !metadataProvider.Unsupported)
         {
             for (var b = control.BaseType; b is not null; b = b.BaseType)
             {
