@@ -239,16 +239,29 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
                 new PropertyCondition(AutomationElement.IsScrollPatternAvailableProperty, true));
             Assert.IsNotNull(scrollElement);
             var scroll = (ScrollPattern)scrollElement.GetCurrentPattern(ScrollPattern.Pattern);
+            var timelineReset = Find("SelectionTimelineReset");
+            var timelineResetInvoke = (InvokePattern)timelineReset.GetCurrentPattern(InvokePattern.Pattern);
+            int timelineResets = 0;
             void ResetLongScroll()
             {
-                scroll.SetScrollPercent(ScrollPattern.NoScroll, 0);
+                // Not ScrollPattern.SetScrollPercent: it jumps ahead of an autoscroll step still queued
+                // in the ScrollPresenter, which then lands after the reset (issue #1812).
+                string completed = $"Timeline reset {++timelineResets} ";
+                timelineResetInvoke.Invoke();
                 try
                 {
+                    Wait(() => timelineReset.Current.HelpText.StartsWith(completed, StringComparison.Ordinal),
+                        "timeline reset request completed");
                     Wait(() => scroll.Current.VerticalScrollPercent == 0, "reset before edge drag");
+                    Assert.AreEqual($"{completed}offset=0", timelineReset.Current.HelpText,
+                        "The reset request completed at the top");
+                    Thread.Sleep(SampleIntervalMs);
+                    Assert.AreEqual(0, scroll.Current.VerticalScrollPercent,
+                        "No autoscroll step lands after the reset");
                 }
                 finally
                 {
-                    Console.WriteLine($"Edge drag reset: scroll={scroll.Current.VerticalScrollPercent}; routing={longElement.Current.HelpText}");
+                    Console.WriteLine($"Edge drag reset: {timelineReset.Current.HelpText}; scroll={scroll.Current.VerticalScrollPercent}; routing={longElement.Current.HelpText}");
                 }
             }
             foreach (int clickCount in new[] { 2, 3 })
