@@ -26,9 +26,6 @@ public class DockApiShapeTests
         Assert.Null(dm.BottomSide);
         Assert.Null(dm.ActiveDocument);
         Assert.Null(dm.Adapter);
-#pragma warning disable CS0618 // intentional coverage of obsolete Behavior surface
-        Assert.Null(dm.Behavior);
-#pragma warning restore CS0618
         Assert.Null(dm.PersistenceId);
         Assert.Equal(1, dm.LayoutSchemaVersion);
     }
@@ -171,21 +168,17 @@ public class DockApiShapeTests
         Assert.NotNull(enumKey.Key);
     }
 
-    // ─── DockManager 'with' carries Adapter/Behavior through ───────────
+    // ─── DockManager 'with' carries Adapter through ─────────────────────
 
     [Fact]
-    public void DockManager_With_PreservesAdapterAndBehavior()
+    public void DockManager_With_PreservesAdapter()
     {
         var adapter = new TestAdapter();
-#pragma warning disable CS0618 // intentional coverage of obsolete Behavior/IDockBehavior surface
-        var behavior = new TestBehavior();
-        var dm = new DockManager { Adapter = adapter, Behavior = behavior };
+        var dm = new DockManager { Adapter = adapter };
 
         var renamed = dm with { PersistenceId = "main" };
 
         Assert.Same(adapter, renamed.Adapter);
-        Assert.Same(behavior, renamed.Behavior);
-#pragma warning restore CS0618
         Assert.Equal("main", renamed.PersistenceId);
     }
 
@@ -195,12 +188,4 @@ public class DockApiShapeTests
         public void OnGroupCreated(DockTabGroupContext group) { }
         public Element? GetFloatingWindowTitleBar(DockableContent? draggedSource) => null;
     }
-
-#pragma warning disable CS0618 // intentional implementation of obsolete IDockBehavior for coverage
-    private sealed class TestBehavior : IDockBehavior
-    {
-        public void OnDocked(DockableContent src, DockTarget target) { }
-        public void OnFloating(DockableContent content) { }
-    }
-#pragma warning restore CS0618
 }
