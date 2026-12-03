@@ -2446,6 +2446,8 @@ public partial record SettingsCardElement;
         Assert.True(At("onClick = null") < At("? headerContent = null"));
         Assert.True(At("onClick = null") < At("? actionIcon = null"));
         Assert.Contains("GetChild: static e => e.Content,", src);
+        // With #1803, a bare card's onClick also turns on IsClickEnabled.
+        Assert.Contains("When unset, <c>true</c> is written while <c>OnClick</c> is set", src);
 
         // None of them is also an object? value prop.
         Assert.DoesNotContain("object? Header", src);

@@ -329,6 +329,7 @@ internal static class SelfTestFixtureRegistry
         ("KeyedWrapper_KeyedMemoInnerKey_GrowAndReverse", static harness => new KeyedWrapperChildrenFixtures.KeyedMemoInnerKeyChildren(harness)),
         ("Toolkit_HeaderedItemsControl_KeyedChildren", static harness => new ToolkitHeaderedItemsControlFixture(harness)),
         ("Toolkit_MetadataControl_CommandParameter", static harness => new ToolkitMetadataCommandFixture(harness)),
+        ("Toolkit_SettingsCard_ClickEnablesCard", static harness => new ToolkitSettingsCardClickEnabledFixture(harness)),
         // A child whose update returns a new control is unmounted when it leaves a
         // single-child slot, as it is when it leaves a panel (SlotReplacementFixtures).
         ("SlotReplace_Border", static harness => new SlotReplacementFixtures.InBorder(harness)),
@@ -2488,6 +2489,7 @@ internal static class SelfTestFixtureRegistry
         ("OptionalSetterCollision", static harness => new OptionalSetterCollisionFixture.Execution(harness)),
         ("InitialOnly", static harness => new InitialOnlyFixture.Execution(harness)),
         ("BrushHelperParse", static harness => new BrushHelperParseFixture.Execution(harness)),
+        ("LatentBrushRepro", static harness => new LatentBrushReproFixture.Execution(harness)),
         ("CrossAxisMeasureStaleness", static harness => new CrossAxisMeasureStalenessFixture(harness)),
         // Issue #845 — LV/GV Update clears Header/ItemContainerStyle to null
         ("Issue845_ListViewClearsHeaderAndStyle", static harness => new Issue845ClearHeaderItemContainerStyleFixtures.ListViewClearsHeaderAndItemContainerStyle(harness)),

@@ -84,6 +84,7 @@ generic modifiers like `.Margin()`, `.Width()`):
 | A public `Children` of `UIElementCollection` (a `Panel`) | a `params Element[]` children slot |
 | A public `Items` whose type is/implements `IList<object>` (an `ItemsControl`) | a `params object[] items` slot; incremental reconciliation, `.WithKey(...)` preserves state across reorders, and writable `IList<object>` sinks get an observable list on mount |
 | A fire-and-forget `RoutedEventHandler` / `TypedEventHandler<,>` / `EventHandler<A>` event | an `On{Event}` callback (typed events auto-surface the whole args as `Action<A>`) |
+| An event `E` plus a settable `bool Is{E}Enabled` (`SettingsCard.Click` + `IsClickEnabled`) | setting `on{E}` writes `Is{E}Enabled = true` when you leave it unset, so `onClick` alone makes the card clickable. An explicit value wins |
 
 Two-way auto-pairing keys **strictly on the `{P}Changed` name**. Controls whose
 change event breaks that convention (`ToggleSwitch.IsOn`↔`Toggled`,
@@ -103,6 +104,7 @@ All live in `Microsoft.UI.Reactor.Wrappers`. All are repeatable unless noted.
 | `[WrapContent("Prop")]` | override which property is the `content:` child slot. |
 | `[WrapConvert("Prop")]` | surface a struct prop (`CornerRadius`, `Thickness`) as an ergonomic scalar via its single-arg constructor (`double?` → `new CornerRadius(v)`). |
 | `[WrapEvent("Foo", Arg = "ErrorMessage")]` | project event args into a typed `On{Event}(args.Arg)` callback; `Args = new[]{ … }` for multi-param. |
+| `[WrapEvent("Foo", Enables = "IsFooOn")]` | name the bool that must be on for `Foo` to fire when it isn't `Is{Foo}Enabled`; `Enables = ""` turns the pairing off. On its own it doesn't change the callback's signature. |
 | `[WrapLifecycle(nameof(Start), OnUnmounted = nameof(Stop))]` | run a `static void M(TControl)` on mount/unmount for imperative controls (`CameraPreview.StartAsync`) — **no call-site boilerplate**. |
 | `[WrapPanelChildren(PerChild = …)]` | wire per-child attached props (`Grid.SetRow`, `Canvas.SetLeft`) onto a panel; `AfterAll` for two-pass (RelativePanel). |
 | `[WrapManual("P")]` + `static partial Customize(d)` | hand-chain one entry the generator can't infer while it still generates the rest. |
@@ -170,8 +172,9 @@ property not `UIElement`-assignable) · `…015` (WrapElementSlot slot or text n
 identifier) · `…016` (XAML metadata provider needs explicit registration) · `…017`
 (WrapElementSlot `TextProperty` on a control property that is not `object`) · `…018`
 (WrapElementSlot `TextProperty` not a separate `string` member) · `…019` (a descriptor for a
-third-party control with XAML metadata doesn't set `RegisterAssembly`). They surface as build
-diagnostics, including under `mur check <path>`.
+third-party control with XAML metadata doesn't set `RegisterAssembly`) · `…020` (WrapEvent
+`Enables` isn't a public settable `bool`) · `…021` (warning: an explicit `Enables` paired
+nothing). They surface as build diagnostics, including under `mur check <path>`.
 
 ## When to drop to a hand-written descriptor
 

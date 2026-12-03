@@ -50,7 +50,9 @@ takes precedence over `HeaderText`. Rich-header callers must provide appropriate
 never replaced by the helpers.
 Omitted `isExpanded` and `isClickEnabled` remain `Optional<bool>.Unset`, not
 explicit `false`: the Toolkit owns omitted expansion state, and styles can
-provide an omitted click-enabled value.
+provide an omitted click-enabled value. The exception is `onClick`: while it is
+set, the generated wrapper writes `IsClickEnabled = true` unless `isClickEnabled`
+is supplied.
 
 The shared native `Header` property has one lifecycle owner in `Customize`, using
 the public mount/reconcile/unmount methods. It is intentionally not also a
