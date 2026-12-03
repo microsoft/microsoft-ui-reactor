@@ -1054,8 +1054,8 @@ internal static class PoolLaneFixtures
     }
 
     /// <summary>
-    /// A <c>.Ref</c> declared on a layer that mounts no control of its own (a keyed <c>Memo</c>, a
-    /// legacy <see cref="ModifiedElement"/>, a flyout decorator) points at the control its child
+    /// A <c>.Ref</c> declared on a layer that mounts no control of its own (a keyed <c>Memo</c>,
+    /// a flyout decorator) points at the control its child
     /// mounted. Unmount clears it, so a pooled control an unrelated renter gets isn't still
     /// referenced (#1659). The control's own ref is the positive control.
     /// </summary>
@@ -1070,7 +1070,6 @@ internal static class PoolLaneFixtures
                 ("Own", static r => Target("A").Ref(r)),
                 ("KeyedMemo", static r => Memo("k", static () => Target("A")).Ref(r)),
                 ("NestedKeyedMemo", static r => Memo("outer", static () => Memo("inner", static () => Target("A"))).Ref(r)),
-                ("ModifiedElement", static r => new ModifiedElement(Target("A"), new ElementModifiers { Ref = r })),
                 ("Flyout", static r => Flyout(Target("A"), TextBlock("f")).Ref(r)),
             };
             foreach (var (name, build) in cases)
@@ -1111,7 +1110,7 @@ internal static class PoolLaneFixtures
                 const string p = "ElementPoolLanes_WrapperRefs_Update";
                 using var lab = new Lab(H);
                 ElementRef r = new(), swapped = new();
-                static Element Wrapped(string text, ElementRef r) => new ModifiedElement(Target(text), new ElementModifiers { Ref = r });
+                static Element Wrapped(string text, ElementRef r) => Memo("k", () => Target(text)).Ref(r);
                 var mounted = await lab.Show(Wrapped("A", r));
                 var updated = await lab.Show(Wrapped("A2", r));
                 H.Check(p + "_PatchedInPlace", mounted is not null && ReferenceEquals(updated, mounted));

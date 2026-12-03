@@ -749,8 +749,6 @@ internal static class TransitionTests
     {
         /// <summary>The exit is declared on the element itself.</summary>
         Direct,
-        /// <summary>The exit is declared on the element a legacy <see cref="ModifiedElement"/> wraps.</summary>
-        Modified,
         /// <summary>The exit is declared on a keyed <c>Memo</c>, which mounts its factory output directly (#1663).</summary>
         Memo,
         /// <summary>As <see cref="Memo"/>, but the Memo's key changes, so its control is replaced rather than removed.</summary>
@@ -773,8 +771,8 @@ internal static class TransitionTests
 
     /// <summary>
     /// An exit <c>.Transition()</c> keeps the control in the tree while it fades out, whichever
-    /// layer sharing the control declared it (#1663, #1665). Direct and <see cref="ModifiedElement"/>
-    /// declarations are the positive controls; <see cref="ExitWrapper.MemoExitDropped"/> is the
+    /// layer sharing the control declared it (#1663, #1665). The direct declaration is the
+    /// positive control; <see cref="ExitWrapper.MemoExitDropped"/> is the
     /// negative one, proving the Memo's exit is read from its current declaration.
     /// </summary>
     internal sealed class WrapperExitTransition(Harness h, ExitWrapper wrapper) : SelfTestFixtureBase(h)
@@ -788,7 +786,6 @@ internal static class TransitionTests
             return wrapper switch
             {
                 ExitWrapper.Direct => Declare(inner),
-                ExitWrapper.Modified => new ModifiedElement(Declare(inner), new ElementModifiers { Margin = new Microsoft.UI.Xaml.Thickness(2) }),
                 ExitWrapper.MemoNested => Memo("outer", () => Declare(Memo("inner", () => inner)))
                     .Transition(Animation.Transition.Enter(Animation.Transition.Fade), Curve.Linear(30)),
                 ExitWrapper.FlyoutOverMemo => Flyout(

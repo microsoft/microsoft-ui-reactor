@@ -178,48 +178,6 @@ internal static class ControlUpdateFixtures2
     }
 
     // ════════════════════════════════════════════════════════════════════
-    //  ModifiedElement unwrap in Update path (Update.cs lines 16-28)
-    // ════════════════════════════════════════════════════════════════════
-
-    /// <summary>
-    /// Tests the backward-compat ModifiedElement unwrapping in Update().
-    /// Creates a ModifiedElement wrapping a TextBlockElement to exercise lines 16-28.
-    /// </summary>
-    internal class LegacyModifiedElementUpdate(Harness h) : SelfTestFixtureBase(h)
-    {
-        public override async Task RunAsync()
-        {
-            var host = H.CreateHost();
-            host.Mount(ctx =>
-            {
-                var (phase, set) = ctx.UseState(0);
-                // Directly create ModifiedElement (legacy path)
-                var inner = phase == 0
-                    ? new TextBlockElement("Leg_Before")
-                    : new TextBlockElement("Leg_After");
-                var modified = new ModifiedElement(inner, new ElementModifiers
-                {
-                    Width = phase == 0 ? 100 : 200,
-                    Margin = new Thickness(phase == 0 ? 4 : 8),
-                });
-
-                return VStack(
-                    Button("UpdLegacy", () => set(1)),
-                    modified
-                );
-            });
-
-            await Harness.Render();
-            H.Check("LegacyMod_Initial", H.FindText("Leg_Before") is not null);
-
-            H.ClickButton("UpdLegacy");
-            await Harness.Render();
-
-            H.Check("LegacyMod_Updated", H.FindText("Leg_After") is not null);
-        }
-    }
-
-    // ════════════════════════════════════════════════════════════════════
     //  ToggleButton, RepeatButton, SplitButton updates
     // ════════════════════════════════════════════════════════════════════
 

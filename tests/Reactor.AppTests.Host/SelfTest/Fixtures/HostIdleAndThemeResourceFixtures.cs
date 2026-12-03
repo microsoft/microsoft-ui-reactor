@@ -250,7 +250,7 @@ internal static class HostIdleAndThemeResourceFixtures
             // Mount/cleanup counts of stateful components inside nested memos: a refresh that
             // remounted them would lose their state.
             var sameKey = new Counter();
-            var legacyNested = new Counter();
+            var marginNested = new Counter();
             var flyoutTarget = new Counter();
             // Hosted and transparent-wrapper slots whose child comes back as a different control.
             var replacedTarget = new Counter();
@@ -295,9 +295,8 @@ internal static class HostIdleAndThemeResourceFixtures
                         Memo("outer", () => Memo("inner", () => TextBlock("NestedMemoProbe").Foreground(Theme.Ref(AppKey)))),
                         // Nested memos share one control. Their components keep their state.
                         Memo("sameKey", () => Memo("sameKey", () => sameKey.Probe("SameKeyProbe", AppKey))),
-                        Memo("legacyNestedOuter", () => new ModifiedElement(
-                            Memo("legacyNestedInner", () => legacyNested.Probe("LegacyNestedProbe", AppKey)),
-                            new ElementModifiers { Margin = new Thickness(13) })),
+                        Memo("marginNestedOuter", () =>
+                            Memo("marginNestedInner", () => marginNested.Probe("MarginNestedProbe", AppKey)).Margin(13)),
                         Memo("flyoutOuter", () => Flyout(
                             Memo("flyoutInner", () => flyoutTarget.Probe("FlyoutTargetProbe", AppKey)),
                             TextBlock("FlyoutTip"))),
@@ -376,7 +375,7 @@ internal static class HostIdleAndThemeResourceFixtures
 
                 var stale = new[]
                 {
-                    "ThemeMemoProbe", "KeyedMemoProbe", "NestedMemoProbe", "SameKeyProbe", "LegacyNestedProbe",
+                    "ThemeMemoProbe", "KeyedMemoProbe", "NestedMemoProbe", "SameKeyProbe", "MarginNestedProbe",
                     "FlyoutTargetProbe", "LvItemProbe", "GvItemProbe", "LazyProbe",
                 };
                 foreach (var probe in stale)
@@ -397,10 +396,10 @@ internal static class HostIdleAndThemeResourceFixtures
                     && AncestorMargin(FindText(target, "VisualizerWrapProbe"), new Thickness(9)),
                     $"mounts={visualizerWrapperMounts} margin={AncestorMargin(FindText(target, "VisualizerWrapProbe"), new Thickness(9))}");
                 H.Check("ThemeMemo_GapItemNotifiedIsBlue", ListItemColor(target, "GapItemProbe") == Colors.Blue);
-                foreach (var (name, counter) in new[] { ("SameKey", sameKey), ("LegacyNested", legacyNested), ("FlyoutTarget", flyoutTarget) })
+                foreach (var (name, counter) in new[] { ("SameKey", sameKey), ("MarginNested", marginNested), ("FlyoutTarget", flyoutTarget) })
                     H.Check($"ThemeMemo_{name}KeptNotRemounted", counter.Mounts == 1 && counter.Cleanups == 0,
                         $"mounts={counter.Mounts} cleanups={counter.Cleanups}");
-                H.Check("ThemeMemo_LegacyNestedKeepsModifiers", AncestorMargin(FindText(target, "LegacyNestedProbe"), new Thickness(13)));
+                H.Check("ThemeMemo_MarginNestedKeepsModifiers", AncestorMargin(FindText(target, "MarginNestedProbe"), new Thickness(13)));
                 H.Check("ThemeMemo_TreeViewNodesKept", NodeKept(treeView, rootNode), DescribeNode(treeView, rootNode));
                 H.Check("ThemeMemo_FreshTreeViewNodesKept", NodeKept(freshTreeView, freshRoot), DescribeNode(freshTreeView, freshRoot));
                 H.Check("ThemeMemo_TreeContentVisibleToEmpty", ToggleTree(target)?.RootNodes[0].Content is null);
