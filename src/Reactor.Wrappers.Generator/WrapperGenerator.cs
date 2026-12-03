@@ -1127,7 +1127,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         int objectMode)
     {
         var slots = new List<ElementSlotInfo>();
-        var objectValues = props.Where(p => p.ValueType == "object" && !p.Controlled && p.Name == p.ControlProp)
+        var objectValues = props.Where(p => p.ValueType == "object" && !p.Controlled && !aliases.ContainsKey(p.ControlProp))
             .ToDictionary(p => p.ControlProp);
         // Names the generated record already uses, so an inferred `{P}Content` never duplicates one.
         var taken = new HashSet<string>(props.Select(p => p.Name), System.StringComparer.Ordinal);

@@ -2282,7 +2282,15 @@ public partial record ExcludedShelfElement;
 public partial record DeclaredShelfElement { public object? Pane { get; init; } }
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Shelf))]
 public partial record AutoShelfElement;
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Shelf))]
+[Microsoft.UI.Reactor.Wrappers.WrapAlias(""Header"", ""Header"")]
+public partial record AliasedShelfElement;
 ");
+        // An alias, even one that keeps the name, keeps the property a value.
+        var aliased = WrapperFor(result, "AliasedShelfElement");
+        Assert.Contains("public object? Header { get; init; }", aliased);
+        Assert.DoesNotContain("HeaderContent", aliased);
+        Assert.Contains("BadgeContent", aliased);
         // Positional calls keep their bindings: the inferred wrapper's parameters start with the
         // same names in the same order as the pre-#1797 (Value) shape, and only append new ones.
         static string[] Params(string src) => global::System.Text.RegularExpressions.Regex
