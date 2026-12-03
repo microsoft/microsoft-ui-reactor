@@ -492,14 +492,46 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
         Wait(() => Find("FixtureStatus").Current.Name == "Ready", "fresh fixture reset");
         ((InvokePattern)Find("Nav_" + fixture).GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         Wait(() => Find("FixtureStatus").Current.Name == "Loaded: " + fixture, "edge fixture navigation");
-        var message = Find("SelectionEdgeMessage");
+        // "Loaded" is rendered in the same reconcile that mounts the fixture, so it says nothing about
+        // what UIA can reach yet: the scroller and its content are still being realized after it flips
+        // (issue #1816). Wait for the message and a scrollable ancestor rather than finding them once.
+        var realizing = global::System.Diagnostics.Stopwatch.StartNew();
+        AutomationElement? foundMessage = null, foundScroller = null;
+        string lastRealization = "not polled";
+        try
+        {
+            Wait(() =>
+            {
+                try
+                {
+                    foundMessage = window.FindFirst(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "SelectionEdgeMessage"));
+                    foundScroller = foundMessage is null ? null : TreeWalker.ControlViewWalker.GetParent(foundMessage);
+                    while (foundScroller is not null && !foundScroller.TryGetCurrentPattern(ScrollPattern.Pattern, out _))
+                        foundScroller = TreeWalker.ControlViewWalker.GetParent(foundScroller);
+                    bool? scrollable = foundScroller is null ? null
+                        : ((ScrollPattern)foundScroller.GetCurrentPattern(ScrollPattern.Pattern)).Current.VerticallyScrollable;
+                    lastRealization = $"message={foundMessage is not null}; scroller={foundScroller?.Current.ClassName ?? "none"}; " +
+                        $"verticallyScrollable={scrollable?.ToString() ?? "n/a"}";
+                    return scrollable == true;
+                }
+                catch (ElementNotAvailableException ex)
+                {
+                    lastRealization = "element not available: " + ex.Message;
+                    return false;
+                }
+            }, "edge message inside a scroller with a nonzero scrolling extent");
+        }
+        catch (AssertFailedException)
+        {
+            Console.WriteLine($"{fixture}: last realization state after {realizing.ElapsedMilliseconds}ms: {lastRealization}");
+            throw;
+        }
+        Console.WriteLine($"{fixture}: message and scroller realized {realizing.ElapsedMilliseconds}ms after Loaded");
+        var message = foundMessage!;
+        var scrollElement = foundScroller!;
         var text = (TextPattern)message.GetCurrentPattern(TextPattern.Pattern);
-        AutomationElement? scrollElement = TreeWalker.ControlViewWalker.GetParent(message);
-        while (scrollElement is not null && !scrollElement.TryGetCurrentPattern(ScrollPattern.Pattern, out _))
-            scrollElement = TreeWalker.ControlViewWalker.GetParent(scrollElement);
-        Assert.IsNotNull(scrollElement);
         var scroll = (ScrollPattern)scrollElement.GetCurrentPattern(ScrollPattern.Pattern);
-        Assert.IsTrue(scroll.Current.VerticallyScrollable, "A nonzero scrolling extent is required");
         bool mouseHeld = false;
         nint previousDpi = SetThreadDpiAwarenessContext(-4);
         Assert.AreNotEqual((nint)0, previousDpi, "Per-monitor-aware input coordinates");
