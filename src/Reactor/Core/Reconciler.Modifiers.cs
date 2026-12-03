@@ -416,7 +416,7 @@ public sealed partial class Reconciler
     internal void ApplyModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, Action requestRerender,
         bool keepRemovedBackground = false, bool ownsControl = false,
         ForegroundModifier.UpdateAction foregroundUpdate = ForegroundModifier.UpdateAction.None,
-        bool preserveInteractionBrushes = false)
+        bool preserveInteractionBrushes = false, bool keepRemovedBorderBrush = false)
     {
         // Guard each property: only call into WinUI when the value actually changed.
         // Each WinUI property set is a managed→native interop call, so avoiding
@@ -442,7 +442,7 @@ public sealed partial class Reconciler
         ApplyToolTipPlacementModifier(fe, oldM, m);
         ApplyFlyoutModifiers(fe, oldM, m, ownsControl, requestRerender);
         ApplyIsEnabledAndCornerRadiusModifiers(fe, oldM, m);
-        ApplyBorderModifiers(fe, oldM, m, ownsControl, preserveInteractionBrushes);
+        ApplyBorderModifiers(fe, oldM, m, ownsControl, preserveInteractionBrushes, keepRemovedBorderBrush);
         // Outer Flyout layers can also write common foreground on the shared target.
         ApplyBackgroundAndForegroundModifiers(fe, oldM, m, keepRemovedBackground, foregroundUpdate,
             preserveInteractionBrushes || _retainsFlyoutInteractionStates);
@@ -664,7 +664,8 @@ public sealed partial class Reconciler
     }
 
     /// <summary>BorderBrush and BorderThickness with its BiDi-aware inline overlay (BorderInlineStart).</summary>
-    private void ApplyBorderModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, bool ownsControl, bool preserveInteractionBrushes)
+    private void ApplyBorderModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, bool ownsControl, bool preserveInteractionBrushes,
+        bool keepRemovedBorderBrush)
     {
         // BorderBrush / BorderThickness (Control, Border, and concrete panels)
         bool borderBrushChanged = !ReferenceEquals(m.BorderBrush, oldM?.BorderBrush);
@@ -678,9 +679,13 @@ public sealed partial class Reconciler
                 && (!(preserveInteractionBrushes || borderTracker.PreserveUpdatedBorderBrush)
                     || InteractionStateApplier.OwnsInteractionBorderBrush(fe, borderTracker.ActiveBorderBrush));
             // Even a native write after setters must replace the old restore value: the
-            // new normal brush can be the same object as the active interaction brush.
-            borderTracker.NormalBorderBrush = m.BorderBrush;
-            borderTracker.NormalBorderBrushHasLocalValue = m.BorderBrush is not null;
+            // new normal brush can be the same object as the active interaction brush. A removal
+            // the descriptor handled already set the record brush as the restore value.
+            if (!keepRemovedBorderBrush)
+            {
+                borderTracker.NormalBorderBrush = m.BorderBrush;
+                borderTracker.NormalBorderBrushHasLocalValue = m.BorderBrush is not null;
+            }
         }
         if (!keepBorderBrush && m.BorderBrush is not null && borderBrushChanged)
         {
@@ -690,7 +695,7 @@ public sealed partial class Reconciler
             else if (fe is WinUI.StackPanel bbStack) bbStack.BorderBrush = m.BorderBrush;
             else if (fe is WinUI.RelativePanel bbRelative) bbRelative.BorderBrush = m.BorderBrush;
         }
-        else if (!keepBorderBrush && m.BorderBrush is null && oldM?.BorderBrush is not null)
+        else if (!keepBorderBrush && !keepRemovedBorderBrush && m.BorderBrush is null && oldM?.BorderBrush is not null)
         {
             if (fe is WinUI.Control bbCtrl) bbCtrl.ClearValue(WinUI.Control.BorderBrushProperty);
             else if (fe is WinUI.Border bbBdr) bbBdr.ClearValue(WinUI.Border.BorderBrushProperty);

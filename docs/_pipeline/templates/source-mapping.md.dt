@@ -339,6 +339,9 @@ small allocation per *component*, never per leaf, and nothing while the flag is 
   that takes one as an argument — `VStack(8, MyControl(...))`, or any value of the
   wrapper's element type such as a local, a field or a helper's result — as if the
   wrapper element were already an `Element`, so the container keeps its location too.
+  That includes the wrapper's generated fluent modifiers (`VStack(8, MyControl().Header("x"))`)
+  when nothing else of that name is in scope; with another method of that name in view the
+  container is left unstamped, since the generated one would win once it exists.
   Where a call's overload could change once the wrapper records are complete (for
   example `Show(card)` with both `Show(Element)` and `Show(MyControlElement)` overloads,
   or an overload taking an interface the record implements), the call is left unstamped
