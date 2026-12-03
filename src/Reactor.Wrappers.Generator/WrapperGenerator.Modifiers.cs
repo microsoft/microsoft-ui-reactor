@@ -136,7 +136,13 @@ public sealed partial class WrapperGenerator
             Add(WrapperModifiers.ContentName, "Content", ElementFqn + "?", "value", "value",
                 $"Sets the <see cref=\"{element.Name}.Content\"/> child.");
         foreach (var slot in elementSlots)
+        {
             Add(slot.Name, slot.Name, ElementFqn + "?", "value", "value", $"Sets the <see cref=\"{element.Name}.{slot.Name}\"/> element slot.");
+            // A text-or-element slot's generated string member (written while the slot is null).
+            if (slot.DeclareText && slot.TextProp is { } text)
+                Add(text, text, "string?", "value", "value",
+                    $"Sets <see cref=\"{element.Name}.{text}\"/>, the text shown while <see cref=\"{element.Name}.{slot.Name}\"/> is null.");
+        }
         foreach (var e in events)
         {
             var handlerType = e.Typed && !e.ArgTypes.IsDefaultOrEmpty

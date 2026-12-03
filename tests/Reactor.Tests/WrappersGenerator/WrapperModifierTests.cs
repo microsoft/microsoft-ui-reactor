@@ -49,6 +49,7 @@ public class WrapperModifierTests
                 public string Selection { get; set; } = "";
                 public object? Content { get; set; }
                 public Microsoft.UI.Xaml.UIElement? Footer { get; set; }
+                public object? Badge { get; set; }
         #pragma warning disable CS0067
                 public event Windows.Foundation.TypedEventHandler<TestCard, TestCardChangedEventArgs>? ValueChanged;
                 public event Microsoft.UI.Xaml.RoutedEventHandler? Click;
@@ -162,6 +163,32 @@ public class WrapperModifierTests
         Assert.Contains("public static partial class TestCardElementExtensions", src);
         // `On{Event}` would collide with the record's invocable delegate property.
         Assert.DoesNotContain("TestCardElement OnClick(", src);
+    }
+
+    [Fact]
+    public void TextOrElementSlot_GetsAModifierForBothMembers()
+    {
+        // [WrapElementSlot(TextProperty = ...)] (spec 058, #1799) surfaces an Element? slot and
+        // the string written while it is null; both get a modifier.
+        var (result, output) = Run(Control + """
+            namespace Local
+            {
+                [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(TestCard), RegisterAssembly = false)]
+                [Microsoft.UI.Reactor.Wrappers.WrapElementSlot("BadgeContent", ControlProperty = "Badge", TextProperty = "Badge")]
+                public partial record TestCardElement;
+                public static class Usage
+                {
+                    public static TestCardElement Use(TestCardElement card, Microsoft.UI.Reactor.Core.Element child) =>
+                        card.Badge("New").BadgeContent(child);
+                }
+            }
+            """);
+
+        var src = WrapperSource(result);
+        Assert.Contains("public static TestCardElement Badge(this TestCardElement element, string? value)\n        => element with { Badge = value };", src);
+        Assert.Contains("public static TestCardElement BadgeContent(this TestCardElement element, global::Microsoft.UI.Reactor.Core.Element? value)\n        => element with { BadgeContent = value };", src);
+        Assert.All(CallsIn(output), c => Assert.Equal("Local.TestCardElementExtensions", c.ContainingType.ToDisplayString()));
+        Assert.Equal(2, CallsIn(output).Length);
     }
 
     [Fact]
