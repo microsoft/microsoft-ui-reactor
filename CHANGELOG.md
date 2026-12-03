@@ -28,6 +28,17 @@ Conventions for contributors:
 
 ### Added
 
+- **Wrapper generator: text-or-element slots and descriptor-mode metadata registration (spec 058).**
+  `[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]` writes the
+  string while the element is null, so an `object` property such as a Toolkit `Header` keeps its
+  native string behavior (`REACTORGEN017` rejects a non-`object` target, `REACTORGEN018` a
+  non-`string` text member, one that is the slot itself, or an undeclared one on a descriptor-only
+  record). `[GenerateReactorDescriptor(..., RegisterAssembly = true)]` registers a third-party
+  control's XAML metadata, including for a library's own subclass of that control, and
+  `REACTORGEN019` warns when such a descriptor sets neither value. A descriptor for a non-public
+  control is generated `internal`, and a nullable `Items` record member maps to an empty list
+  (issue #1505).
+
 - **`.TransformOrigin(x, y)` sets a size-relative pivot for `.Scale()` and `.Rotation()` (spec 066
   §8, issue #773).** `(0.5f, 0.5f)` is the centre. The pivot is a compositor expression on the
   element's visual size, so it follows resizes, and hit-testing and UI Automation bounds honour it. It
@@ -105,6 +116,13 @@ Conventions for contributors:
   described in `docs/_pipeline/ai-author-skill.md` (PR #1692).
 
 ### Changed
+
+- **Wrapper generator: element slots track the child they mounted (spec 058).** A
+  `[WrapElementSlot]` now reconciles, unmounts and clears only the child it put in the control
+  property. A value written there by a `.Set(...)` setter or an `OnUnmount` callback is left alone,
+  and the slot's own child is still torn down. A slot whose control property is a dependency
+  property is released with `ClearValue`, so a style value comes back, and unmount also releases
+  the slot's own text and the null an `Empty()` element wrote.
 
 - ReactorGallery now looks closer to WinUI Gallery. Category labels are sentence case
   ("Date & time"), every card has an image, the nav uses WinUI Gallery's category glyphs, and
