@@ -12,8 +12,9 @@ internal partial record InferredCardElement;
 
 /// <summary>
 /// A bare Toolkit <see cref="SettingsCard"/> wrapper gets text-or-element <c>Header</c> and
-/// <c>Description</c> slots and element slots for <c>HeaderIcon</c> and <c>ActionIcon</c>, and
-/// each one mounts, swaps between text and element, and releases on the live control.
+/// <c>Description</c> slots and <c>IconData</c> icon slots for <c>HeaderIcon</c> and <c>ActionIcon</c>
+/// (it takes <c>FontIcon(...)</c> directly), and each one mounts, swaps between text and element,
+/// and releases on the live control.
 /// </summary>
 internal static class InferredSlotFixtures
 {
@@ -32,13 +33,13 @@ internal static class InferredSlotFixtures
                     ? InferredCardElement.SettingsCard(
                         header: "plain header",
                         descriptionContent: TextBlock("rich description"),
-                        headerIcon: Icon(FontIcon("\uE8A4")),
+                        headerIcon: FontIcon("\uE8A4"),
                         content: TextBlock("card content"))
                     : InferredCardElement.SettingsCard(
                         headerContent: TextBlock("rich header"),
                         description: "plain description",
-                        headerIcon: Icon(FontIcon("\uE8A4")),
-                        actionIcon: Icon(FontIcon(phase == 0 ? "\uE72A" : "\uE710")),
+                        headerIcon: FontIcon("\uE8A4"),
+                        actionIcon: FontIcon(phase == 0 ? "\uE72A" : "\uE710"),
                         content: TextBlock("card content"));
                 return VStack(Button("AdvanceInferred", () => set(phase + 1)), card);
             });

@@ -338,6 +338,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // surfaces the Element? init prop (+ factory param, full-wrapper) and emits the
         // mount/reconcile wiring otherwise hand-written as an .ImperativeBridged entry in
         // Customize (spec 058 §15 — e.g. TabView.TabStripHeader/Footer, SettingsCard.HeaderIcon).
+        // A control property typed exactly IconElement surfaces as IconData? instead (an icon slot).
         var elementSlots = new List<ElementSlotInfo>();
         var slotSymbol = compilation.GetTypeByMetadataName("Microsoft.UI.Reactor.Wrappers.WrapElementSlotAttribute");
         if (slotSymbol is not null)
@@ -353,14 +354,32 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     if (na.Key == "ControlProperty" && na.Value.Value is string cp) controlProp = cp;
                     else if (na.Key == "TextProperty" && na.Value.Value is string tp) textProp = tp;
                 }
-                var slotTypeFqn = FindContentProperty(control, controlProp) is { } sps
+                var slotControlProp = FindContentProperty(control, controlProp);
+                var slotTypeFqn = slotControlProp is { } sps
                     ? sps.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)
                             .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
                     : null;
                 // Full-wrapper mode declares the text property unless the author already did.
                 var declareText = textProp is not null && !descriptorOnly && !authorDeclared.Contains(textProp);
+                // The slot's value type: a member the record declares decides (IconData ⇒ icon slot,
+                // anything else ⇒ Element slot, which is the escape hatch for a custom icon element).
+                // Otherwise the generator declares it, as IconData when the control property is an
+                // IconElement.
+                var declaredSlot = FindRecordMember(element, sp);
+                var icon = declaredSlot is not null
+                    ? DerivesFrom(declaredSlot.Value.Type, IconDataFqn)
+                    : slotControlProp is not null && IsIconSlotType(slotControlProp.Type);
+                var declareSlot = !descriptorOnly && declaredSlot is null;
+                var factoryParam = !descriptorOnly && (declaredSlot is null || declaredSlot.Value.Settable);
+                // The factory parameter takes the declared type, so a narrower one (a custom icon
+                // element record, a single IconData kind) still assigns.
+                string? declaredSlotType = declaredSlot is { Type: var dt }
+                    ? dt.IsReferenceType
+                        ? dt.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "?"
+                        : dt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+                    : null;
                 elementSlots.Add(new ElementSlotInfo(sp, controlProp, slotTypeFqn, textProp, declareText,
-                    FindDependencyPropertyMember(control, controlProp)));
+                    FindDependencyPropertyMember(control, controlProp), icon, declareSlot, factoryParam, declaredSlotType));
             }
         }
         // Keep both the element-facing name and the target control property out of value-prop
@@ -440,10 +459,10 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 // A converted value prop keeps its member and factory position, retyped to the
                 // slot's text (string?) or, for an element-only slot, its Element?; the slot
                 // writes it, so the prop emits no descriptor entry (SlotOwned).
-                var byControlProp = autoSlots.Where(s => s.TextProp is not null || s.PropDeclared)
+                var byControlProp = autoSlots.Where(s => s.TextProp is not null || !s.DeclareSlot)
                     .ToDictionary(s => s.ControlProp);
                 props = props.Select(p => !byControlProp.TryGetValue(p.ControlProp, out var s) ? p
-                    : s.PropDeclared
+                    : !s.DeclareSlot
                         ? p with { ElementType = "global::Microsoft.UI.Reactor.Core.Element?", SlotOwned = true, Dp = null }
                         : p with { ValueType = "string", ElementType = "string?", IsReference = true, SlotOwned = true, Dp = null })
                     .ToImmutableArray();
@@ -1086,6 +1105,41 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         return null;
     }
 
+    private const string IconDataFqn = "global::Microsoft.UI.Reactor.Core.IconData";
+    private const string WinUIIconElementFqn = "global::Microsoft.UI.Xaml.Controls.IconElement";
+
+    // An icon slot surfaces a control property typed exactly IconElement as IconData, mounted
+    // through Factories.Icon. A property typed as a concrete icon (FontIcon, SymbolIcon, …) stays
+    // an element slot: it cannot hold every IconData kind, and the generated cast would throw for
+    // the others. Explicit [WrapElementSlot]s call this today; slots the generator detects on its
+    // own (issue #1797) are meant to use the same test.
+    private static bool IsIconSlotType(ITypeSymbol controlPropertyType) =>
+        controlPropertyType.WithNullableAnnotation(NullableAnnotation.NotAnnotated)
+            .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == WinUIIconElementFqn;
+
+    // Name-based so it works whether the type comes from the real assembly or a test stub.
+    private static bool DerivesFrom(ITypeSymbol type, string baseFqn)
+    {
+        for (ITypeSymbol? t = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated); t is not null; t = t.BaseType)
+            if (t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == baseFqn) return true;
+        return false;
+    }
+
+    // A property or field the record (or a base record) declares, with whether a factory can
+    // assign it in an object initializer.
+    private static (ITypeSymbol Type, bool Settable)? FindRecordMember(INamedTypeSymbol record, string name)
+    {
+        for (INamedTypeSymbol? t = record; t is not null; t = t.BaseType)
+            foreach (var m in t.GetMembers(name))
+            {
+                if (m is IPropertySymbol { IsStatic: false, IsIndexer: false } p)
+                    return (p.Type, p.SetMethod is { DeclaredAccessibility: Accessibility.Public });
+                if (m is IFieldSymbol { IsStatic: false } f)
+                    return (f.Type, !f.IsReadOnly && !f.IsConst && f.DeclaredAccessibility == Accessibility.Public);
+            }
+        return null;
+    }
+
     // Single content = object or a UIElement-derived type (a collection like
     // UIElementCollection is a panel/items slot, not this).
     private static bool IsSingleContentType(ITypeSymbol type) =>
@@ -1152,21 +1206,23 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         var seen = new HashSet<string>(System.StringComparer.Ordinal);
         foreach (var t in ControlChain(control, trimFrameworkBase: true))
         {
-            foreach (var prop in t.GetMembers().OfType<IPropertySymbol>())
+            foreach (var prop in t.GetMembers().OfType<IPropertySymbol>().Where(p =>
+                !p.IsStatic && !p.IsIndexer && p.DeclaredAccessibility == Accessibility.Public &&
+                p.SetMethod is { DeclaredAccessibility: Accessibility.Public } &&
+                p.GetMethod is { DeclaredAccessibility: Accessibility.Public }))
             {
-                if (prop.IsStatic || prop.IsIndexer || prop.DeclaredAccessibility != Accessibility.Public) continue;
-                if (prop.SetMethod is not { DeclaredAccessibility: Accessibility.Public }) continue;
-                if (prop.GetMethod is not { DeclaredAccessibility: Accessibility.Public }) continue;
                 if (!seen.Add(prop.Name)) continue;
                 var name = prop.Name;
 
                 if (DerivesFromUIElement(prop.Type))
                 {
                     if (Claimed(name) || IsElementReferenceName(name)) continue;
+                    // Typed exactly IconElement ⇒ an IconData icon slot, like an explicit slot (#1800).
                     slots.Add(new ElementSlotInfo(name, name,
                         prop.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)
                             .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                        ClearDp: FindDependencyPropertyMember(control, name), Inferred: true));
+                        ClearDp: FindDependencyPropertyMember(control, name), Icon: IsIconSlotType(prop.Type),
+                        Inferred: true));
                     taken.Add(name);
                     continue;
                 }
@@ -1181,7 +1237,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 var clearDp = FindDependencyPropertyMember(control, name);
                 if (name == "Content")
                 {
-                    slots.Add(new ElementSlotInfo(name, name, "object", ClearDp: clearDp, Inferred: true, PropDeclared: true));
+                    slots.Add(new ElementSlotInfo(name, name, "object", ClearDp: clearDp, DeclareSlot: false, FactoryParam: false, Inferred: true));
                     continue;
                 }
                 // The control's name keeps the native string, so string callers still compile.
@@ -1611,6 +1667,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         bool probeControlAssembly = false)
     {
         const string Element = "global::Microsoft.UI.Reactor.Core.Element";
+        const string IconData = "global::Microsoft.UI.Reactor.Core.IconData";
+        const string IconFactory = "global::Microsoft.UI.Reactor.Factories.Icon";
         const string Action = "global::System.Action";
         const string UIElement = "global::Microsoft.UI.Xaml.UIElement";
         const string Reconciler = "global::Microsoft.UI.Reactor.Core.Reconciler";
@@ -1668,7 +1726,12 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         if (elementSlots is not null)
             foreach (var slot in elementSlots)
             {
-                if (!slot.PropDeclared)
+                if (slot.DeclareSlot && slot.Icon)
+                {
+                    sb.AppendLine($"    /// <summary>Icon slot (mounts <c>Icon(data)</c> to <c>{controlName}.{slot.ControlProp}</c>).</summary>");
+                    sb.AppendLine($"    public {IconData}? {slot.Name} {{ get; init; }}");
+                }
+                else if (slot.DeclareSlot)
                 {
                     // A slot narrower than UIElement down-casts its mounted control, so say which type it needs.
                     var mustBe = slot.ControlPropTypeFqn is null or "object" or "global::System.Object" or UIElement
@@ -1960,6 +2023,9 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // OnUnmount callback) may replace or clear that property, and the slot must then
         // neither reconcile nor unmount the foreign value, nor leak its own child. The
         // property is cleared only while it still holds the slot's own value.
+        //
+        // An icon slot (IconData, spec 058 §15) runs the same bridge on Icon(data): equal data
+        // skips the reconcile, and a different IconData subtype swaps the icon control.
         if (elementSlots is not null)
             foreach (var slot in elementSlots)
             {
@@ -1977,6 +2043,15 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 var setProp = $"c.{slot.ControlProp}";
                 var prop = slot.ClearDp is not null ? $"c.GetValue({slot.ClearDp})" : setProp;
                 var clear = slot.ClearDp is not null ? $"c.ClearValue({slot.ClearDp})" : $"{setProp} = null!";
+                // An icon slot holds IconData; the element it mounts is Icon(data), built where it
+                // is needed. The value is non-null wherever these are used.
+                string Child(string rec) => slot.Icon ? $"{IconFactory}({rec}.{slot.Name})" : $"{rec}.{slot.Name}";
+                var reconcileOld = slot.Icon
+                    ? $"__owned is null || __o.{slot.Name} is null ? null : {IconFactory}(__o.{slot.Name})"
+                    : $"__owned is null ? null : __o.{slot.Name}";
+                var removeOld = slot.Icon
+                    ? $"__o.{slot.Name} is null ? null : {IconFactory}(__o.{slot.Name})"
+                    : $"__o.{slot.Name}";
                 sb.AppendLine();
                 sb.AppendLine("        .ImperativeBridged(");
                 sb.AppendLine("            mount: static (ctx, c, e) =>");
@@ -1985,7 +2060,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine($"                c.ClearValue({owned});");
                 sb.AppendLine($"                if (e.{slot.Name} is not null)");
                 sb.AppendLine("                {");
-                sb.AppendLine($"                    var __child = ctx.MountChild(e.{slot.Name});");
+                sb.AppendLine($"                    var __child = ctx.MountChild({Child("e")});");
                 sb.AppendLine($"                    c.SetValue({owned}, __child);");
                 sb.AppendLine($"                    {setProp} = {Cast("__child")};");
                 sb.AppendLine("                }");
@@ -2011,14 +2086,24 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine($"                var __owned = c.GetValue({owned}) as {UIElement};");
                 sb.AppendLine($"                if (__n.{slot.Name} is not null)");
                 sb.AppendLine("                {");
-                sb.AppendLine($"                    var __next = ctx.ReconcileChild(__owned is null ? null : __o.{slot.Name}, __n.{slot.Name}, __owned);");
+                if (slot.Icon)
+                {
+                    // Equal icon data patches nothing, so keep the mounted icon without building
+                    // an element for it. Like the reconcile below, put it back if it was replaced.
+                    sb.AppendLine($"                    if (__owned is not null && global::System.Object.Equals(__o.{slot.Name}, __n.{slot.Name}))");
+                    sb.AppendLine("                    {");
+                    sb.AppendLine($"                        if (!ReferenceEquals({prop}, __owned)) {setProp} = {Cast("__owned")};");
+                    sb.AppendLine("                        return;");
+                    sb.AppendLine("                    }");
+                }
+                sb.AppendLine($"                    var __next = ctx.ReconcileChild({reconcileOld}, {Child("__n")}, __owned);");
                 sb.AppendLine($"                    if (!ReferenceEquals(__owned, __next)) c.SetValue({owned}, __next);");
                 sb.AppendLine($"                    if (!ReferenceEquals({prop}, __next)) {setProp} = {Cast("__next")};");
                 sb.AppendLine("                    return;");
                 sb.AppendLine("                }");
                 sb.AppendLine("                if (__owned is not null)");
                 sb.AppendLine("                {");
-                sb.AppendLine($"                    ctx.ReconcileChild(__o.{slot.Name}, null, __owned);");
+                sb.AppendLine($"                    ctx.ReconcileChild({removeOld}, null, __owned);");
                 sb.AppendLine($"                    c.ClearValue({owned});");
                 if (slot.TextProp is { } swapText)
                 {
@@ -2127,9 +2212,12 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         if (elementSlots is not null)
             foreach (var slot in elementSlots.Where(s => !s.Inferred))
             {
-                var arg = CamelEscaped(slot.Name);
-                factoryParams.Add($"{Element}? {arg} = null");
-                assigns.Add($"{slot.Name} = {arg}");
+                if (slot.FactoryParam)
+                {
+                    var arg = CamelEscaped(slot.Name);
+                    factoryParams.Add($"{slot.DeclaredType ?? (slot.Icon ? IconData : Element) + "?"} {arg} = null");
+                    assigns.Add($"{slot.Name} = {arg}");
+                }
                 if (slot.DeclareText)
                 {
                     var textArg = CamelEscaped(slot.TextProp!);
@@ -2148,10 +2236,10 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // Inferred slots' new parameters come after every existing optional one, so a
         // positional call written before inference keeps its bindings (issue #1797).
         if (elementSlots is not null)
-            foreach (var slot in elementSlots.Where(s => s.Inferred && !s.PropDeclared))
+            foreach (var slot in elementSlots.Where(s => s.Inferred && s.FactoryParam))
             {
                 var arg = CamelEscaped(slot.Name);
-                factoryParams.Add($"{Element}? {arg} = null");
+                factoryParams.Add($"{(slot.Icon ? IconData : Element)}? {arg} = null");
                 assigns.Add($"{slot.Name} = {arg}");
             }
         if (panelChildren)
@@ -2254,13 +2342,15 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     // name, the control property the mounted element is assigned to, and that control
     // property's type FQN (used to decide whether a down-cast from UIElement is needed).
     // TextProp names the sibling string written while the slot is null; DeclareText says
-    // the generator declares it (full-wrapper mode, not author-declared). Inferred slots
-    // (issue #1797) add their new factory parameters after the events, so existing positional
-    // calls keep their bindings; PropDeclared says the converted value prop already declares
-    // the slot's Element? member in place.
+    // the generator declares it (full-wrapper mode, not author-declared). Icon says the slot
+    // holds IconData mounted through Factories.Icon; DeclareSlot says the generator declares
+    // the slot member, and FactoryParam that the factory takes it, typed DeclaredType when the
+    // record declares the member. Inferred slots (issue #1797) add their new factory parameters
+    // after the events, so existing positional calls keep their bindings.
     private sealed record ElementSlotInfo(string Name, string ControlProp, string? ControlPropTypeFqn,
         string? TextProp = null, bool DeclareText = false, string? ClearDp = null,
-        bool Inferred = false, bool PropDeclared = false);
+        bool Icon = false, bool DeclareSlot = true, bool FactoryParam = true, string? DeclaredType = null,
+        bool Inferred = false);
 
     private sealed record WrapperModel(string? HintName, string? Source, Diagnostic? Diagnostic)
     {

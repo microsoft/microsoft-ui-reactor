@@ -105,7 +105,7 @@ internal sealed class CardsPage : Component
                     header: "Wi-Fi",
                     description: wifiOn ? "Connected to CONTOSO-5G" : "Disconnected",
                     content: ToggleSwitch(isOn: wifiOn, onIsOnChanged: setWifiOn),
-                    headerIcon: Icon(FontIcon("\uE701")))
+                    headerIcon: FontIcon("\uE701"))
                     .AutomationId("Toolkit.SettingsCard"),
                 SettingsCardElement.SettingsCard(
                     header: HStack(8, Icon(FontIcon("\uE946")), TextBlock("About")),
@@ -132,7 +132,7 @@ internal sealed class ExpanderPage : Component
             SettingsExpanderElement.SettingsExpander(
                 header: "Notifications",
                 description: notifications ? "On" : "Off",
-                headerIcon: Icon(FontIcon("\uE7F4")),
+                headerIcon: FontIcon("\uE7F4"),
                 content: TextBlock(notifications ? "Enabled" : "Muted")
                     .AutomationId("SettingsExpander.Status"),
                 isExpanded: expanded,
