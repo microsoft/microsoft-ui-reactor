@@ -15,7 +15,7 @@ namespace Microsoft.UI.Reactor.Docking;
 //     WinUI `UIElement`s, not Reactor `Component`s. They don't have
 //     `UseIntl()` in scope.
 //   • The same docking subsystem is consumed by tests + tooling
-//     contexts where no `LocaleContext` exists.
+//     contexts where no `LocaleProvider` is mounted.
 //   • The native docking host has no built-in `.resw` resource — the
 //     Phase-1 `src/Reactor.Docking.Xaml/Resources/Reactor.Docking.resw`
 //     file was retired with the wrapper assembly at the §2.29 review

@@ -107,6 +107,87 @@ internal static class LocalizationFixtures
     private static readonly MessageKey SearchResults = new("Resources", "SearchResults");
     private static readonly MessageKey DirectionLabel = new("Resources", "DirectionLabel");
 
+    // -- Fixture: LocaleProvider drives strings, FlowDirection and pseudo-loc --
+
+    internal class LocaleProviderSwitching(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var resources = BuildResources();
+
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (locale, setLocale) = ctx.UseState("en-US");
+                var (pseudo, setPseudo) = ctx.UseState(false);
+
+                return VStack(8,
+                    HStack(4,
+                        Button("LP en-US", () => setLocale("en-US")),
+                        Button("LP ar-SA", () => setLocale("ar-SA")),
+                        Button("LP ko-KR", () => setLocale("ko-KR")),
+                        Button("LP pseudo", () => setPseudo(!pseudo))),
+                    LocaleProvider(locale,
+                        RenderEachTime(inner =>
+                        {
+                            var t = inner.UseIntl();
+                            return VStack(
+                                TextBlock(t.Message(Welcome)),
+                                TextBlock($"LP_locale:{t.Locale}"))
+                                .Set(sp => sp.Tag = "LPContent");
+                        }),
+                        resourceProvider: resources,
+                        pseudoLocalize: pseudo));
+            });
+
+            await Harness.Render();
+            CheckState("en-US", "Welcome to the app", FlowDirection.LeftToRight);
+
+            H.ClickButton("LP ar-SA");
+            await Harness.Render();
+            CheckState("ar-SA",
+                "\u0645\u0631\u062d\u0628\u0627\u064b \u0628\u0643 \u0641\u064a \u0627\u0644\u062a\u0637\u0628\u064a\u0642",
+                FlowDirection.RightToLeft);
+
+            H.ClickButton("LP ko-KR");
+            await Harness.Render();
+            CheckState("ko-KR",
+                "\uc571\uc5d0 \uc624\uc2e0 \uac83\uc744 \ud658\uc601\ud569\ub2c8\ub2e4",
+                FlowDirection.LeftToRight);
+
+            H.ClickButton("LP en-US");
+            await Harness.Render();
+            H.ClickButton("LP pseudo");
+            await Harness.Render();
+            CheckState("en-US-pseudo", PseudoLocalizer.Transform("Welcome to the app"), FlowDirection.LeftToRight);
+
+            H.ClickButton("LP pseudo");
+            await Harness.Render();
+            CheckState("en-US-roundtrip", "Welcome to the app", FlowDirection.LeftToRight);
+        }
+
+        private void CheckState(string label, string welcome, FlowDirection expected)
+        {
+            H.Check($"LP_{label}_Welcome", H.FindText(welcome) is not null);
+
+            // The provider's Border sets FlowDirection locally; descendants inherit it.
+            var content = H.FindControl<StackPanel>(sp => sp.Tag is "LPContent");
+            Border? border = null;
+            for (DependencyObject? p = content; p is not null && border is null;
+                 p = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(p))
+            {
+                if (p is Border b &&
+                    b.ReadLocalValue(FrameworkElement.FlowDirectionProperty) != DependencyProperty.UnsetValue)
+                    border = b;
+            }
+
+            H.Check($"LP_{label}_BorderFlowDirection",
+                border is not null && border.FlowDirection == expected);
+            H.Check($"LP_{label}_ContentFlowDirection",
+                content is not null && content.FlowDirection == expected);
+        }
+    }
+
     // -- Fixture: full locale-switching E2E -------------------------------
 
     internal class LocaleSwitching(Harness h) : SelfTestFixtureBase(h)

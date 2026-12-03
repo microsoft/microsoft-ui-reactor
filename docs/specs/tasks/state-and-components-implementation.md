@@ -152,7 +152,7 @@ Depends on: Phase 1 (for ContextHookState type in generic hierarchy).
 - [x] Define `public static readonly Context<IntlAccessor?> IntlContexts.Locale` (in Localization namespace)
 - [x] Update `LocaleProviderComponent` to use `.Provide(IntlContexts.Locale, accessor)` on child element
 - [x] Update `UseIntl()` to use `UseContext(IntlContexts.Locale)` internally with fallback to OS default
-- [x] Legacy `LocaleContext.cs` kept for backward compat, marked with deprecation comment
+- [x] Legacy `LocaleContext.cs` kept for backward compat, marked with deprecation comment (since removed, #1819)
 - [x] `UseIntl()` public API unchanged (non-breaking)
 - [x] All localization tests updated and passing (7/7)
 

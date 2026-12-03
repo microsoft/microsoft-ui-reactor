@@ -103,7 +103,7 @@ public class LocaleProviderTests
     }
 
     [Fact]
-    public void LocaleContext_NestedProviders_RestoresPrevious()
+    public void IntlContext_NestedProviders_RestoresPrevious()
     {
         var provider = new InMemoryResourceProvider();
         var cache = new MessageCache();
@@ -135,6 +135,69 @@ public class LocaleProviderTests
         Assert.Equal("en-US", ctx3.UseIntl().Locale);
 
         scope.Pop(1);
+    }
+
+    // ── LocaleProviderComponent ──────────────────────────────────
+    // SharedMessageCache is process-wide and only this class touches it, so these
+    // tests rely on xUnit running a class's tests sequentially.
+
+    private static IntlAccessor RenderProvider(LocaleProviderComponent comp, LocaleProviderElement props)
+    {
+        ((IPropsReceiver)comp).SetProps(props);
+        comp.Context.BeginRender(() => { }, new ContextScope());
+        var el = comp.Render();
+        comp.Context.FlushEffects();
+        Assert.NotNull(el.ContextValues);
+        return Assert.IsType<IntlAccessor>(el.ContextValues![IntlContexts.Locale]);
+    }
+
+    [Fact]
+    public void LocaleProviderComponent_FlushesSharedCache_OnMountAndLocaleChangeOnly()
+    {
+        var provider = new InMemoryResourceProvider();
+        var cache = LocaleProviderComponent.SharedMessageCache;
+        var comp = new LocaleProviderComponent();
+        var props = new LocaleProviderElement("en-US", new TextBlockElement("c"), provider);
+
+        var before = cache.GetFormatter("en-US");
+        RenderProvider(comp, props);
+        var afterMount = cache.GetFormatter("en-US");
+        Assert.NotSame(before, afterMount);
+
+        // Re-render with the same locale (other prop changed) must keep the cache.
+        RenderProvider(comp, props with { PseudoLocalize = true });
+        Assert.Same(afterMount, cache.GetFormatter("en-US"));
+
+        RenderProvider(comp, props with { Locale = "fr-FR", PseudoLocalize = true });
+        Assert.NotSame(afterMount, cache.GetFormatter("en-US"));
+
+        comp.Context.RunCleanups();
+    }
+
+    [Fact]
+    public void LocaleProviderComponent_ProvidesAccessor_ForLocaleDirectionAndPseudo()
+    {
+        var provider = new InMemoryResourceProvider()
+            .Add("en-US", "Common", "Save", "Save")
+            .Add("ar-SA", "Common", "Save", "حفظ");
+        var key = new MessageKey("Common", "Save");
+        var comp = new LocaleProviderComponent();
+        var props = new LocaleProviderElement("en-US", new TextBlockElement("c"), provider);
+
+        var en = RenderProvider(comp, props);
+        Assert.Equal("en-US", en.Locale);
+        Assert.Equal(FlowDirection.LeftToRight, en.Direction);
+        Assert.Equal("Save", en.Message(key));
+
+        var ar = RenderProvider(comp, props with { Locale = "ar-SA" });
+        Assert.Equal("ar-SA", ar.Locale);
+        Assert.Equal(FlowDirection.RightToLeft, ar.Direction);
+        Assert.Equal("حفظ", ar.Message(key));
+
+        var pseudo = RenderProvider(comp, props with { PseudoLocalize = true });
+        Assert.Equal(PseudoLocalizer.Transform("Save"), pseudo.Message(key));
+
+        comp.Context.RunCleanups();
     }
 
     [Fact]
