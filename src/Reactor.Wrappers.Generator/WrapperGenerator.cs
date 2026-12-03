@@ -1679,7 +1679,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 EmitCommandSlotFallback(sb, elementName, "__ContentOrCommand", "Content", contentMember);
             if (elementSlots is not null)
                 foreach (var slot in elementSlots.Where(s => command.Slots.ContainsKey(s.Name)))
-                    EmitCommandSlotFallback(sb, elementName, $"__{slot.Name}OrCommand", slot.Name, command.Slots[slot.Name]);
+                    EmitCommandSlotFallback(sb, elementName, $"__{slot.Name}OrCommand", slot.Name, command.Slots[slot.Name], slot.TextProp);
             if (elementSlots is not null)
                 foreach (var slot in elementSlots.Where(s => s.TextProp is not null && command.SlotTexts.ContainsKey(s.Name)))
                     EmitCommandTextFallback(sb, elementName, $"__{slot.Name}TextOrCommand", slot.TextProp!, command.SlotTexts[slot.Name]);

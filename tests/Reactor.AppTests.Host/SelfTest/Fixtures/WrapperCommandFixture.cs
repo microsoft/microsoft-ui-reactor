@@ -21,6 +21,12 @@ internal partial record CommandHyperlinkWrapperElement;
 [WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]
 internal partial record CommandSettingsCardElement;
 
+// The command's icon in a text-or-element slot, which explicit text must outrank.
+[GenerateReactorWrapper(typeof(SettingsCard))]
+[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]
+[WrapCommand(Icon = "Header")]
+internal partial record CommandIconHeaderCardElement;
+
 /// <summary>A ButtonBase with a plain CLR property (no dependency property) and its own
 /// tooltip and access key, for the [WrapCommand] non-DP path and the commandless mount.</summary>
 public sealed partial class CommandCaptionButton : WinUI.Primitives.ButtonBase
@@ -257,6 +263,16 @@ internal sealed class WrapperCommandFixture(Harness h) : SelfTestFixtureBase(h)
             card.Header is null && card.Description is null && card.HeaderIcon is null && card.IsEnabled
                 && card.KeyboardAccelerators.Count == 0,
             $"header={card.Header}, description={card.Description}, icon={card.HeaderIcon}, enabled={card.IsEnabled}");
+
+        // An icon mapped onto a text-or-element slot fills it only when no text is given.
+        using var iconHost = H.CreateHost();
+        card = await ShowCard(iconHost, CommandIconHeaderCardElement.SettingsCard(header: "Custom", command: Cmd()));
+        H.Check($"{Name}_Card_ExplicitTextOutranksCommandIcon", card.Header as string == "Custom", $"header={card.Header}");
+        card = await ShowCard(iconHost, CommandIconHeaderCardElement.SettingsCard(command: Cmd()));
+        H.Check($"{Name}_Card_CommandIconFillsEmptyTextSlot", card.Header is WinUI.SymbolIcon { Symbol: WinUI.Symbol.Save },
+            $"header={card.Header}");
+        card = await ShowCard(iconHost, CommandIconHeaderCardElement.SettingsCard(header: "Back", command: Cmd()));
+        H.Check($"{Name}_Card_TextReplacesCommandIcon", card.Header as string == "Back", $"header={card.Header}");
     }
 
     private async Task<SettingsCard> ShowCard(ReactorHost host, Element tree)

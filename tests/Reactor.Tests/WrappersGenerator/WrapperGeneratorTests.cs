@@ -2176,6 +2176,23 @@ public partial record CardElement;
     }
 
     [Fact]
+    public void WrapCommand_Icon_To_Text_Slot_Yields_To_Explicit_Text()
+    {
+        // The command's icon fills a text-or-element slot only when neither its element nor its
+        // text is set, so `header: "Custom"` still shows the text.
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""HeaderContent"", ControlProperty = ""Header"", TextProperty = ""Header"")]
+[Microsoft.UI.Reactor.Wrappers.WrapCommand(Icon = ""Header"")]
+public partial record CardElement;
+");
+        var src = WrapperFor(result, "CardElement");
+
+        Assert.Contains("e.HeaderContent ?? (e.Header is null && e.Command?.Icon is { } __v ? global::Microsoft.UI.Reactor.Factories.Icon(__v) : null);", src);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
     public void WrapCommand_Label_To_Content_Slot_Renders_TextBlock()
     {
         var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"

@@ -112,12 +112,14 @@ public sealed partial class WrapperGenerator
         || (isIcon && typeFqn == "global::Microsoft.UI.Xaml.Controls.IconElement");
 
     // The element a slot (or the content slot) mounts: its own element, else the command's metadata
-    // as an element (an icon through Icon(...), text through TextBlock(...)).
-    private static void EmitCommandSlotFallback(StringBuilder sb, string elementName, string helper, string slot, string member)
+    // as an element (an icon through Icon(...), text through TextBlock(...)). A text-or-element
+    // slot's own text also outranks the command, so the fallback applies only when both are unset.
+    private static void EmitCommandSlotFallback(StringBuilder sb, string elementName, string helper, string slot, string member, string? textProp = null)
     {
         var build = member == "Icon" ? $"{FactoriesFqn}.Icon(__v)" : $"{FactoriesFqn}.TextBlock(__v)";
+        var textUnset = textProp is null ? "" : $"e.{textProp} is null && ";
         sb.AppendLine($"    private static global::Microsoft.UI.Reactor.Core.Element? {helper}({elementName} e) =>");
-        sb.AppendLine($"        e.{slot} ?? (e.Command?.{member} is {{ }} __v ? {build} : null);");
+        sb.AppendLine($"        e.{slot} ?? ({textUnset}e.Command?.{member} is {{ }} __v ? {build} : null);");
         sb.AppendLine();
     }
 
