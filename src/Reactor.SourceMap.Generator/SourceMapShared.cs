@@ -1033,8 +1033,12 @@ internal static class WrapperModifiers
                 {
                     case IEventSymbol e when string.Equals(e.Name, name, StringComparison.Ordinal):
                         return true;
+                    // An inferred text-or-element slot (#1808) adds {P}Content, or {P}Element when
+                    // P already ends in Content.
                     case IPropertySymbol p when string.Equals(p.Name, name, StringComparison.Ordinal)
-                                                || string.Equals(ChangedName(p.Name), name, StringComparison.Ordinal):
+                                                || string.Equals(ChangedName(p.Name), name, StringComparison.Ordinal)
+                                                || string.Equals(p.Name + "Content", name, StringComparison.Ordinal)
+                                                || string.Equals(p.Name + "Element", name, StringComparison.Ordinal):
                         return true;
                 }
             }

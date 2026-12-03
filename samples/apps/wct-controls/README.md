@@ -37,8 +37,10 @@ The point of the sample is the **wrapper generator**. Each `[GenerateReactorWrap
 
 See the comments in [`WctControls.cs`](WctControls.cs) for the full rationale on every wrapped control.
 
-Object-valued properties are raw native values unless mapped with `[WrapElementSlot]`.
-Passing a Reactor `Element` to an unmapped `object` property does **not** mount it.
+Content-like `object` properties (`Header`, `Description`, `Footer`, or any with a `{Prop}Template`)
+are inferred as text-or-element pairs (`header:` / `headerContent:`), and `UIElement` properties as
+element slots. Other `object` properties (`ItemsSource`, `CommandParameter`) are raw native values:
+passing a Reactor `Element` to one does **not** mount it.
 The Settings wrappers provide string-header overloads that retain a native string
 `Header` (stored as `HeaderText` on the element). That preserves the Toolkit's own
 accessible naming, including its non-clickable group versus clickable button

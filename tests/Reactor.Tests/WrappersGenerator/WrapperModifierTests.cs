@@ -239,6 +239,50 @@ public class WrapperModifierTests
     }
 
     [Fact]
+    public void InferredSlots_GetModifiers_AndClickKeepsItsEnabledPairing()
+    {
+        // A SettingsCard-shaped control with no slot attributes: object Header/Description become
+        // inferred text-or-element slots (#1808), IconElement properties icon slots, and Click
+        // sets OnClick, which turns on IsClickEnabled (#1803).
+        var (result, output) = Run("""
+            namespace Local
+            {
+                public class Card : Microsoft.UI.Xaml.Controls.Control
+                {
+                    public object? Header { get; set; }
+                    public object? Description { get; set; }
+                    public Microsoft.UI.Xaml.Controls.IconElement? HeaderIcon { get; set; }
+                    public Microsoft.UI.Xaml.Controls.IconElement? ActionIcon { get; set; }
+                    public bool IsClickEnabled { get; set; }
+            #pragma warning disable CS0067
+                    public event Microsoft.UI.Xaml.RoutedEventHandler? Click;
+            #pragma warning restore CS0067
+                }
+                [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Card), RegisterAssembly = false)]
+                public partial record CardElement;
+                public static class Usage
+                {
+                    public static CardElement Use(CardElement card, Microsoft.UI.Reactor.Core.Element child) =>
+                        card.Header("Title").HeaderContent(child)
+                            .Description("Details").DescriptionContent(child)
+                            .HeaderIcon(Microsoft.UI.Reactor.Factories.FontIcon("\uE701"))
+                            .ActionIcon(Microsoft.UI.Reactor.Factories.FontIcon("\uE702"))
+                            .Click(() => { });
+                }
+            }
+            """);
+
+        var calls = CallsIn(output);
+        Assert.Equal(["Click", "ActionIcon", "HeaderIcon", "DescriptionContent", "Description", "HeaderContent", "Header"], calls.Select(c => c.Name));
+        Assert.All(calls, c => Assert.Equal("Local.CardElementExtensions", c.ContainingType.ToDisplayString()));
+        var src = WrapperSource(result, "CardElement");
+        Assert.Contains("public static CardElement Header(this CardElement element, string? value)", src);
+        Assert.Contains("public static CardElement HeaderContent(this CardElement element, global::Microsoft.UI.Reactor.Core.Element? value)", src);
+        Assert.Contains("public static CardElement HeaderIcon(this CardElement element, global::Microsoft.UI.Reactor.Core.IconData? value)", src);
+        Assert.Contains("e.OnClick is not null", src);
+    }
+
+    [Fact]
     public void CoreModifierNames_AreSkipped_AndReported_SoTheCoreModifierStillBinds()
     {
         var (result, output) = Run(Control + Wrapper + """
