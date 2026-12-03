@@ -161,6 +161,8 @@ public class WrapperModifierTests
         Assert.Contains("public static TestCardElement Content(this TestCardElement element, global::Microsoft.UI.Reactor.Core.Element? value)\n        => element with { Content = value };", src);
         Assert.Contains("public static TestCardElement Footer(this TestCardElement element, global::Microsoft.UI.Reactor.Core.Element? value)\n        => element with { Footer = value };", src);
         Assert.Contains("public static TestCardElement Click(this TestCardElement element, global::System.Action? handler)\n        => element with { OnClick = handler };", src);
+        // .Click(...) sets OnClick, the member #1803's pairing reads, so it also turns on IsClickEnabled.
+        Assert.Contains("e.OnClick is not null", src);
         Assert.Contains("public static partial class TestCardElementExtensions", src);
         // `On{Event}` would collide with the record's invocable delegate property.
         Assert.DoesNotContain("TestCardElement OnClick(", src);
