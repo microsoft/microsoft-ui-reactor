@@ -533,6 +533,15 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         }
 
         props = PairEnablingEvents(props, events, eventEnables, convention: !descriptorOnly, out var unpaired);
+        // A paired gate must clear on callback removal, so in full-wrapper mode it takes the
+        // Optional<bool> + ClearValue channel even when its dependency property is a static
+        // property (the WinUI projection shape) that ordinary discovery doesn't match.
+        if (!descriptorOnly)
+            props = props.Select(p =>
+                !p.EnabledBy.IsDefaultOrEmpty && p.Dp is null && !p.Unconditional &&
+                FindDependencyPropertyMember(control, p.ControlProp) is { } gateDp
+                    ? p with { Dp = gateDp, ElementType = "global::Microsoft.UI.Reactor.Optional<bool>" }
+                    : p).ToImmutableArray();
         var pairingDiagnostics = unpaired
             .Select(u => Diagnostic.Create(UnpairedEnables,
                 enablesLocations.TryGetValue(u.Event, out var loc) ? loc : element.Locations.FirstOrDefault(),
@@ -608,9 +617,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     {
         unpaired = new List<(string Event, string Reason)>();
         var surfaced = new HashSet<string>(events.Select(e => e.Name), System.StringComparer.Ordinal);
-        foreach (var kv in explicitEnables)
-            if (kv.Value.Length > 0 && !surfaced.Contains(kv.Key))
-                unpaired.Add((kv.Key, $"the element doesn't surface an On{kv.Key} callback"));
+        foreach (var kv in explicitEnables.Where(kv => kv.Value.Length > 0 && !surfaced.Contains(kv.Key)))
+            unpaired.Add((kv.Key, $"the element doesn't surface an On{kv.Key} callback"));
 
         Dictionary<string, List<string>>? enablers = null;
         foreach (var e in events)
@@ -641,9 +649,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
 
         var pairedTargets = new HashSet<string>(
             paired.Where(p => !p.EnabledBy.IsDefaultOrEmpty).Select(p => p.ControlProp), System.StringComparer.Ordinal);
-        foreach (var kv in explicitEnables)
-            if (kv.Value.Length > 0 && surfaced.Contains(kv.Key) && !pairedTargets.Contains(kv.Value))
-                unpaired.Add((kv.Key, $"'{kv.Value}' isn't surfaced on the element as a one-way bool property"));
+        foreach (var kv in explicitEnables.Where(kv => kv.Value.Length > 0 && surfaced.Contains(kv.Key) && !pairedTargets.Contains(kv.Value)))
+            unpaired.Add((kv.Key, $"'{kv.Value}' isn't surfaced on the element as a one-way bool property"));
         return paired;
     }
 

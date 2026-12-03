@@ -33,6 +33,13 @@ public class WrapperEventEnablesTests
             public static readonly Microsoft.UI.Xaml.DependencyProperty IsClickEnabledProperty = null!;
             public bool IsClickEnabled { get; set; }
         }
+        public class Gallery : Microsoft.UI.Xaml.Controls.Control
+        {
+            public static Microsoft.UI.Xaml.DependencyProperty IsItemClickEnabledProperty => null!;
+            public bool IsItemClickEnabled { get; set; }
+            public event Microsoft.UI.Xaml.RoutedEventHandler? ItemClick;
+            public void Raise() => ItemClick?.Invoke(this, null!);
+        }
         public class Tile : Microsoft.UI.Xaml.Controls.Control
         {
             public bool IsOpenable { get; set; }
@@ -94,6 +101,22 @@ public class WrapperEventEnablesTests
         Assert.Contains($"public {Opt} IsClickEnabled {{ get; init; }}", src);
         Assert.Contains("When unset, <c>true</c> is written while <c>OnClick</c> is set.", src);
         Assert.Contains("public global::System.Action? OnClick { get; init; }", src);
+    }
+
+    [Fact]
+    public void Paired_Gate_Uses_A_Static_Property_Dependency_Property()
+    {
+        // WinUI projections expose dependency properties as static properties, not fields.
+        var src = Generate("""
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Lib.Gallery), RegisterAssembly = false)]
+            public partial record GalleryElement;
+            """, "GalleryElement.Wrapper.g.cs");
+
+        Assert.Contains($"public {Opt} IsItemClickEnabled {{ get; init; }}", src);
+        Assert.Contains(
+            $".OneWay<bool>(static e => e.IsItemClickEnabled.HasValue ? e.IsItemClickEnabled : (e.OnItemClick is not null) ? {Opt}.Of(true) : {Opt}.Unset, " +
+            "static (c, v) => c.IsItemClickEnabled = v, global::Lib.Gallery.IsItemClickEnabledProperty)", src);
+        Assert.Contains($"{Opt} isItemClickEnabled = default", src);
     }
 
     [Fact]
