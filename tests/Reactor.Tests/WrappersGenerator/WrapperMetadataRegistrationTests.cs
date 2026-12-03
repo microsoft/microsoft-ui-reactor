@@ -347,6 +347,32 @@ public class WrapperMetadataRegistrationTests
     }
 
     [Fact]
+    public void FullWrapper_InferredSlots_Compile()
+    {
+        // Slots inferred with no attribute (issue #1797), including a DP-backed IconElement that
+        // is read through GetValue, compile against the real Reactor and WinUI surfaces.
+        var result = Run("""
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Slots.CardControl), RegisterAssembly = false)]
+            public partial record CardElement;
+            """, Library("Slots", """
+                public class CardControl : Microsoft.UI.Xaml.Controls.Control
+                {
+                    public static readonly Microsoft.UI.Xaml.DependencyProperty HeaderProperty = null!;
+                    public static readonly Microsoft.UI.Xaml.DependencyProperty ActionIconProperty = null!;
+                    public object? Header { get; set; }
+                    public Microsoft.UI.Xaml.Controls.IconElement? ActionIcon { get; set; }
+                }
+                """));
+
+        var source = Wrapper(result, "CardElement");
+        Assert.Contains("public string? Header { get; init; }", source);
+        Assert.Contains("HeaderContent { get; init; }", source);
+        Assert.Contains("c.GetValue(global::Slots.CardControl.ActionIconProperty)", source);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
     public void FullWrapper_DpTextSlot_Snapshot_Compiles()
     {
         // A dependency-property-backed text-or-element slot emits the snapshot helpers and the

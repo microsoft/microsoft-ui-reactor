@@ -236,7 +236,7 @@ internal static class ModifierSchema
             .Analyzer(gateOnlyInReconciler: "Reactor-only BiDi logical modifier; folds into the BorderThickness write and inherits its Control/Border/Grid/StackPanel/RelativePanel gate. Not a WinUI property name — same reasoning as PaddingInlineStart. (There is no BorderInlineEnd modifier.)"),
 
         // ── Brushes ──
-        // Hand-coded: the unset arm honours keepRemovedBackground (BorderElement's descriptor).
+        // Hand-coded: the unset arm honours keepRemovedBackground (the Border and Canvas descriptors).
         S("Background", ModifierBucket.Visual, Brush, ModifierFamily.Brush, ApplyShape.HandCoded)
             .Method("ApplyBackgroundAndForegroundModifiers")
             .On(ReceiverRole.Apply | ReceiverRole.Theme, Panel).On(ReceiverRole.Apply | ReceiverRole.Theme, Control)

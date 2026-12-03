@@ -330,6 +330,8 @@ internal static class SelfTestFixtureRegistry
         ("Toolkit_HeaderedItemsControl_KeyedChildren", static harness => new ToolkitHeaderedItemsControlFixture(harness)),
         ("Toolkit_MetadataControl_CommandParameter", static harness => new ToolkitMetadataCommandFixture(harness)),
         ("Toolkit_SettingsCard_ClickEnablesCard", static harness => new ToolkitSettingsCardClickEnabledFixture(harness)),
+        // Issue #1793: ButtonBase-derived generated wrappers bind a Reactor Command like Button(Command).
+        ("WrapperCommand_ButtonBase", static harness => new WrapperCommandFixture(harness)),
         // A child whose update returns a new control is unmounted when it leaves a
         // single-child slot, as it is when it leaves a panel (SlotReplacementFixtures).
         ("SlotReplace_Border", static harness => new SlotReplacementFixtures.InBorder(harness)),
@@ -796,6 +798,7 @@ internal static class SelfTestFixtureRegistry
         ("WrapElementSlot_TabStripHeaderMountUpdateRemove", static harness => new WrapElementSlotFixtures.TabStripHeaderMountUpdateRemove(harness)),
         ("WrapElementSlot_TabStripHeaderLeavesForeignValue", static harness => new WrapElementSlotFixtures.TabStripHeaderLeavesForeignValue(harness)),
         ("WrapElementSlot_TabStripHeaderRestoresStyleValue", static harness => new WrapElementSlotFixtures.TabStripHeaderRestoresStyleValue(harness)),
+        ("InferredSlots_BareSettingsCard", static harness => new InferredSlotFixtures.BareSettingsCard(harness)),
         ("WrapElementSlot_CtorDefaultRestored", static harness => new WrapElementSlotCtorDefaultFixtures.RestoresConstructorDefault(harness)),
         ("WrapElementSlot_CtorDefaultLeavesForeignValue", static harness => new WrapElementSlotCtorDefaultFixtures.LeavesForeignValue(harness)),
         ("WrapElementSlot_CtorDefaultRestoresSetterValue", static harness => new WrapElementSlotCtorDefaultFixtures.RestoresSetterValue(harness)),

@@ -40,6 +40,20 @@ Conventions for contributors:
   `.HAlign`, `.VAlign`, `.Center`, `.Size` and `.WithBorder`. A code fix removes the dead call. `mur check` mirrors the hint with `OverlappingModifierRule`
   when a project raises it to a warning, since builds don't print Info diagnostics.
 
+- **Generated wrappers of `ButtonBase`-derived controls take a Reactor `Command` (spec 058 §8.5,
+  issue #1793).** `[GenerateReactorWrapper]` on a control such as the Toolkit `SettingsCard` now
+  surfaces `Command? Command`, a `command:` factory parameter and a `.Command(cmd)` modifier. A click runs the command (an
+  `OnClick` callback takes precedence, and a command that can't run never runs), the control is
+  disabled while `Command.IsEnabled` is false, and the description, accelerator and access key are
+  applied, as with `Button(Command)`. A command with an action also turns on the click's gating
+  bool, so `SettingsCard(command: save)` is clickable as with `onClick`. The label shows only where
+  `[WrapCommand]` maps it:
+  `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` fills those
+  control properties from the command when the element leaves them unset, and `REACTORGEN024`
+  reports a target it can't map. The building blocks are public on `CommandBindings`
+  (`Invoke`, `EffectiveCallback` and the `BindCommand` descriptor entry), so hand-written
+  descriptors get the same behaviour.
+
 - **A generated wrapper's event turns on the bool that gates it (spec 058 §8, issue #1794).** When
   a wrapped control has a surfaced `{Event}` and a settable `bool Is{Event}Enabled`, setting
   `On{Event}` writes `Is{Event}Enabled = true` while the element leaves it unset, so the Toolkit
@@ -70,6 +84,18 @@ Conventions for contributors:
   custom icon element declares `public Element? HeaderIcon { get; init; }`, and a
   `[GenerateReactorDescriptor]` record opts in by declaring it `IconData?`. Existing full wrappers
   that passed an element to an `IconElement` slot need one of the two changes.
+
+- **Generated wrappers get fluent modifiers (spec 058 §5.5, issue #1792).** A
+  `[GenerateReactorWrapper]` record now also gets a type-preserving modifier per surfaced value
+  property, element slot, controlled change callback and event, in a generated
+  `static partial class {Element}Extensions`, so `SettingsCard(header: "Wi-Fi").Description("On").Click(onClick)`
+  reads like a built-in. Events use the bare event name (`Click`), not `OnClick`, which is the record's
+  delegate property. A name that is already a core modifier for every element (`Width`, `Margin`,
+  `IsEnabled`, …) or a member of the record is skipped and reported as `REACTORGEN022` (Info), and a
+  conflicting `{Element}Extensions` type is reported as `REACTORGEN023`. `GenerateModifiers = false`
+  turns them off. Upgrading: if you already hand-wrote modifiers in a non-partial
+  `{Element}Extensions` class, make it `static partial` (same-named members in it win) or set
+  `GenerateModifiers = false`.
 
 - **`.TransformOrigin(x, y)` sets a size-relative pivot for `.Scale()` and `.Rotation()` (spec 066
   §8, issue #773).** `(0.5f, 0.5f)` is the centre. The pivot is a compositor expression on the
@@ -149,10 +175,35 @@ Conventions for contributors:
 
 ### Changed
 
-- **A `Border`'s concrete `.Background(brush)` modifier now wins over its record `Background` on
-  every update, as it already did at mount (spec 047 §6.2, issue #1780).** Before, whichever of
-  the two had changed last won. `.Background(Theme.X)` still yields to the record, and `BorderBrush`
-  and `Canvas` keep their old rule for now (issue #1781).
+- **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
+  `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
+  **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`
+  to keep the new behaviour. To keep the native `ICommand`, set it with `.Set(c => c.Command = myCommand)`,
+  or keep it as a property under another name with `[WrapAlias("NativeCommand", "Command")]`.
+  `Exclude = new[] { "Command" }` opts out of the Reactor command.
+
+- **Breaking: wrapper generator full wrappers infer element and text-or-element slots (spec 058
+  §8.4, issue #1797).** A `UIElement`-typed property other than the content slot
+  (`SettingsCard.HeaderIcon` and `ActionIcon`, `SettingsExpander.ItemsHeader`) becomes an `Element?`
+  slot instead of being dropped, or an `IconData?` icon slot when typed exactly `IconElement`. A content-like `object` property (`Header`, `Description`, `Footer`,
+  `*Header`, `*Footer`, or one with a `{Prop}Template` companion) becomes a `string?` plus an
+  `Element?` `{Prop}Content`, so a bare `[GenerateReactorWrapper(typeof(SettingsCard))]` needs no
+  `[WrapElementSlot]`. Data properties (`CommandParameter`, `Tag`, `ItemsSource`, `SelectedItem`,
+  `Value`) stay `object?` values. Strings, null and positional calls keep working: the converted
+  parameter keeps its place and new ones go after the events. What breaks is passing any other value
+  to a converted property, and passing a string to a `Content` that is not the content slot (an items
+  host's `SettingsExpander.Content`), which is now element-only. To keep the old `object?` shape, add
+  `[WrapOneWay("Header")]` or set `ObjectProperties = ObjectPropertyMode.Value`. A DP-backed slot now
+  reads its property through `GetValue`, so a style value of another type (the Toolkit's glyph
+  `ActionIcon`) can't throw.
+
+- **A concrete brush modifier now wins over the record brush on every update, as it already did at
+  mount (spec 047 §6.2, issues #1780, #1781).** This covers a `Border`'s `.Background(brush)`
+  and `.BorderBrush(brush)` against its record `Background` and `BorderBrush`, and a `Canvas`'s
+  `.Background(brush)` against its record `Background`. Before, whichever of the two had changed
+  last won. Removing the modifier shows the record brush, and setting the record to `null` with no
+  modifier releases the property, so a `.Background(Theme.X)` or `.BorderBrush(Theme.X)` brush,
+  which still yields to the record, shows again.
 - **Wrapper generator: element slots track the child they mounted (spec 058).** A
   `[WrapElementSlot]` now reconciles, unmounts and clears only the child it put in the control
   property. A value written there by a `.Set(...)` setter or an `OnUnmount` callback is left alone,
@@ -369,6 +420,14 @@ Conventions for contributors:
   package targets now follows the restored package instead of a hardcoded version.
 
 ### Fixed
+
+- **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
+  update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an
+  unrelated update switched to the record brush. Removing the modifier cleared the property even
+  while the record still declared a brush, and setting the record to `null` left the old brush in
+  place. A hover state now exits to whichever brush wins, and keeps showing while a removed
+  modifier hands the property to the record. The same holds, for these and a `Border`'s
+  `Background`, when the modifier sits on a legacy `ModifiedElement` wrapper.
 
 - **Reusing a brush instance no longer leaves a hover brush on screen, or lets a `Border`'s record
   `Background` replace its `.Background(brush)` modifier (issue #1780).** The modifier apply arms

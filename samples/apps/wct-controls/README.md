@@ -20,7 +20,7 @@ Each page root has the automation ID `Page.<ControlName>`.
 
 ## What it demonstrates
 
-The point of the sample is the **wrapper generator**. Each `[GenerateReactorWrapper(typeof(...))]` partial record in [`WctControls.cs`](WctControls.cs) names a concrete WCT control type (e.g. `typeof(CommunityToolkit.WinUI.Controls.SettingsCard)`) and is filled in by the source generator with one init-property per surfaced control property, child/items slots, `On{Event}` callbacks, a `ControlDescriptor`, Pattern-A registration, and a parameterized factory method named after the control. The interesting controls each highlight a different wrapper annotation:
+The point of the sample is the **wrapper generator**. Each `[GenerateReactorWrapper(typeof(...))]` partial record in [`WctControls.cs`](WctControls.cs) names a concrete WCT control type (e.g. `typeof(CommunityToolkit.WinUI.Controls.SettingsCard)`) and is filled in by the source generator with one init-property per surfaced control property, child/items slots, `On{Event}` callbacks, a `ControlDescriptor`, Pattern-A registration, a parameterized factory method named after the control, and fluent modifiers such as `.Click(...)` in a generated `{Element}Extensions` class. The interesting controls each highlight a different wrapper annotation:
 
 | Control | Annotation shown | Why |
 | --- | --- | --- |
@@ -37,8 +37,10 @@ The point of the sample is the **wrapper generator**. Each `[GenerateReactorWrap
 
 See the comments in [`WctControls.cs`](WctControls.cs) for the full rationale on every wrapped control.
 
-Object-valued properties are raw native values unless mapped with `[WrapElementSlot]`.
-Passing a Reactor `Element` to an unmapped `object` property does **not** mount it.
+Content-like `object` properties (`Header`, `Description`, `Footer`, or any with a `{Prop}Template`)
+are inferred as text-or-element pairs (`header:` / `headerContent:`), and `UIElement` properties as
+element slots. Other `object` properties (`ItemsSource`, `CommandParameter`) are raw native values:
+passing a Reactor `Element` to one does **not** mount it.
 The Settings wrappers provide string-header overloads that retain a native string
 `Header` (stored as `HeaderText` on the element). That preserves the Toolkit's own
 accessible naming, including its non-clickable group versus clickable button
