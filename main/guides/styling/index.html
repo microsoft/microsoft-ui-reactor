@@ -253,6 +253,7 @@ tokens for theme-aware colors:</p>
 that should stay constant regardless of mode.</p>
 <p>On <code>Border</code>, a concrete <code>.Background(brush)</code> modifier wins over the record
 <code>with { Background = brush }</code>, which in turn overrides <code>.Background(Theme.X)</code>.
+<code>Border</code>’s <code>BorderBrush</code> and <code>Canvas</code>’s <code>Background</code> follow the same order.
 That order holds on mount and on every update. Removing the modifier restores a
 record brush that is still set, and changing the record value back to <code>null</code>
 restores the themed brush, including on reused controls.
