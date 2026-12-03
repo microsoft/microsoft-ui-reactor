@@ -665,7 +665,7 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
         if (diagnostics is not null)
         {
             try { detail = "; " + diagnostics(); }
-            catch (Exception ex) { detail = $"; diagnostics failed: {ex.GetType().Name}: {ex.Message}"; }
+            catch (SystemException ex) { detail = $"; diagnostics failed: {ex.GetType().Name}: {ex.Message}"; }
         }
         Assert.Fail($"Timed out: {operation}{detail}");
     }
