@@ -59,6 +59,18 @@ Conventions for contributors:
   `[GenerateReactorDescriptor]` record opts in by declaring it `IconData?`. Existing full wrappers
   that passed an element to an `IconElement` slot need one of the two changes.
 
+- **Generated wrappers get fluent modifiers (spec 058 §5.5, issue #1792).** A
+  `[GenerateReactorWrapper]` record now also gets a type-preserving modifier per surfaced value
+  property, element slot, controlled change callback and event, in a generated
+  `static partial class {Element}Extensions`, so `SettingsCard(header: "Wi-Fi").Description("On").Click(onClick)`
+  reads like a built-in. Events use the bare event name (`Click`), not `OnClick`, which is the record's
+  delegate property. A name that is already a core modifier for every element (`Width`, `Margin`,
+  `IsEnabled`, …) or a member of the record is skipped and reported as `REACTORGEN022` (Info), and a
+  conflicting `{Element}Extensions` type is reported as `REACTORGEN023`. `GenerateModifiers = false`
+  turns them off. Upgrading: if you already hand-wrote modifiers in a non-partial
+  `{Element}Extensions` class, make it `static partial` (same-named members in it win) or set
+  `GenerateModifiers = false`.
+
 - **`.TransformOrigin(x, y)` sets a size-relative pivot for `.Scale()` and `.Rotation()` (spec 066
   §8, issue #773).** `(0.5f, 0.5f)` is the centre. The pivot is a compositor expression on the
   element's visual size, so it follows resizes, and hit-testing and UI Automation bounds honour it. It
