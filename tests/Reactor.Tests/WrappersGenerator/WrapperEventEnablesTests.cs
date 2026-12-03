@@ -61,16 +61,21 @@ public class WrapperEventEnablesTests
 
     private static string Generate(string source, string file)
     {
+        var result = Run(source);
+        Assert.Empty(result.Diagnostics);
+        return result.GeneratedTrees.Single(t => Path.GetFileName(t.FilePath) == file)
+            .GetText(TestContext.Current.CancellationToken).ToString();
+    }
+
+    private static GeneratorDriverRunResult Run(string source)
+    {
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
             generators: [new WrapperGenerator().AsSourceGenerator()], parseOptions: ParseOptions);
         driver = driver.RunGeneratorsAndUpdateCompilation(Compilation("Consumer", source, Library()), out var output, out _);
         var errors = output.GetDiagnostics(TestContext.Current.CancellationToken)
             .Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
         Assert.True(errors.Length == 0, string.Join(Environment.NewLine, errors.Select(e => e.ToString())));
-        var result = driver.GetRunResult();
-        Assert.Empty(result.Diagnostics);
-        return result.GeneratedTrees.Single(t => Path.GetFileName(t.FilePath) == file)
-            .GetText(TestContext.Current.CancellationToken).ToString();
+        return driver.GetRunResult();
     }
 
     private const string Opt = "global::Microsoft.UI.Reactor.Optional<bool>";
@@ -116,9 +121,9 @@ public class WrapperEventEnablesTests
             """, "TileElement.Wrapper.g.cs");
 
         // No dependency property: the skip-write channel writes true while the callback is set.
-        Assert.Contains(".OneWayConditional<bool>(static e => e.IsOpenable ?? true, static (c, v) => c.IsOpenable = v, " +
+        Assert.Contains(".OneWayConditional<bool>(static e => e.IsOpenable.HasValue ? e.IsOpenable.Value : true, static (c, v) => c.IsOpenable = v, " +
             "static e => e.IsOpenable.HasValue || e.OnOpened is not null)", src);
-        Assert.Contains(".OneWayConditional<bool>(static e => e.IsActivatable ?? true, static (c, v) => c.IsActivatable = v, " +
+        Assert.Contains(".OneWayConditional<bool>(static e => e.IsActivatable.HasValue ? e.IsActivatable.Value : true, static (c, v) => c.IsActivatable = v, " +
             "static e => e.IsActivatable.HasValue || e.OnActivated is not null)", src);
         // An Enables-only attribute keeps the auto-discovered signatures: a routed event stays
         // parameterless (a bare [WrapEvent] would pass RoutedEventArgs), a typed one keeps its args.
@@ -184,5 +189,64 @@ public class WrapperEventEnablesTests
             """, "TileElement.Descriptor.g.cs");
         Assert.Contains("live.OnActivated?.Invoke(args);", typed);
         Assert.Contains("static e => e.IsActivatable.HasValue || e.OnActivated is not null)", typed);
+    }
+
+    [Fact]
+    public void Several_Events_Can_Enable_The_Same_Bool()
+    {
+        var src = Generate("""
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Lib.Tile), RegisterAssembly = false)]
+            [Microsoft.UI.Reactor.Wrappers.WrapEvent("Opened", Enables = "IsOpenable")]
+            [Microsoft.UI.Reactor.Wrappers.WrapEvent("Activated", Enables = "IsOpenable")]
+            public partial record TileElement;
+            """, "TileElement.Wrapper.g.cs");
+
+        Assert.Contains("static e => e.IsOpenable.HasValue || e.OnActivated is not null || e.OnOpened is not null)", src);
+        Assert.Contains("is written while <c>OnActivated</c> or <c>OnOpened</c> is set; it stays <c>true</c> after the callback is removed.", src);
+    }
+
+    [Fact]
+    public void DescriptorOnly_Optional_Record_Prop_Pairs_Through_The_SkipWrite_Channel()
+    {
+        var src = Generate("""
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(Lib.Tile))]
+            [Microsoft.UI.Reactor.Wrappers.WrapEvent("Opened", Enables = "IsOpenable")]
+            public partial record TileElement : Microsoft.UI.Reactor.Core.Element
+            {
+                public Microsoft.UI.Reactor.Optional<bool> IsOpenable { get; init; }
+                public Action? OnOpened { get; init; }
+                public Action<Lib.Tile>[] Setters { get; init; } = [];
+            }
+            """, "TileElement.Descriptor.g.cs");
+
+        Assert.Contains(".OneWayConditional<bool>(static e => e.IsOpenable.HasValue ? e.IsOpenable.Value : true, static (c, v) => c.IsOpenable = v, " +
+            "static e => e.IsOpenable.HasValue || e.OnOpened is not null)", src);
+    }
+
+    [Fact]
+    public void Explicit_Enables_That_Pairs_Nothing_Warns_REACTORGEN018()
+    {
+        var excluded = Run("""
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Lib.Tile), RegisterAssembly = false, Exclude = new[] { "IsOpenable" })]
+            [Microsoft.UI.Reactor.Wrappers.WrapEvent("Opened", Enables = "IsOpenable")]
+            public partial record TileElement;
+            """);
+        var warning = Assert.Single(excluded.Diagnostics);
+        Assert.Equal("REACTORGEN018", warning.Id);
+        Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
+        Assert.Contains("'IsOpenable' isn't surfaced on the element as a one-way bool property", warning.GetMessage());
+
+        var undeclared = Run("""
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(Lib.Tile))]
+            [Microsoft.UI.Reactor.Wrappers.WrapEvent("Closed", Enables = "IsOpenable")]
+            public partial record TileElement : Microsoft.UI.Reactor.Core.Element
+            {
+                public bool? IsOpenable { get; init; }
+                public Action<Lib.Tile>[] Setters { get; init; } = [];
+            }
+            """);
+        warning = Assert.Single(undeclared.Diagnostics);
+        Assert.Equal("REACTORGEN018", warning.Id);
+        Assert.Contains("doesn't surface an OnClosed callback", warning.GetMessage());
     }
 }

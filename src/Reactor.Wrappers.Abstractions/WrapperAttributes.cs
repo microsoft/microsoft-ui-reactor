@@ -245,8 +245,13 @@ namespace Microsoft.UI.Reactor.Wrappers
         /// <summary>Names the control's <c>bool</c> property that must be on for the event to fire
         /// (e.g. <c>Enables = "IsClickEnabled"</c>). While <c>On{Event}</c> is set and the element leaves
         /// that property unset, the generated descriptor writes <c>true</c>; an explicitly supplied value
-        /// wins. Without this, a surfaced event pairs with a public settable <c>bool Is{Event}Enabled</c>
-        /// by convention in full-wrapper mode. Set it to an empty string to turn the pairing off.
+        /// wins. A descriptor-only record that declares the property as a non-nullable <c>bool</c> can't
+        /// be unset, so it writes <c>Prop || On{Event} is not null</c>; declare <c>bool?</c> to let an
+        /// explicit <c>false</c> win. When this is null (the default), a surfaced event pairs with a public
+        /// settable <c>bool Is{Event}Enabled</c> by convention in full-wrapper mode. Set it to an empty
+        /// string to turn the pairing off.
+        /// <para>Without a dependency property behind it, the property keeps <c>true</c> after the
+        /// callback is removed; a dependency-property-backed one returns to its default.</para>
         /// <para>When this is the only setting, the attribute does not change the <c>On{Event}</c>
         /// callback's shape: an event the generator already surfaces keeps its signature. To pass the
         /// whole args as well, add a separate bare <c>[WrapEvent("Event")]</c>.</para></summary>

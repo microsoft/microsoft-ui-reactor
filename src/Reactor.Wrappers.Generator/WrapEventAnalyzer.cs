@@ -47,7 +47,7 @@ public sealed class WrapEventAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor EnablesNotBool = new(
         id: "REACTORGEN017",
         title: "Invalid WrapEvent Enables property",
-        messageFormat: "WrapEvent Enables '{0}' is not a public settable bool property of control '{1}'",
+        messageFormat: "WrapEvent Enables '{0}' is not a public settable bool property of control '{1}'. Name a non-nullable bool with a public setter, or set Enables = \"\" to turn the Is{{Event}}Enabled pairing off.",
         category: "Reactor.Wrappers",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);

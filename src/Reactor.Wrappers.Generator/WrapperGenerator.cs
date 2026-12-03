@@ -55,6 +55,14 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor UnpairedEnables = new(
+        id: "REACTORGEN018",
+        title: "WrapEvent Enables has no effect",
+        messageFormat: "WrapEvent Enables '{0}' for event '{1}' has no effect: {2}",
+        category: "Reactor.Wrappers",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     // Fully-qualified display that also preserves nullable-reference annotations
     // (e.g. a projected event-arg property typed `string?` surfaces as a
     // `string?` callback parameter, not `string` — so the generated trampoline's
@@ -85,12 +93,14 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         {
             if (model!.Diagnostic is { } d) spc.ReportDiagnostic(d);
             if (model.MetadataRegistrationDiagnostic is { } metadataDiagnostic) spc.ReportDiagnostic(metadataDiagnostic);
+            foreach (var pd in model.PairingDiagnostics.IsDefault ? ImmutableArray<Diagnostic>.Empty : model.PairingDiagnostics) spc.ReportDiagnostic(pd);
             if (model.Source is { } src) spc.AddSource(model.HintName!, SourceText.From(src, Encoding.UTF8));
         });
 
         context.RegisterSourceOutput(descriptorModels, static (spc, model) =>
         {
             if (model!.Diagnostic is { } d) spc.ReportDiagnostic(d);
+            foreach (var pd in model.PairingDiagnostics.IsDefault ? ImmutableArray<Diagnostic>.Empty : model.PairingDiagnostics) spc.ReportDiagnostic(pd);
             if (model.Source is { } src) spc.AddSource(model.HintName!, SourceText.From(src, Encoding.UTF8));
         });
 
@@ -292,6 +302,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // another [WrapEvent] on the same event states one.
         var eventArgs = new Dictionary<string, string[]?>();
         var eventEnables = new Dictionary<string, string>();
+        var enablesLocations = new Dictionary<string, Location?>();
         var enablesOnly = new HashSet<string>();
         var shapedEvents = new HashSet<string>();
         var weSymbol = compilation.GetTypeByMetadataName("Microsoft.UI.Reactor.Wrappers.WrapEventAttribute");
@@ -314,6 +325,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 if (enables is not null)
                 {
                     eventEnables[en] = enables;
+                    enablesLocations[en] = a.ApplicationSyntaxReference?.GetSyntax().GetLocation();
                     if (single is null && multi is not { Length: > 0 })
                     {
                         enablesOnly.Add(en);
@@ -520,7 +532,12 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                         : p).ToImmutableArray();
         }
 
-        props = PairEnablingEvents(props, events, eventEnables, convention: !descriptorOnly);
+        props = PairEnablingEvents(props, events, eventEnables, convention: !descriptorOnly, out var unpaired);
+        var pairingDiagnostics = unpaired
+            .Select(u => Diagnostic.Create(UnpairedEnables,
+                enablesLocations.TryGetValue(u.Event, out var loc) ? loc : element.Locations.FirstOrDefault(),
+                eventEnables[u.Event], u.Event, u.Reason))
+            .ToImmutableArray();
 
         var ns = element.ContainingNamespace.IsGlobalNamespace
             ? null
@@ -562,7 +579,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
 
         var hint = descriptorOnly ? $"{elementName}.Descriptor.g.cs" : $"{elementName}.Wrapper.g.cs";
 
-        return WrapperModel.Ok(hint, source) with { Factory = factory, MetadataRegistrationDiagnostic = metadataDiagnostic };
+        return WrapperModel.Ok(hint, source) with { Factory = factory, MetadataRegistrationDiagnostic = metadataDiagnostic, PairingDiagnostics = pairingDiagnostics };
     }
 
     private static ImmutableHashSet<string> ToStringSet(TypedConstant tc)
@@ -580,13 +597,21 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     // surfaced event names that bool through [WrapEvent(Enables = "…")], or, in
     // full-wrapper mode, by the Is{Event}Enabled convention. The paired prop's
     // descriptor entry then writes true while On{Event} is set and the element
-    // leaves the prop unset. Only a one-way, unconverted bool prop pairs.
+    // leaves the prop unset. Only a one-way, unconverted bool prop pairs. An
+    // explicit Enables that pairs nothing is returned in `unpaired` (REACTORGEN018).
     private static ImmutableArray<PropInfo> PairEnablingEvents(
         ImmutableArray<PropInfo> props,
         ImmutableArray<EventInfo> events,
         IReadOnlyDictionary<string, string> explicitEnables,
-        bool convention)
+        bool convention,
+        out List<(string Event, string Reason)> unpaired)
     {
+        unpaired = new List<(string Event, string Reason)>();
+        var surfaced = new HashSet<string>(events.Select(e => e.Name), System.StringComparer.Ordinal);
+        foreach (var kv in explicitEnables)
+            if (kv.Value.Length > 0 && !surfaced.Contains(kv.Key))
+                unpaired.Add((kv.Key, $"the element doesn't surface an On{kv.Key} callback"));
+
         Dictionary<string, List<string>>? enablers = null;
         foreach (var e in events)
         {
@@ -608,11 +633,18 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         }
         if (enablers is null) return props;
 
-        return props.Select(p =>
+        var paired = props.Select(p =>
             !p.Controlled && p.Convert is null && p.ValueType == "bool" &&
             enablers.TryGetValue(p.ControlProp, out var callbacks)
                 ? p with { EnabledBy = callbacks.ToImmutableArray() }
                 : p).ToImmutableArray();
+
+        var pairedTargets = new HashSet<string>(
+            paired.Where(p => !p.EnabledBy.IsDefaultOrEmpty).Select(p => p.ControlProp), System.StringComparer.Ordinal);
+        foreach (var kv in explicitEnables)
+            if (kv.Value.Length > 0 && surfaced.Contains(kv.Key) && !pairedTargets.Contains(kv.Value))
+                unpaired.Add((kv.Key, $"'{kv.Value}' isn't surfaced on the element as a one-way bool property"));
+        return paired;
     }
 
     private static bool IsValidTarget(INamedTypeSymbol control, Compilation compilation)
@@ -1494,7 +1526,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             {
                 sb.AppendLine(p.EnabledBy.IsDefaultOrEmpty
                     ? $"    /// <summary>Maps <c>{controlName}.{p.Name}</c>.</summary>"
-                    : $"    /// <summary>Maps <c>{controlName}.{p.Name}</c>. When unset, <c>true</c> is written while {string.Join(" or ", p.EnabledBy.Select(cb => $"<c>{cb}</c>"))} is set.</summary>");
+                    : $"    /// <summary>Maps <c>{controlName}.{p.Name}</c>. When unset, <c>true</c> is written while {string.Join(" or ", p.EnabledBy.Select(cb => $"<c>{cb}</c>"))} is set" +
+                      (p.Dp is null ? "; it stays <c>true</c> after the callback is removed.</summary>" : ".</summary>"));
                 sb.AppendLine($"    public {p.ElementType} {p.Name} {{ get; init; }}");
             }
         }
@@ -1717,7 +1750,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     sb.Append($"        .OneWay<bool>(static e => e.{p.Name}.HasValue ? {explicitValue} : ({present}) ? {Opt}.Of(true) : {Opt}.Unset, static (c, v) => c.{p.ControlProp} = v, {p.Dp})");
                 }
                 else
-                    sb.Append($"        .OneWayConditional<bool>(static e => e.{p.Name} ?? true, static (c, v) => c.{p.ControlProp} = v, static e => e.{p.Name}.HasValue || {present})");
+                    sb.Append($"        .OneWayConditional<bool>(static e => e.{p.Name}.HasValue ? e.{p.Name}.Value : true, static (c, v) => c.{p.ControlProp} = v, static e => e.{p.Name}.HasValue || {present})");
             }
             else if (p.Unconditional)
             {
@@ -2002,6 +2035,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         public WrapperFactory? Factory { get; init; }
 
         public Diagnostic? MetadataRegistrationDiagnostic { get; init; }
+
+        public ImmutableArray<Diagnostic> PairingDiagnostics { get; init; }
 
         public static WrapperModel Ok(string hint, string source) => new(hint, source, null);
         public static WrapperModel OkWithDiagnostic(string hint, string source, Diagnostic d) => new(hint, source, d);

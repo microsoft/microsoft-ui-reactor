@@ -34,8 +34,9 @@ Conventions for contributors:
   `SettingsCard(onClick: …)` is clickable without `isClickEnabled: true`. An explicit value still
   wins, and dropping the callback clears a DP-backed property back to the control or style default.
   `[WrapEvent("E", Enables = "Prop")]` names a bool that doesn't follow the convention (and works in
-  descriptor-only mode), `Enables = ""` turns the pairing off, and `REACTORGEN017` reports an
-  `Enables` that isn't a public settable `bool`.
+  descriptor-only mode), `Enables = ""` turns the pairing off, `REACTORGEN017` reports an
+  `Enables` that isn't a public settable `bool`, and `REACTORGEN018` warns when an explicit `Enables`
+  pairs nothing.
 
 - **`.TransformOrigin(x, y)` sets a size-relative pivot for `.Scale()` and `.Rotation()` (spec 066
   §8, issue #773).** `(0.5f, 0.5f)` is the centre. The pivot is a compositor expression on the

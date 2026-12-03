@@ -41,11 +41,17 @@ namespace Microsoft.UI.Reactor.Wrappers
 }
 public sealed class FailedArgs { public string Error { get; set; } public int Code { get; set; } }
 #pragma warning disable CS0067
-public class Ctl
+public class CtlBase
+{
+    public bool IsBaseEnabled { get; set; }
+}
+public class Ctl : CtlBase
 {
     public event EventHandler<FailedArgs> Failed;
     public bool IsFailedEnabled { get; set; }
     public bool IsReadOnlyFlag { get; }
+    public bool? IsNullableFlag { get; set; }
+    public bool IsInitFlag { get; init; }
     public int Count { get; set; }
 }
 #pragma warning restore CS0067
@@ -108,11 +114,16 @@ partial class CtlElement { }
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Ctl))]
 [Microsoft.UI.Reactor.Wrappers.WrapEvent(""Failed"", Enables = """")]
 partial class OptOutElement { }
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Ctl))]
+[Microsoft.UI.Reactor.Wrappers.WrapEvent(""Failed"", Enables = ""IsBaseEnabled"")]
+partial class InheritedElement { }
 ");
 
     [Theory]
     [InlineData("Missing")]
     [InlineData("IsReadOnlyFlag")]
+    [InlineData("IsNullableFlag")]
+    [InlineData("IsInitFlag")]
     [InlineData("Count")]
     public Task Enables_Not_A_Settable_Bool_Errors_REACTORGEN017(string enables) => Verify($@"
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Ctl))]
