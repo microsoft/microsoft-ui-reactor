@@ -89,7 +89,7 @@ internal static class ForegroundModifier
             {
                 // This normal write also replaces a retained tracker's old restore value,
                 // including when a setter displaced hover or the normal aliases its brush.
-                if (updateInteractionRestoreValue)
+                if (updateInteractionRestoreValue || InteractionStateApplier.AnyTrackers)
                     InteractionStateApplier.UpdateInteractionForegroundRestoreValue(fe, foreground);
                 fe.SetValue(property, foreground);
             }
@@ -102,7 +102,7 @@ internal static class ForegroundModifier
         }
         else
         {
-            if (updateInteractionRestoreValue)
+            if (updateInteractionRestoreValue || InteractionStateApplier.AnyTrackers)
                 InteractionStateApplier.UpdateInteractionForegroundRestoreValue(fe, DependencyProperty.UnsetValue);
             fe.ClearValue(property);
             ClearApplied(fe);

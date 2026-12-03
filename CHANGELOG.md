@@ -40,6 +40,16 @@ Conventions for contributors:
   `.HAlign`, `.VAlign`, `.Center`, `.Size` and `.WithBorder`. A code fix removes the dead call. `mur check` mirrors the hint with `OverlappingModifierRule`
   when a project raises it to a warning, since builds don't print Info diagnostics.
 
+- **A generated wrapper's event turns on the bool that gates it (spec 058 §8, issue #1794).** When
+  a wrapped control has a surfaced `{Event}` and a settable `bool Is{Event}Enabled`, setting
+  `On{Event}` writes `Is{Event}Enabled = true` while the element leaves it unset, so the Toolkit
+  `SettingsCard(onClick: …)` is clickable without `isClickEnabled: true`. An explicit value still
+  wins, and dropping the callback clears a DP-backed property back to the control or style default.
+  `[WrapEvent("E", Enables = "Prop")]` names a bool that doesn't follow the convention (and works in
+  descriptor-only mode), `Enables = ""` turns the pairing off, `REACTORGEN020` reports an
+  `Enables` that isn't a public settable `bool`, and `REACTORGEN021` warns when an explicit `Enables`
+  pairs nothing.
+
 - **Wrapper generator: text-or-element slots and descriptor-mode metadata registration (spec 058).**
   `[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]` writes the
   string while the element is null, so an `object` property such as a Toolkit `Header` keeps its
@@ -50,6 +60,16 @@ Conventions for contributors:
   `REACTORGEN019` warns when such a descriptor sets neither value. A descriptor for a non-public
   control is generated `internal`, and a nullable `Items` record member maps to an empty list
   (issue #1505).
+
+- **Wrapper generator: icon slots take `IconData` (spec 058, issue #1795).** A
+  `[WrapElementSlot]` on an `IconElement` property, such as a Toolkit `SettingsCard.HeaderIcon`,
+  is now `IconData?` on the record and factory, so callers write `headerIcon: FontIcon("\uE701")`
+  instead of `headerIcon: Icon(FontIcon("\uE701"))`. The generator mounts `Icon(data)` with the
+  slot's usual in-place reconcile, ownership and release rules, and equal icon data keeps the
+  mounted icon. A property typed as a concrete icon such as `FontIcon` stays an element slot. A slot member the record declares decides the type, so a full wrapper that needs a
+  custom icon element declares `public Element? HeaderIcon { get; init; }`, and a
+  `[GenerateReactorDescriptor]` record opts in by declaring it `IconData?`. Existing full wrappers
+  that passed an element to an `IconElement` slot need one of the two changes.
 
 - **`.TransformOrigin(x, y)` sets a size-relative pivot for `.Scale()` and `.Rotation()` (spec 066
   §8, issue #773).** `(0.5f, 0.5f)` is the centre. The pivot is a compositor expression on the
@@ -129,12 +149,24 @@ Conventions for contributors:
 
 ### Changed
 
+- **A `Border`'s concrete `.Background(brush)` modifier now wins over its record `Background` on
+  every update, as it already did at mount (spec 047 §6.2, issue #1780).** Before, whichever of
+  the two had changed last won. `.Background(Theme.X)` still yields to the record, and `BorderBrush`
+  and `Canvas` keep their old rule for now (issue #1781).
 - **Wrapper generator: element slots track the child they mounted (spec 058).** A
   `[WrapElementSlot]` now reconciles, unmounts and clears only the child it put in the control
   property. A value written there by a `.Set(...)` setter or an `OnUnmount` callback is left alone,
   and the slot's own child is still torn down. A slot whose control property is a dependency
-  property is released with `ClearValue`, so a style value comes back, and unmount also releases
+  property is released without a null write, so a style value comes back, and unmount also releases
   the slot's own text and the null an `Empty()` element wrote.
+
+- **Wrapper generator: element slots restore the control's constructor default on release (spec
+  058, issue #1796).** A dependency-property-backed `[WrapElementSlot]` remembers the property's
+  local value from before its first write and puts it back when its element is removed or the
+  control unmounts, instead of clearing it. A default the control's constructor set locally, such
+  as the chevron some Toolkit versions give `SettingsCard.ActionIcon`, now comes back without a
+  hand-written subclass. With no local value the property is still cleared, so a style value shows.
+  A `null` slot means the control's default, and `Empty()` suppresses it.
 
 - ReactorGallery now looks closer to WinUI Gallery. Category labels are sentence case
   ("Date & time"), every card has an image, the nav uses WinUI Gallery's category glyphs, and
@@ -337,6 +369,22 @@ Conventions for contributors:
   package targets now follows the restored package instead of a hardcoded version.
 
 ### Fixed
+
+- **Reusing a brush instance no longer leaves a hover brush on screen, or lets a `Border`'s record
+  `Background` replace its `.Background(brush)` modifier (issue #1780).** The modifier apply arms
+  skip a brush that is the same instance as last render, so these bugs only showed up for a cached
+  brush, not a fluent `.Background("Blue")`:
+  - Removing `.InteractionStates()` while hovered left the hover `Background` or `BorderBrush`
+    in place.
+  - The same happened to the foreground of a flyout's target when only the target dropped its
+    states and the flyout wrapper declared `.Foreground(brush)`.
+  - `Border(child).Background(brush) with { Background = record }` mounted with the modifier
+    colour, but an unrelated update could switch it to the record colour.
+
+  An update that drops the states now puts the captured normal brush back wherever a state's
+  brush still shows. A brush the update changes is still written over it, and a normal brush
+  declared while a state is showing becomes the one the state restores, even when it is the
+  state's own brush instance.
 
 - RichTextBlock scroll anchors discard unreachable intent after a bounded recovery
   episode that overlapping edits cannot extend. Expiry is checked before rearming or

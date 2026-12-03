@@ -24,8 +24,8 @@ The point of the sample is the **wrapper generator**. Each `[GenerateReactorWrap
 
 | Control | Annotation shown | Why |
 | --- | --- | --- |
-| `SettingsCard` | `[WrapElementSlot]` on `Description`, `HeaderIcon`; `[WrapManual]` for rich/text header precedence | reconcile rich header/description/icon Elements alongside the main content child |
-| `SettingsExpander` | `[WrapElementSlot]` on `Description`, `Content`, `HeaderIcon`; manual rich/text header; `[WrapControlled]` for `IsExpanded` | reconcile header children alongside items and keep expansion state in the parent via `Expanded` / `Collapsed` |
+| `SettingsCard` | `[WrapElementSlot]` on `Description`, `HeaderIcon`; `[WrapManual]` for rich/text header precedence | reconcile rich header/description Elements alongside the main content child; `HeaderIcon` is an `IconElement`, so it is an icon slot that takes `IconData` (`FontIcon(...)`) and mounts `Icon(data)` |
+| `SettingsExpander` | `[WrapElementSlot]` on `Description`, `Content`, `HeaderIcon`; manual rich/text header; `[WrapControlled]` for `IsExpanded` | reconcile header children (and an `IconData` icon slot) alongside items and keep expansion state in the parent via `Expanded` / `Collapsed` |
 | `Segmented` | `[WrapControlled("SelectedIndex", ChangedEvent = "SelectionChanged")]` | two-way bind a value whose change event doesn't follow the `{Prop}Changed` convention |
 | `CameraPreview` | `[WrapLifecycle]` + `[WrapEvent("PreviewFailed", Arg = "Error")]` | start after `Loaded`, serialize stop/capture cleanup with startup, and project failures into a callback |
 | `TokenizingTextBox`, `RichSuggestBox` | `Exclude = new[]{ "Items" }` | opt out of the auto items slot for an internally-managed collection |
@@ -48,7 +48,9 @@ takes precedence over `HeaderText`. Rich-header callers must provide appropriate
 never replaced by the helpers.
 Omitted `isExpanded` and `isClickEnabled` remain `Optional<bool>.Unset`, not
 explicit `false`: the Toolkit owns omitted expansion state, and styles can
-provide an omitted click-enabled value.
+provide an omitted click-enabled value. The exception is `onClick`: while it is
+set, the generated wrapper writes `IsClickEnabled = true` unless `isClickEnabled`
+is supplied.
 
 The shared native `Header` property has one lifecycle owner in `Customize`, using
 the public mount/reconcile/unmount methods. It is intentionally not also a
