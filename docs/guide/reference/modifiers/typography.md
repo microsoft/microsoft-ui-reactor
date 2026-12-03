@@ -360,26 +360,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `alignment` | `OpticalMarginAlignment` |  |
 
-## `Selectable`
-
-Controls whether text can be selected in a TextBlock.
-
-```csharp
-TextBlockElement Selectable(this TextBlockElement el, bool selectable = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsTextSelectionEnabled() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`TextBlockElement`](../elements/text.md#textblockelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `selectable` | `bool` | `true` |  |
-
 ## `SelectionHighlightColor`
 
 ```csharp

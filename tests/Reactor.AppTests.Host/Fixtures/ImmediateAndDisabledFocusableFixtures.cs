@@ -18,7 +18,7 @@ namespace Microsoft.UI.Reactor.AppTests.Host.Fixtures;
 ///   • ValImmediate_AgeDisplay — current age value as the user types.
 ///   • ValImmediate_FireCount — total OnValueChanged fires (rises mid-typing
 ///     with Immediate; would only rise on blur without it).
-///   • ValImmediate_Submit — Button under test. Carries DisabledFocusable
+///   • ValImmediate_Submit — Button under test. Carries IsDisabledFocusable
 ///     while the form is invalid; the trampoline drops invokes in that mode.
 ///   • ValImmediate_SubmitCount — submit-handler-fired counter.
 /// </summary>

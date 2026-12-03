@@ -58,7 +58,6 @@ internal static class ReconcilerBigCoverageFixtures
         public override async Task RunAsync()
         {
             var host = H.CreateHost();
-#pragma warning disable CS0618 // exercises obsolete .AccessKeyDisplayRequested → OnAccessKeyDisplayRequested bridge
             host.Mount(ctx => VStack(
                 TextBlock("evt-target")
                     .OnSizeChanged((_, _) => { })
@@ -81,9 +80,8 @@ internal static class ReconcilerBigCoverageFixtures
                     .OnCharacterReceived((_, _) => { })
                     .OnGotFocus((_, _) => { })
                     .OnLostFocus((_, _) => { })
-                    .AccessKeyDisplayRequested(() => { })
+                    .OnAccessKeyDisplayRequested(() => { })
             ));
-#pragma warning restore CS0618
 
             await Harness.Render();
             var tb = H.FindText("evt-target");

@@ -365,7 +365,7 @@ cancel":
 | `ContentDialog` | Primary button, Secondary button, Close button, Esc, click-on-scrim (returns `None`). |
 | `MenuFlyout` | Item click (the action), outside click, Esc. |
 | `CommandBarFlyout` | Command click, outside click, Esc. |
-| `Popup` | Outside click (when `LightDismiss = true`), explicit `IsOpen = false`. |
+| `Popup` | Outside click (when `IsLightDismissEnabled = true`), explicit `IsOpen = false`. |
 
 For `ContentDialog`, the `OnClosed` callback is the single dismiss
 notification — read `ContentDialogResult` to discover which path the

@@ -74,7 +74,7 @@ public class ImmediateAndDisabledFocusableTests : AppTestBase
 
     /// <summary>
     /// Verifies the keyboard-trap fix from issue #231: with a
-    /// DisabledFocusable Submit and an Immediate NumberBox, the user can fix
+    /// IsDisabledFocusable Submit and an Immediate NumberBox, the user can fix
     /// the last invalid field and tab directly to Submit without focus
     /// skipping past it. Compares against the documented original trap:
     /// commit-on-blur input + true-disabled Submit removes the button from
@@ -119,7 +119,7 @@ public class ImmediateAndDisabledFocusableTests : AppTestBase
         WaitForText("ValImmediate_AgeDisplay", "Age: 25");
         WaitForText("ValImmediate_FormValid", "valid");
 
-        // Tab from the age field should land on Submit (DisabledFocusable
+        // Tab from the age field should land on Submit (IsDisabledFocusable
         // doesn't matter once the form is valid; this also verifies the
         // tab graph is intact across the re-render that flipped validity).
         age.SendKeys(Keys.Tab);
@@ -150,7 +150,7 @@ public class ImmediateAndDisabledFocusableTests : AppTestBase
         WaitForText("ValImmediate_SubmitCount", "Submits: 0");
 
         // Clicking the dimmed Submit should NOT increment the counter —
-        // the trampoline drops the invoke. (Without DisabledFocusable,
+        // the trampoline drops the invoke. (Without IsDisabledFocusable,
         // .IsEnabled(false) would make the click target unreachable; with
         // it, the click reaches the trampoline but is suppressed there.)
         var submit = FindById("ValImmediate_Submit");
@@ -165,6 +165,6 @@ public class ImmediateAndDisabledFocusableTests : AppTestBase
         Thread.Sleep(300); // give any state write a chance to settle
         var count = FindById("ValImmediate_SubmitCount").Text ?? "";
         Assert.AreEqual("Submits: 0", count,
-            "Submit OnClick must be suppressed while DisabledFocusable is on.");
+            "Submit OnClick must be suppressed while IsDisabledFocusable is on.");
     }
 }

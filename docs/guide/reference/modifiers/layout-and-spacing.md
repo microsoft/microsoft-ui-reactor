@@ -495,26 +495,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `alignment` | `VerticalAlignment` |  |
 
-## `Visible`
-
-Sets whether the element is visible or collapsed.
-
-```csharp
-T Visible<T>(this T el, bool isVisible) where T : Element
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsVisible() — aligns with WinUI boolean modifier naming (see #268).
-
-**Applies to:** any element.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `isVisible` | `bool` |  |
-
 ## `Width`
 
 ```csharp
