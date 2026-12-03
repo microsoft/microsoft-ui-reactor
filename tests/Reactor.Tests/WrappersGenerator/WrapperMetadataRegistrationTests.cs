@@ -345,7 +345,7 @@ public class WrapperMetadataRegistrationTests
             """));
 
         var source = Wrapper(result, "DpBannerElement");
-        Assert.Contains("internal static void Take(global::Slots.DpBannerControl c, bool mount = false)", source);
+        Assert.Contains("internal static void Take(global::Slots.DpBannerControl c)", source);
         Assert.Contains("__BannerContentSlot.Release(c, ", source);
         Assert.Empty(result.Diagnostics);
     }
