@@ -123,15 +123,17 @@ public class PreviewSwitchRequestTests
     [Fact]
     public async Task Capture_waits_for_a_pending_switch_to_render()
     {
-        using var handler = new StubHandler(HttpStatusCode.OK, Pending, Pending, """{"renderError":null}""");
+        using var handler = new StubHandler(HttpStatusCode.OK, Pending, Pending, Clean);
         using var http = new HttpClient(handler, disposeHandler: false);
+        var clock = new SteppingClock();
 
-        var sw = global::System.Diagnostics.Stopwatch.StartNew();
-        var refusal = await ScreenshotCapture.WaitForSwitchRendered(http, 4242, TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(10));
+        var refusal = await ScreenshotCapture.WaitForSwitchRendered(
+            http, 4242, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1), clock);
 
         Assert.Null(refusal);
         Assert.Equal(3, handler.Requests);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"waited {sw.Elapsed.TotalSeconds:F1}s for a switch that rendered");
+        // Two polls, not the 30 s timeout: it went ahead on the first clean read.
+        Assert.Equal(TimeSpan.FromSeconds(2), clock.Elapsed);
     }
 
     /// <summary>
@@ -139,22 +141,37 @@ public class PreviewSwitchRequestTests
     /// completes right after: the window may have shown the outgoing component, and a
     /// post-capture status read would already be clean.
     /// </summary>
-    [Fact]
-    public async Task A_switch_that_renders_after_the_timeout_is_refused_without_capturing()
+    /// <remarks>
+    /// Runs on <see cref="SteppingClock"/>, so the number of polls before the timeout is
+    /// fixed by the arithmetic, not by how fast the runner is. The stalled case is the CI
+    /// failure from issue #1802: a first read that alone took longer than the old 300 ms
+    /// wall-clock timeout, which left room for only one poll.
+    /// </remarks>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(500)]
+    public async Task A_switch_that_renders_after_the_timeout_is_refused_without_capturing(int firstReadStallMs)
     {
-        // Pending for the whole wait, clean from the first read after it.
-        var bodies = Enumerable.Repeat(Pending, 1000).Append("""{"renderError":null}""").ToArray();
-        using var handler = new StubHandler(HttpStatusCode.OK, bodies);
+        // 300 s at 10 s a poll: reads at 0, 10, ..., 290 s, then the timeout. All of them
+        // are pending, and the very next read would be clean.
+        const int Polls = 30;
+        var bodies = Enumerable.Repeat(Pending, Polls).Append(Clean).ToArray();
+        using var handler = new StubHandler(HttpStatusCode.OK, bodies)
+        {
+            FirstRequestStall = TimeSpan.FromMilliseconds(firstReadStallMs),
+        };
         using var http = new HttpClient(handler, disposeHandler: false);
+        var clock = new SteppingClock();
 
-        var sw = global::System.Diagnostics.Stopwatch.StartNew();
-        var refusal = await ScreenshotCapture.WaitForSwitchRendered(http, 4242, TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(10));
+        var refusal = await ScreenshotCapture.WaitForSwitchRendered(
+            http, 4242, TimeSpan.FromSeconds(300), TimeSpan.FromSeconds(10), clock);
 
         Assert.NotNull(refusal);
         Assert.StartsWith(ScreenshotCapture.RenderErrorDiagnosticCode + ":", refusal);
         Assert.Contains("did not render", refusal);
-        Assert.True(handler.Requests is > 1 and < 1000, $"{handler.Requests} status reads");
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"waited {sw.Elapsed.TotalSeconds:F1}s against a 0.3s timeout");
+        // Every pending read was taken and the clean one never was.
+        Assert.Equal(Polls, handler.Requests);
+        Assert.Equal(TimeSpan.FromSeconds(300), clock.Elapsed);
     }
 
     /// <summary>A status that can't be read refuses the switch too.</summary>
@@ -172,6 +189,42 @@ public class PreviewSwitchRequestTests
     }
 
     private const string Pending = """{"renderError":"Pending: the component switch has not rendered yet."}""";
+    private const string Clean = """{"renderError":null}""";
+
+    /// <summary>
+    /// Virtual clock for <see cref="ScreenshotCapture.WaitForSwitchRendered"/>: every timer
+    /// fires at once and moves the clock to its due time, so a poll delay costs no real
+    /// time and real time spent in a read costs no virtual time.
+    /// </summary>
+    private sealed class SteppingClock : TimeProvider
+    {
+        private static readonly DateTimeOffset Start = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        private readonly Lock _gate = new();
+        private DateTimeOffset _now = Start;
+
+        public TimeSpan Elapsed => GetUtcNow() - Start;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            lock (_gate) return _now;
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Assert.Equal(Timeout.InfiniteTimeSpan, period);
+            lock (_gate) _now += dueTime;
+            callback(state);
+            return new FiredTimer();
+        }
+
+        private sealed class FiredTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => false;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
     /// <summary>Answers <c>/status</c> with each body in turn, repeating the last.</summary>
     private sealed class StubHandler(HttpStatusCode status, params string[] bodies) : HttpMessageHandler
     {
@@ -179,13 +232,18 @@ public class PreviewSwitchRequestTests
 
         public int Requests { get; private set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        /// <summary>Real time the first request takes before it answers.</summary>
+        public TimeSpan FirstRequestStall { get; init; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Assert.Equal(ScreenshotCapture.StatusUrl(4242), request.RequestUri!.ToString());
+            if (Requests == 0 && FirstRequestStall > TimeSpan.Zero)
+                await Task.Delay(FirstRequestStall, cancellationToken);
             var body = bodies[Math.Min(Requests++, bodies.Length - 1)];
             var response = new HttpResponseMessage(status) { Content = new StringContent(body) };
             _responses.Add(response);
-            return Task.FromResult(response);
+            return response;
         }
 
         protected override void Dispose(bool disposing)
