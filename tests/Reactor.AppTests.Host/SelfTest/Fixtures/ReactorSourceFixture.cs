@@ -879,7 +879,7 @@ internal class ReactorSource_RootRemountRenamesOwner(Harness h) : SelfTestFixtur
             var hostControl = new Microsoft.UI.Reactor.Hosting.ReactorHostControl();
             hostControl.Mount(new RemountRootA());
             H.SetContent(new WinUI.Border { Child = hostControl });
-            // A standalone ReactorHostControl is not ReactorApp.ActiveHost: poll its loop.
+            // A standalone ReactorHostControl is not ReactorApp.ActiveHostInternal: poll its loop.
             H.Check("ReactorSource_RootRemount_HostControl_FirstRoot", await Owned("remount-leaf", nameof(RemountRootA)));
             await CheckFlyoutCommandOwner("ReactorSource_RootRemount_HostControl_RetainedFlyoutCommandFirstRoot", nameof(RemountRootA));
             H.Check("ReactorSource_RootRemount_HostControl_HostedCommandToolTipFirstRoot", await Owned("remount-hosted-tip", nameof(RemountRootA)), HostedCommandTipSource() ?? "<not found>");
@@ -1213,7 +1213,7 @@ internal class ReactorSource_ReentrantRootMount(Harness h) : SelfTestFixtureBase
             OutgoingRoot.MountReplacement = () => control.Mount(new ReplacementRoot());
             control.Mount(new OutgoingRoot());
             H.SetContent(new WinUI.Border { Child = control });
-            // A standalone ReactorHostControl is not ReactorApp.ActiveHost: poll its loop.
+            // A standalone ReactorHostControl is not ReactorApp.ActiveHostInternal: poll its loop.
             await Harness.WaitFor(() => H.FindControl<WinUI.TextBlock>(t => t.Text == "reentrant-replacement") is not null,
                 maxPasses: 32, perPassMs: 10);
             await Harness.Render();
@@ -1804,7 +1804,7 @@ internal class ReactorSource_AppFallbackNamesTheRoot(Harness h) : SelfTestFixtur
             };
             H.SetContent(new WinUI.Border { Child = control });
             control.Mount(new ThrowingSourceRoot());
-            // A standalone ReactorHostControl is not ReactorApp.ActiveHost: poll its loop.
+            // A standalone ReactorHostControl is not ReactorApp.ActiveHostInternal: poll its loop.
             await Harness.WaitFor(() => H.FindControl<WinUI.TextBlock>(t => t.Text == "source-fallback-control") is not null,
                 maxPasses: 32, perPassMs: 10);
             Check("ReactorSource_AppFallback_HostControl_NamesTheRoot", H.FindControl<WinUI.TextBlock>(t => t.Text == "source-fallback-control"));

@@ -164,7 +164,7 @@ internal class RenderErrorNames_ComponentTypeOnEveryPath(Harness h) : SelfTestFi
         H.Check("RenderErrorNames_RootFunc_Reported", rootFunc.Count(n => n == nameof(FuncElement)) == 1);
 
         // ── ReactorHostControl root component and render function ────────
-        // A standalone ReactorHostControl doesn't register with ReactorApp.ActiveHost, so
+        // A standalone ReactorHostControl doesn't register with ReactorApp.ActiveHostInternal, so
         // Harness.Render() can't wait on its render loop — give it wall-clock time
         // (same as HostingCoverageFixtures).
         var componentControl = new ReactorHostControl();

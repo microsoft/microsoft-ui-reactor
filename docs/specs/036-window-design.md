@@ -1173,7 +1173,9 @@ ReactorApp.Run(ctx =>
 ### 12.4 Removal plan
 
 - `ReactorApp.ActiveHost` → keep, marked `[Obsolete]` for two releases,
-  delete in the third.
+  delete in the third. *(Removed before stable in issue #1819. Use
+  `ReactorApp.PrimaryWindow?.Host`, `ReactorApp.Windows`, or `UseWindow()`
+  inside a component.)*
 - `ReactorHost.MainDispatcherQueue` → keep, route through
   `ReactorApp.UIDispatcher`, delete in two releases.
 - The current `ReactorAppOptions` record is internal — delete in the
