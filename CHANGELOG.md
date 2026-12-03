@@ -40,6 +40,17 @@ Conventions for contributors:
   `.HAlign`, `.VAlign`, `.Center`, `.Size` and `.WithBorder`. A code fix removes the dead call. `mur check` mirrors the hint with `OverlappingModifierRule`
   when a project raises it to a warning, since builds don't print Info diagnostics.
 
+- **Wrapper generator: text-or-element slots and descriptor-mode metadata registration (spec 058).**
+  `[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]` writes the
+  string while the element is null, so an `object` property such as a Toolkit `Header` keeps its
+  native string behavior (`REACTORGEN017` rejects a non-`object` target, `REACTORGEN018` a
+  non-`string` text member, one that is the slot itself, or an undeclared one on a descriptor-only
+  record). `[GenerateReactorDescriptor(..., RegisterAssembly = true)]` registers a third-party
+  control's XAML metadata, including for a library's own subclass of that control, and
+  `REACTORGEN019` warns when such a descriptor sets neither value. A descriptor for a non-public
+  control is generated `internal`, and a nullable `Items` record member maps to an empty list
+  (issue #1505).
+
 - **`.TransformOrigin(x, y)` sets a size-relative pivot for `.Scale()` and `.Rotation()` (spec 066
   §8, issue #773).** `(0.5f, 0.5f)` is the centre. The pivot is a compositor expression on the
   element's visual size, so it follows resizes, and hit-testing and UI Automation bounds honour it. It
@@ -117,6 +128,13 @@ Conventions for contributors:
   described in `docs/_pipeline/ai-author-skill.md` (PR #1692).
 
 ### Changed
+
+- **Wrapper generator: element slots track the child they mounted (spec 058).** A
+  `[WrapElementSlot]` now reconciles, unmounts and clears only the child it put in the control
+  property. A value written there by a `.Set(...)` setter or an `OnUnmount` callback is left alone,
+  and the slot's own child is still torn down. A slot whose control property is a dependency
+  property is released with `ClearValue`, so a style value comes back, and unmount also releases
+  the slot's own text and the null an `Empty()` element wrote.
 
 - ReactorGallery now looks closer to WinUI Gallery. Category labels are sentence case
   ("Date & time"), every card has an image, the nav uses WinUI Gallery's category glyphs, and
@@ -319,6 +337,14 @@ Conventions for contributors:
   package targets now follows the restored package instead of a hardcoded version.
 
 ### Fixed
+
+- RichTextBlock scroll anchors discard unreachable intent after a bounded recovery
+  episode that overlapping edits cannot extend. Expiry is checked before rearming or
+  restoring, so later growth after a quiet period cannot replay an old offset.
+  Deferred work from older arms or pooled renters cannot alter the current arm.
+  Fresh arms refresh their offset/extent baseline; active overlapping arms retain
+  clamp-filtered intent (issue #718). See the
+  [design and validation notes](docs/research/rich-text-scroll-anchor-hardening.md).
 
 - Samples built from source now compile Reactor source mapping whenever an app using the
   package would, which by default means Debug builds, so DevTools shows the C# line that
@@ -650,6 +676,11 @@ Conventions for contributors:
   not individual message boundaries. Dragging above or below a message while still
   inside the enclosing `ScrollView`/`ScrollViewer` no longer causes autoscroll
   (PR #1631, openclaw/openclaw-windows-node#1844).
+
+- Markdown edge-drag autoscroll tries the next enclosing scroller when a nested
+  `ScrollView` or `ScrollViewer` cannot move farther in the drag direction or
+  declines the request, but only if the pointer is beyond the enclosing
+  scroller's visible edge (PR #1500, follow-up to #1475).
 
 - Removing the last `.Scale()`, `.Rotation()`, `.Translation()` or `.CenterPoint()`
   declaration restores its identity value and releases modifier-owned composition

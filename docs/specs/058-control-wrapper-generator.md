@@ -147,7 +147,7 @@ Mapping each `ControlDescriptor` capability to how the generator could produce i
 | `HandCodedEvent<TPayload,TDelegate>` | fire-and-forget events | ⚠️ partial | prototype handles `RoutedEventHandler`; generalize to `TypedEventHandler<,>` (§7 Q4) |
 | `CoercingOneWay<T>` | min/max coercion (Slider) | ❌ no | author annotation declaring the coerced sibling |
 | `SingleContent` | one content child | ✅ yes | by `Content` property (prototype) |
-| `ImperativeBridged` (secondary element slot) | a 2nd single-element child written to a *dedicated* control property (e.g. `SettingsCard.HeaderIcon`, `TabView.TabStripHeader`/`TabStripFooter`) | ⚠️ partial | author annotation `[WrapElementSlot("Prop", ControlProperty=…)]` → surfaces an `Element?` slot (+ factory param in full-wrapper mode) and emits mount (`ctx.MountChild`) / state-preserving update (`ctx.ReconcileChild`). The public `ReconcileChild` on `MountContext`/`UpdateContext` lets *external* wrappers (not just built-in descriptors) host stateful secondary slots. Validated by `WrapElementSlotAnalyzer` (REACTORGEN013/014/015). Slots sharing a control prop with a string fallback (e.g. `Expander.HeaderTemplate`→`Header`) stay hand-written. |
+| `ImperativeBridged` (secondary element slot) | a 2nd single-element child written to a *dedicated* control property (e.g. `SettingsCard.HeaderIcon`, `TabView.TabStripHeader`/`TabStripFooter`) | ⚠️ partial | author annotation `[WrapElementSlot("Prop", ControlProperty=…)]` → surfaces an `Element?` slot (+ factory param in full-wrapper mode) and emits mount (`ctx.MountChild`) / state-preserving update (`ctx.ReconcileChild`). The public `ReconcileChild` on `MountContext`/`UpdateContext` lets *external* wrappers (not just built-in descriptors) host stateful secondary slots. Validated by `WrapElementSlotAnalyzer` (REACTORGEN013/014/015). A slot sharing an `object` control prop with a string sets `TextProperty=` (text-or-element: the element wins, else the string is written natively; REACTORGEN017 requires an `object` target), e.g. a Toolkit `SettingsCard.Header`/`Description`. |
 | `Panel` children | StackPanel/Grid/Canvas | ✅ yes (collection) | auto-detected by a public `Children` of type `UIElementCollection` → `Panel<…>` strategy + `params Element[]` factory. **Per-child attached-prop hints (Grid.Row, Canvas.Left) are NOT generated** — a separate capability. |
 | items-binder strategies | ListView/ComboBox/ListBox/RadioButtons/… | ✅ yes (collection) | auto-detected by a public `Items` getter whose type is/implements `IList<object>` (ItemsControl `ItemCollection` or bespoke `IList<object>`) → `ItemsHost<…>` strategy (`GetItems`/`GetCollection`) + `params object[] items` factory. Selection is the ordinary controlled-prop path (`[WrapControlled("SelectedIndex", Events=…)]`). **Typed/keyed virtualization (`ListView<T>` item templates) is NOT generated** — a separate capability. |
 | `PoolPolicy` / `Factory` | pooling, custom ctor | ❌ no | annotation; default `new()` |
@@ -184,13 +184,14 @@ public sealed partial record RatingControlElement;
 // →  RatingControl(value: rating, onValueChanged: setRating)
 ```
 
-**Hand-tune a single entry** by writing it in your own partial; the generator skips members you declare:
+**Hand-tune a single entry** by writing it in your own partial; the generator skips members you declare
+and writes nothing for them, so pair such a member with a `[WrapManual]` entry. For rich header
+content, use a text-or-element slot instead:
 ```csharp
-public sealed partial record SettingsCardElement
-{
-    // Override: treat Header as templated Element content instead of plain text.
-    public Element? Header { get; init; }
-}
+[GenerateReactorWrapper(typeof(SettingsCard))]
+[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]
+public sealed partial record SettingsCardElement;
+// → SettingsCard(header: "Wi-Fi") or SettingsCard(headerContent: HStack(...))
 ```
 
 **Selection opt-out / opt-in is per-target on the attribute:**
@@ -439,8 +440,13 @@ multiple providers need explicit registration when XAML metadata is required.
 `REACTORGEN016` warns when visible candidates cannot be selected safely; no warning is
 issued merely because a code-only library has none. Application subclasses are not
 provider candidates. Use `RegisterAssembly = false` and the existing provider-instance
-overload for custom registration. Descriptor-only and decorator generation retain their
-existing registration behavior and do not gain automatic metadata registration.
+overload for custom registration. Decorator generation does not register metadata.
+Descriptor-only generation registers nothing by default (its built-in WinUI targets need
+nothing); a third-party descriptor opts in with `[GenerateReactorDescriptor(..., RegisterAssembly = true)]`.
+A descriptor that sets neither value gets `REACTORGEN019` when its control's library has XAML metadata.
+When the wrapped control is a code-only subclass of a library control, the compilation's own or a
+referenced library's, the generator uses the nearest base type's library provider
+(covered by `WrapperMetadataRegistrationTests`).
 
 ## §10 Diagnostics
 
@@ -463,7 +469,7 @@ The generator emits `REACTORGEN001` when a target isn't a non-static `FrameworkE
 ## §13 Open questions
 
 1. For two-way inference, is `{Prop}Changed` a strong enough convention, or do we require `[WrapControlled]` to avoid surprises? (Q3)
-2. Should `object`-typed props (`Header`, `Description`) accept a Reactor `Element` (templated content) in addition to text? Toolkit `Header` is often a control.
+2. Should `object`-typed props (`Header`, `Description`) accept a Reactor `Element` (templated content) in addition to text? Toolkit `Header` is often a control. **Resolved: yes**: `[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]` takes an element and falls back to a native string (issue #1505).
 3. How do we want shipped `*.Reactor` companion packages to version against the control library they wrap?
 4. Do we surface a `mur` CLI command to scaffold the annotation + sample for a given control?
 5. Resolved: yes — the partial-fill model (Q2) means authors can override a single generated entry by declaring it in their own partial, and the generator skips members it sees already written.
@@ -633,7 +639,7 @@ Gate eligibility on the **43/75 parity-audit PASS set**, migrate control-by-cont
 - **Build-order / generator-on-core** — **RESOLVED (P5.3).** The generator runs as an analyzer on `src/Reactor` with no cycle (it has no runtime dependency on Reactor; it only emits source). Empirically validated: `src/Reactor` builds clean once the generator's emitted attribute XML docs were fixed (`<paramref>`→`<c>`, CS1734).
 - **IVT attribute collision** — **RESOLVED (P5.31).** Originally the generator emitted the `internal` marker attributes via `RegisterPostInitializationOutput` into *every* compilation that ran it. Because `src/Reactor` also runs the generator, those copies landed in `Reactor.dll` and then leaked through `InternalsVisibleTo` into friend assemblies that *also* run the generator (`Reactor.AppTests.Host`), where the locally generated copy collided with the IVT-imported one — **CS0436**. This was latent in Debug (C# prefers the current-assembly type and emits only a *warning*, so consumers appeared to "build clean"), but it **broke ADO Release builds**, where `TreatWarningsAsErrors` promotes the warning to an error. **Fix:** the attributes were moved out of the generator into a single dedicated assembly, **`src/Reactor.Wrappers.Abstractions`** (public types in `Microsoft.UI.Reactor.Wrappers`), referenced by every consumer; the generator no longer emits them. With exactly one definition there is no duplicate to collide. The assembly is `IsPackable=false` but its DLL is bundled into the `Microsoft.UI.Reactor` package's `lib/` (via a `BuildOutputInPackage` target in `Reactor.csproj`), so it ships without a separate package and flows transitively to in-repo consumers. (The earlier feared code was **CS0436**, not CS0433 — a *source-vs-metadata* collision, not metadata-vs-metadata.)
 - **Per-control test coupling** — the **decision for each migration.** Controls whose hand-written class is referenced *by name* in tests block clean deletion: (a) the 10 hand-coded handlers are `new`-ed in Spec-047 port tests (e.g. `new BorderHandler()`), and (b) `BuiltInHandlerBootstrap.cs` names every built-in's handler. (b) is the expected sync point (its own header says "keep in sync") — updating a migrated control's line to `RunClassConstructor(typeof(XxxElement).TypeHandle)` is infrastructure, not a coverage change. (a) is a real blocker: those controls must keep the hand-written handler as dead code, or accept a minimal port-test edit. **Prefer descriptor-backed, port-test-free controls first.**
-- **`RegisterControlAssembly` headless throw** — **RESOLVED (P5.3).** The issue-#142 control-assembly registration in the generated static cctor throws for built-in WinUI assemblies in a headless host; descriptor-only mode omits it (built-ins already have XAML metadata).
+- **`RegisterControlAssembly` headless throw** — **RESOLVED (P5.3).** The issue-#142 control-assembly registration in the generated static cctor throws for built-in WinUI assemblies in a headless host; descriptor-only mode omits it by default (built-ins already have XAML metadata); a third-party descriptor opts in with `RegisterAssembly = true` (§9).
 - **dp-ClearValue vs the record's type** — **RESOLVED (P5.3).** Auto-discovery would route a dp-backed prop through `Optional<T>` + ClearValue, mismatching the existing record's `T?` and the built-in's `OneWayConditional`; descriptor-only mode suppresses the dp channel.
 
 ### §15.8 The parity ceiling and the `[WrapManual]` escape hatch
