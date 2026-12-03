@@ -335,7 +335,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // surfaces the Element? init prop (+ factory param, full-wrapper) and emits the
         // mount/reconcile wiring otherwise hand-written as an .ImperativeBridged entry in
         // Customize (spec 058 §15 — e.g. TabView.TabStripHeader/Footer, SettingsCard.HeaderIcon).
-        // An IconElement-typed control property surfaces as IconData? instead (an icon slot).
+        // A control property typed exactly IconElement surfaces as IconData? instead (an icon slot).
         var elementSlots = new List<ElementSlotInfo>();
         var slotSymbol = compilation.GetTypeByMetadataName("Microsoft.UI.Reactor.Wrappers.WrapElementSlotAttribute");
         if (slotSymbol is not null)
@@ -368,8 +368,15 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     : slotControlProp is not null && IsIconSlotType(slotControlProp.Type);
                 var declareSlot = !descriptorOnly && declaredSlot is null;
                 var factoryParam = !descriptorOnly && (declaredSlot is null || declaredSlot.Value.Settable);
+                // The factory parameter takes the declared type, so a narrower one (a custom icon
+                // element record, a single IconData kind) still assigns.
+                string? declaredSlotType = declaredSlot is { Type: var dt }
+                    ? dt.IsReferenceType
+                        ? dt.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "?"
+                        : dt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+                    : null;
                 elementSlots.Add(new ElementSlotInfo(sp, controlProp, slotTypeFqn, textProp, declareText,
-                    FindDependencyPropertyMember(control, controlProp), icon, declareSlot, factoryParam));
+                    FindDependencyPropertyMember(control, controlProp), icon, declareSlot, factoryParam, declaredSlotType));
             }
         }
         // Keep both the element-facing name and the target control property out of value-prop
@@ -1059,11 +1066,14 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     private const string IconDataFqn = "global::Microsoft.UI.Reactor.Core.IconData";
     private const string WinUIIconElementFqn = "global::Microsoft.UI.Xaml.Controls.IconElement";
 
-    // An icon slot surfaces a control property typed IconElement (or a subclass) as IconData,
-    // mounted through Factories.Icon. Explicit [WrapElementSlot]s call this today; slots the
-    // generator detects on its own (issue #1797) are meant to use the same test.
+    // An icon slot surfaces a control property typed exactly IconElement as IconData, mounted
+    // through Factories.Icon. A property typed as a concrete icon (FontIcon, SymbolIcon, …) stays
+    // an element slot: it cannot hold every IconData kind, and the generated cast would throw for
+    // the others. Explicit [WrapElementSlot]s call this today; slots the generator detects on its
+    // own (issue #1797) are meant to use the same test.
     private static bool IsIconSlotType(ITypeSymbol controlPropertyType) =>
-        DerivesFrom(controlPropertyType, WinUIIconElementFqn);
+        controlPropertyType.WithNullableAnnotation(NullableAnnotation.NotAnnotated)
+            .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == WinUIIconElementFqn;
 
     // Name-based so it works whether the type comes from the real assembly or a test stub.
     private static bool DerivesFrom(ITypeSymbol type, string baseFqn)
@@ -2012,7 +2022,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 if (slot.FactoryParam)
                 {
                     var arg = CamelEscaped(slot.Name);
-                    factoryParams.Add($"{(slot.Icon ? IconData : Element)}? {arg} = null");
+                    factoryParams.Add($"{slot.DeclaredType ?? (slot.Icon ? IconData : Element) + "?"} {arg} = null");
                     assigns.Add($"{slot.Name} = {arg}");
                 }
                 if (slot.DeclareText)
@@ -2131,10 +2141,11 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     // TextProp names the sibling string written while the slot is null; DeclareText says
     // the generator declares it (full-wrapper mode, not author-declared). Icon says the slot
     // holds IconData mounted through Factories.Icon; DeclareSlot says the generator declares
-    // the slot member, and FactoryParam that the factory takes it.
+    // the slot member, and FactoryParam that the factory takes it, typed DeclaredType when the
+    // record declares the member.
     private sealed record ElementSlotInfo(string Name, string ControlProp, string? ControlPropTypeFqn,
         string? TextProp = null, bool DeclareText = false, string? ClearDp = null,
-        bool Icon = false, bool DeclareSlot = true, bool FactoryParam = true);
+        bool Icon = false, bool DeclareSlot = true, bool FactoryParam = true, string? DeclaredType = null);
 
     private sealed record WrapperModel(string? HintName, string? Source, Diagnostic? Diagnostic)
     {

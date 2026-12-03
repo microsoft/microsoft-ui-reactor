@@ -205,9 +205,11 @@ internal static class WrapElementSlotFixtures
             H.Check("WrapElementSlot_Icon_PatchedInPlace",
                 card.HeaderIcon is FontIcon { Glyph: "\uE702" } font1 && ReferenceEquals(font0, font1));
 
-            // Equal data on a re-render (the header still changes) keeps the mounted icon.
+            // Equal data on a re-render (the header still changes) keeps the mounted icon. The
+            // generator's equal-data skip and PatchIcon both keep it, so the skip itself is
+            // pinned by the generator unit tests, not here.
             await Advance();
-            H.Check("WrapElementSlot_Icon_EqualDataKept",
+            H.Check("WrapElementSlot_Icon_IdentityKeptOnRerender",
                 ReferenceEquals(card.HeaderIcon, font0) && card.Header as string == "card-2");
 
             await Advance();

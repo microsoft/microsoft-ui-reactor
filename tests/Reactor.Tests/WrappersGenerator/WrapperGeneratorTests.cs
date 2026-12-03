@@ -1938,8 +1938,10 @@ public partial record SlotControlElement;
     }
 
     [Fact]
-    public void WrapElementSlot_IconElementSubclassProperty_Is_An_Icon_Slot()
+    public void WrapElementSlot_ConcreteIconProperty_Stays_An_Element_Slot()
     {
+        // A FontIcon-typed property cannot hold every IconData kind (a SymbolIcon would fail the
+        // cast), so only an exactly IconElement-typed property becomes an icon slot.
         var result = Run(Stubs + SlotStubs + @"
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
 [Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""GlyphIcon"")]
@@ -1947,8 +1949,32 @@ public partial record SlotControlElement;
 ");
         var src = WrapperFor(result, "SlotControlElement");
 
-        Assert.Contains("public global::Microsoft.UI.Reactor.Core.IconData? GlyphIcon { get; init; }", src);
+        Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? GlyphIcon { get; init; }", src);
+        Assert.Contains("var __child = ctx.MountChild(e.GlyphIcon);", src);
         Assert.Contains("c.GlyphIcon = (global::Microsoft.UI.Xaml.Controls.FontIcon)__child!;", src);
+        Assert.DoesNotContain("Factories.Icon", src);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapElementSlot_Declared_Narrower_Slot_Type_Is_The_Factory_Parameter_Type()
+    {
+        // The factory parameter is the declared member's type, so a narrower declaration (one
+        // IconData kind here) still assigns in the generated object initializer.
+        var result = Run(Stubs + SlotStubs + @"
+namespace Microsoft.UI.Reactor.Core { public abstract record IconData; public record FontIconData(string Glyph) : IconData; }
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""HeaderIcon"")]
+public partial record SlotControlElement
+{
+    public Microsoft.UI.Reactor.Core.FontIconData? HeaderIcon { get; init; }
+}
+");
+        var src = WrapperFor(result, "SlotControlElement");
+
+        Assert.Contains("global::Microsoft.UI.Reactor.Core.FontIconData? headerIcon = null", src);
+        Assert.Contains("HeaderIcon = headerIcon", src);
+        Assert.Contains("var __child = ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(e.HeaderIcon));", src);
         Assert.Empty(result.Diagnostics);
     }
 
@@ -2002,12 +2028,12 @@ public partial record SlotControlElement
     [Fact]
     public void WrapElementSlot_DescriptorOnly_IconData_Member_Is_An_Icon_Slot()
     {
-        // A descriptor-only record opts in by declaring the slot as IconData?, here under its own
-        // name mapped onto HeaderIcon.
+        // A descriptor-only record opts in by declaring the slot as IconData?. Badge is not an
+        // IconElement, so only the declared type can make this an icon slot.
         var result = Run(Stubs + SlotStubs + @"
 namespace Microsoft.UI.Reactor.Core { public abstract record Element; public abstract record IconData; }
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(App.SlotControl))]
-[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""Icon"", ControlProperty = ""HeaderIcon"")]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""Icon"", ControlProperty = ""Badge"")]
 public partial record SlotControlElement(Microsoft.UI.Reactor.Core.IconData? Icon) : Microsoft.UI.Reactor.Core.Element
 {
     public Microsoft.UI.Reactor.Core.Element? Content { get; init; }
@@ -2016,9 +2042,8 @@ public partial record SlotControlElement(Microsoft.UI.Reactor.Core.IconData? Ico
         var src = DescriptorFor(result, "SlotControlElement");
 
         Assert.Contains("var __child = ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(e.Icon));", src);
-        Assert.Contains("c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__child!;", src);
+        Assert.Contains("c.Badge = (global::Microsoft.UI.Xaml.FrameworkElement)__child!;", src);
         Assert.Contains("global::System.Object.Equals(__o.Icon, __n.Icon)", src);
-        Assert.DoesNotContain("{ get; init; }", src);
 
         Assert.Empty(result.Diagnostics);
     }

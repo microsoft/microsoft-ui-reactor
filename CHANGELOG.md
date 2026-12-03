@@ -42,7 +42,7 @@ Conventions for contributors:
   is now `IconData?` on the record and factory, so callers write `headerIcon: FontIcon("\uE701")`
   instead of `headerIcon: Icon(FontIcon("\uE701"))`. The generator mounts `Icon(data)` with the
   slot's usual in-place reconcile, ownership and release rules, and equal icon data keeps the
-  mounted icon. A slot member the record declares decides the type, so a full wrapper that needs a
+  mounted icon. A property typed as a concrete icon such as `FontIcon` stays an element slot. A slot member the record declares decides the type, so a full wrapper that needs a
   custom icon element declares `public Element? HeaderIcon { get; init; }`, and a
   `[GenerateReactorDescriptor]` record opts in by declaring it `IconData?`. Existing full wrappers
   that passed an element to an `IconElement` slot need one of the two changes.

@@ -207,7 +207,7 @@ namespace Microsoft.UI.Reactor.Wrappers
     /// <c>Header</c> and an element <c>HeaderContent</c> that both write <c>Header</c>) sets
     /// <see cref="TextProperty"/>: the element wins when present, otherwise the text is written as a native
     /// string, so the control keeps its own string-only behavior (automation names, text styling).</para>
-    /// <para><b>Icon slots.</b> When the control property is an <c>IconElement</c> (or derives from it), the
+    /// <para><b>Icon slots.</b> When the control property is typed exactly <c>IconElement</c>, the
     /// slot is an <c>IconData?</c> instead, so callers pass <c>FontIcon("\uE701")</c> or <c>SymbolIcon("Home")</c>
     /// directly. The generator mounts <c>Factories.Icon(data)</c> into the property with the same in-place
     /// reconcile, ownership and release rules; equal icon data leaves the mounted icon alone. To mount a custom
