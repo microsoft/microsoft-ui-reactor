@@ -3826,17 +3826,6 @@ Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
 
-### record ModifiedElement
-new(Element Inner, ElementModifiers WrappedModifiers)
-Element Inner { get; init; }
-ElementModifiers WrappedModifiers { get; init; }
-Deconstruct(ref Element Inner, ref ElementModifiers WrappedModifiers) → void
-Equals(Element other) → bool
-Equals(ModifiedElement other) → bool
-Equals(object obj) → bool
-GetHashCode() → int
-ToString() → string
-
 ### class Mutation<TInput, TResult>
 Exception Error { get; }
 TResult LastResult { get; }

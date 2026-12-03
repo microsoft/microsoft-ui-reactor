@@ -384,14 +384,6 @@ public class OwnPropsEqualTests
         Assert.True(Element.OwnPropsEqual(a, b));
     }
 
-    [Fact]
-    public void ModifiedElement_AlwaysEqual()
-    {
-        var a = new ModifiedElement(new EmptyElement(), new ElementModifiers());
-        var b = new ModifiedElement(new EmptyElement(), new ElementModifiers { Margin = new Thickness(4) });
-        Assert.True(Element.OwnPropsEqual(a, b));
-    }
-
     // ────────────────────────────────────────────────────────────────────
     // TitleBar / Popup — explicit own-props (Title, Subtitle, button flags,
     // IsOpen) drive visible chrome state, so this arm matters

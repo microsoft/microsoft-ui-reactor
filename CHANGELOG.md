@@ -359,6 +359,14 @@ Conventions for contributors:
 
 ### Removed
 
+- **`ModifiedElement` is removed (issue #1819).** It was a wrapper record kept for code written
+  before modifiers were stored on the element, and nothing in Reactor has produced it since
+  before the first preview. The fluent modifiers (`.Margin()`, `.Background()`, `.OnMount()` and
+  the rest) already store modifiers on `Element.Modifiers`, so only code that built one by hand
+  breaks. Replace `new ModifiedElement(inner, mods)` with the fluent modifiers, or with
+  `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
+  source publishing and keyed-list diagnostics no longer look through the wrapper.
+
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
   the pool clears a control when it is returned, and the next mount and every update run the
@@ -393,8 +401,7 @@ Conventions for contributors:
   unrelated update switched to the record brush. Removing the modifier cleared the property even
   while the record still declared a brush, and setting the record to `null` left the old brush in
   place. A hover state now exits to whichever brush wins, and keeps showing while a removed
-  modifier hands the property to the record. The same holds, for these and a `Border`'s
-  `Background`, when the modifier sits on a legacy `ModifiedElement` wrapper.
+  modifier hands the property to the record.
 
 - **Reusing a brush instance no longer leaves a hover brush on screen, or lets a `Border`'s record
   `Background` replace its `.Background(brush)` modifier (issue #1780).** The modifier apply arms
@@ -541,8 +548,8 @@ Conventions for contributors:
 - `.LayoutAnimation()` uses linear easing for position and optional size changes in
   non-spring mode (#1652).
 
-- **Unmount clears a `.Ref` declared on a keyed `Memo` or a `ModifiedElement` (issue #1659).** Those
-  layers mount no control of their own, so the ref points at the control their child mounted, and
+- **Unmount clears a `.Ref` declared on a keyed `Memo` (issue #1659).** A keyed Memo
+  mounts no control of its own, so the ref points at the control its child mounted, and
   unmount only cleared refs declared on that control's own element and its decorators. The ref kept
   pointing at the control after it left the tree, and after an unrelated element rented it from the
   pool. Unmount now clears every ref the reconciler pointed at the control, whichever layer declared
@@ -550,7 +557,7 @@ Conventions for contributors:
 
 - **An exit `.Transition()` declared on a keyed `Memo(key, …)` now plays when the Memo is removed or
   its key changes (issues #1663 and #1665).** The control used to leave the tree at once, while the
-  same exit declared on the element itself, or on the element a `ModifiedElement` wraps, kept it
+  same exit declared on the element itself kept it
   until the exit finished. A Memo that adds or drops its exit on a render that keeps its key is
   honoured too.
 
