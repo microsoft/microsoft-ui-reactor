@@ -29,10 +29,13 @@ public class WrapperMetadataRegistrationTests
         """;
 
     private static CSharpCompilation Compilation(string name, string source, params MetadataReference[] libraries) =>
+        Compilation(name, source, OutputKind.DynamicallyLinkedLibrary, libraries);
+
+    private static CSharpCompilation Compilation(string name, string source, OutputKind kind, params MetadataReference[] libraries) =>
         CSharpCompilation.Create(name,
             [CSharpSyntaxTree.ParseText("using System;\n" + source, ParseOptions)],
             References.AddRange(libraries),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+            new CSharpCompilationOptions(kind, nullableContextOptions: NullableContextOptions.Enable));
 
     private static MetadataReference Library(string name, string providers)
     {
@@ -52,11 +55,14 @@ public class WrapperMetadataRegistrationTests
         return MetadataReference.CreateFromImage(stream.ToArray());
     }
 
-    private static GeneratorDriverRunResult Run(string source, params MetadataReference[] libraries)
+    private static GeneratorDriverRunResult Run(string source, params MetadataReference[] libraries) =>
+        Run(source, OutputKind.DynamicallyLinkedLibrary, libraries);
+
+    private static GeneratorDriverRunResult Run(string source, OutputKind kind, params MetadataReference[] libraries)
     {
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
             generators: [new WrapperGenerator().AsSourceGenerator()], parseOptions: ParseOptions);
-        driver = driver.RunGeneratorsAndUpdateCompilation(Compilation("Consumer", source, libraries), out var output, out _);
+        driver = driver.RunGeneratorsAndUpdateCompilation(Compilation("Consumer", source, kind, libraries), out var output, out _);
         Assert.Empty(output.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error));
         return driver.GetRunResult();
     }
@@ -147,7 +153,7 @@ public class WrapperMetadataRegistrationTests
         var result = Run("""
             [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Custom.TestControl), RegisterAssembly = false)]
             public partial record TestElement;
-            [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(Custom.TestControl))]
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(Custom.TestControl), RegisterAssembly = false)]
             public partial record DescriptorElement : Microsoft.UI.Reactor.Core.Element
             {
                 public Action<Custom.TestControl>[] Setters { get; init; } = [];
@@ -156,6 +162,48 @@ public class WrapperMetadataRegistrationTests
 
         Assert.All(result.GeneratedTrees, tree => Assert.DoesNotContain("RegisterControlAssembly",
             tree.GetText(TestContext.Current.CancellationToken).ToString()));
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void DescriptorOnly_WithoutRegisterAssembly_WarnsForAThirdPartyLibraryWithMetadata()
+    {
+        var result = Run("""
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(Lib.TestControl))]
+            public partial record DescriptorElement : Microsoft.UI.Reactor.Core.Element
+            {
+                public Action<Lib.TestControl>[] Setters { get; init; } = [];
+            }
+            """, Library("Lib", "public class Provider " + ProviderBody));
+
+        Assert.DoesNotContain("RegisterControlAssembly", Descriptor(result, "DescriptorElement"));
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("REACTORGEN019", diagnostic.Id);
+        Assert.Contains("'Lib'", diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public void SubclassOfAWinUIControl_ProbesOnlyItsOwnAssembly()
+    {
+        // The base walk stops at WinUI, whose metadata is always loaded, so a local subclass of a
+        // WinUI control keeps the tolerant probe of its own assembly and gets no warning.
+        var result = Run("""
+            internal sealed class LocalControl : Microsoft.UI.Xaml.Controls.Control {}
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(LocalControl), RegisterAssembly = true)]
+            public partial record DescriptorElement : Microsoft.UI.Reactor.Core.Element
+            {
+                internal Action<LocalControl>[] Setters { get; init; } = [];
+            }
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(LocalControl))]
+            public partial record QuietElement : Microsoft.UI.Reactor.Core.Element
+            {
+                internal Action<LocalControl>[] Setters { get; init; } = [];
+            }
+            """);
+
+        var source = Descriptor(result, "DescriptorElement");
+        Assert.Contains("TryRegisterControlAssembly(typeof(global::LocalControl).Assembly)", source);
+        Assert.DoesNotContain("RegisterControlAssembly(new ", source);
         Assert.Empty(result.Diagnostics);
     }
 
@@ -192,8 +240,30 @@ public class WrapperMetadataRegistrationTests
 
         var source = Descriptor(result, "DescriptorElement");
         Assert.Contains("RegisterControlAssembly(new global::Lib.Provider())", source);
-        Assert.DoesNotContain("TryRegisterControlAssembly", source);
+        // A class library's own XAML provider is emitted after the generator runs, so its
+        // assembly is still probed.
+        Assert.Contains("TryRegisterControlAssembly(typeof(global::LocalControl).Assembly)", source);
         Assert.Contains("internal static readonly", source);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void SourceSubclass_InAnApp_RegistersOnlyTheBaseLibrarysProvider()
+    {
+        // An app's own provider is registered by its Application, so only the base library's is added.
+        var result = Run("""
+            internal sealed class LocalControl : Lib.TestControl {}
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(LocalControl), RegisterAssembly = true)]
+            public partial record DescriptorElement : Microsoft.UI.Reactor.Core.Element
+            {
+                internal Action<LocalControl>[] Setters { get; init; } = [];
+            }
+            public static class Program { public static void Main() {} }
+            """, OutputKind.WindowsApplication, Library("Lib", "public class Provider " + ProviderBody));
+
+        var source = Descriptor(result, "DescriptorElement");
+        Assert.Contains("RegisterControlAssembly(new global::Lib.Provider())", source);
+        Assert.DoesNotContain("TryRegisterControlAssembly", source);
         Assert.Empty(result.Diagnostics);
     }
 
@@ -242,11 +312,18 @@ public class WrapperMetadataRegistrationTests
             [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Slots.BannerControl), RegisterAssembly = false)]
             [Microsoft.UI.Reactor.Wrappers.WrapElementSlot("BannerContent", ControlProperty = "Banner", TextProperty = "BannerText")]
             public partial record BannerElement;
-            """, Library("Slots", "public class BannerControl : Microsoft.UI.Xaml.Controls.Control { public object? Banner { get; set; } }"));
+            """, Library("Slots", """
+                public class BannerControl : Microsoft.UI.Xaml.Controls.Control
+                {
+                    public static Microsoft.UI.Xaml.DependencyProperty BannerProperty { get; } = null!;
+                    public object? Banner { get; set; }
+                }
+                """));
 
         var source = Wrapper(result, "BannerElement");
         Assert.Contains("public string? BannerText { get; init; }", source);
         Assert.Contains("string? bannerText = null", source);
+        Assert.Contains("c.ClearValue(global::Slots.BannerControl.BannerProperty)", source);
         Assert.Empty(result.Diagnostics);
     }
 

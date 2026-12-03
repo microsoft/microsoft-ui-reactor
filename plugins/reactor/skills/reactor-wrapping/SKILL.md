@@ -169,8 +169,9 @@ missing/not-settable — set `ControlProperty=`) · `…014` (WrapElementSlot co
 property not `UIElement`-assignable) · `…015` (WrapElementSlot slot or text name not a valid
 identifier) · `…016` (XAML metadata provider needs explicit registration) · `…017`
 (WrapElementSlot `TextProperty` on a control property that is not `object`) · `…018`
-(WrapElementSlot `TextProperty` not a separate `string` member). Run `mur check <path>` — it surfaces these
-with skill pointers.
+(WrapElementSlot `TextProperty` not a separate `string` member) · `…019` (a descriptor for a
+third-party control with XAML metadata doesn't set `RegisterAssembly`). They surface as build
+diagnostics, including under `mur check <path>`.
 
 ## When to drop to a hand-written descriptor
 

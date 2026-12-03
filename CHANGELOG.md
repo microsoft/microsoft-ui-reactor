@@ -31,11 +31,13 @@ Conventions for contributors:
 - **Wrapper generator: text-or-element slots and descriptor-mode metadata registration (spec 058).**
   `[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]` writes the
   string while the element is null, so an `object` property such as a Toolkit `Header` keeps its
-  native string behavior (`REACTORGEN017` rejects a non-`object` target, `REACTORGEN018` a missing
-  or non-`string` text member). `[GenerateReactorDescriptor(..., RegisterAssembly = true)]` registers
-  a third-party control's XAML metadata, including for a library's own subclass of that control. A
-  descriptor for a non-public control is generated `internal`, and a nullable `Items` record member
-  maps to an empty list (issue #1505).
+  native string behavior (`REACTORGEN017` rejects a non-`object` target, `REACTORGEN018` a
+  non-`string` text member, one that is the slot itself, or an undeclared one on a descriptor-only
+  record). `[GenerateReactorDescriptor(..., RegisterAssembly = true)]` registers a third-party
+  control's XAML metadata, including for a library's own subclass of that control, and
+  `REACTORGEN019` warns when such a descriptor sets neither value. A descriptor for a non-public
+  control is generated `internal`, and a nullable `Items` record member maps to an empty list
+  (issue #1505).
 
 - **`.TransformOrigin(x, y)` sets a size-relative pivot for `.Scale()` and `.Rotation()` (spec 066
   §8, issue #773).** `(0.5f, 0.5f)` is the centre. The pivot is a compositor expression on the
