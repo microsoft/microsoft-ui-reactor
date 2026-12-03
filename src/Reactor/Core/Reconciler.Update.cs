@@ -637,6 +637,11 @@ public sealed partial class Reconciler
         if (rewritesBackground && applyNew?.Background is { } rewrittenBackground
             && (newEl.InteractionStates is not null || outerRetainsInteractionStates) && target is FrameworkElement backgroundFe)
             InteractionStateApplier.KeepActiveBackground(backgroundFe, rewrittenBackground);
+        // A layer above dropped Background: a Border's descriptor writes its record brush only when that
+        // changes, so it goes back on here, winning over this layer's own modifier as it does at mount.
+        if (layersAbove.Old?.Background is not null && layersAbove.New?.Background is null
+            && newEl is BorderElement { Background: { } recordBackground } && target is WinUI.Border recordBorder)
+            recordBorder.Background = recordBackground;
         if (target is FrameworkElement dragFe)
             ApplyDragAttached(dragFe, newEl.GetAttached<DragAttached>());
         // Issue #1262 — re-bind (or withdraw) the attached verdict. The old element is
@@ -758,9 +763,9 @@ public sealed partial class Reconciler
             _sharedLayersAbove = savedLayersAbove;
             _sharedLayerOwn = savedLayerOwn;
             _sharedLayersBelow = modifierParent is null ? savedLayersBelow
-                : UnionDeclared(savedLayersBelow, UnionDeclared(declaredBelow, modifiers));
+                : UnionDeclared(savedLayersBelow, UnionDeclared(declaredBelow, DeclaredWithRecordBackground(newEl, modifiers)));
             _sharedLayersBelowOld = modifierParent is null ? savedLayersBelowOld
-                : UnionDeclared(savedLayersBelowOld, UnionDeclared(declaredBelowOld, oldModifiers));
+                : UnionDeclared(savedLayersBelowOld, UnionDeclared(declaredBelowOld, DeclaredWithRecordBackground(oldEl, oldModifiers)));
             _sharedFamiliesSkippedBelow = modifierParent is null ? savedFamiliesSkippedBelow
                 : savedFamiliesSkippedBelow | _sharedFamiliesSkippedBelow;
             // BorderElement's descriptor writes Background from its record and its own (unmasked) modifier.

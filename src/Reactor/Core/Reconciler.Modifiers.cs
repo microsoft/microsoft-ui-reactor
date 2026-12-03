@@ -191,6 +191,13 @@ public sealed partial class Reconciler
     private (ElementModifiers? Old, ElementModifiers? New) SharedLayersDeclared() =>
         (UnionDeclared(_sharedLayersAbove.Old, _sharedLayerOwn.Old), UnionDeclared(_sharedLayersAbove.New, _sharedLayerOwn.New));
 
+    // A Border's record Background writes the same property as a Background modifier (its descriptor writes
+    // the record, else the modifier), so the layer above counts it as declared underneath and never clears it.
+    private static ElementModifiers? DeclaredWithRecordBackground(Element element, ElementModifiers? modifiers) =>
+        element is BorderElement { Background: { } record } && modifiers?.Background is null
+            ? (modifiers ?? s_noModifiers) with { Background = record }
+            : modifiers;
+
     /// <summary>
     /// A shared layer that took the shallow skip still reports the composite families it declares, and
     /// those of every layer it wraps on the same control (a decorator's target, or a keyed Memo's body

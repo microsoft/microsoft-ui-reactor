@@ -325,6 +325,31 @@ internal static class LayeredModifierPrecedenceFixture
             Run("NoTargetModifier", static b => b);
             Run("TargetModifier", static b => b.Background(Brushes[0]));
 
+            // The wrapper drops its Background while the Border's record brush stays: the record brush shows again,
+            // over the Border's own modifier too, as a fresh mount does.
+            void Dropped(string name, Func<Element, Element> inner)
+            {
+                Element Render(int i)
+                {
+                    Element wrapper = Flyout(inner(Border(TextBlock("child")) with { Background = Brushes[1] }), TextBlock("flyout"));
+                    return i == 0 ? wrapper.Background(Brushes[2]) : wrapper;
+                }
+                using var reconciler = new Reconciler();
+                var initial = Render(0);
+                var border = (WinUI.Border)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    var mounted = ColorOf(border.Background);
+                    reconciler.Update(initial, Render(1), border, static () => { });
+                    H.Check($"LayeredPrecedence_WrapperDropsBackgroundOverBorderRecord_{name}",
+                        mounted == Brushes[2].Color.ToString() && ColorOf(border.Background) == Brushes[1].Color.ToString(),
+                        $"mounted={mounted} updated={ColorOf(border.Background)}");
+                }
+                finally { reconciler.UnmountChild(border); }
+            }
+            Dropped("NoTargetModifier", static b => b);
+            Dropped("TargetModifier", static b => b.Background(Brushes[0]));
+
             // While the wrapper's hover background shows, it stays, and leaving the state shows the wrapper's brush.
             var orange = new SolidColorBrush(Microsoft.UI.Colors.Orange);
             static Element Target(int i) => i == 0 ? Border(TextBlock("child")) : Border(TextBlock("child")) with { Background = Brushes[1] };
