@@ -456,6 +456,14 @@ public sealed partial class Reconciler
                 && entry is V1Protocol.V1HandlerAdapter<CanvasElement, WinUI.Canvas> canvasAdapter
                 && canvasAdapter.IsBackedByDescriptor(CanvasElement.Descriptor))
                 InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(canvas, background);
+            // Issue #1784: a layer above dropped Background. The Border's descriptor writes its fallback (its
+            // modifier, else its record) only when that changes, so it goes back on here, before setters run, or
+            // becomes the brush a showing state's exit restores.
+            if (layersAbove.Old?.Background is not null && layersAbove.New?.Background is null
+                && control is WinUI.Border droppedBorder && newEl is BorderElement { Background: { } record } droppedRecordBorder
+                && entry is V1Protocol.V1HandlerAdapter<BorderElement, WinUI.Border> droppedAdapter
+                && droppedAdapter.IsBackedByDescriptor(BorderElement.Descriptor))
+                InteractionStateApplier.WriteNormalBackground(droppedBorder, droppedRecordBorder.Modifiers?.Background ?? record);
             if (oldForeground is not null || foreground is not null || refreshesRestoreValues)
                 foregroundUpdate = ForegroundModifier.PrepareUpdate(entry, control, oldEl, newEl, oldForeground, foreground,
                     refreshesRestoreValues);
@@ -637,11 +645,6 @@ public sealed partial class Reconciler
         if (rewritesBackground && applyNew?.Background is { } rewrittenBackground
             && (newEl.InteractionStates is not null || outerRetainsInteractionStates) && target is FrameworkElement backgroundFe)
             InteractionStateApplier.KeepActiveBackground(backgroundFe, rewrittenBackground);
-        // A layer above dropped Background: a Border's descriptor writes its record brush only when that
-        // changes, so it goes back on here, winning over this layer's own modifier as it does at mount.
-        if (layersAbove.Old?.Background is not null && layersAbove.New?.Background is null
-            && newEl is BorderElement { Background: { } recordBackground } && target is WinUI.Border recordBorder)
-            recordBorder.Background = recordBackground;
         if (target is FrameworkElement dragFe)
             ApplyDragAttached(dragFe, newEl.GetAttached<DragAttached>());
         // Issue #1262 — re-bind (or withdraw) the attached verdict. The old element is

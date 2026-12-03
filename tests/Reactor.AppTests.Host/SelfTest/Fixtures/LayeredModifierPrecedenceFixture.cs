@@ -325,9 +325,9 @@ internal static class LayeredModifierPrecedenceFixture
             Run("NoTargetModifier", static b => b);
             Run("TargetModifier", static b => b.Background(Brushes[0]));
 
-            // The wrapper drops its Background while the Border's record brush stays: the record brush shows again,
-            // over the Border's own modifier too, as a fresh mount does.
-            void Dropped(string name, Func<Element, Element> inner)
+            // The wrapper drops its Background while the Border's record brush stays: the Border's own fallback shows
+            // again (its modifier, else its record), as a fresh mount does.
+            void Dropped(string name, Func<Element, Element> inner, SolidColorBrush expected)
             {
                 Element Render(int i)
                 {
@@ -342,13 +342,38 @@ internal static class LayeredModifierPrecedenceFixture
                     var mounted = ColorOf(border.Background);
                     reconciler.Update(initial, Render(1), border, static () => { });
                     H.Check($"LayeredPrecedence_WrapperDropsBackgroundOverBorderRecord_{name}",
-                        mounted == Brushes[2].Color.ToString() && ColorOf(border.Background) == Brushes[1].Color.ToString(),
+                        mounted == Brushes[2].Color.ToString() && ColorOf(border.Background) == expected.Color.ToString(),
                         $"mounted={mounted} updated={ColorOf(border.Background)}");
                 }
                 finally { reconciler.UnmountChild(border); }
             }
-            Dropped("NoTargetModifier", static b => b);
-            Dropped("TargetModifier", static b => b.Background(Brushes[0]));
+            Dropped("NoTargetModifier", static b => b, Brushes[1]);
+            Dropped("TargetModifier", static b => b.Background(Brushes[0]), Brushes[0]);
+
+            // The same while the wrapper's hover state shows, with the Border's record brush the hover brush itself:
+            // the hover stays, and leaving it shows the record brush, not the dropped wrapper brush.
+            {
+                var hover = new SolidColorBrush(Microsoft.UI.Colors.Orange);
+                Element Render(int i)
+                {
+                    Element wrapper = Flyout(Border(TextBlock("child")) with { Background = hover }, TextBlock("flyout"));
+                    return (i == 0 ? wrapper.Background(Brushes[2]) : wrapper).InteractionStates(s => s.PointerOver(background: hover));
+                }
+                using var reconciler = new Reconciler();
+                var initial = Render(0);
+                var border = (WinUI.Border)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(border, true);
+                    reconciler.Update(initial, Render(1), border, static () => { });
+                    var during = ColorOf(border.Background);
+                    InteractionStateApplier.SimulatePointerOverForTests(border, false);
+                    H.Check("LayeredPrecedence_WrapperDropsBackgroundOverBorderRecord_HoverSharesRecordBrush",
+                        during == hover.Color.ToString() && ReferenceEquals(border.Background, hover),
+                        $"during={during} after={ColorOf(border.Background)}");
+                }
+                finally { reconciler.UnmountChild(border); }
+            }
 
             // While the wrapper's hover background shows, it stays, and leaving the state shows the wrapper's brush.
             var orange = new SolidColorBrush(Microsoft.UI.Colors.Orange);
