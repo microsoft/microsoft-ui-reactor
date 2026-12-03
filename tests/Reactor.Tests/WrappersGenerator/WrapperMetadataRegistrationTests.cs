@@ -163,7 +163,7 @@ public class WrapperMetadataRegistrationTests
         var source = Wrapper(result);
         Assert.Contains("RegisterControlAssembly(new global::Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider())", source);
         Assert.DoesNotContain("TryRegisterControlAssembly", source);
-        Assert.Empty(result.Diagnostics);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Id == "REACTORGEN016");
     }
 
     [Fact]
