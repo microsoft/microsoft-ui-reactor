@@ -131,8 +131,16 @@ Conventions for contributors:
   `[WrapElementSlot]` now reconciles, unmounts and clears only the child it put in the control
   property. A value written there by a `.Set(...)` setter or an `OnUnmount` callback is left alone,
   and the slot's own child is still torn down. A slot whose control property is a dependency
-  property is released with `ClearValue`, so a style value comes back, and unmount also releases
+  property is released without a null write, so a style value comes back, and unmount also releases
   the slot's own text and the null an `Empty()` element wrote.
+
+- **Wrapper generator: element slots restore the control's constructor default on release (spec
+  058, issue #1796).** A dependency-property-backed `[WrapElementSlot]` remembers the property's
+  local value from before its first write and puts it back when its element is removed or the
+  control unmounts, instead of clearing it. A default the control's constructor set locally, such
+  as the chevron some Toolkit versions give `SettingsCard.ActionIcon`, now comes back without a
+  hand-written subclass. With no local value the property is still cleared, so a style value shows.
+  A `null` slot means the control's default, and `Empty()` suppresses it.
 
 - ReactorGallery now looks closer to WinUI Gallery. Category labels are sentence case
   ("Date & time"), every card has an image, the nav uses WinUI Gallery's category glyphs, and

@@ -218,9 +218,10 @@ internal static class WrapElementSlotFixtures
             await Advance(); // 7: both unset
             H.Check("WrapElementSlot_Text_SuppressedTextNotReleased", control.Header as string == "t6");
 
-            await Advance(); // 8: text
+            await Advance(); // 8: text, written over the foreign "t6"
             await Advance(); // 9: unmount while showing the slot's own text
-            H.Check("WrapElementSlot_Text_UnmountRestoresDefault", control.Header as string == TextSlotControl.DefaultHeader);
+            // The slot gives back the local value it found when it wrote its text (issue #1796).
+            H.Check("WrapElementSlot_Text_UnmountRestoresFoundValue", control.Header as string == "t6");
         }
     }
 
