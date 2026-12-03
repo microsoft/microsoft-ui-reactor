@@ -10,7 +10,7 @@ namespace Microsoft.UI.Reactor.Tests.Tooling;
 /// <summary>Compiling positive and negative controls for issue #1058's source binding rules.</summary>
 public sealed class GallerySampleBindingTests
 {
-    // Full framework references validate fixtures; the detector itself uses only corlib and Uri.
+    // Full framework references validate fixtures; the detector uses selected runtime/Reactor metadata.
     // The bare-model comparison below separately pins lexical declaration identity without references.
     static readonly Lazy<MetadataReference[]> FrameworkReferences = new(() =>
         ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(global::System.IO.Path.PathSeparator)
@@ -127,6 +127,8 @@ public sealed class GallerySampleBindingTests
         { "nested-helper-call-context", """class P : Kit { object Body(string value) { object Capture()=>TextBlock(value); return Capture(); } object R() { var(a,s)=UseState("x"); var(b,t)=UseState("y"); return VStack(SampleCard("1",Body(a),"s"),SampleCard("2",Body(b),"s")); } }""", 0 },
         { "captured-helper-parameter", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(string value) { object Body()=>TextBlock(value); return SampleCard("1",Body(),"s"); } return VStack(Card(a),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
         { "params-argument", """class P : Kit { object R() { var(a,s)=UseState("x"); object Card(params object[] values)=>SampleCard("1",TextBlock(values),"s"); return VStack(Card("literal",a),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
+        { "named-helper-labels-control", """class P : Kit { object Body(int value)=>TextBlock(value); object R() { var(a,s)=UseState(1); var(b,t)=UseState(2); return VStack(SampleCard("1",Body(value:a),"s"),SampleCard("2",Body(value:b),"s")); } }""", 0 },
+        { "named-metadata-labels-control", """class P : Kit { object R() { var(a,s)=UseState(1); var(b,t)=UseState(2); return VStack(SampleCard("1",TextBlock(Math.Abs(value:a)),"s"),SampleCard("2",TextBlock(Math.Abs(value:b)),"s")); } }""", 0 },
         { "recursive-captured-slot", """class P : Kit { object R(bool again) { var(a,s)=UseState("x"); object Body()=>again?Body():TextBlock(a); return VStack(SampleCard("1",Body(),"s"),SampleCard("2",TextBlock(a),"s")); } }""", 1 },
     };
 
@@ -159,7 +161,7 @@ public sealed class GallerySampleBindingTests
     {
         Rules_UseTheDeclarationAtEachOccurrence("card", scenario, source, expected);
 
-        // Also exercise the real parser's missing-hook shape, using the same validated body.
+        // Also exercise a standalone page body: hook definitions come from Reactor metadata.
         var root = CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken)
             .GetRoot(TestContext.Current.CancellationToken);
         var render = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "R");
@@ -167,25 +169,102 @@ public sealed class GallerySampleBindingTests
             string.Concat(render.Body!.Statements.Select(statement => statement.ToFullString())));
     }
 
-    // A missing hook is intentional here, as in the real page parser. An error-typed argument
-    // permits unique-candidate recovery, but must not hide a different, definite call-site error.
-    [Theory]
-    [InlineData("Element Card(string value, string required) => SampleCard(\"1\", TextBlock(value), \"s\");", "Card(a)")]
-    [InlineData("Element Card(int number, string value) => SampleCard(\"1\", TextBlock(value), \"s\");", "Card(\"bad\", a)")]
-    [InlineData("Element Card(string value) => SampleCard(\"1\", TextBlock(value), \"s\");", "Card(missing: a)")]
-    [InlineData("Element Card(string value) => SampleCard(\"1\", TextBlock(value), \"s\");", "Card(value: a, value: a)")]
-    [InlineData("Element Card(ref string value) => SampleCard(\"1\", TextBlock(value), \"s\");", "Card(a)")]
-    [InlineData("Element Card(string value) => SampleCard(\"1\", TextBlock(value), \"s\"); Element Card(int value) => TextBlock(value);", "Card(a)")]
-    [InlineData("Element Card(params object[] value) => SampleCard(\"1\", TextBlock(value), \"s\");", "Card(value: a, value: a)")]
-    public void FailedHelperCalls_AreNotGuessed(string helper, string call)
+    public static TheoryData<string, int> ImplicitUsingCases => new()
     {
-        // Member methods can be overloaded; local functions cannot.
-        var source = $"class P : Component {{ {helper} public override Element Render() {{ " +
-            $"var (a, setA) = UseState(\"x\"); return VStack({call}, SampleCard(\"2\", TextBlock(a), \"s\")); }} }}";
-        var root = CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken)
-            .GetRoot(TestContext.Current.CancellationToken);
-        Assert.Empty(GallerySampleLintTests.CrossCardState(root));
+        { """class P { void R() { Func<string, Uri> parse = s => new(s); } }""", 1 },
+        { """class P { void R() { Func<string, Uri> parse = s => new("https://example.com"); } }""", 0 },
+        { """delegate Uri ParseUri(string value); class P { void R() { ParseUri parse = s => new(s); } }""", 1 },
+        { """namespace Other { public class Uri { public Uri(string value) {} } } class P { void R() { Func<string, Other.Uri> parse = s => new(s); } }""", 0 },
+    };
+
+    [Theory]
+    [MemberData(nameof(ImplicitUsingCases))]
+    public void UriTargets_BindWithoutExplicitSourceUsings(string source, int expected)
+    {
+        var root = CompilingImplicitUsingFixture(source);
+        Assert.Equal(expected, GallerySampleLintTests.RuntimeUriArguments(root).Count);
     }
+
+    [Fact]
+    public void SdkImplicitUsingNames_BindWithoutExplicitSourceUsings()
+    {
+        var root = CompilingImplicitUsingFixture("""
+            class P { void R() {
+             Dictionary<string, int> map = new();
+             var path = Path.Combine("a", "b");
+             var items = Enumerable.Empty<string>();
+             using var client = new HttpClient();
+             var cancellation = CancellationToken.None;
+             Task task = Task.CompletedTask;
+            } }
+            """);
+        var model = GallerySampleLintTests.BindingModel(root);
+        foreach (var name in new[] { "Dictionary", "Path", "Enumerable", "HttpClient", "CancellationToken", "Task" })
+        {
+            var use = root.DescendantNodes().OfType<SimpleNameSyntax>().First(n => n.Identifier.ValueText == name);
+            Assert.True(model.GetSymbolInfo(use, TestContext.Current.CancellationToken).Symbol is INamedTypeSymbol,
+                $"SDK implicit import did not bind {name}.");
+        }
+    }
+
+    [Theory]
+    [InlineData("UseState")]
+    [InlineData("UseReducer")]
+    public void ReactorHooksAndHelpers_BindWithoutSourceStubs(string hookName)
+    {
+        var root = CompilingImplicitUsingFixture($$"""
+            class P : Component {
+             static Element SampleCard(string title, object body, string snippet) => null!;
+             static Element VStack(params Element[] children) => null!;
+             public override Element Render() {
+              var (value, update) = {{hookName}}("x");
+              Element Card(string input) => SampleCard("1", input, "s");
+              return VStack(Card(value), SampleCard("2", value, "s"));
+             }
+            }
+            """, reactor: true);
+        var model = GallerySampleLintTests.BindingModel(root);
+        foreach (var name in new[] { hookName, "Card" })
+        {
+            var call = root.DescendantNodes().OfType<InvocationExpressionSyntax>().Single(i => i.Expression.ToString() == name);
+            var info = model.GetSymbolInfo(call, TestContext.Current.CancellationToken);
+            var method = Assert.IsAssignableFrom<IMethodSymbol>(info.Symbol);
+            Assert.Equal(CandidateReason.None, info.CandidateReason);
+            if (name == hookName)
+            {
+                Assert.Equal("Microsoft.UI.Reactor", method.ContainingAssembly.Name);
+                Assert.Equal(SpecialType.System_String, Assert.Single(method.TypeArguments).SpecialType);
+            }
+            else Assert.Single(method.DeclaringSyntaxReferences);
+        }
+        Assert.Single(GallerySampleLintTests.CrossCardState(root));
+    }
+
+    static SyntaxNode CompilingImplicitUsingFixture(string source, bool reactor = false)
+    {
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken);
+        var root = tree.GetRoot(TestContext.Current.CancellationToken);
+        Assert.Empty(root.DescendantNodes().OfType<UsingDirectiveSyntax>());
+        // Independent full-framework oracle: validate the no-using source as the SDK compiles it.
+        var imports = SdkImplicitUsings + (reactor ? "\nglobal using Microsoft.UI.Reactor.Core;" : "");
+        var compilation = CSharpCompilation.Create("ImplicitUsingFixture",
+            [tree, CSharpSyntaxTree.ParseText(imports, cancellationToken: TestContext.Current.CancellationToken)],
+            FrameworkReferences.Value, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var errors = compilation.GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        Assert.True(errors.Count == 0, $"Invalid implicit-using fixture: {string.Join("\n", errors)}");
+        return root;
+    }
+
+    const string SdkImplicitUsings = """
+        global using System;
+        global using System.Collections.Generic;
+        global using System.IO;
+        global using System.Linq;
+        global using System.Net.Http;
+        global using System.Threading;
+        global using System.Threading.Tasks;
+        """;
 
     [Fact]
     public void UnresolvedUriArgument_IsNeverTrusted()

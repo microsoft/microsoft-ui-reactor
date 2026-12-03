@@ -1626,18 +1626,47 @@ public sealed class GallerySampleLintTests
 
     // ── sibling SampleCards do not share one UseState slot ──────────────────
 
-    // Source binding remains available with missing WinUI/Reactor types. Corlib and Uri metadata
-    // also recover delegate return targets, including Func<string, Uri> and custom delegates.
-    // Reuse the PUA lint's corlib reference and cache one binding model per syntax tree.
+    // Match the SDK imports even though each page is parsed without its generated GlobalUsings
+    // tree. Reactor imports also give standalone component fragments the real hook definitions.
+    const string BindingGlobalUsings = """
+        // Default implicit imports from Microsoft.NET.Sdk.
+        global using System;
+        global using System.Collections.Generic;
+        global using System.IO;
+        global using System.Linq;
+        global using System.Net.Http;
+        global using System.Threading;
+        global using System.Threading.Tasks;
+
+        // Additional imports for standalone Reactor component binding.
+        global using Microsoft.UI.Reactor;
+        global using Microsoft.UI.Reactor.Core;
+        global using static Microsoft.UI.Reactor.Factories;
+        """;
+
     static readonly Lazy<CSharpCompilation> BindingCompilation = new(CreateBindingCompilation);
     static readonly ConditionalWeakTable<SyntaxTree, SemanticModel> BindingModels = new();
 
-    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("SingleFile", "IL3000", Justification = "Test-only: reads Uri's on-disk assembly Location for target-type binding. This source lint runs in the non-single-file JIT test host.")]
-    static CSharpCompilation CreateBindingCompilation() => PuaCompilation.Value
-        .WithAssemblyName("GalleryBindingLint")
-        .AddReferences(MetadataReference.CreateFromFile(typeof(global::System.Uri).Assembly.Location));
+    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("SingleFile", "IL3000", Justification = "Test-only: reads runtime, Windows projection and Reactor assembly locations for Roslyn metadata binding. This source lint runs in the non-single-file JIT test host.")]
+    static CSharpCompilation CreateBindingCompilation()
+    {
+        var runtime = global::System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory();
+        return PuaCompilation.Value.WithAssemblyName("GalleryBindingLint")
+            .AddReferences(
+                MetadataReference.CreateFromFile(typeof(global::System.Uri).Assembly.Location),
+                MetadataReference.CreateFromFile(global::System.IO.Path.Join(runtime, "System.Runtime.dll")),
+                MetadataReference.CreateFromFile(global::System.IO.Path.Join(runtime, "System.Collections.dll")),
+                MetadataReference.CreateFromFile(typeof(global::System.Linq.Enumerable).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(global::System.Net.Http.HttpClient).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(global::Microsoft.UI.Xaml.DependencyObject).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(global::Windows.UI.Color).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(global::WinRT.WindowsRuntimeTypeAttribute).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(global::Microsoft.Windows.Storage.Pickers.PickerLocationId).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(global::Microsoft.UI.Reactor.Core.Component).Assembly.Location))
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(BindingGlobalUsings, path: "GalleryBinding.GlobalUsings.g.cs"));
+    }
 
-    static SemanticModel BindingModel(SyntaxNode node) => BindingModels.GetValue(node.SyntaxTree,
+    internal static SemanticModel BindingModel(SyntaxNode node) => BindingModels.GetValue(node.SyntaxTree,
         static tree => BindingCompilation.Value.AddSyntaxTrees(tree).GetSemanticModel(tree));
 
     static ISymbol RequiredDeclaredSymbol(SemanticModel model, SyntaxNode declaration) =>
@@ -1785,6 +1814,8 @@ public sealed class GallerySampleLintTests
                 }
 
                 if (node is not IdentifierNameSyntax identifier
+                    // A named argument labels the callee's parameter; it does not read that parameter.
+                    || identifier.Parent is NameColonSyntax { Parent: ArgumentSyntax }
                     || model.GetSymbolInfo(identifier, TestContext.Current.CancellationToken).Symbol is not { } symbol)
                     continue;
                 reachable.Add(symbol);
@@ -1850,57 +1881,10 @@ public sealed class GallerySampleLintTests
             if (methods.TryGetValue(invocation, out var cached)) return cached;
             var info = model.GetSymbolInfo(invocation, TestContext.Current.CancellationToken);
             var method = info.Symbol as IMethodSymbol;
-            // A missing UseState definition leaves its local's type unresolved. Roslyn can still
-            // identify a unique source helper, but reports OverloadResolutionFailure for the call.
-            // Recover only that case: no ambiguous targets, invalid arity, or known bad conversions.
-            if (method is null && info.CandidateReason == CandidateReason.OverloadResolutionFailure
-                && info.CandidateSymbols is [IMethodSymbol candidate]
-                && candidate.DeclaringSyntaxReferences.Any(r => r.SyntaxTree == model.SyntaxTree)
-                && invocation.ArgumentList.Arguments.Any(a =>
-                    model.GetTypeInfo(a.Expression, TestContext.Current.CancellationToken).Type?.TypeKind == TypeKind.Error)
-                && ArgumentsMatch(invocation, candidate))
-                method = candidate;
             // A reduced extension call and virtual dispatch need receiver/dispatch analysis.
             method = method is { ReducedFrom: null, IsVirtual: false, IsAbstract: false, IsOverride: false }
                 ? method.OriginalDefinition : null;
             return methods[invocation] = method;
-        }
-
-        bool ArgumentsMatch(InvocationExpressionSyntax invocation, IMethodSymbol method)
-        {
-            var supplied = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            var namedSupplied = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            foreach (var argument in invocation.ArgumentList.Arguments)
-            {
-                var parameter = ArgumentParameter(invocation, argument, method);
-                if (parameter is null || (!supplied.Add(parameter)
-                    && (!parameter.IsParams || argument.NameColon is not null || namedSupplied.Contains(parameter))))
-                    return false;
-                if (argument.NameColon is not null) namedSupplied.Add(parameter);
-                var refKeyword = argument.RefKindKeyword.Kind();
-                if (parameter.RefKind switch
-                    {
-                        RefKind.None => refKeyword != SyntaxKind.None,
-                        RefKind.Ref => refKeyword != SyntaxKind.RefKeyword,
-                        RefKind.Out => refKeyword != SyntaxKind.OutKeyword,
-                        RefKind.In => refKeyword is not (SyntaxKind.None or SyntaxKind.InKeyword),
-                        RefKind.RefReadOnlyParameter => refKeyword is not (SyntaxKind.None or SyntaxKind.RefKeyword or SyntaxKind.InKeyword),
-                        _ => true,
-                    }) return false;
-                if (model.GetTypeInfo(argument.Expression, TestContext.Current.CancellationToken).Type?.TypeKind != TypeKind.Error
-                    && parameter.Type.TypeKind != TypeKind.Error)
-                {
-                    var conversion = model.ClassifyConversion(argument.Expression, parameter.Type);
-                    if (parameter.RefKind is RefKind.Ref or RefKind.Out ? !conversion.IsIdentity : !conversion.IsImplicit)
-                    {
-                        if (!parameter.IsParams || argument.NameColon is not null
-                            || parameter.Type is not IArrayTypeSymbol array
-                            || !model.ClassifyConversion(argument.Expression, array.ElementType).IsImplicit)
-                            return false;
-                    }
-                }
-            }
-            return method.Parameters.All(p => p.IsOptional || p.IsParams || supplied.Contains(p));
         }
 
         static IParameterSymbol? ArgumentParameter(InvocationExpressionSyntax invocation, ArgumentSyntax argument, IMethodSymbol method)
@@ -1944,6 +1928,51 @@ public sealed class GallerySampleLintTests
         }
 
         return shared;
+    }
+
+    [Fact]
+    public void GallerySourceHelpers_BindWithoutCandidateRecovery()
+    {
+        var bound = 0;
+        var failures = new List<string>();
+        foreach (var (path, root) in Pages())
+        {
+            var model = BindingModel(root);
+            foreach (var call in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                var info = model.GetSymbolInfo(call, TestContext.Current.CancellationToken);
+                if (info.Symbol is IMethodSymbol method
+                    && method.DeclaringSyntaxReferences.Any(r => r.SyntaxTree == root.SyntaxTree))
+                    bound++;
+                else if (info.CandidateSymbols.OfType<IMethodSymbol>()
+                    .Any(m => m.DeclaringSyntaxReferences.Any(r => r.SyntaxTree == root.SyntaxTree)))
+                    failures.Add($"{Where(path, call)}: {call} ({info.CandidateReason})");
+            }
+        }
+        Assert.True(bound >= 20, $"Only {bound} source helper calls bound; the guard lost its positive controls.");
+        Assert.True(failures.Count == 0, "Source helpers must bind without candidate recovery:\n" + string.Join("\n", failures));
+    }
+
+    [Fact]
+    public void GalleryStateHooks_BindToReactorWithoutSourceDefinitions()
+    {
+        var count = 0;
+        foreach (var (path, root) in Pages())
+        {
+            var model = BindingModel(root);
+            foreach (var hook in root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Where(i => InvokedName(i) is "UseState" or "UseReducer"))
+            {
+                var info = model.GetSymbolInfo(hook, TestContext.Current.CancellationToken);
+                Assert.True(info.Symbol is IMethodSymbol,
+                    $"{Where(path, hook)}: hook did not bind ({info.CandidateReason}): {hook}");
+                var method = (IMethodSymbol)info.Symbol!;
+                Assert.Equal("Microsoft.UI.Reactor", method.ContainingAssembly.Name);
+                Assert.Equal("Microsoft.UI.Reactor.Core.Component", method.ContainingType.ToDisplayString());
+                count++;
+            }
+        }
+        Assert.True(count >= 150, $"Only {count} gallery hook calls were inspected; the binding guard lost coverage.");
     }
 
     [Fact]
@@ -2174,7 +2203,7 @@ public sealed class GallerySampleLintTests
         return VStack(
             SampleCard(""one"", TextBlock(a), ""snippet""),
             SampleCard(""two"", TextBlock(b), ""snippet""));")]
-    // Even without the hook's definition, the bound helper parameter leads to its actual argument.
+    // No source hook stub is needed: the Reactor reference binds the helper's actual argument.
     [InlineData(1, @"
         var (a, setA) = UseState(""x"");
         Element Card(string a) => SampleCard(""one"", TextBlock(a), ""snippet"");
