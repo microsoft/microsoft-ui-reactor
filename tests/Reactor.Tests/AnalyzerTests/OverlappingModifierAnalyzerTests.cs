@@ -83,6 +83,7 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"Button(""b"").IsDragRegion(true).IsDragRegion(Flag)")]
     // A user-defined conversion can produce null.
     [InlineData(@"Button(""b"").AccessKey(""F"").AccessKey(Tok)")]
+    [InlineData(@"Button(""b"").AccessKey(""F"").AccessKey(On ? (string)Tok : ""G"")")]
     // A helper that runs user code on the element so far stops the walk.
     [InlineData(@"Button(""b"").Width(100).WithErrorStyling(Ctx, ""f"").Width(50)")]
     // Which calls exist depends on the build.
@@ -154,6 +155,7 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"Flyout(Button(""b"").Opacity(0.5), TextBlock(""f"")).Opacity(1)")]
     // A helper's result may already carry a callback that reads the target value.
     [InlineData(@"Flyout(Observed().Width(100), TextBlock(""f"")).Width(50)")]
+    [InlineData(@"Flyout(Expr(() => Button(""b"").OnMount(fe => { })).Width(100), TextBlock(""f"")).Width(50)")]
     // The replacing layer's animation starts from the target value.
     [InlineData(@"Flyout(Button(""b"").Width(100), TextBlock(""f"")).Width(50).LayoutAnimation()")]
     // Element content is per layer, so a call that also sets it isn't dead.
@@ -306,6 +308,11 @@ namespace Microsoft.UI.Reactor
 }
 namespace App
 {
+    public static class Defaults
+    {
+        public static readonly double Width = 100;
+        static Defaults() { }
+    }
     public struct Money
     {
         public static implicit operator double(Money m) => 1;
@@ -354,6 +361,8 @@ namespace App
     [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width((double)Loose)|}.Width(50)")]
     // An explicit type argument widens the chain's static type.
     [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width<Element>(100)|}.Width(50)")]
+    // Reading a static field can run its type's static constructor.
+    [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.Width(Defaults.Width)|}.Width(50)")]
     [InlineData(@"TextBlock(""t""){|REACTOR_MOD_004:.ToolTip(""old: "" + Thing)|}.ToolTip(""new"")")]
     public async Task CodeFix_Is_Withheld_When_Removal_Could_Lose_Something(string source)
     {

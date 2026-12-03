@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.UI.Reactor.Analyzers.Modifiers;
 
@@ -61,8 +62,10 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// stops, and no layer below the winning one may observe the control before the wrapper applies:
 /// a callback (<c>.OnMount</c>, <c>.OnMountAdd</c>, <c>.OnUpdateAdd</c>, <c>.Set</c>), a
 /// <c>.Ref</c> that other code can read first, or a transition or animation that starts from the
-/// earlier value. A target whose root isn't a Reactor factory call counts as observed too: a helper
-/// that returns <c>Button().OnMount(...)</c> carries a callback the analyzer can't see. An
+/// earlier value. A target whose root isn't a Reactor factory call that builds a concrete element
+/// counts as observed too: a helper that returns <c>Button().OnMount(...)</c>, or a factory such as
+/// <c>Expr</c>/<c>If</c>/<c>When</c> that returns the caller's element as <c>Element</c>, can carry a
+/// callback the analyzer can't see. An
 /// animation on the replacing layer itself starts from the earlier value, so it blocks as well.
 /// <c>RequestedTheme</c> is never reported across layers, since the target's theme already decides
 /// how its resources resolve, and neither are the composition slots (<c>.Opacity</c>,
@@ -368,10 +371,15 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
         return stack;
     }
 
+    /// <summary>
+    /// A Reactor factory that builds a concrete element. One declared to return the abstract
+    /// <c>Element</c> (<c>Expr</c>, <c>If</c>, <c>When</c>) hands back an element the caller built.
+    /// </summary>
     private static bool IsFactoryCall(ExpressionSyntax root, SemanticModel model, System.Threading.CancellationToken ct) =>
         root is InvocationExpressionSyntax invocation
-        && model.GetSymbolInfo(invocation, ct).Symbol is IMethodSymbol { ContainingType: { Name: FactoriesName } factories }
-        && IsInReactorNamespace(factories);
+        && model.GetSymbolInfo(invocation, ct).Symbol is IMethodSymbol { ContainingType: { Name: FactoriesName } factories } factory
+        && IsInReactorNamespace(factories)
+        && !factory.ReturnType.IsAbstract;
 
     // ── Chain walk ─────────────────────────────────────────────────────────
 
@@ -459,8 +467,11 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
         var constant = model.GetConstantValue(expression, ct);
         if (constant.HasValue)
             return constant.Value is null;
-        // A user-defined conversion can return null whatever its input.
-        if (model.GetConversion(expression, ct).IsUserDefined)
+        // A user-defined conversion can return null whatever its input, anywhere inside the value
+        // (`On ? (string)token : "G"` flows as non-null).
+        if (model.GetConversion(expression, ct).IsUserDefined
+            || (model.GetOperation(expression, ct) is { } operation
+                && operation.DescendantsAndSelf().Any(o => o is IConversionOperation { Conversion.IsUserDefined: true })))
             return true;
         if (nullableValue)
             return info.Type?.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T || info.Type is null;

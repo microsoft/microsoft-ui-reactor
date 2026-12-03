@@ -22,7 +22,8 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// arguments does. The fix withholds itself when an argument isn't provably side-effect-free (the
 /// purity check <see cref="DuplicateAtomicModifierCodeFix"/> uses, plus no user-defined conversion
 /// or operator anywhere in it, including the conversion to the parameter type, no <c>dynamic</c>
-/// value, and no string concatenation that calls <c>ToString()</c> on a non-string), when the removed
+/// value, no string concatenation that calls <c>ToString()</c> on a non-string, and no read of a
+/// non-constant static field, which can run its type's static constructor), when the removed
 /// text carries a comment, or when the statement has preprocessor directives. The diagnostic still
 /// fires in those cases.
 /// </remarks>
@@ -108,6 +109,7 @@ public sealed class OverlappingModifierCodeFix : CodeFixProvider
     private static bool RunsUserOperator(IOperation operation) =>
         operation.DescendantsAndSelf().Any(o => o.Type?.TypeKind == TypeKind.Dynamic || o switch
         {
+            IFieldReferenceOperation field => field.Field.IsStatic && !field.Field.IsConst,
             IConversionOperation conversion => conversion.Conversion.IsUserDefined
                 || conversion.Operand.Type?.TypeKind == TypeKind.Dynamic,
             IBinaryOperation binary => binary.OperatorMethod is not null
