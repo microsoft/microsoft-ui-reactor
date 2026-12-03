@@ -254,6 +254,11 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
                     Wait(() => timelineReset.Current.HelpText.StartsWith(completed, StringComparison.Ordinal),
                         "timeline reset request completed");
                     Wait(() => scroll.Current.VerticalScrollPercent == 0, "reset before edge drag");
+                    Assert.AreEqual($"{completed}offset=0", timelineReset.Current.HelpText,
+                        "The reset request completed at the top");
+                    Thread.Sleep(SampleIntervalMs);
+                    Assert.AreEqual(0, scroll.Current.VerticalScrollPercent,
+                        "No autoscroll step lands after the reset");
                 }
                 finally
                 {
