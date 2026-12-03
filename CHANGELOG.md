@@ -416,8 +416,10 @@ Conventions for contributors:
   package targets now follows the restored package instead of a hardcoded version.
 
 - **The obsolete fluent modifier aliases are removed (issues #268, #260 and #1819).** They were
-  one-line forwarders, marked `[Obsolete]` before `v0.1.0-preview.1`, and each replacement takes
-  the same receiver and arguments. Rename the call:
+  one-line forwarders, marked `[Obsolete]` before `v0.1.0-preview.1`. Each replacement takes the
+  same receiver, and all but `.Disabled` take the same argument. `.Disabled` inverts it, so don't
+  rename `.Disabled(x)` to `.IsEnabled(x)` by search and replace: that compiles with the opposite
+  meaning.
 
   | Removed | Use instead |
   | --- | --- |
