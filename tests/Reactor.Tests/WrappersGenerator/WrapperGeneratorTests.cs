@@ -2253,6 +2253,10 @@ namespace Microsoft.UI.Xaml
 {
     public class DependencyProperty {}
 }
+namespace Microsoft.UI.Xaml.Controls
+{
+    public class TextBlock : Microsoft.UI.Xaml.FrameworkElement {}
+}
 namespace Microsoft.UI.Xaml.Controls.Primitives
 {
     public class ButtonBase : Microsoft.UI.Xaml.Controls.Control
@@ -2274,6 +2278,7 @@ namespace App
         public object Description { get; set; }
         public Microsoft.UI.Xaml.Controls.IconElement HeaderIcon { get; set; }
         public bool IsClickEnabled { get; set; }
+        public Microsoft.UI.Xaml.Controls.TextBlock Caption { get; set; }
     }
 }
 ";
@@ -2441,6 +2446,21 @@ public partial record CardElement;
         Assert.Empty(result.Diagnostics);
     }
 
+    [Fact]
+    public void WrapCommand_Label_To_TextBlock_Slot_Is_Accepted()
+    {
+        // A TextBlock-typed slot holds the label's TextBlock fallback.
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""Caption"")]
+[Microsoft.UI.Reactor.Wrappers.WrapCommand(Label = ""Caption"")]
+public partial record CardElement;
+");
+        var src = WrapperFor(result, "CardElement");
+
+        Assert.Contains("e.Caption ?? (e.Command?.Label is { } __v ? global::Microsoft.UI.Reactor.Factories.TextBlock(__v) : null);", src);
+        Assert.Empty(result.Diagnostics);
+    }
     [Fact]
     public void WrapCommand_Label_To_Content_Slot_Renders_TextBlock()
     {

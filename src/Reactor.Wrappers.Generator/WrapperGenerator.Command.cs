@@ -112,11 +112,14 @@ public sealed partial class WrapperGenerator
     }
 
     // Whether a slot's control property can hold the mounted fallback: any object/UIElement/
-    // FrameworkElement property, plus an IconElement property for an icon.
+    // FrameworkElement property, plus an IconElement property for an icon or a TextBlock property
+    // for text.
     private static bool AcceptsFallback(string? typeFqn, bool isIcon) =>
         typeFqn is null or "object" or "global::System.Object"
             or "global::Microsoft.UI.Xaml.UIElement" or "global::Microsoft.UI.Xaml.FrameworkElement"
-        || (isIcon && typeFqn == "global::Microsoft.UI.Xaml.Controls.IconElement");
+        || (isIcon
+            ? typeFqn == "global::Microsoft.UI.Xaml.Controls.IconElement"
+            : typeFqn == "global::Microsoft.UI.Xaml.Controls.TextBlock");
 
     // The element a slot (or the content slot) mounts: its own element, else the command's metadata
     // as an element (an icon through Icon(...), text through TextBlock(...)). A text-or-element
