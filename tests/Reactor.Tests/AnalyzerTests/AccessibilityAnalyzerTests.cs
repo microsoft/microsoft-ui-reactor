@@ -435,6 +435,7 @@ public partial record SettingsCardElement : Element
 public static class SettingsCardElementExtensions
 {
     public static SettingsCardElement HeaderContent(this SettingsCardElement e, Element value) => e;
+    public static SettingsCardElement Header(this SettingsCardElement e, string value) => e;
     public static SettingsCardElement Margin(this SettingsCardElement e, double value) => e;
 }
 
@@ -617,7 +618,10 @@ class C
         SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()) with { HeaderContent = null },
         SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}) with { HeaderContent = TextBlock(""Rich"") },
         SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}) with { Header = null },
-        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}).Margin(4).HeaderContent(TextBlock(""Rich"")));
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}).Margin(4).HeaderContent(TextBlock(""Rich"")),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).HeaderContent(null),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).Header(""Renamed""),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}).Header(null));
 }");
 
     /// <summary>
