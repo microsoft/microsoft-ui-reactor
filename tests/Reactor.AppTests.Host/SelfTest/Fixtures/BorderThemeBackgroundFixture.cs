@@ -102,8 +102,9 @@ internal sealed class BorderThemeBackgroundFixture(Harness h, bool reuse) : Self
             state = state with { DirectBackground = changedRecord };
             setState(state);
             await Harness.Render();
-            H.Check(prefix + "_RecordUpdateWithUnchangedModifierWins",
-                ReferenceEquals(Find().Background, changedRecord));
+            // A `.Background()` modifier wins over the record's Background, whichever changed last.
+            H.Check(prefix + "_RecordUpdateKeepsModifier",
+                ReferenceEquals(Find().Background, modifier));
 
             state = state with { DirectBackground = null };
             setState(state);

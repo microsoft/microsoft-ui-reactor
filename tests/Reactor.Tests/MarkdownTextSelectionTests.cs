@@ -10,6 +10,53 @@ namespace Microsoft.UI.Reactor.Tests;
 public class MarkdownTextSelectionTests
 {
     [Theory]
+    [InlineData(0, 0, 24, "outer", 100, 24)]
+    [InlineData(50, 50, 24, "outer", 100, 24)]
+    [InlineData(0, 50, -24, "outer", 100, -24)]
+    [InlineData(49.75, 50, 24, "outer", 100, 24)]
+    [InlineData(0.5, 50, -24, "outer", 100, -24)]
+    [InlineData(49.25, 50, 24, "inner", 49.25, 0.75)]
+    [InlineData(0.75, 50, -24, "inner", 0.75, -0.75)]
+    [InlineData(95, 100, 24, "inner", 95, 5)]
+    [InlineData(5, 100, -24, "inner", 5, -5)]
+    public void EdgeDrag_ClampsTheStepAtTheNearestMovableHost(double offset, double height, double delta,
+        string expectedHost, double expectedOffset, double expectedAmount)
+    {
+        var requests = new List<(string, double, double)>();
+        Assert.True(MarkdownSelectionHost.TryScrollAncestor(new[] { ("inner", offset, height), ("outer", 100d, 500d) },
+            delta, (host, from, amount) => { requests.Add((host, from, amount)); return true; }));
+        Assert.Equal((expectedHost, expectedOffset, expectedAmount), Assert.Single(requests));
+    }
+
+    [Fact]
+    public void EdgeDrag_ContinuesAfterRejectedRequest_AndStopsAtFirstAcceptance()
+    {
+        var hosts = new[] { ("inner", 0d, 100d), ("timeline", 0d, 500d), ("outer", 0d, 1000d) };
+        var requested = new List<string>();
+        Assert.True(MarkdownSelectionHost.TryScrollAncestor(hosts, 24,
+            (host, _, _) => { requested.Add(host); return host == "timeline"; }));
+        Assert.Equal(new[] { "inner", "timeline" }, requested);
+    }
+
+    [Theory]
+    [InlineData(24)]
+    [InlineData(-24)]
+    public void EdgeDrag_AllAncestorsExhausted_DoesNotRequestScrolling(double delta)
+    {
+        Assert.False(MarkdownSelectionHost.TryScrollAncestor(new[] { ("inner", 0d, 0d) }, delta,
+            (_, _, _) => throw new InvalidOperationException("Should not issue a scroll.")));
+    }
+
+    [Fact]
+    public void EdgeDrag_InViewport_DoesNotReadOrScrollAncestors()
+    {
+        var hosts = Enumerable.Repeat(0, 1).Select<int, (int, double, double)>(
+            _ => throw new InvalidOperationException("Should not inspect scroll owners."));
+        Assert.False(MarkdownSelectionHost.TryScrollAncestor(hosts, 0,
+            (_, _, _) => throw new InvalidOperationException("Should not issue a scroll.")));
+    }
+
+    [Theory]
     [InlineData(-121, -24)]
     [InlineData(-120, 0)]
     [InlineData(-12, 0)]

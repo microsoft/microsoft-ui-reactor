@@ -20,12 +20,12 @@ Each page root has the automation ID `Page.<ControlName>`.
 
 ## What it demonstrates
 
-The point of the sample is the **wrapper generator**. Each `[GenerateReactorWrapper(typeof(...))]` partial record in [`WctControls.cs`](WctControls.cs) names a concrete WCT control type (e.g. `typeof(CommunityToolkit.WinUI.Controls.SettingsCard)`) and is filled in by the source generator with one init-property per surfaced control property, child/items slots, `On{Event}` callbacks, a `ControlDescriptor`, Pattern-A registration, and a parameterized factory method named after the control. The interesting controls each highlight a different wrapper annotation:
+The point of the sample is the **wrapper generator**. Each `[GenerateReactorWrapper(typeof(...))]` partial record in [`WctControls.cs`](WctControls.cs) names a concrete WCT control type (e.g. `typeof(CommunityToolkit.WinUI.Controls.SettingsCard)`) and is filled in by the source generator with one init-property per surfaced control property, child/items slots, `On{Event}` callbacks, a `ControlDescriptor`, Pattern-A registration, a parameterized factory method named after the control, and fluent modifiers such as `.Click(...)` in a generated `{Element}Extensions` class. The interesting controls each highlight a different wrapper annotation:
 
 | Control | Annotation shown | Why |
 | --- | --- | --- |
-| `SettingsCard` | `[WrapElementSlot]` on `Description`, `HeaderIcon`; `[WrapManual]` for rich/text header precedence | reconcile rich header/description/icon Elements alongside the main content child |
-| `SettingsExpander` | `[WrapElementSlot]` on `Description`, `Content`, `HeaderIcon`; manual rich/text header; `[WrapControlled]` for `IsExpanded` | reconcile header children alongside items and keep expansion state in the parent via `Expanded` / `Collapsed` |
+| `SettingsCard` | `[WrapElementSlot]` on `Description`, `HeaderIcon`; `[WrapManual]` for rich/text header precedence | reconcile rich header/description Elements alongside the main content child; `HeaderIcon` is an `IconElement`, so it is an icon slot that takes `IconData` (`FontIcon(...)`) and mounts `Icon(data)` |
+| `SettingsExpander` | `[WrapElementSlot]` on `Description`, `Content`, `HeaderIcon`; manual rich/text header; `[WrapControlled]` for `IsExpanded` | reconcile header children (and an `IconData` icon slot) alongside items and keep expansion state in the parent via `Expanded` / `Collapsed` |
 | `Segmented` | `[WrapControlled("SelectedIndex", ChangedEvent = "SelectionChanged")]` | two-way bind a value whose change event doesn't follow the `{Prop}Changed` convention |
 | `CameraPreview` | `[WrapLifecycle]` + `[WrapEvent("PreviewFailed", Arg = "Error")]` | start after `Loaded`, serialize stop/capture cleanup with startup, and project failures into a callback |
 | `TokenizingTextBox`, `RichSuggestBox` | `Exclude = new[]{ "Items" }` | opt out of the auto items slot for an internally-managed collection |
@@ -37,8 +37,10 @@ The point of the sample is the **wrapper generator**. Each `[GenerateReactorWrap
 
 See the comments in [`WctControls.cs`](WctControls.cs) for the full rationale on every wrapped control.
 
-Object-valued properties are raw native values unless mapped with `[WrapElementSlot]`.
-Passing a Reactor `Element` to an unmapped `object` property does **not** mount it.
+Content-like `object` properties (`Header`, `Description`, `Footer`, or any with a `{Prop}Template`)
+are inferred as text-or-element pairs (`header:` / `headerContent:`), and `UIElement` properties as
+element slots. Other `object` properties (`ItemsSource`, `CommandParameter`) are raw native values:
+passing a Reactor `Element` to one does **not** mount it.
 The Settings wrappers provide string-header overloads that retain a native string
 `Header` (stored as `HeaderText` on the element). That preserves the Toolkit's own
 accessible naming, including its non-clickable group versus clickable button
@@ -48,7 +50,9 @@ takes precedence over `HeaderText`. Rich-header callers must provide appropriate
 never replaced by the helpers.
 Omitted `isExpanded` and `isClickEnabled` remain `Optional<bool>.Unset`, not
 explicit `false`: the Toolkit owns omitted expansion state, and styles can
-provide an omitted click-enabled value.
+provide an omitted click-enabled value. The exception is `onClick`: while it is
+set, the generated wrapper writes `IsClickEnabled = true` unless `isClickEnabled`
+is supplied.
 
 The shared native `Header` property has one lifecycle owner in `Customize`, using
 the public mount/reconcile/unmount methods. It is intentionally not also a

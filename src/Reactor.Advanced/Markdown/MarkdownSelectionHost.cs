@@ -478,14 +478,20 @@ internal sealed partial class MarkdownSelectionHost : ContentControl
     internal Rect Viewport()
         => Intersect(new Rect(0, 0, ActualWidth, ActualHeight), ScrollViewport());
 
-    internal Rect ScrollViewport()
+    internal Rect ScrollViewport() => ScrollViewport(null, out _);
+
+    private Rect ScrollViewport(Point? dragPoint, out FrameworkElement? outermostCrossed)
     {
+        outermostCrossed = null;
         Rect? rect = null;
         for (DependencyObject? parent = VisualTreeHelper.GetParent(this); parent is not null;
             parent = VisualTreeHelper.GetParent(parent))
         {
-            if (parent is ScrollView or ScrollViewer && parent is FrameworkElement viewport)
-                rect = rect is { } clipped ? Intersect(clipped, Bounds(viewport)) : Bounds(viewport);
+            if (parent is not (ScrollView or ScrollViewer) || parent is not FrameworkElement viewport) continue;
+            var bounds = Bounds(viewport);
+            rect = rect is { } clipped ? Intersect(clipped, bounds) : bounds;
+            // This edge also clips every nearer scroller, but never a farther one.
+            if (dragPoint is { } point && DragScrollDelta(bounds, point) != 0) outermostCrossed = viewport;
         }
         return rect ?? new Rect(0, 0, ActualWidth, ActualHeight);
     }
@@ -730,25 +736,44 @@ internal sealed partial class MarkdownSelectionHost : ContentControl
     internal void ScrollDrag(Point rootPoint)
     {
         _dragPoint = LocalPoint(rootPoint);
-        double delta = DragScrollDelta(ScrollViewport(), _dragPoint);
+        double delta = DragScrollDelta(ScrollViewport(_dragPoint, out var outermostCrossed), _dragPoint);
         if (delta == 0) return;
+        if (outermostCrossed is not null)
+            TryScrollAncestor(ScrollAncestors(outermostCrossed), delta, static (host, offset, amount) =>
+                host is ScrollView modern
+                    ? modern.ScrollBy(0, amount, new ScrollingScrollOptions(
+                        ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore)) != -1
+                    : ((ScrollViewer)host).ChangeView(null, offset + amount, null, true));
+        _dragPoint = LocalPoint(rootPoint);
+        UpdateDragSelection();
+    }
+
+    private IEnumerable<(FrameworkElement Host, double Offset, double Height)> ScrollAncestors(FrameworkElement outermostCrossed)
+    {
         for (DependencyObject? parent = VisualTreeHelper.GetParent(this); parent is not null;
             parent = VisualTreeHelper.GetParent(parent))
         {
             if (parent is ScrollView modern)
-            {
-                modern.ScrollBy(0, delta, new ScrollingScrollOptions(
-                    ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
-                break;
-            }
-            if (parent is ScrollViewer legacy)
-            {
-                legacy.ChangeView(null, legacy.VerticalOffset + delta, null, true);
-                break;
-            }
+                yield return (modern, modern.VerticalOffset, modern.ScrollableHeight);
+            else if (parent is ScrollViewer legacy)
+                yield return (legacy, legacy.VerticalOffset, legacy.ScrollableHeight);
+            if (ReferenceEquals(parent, outermostCrossed)) yield break;
         }
-        _dragPoint = LocalPoint(rootPoint);
-        UpdateDragSelection();
+    }
+
+    internal static bool TryScrollAncestor<T>(IEnumerable<(T Host, double Offset, double Height)> ancestors,
+        double delta, Func<T, double, double, bool> request)
+    {
+        if (delta == 0) return false;
+        foreach (var (host, offset, height) in ancestors)
+        {
+            // A native offset can settle a fraction of a DIP short of its limit.
+            if (height <= 0 || (delta < 0 ? offset : height - offset) <= 0.5) continue;
+            double amount = delta < 0 ? Math.Max(delta, -offset) : Math.Min(delta, height - offset);
+            // Acceptance, not a synchronous offset change, consumes this tick.
+            if (request(host, offset, amount)) return true;
+        }
+        return false;
     }
 
     private static bool IsDown(VirtualKey key) =>

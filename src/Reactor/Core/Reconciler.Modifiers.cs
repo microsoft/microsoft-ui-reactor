@@ -572,7 +572,7 @@ public sealed partial class Reconciler
         // Background (Panel, Control, or Border)
         if (m.Background is not null && !ReferenceEquals(m.Background, oldM?.Background))
         {
-            if (preserveInteractionBrushes)
+            if (preserveInteractionBrushes || InteractionStateApplier.AnyTrackers)
                 InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(fe, m.Background);
             if (fe is WinUI.Panel panel) panel.Background = m.Background;
             else if (fe is WinUI.Control ctrl2) ctrl2.Background = m.Background;
@@ -580,7 +580,7 @@ public sealed partial class Reconciler
         }
         else if (m.Background is null && oldM?.Background is not null && !keepRemovedBackground)
         {
-            if (preserveInteractionBrushes)
+            if (preserveInteractionBrushes || InteractionStateApplier.AnyTrackers)
                 InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(fe, DependencyProperty.UnsetValue);
             if (fe is WinUI.Panel panel) panel.ClearValue(WinUI.Panel.BackgroundProperty);
             else if (fe is WinUI.Control ctrl2) ctrl2.ClearValue(WinUI.Control.BackgroundProperty);

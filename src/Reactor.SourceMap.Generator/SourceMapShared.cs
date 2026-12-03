@@ -336,9 +336,38 @@ internal static class WrapperFactoryCalls
     /// property <c>On{Event}</c> / <c>On{Property}Changed</c> — which, once it exists, wins over
     /// an extension method that binds here (<c>gauge.Set(...)</c> resolving to some visible
     /// <c>Set(this object, …)</c>). A superset, from every event and property of the control
-    /// and its bases, so it can only make a caller more conservative.
+    /// and its bases, so it can only make a caller more conservative. Also true for a fluent
+    /// modifier the generator may emit for the record (<see cref="WrapperModifiers.MayEmit"/>):
+    /// an extension on the record's own type, which outranks a visible extension on a wider one.
     /// </summary>
-    internal static bool MayGainInvocableMember(INamedTypeSymbol record, string name)
+    internal static bool MayGainInvocableMember(INamedTypeSymbol record, string name, Compilation compilation)
+        => (IsInstanceMemberName(name) && MayGainInstanceMember(record, name)) || MayGainModifier(record, name, compilation);
+
+    /// <summary>
+    /// The names an invocable instance member the generator adds can have: <c>Set</c> and the
+    /// <c>On*</c> delegate properties. A modifier can have such a name too (a control property
+    /// <c>Online</c>), so this only says which names need the instance-member checks as well.
+    /// </summary>
+    internal static bool IsInstanceMemberName(string name)
+        => string.Equals(name, "Set", StringComparison.Ordinal) || name.StartsWith("On", StringComparison.Ordinal);
+
+    /// <summary>True when the generator may emit a fluent modifier <paramref name="name"/> for <paramref name="record"/>.</summary>
+    internal static bool MayGainModifier(INamedTypeSymbol record, string name, Compilation compilation)
+    {
+        foreach (var attribute in record.GetAttributes())
+        {
+            if (attribute.AttributeClass?.ToDisplayString() == WrapperAttributeMetadataName
+                && attribute.ConstructorArguments.Length == 1
+                && attribute.ConstructorArguments[0].Value is INamedTypeSymbol wrapped
+                && WrapperModifiers.MayEmit(record, attribute, wrapped, name, compilation))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal static bool MayGainInstanceMember(INamedTypeSymbol record, string name)
     {
         if (string.Equals(name, "Set", StringComparison.Ordinal)) return true;
 
@@ -381,16 +410,18 @@ internal static class WrapperFactoryCalls
         return false;
     }
 
-    private static IEnumerable<string> AttributeStrings(AttributeData attribute)
+    internal static IEnumerable<string> AttributeStrings(AttributeData attribute)
         => attribute.ConstructorArguments.Concat(attribute.NamedArguments.Select(static n => n.Value))
-            .SelectMany(static c => c.Kind == TypedConstantKind.Array ? c.Values : ImmutableArray.Create(c))
+            // `Exclude = null` is an array constant whose Values is a default ImmutableArray.
+            .SelectMany(static c => c.Kind == TypedConstantKind.Array ? (c.IsNull ? ImmutableArray<TypedConstant>.Empty : c.Values) : ImmutableArray.Create(c))
             .Select(static c => c.Value as string)
             .Where(static s => !string.IsNullOrEmpty(s))!;
 
     /// <summary>
     /// True when <paramref name="expression"/> is <c>x.Name(...)</c>, <c>x?.Name(...)</c> or the
     /// method group <c>x.Name</c>, and the wrapper generator may add an invocable instance
-    /// member <c>Name</c> (<see cref="MayGainInvocableMember"/>) that beats what binds here
+    /// member <c>Name</c>, or a fluent modifier extension of that name on the record
+    /// (<see cref="MayGainInvocableMember"/>), that beats what binds here
     /// (<c>dial.Set(...)</c> resolving to a visible extension). It may when <c>x</c>'s type is
     /// a source wrapper record — complete or not — or derives from one, or is a type parameter
     /// constrained to one; and when <c>x</c> is itself a call to an invisible wrapper factory
@@ -413,21 +444,35 @@ internal static class WrapperFactoryCalls
             return ImplicitReceiverMayGain(model, expression, simple, ct);
         }
         if (receiver is null || name is null) return false;
-        if (!string.Equals(name, "Set", StringComparison.Ordinal) && !name.StartsWith("On", StringComparison.Ordinal)) return false;
+        // Set and On* are instance members of every wrapper; any other name can only be one of
+        // the fluent modifiers the generator emits for a particular record (WrapperModifiers).
+        var instanceName = IsInstanceMemberName(name);
+        var compilation = model.Compilation;
+        var sources = SourceWrapperRecords(compilation);
+        if (!instanceName && sources.IsEmpty) return false;
+        // `WinUI.Orientation.Horizontal`: a namespace or type qualifier reaches no extension method.
+        if (!instanceName && model.GetSymbolInfo(receiver, ct).Symbol is INamespaceOrTypeSymbol) return false;
         // The method-group form is judged at its call when it has one.
         if (expression is not InvocationExpressionSyntax && expression.Parent is InvocationExpressionSyntax call && call.Expression == expression) return false;
 
         var receiverType = model.GetTypeInfo(receiver, ct).Type;
         if (receiverType is null or IErrorTypeSymbol)
         {
-            return receiver is not InvocationExpressionSyntax receiverCall
-                   || ResolveUnboundCall(model, receiverCall, ct) is not null
-                   || receiverType is IErrorTypeSymbol;
+            if (instanceName)
+            {
+                return receiver is not InvocationExpressionSyntax receiverCall
+                       || ResolveUnboundCall(model, receiverCall, ct) is not null
+                       || receiverType is IErrorTypeSymbol;
+            }
+            // `Gauge().Value(5)`: the record behind the invisible factory decides. Any other
+            // receiver of unknown type might be any wrapper.
+            if (receiver is InvocationExpressionSyntax factoryCall && ResolveUnboundCall(model, factoryCall, ct) is { } owner)
+                return MayGainInvocableMember(owner, name, compilation);
+            return sources.Any(r => MayGainInvocableMember(r, name, compilation));
         }
 
-        var sources = SourceWrapperRecords(model.Compilation);
         if (sources.IsEmpty) return false;
-        var record = WrapperBehind(receiverType, sources, name, depth: 0);
+        var record = WrapperBehind(receiverType, sources, name, compilation, depth: 0);
         if (record is null) return false;
 
         // Already the generated member itself (the generated file fed back in): nothing hidden.
@@ -441,14 +486,34 @@ internal static class WrapperFactoryCalls
         static bool ImplicitReceiverMayGain(SemanticModel model, ExpressionSyntax expression, SimpleNameSyntax simple, CancellationToken ct)
         {
             var name = simple.Identifier.ValueText;
-            if (!string.Equals(name, "Set", StringComparison.Ordinal) && !name.StartsWith("On", StringComparison.Ordinal)) return false;
             if (expression is not InvocationExpressionSyntax && expression.Parent is InvocationExpressionSyntax call && call.Expression == expression) return false;
             var sources = SourceWrapperRecords(model.Compilation);
             if (sources.IsEmpty) return false;
             var enclosing = model.GetEnclosingSymbol(simple.SpanStart, ct);
+            // `Header(card, "x")` written inside the author's half of {Element}Extensions: the
+            // generated modifier joins that class and is found before anything outside it.
+            {
+                for (var outer = enclosing as INamedTypeSymbol ?? enclosing?.ContainingType; outer is not null; outer = outer.ContainingType)
+                {
+                    foreach (var record in sources)
+                    {
+                        if (!string.Equals(outer.Name, WrapperModifiers.ClassName(record.Name), StringComparison.Ordinal)
+                            || !SymbolEqualityComparer.Default.Equals(outer.ContainingNamespace, record.ContainingNamespace)
+                            || !MayGainModifier(record, name, model.Compilation))
+                        {
+                            continue;
+                        }
+                        var bound = model.GetSymbolInfo(simple, ct).Symbol;
+                        if (bound is ILocalSymbol or IParameterSymbol or IRangeVariableSymbol) return false;
+                        return bound is null
+                               || !bound.Locations.Any(static l => l.SourceTree?.FilePath.EndsWith(".Wrapper.g.cs", StringComparison.OrdinalIgnoreCase) == true);
+                    }
+                }
+            }
+            if (!IsInstanceMemberName(name)) return false;
             for (var outer = enclosing as INamedTypeSymbol ?? enclosing?.ContainingType; outer is not null; outer = outer.ContainingType)
             {
-                if (WrapperBehind(outer, sources, name, depth: 0) is not { } record) continue;
+                if (WrapperBehind(outer, sources, name, model.Compilation, depth: 0) is not { } record) continue;
                 var bound = model.GetSymbolInfo(simple, ct).Symbol;
                 if (bound is ILocalSymbol or IParameterSymbol or IRangeVariableSymbol) return false;
                 return bound is null
@@ -457,16 +522,16 @@ internal static class WrapperFactoryCalls
             return false;
         }
 
-        static INamedTypeSymbol? WrapperBehind(ITypeSymbol type, ImmutableHashSet<INamedTypeSymbol> sources, string name, int depth)
+        static INamedTypeSymbol? WrapperBehind(ITypeSymbol type, ImmutableHashSet<INamedTypeSymbol> sources, string name, Compilation compilation, int depth)
         {
             if (depth > 8) return null;
             if (type is ITypeParameterSymbol parameter)
             {
-                return parameter.ConstraintTypes.Select(c => WrapperBehind(c, sources, name, depth + 1)).FirstOrDefault(static r => r is not null);
+                return parameter.ConstraintTypes.Select(c => WrapperBehind(c, sources, name, compilation, depth + 1)).FirstOrDefault(static r => r is not null);
             }
             for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
             {
-                if (sources.Contains(current.OriginalDefinition) && MayGainInvocableMember(current.OriginalDefinition, name)) return current.OriginalDefinition;
+                if (sources.Contains(current.OriginalDefinition) && MayGainInvocableMember(current.OriginalDefinition, name, compilation)) return current.OriginalDefinition;
             }
             return null;
         }
@@ -833,6 +898,151 @@ internal static class ReactorSourceTransparency
             }
         }
 
+        return false;
+    }
+}
+
+/// <summary>
+/// Spec 058 §5.5 — the fluent modifiers <c>[GenerateReactorWrapper]</c> emits into a
+/// <c>static partial class {Element}Extensions</c> (issue #1792). Shared by the wrapper
+/// generator, which emits them, and the source-map generator, which cannot see them and must
+/// treat a call that one of them would win as untrusted. Both ask the same questions here, so
+/// what one emits and what the other expects cannot drift.
+/// </summary>
+internal static class WrapperModifiers
+{
+    /// <summary>The <c>GenerateReactorWrapperAttribute</c> switch that turns the modifiers off.</summary>
+    internal const string SwitchName = "GenerateModifiers";
+
+    /// <summary>The name of the element-slot modifier for a wrapper's primary content child.</summary>
+    internal const string ContentName = "Content";
+
+    /// <summary>The generated class the modifiers for <paramref name="elementName"/> live in.</summary>
+    internal static string ClassName(string elementName) => elementName + "Extensions";
+
+    /// <summary>The modifier that sets an <c>On{Property}Changed</c> controlled callback.</summary>
+    internal static string ChangedName(string property) => property + "Changed";
+
+    /// <summary>True unless the attribute sets <c>GenerateModifiers = false</c>.</summary>
+    internal static bool Enabled(AttributeData wrapperAttribute)
+        => !wrapperAttribute.NamedArguments.Any(static a => a.Key == SwitchName && a.Value.Value is false);
+
+    private static readonly ConditionalWeakTable<IAssemblySymbol, ImmutableHashSet<string>> s_core = new();
+
+    /// <summary>
+    /// The names of the extension methods in Reactor's core assembly (the one declaring
+    /// <c>Microsoft.UI.Reactor.Core.Element</c>) that apply to ANY element — <c>T Width&lt;T&gt;(this T, …)
+    /// where T : Element</c>, or a receiver typed as <c>Element</c> itself or one of its bases.
+    /// A generated modifier of the same name would silently outrank the core one on the
+    /// wrapper type, so the generator never emits one. Public and internal alike (a friend
+    /// assembly sees both); cached per assembly.
+    /// </summary>
+    internal static ImmutableHashSet<string> CoreNames(Compilation compilation)
+    {
+        if (compilation.GetTypeByMetadataName("Microsoft.UI.Reactor.Core.Element") is not { } element)
+            return ImmutableHashSet<string>.Empty;
+        return s_core.GetValue(element.ContainingAssembly, _ =>
+        {
+            var names = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+            var pending = new Stack<INamespaceSymbol>();
+            pending.Push(element.ContainingAssembly.GlobalNamespace);
+            while (pending.Count > 0)
+            {
+                var ns = pending.Pop();
+                foreach (var child in ns.GetNamespaceMembers()) pending.Push(child);
+                var methods = ns.GetTypeMembers()
+                    .Where(static type => type.IsStatic && type.MightContainExtensionMethods)
+                    .SelectMany(static type => type.GetMembers().OfType<IMethodSymbol>())
+                    .Where(method => method.IsExtensionMethod
+                        && method.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal
+                        && method.Parameters.Length > 0
+                        && AppliesToAnyElement(method.Parameters[0].Type, element));
+                foreach (var method in methods) names.Add(method.Name);
+            }
+            return names.ToImmutable();
+        });
+    }
+
+    internal static bool AppliesToAnyElement(ITypeSymbol receiver, INamedTypeSymbol element)
+    {
+        if (receiver is ITypeParameterSymbol parameter)
+        {
+            return !parameter.HasValueTypeConstraint && !parameter.HasUnmanagedTypeConstraint
+                && parameter.ConstraintTypes.All(c => IsElementOrAbove(c, element));
+        }
+        return IsElementOrAbove(receiver, element);
+    }
+
+    private static bool IsElementOrAbove(ITypeSymbol type, INamedTypeSymbol element)
+    {
+        for (INamedTypeSymbol? b = element; b is not null; b = b.BaseType)
+            if (SymbolEqualityComparer.Default.Equals(b, type)) return true;
+        return element.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, type));
+    }
+
+    /// <summary>
+    /// The control types whose members a full wrapper surfaces: the control and its bases,
+    /// stopping at <c>Control</c>, <c>FrameworkElement</c>, <c>ContentPresenter</c> and
+    /// <c>Panel</c>. The generator's full-wrapper member discovery walks exactly this chain
+    /// (<c>WrapperGenerator.ControlChain</c>). The UIElement/FrameworkElement layout and input
+    /// plumbing (Width, Margin, Background, Loaded, …) is modeled by Reactor's generic element
+    /// modifiers, not per-control props, so ContentPresenter- and Panel-derived wrappers surface
+    /// only their own members, as Control-derived ones do.
+    /// </summary>
+    internal static IEnumerable<INamedTypeSymbol> SurfacedChain(INamedTypeSymbol control)
+    {
+        for (INamedTypeSymbol? t = control; t is not null; t = t.BaseType)
+        {
+            var fq = t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            if (fq is "global::Microsoft.UI.Xaml.Controls.Control"
+                    or "global::Microsoft.UI.Xaml.FrameworkElement"
+                    or "global::Microsoft.UI.Xaml.Controls.ContentPresenter"
+                    or "global::Microsoft.UI.Xaml.Controls.Panel")
+                yield break;
+            yield return t;
+        }
+    }
+
+    /// <summary>
+    /// True when the wrapper generator may emit a fluent modifier named <paramref name="name"/>
+    /// for the wrapper <paramref name="control"/> declared with <paramref name="wrapperAttribute"/>.
+    /// A superset of what it emits (every property and event of the surfaced chain, their
+    /// <c>{Property}Changed</c> callbacks, the <c>Content</c> slot and every string the record's
+    /// attributes spell), less the core names it never emits. Used by the source-map generator,
+    /// for which a larger answer is only more conservative.
+    /// </summary>
+    internal static bool MayEmit(INamedTypeSymbol record, AttributeData wrapperAttribute, INamedTypeSymbol control, string name, Compilation compilation)
+    {
+        if (!Enabled(wrapperAttribute)) return false;
+        if (CoreNames(compilation).Contains(name)) return false;
+        if (string.Equals(name, ContentName, StringComparison.Ordinal)) return true;
+
+        foreach (var spelled in record.GetAttributes().SelectMany(static a => WrapperFactoryCalls.AttributeStrings(a)))
+        {
+            if ((string.Equals(name, spelled, StringComparison.Ordinal) || string.Equals(name, ChangedName(spelled), StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        foreach (var type in SurfacedChain(control))
+        {
+            foreach (var member in type.GetMembers())
+            {
+                switch (member)
+                {
+                    case IEventSymbol e when string.Equals(e.Name, name, StringComparison.Ordinal):
+                        return true;
+                    // An inferred text-or-element slot (#1808) adds {P}Content, or {P}Element when
+                    // P already ends in Content.
+                    case IPropertySymbol p when string.Equals(p.Name, name, StringComparison.Ordinal)
+                                                || string.Equals(ChangedName(p.Name), name, StringComparison.Ordinal)
+                                                || string.Equals(p.Name + "Content", name, StringComparison.Ordinal)
+                                                || string.Equals(p.Name + "Element", name, StringComparison.Ordinal):
+                        return true;
+                }
+            }
+        }
         return false;
     }
 }
