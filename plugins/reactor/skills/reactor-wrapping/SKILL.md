@@ -32,6 +32,8 @@ public partial record SettingsCardElement;
 
 ```csharp
 // 2. Consume the generated factory via `using static` (named after the control).
+//    Import the namespace too: it holds the generated fluent modifiers.
+using MyApp;
 using static MyApp.SettingsCardElement;
 
 SettingsCard(
@@ -44,7 +46,8 @@ The generator fills the rest of that partial: one init-property per surfaced
 control property, the single-content/children slot, `On{Event}` callbacks, the
 `ControlDescriptor`, the trim-rooting `static` cctor registration, and the
 `SettingsCard(...)` factory. `Setters` is always emitted as an escape hatch
-(`.Set(c => c.Foo = …)`) for anything not surfaced.
+(`.Set(c => c.Foo = …)`) for anything not surfaced. It also emits a fluent
+modifier per surfaced member (see [Fluent modifiers](#fluent-modifiers)).
 
 The generator emits `ReactorApp.TryRegisterControlAssembly(typeof(X).Assembly)`
 in the element's static constructor to discover a control library's metadata
@@ -85,12 +88,43 @@ generic modifiers like `.Margin()`, `.Width()`):
 | A public `Items` whose type is/implements `IList<object>` (an `ItemsControl`) | a `params object[] items` slot; incremental reconciliation, `.WithKey(...)` preserves state across reorders, and writable `IList<object>` sinks get an observable list on mount |
 | A fire-and-forget `RoutedEventHandler` / `TypedEventHandler<,>` / `EventHandler<A>` event | an `On{Event}` callback (typed events auto-surface the whole args as `Action<A>`) |
 | An event `E` plus a settable `bool Is{E}Enabled` (`SettingsCard.Click` + `IsClickEnabled`) | setting `on{E}` writes `Is{E}Enabled = true` when you leave it unset, so `onClick` alone makes the card clickable. An explicit value wins |
-| A control deriving from `ButtonBase` (`SettingsCard`, `HyperlinkButton`, …) | a Reactor `Command? Command` + `command:` parameter, as `Button(Command)`: a click runs it (`OnClick` wins; a command that can't run never runs), the control is disabled while `Command.IsEnabled` is false, and its description/accelerator/access key apply. The label shows only where `[WrapCommand]` maps it. Replaces the native `ICommand Command` (adapt MVVM commands with `CommandInterop.FromCommand`; `.Set(c => c.Command = …)` still reaches the native one) |
+| A control deriving from `ButtonBase` (`SettingsCard`, `HyperlinkButton`, …) | a Reactor `Command? Command` + `command:` parameter + `.Command(cmd)` modifier, as `Button(Command)`: a click runs it (`OnClick` wins; a command that can't run never runs), the control is disabled while `Command.IsEnabled` is false, and its description/accelerator/access key apply. The label shows only where `[WrapCommand]` maps it. Replaces the native `ICommand Command` (adapt MVVM commands with `CommandInterop.FromCommand`; `.Set(c => c.Command = …)` still reaches the native one) |
 
 Two-way auto-pairing keys **strictly on the `{P}Changed` name**. Controls whose
 change event breaks that convention (`ToggleSwitch.IsOn`↔`Toggled`,
 `Segmented.SelectedIndex`↔`SelectionChanged`) stay one-way until you add
 `[WrapControlled]`.
+
+## Fluent modifiers
+
+Every surfaced member also gets a type-preserving modifier, generated into
+`static partial class {Element}Extensions` in the record's namespace. Import that
+namespace (`using MyApp;`): `using static` on the record brings in the factory only,
+and a modifier call then fails with CS1955 on the property of the same name.
+
+```csharp
+SettingsCard(header: "Wi-Fi")
+    .Description(wifiOn ? "Connected" : "Disconnected")  // value prop P → .P(value)
+    .Content(ToggleSwitch(isOn: wifiOn, onIsOnChanged: setWifiOn))  // content / [WrapElementSlot] → .Slot(element)
+    // a text-or-element slot (TextProperty = "T") also gets .T("text")
+    .Click(() => setClicks(clicks + 1))                  // event E → .E(handler), never .OnE(...)
+    .Margin(8);                                          // core modifiers still chain
+// controlled P also gets .PChanged(handler), e.g. expander.IsExpandedChanged(setOpen)
+```
+
+- A name that is already a core modifier for every element (`Width`, `Margin`,
+  `IsEnabled`, `Background`, `Opacity`, …), a member of the record, or an extension
+  you already wrote for the record is **not**
+  generated, and `REACTORGEN022` (Info) says so. The core modifier keeps working;
+  set the wrapper's own prop through the factory or `with { … }`, rename a value prop
+  with `[WrapAlias]` to get a modifier, or write one in your half of the class.
+- Add your own modifiers in a `static partial class {Element}Extensions`; it merges
+  with the generated one. Any other type of that name blocks them (`REACTORGEN023`).
+- `GenerateModifiers = false` on `[GenerateReactorWrapper]` turns them off, for
+  example when you hand-write the same extensions.
+- Panel `Children` and `Items` get no modifier (they stay `params` factory
+  arguments), and `[WrapPolymorphic]` / `[WrapDecorator]` wrappers and nested or
+  generic records get none.
 
 ## Annotation cheat-sheet (opt-in, when inference isn't enough)
 
@@ -98,7 +132,7 @@ All live in `Microsoft.UI.Reactor.Wrappers`. All are repeatable unless noted.
 
 | Attribute | Use it to… |
 |---|---|
-| `[GenerateReactorWrapper(typeof(T), Exclude/Include/AutoDiscover)]` | wrap `T`; prune noisy inherited props (`Exclude = new[]{ "CommandParameter" }`) or switch to explicit opt-in (`AutoDiscover = false, Include = new[]{ … }`). |
+| `[GenerateReactorWrapper(typeof(T), Exclude/Include/AutoDiscover)]` | wrap `T`; prune noisy inherited props (`Exclude = new[]{ "CommandParameter" }`) or switch to explicit opt-in (`AutoDiscover = false, Include = new[]{ … }`). `GenerateModifiers = false` skips the fluent modifiers. |
 | `[WrapControlled("P", ChangedEvent = "…")]` | make `P` two-way when its event isn't `{P}Changed`. Use `Events = new[]{ "Checked","Unchecked" }` for multi-event values (read back after any fire). Multiple controlled properties may share an event: each gets its own `On{P}Changed` callback, and unchanged properties do not notify. No `Deferred` workaround is needed; `REACTORGEN012` is retired. For an isolated controlled value, `Deferred = true` selects the suppress-counter path for coercing/deferred boxes such as `PasswordBox.Password`; merged echoes can still strand a counter token on that path. The built-in `AutoSuggestBox` and `RichEditBox` use the value-diff arm instead. Composite bindings track native readback and handle deferred echoes without that counter. |
 | `[WrapOneWay("P")]` | opt a prop **out** of two-way auto-pairing (display-only despite a `{P}Changed`, e.g. `ProgressBar.Value`), or keep a content-like `object` prop a plain `object?` value instead of a text-or-element pair. |
 | `[WrapAlias("FriendlyName", "ControlProperty")]` | surface a control prop under a nicer name (`"Min"`→`"Minimum"`). Aliasing the content property turns it into a string value prop (no child slot). |
@@ -188,7 +222,9 @@ identifier) · `…016` (XAML metadata provider needs explicit registration) · 
 (WrapElementSlot `TextProperty` not a separate `string` member) · `…019` (a descriptor for a
 third-party control with XAML metadata doesn't set `RegisterAssembly`) · `…020` (WrapEvent
 `Enables` isn't a public settable `bool`) · `…021` (warning: an explicit `Enables` paired
-nothing) · `…024` (WrapCommand target can't be mapped, or the element has no Reactor
+nothing) · `…022` (Info: a fluent modifier was skipped, its name is a core modifier, a record
+member or your own extension) · `…023` (a non-static-partial `{Element}Extensions` type blocks
+the modifiers) · `…024` (WrapCommand target can't be mapped, or the element has no Reactor
 `Command`). They surface as build diagnostics, including under `mur check <path>`.
 
 ## When to drop to a hand-written descriptor

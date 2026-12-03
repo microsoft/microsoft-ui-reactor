@@ -271,6 +271,12 @@ internal sealed class WrapperCommandFixture(Harness h) : SelfTestFixtureBase(h)
                 && card.KeyboardAccelerators.Count == 0,
             $"header={card.Header}, description={card.Description}, icon={card.HeaderIcon}, enabled={card.IsEnabled}");
 
+        // The generated .Command(...) fluent modifier binds the same way as the factory parameter.
+        card = await ShowCard(host, CommandSettingsCardElement.SettingsCard().Command(Cmd(canExecute: false)));
+        H.Check($"{Name}_Card_FluentCommandModifier",
+            card.Header as string == "Save" && card.IsClickEnabled && !card.IsEnabled,
+            $"header={card.Header}, clickable={card.IsClickEnabled}, enabled={card.IsEnabled}");
+
         // An icon mapped onto a text-or-element slot fills it only when no text is given.
         using var iconHost = H.CreateHost();
         card = await ShowCard(iconHost, CommandIconHeaderCardElement.SettingsCard(header: "Custom", command: Cmd()));

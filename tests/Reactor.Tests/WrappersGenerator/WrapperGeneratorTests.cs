@@ -2335,6 +2335,9 @@ public partial record FakeControlElement;
         Assert.Contains("            static e => e.Command);", src);
         Assert.DoesNotContain("applyDescription", src);
         Assert.DoesNotContain("OrCommand", src);
+        // A fluent modifier sets it, like the built-in Button(...).Command(cmd).
+        Assert.Contains($"static CardElement Command(this CardElement element, {CommandFqn}? value)", src);
+        Assert.Contains("=> element with { Command = value };", src);
 
         // A control that doesn't derive from ButtonBase gets no Reactor command.
         var other = WrapperFor(result, "FakeControlElement");

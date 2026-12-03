@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
+using Microsoft.UI.Reactor.SourceMap.Generator;
 
 namespace Microsoft.UI.Reactor.Wrappers.Generator;
 
@@ -25,7 +26,9 @@ namespace Microsoft.UI.Reactor.Wrappers.Generator;
 /// control property, a <c>Content</c> child slot, <c>On{Event}</c> callbacks, a
 /// <c>ControlDescriptor</c>, the spec-048 Pattern-A registration static
 /// constructor, and a <b>parameterized factory</b> static method named after
-/// the control.
+/// the control. Beside the record it emits a <c>static partial class
+/// {Element}Extensions</c> of fluent modifiers, one per surfaced member
+/// (<c>WrapperGenerator.Modifiers.cs</c>).
 ///
 /// <para><b>Two-way / controlled props (spec 058 Phase 2, spec 050).</b> A
 /// value property <c>P</c> paired with a sibling <c>PChanged</c> event is
@@ -93,6 +96,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         {
             if (model!.Diagnostic is { } d) spc.ReportDiagnostic(d);
             if (model.MetadataRegistrationDiagnostic is { } metadataDiagnostic) spc.ReportDiagnostic(metadataDiagnostic);
+            if (model.ModifierDiagnostics is { } modifierDiagnostics)
+                foreach (var modifierDiagnostic in modifierDiagnostics.Items) spc.ReportDiagnostic(modifierDiagnostic);
             foreach (var pd in model.PairingDiagnostics.IsDefault ? ImmutableArray<Diagnostic>.Empty : model.PairingDiagnostics) spc.ReportDiagnostic(pd);
             if (model.CommandDiagnostic is { } commandDiagnostic) spc.ReportDiagnostic(commandDiagnostic);
             if (model.Source is { } src) spc.AddSource(model.HintName!, SourceText.From(src, Encoding.UTF8));
@@ -196,6 +201,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         var registerAssembly = !descriptorOnly;
         var registerAssemblyExplicit = false;
         var clearValueOnUnset = false;
+        var generateModifiers = !descriptorOnly && WrapperModifiers.Enabled(attr);
         var objectMode = ObjectModeAuto;
         ImmutableHashSet<string> include = ImmutableHashSet<string>.Empty;
         ImmutableHashSet<string> exclude = ImmutableHashSet<string>.Empty;
@@ -730,10 +736,19 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
 
         var hint = descriptorOnly ? $"{elementName}.Descriptor.g.cs" : $"{elementName}.Wrapper.g.cs";
 
+        var modifierDiagnostics = ImmutableArray<Diagnostic>.Empty;
+        if (generateModifiers && element.ContainingType is null && !element.IsGenericType)
+        {
+            var plan = PlanModifiers(element, control, compilation, props, contentProp, elementSlots, events, authorDeclared, command is not null);
+            modifierDiagnostics = plan.Diagnostics;
+            source += EmitModifiers(element, compilation, plan.Modifiers, ref modifierDiagnostics);
+        }
+
         return WrapperModel.Ok(hint, source) with
         {
             Factory = factory,
             MetadataRegistrationDiagnostic = metadataDiagnostic,
+            ModifierDiagnostics = modifierDiagnostics.IsEmpty ? null : new DiagnosticList(modifierDiagnostics),
             PairingDiagnostics = pairingDiagnostics,
             CommandDiagnostic = commandDiagnostic,
         };
@@ -973,7 +988,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                         surfacedName, prop.Name, c.ValueType,
                         ElementType: $"global::Microsoft.UI.Reactor.Optional<{c.ValueType}>",
                         IsReference: false, Controlled: true, ChangedEvents: resolved, ArgsType: argsType, Dp: null,
-                        Deferred: deferred, ControlledDelegate: ctrlDelegate,
+                        Deferred: deferred, ControlledDelegate: ctrlDelegate, ControlledReference: c.IsReference,
                         ChangedDelegates: resolved.Select(ev => eventsByName[ev].Type
                             .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).ToImmutableArray()));
                     continue;
@@ -1455,25 +1470,18 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
 
     private static IEnumerable<INamedTypeSymbol> ControlChain(INamedTypeSymbol control, bool trimFrameworkBase = false)
     {
+        // Full-wrapper mode: the chain is shared with the source-map generator, which must
+        // know every name a generated modifier can take (WrapperModifiers.MayEmit).
+        if (trimFrameworkBase) return WrapperModifiers.SurfacedChain(control);
+        return FullChain(control);
+    }
+
+    private static IEnumerable<INamedTypeSymbol> FullChain(INamedTypeSymbol control)
+    {
         for (INamedTypeSymbol? t = control; t is not null; t = t.BaseType)
         {
             var fq = t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             if (fq == "global::Microsoft.UI.Xaml.Controls.Control")
-                yield break;
-            // Full-wrapper mode: also stop at the FrameworkElement-rooted bases that
-            // are NOT Control — ContentPresenter (ConstrainedBox, SwitchPresenter),
-            // Panel (DockPanel, WrapPanel, …) and FrameworkElement itself. This keeps
-            // ContentPresenter/Panel-derived wrappers surfacing only their OWN
-            // members; the UIElement/FrameworkElement layout & input plumbing (Width,
-            // Margin, Background, AllowDrop, Loaded, PointerPressed, …) is modeled by
-            // Reactor's generic element modifiers, not per-control props/events — the
-            // same boundary Control-derived controls already get via the Control
-            // cutoff. (Descriptor-only mode keeps the full walk and filters by
-            // record-declared members, so built-ins are unaffected.)
-            if (trimFrameworkBase && fq is
-                    "global::Microsoft.UI.Xaml.FrameworkElement" or
-                    "global::Microsoft.UI.Xaml.Controls.ContentPresenter" or
-                    "global::Microsoft.UI.Xaml.Controls.Panel")
                 yield break;
             yield return t;
         }
@@ -2688,7 +2696,10 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         string? ControlledDelegate = null,
         ImmutableArray<string> ChangedDelegates = default,
         ImmutableArray<string> EnabledBy = default,
-        bool SlotOwned = false);
+        bool SlotOwned = false,
+        // A controlled prop keeps IsReference false (its descriptor channel is Optional<T>);
+        // this records whether T is a reference type, for the nullable modifier parameter.
+        bool ControlledReference = false);
 
     private sealed record EventInfo(string Name, string DelegateType, bool Typed = false, ImmutableArray<string> ArgProperties = default, ImmutableArray<string> ArgTypes = default, string NativeArgsType = "object");
 
@@ -2712,6 +2723,9 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         public WrapperFactory? Factory { get; init; }
 
         public Diagnostic? MetadataRegistrationDiagnostic { get; init; }
+
+        /// <summary>REACTORGEN022/023 — fluent modifiers the generator had to skip.</summary>
+        public DiagnosticList? ModifierDiagnostics { get; init; }
 
         public ImmutableArray<Diagnostic> PairingDiagnostics { get; init; }
 
