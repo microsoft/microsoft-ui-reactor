@@ -102,6 +102,9 @@ internal static class LayeredModifierPrecedenceFixture
             CheckFamilyTransitionsMatchFreshMount();
             CheckHoveredWrapperBackgroundSurvivesTargetChange();
             CheckWrapperBackgroundOverBorderRecordChange();
+            CheckNaNSizeUnderWrapper();
+            CheckHoverExitRestoresWrapperBrush();
+            CheckLegacyWrappedBorderUnderWrapper();
             CheckRecordBaseUnderInlineEdges();
             return Task.CompletedTask;
         }
@@ -122,6 +125,78 @@ internal static class LayeredModifierPrecedenceFixture
                 H.Check("LayeredPrecedence_RecordBaseUnderInlineEdges",
                     mounted == new Thickness(4, 20, 20, 20) && border.BorderThickness == new Thickness(4, 21, 21, 21),
                     $"mounted={mounted} updated={border.BorderThickness}");
+            }
+            finally { reconciler.UnmountChild(border); }
+        }
+
+        // An unchanged NaN size on the target compares unequal to itself, so its arm writes it every update; the
+        // wrapper's size must still win when only the target's text changes.
+        private void CheckNaNSizeUnderWrapper()
+        {
+            void Run(string name, Func<Element, double, Element> declare, Func<FrameworkElement, double> read)
+            {
+                Element Render(int i) => declare(Flyout(declare(TextBlock("t" + i), double.NaN), TextBlock("flyout")), 50);
+                using var reconciler = new Reconciler();
+                var initial = Render(0);
+                var control = (FrameworkElement)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    reconciler.Update(initial, Render(1), control, static () => { });
+                    H.Check($"LayeredPrecedence_NaNTargetUnderWrapper_{name}", read(control) == 50, $"value={read(control)}");
+                }
+                finally { reconciler.UnmountChild(control); }
+            }
+            Run("Width", static (e, v) => e.Width(v), static c => c.Width);
+            Run("Height", static (e, v) => e.Height(v), static c => c.Height);
+        }
+
+        // While the wrapper's hover state shows, a change to the target's own (masked) brush must not become the brush
+        // leaving the state restores: the wrapper still owns the property.
+        private void CheckHoverExitRestoresWrapperBrush()
+        {
+            var orange = new SolidColorBrush(Microsoft.UI.Colors.Orange);
+            void Run(string name, Func<int, Element> render, Func<FrameworkElement, Brush?> read)
+            {
+                using var reconciler = new Reconciler();
+                var initial = render(0);
+                var control = (FrameworkElement)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(control, true);
+                    var entered = ColorOf(read(control));
+                    reconciler.Update(initial, render(1), control, static () => { });
+                    var during = ColorOf(read(control));
+                    InteractionStateApplier.SimulatePointerOverForTests(control, false);
+                    H.Check($"LayeredPrecedence_HoverExitRestoresWrapperBrush_{name}",
+                        entered == orange.Color.ToString() && ReferenceEquals(read(control), Brushes[2]),
+                        $"entered={entered} during={during} after={ColorOf(read(control))}");
+                }
+                finally { reconciler.UnmountChild(control); }
+            }
+            Run("CanvasBackground", i => Flyout(Canvas(TextBlock("child")).Background(Brushes[i]), TextBlock("flyout"))
+                .Background(Brushes[2]).InteractionStates(s => s.PointerOver(background: orange)),
+                static c => ((WinUI.Canvas)c).Background);
+            Run("BorderBorderBrush", i => Flyout(Border(TextBlock("child")).BorderBrush(Brushes[i]), TextBlock("flyout"))
+                .BorderBrush(Brushes[2]).InteractionStates(s => s.PointerOver(borderBrush: orange)),
+                static c => ((WinUI.Border)c).BorderBrush);
+        }
+
+        // A legacy ModifiedElement around a Border hands its merged background to the Border's descriptor, which writes
+        // it; the flyout wrapper's unchanged background is written again over it.
+        private void CheckLegacyWrappedBorderUnderWrapper()
+        {
+            Element Render(int i) => Flyout(new ModifiedElement(Border(TextBlock("child")), new ElementModifiers { Background = Brushes[i] }),
+                TextBlock("flyout")).Background(Brushes[2]);
+            using var reconciler = new Reconciler();
+            var initial = Render(0);
+            var border = (WinUI.Border)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                var mounted = ColorOf(border.Background);
+                reconciler.Update(initial, Render(1), border, static () => { });
+                H.Check("LayeredPrecedence_LegacyWrappedBorderUnderWrapper",
+                    mounted == Brushes[2].Color.ToString() && ReferenceEquals(border.Background, Brushes[2]),
+                    $"mounted={mounted} updated={ColorOf(border.Background)}");
             }
             finally { reconciler.UnmountChild(border); }
         }

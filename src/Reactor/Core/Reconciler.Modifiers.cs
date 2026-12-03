@@ -198,6 +198,18 @@ public sealed partial class Reconciler
             ? (modifiers ?? s_noModifiers) with { Background = record }
             : modifiers;
 
+    // Whether a Border's or Canvas's descriptor wrote Background this update: it pairs the record brush with the
+    // effective modifier (a legacy ModifiedElement's merged in, issue #1781) and writes when either changes.
+    private static bool DescriptorWritesBackground(Element oldEl, Element newEl, ElementModifiers? oldModifiers, ElementModifiers? modifiers) =>
+        (oldEl, newEl) switch
+        {
+            (BorderElement o, BorderElement n) => !ReferenceEquals(o.Background, n.Background)
+                || !ReferenceEquals(oldModifiers?.Background, modifiers?.Background),
+            (CanvasElement o, CanvasElement n) => !ReferenceEquals(o.Background, n.Background)
+                || !ReferenceEquals(oldModifiers?.Background, modifiers?.Background),
+            _ => false,
+        };
+
     /// <summary>
     /// A shared layer that took the shallow skip still reports the composite families it declares, and
     /// those of every layer it wraps on the same control (a decorator's target, or a keyed Memo's body
@@ -257,11 +269,14 @@ public sealed partial class Reconciler
         // Families a layer underneath still declares, including one that skipped, keep their value: no release.
         var keptBelow = (belowNew?.DeclaredFamilies() ?? ModifierFamilies.None) | _sharedFamiliesSkippedBelow;
         // A field a layer above declares in either render is that layer's to write or clear. When this
-        // layer's bags and the layers above are unchanged, no arm here writes anything, so there is
-        // nothing to mask (and no family a layer above dropped to rebuild).
+        // layer's bags and the layers above are unchanged, one mask serves both renders (no family a layer
+        // above dropped needs rebuilding). Masking still matters then: an arm can write an unchanged value
+        // (a NaN size compares unequal to itself), and a masked field must not be written at all.
         bool steady = above is not null && ReferenceEquals(above, layersAbove.New)
             && oldModifiers is not null && modifiers is not null && oldModifiers.Equals(modifiers);
-        if (above is not null && !steady)
+        if (steady)
+            oldModifiers = modifiers = modifiers!.WithoutPropertiesOf(above!);
+        else if (above is not null)
         {
             if (oldModifiers is not null) oldModifiers = oldModifiers.WithoutPropertiesOf(above);
             if (layersAbove.New is { } aboveNew && modifiers is not null) modifiers = modifiers.WithoutPropertiesOf(aboveNew);

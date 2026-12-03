@@ -451,13 +451,14 @@ public sealed partial class Reconciler
                     handlerOldEl = oldBorder = oldBorder with { Modifiers = oldModifiers };
                     handlerNewEl = newBorder = newBorder with { Modifiers = modifiers };
                 }
-                // Border's descriptor writes its record/modifier fallback before setters.
-                if (refreshesRestoreValues && (!Equals(oldBorder.Background, newBorder.Background)
+                // Border's descriptor writes its record/modifier fallback before setters. A layer above that
+                // declares the brush owns it, so its restore value stays the layer above's (issue #1784).
+                if (refreshesRestoreValues && layersAbove.New?.Background is null && (!Equals(oldBorder.Background, newBorder.Background)
                     || !Equals(oldBorder.Modifiers?.Background, newBorder.Modifiers?.Background)))
                     InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(border,
                         (object?)newBorder.Modifiers?.Background ?? newBorder.Background ?? DependencyProperty.UnsetValue);
                 // BorderBrush pairs the same way (issue #1781).
-                if (refreshesRestoreValues && (!Equals(oldBorder.BorderBrush, newBorder.BorderBrush)
+                if (refreshesRestoreValues && layersAbove.New?.BorderBrush is null && (!Equals(oldBorder.BorderBrush, newBorder.BorderBrush)
                     || !Equals(oldBorder.Modifiers?.BorderBrush, newBorder.Modifiers?.BorderBrush)))
                     InteractionStateApplier.UpdateInteractionBorderBrushRestoreValue(border,
                         newBorder.Modifiers?.BorderBrush ?? newBorder.BorderBrush);
@@ -472,7 +473,7 @@ public sealed partial class Reconciler
                     handlerOldEl = oldCanvas = oldCanvas with { Modifiers = oldModifiers };
                     handlerNewEl = newCanvas = newCanvas with { Modifiers = modifiers };
                 }
-                if (refreshesRestoreValues && (!Equals(oldCanvas.Background, newCanvas.Background)
+                if (refreshesRestoreValues && layersAbove.New?.Background is null && (!Equals(oldCanvas.Background, newCanvas.Background)
                     || !Equals(oldCanvas.Modifiers?.Background, newCanvas.Modifiers?.Background)))
                     InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(canvas,
                         (object?)newCanvas.Modifiers?.Background ?? newCanvas.Background ?? DependencyProperty.UnsetValue);
@@ -796,12 +797,11 @@ public sealed partial class Reconciler
                 : UnionDeclared(savedLayersBelowOld, UnionDeclared(declaredBelowOld, DeclaredWithRecordBackground(oldEl, oldModifiers)));
             _sharedFamiliesSkippedBelow = modifierParent is null ? savedFamiliesSkippedBelow
                 : savedFamiliesSkippedBelow | _sharedFamiliesSkippedBelow;
-            // BorderElement's descriptor writes Background from its record and its own (unmasked) modifier.
+            // Border's and Canvas's descriptors write Background from the record and the effective (merged,
+            // unmasked) modifier whenever either changes.
             _sharedBackgroundWrittenBelow = modifierParent is null ? savedBackgroundWrittenBelow
                 : savedBackgroundWrittenBelow || _sharedBackgroundWrittenBelow
-                    || (oldEl is BorderElement oldBorderLayer && newEl is BorderElement newBorderLayer
-                        && (!ReferenceEquals(oldBorderLayer.Background, newBorderLayer.Background)
-                            || !ReferenceEquals(oldBorderLayer.Modifiers?.Background, newBorderLayer.Modifiers?.Background)));
+                    || DescriptorWritesBackground(oldEl, newEl, oldModifiers, modifiers);
             _retainsFlyoutInteractionStates = previouslyRetainedInteractionStates;
             _updatingInteractionStates = previousInteractionStates;
             _implicitSlot = previousImplicitSlot;
