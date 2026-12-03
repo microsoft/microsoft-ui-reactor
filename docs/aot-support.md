@@ -52,8 +52,9 @@ non-generic `IXamlMetadataProvider` with a public parameterless constructor
 (issue #1565). This works without `App.xaml` or app-side provider roots, including
 WCT SettingsCard and SettingsExpander. A hand-written record that generates only its
 descriptor opts in with `[GenerateReactorDescriptor(..., RegisterAssembly = true)]` and
-gets the same registration. When the wrapped control is the compilation's own subclass
-of a library control, the generator registers the nearest base library that has a provider. Registration remains in the
+gets the same registration. When the wrapped control is a code-only subclass of a library
+control, its own or a referenced library's, the generator registers the nearest base library
+that has a provider. Registration remains in the
 element's static constructor, so an unused wrapper does not root its provider or
 control library.
 

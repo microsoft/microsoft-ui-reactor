@@ -452,8 +452,8 @@ overload for custom registration. Decorator generation does not register metadat
 Descriptor-only generation registers nothing by default (its built-in WinUI targets need
 nothing); a third-party descriptor opts in with `[GenerateReactorDescriptor(..., RegisterAssembly = true)]`.
 A descriptor that sets neither value gets `REACTORGEN019` when its control's library has XAML metadata.
-When the wrapped control is the compilation's own subclass of a library control (a code-only
-subclass has no provider of its own), the generator uses the nearest base type's library provider
+When the wrapped control is a code-only subclass of a library control, the compilation's own or a
+referenced library's, the generator uses the nearest base type's library provider
 (covered by `WrapperMetadataRegistrationTests`).
 
 ## §10 Diagnostics
