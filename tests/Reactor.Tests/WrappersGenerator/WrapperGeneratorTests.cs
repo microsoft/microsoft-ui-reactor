@@ -1961,6 +1961,10 @@ public partial record DpSlotControlElement;
         // Release: drops the snapshot, and only while the value is the slot's own writes it back,
         // or clears the property when there was none or the remembered element is parented elsewhere.
         Assert.Contains("internal static void Release(global::App.DpSlotControl c, bool mine)", src);
+        // A slot that never wrote the property leaves it alone.
+        Assert.Contains("if (!(bool)c.GetValue(Holds)) return;", src);
+        Assert.True(src.IndexOf("if (!(bool)c.GetValue(Holds)) return;", StringComparison.Ordinal)
+            < src.IndexOf("var __default = c.ReadLocalValue(Default);", StringComparison.Ordinal));
         Assert.Contains("c.ClearValue(Holds);", src);
         Assert.Contains("if (!mine) return;", src);
         Assert.Contains($"if (__default == {unset}", src);
@@ -1979,9 +1983,13 @@ public partial record DpSlotControlElement;
             "c.ClearValue(__BannerContentSlot.Owned);\n                __BannerContentSlot.Release(c, false);\n                if (e.BannerContent is not null)\n                {\n                    __BannerContentSlot.Take(c);\n                    var __child = ctx.MountChild(e.BannerContent);",
             src.Replace("\r\n", "\n"));
         Assert.Contains("else if (e.BannerText is not null) { __BannerContentSlot.Take(c); c.Banner = e.BannerText; }", src);
-        Assert.Contains("if (__n.BannerText is not null) { __BannerContentSlot.Take(c); c.Banner = __n.BannerText; }", src);
+        // A text write over a value another writer put where the slot's previous value was
+        // drops the old snapshot first: after text, after an element, and after Empty().
+        Assert.Contains($"if (__n.BannerText is not null) {{ if (__o.BannerText is not null && !(c.ReadLocalValue({dp}) is string __prevText && __prevText == __o.BannerText)) __BannerContentSlot.Release(c, false); __BannerContentSlot.Take(c); c.Banner = __n.BannerText; }}", src);
+        Assert.Contains($"if (__n.BannerText is not null) {{ if (!ReferenceEquals(c.ReadLocalValue({dp}), __owned)) __BannerContentSlot.Release(c, false); __BannerContentSlot.Take(c); c.Banner = __n.BannerText; }}", src);
+        Assert.Contains($"if (__n.BannerText is not null) {{ if (c.ReadLocalValue({dp}) is not null) __BannerContentSlot.Release(c, false); __BannerContentSlot.Take(c); c.Banner = __n.BannerText; }}", src);
         // Rewriting over another writer's value first forgets the old snapshot, so Take remembers that value.
-        Assert.Contains($"if (__o.BannerContent is not null && !ReferenceEquals(c.ReadLocalValue({dp}), __owned)) __BannerContentSlot.Release(c, false);", src);
+        Assert.Contains($"if (__o.BannerContent is not null ? !ReferenceEquals(c.ReadLocalValue({dp}), __owned) : __o.BannerText is not null && !(c.ReadLocalValue({dp}) is string __prevText && __prevText == __o.BannerText)) __BannerContentSlot.Release(c, false);", src);
         Assert.Contains(
             "__BannerContentSlot.Release(c, false);\n                        __BannerContentSlot.Take(c);\n                        c.Banner = __next!;",
             src.Replace("\r\n", "\n"));

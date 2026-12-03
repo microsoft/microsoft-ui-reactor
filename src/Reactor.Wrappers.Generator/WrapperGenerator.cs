@@ -1643,13 +1643,14 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     sb.AppendLine("            c.SetValue(Holds, true);");
                     sb.AppendLine("        }");
                     sb.AppendLine();
-                    // Release drops the snapshot. While the property still holds the slot's own
-                    // value it puts the snapshot back (a binding is set again, so it keeps
-                    // following its source), or clears the property when there was no local
-                    // value (so a style value shows) or when the remembered UIElement now has
-                    // another visual parent.
+                    // Release drops the snapshot. A slot that never wrote the property leaves it
+                    // alone. While the property still holds the slot's own value it puts the
+                    // snapshot back (a binding is set again, so it keeps following its source),
+                    // or clears the property when there was no local value (so a style value
+                    // shows) or when the remembered UIElement now has another visual parent.
                     sb.AppendLine($"        internal static void Release({controlFqn} c, bool mine)");
                     sb.AppendLine("        {");
+                    sb.AppendLine("            if (!(bool)c.GetValue(Holds)) return;");
                     sb.AppendLine("            var __default = c.ReadLocalValue(Default);");
                     sb.AppendLine($"            if (__default != {Dp}.UnsetValue) c.ClearValue(Default);");
                     sb.AppendLine("            c.ClearValue(Holds);");
@@ -1857,8 +1858,12 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 // slot releases by writing null.
                 var restoring = slot.ClearDp is not null;
                 var helper = $"__{slot.Name}Slot";
-                string Write(string value) => restoring
-                    ? $"{{ {helper}.Take(c); {prop} = {value}; }}"
+                // A write over a value another writer put where the slot's previous value was
+                // (`displaced`) first drops the old snapshot, so Take remembers that value instead.
+                string Write(string value, string? displaced = null) => restoring
+                    ? displaced is null
+                        ? $"{{ {helper}.Take(c); {prop} = {value}; }}"
+                        : $"{{ if ({displaced}) {helper}.Release(c, false); {helper}.Take(c); {prop} = {value}; }}"
                     : $"{prop} = {value};";
                 // Ownership checks read the local value where there is one, so a value another writer
                 // cleared (leaving a null default) is not mistaken for the slot's own local null.
@@ -1894,7 +1899,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     sb.AppendLine($"                if (__o.{slot.Name} is null && __n.{slot.Name} is null)");
                     sb.AppendLine("                {");
                     sb.AppendLine($"                    if (__o.{bothNullText} == __n.{bothNullText}) return;");
-                    sb.AppendLine($"                    if (__n.{bothNullText} is not null) {Write($"__n.{bothNullText}")}");
+                    sb.AppendLine($"                    if (__n.{bothNullText} is not null) {Write($"__n.{bothNullText}", $"__o.{bothNullText} is not null && !({local} is string __prevText && __prevText == __o.{bothNullText})")}");
                     sb.AppendLine($"                    else {Release($"{local} is string __oldText && __oldText == __o.{bothNullText}")}");
                     sb.AppendLine("                    return;");
                     sb.AppendLine("                }");
@@ -1912,7 +1917,9 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     // the slot had been removed and added again.
                     sb.AppendLine($"                    if (!ReferenceEquals({prop}, __next))");
                     sb.AppendLine("                    {");
-                    sb.AppendLine($"                        if (__o.{slot.Name} is not null && !ReferenceEquals({local}, __owned)) {helper}.Release(c, false);");
+                                        sb.AppendLine(slot.TextProp is { } prevText
+                        ? $"                        if (__o.{slot.Name} is not null ? !ReferenceEquals({local}, __owned) : __o.{prevText} is not null && !({local} is string __prevText && __prevText == __o.{prevText})) {helper}.Release(c, false);"
+                        : $"                        if (__o.{slot.Name} is not null && !ReferenceEquals({local}, __owned)) {helper}.Release(c, false);");
                     sb.AppendLine($"                        {helper}.Take(c);");
                     sb.AppendLine($"                        {prop} = {Cast("__next")};");
                     sb.AppendLine("                    }");
@@ -1927,7 +1934,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine($"                    c.ClearValue({owned});");
                 if (slot.TextProp is { } swapText)
                 {
-                    sb.AppendLine($"                    if (__n.{swapText} is not null) {Write($"__n.{swapText}")}");
+                    sb.AppendLine($"                    if (__n.{swapText} is not null) {Write($"__n.{swapText}", $"!ReferenceEquals({local}, __owned)")}");
                     sb.AppendLine($"                    else {Release($"ReferenceEquals({prop}, __owned)")}");
                 }
                 else
@@ -1942,7 +1949,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     // already there belongs to someone else and stays.
                     if (restoring)
                     {
-                        sb.AppendLine($"                if (__n.{text} is not null) {Write($"__n.{text}")}");
+                        sb.AppendLine($"                if (__n.{text} is not null) {Write($"__n.{text}", $"{local} is not null")}");
                         sb.AppendLine($"                else {Release($"{local} is null")}");
                     }
                     else

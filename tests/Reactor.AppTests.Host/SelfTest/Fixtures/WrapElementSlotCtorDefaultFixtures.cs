@@ -42,6 +42,29 @@ public partial record CtorDefaultBadgeElement;
 public partial record CtorDefaultTextBadgeElement;
 
 /// <summary>
+/// A control whose constructor writes a local null over a non-null metadata default, so
+/// clearing the property is observable.
+/// </summary>
+public sealed partial class CtorNullBadgeControl : FrameworkElement
+{
+    public const string MetadataDefault = "metadata-default";
+
+    public static readonly DependencyProperty BadgeProperty = DependencyProperty.Register(
+        nameof(Badge), typeof(object), typeof(CtorNullBadgeControl), new PropertyMetadata(MetadataDefault));
+
+    public CtorNullBadgeControl() => Badge = null;
+
+    public object? Badge
+    {
+        get => GetValue(BadgeProperty);
+        set => SetValue(BadgeProperty, value);
+    }
+}
+
+[GenerateReactorWrapper(typeof(CtorNullBadgeControl), AutoDiscover = false, RegisterAssembly = false)]
+[WrapElementSlot("BadgeContent", ControlProperty = "Badge")]
+public partial record CtorNullBadgeElement;
+/// <summary>
 /// A templated control that presents its constructor default through a
 /// <see cref="ContentPresenter"/>, as Toolkit <c>SettingsCard</c> presents <c>ActionIcon</c>.
 /// </summary>
@@ -495,6 +518,85 @@ internal static class WrapElementSlotCtorDefaultFixtures
             H.Check("SlotCtorPresented_Restored", ReferenceEquals(control.Badge, ctorDefault));
             H.Check("SlotCtorPresented_PresentedAgain", control.Presenter is { } p2
                 && ReferenceEquals(VisualTreeHelper.GetParent(ctorDefault), p2));
+        }
+    }
+
+    /// <summary>
+    /// <c>Empty()</c> added over a constructor's local null writes nothing, so the slot never
+    /// takes the property; removing it leaves that local null instead of clearing it.
+    /// </summary>
+    internal class EmptyOverConstructorNullLeavesIt(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                return VStack(
+                    Button("AdvanceCtorNull", () => set(phase + 1)),
+                    CtorNullBadgeElement.CtorNullBadgeControl(badgeContent: phase == 1 ? Empty() : null));
+            });
+
+            await Harness.Render();
+
+            var control = H.FindControl<CtorNullBadgeControl>(_ => true);
+            H.Check("SlotCtorNull_Mounted", control is not null);
+            if (control is null)
+                return;
+            H.Check("SlotCtorNull_Precondition", control.Badge is null
+                && control.ReadLocalValue(CtorNullBadgeControl.BadgeProperty) is null);
+
+            H.ClickButton("AdvanceCtorNull");
+            await Harness.Render();
+            H.Check("SlotCtorNull_EmptyShowsNull", control.Badge is null);
+
+            H.ClickButton("AdvanceCtorNull");
+            await Harness.Render();
+            H.Check("SlotCtorNull_LocalNullKept", control.Badge is null
+                && control.ReadLocalValue(CtorNullBadgeControl.BadgeProperty) is null);
+        }
+    }
+
+    /// <summary>
+    /// A text update written over another writer's value remembers that value, so releasing
+    /// the text gives it back rather than the constructor default.
+    /// </summary>
+    internal class TextRetakesOverForeignValue(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                var badge = phase switch
+                {
+                    0 => CtorDefaultTextBadgeElement.CtorDefaultBadgeControl(badgeText: "a"),
+                    1 => CtorDefaultTextBadgeElement.CtorDefaultBadgeControl(badgeText: "b"),
+                    _ => CtorDefaultTextBadgeElement.CtorDefaultBadgeControl(),
+                };
+                return VStack(Button("AdvanceCtorTextRetake", () => set(phase + 1)), badge);
+            });
+
+            await Harness.Render();
+
+            var control = H.FindControl<CtorDefaultBadgeControl>(_ => true);
+            H.Check("SlotCtorTextRetake_Mounted", control is not null);
+            if (control is null)
+                return;
+            H.Check("SlotCtorTextRetake_TextWritten", control.Badge as string == "a");
+
+            var foreign = new TextBlock { Text = "foreign" };
+            control.Badge = foreign;
+
+            H.ClickButton("AdvanceCtorTextRetake");
+            await Harness.Render();
+            H.Check("SlotCtorTextRetake_TextRewritten", control.Badge as string == "b");
+
+            H.ClickButton("AdvanceCtorTextRetake");
+            await Harness.Render();
+            H.Check("SlotCtorTextRetake_RestoresOverwrittenValue", ReferenceEquals(control.Badge, foreign));
         }
     }
 }
