@@ -247,7 +247,7 @@ public class WrapperEventEnablesTests
     }
 
     [Fact]
-    public void Explicit_Enables_That_Pairs_Nothing_Warns_REACTORGEN018()
+    public void Explicit_Enables_That_Pairs_Nothing_Warns_REACTORGEN021()
     {
         var excluded = Run("""
             [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Lib.Tile), RegisterAssembly = false, Exclude = new[] { "IsOpenable" })]
@@ -255,7 +255,7 @@ public class WrapperEventEnablesTests
             public partial record TileElement;
             """);
         var warning = Assert.Single(excluded.Diagnostics);
-        Assert.Equal("REACTORGEN018", warning.Id);
+        Assert.Equal("REACTORGEN021", warning.Id);
         Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
         Assert.Contains("'IsOpenable' isn't surfaced on the element as a one-way bool property", warning.GetMessage());
 
@@ -269,7 +269,7 @@ public class WrapperEventEnablesTests
             }
             """);
         warning = Assert.Single(undeclared.Diagnostics);
-        Assert.Equal("REACTORGEN018", warning.Id);
+        Assert.Equal("REACTORGEN021", warning.Id);
         Assert.Contains("doesn't surface an OnClosed callback", warning.GetMessage());
     }
 }

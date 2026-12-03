@@ -163,7 +163,7 @@ parameterless ctor) · `…002` (bad Include/Exclude name) · `…003`/`…004`
 controlled props share one control) · `…013` (WrapElementSlot control property
 missing/not-settable — set `ControlProperty=`) · `…014` (WrapElementSlot control
 property not `UIElement`-assignable) · `…015` (WrapElementSlot slot name not a valid
-identifier) · `…017` (WrapEvent `Enables` isn't a public settable `bool`) · `…018` (warning: an explicit `Enables` paired nothing). Run `mur check <path>` — it surfaces these
+identifier) · `…020` (WrapEvent `Enables` isn't a public settable `bool`) · `…021` (warning: an explicit `Enables` paired nothing). Run `mur check <path>` — it surfaces these
 with skill pointers.
 
 ## When to drop to a hand-written descriptor

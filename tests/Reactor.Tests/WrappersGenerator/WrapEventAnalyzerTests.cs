@@ -10,7 +10,7 @@ namespace Microsoft.UI.Reactor.Tests.WrappersGenerator;
 /// Tests for <see cref="WrapEventAnalyzer"/> — REACTORGEN009 (the
 /// <c>[WrapEvent]</c> event name is not a public event of the control) and
 /// REACTORGEN010 (an <c>Arg</c>/<c>Args</c> entry is not a public property of the
-/// event's argument type) and REACTORGEN017 (<c>Enables</c> is not a public settable
+/// event's argument type) and REACTORGEN020 (<c>Enables</c> is not a public settable
 /// <c>bool</c> property of the control). Catches author typos at the attribute site instead of
 /// as a cryptic generated-code error.
 /// </summary>
@@ -125,9 +125,9 @@ partial class InheritedElement { }
     [InlineData("IsNullableFlag")]
     [InlineData("IsInitFlag")]
     [InlineData("Count")]
-    public Task Enables_Not_A_Settable_Bool_Errors_REACTORGEN017(string enables) => Verify($@"
+    public Task Enables_Not_A_Settable_Bool_Errors_REACTORGEN020(string enables) => Verify($@"
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Ctl))]
-[{{|REACTORGEN017:Microsoft.UI.Reactor.Wrappers.WrapEvent(""Failed"", Enables = ""{enables}"")|}}]
+[{{|REACTORGEN020:Microsoft.UI.Reactor.Wrappers.WrapEvent(""Failed"", Enables = ""{enables}"")|}}]
 partial class CtlElement {{ }}
 ");
 }

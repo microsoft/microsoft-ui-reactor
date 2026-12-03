@@ -56,7 +56,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         isEnabledByDefault: true);
 
     private static readonly DiagnosticDescriptor UnpairedEnables = new(
-        id: "REACTORGEN018",
+        id: "REACTORGEN021",
         title: "WrapEvent Enables has no effect",
         messageFormat: "WrapEvent Enables '{0}' for event '{1}' has no effect: {2}",
         category: "Reactor.Wrappers",
@@ -607,7 +607,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     // full-wrapper mode, by the Is{Event}Enabled convention. The paired prop's
     // descriptor entry then writes true while On{Event} is set and the element
     // leaves the prop unset. Only a one-way, unconverted bool prop pairs. An
-    // explicit Enables that pairs nothing is returned in `unpaired` (REACTORGEN018).
+    // explicit Enables that pairs nothing is returned in `unpaired` (REACTORGEN021).
     private static ImmutableArray<PropInfo> PairEnablingEvents(
         ImmutableArray<PropInfo> props,
         ImmutableArray<EventInfo> events,

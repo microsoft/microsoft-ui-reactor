@@ -17,7 +17,7 @@ namespace Microsoft.UI.Reactor.Wrappers.Generator;
 ///   <item><b>REACTORGEN009</b> — <c>EventName</c> is not a public event of the control.</item>
 ///   <item><b>REACTORGEN010</b> — an <c>Arg</c> / <c>Args</c> entry is not a public
 ///   property of the event's argument type.</item>
-///   <item><b>REACTORGEN017</b> — <c>Enables</c> does not name a public settable <c>bool</c>
+///   <item><b>REACTORGEN020</b> — <c>Enables</c> does not name a public settable <c>bool</c>
 ///   property of the control.</item>
 /// </list>
 /// </summary>
@@ -45,7 +45,7 @@ public sealed class WrapEventAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true);
 
     private static readonly DiagnosticDescriptor EnablesNotBool = new(
-        id: "REACTORGEN017",
+        id: "REACTORGEN020",
         title: "Invalid WrapEvent Enables property",
         messageFormat: "WrapEvent Enables '{0}' is not a public settable bool property of control '{1}'. Name a non-nullable bool with a public setter, or set Enables = \"\" to turn the Is{{Event}}Enabled pairing off.",
         category: "Reactor.Wrappers",
