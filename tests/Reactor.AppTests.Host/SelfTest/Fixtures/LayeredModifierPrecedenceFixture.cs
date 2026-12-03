@@ -482,6 +482,29 @@ internal static class LayeredModifierPrecedenceFixture
                 finally { reconciler.UnmountChild(border); }
             }
 
+            // The same displaced hover with the wrapper kept: after its Background changed over the hover brush, a change
+            // to only the Border's record brush rewrites the wrapper's brush and must not put the stale hover brush back.
+            {
+                var hover = new SolidColorBrush(Microsoft.UI.Colors.Orange);
+                Element Render(int i) => Flyout(i < 2 ? Border(TextBlock("child")) : Border(TextBlock("child")) with { Background = Brushes[0] },
+                        TextBlock("flyout"))
+                    .Background(Brushes[i == 0 ? 2 : 1]).InteractionStates(s => s.PointerOver(background: hover));
+                using var reconciler = new Reconciler();
+                var first = Render(0);
+                var border = (WinUI.Border)reconciler.Mount(first, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(border, true);
+                    var second = Render(1);
+                    reconciler.Update(first, second, border, static () => { });
+                    reconciler.Update(second, Render(2), border, static () => { });
+                    var during = ColorOf(border.Background);
+                    H.Check("LayeredPrecedence_WrapperKeptOverBorderRecord_AfterDisplacedHover",
+                        ReferenceEquals(border.Background, Brushes[1]), $"during={during}");
+                }
+                finally { reconciler.UnmountChild(border); }
+            }
+
             // While the wrapper's hover background shows, it stays, and leaving the state shows the wrapper's brush.
             var orange = new SolidColorBrush(Microsoft.UI.Colors.Orange);
             static Element Target(int i) => i == 0 ? Border(TextBlock("child")) : Border(TextBlock("child")) with { Background = Brushes[1] };

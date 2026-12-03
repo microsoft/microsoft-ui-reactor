@@ -314,6 +314,9 @@ public sealed partial class Reconciler
             InteractionStateApplier.ReleaseRemovedInteractionBrushes(control);
         _sharedBackgroundWrittenBelow = false;
         _sharedFamiliesSkippedBelow = ModifierFamilies.None;
+        // Whether a state's background shows before a layer underneath writes over it: only then does a rewrite of
+        // this layer's Background put the state's brush back (KeepActiveBackground below).
+        bool stateShowedBackground = control is FrameworkElement stateFe && InteractionStateApplier.ShowsInteractionBackground(stateFe);
         // Publish the effective theme for the subtree now that we're committed to the
         // non-skip path — INSIDE the try so the finally restores it on every exit
         // (including an exception in the recursion below). Children recursed inside
@@ -668,7 +671,7 @@ public sealed partial class Reconciler
                 preserveInteractionBrushes: result is null && outerRetainsInteractionStates && newEl.InteractionStates is null);
         // Only while the states survive this update (else they are being cleared and the normal brush stays),
         // and only when this layer still declares Background (else the restore value underneath stands).
-        if (rewritesBackground && applyNew?.Background is { } rewrittenBackground
+        if (rewritesBackground && stateShowedBackground && applyNew?.Background is { } rewrittenBackground
             && (newEl.InteractionStates is not null || outerRetainsInteractionStates) && target is FrameworkElement backgroundFe)
             InteractionStateApplier.KeepActiveBackground(backgroundFe, rewrittenBackground);
         if (target is FrameworkElement dragFe)
