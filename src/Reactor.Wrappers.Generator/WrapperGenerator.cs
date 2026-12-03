@@ -1913,15 +1913,17 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine($"                    if (!ReferenceEquals(__owned, __next)) c.SetValue({owned}, __next);");
                 if (restoring)
                 {
-                    // Rewriting over another writer's value takes a fresh snapshot of it, as if
-                    // the slot had been removed and added again.
-                    sb.AppendLine($"                    if (!ReferenceEquals({prop}, __next))");
+                    // When another writer replaced the slot's previous value, drop the old snapshot,
+                    // so a rewrite takes a fresh one of that value, as if the slot had been removed
+                    // and added again. An Empty() slot writes nothing over a foreign null, so it is
+                    // checked even when no write follows; otherwise only before a write, to keep
+                    // the steady state free of native reads.
+                    sb.AppendLine($"                    if (__next is null || !ReferenceEquals({prop}, __next))");
                     sb.AppendLine("                    {");
-                                        sb.AppendLine(slot.TextProp is { } prevText
+                    sb.AppendLine(slot.TextProp is { } prevText
                         ? $"                        if (__o.{slot.Name} is not null ? !ReferenceEquals({local}, __owned) : __o.{prevText} is not null && !({local} is string __prevText && __prevText == __o.{prevText})) {helper}.Release(c, false);"
                         : $"                        if (__o.{slot.Name} is not null && !ReferenceEquals({local}, __owned)) {helper}.Release(c, false);");
-                    sb.AppendLine($"                        {helper}.Take(c);");
-                    sb.AppendLine($"                        {prop} = {Cast("__next")};");
+                    sb.AppendLine($"                        if (!ReferenceEquals({prop}, __next)) {{ {helper}.Take(c); {prop} = {Cast("__next")}; }}");
                     sb.AppendLine("                    }");
                 }
                 else

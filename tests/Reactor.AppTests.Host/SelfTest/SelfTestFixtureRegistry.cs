@@ -806,6 +806,8 @@ internal static class SelfTestFixtureRegistry
         ("WrapElementSlot_CtorDefaultTemplatedPresenter", static harness => new WrapElementSlotCtorDefaultFixtures.TemplatedControlRestoresPresentedDefault(harness)),
         ("WrapElementSlot_CtorDefaultEmptyOverConstructorNull", static harness => new WrapElementSlotCtorDefaultFixtures.EmptyOverConstructorNullLeavesIt(harness)),
         ("WrapElementSlot_CtorDefaultTextRetakesOverForeignValue", static harness => new WrapElementSlotCtorDefaultFixtures.TextRetakesOverForeignValue(harness)),
+        ("WrapElementSlot_CtorDefaultRestoresBinding", static harness => new WrapElementSlotCtorDefaultFixtures.RestoresBinding(harness)),
+        ("WrapElementSlot_CtorDefaultEmptyOverForeignNull", static harness => new WrapElementSlotCtorDefaultFixtures.EmptyOverForeignNullKeepsIt(harness)),
         ("WrapElementSlot_TextOrElementSlot", static harness => new WrapElementSlotFixtures.TextOrElementSlot(harness)),
         ("TabViewFill_ToggleFillContentArea", static harness => new TabViewFillContentAreaFixtures.ToggleFillContentArea(harness)),
         ("TabViewFill_ExplicitAlignmentWins", static harness => new TabViewFillContentAreaFixtures.ExplicitAlignmentWins(harness)),

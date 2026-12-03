@@ -1990,8 +1990,11 @@ public partial record DpSlotControlElement;
         Assert.Contains($"if (__n.BannerText is not null) {{ if (c.ReadLocalValue({dp}) is not null) __BannerContentSlot.Release(c, false); __BannerContentSlot.Take(c); c.Banner = __n.BannerText; }}", src);
         // Rewriting over another writer's value first forgets the old snapshot, so Take remembers that value.
         Assert.Contains($"if (__o.BannerContent is not null ? !ReferenceEquals(c.ReadLocalValue({dp}), __owned) : __o.BannerText is not null && !(c.ReadLocalValue({dp}) is string __prevText && __prevText == __o.BannerText)) __BannerContentSlot.Release(c, false);", src);
+        // The displacement check also runs when Empty() writes nothing (a foreign null), and
+        // otherwise only before a write.
+        Assert.Contains("if (__next is null || !ReferenceEquals(c.Banner, __next))", src);
         Assert.Contains(
-            "__BannerContentSlot.Release(c, false);\n                        __BannerContentSlot.Take(c);\n                        c.Banner = __next!;",
+            "__BannerContentSlot.Release(c, false);\n                        if (!ReferenceEquals(c.Banner, __next)) { __BannerContentSlot.Take(c); c.Banner = __next!; }",
             src.Replace("\r\n", "\n"));
 
         // Every release goes through the snapshot, and ownership of a null or a string is judged

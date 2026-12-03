@@ -599,4 +599,90 @@ internal static class WrapElementSlotCtorDefaultFixtures
             H.Check("SlotCtorTextRetake_RestoresOverwrittenValue", ReferenceEquals(control.Badge, foreign));
         }
     }
+
+    /// <summary>
+    /// A binding the slot wrote over is set again on release, so the property follows its
+    /// source afterwards (the snapshot is read through GetBindingExpression, which NativeAOT
+    /// projects reliably).
+    /// </summary>
+    internal class RestoresBinding(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var source = new Border { Tag = "bound-1" };
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                return VStack(
+                    Button("AdvanceCtorBinding", () => set(phase + 1)),
+                    Badge(phase == 1 ? TextBlock("owned") : null));
+            });
+
+            await Harness.Render();
+
+            var control = H.FindControl<CtorDefaultBadgeControl>(_ => true);
+            H.Check("SlotCtorBinding_Mounted", control is not null);
+            if (control is null)
+                return;
+            control.SetBinding(CtorDefaultBadgeControl.BadgeProperty,
+                new Microsoft.UI.Xaml.Data.Binding { Source = source, Path = new PropertyPath("Tag") });
+            H.Check("SlotCtorBinding_Bound", control.Badge as string == "bound-1");
+
+            H.ClickButton("AdvanceCtorBinding");
+            await Harness.Render();
+            H.Check("SlotCtorBinding_SlotWins", control.Badge is TextBlock { Text: "owned" });
+
+            H.ClickButton("AdvanceCtorBinding");
+            await Harness.Render();
+            H.Check("SlotCtorBinding_Restored", control.Badge as string == "bound-1"
+                && control.GetBindingExpression(CtorDefaultBadgeControl.BadgeProperty) is not null);
+
+            source.Tag = "bound-2";
+            H.Check("SlotCtorBinding_FollowsSource",
+                await Harness.WaitFor(() => control.Badge as string == "bound-2"),
+                $"badge={control.Badge}");
+        }
+    }
+
+    /// <summary>
+    /// After another writer replaces the slot's child with a local null, switching the slot to
+    /// <c>Empty()</c> writes nothing but forgets the old snapshot, so removing it keeps that null.
+    /// </summary>
+    internal class EmptyOverForeignNullKeepsIt(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                Element? content = phase switch
+                {
+                    0 => TextBlock("owned"),
+                    1 => Empty(),
+                    _ => null,
+                };
+                return VStack(Button("AdvanceCtorForeignNull", () => set(phase + 1)), Badge(content));
+            });
+
+            await Harness.Render();
+
+            var control = H.FindControl<CtorDefaultBadgeControl>(_ => true);
+            H.Check("SlotCtorForeignNull_Mounted", control is not null);
+            if (control is null)
+                return;
+
+            control.Badge = null;
+
+            H.ClickButton("AdvanceCtorForeignNull");
+            await Harness.Render();
+            H.Check("SlotCtorForeignNull_EmptyShowsNull", control.Badge is null);
+
+            H.ClickButton("AdvanceCtorForeignNull");
+            await Harness.Render();
+            H.Check("SlotCtorForeignNull_Kept", control.Badge is null
+                && control.ReadLocalValue(CtorDefaultBadgeControl.BadgeProperty) is null);
+        }
+    }
 }
