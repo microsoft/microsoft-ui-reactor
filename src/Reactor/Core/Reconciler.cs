@@ -754,9 +754,8 @@ public sealed partial class Reconciler : IDisposable
             "</DataTemplate>"));
 
     /// <summary>
-    /// Spec 047 §14 Phase 3 finish — text-bound TreeView item template
-    /// shared between the legacy <c>MountTreeView</c> arm and the
-    /// <see cref="V1Protocol.TreeChildren{TElement,TControl}"/> strategy.
+    /// Spec 047 §14 Phase 3 finish — text-bound item template for the
+    /// node-mode TreeView's <see cref="V1Protocol.TreeChildren{TElement,TControl}"/> strategy.
     /// In node mode the template's DataContext is <c>TreeViewNode</c>, so
     /// <c>{Binding Content.Content}</c> resolves <c>TreeViewNode.Content</c>
     /// (a <c>TreeViewNodeData</c>) → its <c>Content</c> (the display string).

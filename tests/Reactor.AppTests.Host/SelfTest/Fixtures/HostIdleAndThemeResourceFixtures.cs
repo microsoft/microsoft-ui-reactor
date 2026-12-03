@@ -329,8 +329,6 @@ internal static class HostIdleAndThemeResourceFixtures
                         TreeView(treeNodes),
                         // Not memoized: the DSL builds fresh but equivalent node arrays every render.
                         TreeView(new TreeViewNodeData("FreshRoot", [new TreeViewNodeData("FreshChild")])),
-                        // Node content that switches to and from Empty with the resource.
-                        ContentTogglingTree(AppKey),
                         LazyVStack(lazyItems, static s => s,
                             static (_, _) => TextBlock("LazyProbe").Foreground(Theme.Ref(AppKey))));
                 });
@@ -382,8 +380,6 @@ internal static class HostIdleAndThemeResourceFixtures
                     H.Check($"ThemeMemo_{probe}RerenderAloneIsStale", ProbeColor(target, probe) == Colors.Red, $"color={ProbeColor(target, probe)}");
                 H.Check("ThemeMemo_ListItemRerenderAloneIsStale", ListItemColor(target) == Colors.Red, $"color={ListItemColor(target)}");
                 H.Check("ThemeMemo_GapItemRerenderAloneIsStale", ListItemColor(target, "GapItemProbe") == Colors.Red);
-                H.Check("ThemeMemo_TreeContentRerenderAloneUnchanged", ToggleTree(target) is { } toggleBefore
-                    && toggleBefore.RootNodes[0].Content is UIElement && toggleBefore.RootNodes[1].Content is null);
 
                 await Task.Run(Theme.NotifyResourcesChanged);
                 await host.WaitForIdleAsync();
@@ -402,8 +398,6 @@ internal static class HostIdleAndThemeResourceFixtures
                 H.Check("ThemeMemo_MarginNestedKeepsModifiers", AncestorMargin(FindText(target, "MarginNestedProbe"), new Thickness(13)));
                 H.Check("ThemeMemo_TreeViewNodesKept", NodeKept(treeView, rootNode), DescribeNode(treeView, rootNode));
                 H.Check("ThemeMemo_FreshTreeViewNodesKept", NodeKept(freshTreeView, freshRoot), DescribeNode(freshTreeView, freshRoot));
-                H.Check("ThemeMemo_TreeContentVisibleToEmpty", ToggleTree(target)?.RootNodes[0].Content is null);
-                H.Check("ThemeMemo_TreeContentEmptyToVisible", ToggleTree(target)?.RootNodes[1].Content is UIElement);
                 H.Check("ThemeMemo_ListViewSelectionKept", listView?.SelectedIndex == 1, $"selected={listView?.SelectedIndex}");
 
                 // A second edit, notified from the UI thread: the call is repeatable.
@@ -508,29 +502,6 @@ internal static class HostIdleAndThemeResourceFixtures
             for (int i = 0; i < count; i++)
             {
                 if (FindDescendant<T>(VisualTreeHelper.GetChild(root, i)) is { } found) return found;
-            }
-            return null;
-        }
-
-        // Legacy ContentElement nodes (deprecated, still supported), read during Render: the first
-        // node has content while the resource is red and is Empty after; the second the other way round.
-#pragma warning disable CS0618
-        private static Element ContentTogglingTree(string resourceKey)
-        {
-            bool red = ThemeRef.Resolve(resourceKey, isDark: false) is SolidColorBrush { Color: var c } && c == Colors.Red;
-            return TreeView(
-                new TreeViewNodeData("ToggleA") { ContentElement = red ? TextBlock("ToggleAContent") : Empty() },
-                new TreeViewNodeData("ToggleB") { ContentElement = red ? Empty() : TextBlock("ToggleBContent") });
-        }
-#pragma warning restore CS0618
-
-        private static TreeView? ToggleTree(DependencyObject root)
-        {
-            if (root is TreeView { RootNodes.Count: 2 } tv) return tv;
-            int count = VisualTreeHelper.GetChildrenCount(root);
-            for (int i = 0; i < count; i++)
-            {
-                if (ToggleTree(VisualTreeHelper.GetChild(root, i)) is { } found) return found;
             }
             return null;
         }

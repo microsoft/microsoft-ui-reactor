@@ -388,6 +388,15 @@ Conventions for contributors:
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
 
+- **`TreeViewNodeData.ContentElement` is removed (issue #1819).** It was obsolete since #453
+  (the fix for #447), and nodes that used it rendered blank once WinUI recycled their
+  containers. For rich node content, use the typed
+  `TreeView<T>(items, keySelector, childrenSelector, viewBuilder)`, where `viewBuilder` returns
+  each node's element and can `switch` on the item for different node shapes. Its
+  `IsExpanded`, `OnItemInvoked`, `OnExpanding`, `SelectionMode`, `CanDragItems`, `AllowDrop`
+  and `CanReorderItems` match the node-mode ones, and its callbacks hand back your own item.
+  Text trees built with `TreeView(TreeNode(...))` work as before.
+
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
   the pool clears a control when it is returned, and the next mount and every update run the

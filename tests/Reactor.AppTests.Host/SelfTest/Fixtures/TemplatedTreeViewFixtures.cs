@@ -10,7 +10,7 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 /// <summary>
 /// Fixtures for the typed, data-driven <c>TreeView&lt;T&gt;</c> — the
 /// hierarchical peer of <c>ListView&lt;T&gt;</c> that closes issue #447
-/// ("TreeViewNodeData.ContentElement renders blank"). The legacy node-mode
+/// (rich node content rendered blank). The node-mode
 /// TreeView stringifies its content and cannot host a pre-built UIElement;
 /// the typed peer renders each node from a <c>data → Element</c> viewBuilder
 /// (the WinUI ItemTemplate equivalent), hosted via a ContentControl template.

@@ -2621,37 +2621,23 @@ public record PivotItemData(string Header, Element Content);
 
 public record BreadcrumbBarItemData(string Label, object? Tag = null);
 
-// The legacy node-mode TreeView renders node text through a classic {Binding}
+// The node-mode TreeView renders node text through a classic {Binding}
 // (Reconciler.TreeViewTextItemTemplate resolves "Content.Content"). That path
 // goes through CsWinRT's ICustomPropertyProvider, which is reflection-based and
 // gets trimmed under NativeAOT — the TextBlock then silently renders empty, with
 // no build-time warning. This attribute makes the CsWinRT source generator emit
 // strongly-typed binding metadata for this type so the hop survives trimming.
 //
-// Scoped to just "Content": that is the only member the template binds, and the
-// parameterless overload would also emit an accessor for the [Obsolete]
-// ContentElement, which fails the warnings-as-errors Release build (CS0618).
+// Scoped to just "Content": that is the only member the template binds.
+/// <summary>
+/// One node of a node-mode <c>TreeView(params TreeViewNodeData[])</c>. The node shows
+/// <c>Content</c> as text. For rich per-node visuals, use the typed
+/// <c>TreeView&lt;T&gt;(items, keySelector, childrenSelector, viewBuilder)</c> overload.
+/// </summary>
 [WinRT.GeneratedBindableCustomProperty(["Content"], [])]
 public partial record TreeViewNodeData(string Content, TreeViewNodeData[]? Children = null)
 {
     public bool IsExpanded { get; init; }
-
-    /// <summary>
-    /// Optional Reactor element to render as the node's visual content.
-    /// When null, a TextBlock showing Content is rendered.
-    /// </summary>
-    /// <remarks>
-    /// Deprecated. WinUI's node-mode <c>TreeView</c> stringifies node content
-    /// and cannot host a pre-built <c>UIElement</c>, so rich per-node visuals
-    /// must come from a template (a <c>data → Element</c> function), never an
-    /// element instance. Use the typed, data-driven
-    /// <c>UI.TreeView&lt;T&gt;(items, keySelector, childrenSelector, viewBuilder)</c>
-    /// — the hierarchical peer of <c>ListView&lt;T&gt;</c> — instead. The legacy
-    /// path stays functional for back-compat but renders blank under
-    /// virtualization recycling.
-    /// </remarks>
-    [Obsolete("Use the typed UI.TreeView<T>(items, keySelector, childrenSelector, viewBuilder) overload (the hierarchical peer of ListView<T>); a pre-built Element cannot be hosted in a node-mode TreeViewNode. See issue #447.")]
-    public Element? ContentElement { get; init; }
 }
 
 public record MenuBarItemData(string Title, MenuFlyoutItemBase[] Items);

@@ -259,7 +259,7 @@ internal static class SelfTestFixtureRegistry
         ("TTV_ControlPropsMountAndUpdate", static harness => new TemplatedTreeViewFixtures.ControlPropsMountAndUpdate(harness)),
         ("TTV_EmptyThenPopulate", static harness => new TemplatedTreeViewFixtures.EmptyThenPopulate(harness)),
         ("TTV_DeepNestingRenders", static harness => new TemplatedTreeViewFixtures.DeepNestingRenders(harness)),
-        // Legacy text-node TreeView — the only Reactor item template that
+        // Node-mode text TreeView — the only Reactor item template that
         // renders through a classic {Binding} (see TextTreeBindingAotFixtures).
         ("TXB_TextTreeNodeTextRendersUnderAot", static harness => new TextTreeBindingAotFixtures.TextTree_NodeTextRendersUnderAot(harness)),
         ("TTV_TwoIndependentTrees", static harness => new TemplatedTreeViewFixtures.TwoIndependentTrees(harness)),
