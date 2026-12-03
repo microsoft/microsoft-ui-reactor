@@ -329,6 +329,7 @@ internal static class SelfTestFixtureRegistry
         ("KeyedWrapper_KeyedMemoInnerKey_GrowAndReverse", static harness => new KeyedWrapperChildrenFixtures.KeyedMemoInnerKeyChildren(harness)),
         ("Toolkit_HeaderedItemsControl_KeyedChildren", static harness => new ToolkitHeaderedItemsControlFixture(harness)),
         ("Toolkit_MetadataControl_CommandParameter", static harness => new ToolkitMetadataCommandFixture(harness)),
+        ("Toolkit_SettingsCard_ClickEnablesCard", static harness => new ToolkitSettingsCardClickEnabledFixture(harness)),
         // A child whose update returns a new control is unmounted when it leaves a
         // single-child slot, as it is when it leaves a panel (SlotReplacementFixtures).
         ("SlotReplace_Border", static harness => new SlotReplacementFixtures.InBorder(harness)),
