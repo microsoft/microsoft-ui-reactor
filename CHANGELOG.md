@@ -28,6 +28,20 @@ Conventions for contributors:
 
 ### Added
 
+- **Generated wrappers of `ButtonBase`-derived controls take a Reactor `Command` (spec 058 §8.5,
+  issue #1793).** `[GenerateReactorWrapper]` on a control such as the Toolkit `SettingsCard` now
+  surfaces `Command? Command`, a `command:` factory parameter and a `.Command(cmd)` modifier. A click runs the command (an
+  `OnClick` callback takes precedence, and a command that can't run never runs), the control is
+  disabled while `Command.IsEnabled` is false, and the description, accelerator and access key are
+  applied, as with `Button(Command)`. A command with an action also turns on the click's gating
+  bool, so `SettingsCard(command: save)` is clickable as with `onClick`. The label shows only where
+  `[WrapCommand]` maps it:
+  `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` fills those
+  control properties from the command when the element leaves them unset, and `REACTORGEN024`
+  reports a target it can't map. The building blocks are public on `CommandBindings`
+  (`Invoke`, `EffectiveCallback` and the `BindCommand` descriptor entry), so hand-written
+  descriptors get the same behaviour.
+
 - **A generated wrapper's event turns on the bool that gates it (spec 058 §8, issue #1794).** When
   a wrapped control has a surfaced `{Event}` and a settable `bool Is{Event}Enabled`, setting
   `On{Event}` writes `Is{Event}Enabled = true` while the element leaves it unset, so the Toolkit
@@ -148,6 +162,13 @@ Conventions for contributors:
   described in `docs/_pipeline/ai-author-skill.md` (PR #1692).
 
 ### Changed
+
+- **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
+  `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
+  **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`
+  to keep the new behaviour. To keep the native `ICommand`, set it with `.Set(c => c.Command = myCommand)`,
+  or keep it as a property under another name with `[WrapAlias("NativeCommand", "Command")]`.
+  `Exclude = new[] { "Command" }` opts out of the Reactor command.
 
 - **Breaking: wrapper generator full wrappers infer element and text-or-element slots (spec 058
   §8.4, issue #1797).** A `UIElement`-typed property other than the content slot

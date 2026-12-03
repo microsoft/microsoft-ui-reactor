@@ -88,6 +88,7 @@ generic modifiers like `.Margin()`, `.Width()`):
 | A public `Items` whose type is/implements `IList<object>` (an `ItemsControl`) | a `params object[] items` slot; incremental reconciliation, `.WithKey(...)` preserves state across reorders, and writable `IList<object>` sinks get an observable list on mount |
 | A fire-and-forget `RoutedEventHandler` / `TypedEventHandler<,>` / `EventHandler<A>` event | an `On{Event}` callback (typed events auto-surface the whole args as `Action<A>`) |
 | An event `E` plus a settable `bool Is{E}Enabled` (`SettingsCard.Click` + `IsClickEnabled`) | setting `on{E}` writes `Is{E}Enabled = true` when you leave it unset, so `onClick` alone makes the card clickable. An explicit value wins |
+| A control deriving from `ButtonBase` (`SettingsCard`, `HyperlinkButton`, …) | a Reactor `Command? Command` + `command:` parameter + `.Command(cmd)` modifier, as `Button(Command)`: a click runs it (`OnClick` wins; a command that can't run never runs), the control is disabled while `Command.IsEnabled` is false, and its description/accelerator/access key apply. The label shows only where `[WrapCommand]` maps it. Replaces the native `ICommand Command` (adapt MVVM commands with `CommandInterop.FromCommand`; `.Set(c => c.Command = …)` still reaches the native one) |
 
 Two-way auto-pairing keys **strictly on the `{P}Changed` name**. Controls whose
 change event breaks that convention (`ToggleSwitch.IsOn`↔`Toggled`,
@@ -144,6 +145,7 @@ All live in `Microsoft.UI.Reactor.Wrappers`. All are repeatable unless noted.
 | `[WrapManual("P")]` + `static partial Customize(d)` | hand-chain one entry the generator can't infer while it still generates the rest. |
 | `[WrapElementSlot("Prop", ControlProperty = "…")]` | declare a **secondary single-element slot** that inference doesn't cover (a descriptor-only record, a renamed slot, a non-content-like `object` such as `TabView.TabStripHeader`; full wrappers already infer `UIElement` props, `IconElement` icon slots and content-like `object` props) — mounts via `ctx.MountChild`, updates via state-preserving `ctx.ReconcileChild`, and terminally unmounts the child before detaching it, independently of the descriptor author's `OnUnmount`. When no slot element is declared, the control's constructor default is left untouched, and when a slot element is removed (or the control unmounts) a dependency-property-backed slot puts back the local value the property had before the slot wrote it (a constructor default such as a Toolkit `ActionIcon` chevron), or clears it so a style value shows. A value someone else wrote meanwhile is left alone, so no hand-written restore subclass is needed. A `null` slot means "the control's default"; pass `Empty()` to suppress that default. Use `ControlProperty=` when the element-facing name differs from the control property. The control property must be public-settable and `object`/`UIElement`-typed. For the **primary** child use `[WrapContent]`. For a slot that shares an `object` control prop with a string (`Badge.Label`), add `TextProperty = "Label"`: the element wins, otherwise the string is written natively, so the control keeps its own string-only behavior (accessible names). Full-wrapper mode declares the text property and a factory parameter for it. A control property typed exactly `IconElement` (`SettingsCard.HeaderIcon`) is an **icon slot**: it takes `IconData?` (`headerIcon: FontIcon("\uE701")`) and mounts `Icon(data)`. To mount a custom icon element instead, declare the slot yourself as `public Element? HeaderIcon { get; init; }`; a member you declare decides the slot's type, so a `[GenerateReactorDescriptor]` record opts in by declaring it `IconData?`. |
 | `[GenerateReactorDescriptor(typeof(T), RegisterAssembly = true)]` | keep a **hand-written** record (your own API and factories) and generate only its descriptor and registration. `RegisterAssembly = true` registers a third-party control's XAML metadata, also when `T` is your own subclass of that control (the descriptor is then `internal` if `T` is). |
+| `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` | fill control properties from the bound `Command` when the element leaves them unset (`ButtonBase`-derived controls). Targets: a one-way `string`/`object` prop, the content slot, or an element slot (declared or inferred) whose property can hold the fallback (text renders as a `TextBlock`, icons as `Icon(...)`; text onto a `TextProperty` slot is written as the native string). A mapped `Description` means the command sets no tooltip. `.IsEnabled(...)` set or changed after the command wins, exactly as on `Button(Command)`, so put extra conditions in `CanExecute` instead. Opt out of the command with `Exclude = new[]{ "Command" }`. |
 | `[WrapPolymorphic(nameof(Resolve))]` / `[WrapDecorator(nameof(Create))]` | controls whose concrete type is chosen at runtime, or that need a fully custom mount/update/unmount lifecycle (emit an `IDecoratorElementHandler`, not a descriptor). |
 
 ### Imperative control (lifecycle) — paste-ready
@@ -175,6 +177,18 @@ public partial record CameraPreviewElement
 [WrapControlled("SelectedIndex", ChangedEvent = "SelectionChanged")]
 public partial record SegmentedElement;
 // → Segmented(selectedIndex: idx, onSelectedIndexChanged: setIdx, items: …)
+```
+
+### Command-driven card — paste-ready
+
+```csharp
+[GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
+[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]
+public partial record SettingsCardElement;
+
+var save = UseCommand(new Command { Label = "Save", Description = "Saves the file",
+    Icon = new SymbolIconData("Save"), Execute = Save, CanExecute = isDirty });
+SettingsCard(command: save)   // header, description, icon from the command; clickable like onClick
 ```
 
 ## Hand-tuning a single generated member
@@ -210,7 +224,8 @@ third-party control with XAML metadata doesn't set `RegisterAssembly`) · `…02
 `Enables` isn't a public settable `bool`) · `…021` (warning: an explicit `Enables` paired
 nothing) · `…022` (Info: a fluent modifier was skipped, its name is a core modifier, a record
 member or your own extension) · `…023` (a non-static-partial `{Element}Extensions` type blocks
-the modifiers). They surface as build diagnostics, including under `mur check <path>`.
+the modifiers) · `…024` (WrapCommand target can't be mapped, or the element has no Reactor
+`Command`). They surface as build diagnostics, including under `mur check <path>`.
 
 ## When to drop to a hand-written descriptor
 
@@ -218,4 +233,6 @@ The generator targets the common case. Reach for the manual
 `ControlDescriptor` / `IElementHandler` path (`docs/guide/extending-reactor-controls.md`,
 registered via `ControlRegistry.RegisterHandler`) only when a control's contract
 is something the attributes above can't yet express — and prefer adding a reusable
-`[Wrap*]` capability over a one-off handler when the shape is general.
+`[Wrap*]` capability over a one-off handler when the shape is general. A hand-written
+descriptor for a command-capable control gets `Button(Command)` behaviour from the public
+`CommandBindings` helpers (`BindCommand`, `EffectiveCallback`, `Invoke`).

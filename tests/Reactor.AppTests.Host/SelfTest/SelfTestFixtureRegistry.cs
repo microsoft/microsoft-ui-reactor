@@ -330,6 +330,8 @@ internal static class SelfTestFixtureRegistry
         ("Toolkit_HeaderedItemsControl_KeyedChildren", static harness => new ToolkitHeaderedItemsControlFixture(harness)),
         ("Toolkit_MetadataControl_CommandParameter", static harness => new ToolkitMetadataCommandFixture(harness)),
         ("Toolkit_SettingsCard_ClickEnablesCard", static harness => new ToolkitSettingsCardClickEnabledFixture(harness)),
+        // Issue #1793: ButtonBase-derived generated wrappers bind a Reactor Command like Button(Command).
+        ("WrapperCommand_ButtonBase", static harness => new WrapperCommandFixture(harness)),
         // A child whose update returns a new control is unmounted when it leaves a
         // single-child slot, as it is when it leaves a panel (SlotReplacementFixtures).
         ("SlotReplace_Border", static harness => new SlotReplacementFixtures.InBorder(harness)),
