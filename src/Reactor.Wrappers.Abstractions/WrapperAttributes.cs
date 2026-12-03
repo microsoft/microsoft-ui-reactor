@@ -250,8 +250,11 @@ namespace Microsoft.UI.Reactor.Wrappers
         /// explicit <c>false</c> win. When this is null (the default), a surfaced event pairs with a public
         /// settable <c>bool Is{Event}Enabled</c> by convention in full-wrapper mode. Set it to an empty
         /// string to turn the pairing off.
-        /// <para>Without a dependency property behind it, the property keeps <c>true</c> after the
-        /// callback is removed; a dependency-property-backed one returns to its default.</para>
+        /// <para>A gate written through the dependency-property channel returns to its default when the
+        /// callback is removed. A full wrapper uses that channel whenever the property has one. A
+        /// descriptor-only record uses it only for a <c>bool?</c> property with
+        /// <c>ClearValueOnUnset = true</c>. Otherwise the property keeps <c>true</c> after the callback
+        /// is removed.</para>
         /// <para>When this is the only setting, the attribute does not change the <c>On{Event}</c>
         /// callback's shape: an event the generator already surfaces keeps its signature. To pass the
         /// whole args as well, add a separate bare <c>[WrapEvent("Event")]</c>.</para></summary>
