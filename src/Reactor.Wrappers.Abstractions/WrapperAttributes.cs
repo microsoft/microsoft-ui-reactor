@@ -38,6 +38,35 @@ namespace Microsoft.UI.Reactor.Wrappers
 
         /// <summary>Property names to drop from auto-discovery.</summary>
         public string[]? Exclude { get; set; }
+
+        /// <summary>How <c>object</c>-typed control properties other than the content slot surface.
+        /// <see cref="ObjectPropertyMode.Auto"/> (default) turns content-like ones (a <c>Header</c>, a
+        /// <c>Description</c>, or any property with a <c>{Prop}Template</c> companion) into text-or-element
+        /// slots and keeps data ones (<c>CommandParameter</c>, <c>Tag</c>, <c>ItemsSource</c>, …) as
+        /// <c>object?</c> values. <c>[WrapOneWay("Prop")]</c> keeps a single property a value.</summary>
+        public ObjectPropertyMode ObjectProperties { get; set; }
+    }
+
+    /// <summary>How a full wrapper surfaces <c>object</c>-typed control properties that are not the
+    /// content slot (spec 058 §8.4, issue #1797).</summary>
+    public enum ObjectPropertyMode
+    {
+        /// <summary>Content-like properties become text-or-element slots: a <c>string?</c> <c>{Prop}</c> plus an
+        /// <c>Element?</c> <c>{Prop}Content</c> (<c>{Prop}Element</c> when the name already ends in <c>Content</c>,
+        /// and an element-only slot for a <c>Content</c> that is not the content slot). A property is content-like
+        /// when its name is <c>Header</c>, <c>Description</c>,
+        /// <c>Footer</c>, <c>Title</c>, <c>Subtitle</c> or <c>Content</c>, starts with <c>Placeholder</c>, ends in
+        /// <c>Header</c>, <c>Footer</c> or <c>Content</c>, or it has a <c>{Prop}Template</c> <c>DataTemplate</c>
+        /// companion. Data names stay values whatever their shape: <c>CommandParameter</c>, <c>Tag</c>,
+        /// <c>Value</c>, <c>DataContext</c>, <c>Selected*</c>, <c>*Source</c>, <c>*Item</c>, <c>*Items</c>,
+        /// <c>*Value</c>, <c>*Parameter</c>, <c>*Template</c>, <c>*TemplateSelector</c> and <c>*Style</c>.</summary>
+        Auto = 0,
+
+        /// <summary>Every such property stays an <c>object?</c> value, the shape before issue #1797.</summary>
+        Value = 1,
+
+        /// <summary>Every such property that is not a data name becomes a text-or-element slot, whatever its name.</summary>
+        TextOrElement = 2,
     }
 
     /// <summary>Spec 058 §15 (P5) — descriptor-only ("attach") generation. Marks an
@@ -134,7 +163,8 @@ namespace Microsoft.UI.Reactor.Wrappers
 
     /// <summary>Forces <c>property</c> to be one-way even though it has a matching
     /// <c>{property}Changed</c> event (opts out of two-way auto-pairing — e.g. <c>ProgressBar.Value</c>
-    /// is display-only despite <c>ValueChanged</c>).</summary>
+    /// is display-only despite <c>ValueChanged</c>). On a full wrapper it also keeps a content-like <c>object</c>
+    /// property an <c>object?</c> value instead of inferring a text-or-element slot (spec 058 §8.4).</summary>
     [global::System.AttributeUsage(global::System.AttributeTargets.Class | global::System.AttributeTargets.Struct, AllowMultiple = true)]
     public sealed class WrapOneWayAttribute : global::System.Attribute
     {
@@ -236,7 +266,7 @@ namespace Microsoft.UI.Reactor.Wrappers
     /// <summary>Issue #1793 — maps the metadata of the element's Reactor <c>Command</c> onto control
     /// properties. By default a full wrapper of a <c>ButtonBase</c>-derived control surfaces a
     /// <c>Command? Command</c> property and a <c>command</c> factory parameter (opt out with
-    /// <c>Exclude = new[] { "Command" }</c>; see spec 058 §8.4). A click runs the command (an
+    /// <c>Exclude = new[] { "Command" }</c>; see spec 058 §8.5). A click runs the command (an
     /// <c>OnClick</c> callback takes precedence), and the control is disabled while
     /// <c>Command.IsEnabled</c> is false, as with <c>Button(Command)</c>. The command's label is not
     /// shown anywhere unless this attribute maps it. This attribute fills the named control properties
@@ -244,8 +274,10 @@ namespace Microsoft.UI.Reactor.Wrappers
     /// example <c>[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]</c>
     /// on a Toolkit <c>SettingsCard</c>.
     /// <para>Each value names a control property surfaced as a one-way <c>string</c> or <c>object</c>
-    /// value property, the content slot, or a <see cref="WrapElementSlotAttribute"/> slot (matched by its
-    /// control property). A text value written to a slot is shown as a <c>TextBlock</c>, so the slot must
+    /// value property, the content slot, or an element slot, declared with
+    /// <see cref="WrapElementSlotAttribute"/> or inferred (matched by its control property). A text
+    /// value written to a text-or-element slot (such as an inferred <c>Header</c>) is written as the
+    /// control's native string; on any other slot it is shown as a <c>TextBlock</c>, so the slot must
     /// accept one. <see cref="Icon"/> must name a slot or the content slot; the icon is mounted as an
     /// <c>Icon(...)</c> element. When <see cref="Description"/> is mapped, the command sets no tooltip.
     /// A target that can't be mapped reports <c>REACTORGEN024</c>.</para></summary>

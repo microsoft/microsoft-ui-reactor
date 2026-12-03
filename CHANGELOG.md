@@ -28,7 +28,7 @@ Conventions for contributors:
 
 ### Added
 
-- **Generated wrappers of `ButtonBase`-derived controls take a Reactor `Command` (spec 058 §8.4,
+- **Generated wrappers of `ButtonBase`-derived controls take a Reactor `Command` (spec 058 §8.5,
   issue #1793).** `[GenerateReactorWrapper]` on a control such as the Toolkit `SettingsCard` now
   surfaces `Command? Command` and a `command:` factory parameter. A click runs the command (an
   `OnClick` callback takes precedence, and a command that can't run never runs), the control is
@@ -152,11 +152,26 @@ Conventions for contributors:
 ### Changed
 
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
-  `ICommand Command` (spec 058 §8.4, issue #1793).** The name now holds the Reactor `Command`.
+  `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
   **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`
   to keep the new behaviour. To keep the native `ICommand`, set it with `.Set(c => c.Command = myCommand)`,
   or keep it as a property under another name with `[WrapAlias("NativeCommand", "Command")]`.
   `Exclude = new[] { "Command" }` opts out of the Reactor command.
+
+- **Breaking: wrapper generator full wrappers infer element and text-or-element slots (spec 058
+  §8.4, issue #1797).** A `UIElement`-typed property other than the content slot
+  (`SettingsCard.HeaderIcon` and `ActionIcon`, `SettingsExpander.ItemsHeader`) becomes an `Element?`
+  slot instead of being dropped, or an `IconData?` icon slot when typed exactly `IconElement`. A content-like `object` property (`Header`, `Description`, `Footer`,
+  `*Header`, `*Footer`, or one with a `{Prop}Template` companion) becomes a `string?` plus an
+  `Element?` `{Prop}Content`, so a bare `[GenerateReactorWrapper(typeof(SettingsCard))]` needs no
+  `[WrapElementSlot]`. Data properties (`CommandParameter`, `Tag`, `ItemsSource`, `SelectedItem`,
+  `Value`) stay `object?` values. Strings, null and positional calls keep working: the converted
+  parameter keeps its place and new ones go after the events. What breaks is passing any other value
+  to a converted property, and passing a string to a `Content` that is not the content slot (an items
+  host's `SettingsExpander.Content`), which is now element-only. To keep the old `object?` shape, add
+  `[WrapOneWay("Header")]` or set `ObjectProperties = ObjectPropertyMode.Value`. A DP-backed slot now
+  reads its property through `GetValue`, so a style value of another type (the Toolkit's glyph
+  `ActionIcon`) can't throw.
 
 - **A `Border`'s concrete `.Background(brush)` modifier now wins over its record `Background` on
   every update, as it already did at mount (spec 047 §6.2, issue #1780).** Before, whichever of

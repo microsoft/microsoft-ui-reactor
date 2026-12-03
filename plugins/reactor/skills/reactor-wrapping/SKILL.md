@@ -76,7 +76,9 @@ generic modifiers like `.Margin()`, `.Width()`):
 
 | Control shape | Becomes |
 |---|---|
-| Settable value prop (`string`/`object`→text, `bool`/`int`/`double`/enum, structs like `Thickness`/`Color`, `Brush`/`FontFamily`, `bool?`/`DateTimeOffset?` tri-state) | a nullable / `Optional<T>` **one-way** init-prop (skipped when unset) |
+| Settable value prop (`string`, data `object`s like `ItemsSource`/`CommandParameter`/`Tag`, `bool`/`int`/`double`/enum, structs like `Thickness`/`Color`, `Brush`/`FontFamily`, `bool?`/`DateTimeOffset?` tri-state) | a nullable / `Optional<T>` **one-way** init-prop (skipped when unset) |
+| A content-like `object` prop (`Header`, `Description`, `Footer`, `Title`, `Subtitle`, `*Header`, `*Footer`, `*Content`, `Placeholder*`, or any `P` with a `{P}Template` companion) | a **text-or-element** pair: `string? P` (written natively) plus `Element? PContent` (`PElement` when `P` ends in `Content`). Opt out per prop with `[WrapOneWay("P")]`, or for the record with `ObjectProperties = ObjectPropertyMode.Value`. |
+| A `UIElement`-derived prop other than the content slot (`SettingsCard.HeaderIcon`/`ActionIcon`, `NavigationView.PaneFooter`) | an **`Element?` slot** under its own name, or an `IconData?` icon slot when typed exactly `IconElement` (`headerIcon: FontIcon("\uE701")`). References to other controls (`*Target*`, `*Owner`, `*Parent`, `*Source`) are skipped. A converted prop keeps its factory position; new slot parameters go after the events. |
 | Value prop `P` **paired with** a `{P}Changed` event | a **two-way controlled** `Optional<T>` prop + `On{P}Changed` callback, with echo suppression |
 | The control's `[ContentProperty]` (a `UIElement` child, or `object` named exactly `Content`) | the single **`content:`** child slot |
 | A public `Children` of `UIElementCollection` (a `Panel`) | a `params Element[]` children slot |
@@ -98,7 +100,7 @@ All live in `Microsoft.UI.Reactor.Wrappers`. All are repeatable unless noted.
 |---|---|
 | `[GenerateReactorWrapper(typeof(T), Exclude/Include/AutoDiscover)]` | wrap `T`; prune noisy inherited props (`Exclude = new[]{ "CommandParameter" }`) or switch to explicit opt-in (`AutoDiscover = false, Include = new[]{ … }`). |
 | `[WrapControlled("P", ChangedEvent = "…")]` | make `P` two-way when its event isn't `{P}Changed`. Use `Events = new[]{ "Checked","Unchecked" }` for multi-event values (read back after any fire). Multiple controlled properties may share an event: each gets its own `On{P}Changed` callback, and unchanged properties do not notify. No `Deferred` workaround is needed; `REACTORGEN012` is retired. For an isolated controlled value, `Deferred = true` selects the suppress-counter path for coercing/deferred boxes such as `PasswordBox.Password`; merged echoes can still strand a counter token on that path. The built-in `AutoSuggestBox` and `RichEditBox` use the value-diff arm instead. Composite bindings track native readback and handle deferred echoes without that counter. |
-| `[WrapOneWay("P")]` | opt a prop **out** of two-way auto-pairing (display-only despite a `{P}Changed`, e.g. `ProgressBar.Value`). |
+| `[WrapOneWay("P")]` | opt a prop **out** of two-way auto-pairing (display-only despite a `{P}Changed`, e.g. `ProgressBar.Value`), or keep a content-like `object` prop a plain `object?` value instead of a text-or-element pair. |
 | `[WrapAlias("FriendlyName", "ControlProperty")]` | surface a control prop under a nicer name (`"Min"`→`"Minimum"`). Aliasing the content property turns it into a string value prop (no child slot). |
 | `[WrapContent("Prop")]` | override which property is the `content:` child slot. |
 | `[WrapConvert("Prop")]` | surface a struct prop (`CornerRadius`, `Thickness`) as an ergonomic scalar via its single-arg constructor (`double?` → `new CornerRadius(v)`). |
@@ -107,9 +109,9 @@ All live in `Microsoft.UI.Reactor.Wrappers`. All are repeatable unless noted.
 | `[WrapLifecycle(nameof(Start), OnUnmounted = nameof(Stop))]` | run a `static void M(TControl)` on mount/unmount for imperative controls (`CameraPreview.StartAsync`) — **no call-site boilerplate**. |
 | `[WrapPanelChildren(PerChild = …)]` | wire per-child attached props (`Grid.SetRow`, `Canvas.SetLeft`) onto a panel; `AfterAll` for two-pass (RelativePanel). |
 | `[WrapManual("P")]` + `static partial Customize(d)` | hand-chain one entry the generator can't infer while it still generates the rest. |
-| `[WrapElementSlot("Prop", ControlProperty = "…")]` | auto-wire a **secondary single-element slot** that writes a dedicated control property (`TabView.TabStripHeader`, `SettingsCard.HeaderIcon`) — mounts via `ctx.MountChild`, updates via state-preserving `ctx.ReconcileChild`, and terminally unmounts the child before detaching it, independently of the descriptor author's `OnUnmount`. When no slot element is declared, the control's constructor default is left untouched, and when a slot element is removed (or the control unmounts) a dependency-property-backed slot puts back the local value the property had before the slot wrote it (a constructor default such as a Toolkit `ActionIcon` chevron), or clears it so a style value shows. A value someone else wrote meanwhile is left alone, so no hand-written restore subclass is needed. A `null` slot means "the control's default"; pass `Empty()` to suppress that default. Use `ControlProperty=` when the element-facing name differs from the control property. The control property must be public-settable and `object`/`UIElement`-typed. For the **primary** child use `[WrapContent]`. For a slot that shares an `object` control prop with a string (`SettingsCard.Header`), add `TextProperty = "Header"` (with the slot named `HeaderContent`): the element wins, otherwise the string is written natively, so the control keeps its own string-only behavior (accessible names). Full-wrapper mode declares the text property and a factory parameter for it, so the call reads `SettingsCard(header: "Wi-Fi")` or `SettingsCard(headerContent: HStack(...))`. A control property typed exactly `IconElement` (`SettingsCard.HeaderIcon`) is an **icon slot**: it takes `IconData?` (`headerIcon: FontIcon("\uE701")`) and mounts `Icon(data)`. To mount a custom icon element instead, declare the slot yourself as `public Element? HeaderIcon { get; init; }`; a member you declare decides the slot's type, so a `[GenerateReactorDescriptor]` record opts in by declaring it `IconData?`. |
+| `[WrapElementSlot("Prop", ControlProperty = "…")]` | declare a **secondary single-element slot** that inference doesn't cover (a descriptor-only record, a renamed slot, a non-content-like `object` such as `TabView.TabStripHeader`; full wrappers already infer `UIElement` props, `IconElement` icon slots and content-like `object` props) — mounts via `ctx.MountChild`, updates via state-preserving `ctx.ReconcileChild`, and terminally unmounts the child before detaching it, independently of the descriptor author's `OnUnmount`. When no slot element is declared, the control's constructor default is left untouched, and when a slot element is removed (or the control unmounts) a dependency-property-backed slot puts back the local value the property had before the slot wrote it (a constructor default such as a Toolkit `ActionIcon` chevron), or clears it so a style value shows. A value someone else wrote meanwhile is left alone, so no hand-written restore subclass is needed. A `null` slot means "the control's default"; pass `Empty()` to suppress that default. Use `ControlProperty=` when the element-facing name differs from the control property. The control property must be public-settable and `object`/`UIElement`-typed. For the **primary** child use `[WrapContent]`. For a slot that shares an `object` control prop with a string (`Badge.Label`), add `TextProperty = "Label"`: the element wins, otherwise the string is written natively, so the control keeps its own string-only behavior (accessible names). Full-wrapper mode declares the text property and a factory parameter for it. A control property typed exactly `IconElement` (`SettingsCard.HeaderIcon`) is an **icon slot**: it takes `IconData?` (`headerIcon: FontIcon("\uE701")`) and mounts `Icon(data)`. To mount a custom icon element instead, declare the slot yourself as `public Element? HeaderIcon { get; init; }`; a member you declare decides the slot's type, so a `[GenerateReactorDescriptor]` record opts in by declaring it `IconData?`. |
 | `[GenerateReactorDescriptor(typeof(T), RegisterAssembly = true)]` | keep a **hand-written** record (your own API and factories) and generate only its descriptor and registration. `RegisterAssembly = true` registers a third-party control's XAML metadata, also when `T` is your own subclass of that control (the descriptor is then `internal` if `T` is). |
-| `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` | fill control properties from the bound `Command` when the element leaves them unset (`ButtonBase`-derived controls). Targets: a one-way `string`/`object` prop, the content slot, or a `[WrapElementSlot]` slot whose property can hold the fallback (text renders as a `TextBlock`, icons as `Icon(...)`; text onto a `TextProperty` slot is written as the native string). A mapped `Description` means the command sets no tooltip. `.IsEnabled(...)` set or changed after the command wins, exactly as on `Button(Command)`, so put extra conditions in `CanExecute` instead. Opt out of the command with `Exclude = new[]{ "Command" }`. |
+| `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` | fill control properties from the bound `Command` when the element leaves them unset (`ButtonBase`-derived controls). Targets: a one-way `string`/`object` prop, the content slot, or an element slot (declared or inferred) whose property can hold the fallback (text renders as a `TextBlock`, icons as `Icon(...)`; text onto a `TextProperty` slot is written as the native string). A mapped `Description` means the command sets no tooltip. `.IsEnabled(...)` set or changed after the command wins, exactly as on `Button(Command)`, so put extra conditions in `CanExecute` instead. Opt out of the command with `Exclude = new[]{ "Command" }`. |
 | `[WrapPolymorphic(nameof(Resolve))]` / `[WrapDecorator(nameof(Create))]` | controls whose concrete type is chosen at runtime, or that need a fully custom mount/update/unmount lifecycle (emit an `IDecoratorElementHandler`, not a descriptor). |
 
 ### Imperative control (lifecycle) — paste-ready
@@ -147,8 +149,6 @@ public partial record SegmentedElement;
 
 ```csharp
 [GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
-[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]
-[WrapElementSlot("HeaderIcon")]
 [WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]
 public partial record SettingsCardElement;
 
@@ -162,13 +162,15 @@ SettingsCard(command: save)   // header, description, icon from the command; cli
 Write the member yourself in your half of the partial; the generator skips any
 member you declare and writes nothing for it, so pair it with a `[WrapManual]`
 entry in `Customize`. For rich header content, don't declare `Element? Header`
-(it would never mount); use a text-or-element slot:
+(it would never mount). A content-like `Header` is already inferred as a
+text-or-element pair (`header:` / `headerContent:`); for any other `object` prop,
+declare the slot:
 
 ```csharp
-[GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
-[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]
-public partial record SettingsCardElement;
-// SettingsCard(header: "Wi-Fi") or SettingsCard(headerContent: HStack(...))
+[GenerateReactorWrapper(typeof(MyLib.Badge))]
+[WrapElementSlot("LabelContent", ControlProperty = "Label", TextProperty = "Label")]
+public partial record BadgeElement;
+// Badge(label: "New") or Badge(labelContent: HStack(...))
 ```
 
 ## Diagnostics

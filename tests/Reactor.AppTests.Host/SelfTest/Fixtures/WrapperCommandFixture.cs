@@ -15,13 +15,13 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 [WrapCommand(Label = "Content")]
 internal partial record CommandHyperlinkWrapperElement;
 
+// No [WrapElementSlot]: Header/Description are inferred text-or-element slots and HeaderIcon an
+// IconData slot (issue #1797), so the mapping lands on the inferred slots.
 [GenerateReactorWrapper(typeof(SettingsCard))]
-[WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]
-[WrapElementSlot("HeaderIcon")]
 [WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]
 internal partial record CommandSettingsCardElement;
 
-// The command's icon in a text-or-element slot, which explicit text must outrank.
+// The command's icon in a declared text-or-element slot, which explicit text must outrank.
 [GenerateReactorWrapper(typeof(SettingsCard))]
 [WrapElementSlot("HeaderContent", ControlProperty = "Header", TextProperty = "Header")]
 [WrapCommand(Icon = "Header")]
