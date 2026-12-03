@@ -123,30 +123,29 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
             double customDragY = customDragGlyph[1] + customDragGlyph[3] / 2;
             Console.WriteLine($"Custom link drag screen positions: ({customX},{customY}) to ({customDragX},{customDragY})");
             Assert.IsTrue(Math.Abs(customDragX - customX) > 4, "Custom link glyphs must be farther apart than the drag threshold");
-            string routingBeforeClick = outer.Current.HelpText;
             Point(customX, customY);
+            int customClick = PressCount(outer.Current.HelpText) + 1;
             Mouse(2); mouseHeld = true;
-            Wait(() => outer.Current.HelpText != routingBeforeClick &&
-                outer.Current.HelpText.Split(" | ")[^1].StartsWith("press ", StringComparison.Ordinal),
+            string? customClickPress = null;
+            WaitRouted(outer, () => (customClickPress = Routed(outer.Current.HelpText, "press", customClick)) is not null,
                 "custom button click press delivered");
-            Assert.IsTrue(outer.Current.HelpText.Split(" | ")[^1]
-                .Contains("nativePending=True tracking=True", StringComparison.Ordinal),
+            Assert.IsTrue(customClickPress!.Contains("nativePending=True tracking=True", StringComparison.Ordinal),
                 "A pending native click must keep selection layout tracking active");
             Mouse(4); mouseHeld = false;
-            Wait(() => outer.Current.HelpText.Split(" | ")[^1].StartsWith("release ", StringComparison.Ordinal) &&
-                outer.Current.HelpText.Split(" | ")[^1].Contains("nativePending=False", StringComparison.Ordinal),
+            WaitRouted(outer, () => Routed(outer.Current.HelpText, "release", customClick) is { } release &&
+                release.Contains("nativePending=False", StringComparison.Ordinal),
                 "custom button release clears the pending native press");
             Wait(() => customButton.Current.HelpText == "Custom clicks 1", "custom link button click");
             Thread.Sleep((int)GetDoubleClickTime() + 1);
             Point(customX, customY);
-            string routingBeforeCustomPress = outer.Current.HelpText;
+            int customPressCount = PressCount(outer.Current.HelpText) + 1;
             Mouse(2); mouseHeld = true;
-            Wait(() => outer.Current.HelpText != routingBeforeCustomPress &&
-                outer.Current.HelpText.Split(" | ")[^1].StartsWith("press ", StringComparison.Ordinal) &&
+            string? customPress = null;
+            WaitRouted(outer, () => (customPress = Routed(outer.Current.HelpText, "press", customPressCount)) is not null &&
                 outerText.GetSelection().Single().GetText(-1) == "",
-                "custom button press was routed without selecting a word");
-            string customPress = outer.Current.HelpText.Split(" | ")[^1];
-            Assert.IsTrue(customPress.Contains("nativePending=True tracking=True", StringComparison.Ordinal),
+                "custom button press was routed without selecting a word",
+                () => $"selected='{outerText.GetSelection().Single().GetText(-1)}'");
+            Assert.IsTrue(customPress!.Contains("nativePending=True tracking=True", StringComparison.Ordinal),
                 "A pending native press must keep selection layout tracking active");
             Point(customDragX, customDragY);
             Assert.IsTrue(GetCursorPos(out var customDragCursor));
@@ -296,9 +295,9 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
                     lastLength = selected.Length;
                 }
                 Mouse(4); mouseHeld = false;
-                Wait(() => longElement.Current.HelpText.Split(" | ")[^1] is var latest &&
-                    latest.StartsWith("release ", StringComparison.Ordinal) &&
-                    latest.Contains("captures=0", StringComparison.Ordinal),
+                WaitRouted(longElement, () => longElement.Current.HelpText is var routing &&
+                    Routed(routing, "release", PressCount(routing)) is { } release &&
+                    release.Contains("captures=0", StringComparison.Ordinal),
                     $"click count {clickCount} drag release delivered before resetting the scroller");
                 Console.WriteLine($"Granular stationary edge drag passed: clicks={clickCount}; scroll={lastScroll}; selectedLength={lastLength}");
             }
@@ -331,8 +330,8 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
                 Console.WriteLine($"Stationary drag sample {sample}: pointer={stationary.X},{stationary.Y}; scrollPercent={previousScroll}; selectedLength={previousLength}");
             }
             Mouse(4); mouseHeld = false;
-            Wait(() => longElement.Current.HelpText.Split(" | ")[^1] is var release &&
-                release.StartsWith("release ", StringComparison.Ordinal) &&
+            WaitRouted(longElement, () => longElement.Current.HelpText is var routing &&
+                Routed(routing, "release", PressCount(routing)) is { } release &&
                 release.Contains("captures=0", StringComparison.Ordinal),
                 "character drag release delivered before sampling the stopped scroller");
             Thread.Sleep(SampleIntervalMs);
@@ -377,13 +376,6 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
             var blankMove = MoveInput(blankBounds.Left + blankBounds.Width / 2, blankBounds.Top + blankBounds.Height / 2);
             var down = new Input { Union = new InputUnion { Mouse = new MouseInput { Flags = 2 } } };
             var up = new Input { Union = new InputUnion { Mouse = new MouseInput { Flags = 4 } } };
-            static int PressCount(string routing)
-            {
-                string press = routing.Split(" | ").Last(entry => entry.StartsWith("press pressCount=", StringComparison.Ordinal));
-                int start = "press pressCount=".Length;
-                return int.Parse(press.AsSpan(start, press.IndexOf(' ', start) - start),
-                    global::System.Globalization.CultureInfo.InvariantCulture);
-            }
             int finalPress = PressCount(inner.Current.HelpText) + 3;
             // One batch keeps all four clicks in the same double-click interval.
             Input[] clickAwaySequence = [innerMove, down, up, blankMove, down, up, innerMove, down, up, down, up];
@@ -393,8 +385,7 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
             mouseHeld = false;
             Wait(() => blank.Current.HelpText == "Blank clicks 2",
                 "blank chat click resets pending multiclick state");
-            Wait(() => inner.Current.HelpText.Split(" | ")[^1].StartsWith(
-                    $"release pressCount={finalPress} ", StringComparison.Ordinal),
+            WaitRouted(inner, () => Routed(inner.Current.HelpText, "release", finalPress) is not null,
                 "all three inner clicks finished");
             Assert.AreEqual("inner ", innerText.GetSelection().Single().GetText(-1),
                 "two presses after click-away select a word rather than a paragraph");
@@ -583,9 +574,9 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
             Assert.AreEqual("Capture not released", Find("SelectionCaptureStatus").Current.Name,
                 "Capture-loss positive control has not already run");
             ((InvokePattern)Find("SelectionReleaseCapture").GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            Wait(() => message.Current.HelpText.Split(" | ", StringSplitOptions.None)[^1]
-                is var latest && latest.Contains("capture-lost", StringComparison.Ordinal)
-                && latest.Contains("left=True", StringComparison.Ordinal)
+            WaitRouted(message, () => message.Current.HelpText is var routing &&
+                Routed(routing, "capture-lost", PressCount(routing)) is { } lost
+                && lost.Contains("left=True", StringComparison.Ordinal)
                 && Find("SelectionCaptureStatus").Current.Name == "Released captures=0",
                 "native capture-lost event delivered while button remains held");
             Thread.Sleep(SampleIntervalMs);
@@ -666,11 +657,39 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
         return text!;
     }
 
-    private static void Wait(Func<bool> predicate, string operation)
+    private static void Wait(Func<bool> predicate, string operation, Func<string>? diagnostics = null)
     {
         var until = DateTime.UtcNow.AddSeconds(WaitSeconds);
         do { if (predicate()) return; Thread.Sleep(PollIntervalMs); } while (DateTime.UtcNow < until);
-        Assert.Fail($"Timed out: {operation}");
+        string detail = "";
+        if (diagnostics is not null)
+        {
+            try { detail = "; " + diagnostics(); }
+            catch (Exception ex) { detail = $"; diagnostics failed: {ex.GetType().Name}: {ex.Message}"; }
+        }
+        Assert.Fail($"Timed out: {operation}{detail}");
+    }
+
+    private static void WaitRouted(AutomationElement traced, Func<bool> predicate, string operation,
+        Func<string>? diagnostics = null) =>
+        Wait(predicate, operation, () =>
+            (diagnostics is null ? "" : diagnostics() + "; ") + $"routing={traced.Current.HelpText}");
+
+    /// <summary>
+    /// Finds the traced <paramref name="kind"/> entry for press <paramref name="press"/>. The event a step
+    /// caused need not be the last entry: WinUI re-raises PointerMoved at a stationary pointer, carrying the
+    /// press's own timestamp, so replayed moves can follow a press or release before the next poll (#1811).
+    /// </summary>
+    private static string? Routed(string routing, string kind, int press) =>
+        routing.Split(" | ").LastOrDefault(entry =>
+            entry.StartsWith($"{kind} pressCount={press} ", StringComparison.Ordinal));
+
+    private static int PressCount(string routing)
+    {
+        const string prefix = "press pressCount=";
+        string? press = routing.Split(" | ").LastOrDefault(entry => entry.StartsWith(prefix, StringComparison.Ordinal));
+        return press is null ? 0 : int.Parse(press.AsSpan(prefix.Length, press.IndexOf(' ', prefix.Length) - prefix.Length),
+            global::System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static void GuardForeground()
