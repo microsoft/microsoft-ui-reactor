@@ -902,7 +902,8 @@ independently of that callback. Unmount an owned slot with
 <code>ctx.Reconciler.UnmountChild(child)</code> while it is still parented, then detach it. Generated
 <code>[WrapElementSlot]</code> bindings do this automatically on terminal unmount;
 they leave constructor-owned defaults alone when no Element slot was
-declared. Do not also unmount the same slot in the descriptor callback.</p>
+declared, and a slot on a dependency property restores the local value it
+found when it releases the property. Do not also unmount the same slot in the descriptor callback.</p>
 <p>The entries iterate as a flat list, in declaration order. The
 descriptor’s children strategy runs first when it is an items binder
 (so selection-tracking props see the populated collection at Mount);
