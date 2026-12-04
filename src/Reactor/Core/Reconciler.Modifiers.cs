@@ -173,6 +173,70 @@ public sealed partial class Reconciler
     private bool _sharedBackgroundWrittenBelow;
     // The composite families a skipped layer underneath declares (ReportSkippedSharedLayer).
     private ModifierFamilies _sharedFamiliesSkippedBelow;
+    // The enclosing layer state saved by EnterSharedLayer, kept off Update's frame (its shallow-skip path is the
+    // reconciler's hottest, and pays for every local the method declares).
+    private SharedLayerFrame[] _sharedLayerFrames = new SharedLayerFrame[8];
+    private int _sharedLayerFrameCount;
+
+    private struct SharedLayerFrame
+    {
+        public Element? Host;
+        public (ElementModifiers? Old, ElementModifiers? New) Above;
+        public (ElementModifiers? Old, ElementModifiers? New) Own;
+        public ElementModifiers? Below;
+        public ElementModifiers? BelowOld;
+        public bool BackgroundWrittenBelow;
+        public ModifierFamilies FamiliesSkippedBelow;
+    }
+
+    // Publishes the layer state of an element that is a layer or may wrap one, saving the enclosing state.
+    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private void EnterSharedLayer(Element host, (ElementModifiers? Old, ElementModifiers? New) above,
+        ElementModifiers? oldModifiers, ElementModifiers? modifiers)
+    {
+        if (_sharedLayerFrameCount == _sharedLayerFrames.Length)
+            Array.Resize(ref _sharedLayerFrames, _sharedLayerFrames.Length * 2);
+        _sharedLayerFrames[_sharedLayerFrameCount++] = new SharedLayerFrame
+        {
+            Host = _sharedLayerHost, Above = _sharedLayersAbove, Own = _sharedLayerOwn, Below = _sharedLayersBelow,
+            BelowOld = _sharedLayersBelowOld, BackgroundWrittenBelow = _sharedBackgroundWrittenBelow,
+            FamiliesSkippedBelow = _sharedFamiliesSkippedBelow,
+        };
+        _sharedLayerHost = host;
+        // Merged only when a layer under this one reads it (SharedLayersDeclared).
+        _sharedLayersAbove = above;
+        _sharedLayerOwn = (oldModifiers, modifiers);
+        _sharedLayersBelow = null;
+        _sharedLayersBelowOld = null;
+        _sharedBackgroundWrittenBelow = false;
+        _sharedFamiliesSkippedBelow = ModifierFamilies.None;
+    }
+
+    // Restores the enclosing layer state. A layer reports its declarations, and those below it, to the layer above
+    // on the same control.
+    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private void ExitSharedLayer(bool sharedLayer, Element oldEl, Element newEl, ElementModifiers? oldModifiers,
+        ElementModifiers? modifiers)
+    {
+        ref var saved = ref _sharedLayerFrames[--_sharedLayerFrameCount];
+        var declaredBelow = _sharedLayersBelow;
+        var declaredBelowOld = _sharedLayersBelowOld;
+        _sharedLayerHost = saved.Host;
+        _sharedLayersAbove = saved.Above;
+        _sharedLayerOwn = saved.Own;
+        _sharedLayersBelow = !sharedLayer ? saved.Below
+            : UnionDeclared(saved.Below, UnionDeclared(declaredBelow, DeclaredWithRecordBackground(newEl, modifiers)));
+        _sharedLayersBelowOld = !sharedLayer ? saved.BelowOld
+            : UnionDeclared(saved.BelowOld, UnionDeclared(declaredBelowOld, DeclaredWithRecordBackground(oldEl, oldModifiers)));
+        _sharedFamiliesSkippedBelow = !sharedLayer ? saved.FamiliesSkippedBelow
+            : saved.FamiliesSkippedBelow | _sharedFamiliesSkippedBelow;
+        // Border's and Canvas's descriptors write Background from the record and the effective (merged,
+        // unmasked) modifier whenever either changes.
+        _sharedBackgroundWrittenBelow = !sharedLayer ? saved.BackgroundWrittenBelow
+            : saved.BackgroundWrittenBelow || _sharedBackgroundWrittenBelow
+                || DescriptorWritesBackground(oldEl, newEl, oldModifiers, modifiers);
+        saved = default;
+    }
 
     // Steady-state renders declare equal bags in both renders, so the merge usually costs nothing.
     private static ElementModifiers? UnionDeclared(ElementModifiers? a, ElementModifiers? b) =>
@@ -181,6 +245,12 @@ public sealed partial class Reconciler
     // What the current layer and every layer above it on this shared target declare.
     private (ElementModifiers? Old, ElementModifiers? New) SharedLayersDeclared() =>
         (UnionDeclared(_sharedLayersAbove.Old, _sharedLayerOwn.Old), UnionDeclared(_sharedLayersAbove.New, _sharedLayerOwn.New));
+
+    // Whether a layer above the one being updated dropped a property it declared, which a declaration here (or
+    // below) takes over. Out of line so the shallow-skip path carries none of it.
+    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private bool SharedLayerAboveDroppedProperty() =>
+        SharedLayersDeclared() is { Old: { } releasedFrom } above && releasedFrom.DeclaresPropertiesNotIn(above.New);
 
     // A Border's record Background writes the same property as a Background modifier (its descriptor writes
     // the record, else the modifier), so the layer above counts it as declared underneath and never clears it.

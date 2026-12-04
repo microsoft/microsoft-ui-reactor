@@ -134,12 +134,8 @@ public sealed partial class Reconciler
         // and HasActiveContextValues short-circuits it away entirely when no provider
         // is on the stack.
         // Issue #1784: whether this element is a layer of a shared target (its parent on the control
-        // published its layer state), and what the layers above it declare (old and new render).
+        // published its layer state). What the layers above declare is read only for a layer, after the skip.
         bool sharedLayer = modifierParent is not null && ReferenceEquals(_sharedLayerHost, modifierParent);
-        var layersAbove = sharedLayer ? SharedLayersDeclared() : default;
-        // The foreground this layer writes, as LayeredModifiers will hand it to ApplyModifiers.
-        var ownOldForeground = layersAbove.Old?.Foreground is null && layersAbove.New?.Foreground is null ? oldModifiers?.Foreground : null;
-        var ownForeground = layersAbove.New?.Foreground is null ? modifiers?.Foreground : null;
         bool shallowEqual = Element.ShallowEquals(oldEl, newEl);
         if (shallowEqual
             && Element.ModifiersEqual(oldModifiers, modifiers)
@@ -148,7 +144,7 @@ public sealed partial class Reconciler
             && !IsOnDirtyAncestorPath(control)
             && !ShouldDeclineSkip(control)
             // A layer above dropped a property: one declared here (or below) takes it over and must be written.
-            && !(layersAbove.Old is { } releasedFrom && releasedFrom.DeclaresPropertiesNotIn(layersAbove.New)))
+            && !(sharedLayer && SharedLayerAboveDroppedProperty()))
         {
             DebugElementsSkipped++;
             // Refresh live callbacks and native flyout ownership. Inert display
@@ -190,6 +186,25 @@ public sealed partial class Reconciler
             if (sharedLayer) ReportSkippedSharedLayer(newEl, modifiers, control);
             return null; // null = keep existing control as-is
         }
+
+        return UpdateChanged(oldEl, newEl, control, requestRerender, mountMark, modifierParent, implicitSlot,
+            mountedModifierTarget, oldModifiers, modifiers, sharesModifierTarget, prevAmbientTheme, effectiveTheme,
+            sharedLayer, shallowEqual);
+    }
+
+    // The rest of Update, for an element the shallow skip declined. Out of line so the skip path, the reconciler's
+    // hottest, runs in a small frame whose callees the JIT still inlines.
+    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private UIElement? UpdateChanged(Element oldEl, Element newEl, UIElement control, Action requestRerender, int mountMark,
+        Element? modifierParent, int implicitSlot, Element? mountedModifierTarget, ElementModifiers? oldModifiers,
+        ElementModifiers? modifiers, bool sharesModifierTarget, ElementTheme prevAmbientTheme, ElementTheme effectiveTheme,
+        bool sharedLayer, bool shallowEqual)
+    {
+        // Issue #1784: what the layers above this one on a shared target declare (old and new render).
+        var layersAbove = sharedLayer ? SharedLayersDeclared() : default;
+        // The foreground this layer writes, as LayeredModifiers will hand it to ApplyModifiers.
+        var ownOldForeground = layersAbove.Old?.Foreground is null && layersAbove.New?.Foreground is null ? oldModifiers?.Foreground : null;
+        var ownForeground = layersAbove.New?.Foreground is null ? modifiers?.Foreground : null;
 
         // Issue #522 — when the element transitions away from ThemeBindings,
         // drop the synthesized themed Style we wrote on the previous render.
@@ -277,26 +292,9 @@ public sealed partial class Reconciler
         // decorators, registered types) may wrap a layer.
         bool hostsLayers = !v1Found || v1Entry.PreservesTargetTag || !v1Entry.OwnsControl(newEl);
         bool tracksLayers = sharedLayer || hostsLayers;
-        var savedLayerHost = _sharedLayerHost;
-        var savedLayersAbove = _sharedLayersAbove;
-        var savedLayerOwn = _sharedLayerOwn;
-        var savedLayersBelow = _sharedLayersBelow;
-        var savedLayersBelowOld = _sharedLayersBelowOld;
-        var savedBackgroundWrittenBelow = _sharedBackgroundWrittenBelow;
-        var savedFamiliesSkippedBelow = _sharedFamiliesSkippedBelow;
+        if (tracksLayers) EnterSharedLayer(newEl, layersAbove, oldModifiers, modifiers);
         try
         {
-        if (tracksLayers)
-        {
-            _sharedLayerHost = newEl;
-            // Merged only when a layer under this one reads it (SharedLayersDeclared).
-            _sharedLayersAbove = layersAbove;
-            _sharedLayerOwn = (oldModifiers, modifiers);
-            _sharedLayersBelow = null;
-            _sharedLayersBelowOld = null;
-            _sharedBackgroundWrittenBelow = false;
-            _sharedFamiliesSkippedBelow = ModifierFamilies.None;
-        }
         if (clearsInteractionStates)
             InteractionStateApplier.ReleaseRemovedInteractionBrushes(control);
         // Whether a state's background shows before a layer underneath writes over it: only then does a rewrite of
@@ -765,26 +763,7 @@ public sealed partial class Reconciler
         finally
         {
             ModifierUpdate = previousModifierUpdate;
-            if (tracksLayers)
-            {
-                // Report this layer's declarations, and those below it, to the layer above on the same control.
-                var declaredBelow = _sharedLayersBelow;
-                var declaredBelowOld = _sharedLayersBelowOld;
-                _sharedLayerHost = savedLayerHost;
-                _sharedLayersAbove = savedLayersAbove;
-                _sharedLayerOwn = savedLayerOwn;
-                _sharedLayersBelow = !sharedLayer ? savedLayersBelow
-                    : UnionDeclared(savedLayersBelow, UnionDeclared(declaredBelow, DeclaredWithRecordBackground(newEl, modifiers)));
-                _sharedLayersBelowOld = !sharedLayer ? savedLayersBelowOld
-                    : UnionDeclared(savedLayersBelowOld, UnionDeclared(declaredBelowOld, DeclaredWithRecordBackground(oldEl, oldModifiers)));
-                _sharedFamiliesSkippedBelow = !sharedLayer ? savedFamiliesSkippedBelow
-                    : savedFamiliesSkippedBelow | _sharedFamiliesSkippedBelow;
-                // Border's and Canvas's descriptors write Background from the record and the effective (merged,
-                // unmasked) modifier whenever either changes.
-                _sharedBackgroundWrittenBelow = !sharedLayer ? savedBackgroundWrittenBelow
-                    : savedBackgroundWrittenBelow || _sharedBackgroundWrittenBelow
-                        || DescriptorWritesBackground(oldEl, newEl, oldModifiers, modifiers);
-            }
+            if (tracksLayers) ExitSharedLayer(sharedLayer, oldEl, newEl, oldModifiers, modifiers);
             _retainsFlyoutInteractionStates = previouslyRetainedInteractionStates;
             _updatingInteractionStates = previousInteractionStates;
             _implicitSlot = previousImplicitSlot;
