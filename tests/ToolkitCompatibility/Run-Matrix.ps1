@@ -55,8 +55,10 @@ if ($ConsumerProject) {
         }
     }
 }
+# The SettingsCard wrapper targets the sample's own subclass (for the UI Automation Invoke
+# fix). It shares the Toolkit control's name, so the namespace-optional match maps it.
 $declarations = [regex]::Matches([IO.File]::ReadAllText($mapping),
-    '\[GenerateReactorWrapper\(typeof\(CommunityToolkit\.WinUI\.Controls\.(\w+)\)')
+    '\[GenerateReactorWrapper\(typeof\((?:CommunityToolkit\.WinUI\.Controls\.)?(\w+)\)')
 $controls = @($declarations | ForEach-Object { $_.Groups[1].Value })
 if ($controls.Count -ne 25 -or @($controls | Sort-Object -Unique).Count -ne 25) {
     throw "Expected exactly 25 distinct actual sample mappings, found $($controls.Count)."

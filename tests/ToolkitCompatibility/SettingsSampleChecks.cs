@@ -21,18 +21,20 @@ internal static class SettingsSampleChecks
             string title = phase >= 4 ? "Beta" : "Alpha";
             bool rich = phase is 1 or 2 or 7;
             var card = SettingsCardElement.SettingsCard(
-                header: title, description: $"Description {phase}", content: ToggleSwitch(isOn: true),
-                isClickEnabled: phase >= 5) with
+                header: title, content: ToggleSwitch(isOn: true),
+                onClick: phase >= 5 ? () => { } : null) with
             {
-                Header = rich ? TextBlock(phase == 2 ? "Updated rich" : "Rich")
-                    .OnUnmount(_ => cardHeaderCleanups++) : null
+                HeaderContent = rich ? TextBlock(phase == 2 ? "Updated rich" : "Rich")
+                    .OnUnmount(_ => cardHeaderCleanups++) : null,
+                // An element description, so its identity can be followed across updates.
+                DescriptionContent = TextBlock($"Description {phase}")
             };
             card = card.AutomationId("settings-card");
             if (phase == 6) card = card.AutomationName("Caller name");
             var a = SettingsCardElement.SettingsCard(header: $"A{phase}").WithKey("a");
             var b = SettingsCardElement.SettingsCard(header: "B").WithKey("b")
                 .OnUnmount(_ => removedItemCleanups++);
-            object[] items = phase switch
+            Element[] items = phase switch
             {
                 2 => [b, a, SettingsCardElement.SettingsCard(header: "C").WithKey("c")],
                 >= 3 => [a],
@@ -42,7 +44,7 @@ internal static class SettingsSampleChecks
                 header: title, description: $"Expander {phase}", content: TextBlock($"Summary {phase}"),
                 isExpanded: true, items: items) with
             {
-                Header = rich ? TextBlock(phase == 2 ? "Updated rich" : "Rich")
+                HeaderContent = rich ? TextBlock(phase == 2 ? "Updated rich" : "Rich")
                     .OnUnmount(_ => expanderHeaderCleanups++) : null
             };
             return VStack(12, card, expander.AutomationId("settings-expander"));

@@ -417,6 +417,13 @@ Conventions for contributors:
 
 ### Fixed
 
+- `REACTOR_A11Y_003` no longer reports content passed to the generated `SettingsCard(header: "...",
+  content: ...)` or `SettingsExpander(...)` factory of a `[GenerateReactorWrapper]` record for the
+  Community Toolkit control, including the factory of a wrapper for a subclass of it. The Toolkit
+  names that content from a string header. Content is still reported when an element header
+  replaces the string, through `headerContent:` or a later `with { HeaderContent = ... }`. Before,
+  only a wrapper record for exactly the Toolkit's `SettingsCard` was recognized (issue #1505).
+
 - **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
   update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an
   unrelated update switched to the record brush. Removing the modifier cleared the property even
