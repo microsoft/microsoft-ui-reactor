@@ -112,6 +112,10 @@ public class AdvancedInternalSurfaceTests
         "member: Microsoft.UI.Reactor.Controls.Validation.ValidationContext::ClearInternal",
         "member: Microsoft.UI.Reactor.Core.Component::get_Context",
         "member: Microsoft.UI.Reactor.ReactorApp::OpenWindowCore",
+        // DataGridState.LoadDataAsync pages a grid state that no rendered DataGrid owns
+        // (headless tests, issue #1819) through the same hook state UseDataSource drives, with no
+        // QueryCache. There is no render context to call the public hook from.
+        "type: Microsoft.UI.Reactor.Data.DetachedDataSourceResource`1",
 
         // ── Performance hooks ─────────────────────────────────────────────────
         "member: Microsoft.UI.Reactor.Core.ElementFactory`1::ShouldSkipRefresh",

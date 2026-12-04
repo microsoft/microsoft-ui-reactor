@@ -385,7 +385,7 @@ public class DataGridState<T>
     //
     // Rows come from one InfiniteResource<T>. A rendered DataGrid attaches the resource its
     // UseDataSource hook owns (SetHookResource); a state driven without a renderer gets one from
-    // LoadDataAsync, which drives it with the same InfiniteHookState the hook uses. Either way
+    // LoadDataAsync, which drives it with the same hook state UseDataSource uses. Either way
     // pages are fetched through _pagingSource, which adds the client-side sort/filter fallback.
 
     private readonly DataGridPagingSource<T> _pagingSource;
@@ -397,7 +397,7 @@ public class DataGridState<T>
     private InfiniteResource<T>? _hookResource;
 
     // Non-null while LoadDataAsync, rather than a renderer, drives _hookResource.
-    private InfiniteHookState<T, string>? _headlessLoader;
+    private DetachedDataSourceResource<T>? _headlessLoader;
 
     // A row whose page isn't loaded reads as null, unless T is a non-nullable value type, whose
     // placeholders can't be told apart from loaded rows.
@@ -2152,21 +2152,15 @@ public class DataGridState<T>
         };
 
         var firstPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        InfiniteHookState<T, string>? loader = null;
-        loader = new InfiniteHookState<T, string>(
-            cache: null,
-            new InfiniteResourceOptions(PageSize: pageSize),
-            hookId: nameof(DataGridState<T>),
-            rerender: () => OnLoaderChanged(loader!, firstPage),
-            dispatcher: SynchronizationContextDispatcher.CaptureCurrent(),
-            pendingScope: null);
-        loader.SetFetcher(DataSourceResourceExtensions.CreatePageFetcher(_pagingSource, request, pageSize));
-        loader.CursorFromPageIndex = pageIndex => DataSourceResourceExtensions.OffsetCursor(pageIndex, pageSize);
-        loader.TransitionToDeps(nameof(DataGridState<T>), DataSourceResourceExtensions.CreateDeps(_pagingSource, request));
+        DetachedDataSourceResource<T>? loader = null;
+        loader = new DetachedDataSourceResource<T>(
+            _pagingSource, request, pageSize,
+            changed: () => OnLoaderChanged(loader!, firstPage),
+            dispatcher: SynchronizationContextDispatcher.CaptureCurrent());
 
         _headlessLoader = loader;
         AttachResource(loader.Resource);
-        loader.KickOffFirstPage();
+        loader.Start();
 
         try
         {
@@ -2184,12 +2178,11 @@ public class DataGridState<T>
 
     // The loader's re-render callback: fires as pages go in flight, land or fail. A refresh
     // swaps in a new resource, so re-attach on every call.
-    private void OnLoaderChanged(InfiniteHookState<T, string> loader, TaskCompletionSource firstPage)
+    private void OnLoaderChanged(DetachedDataSourceResource<T> loader, TaskCompletionSource firstPage)
     {
         if (!ReferenceEquals(_headlessLoader, loader)) return;
-        var resource = loader.Resource;
-        AttachResource(resource);
-        if (resource.LoadState is LoadState.Error || resource.TryGetPageCursor<string>(0, out _))
+        AttachResource(loader.Resource);
+        if (loader.IsFirstPageSettled)
             firstPage.TrySetResult();
         StateChanged?.Invoke();
     }
