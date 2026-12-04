@@ -163,10 +163,6 @@ Conventions for contributors:
 
 ### Changed
 
-- **A `Border`'s concrete `.Background(brush)` modifier now wins over its record `Background` on
-  every update, as it already did at mount (spec 047 §6.2, issue #1780).** Before, whichever of
-  the two had changed last won. `.Background(Theme.X)` still yields to the record, and `BorderBrush`
-  and `Canvas` keep their old rule for now (issue #1781).
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
   **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`
