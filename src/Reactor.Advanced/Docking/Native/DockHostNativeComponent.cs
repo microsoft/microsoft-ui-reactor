@@ -799,6 +799,11 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
                                 DockTarget.Center => DockLayoutMutator.InsertPaneIntoGroup(effectiveLayout, sourcePane, grp),
                                 _ => DockLayoutMutator.InsertPaneRelativeToGroup(effectiveLayout, sourcePane, grp, target),
                             };
+                            // A drop back after a tear-off finishes a move: the
+                            // tear-off kept this host's only document area as an
+                            // empty reserved well, which is redundant once the
+                            // drop adds a non-empty one (spec 046 §6.5).
+                            newLayout = DockLayoutMutator.PruneRedundantEmptyDocumentAreas(newLayout);
                         }
                         if (newLayout is not null)
                         {
@@ -1010,7 +1015,8 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
                         bool isLocalSource = DockLayoutMutator.FindContainer(effectiveLayout, sourcePane) is not null;
                         var newLayout = isLocalSource
                             ? DockLayoutMutator.MovePaneToTarget(effectiveLayout, sourcePane, target)
-                            : DockLayoutMutator.InsertPaneAtTarget(effectiveLayout, sourcePane, target);
+                            : DockLayoutMutator.PruneRedundantEmptyDocumentAreas(
+                                DockLayoutMutator.InsertPaneAtTarget(effectiveLayout, sourcePane, target));
                         StoreOverride(newLayout);
                         manager.OnContentDocked?.Invoke(
                             new DockContentDockedEventArgs { Content = sourcePane, Target = target });
@@ -1648,6 +1654,10 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
                     workingLayout = DockLayoutMutator.InsertPaneAtTarget(
                         found ? afterRemove : beforeRemove, dockOp.Content, dockOp.Target,
                         out var routingFallback);
+                    // A move of an already-docked pane follows the same
+                    // post-insert prune as a drag move (spec 046 §6.5).
+                    if (found)
+                        workingLayout = DockLayoutMutator.PruneRedundantEmptyDocumentAreas(workingLayout);
                     // Spec 046 §6.3 — when role-aware routing couldn't find an
                     // accepting group and degraded to leftmost-descendant,
                     // collect the fallback so the render caller can log it
@@ -1711,7 +1721,9 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
                         // Don't fire OnContentDocked when the dock didn't land.
                         break;
                     }
-                    workingLayout = result;
+                    workingLayout = found
+                        ? DockLayoutMutator.PruneRedundantEmptyDocumentAreas(result)
+                        : result;
                     layoutChanged = true;
                     manager.OnContentDocked?.Invoke(new DockContentDockedEventArgs
                     {
@@ -1849,7 +1861,7 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
                         break;
                     }
 
-                    // Document / bare DockableContent close.
+                    // Document close.
                     var docClosingArgs = new DockDocumentClosingEventArgs { Document = closeOp.Content };
                     manager.OnDocumentClosing?.Invoke(docClosingArgs);
                     if (docClosingArgs.Cancel) break;

@@ -137,8 +137,15 @@ public abstract record DockableContent : DockNode
 
     /// <summary>
     /// Base initializer for the <see cref="Document"/> and
-    /// <see cref="ToolWindow"/> roles. Not accessible outside the library,
-    /// so every pane has one of the two roles (spec 045 §5.3.1).
+    /// <see cref="ToolWindow"/> roles (spec 045 §5.3.1).
     /// </summary>
     private protected DockableContent() { Title = string.Empty; }
+
+    /// <summary>
+    /// The pane's routing category (spec 046 §6.3). Only <see cref="Document"/>
+    /// and <see cref="ToolWindow"/> implement it, and an abstract internal
+    /// member can't be overridden from another assembly, so every pane has
+    /// one of the two roles.
+    /// </summary>
+    internal abstract Native.DockContentCategory Category { get; }
 }

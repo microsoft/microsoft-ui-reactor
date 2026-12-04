@@ -285,7 +285,7 @@ internal static class DockLayoutMutator
     /// When all DocumentAreas are empty, keep the first (tree-order) so
     /// the original reserved well still appears.
     /// </summary>
-    private static DockNode? PruneRedundantEmptyDocumentAreas(DockNode? node)
+    internal static DockNode? PruneRedundantEmptyDocumentAreas(DockNode? node)
     {
         if (node is null) return null;
         bool anyNonEmpty = AnyNonEmptyDocumentArea(node);
@@ -521,11 +521,10 @@ internal static class DockLayoutMutator
     /// Spec 046 §6.3 — payload category dispatch. <see cref="Document"/>
     /// subclasses (including the typed <c>Document&lt;TState&gt;</c>) → <see cref="DockContentCategory.Document"/>;
     /// <see cref="ToolWindow"/> → <see cref="DockContentCategory.ToolWindow"/>.
-    /// <see cref="DockableContent"/> is abstract and only those two roles
-    /// derive from it, so anything that isn't a tool window is a document.
+    /// Every pane is one or the other: <see cref="DockableContent.Category"/>
+    /// is abstract and internal, so no other assembly can add a pane kind.
     /// </summary>
-    internal static DockContentCategory CategoryOf(DockableContent pane) =>
-        pane is ToolWindow ? DockContentCategory.ToolWindow : DockContentCategory.Document;
+    internal static DockContentCategory CategoryOf(DockableContent pane) => pane.Category;
 
     /// <summary>
     /// Spec 046 §6.3 — acceptance matrix. Documents reject <see cref="DockGroupRole.ToolWindowStrip"/>;

@@ -26,6 +26,8 @@ public record Document : DockableContent
     /// </summary>
     public bool CanDockAsToolWindow { get; init; } = false;
 
+    internal sealed override Native.DockContentCategory Category => Native.DockContentCategory.Document;
+
     /// <summary>Parameterless ctor — overrides the base permission defaults to Document semantics.</summary>
     public Document()
     {
@@ -78,6 +80,8 @@ public sealed record ToolWindow : DockableContent
     /// call throws.
     /// </remarks>
     public DockSides AllowedSides { get; init; } = DockSides.All;
+
+    internal override Native.DockContentCategory Category => Native.DockContentCategory.ToolWindow;
 
     /// <summary>Parameterless ctor — overrides the base permission defaults to ToolWindow semantics.</summary>
     public ToolWindow()

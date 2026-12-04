@@ -217,11 +217,12 @@ internal static class NativeDockingSmokeFixtures
                 }),
                 LeftSide = new[]
                 {
-                    new Document {
+                    new ToolWindow
+                    {
                         Title = "Outline",
                         Key = "k:outline",
                         Content = TextBlock("outline-popup-body"),
-                        CanPin = true },
+                    },
                 },
             };
 

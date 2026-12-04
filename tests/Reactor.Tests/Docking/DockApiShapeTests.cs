@@ -1,3 +1,4 @@
+using System.Linq;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Docking;
 using Microsoft.UI.Xaml.Controls;
@@ -34,22 +35,46 @@ public class DockApiShapeTests
     }
 
     [Fact]
-    public void DockableContent_IsAbstract_SoEveryPaneIsADocumentOrToolWindow()
+    public void DockableContent_CannotBeDerivedOutsideTheLibrary()
     {
-        // #1819 — the plain-pane positional constructor is gone, and the
-        // base initializer is private protected so apps can't add a third,
-        // role-less pane kind that routing would have to special-case.
+        // #1819 — every pane is a Document or a ToolWindow. The positional
+        // constructor is gone and the base initializer is private protected,
+        // but a record's copy constructor is always protected, so the
+        // internal abstract Category member is what stops another assembly
+        // from adding a role-less third pane kind.
         var type = typeof(DockableContent);
         Assert.True(type.IsAbstract);
         Assert.Empty(type.GetConstructors(
             global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Instance));
-        var init = type.GetConstructor(
-            global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.Instance,
-            binder: null, global::System.Type.EmptyTypes, modifiers: null);
-        Assert.NotNull(init);
-        Assert.True(init!.IsFamilyAndAssembly);
+
+        var direct = CompileConsumer(
+            "public record MyPane : DockableContent { public MyPane() : base(new Document()) { } }");
+        Assert.Contains(direct, d => d.Id == "CS0534");
+
+        // Positive control: the same compilation setup accepts a Document subclass.
+        var viaDocument = CompileConsumer("public record MyDoc : Document { }");
+        Assert.Empty(viaDocument);
     }
 
+    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("SingleFile", "IL3000", Justification = "Test-only: references the built assemblies to compile a consumer with Roslyn. JIT-only host, never single-file published.")]
+    private static global::System.Collections.Generic.List<Microsoft.CodeAnalysis.Diagnostic> CompileConsumer(string body)
+    {
+        var tpa = (string?)global::System.AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty;
+        var paths = tpa.Split(global::System.IO.Path.PathSeparator)
+            .Where(static p => p.EndsWith(".dll", global::System.StringComparison.OrdinalIgnoreCase) && global::System.IO.File.Exists(p))
+            .Append(typeof(DockableContent).Assembly.Location)
+            .Append(typeof(Element).Assembly.Location)
+            .Distinct(global::System.StringComparer.OrdinalIgnoreCase);
+        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "DockConsumer",
+            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(
+                "using Microsoft.UI.Reactor.Docking;\nnamespace Consumer;\n" + body)],
+            paths.Select(static p => (Microsoft.CodeAnalysis.MetadataReference)Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(p)),
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+        return compilation.GetDiagnostics()
+            .Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+            .ToList();
+    }
     [Fact]
     public void DockTabGroup_DefaultTabPosition_IsTop()
     {

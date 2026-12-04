@@ -176,7 +176,8 @@ public class LayoutSerializerTests
             "documents": [
               { "title": "Plain", "key": "p", "role": "dockableContent", "state": "s1", "width": 120 },
               { "title": "Closable", "key": "c", "role": "dockableContent", "canClose": true, "canFloat": false },
-              { "title": "NoRole", "key": "n" }
+              { "title": "NoRole", "key": "n" },
+              { "title": "Future", "key": "f", "role": "panel" }
             ]
           }
         }
@@ -199,6 +200,11 @@ public class LayoutSerializerTests
 
         var noRole = Assert.IsType<Document>(grp.Documents[2]);
         Assert.False(noRole.CanClose);
+
+        // An unknown (newer) role loads the same way rather than failing.
+        var future = Assert.IsType<Document>(grp.Documents[3]);
+        Assert.Equal("f", future.Key);
+        Assert.False(future.CanClose);
 
         // Saving rewrites them as documents; the not-closable ones carry
         // the explicit override so the next load is identical.

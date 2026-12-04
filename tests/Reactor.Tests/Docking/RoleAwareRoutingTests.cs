@@ -333,4 +333,38 @@ public class RoleAwareRoutingTests
         Assert.DoesNotContain(groups, g => g.Role == DockGroupRole.DocumentArea && g.Documents.Count == 0);
         Assert.Equal(new object?[] { "d" }, groups[1].Documents.Select(d => d.Key));
     }
+
+    [Fact]
+    public void MovePaneToGroupTarget_SplitOfOwnOnlyWell_CullsTheEmptiedWell()
+    {
+        // Splitting the only document against its own only DocumentArea:
+        // the removal rebuilds the well empty, so the target group can't be
+        // resolved and the move takes the root-level fallback, which must
+        // prune the same way.
+        var well = new DockTabGroup(new[] { Doc("d") }, SelectedIndex: 0, Role: DockGroupRole.DocumentArea);
+
+        var result = DockLayoutMutator.MovePaneToGroupTarget(well, well.Documents[0], well, DockTarget.SplitRight);
+
+        var g = Assert.IsType<DockTabGroup>(result);
+        Assert.Equal(DockGroupRole.DocumentArea, g.Role);
+        Assert.Equal(new object?[] { "d" }, g.Documents.Select(d => d.Key));
+    }
+
+    [Fact]
+    public void MovePaneToGroupTarget_IntoGeneralGroup_KeepsTheOnlyWellAsReservedEmpty()
+    {
+        // The other half of the rule: with no other DocumentArea holding a
+        // document, the emptied well is the reserved well and survives.
+        var general = new DockTabGroup(new[] { Tool("t") }, SelectedIndex: 0);
+        var well = new DockTabGroup(new[] { Doc("d") }, SelectedIndex: 0, Role: DockGroupRole.DocumentArea);
+        DockNode root = new DockSplit(Orientation.Horizontal, new DockNode[] { general, well });
+
+        var result = DockLayoutMutator.MovePaneToGroupTarget(root, well.Documents[0], general, DockTarget.Center);
+
+        var split = Assert.IsType<DockSplit>(result);
+        var groups = split.Children.Cast<DockTabGroup>().ToArray();
+        Assert.Equal(new object?[] { "t", "d" }, groups[0].Documents.Select(d => d.Key));
+        Assert.Equal(DockGroupRole.DocumentArea, groups[1].Role);
+        Assert.Empty(groups[1].Documents);
+    }
 }

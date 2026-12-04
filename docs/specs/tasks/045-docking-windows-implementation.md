@@ -772,8 +772,9 @@ WinUI.Dock wrapper for side-by-side review.
 ### 2.8 Documents vs tool windows (spec §5.3.1)
 
 - [x] `DockableContent` becomes the abstract base. `src/Reactor/Docking/DockNode.cs`
-  — open record; the P1 closed-shape positional ctor is preserved for
-  source compat.
+  — abstract record; the P1 closed-shape positional ctor was removed in
+  #1819, and an internal abstract `Category` keeps other assemblies from
+  deriving from it.
 - [x] `public sealed record Document(...)` — closable, lives in
   `DocumentPane`; `CanClose` defaults to `true`, `CanPin` defaults
   to `false`. `src/Reactor/Docking/Document.cs`.
@@ -987,8 +988,8 @@ mirrored from the manager onto the model (done each render in
 `BeforeInsertDocument` / `BeforeInsertToolWindow` first, returns
 early when the strategy claims placement, and otherwise queues the
 default `DockOp` then fires `AfterInsertDocument` / `AfterInsertToolWindow`.
-Bare `DockableContent` (P1 source-compat shape) bypasses the typed
-hooks entirely. The drain side — actually applying the queued
+Every pane is a `Document` or a `ToolWindow` since #1819, so every
+programmatic insert reaches one of the typed hooks. The drain side — actually applying the queued
 mutations to the rendered tree — still rides on §2.16 model
 integration.*
 
