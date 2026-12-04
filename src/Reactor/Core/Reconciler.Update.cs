@@ -644,8 +644,10 @@ public sealed partial class Reconciler
                 foregroundUpdate: ReferenceEquals(target, control) ? foregroundUpdate : ForegroundModifier.UpdateAction.NewTarget,
                 preserveInteractionBrushes: result is null && outerRetainsInteractionStates && newEl.InteractionStates is null);
         // Only while the states survive this update (else they are being cleared and the normal brush stays),
-        // and only when this layer still declares Background (else the restore value underneath stands).
+        // and only when this layer still declares Background (else the restore value underneath stands) and
+        // didn't change it: a changed Background displaces the state's brush, as it does without a layer below.
         if (rewritesBackground && stateShowedBackground && applyNew?.Background is { } rewrittenBackground
+            && Equals(oldModifiers?.Background, modifiers?.Background)
             && (newEl.InteractionStates is not null || outerRetainsInteractionStates) && target is FrameworkElement backgroundFe)
             InteractionStateApplier.KeepActiveBackground(backgroundFe, rewrittenBackground);
         if (target is FrameworkElement dragFe)

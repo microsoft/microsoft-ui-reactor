@@ -501,6 +501,12 @@ internal static class LayeredModifierPrecedenceFixture
                 Element wrapper = Flyout(Target(i), TextBlock("flyout"));
                 return (i == 0 ? wrapper.Background(Brushes[2]) : wrapper).InteractionStates(s => s.PointerOver(background: orange));
             }, null, Brushes[1].Color.ToString());
+            // The wrapper's Background changes as the Border's record brush does: the wrapper's new brush displaces the
+            // hover one, as it does when only the wrapper changes.
+            var purple = new SolidColorBrush(Microsoft.UI.Colors.Purple);
+            Hovered("HoveredBothChange", i => Flyout(Border(TextBlock("child")) with { Background = Brushes[i == 0 ? 0 : 1] },
+                    TextBlock("flyout")).Background(i == 0 ? Brushes[2] : purple).InteractionStates(s => s.PointerOver(background: orange)),
+                purple.Color.ToString(), purple.Color.ToString());
 
             void Hovered(string name, Func<int, Element> render, string? expectedDuring, string expectedAfter)
             {
