@@ -426,6 +426,16 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
     {
         Resource.ApplyPageError(pageIndex, ex);
         _pageCts.Remove(pageIndex);
+        // The page holds nothing; release its subscription so the cache doesn't keep an empty
+        // slot pinned for every failed page. Retry subscribes again.
+        if (_cache is not null)
+        {
+            var key = CacheKeyFor(pageIndex);
+            if (_subscribedKeys.Remove(key))
+            {
+                try { _cache.Unsubscribe(key); } catch (InvalidOperationException) { /* defensive */ }
+            }
+        }
         // Drop any deferred requests that depend on this page — the cursor chain is
         // broken, and Retry() on the errored page is the right way to resume.
         _deferredRequests.Clear();

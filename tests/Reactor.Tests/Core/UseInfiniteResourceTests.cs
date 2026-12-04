@@ -457,5 +457,24 @@ public class UseInfiniteResourceTests
         Assert.Equal(80, resource.TotalCount);
         Assert.True(resource.IsRowLoaded(0));
     }
+
+    [Fact]
+    public void A_Failed_Page_Releases_Its_Cache_Subscription()
+    {
+        var cache = NewCache();
+        var ctx = new RenderContext();
+        ctx.BeginRender(() => { });
+        Func<string?, CancellationToken, Task<Page<int, string>>> fetcher = (_, _) =>
+            Task.FromException<Page<int, string>>(new InvalidOperationException("fail"));
+
+        ctx.UseInfiniteResource(fetcher, cache, Array.Empty<object>(),
+            new InfiniteResourceOptions(PageSize: 10), new InlineDispatcher());
+
+        // Nothing holds the empty slot, so it goes once the default cache time has passed.
+        var later = cache.UtcNow().AddMinutes(6);
+        cache.UtcNow = () => later;
+        cache.EvictNow();
+        Assert.Equal(0, cache.Count);
+    }
 }
 
