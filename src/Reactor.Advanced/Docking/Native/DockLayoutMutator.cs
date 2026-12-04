@@ -15,10 +15,6 @@ internal enum DockContentCategory
 
     /// <summary>The pane is a <see cref="ToolWindow"/>.</summary>
     ToolWindow,
-
-    /// <summary>Base <see cref="DockableContent"/> with no category subclass.
-    /// Spec 045 P1 source-compat shape — accepts every group's role.</summary>
-    Untyped,
 }
 
 // Spec 046 §6.3 — DockRoutingFallback is the public type
@@ -39,8 +35,7 @@ internal static class DockDropFilter
     /// category (spec §6.3 matrix); (b) the payload is a <see cref="ToolWindow"/>
     /// whose <see cref="ToolWindow.AllowedSides"/> mask excludes the
     /// <em>logical</em> side of the target (RTL: logical side is the
-    /// caller's responsibility per spec 045 §8.8). Untyped panes (P1
-    /// back-compat) accept everywhere.
+    /// caller's responsibility per spec 045 §8.8).
     /// </summary>
     public static bool CanDropInto(DockTabGroup target, DockableContent payload, DockSide? targetSide)
     {
@@ -147,7 +142,11 @@ internal static class DockLayoutMutator
                         "DockableContent in a docked tree must carry a non-null Key. " +
                         "Spec 045 §4.2 — shape-only overrides resolve by Key. " +
                         $"Offending leaf has Title='{leaf.Title}'.");
-                return new DockableContent(string.Empty, Key: leaf.Key);
+                // Keep the leaf's role so a shape leaf that never resolves
+                // (an orphan) still routes and renders as its category.
+                return leaf is ToolWindow
+                    ? new ToolWindow { Key = leaf.Key }
+                    : new Document { Key = leaf.Key };
             case DockTabGroup grp:
             {
                 var docs = new DockableContent[grp.Documents.Count];
@@ -521,25 +520,20 @@ internal static class DockLayoutMutator
     /// <summary>
     /// Spec 046 §6.3 — payload category dispatch. <see cref="Document"/>
     /// subclasses (including the typed <c>Document&lt;TState&gt;</c>) → <see cref="DockContentCategory.Document"/>;
-    /// <see cref="ToolWindow"/> → <see cref="DockContentCategory.ToolWindow"/>;
-    /// bare <see cref="DockableContent"/> (P1 source-compat shape) → <see cref="DockContentCategory.Untyped"/>.
+    /// <see cref="ToolWindow"/> → <see cref="DockContentCategory.ToolWindow"/>.
+    /// <see cref="DockableContent"/> is abstract and only those two roles
+    /// derive from it, so anything that isn't a tool window is a document.
     /// </summary>
-    internal static DockContentCategory CategoryOf(DockableContent pane) => pane switch
-    {
-        Document => DockContentCategory.Document,
-        ToolWindow => DockContentCategory.ToolWindow,
-        _ => DockContentCategory.Untyped,
-    };
+    internal static DockContentCategory CategoryOf(DockableContent pane) =>
+        pane is ToolWindow ? DockContentCategory.ToolWindow : DockContentCategory.Document;
 
     /// <summary>
-    /// Spec 046 §6.3 — acceptance matrix. Untyped panes accept everywhere
-    /// (P1 back-compat). Documents reject <see cref="DockGroupRole.ToolWindowStrip"/>;
+    /// Spec 046 §6.3 — acceptance matrix. Documents reject <see cref="DockGroupRole.ToolWindowStrip"/>;
     /// ToolWindows reject <see cref="DockGroupRole.DocumentArea"/>.
     /// <see cref="DockGroupRole.General"/> accepts every category.
     /// </summary>
     internal static bool AcceptsCategory(DockGroupRole role, DockContentCategory category) => (role, category) switch
     {
-        (_, DockContentCategory.Untyped) => true,
         (DockGroupRole.General, _) => true,
         (DockGroupRole.DocumentArea, DockContentCategory.Document) => true,
         (DockGroupRole.DocumentArea, DockContentCategory.ToolWindow) => false,
@@ -552,8 +546,7 @@ internal static class DockLayoutMutator
     /// Spec 046 §6.3 — first-pass preference. <see cref="DockGroupRole.DocumentArea"/>
     /// is preferred for <see cref="DockContentCategory.Document"/>;
     /// <see cref="DockGroupRole.ToolWindowStrip"/> is preferred for
-    /// <see cref="DockContentCategory.ToolWindow"/>. Untyped panes have
-    /// no preference (any accepting group wins on second pass).
+    /// <see cref="DockContentCategory.ToolWindow"/>.
     /// </summary>
     internal static bool PreferredFor(DockGroupRole role, DockContentCategory category) => (role, category) switch
     {
@@ -596,15 +589,12 @@ internal static class DockLayoutMutator
     /// Spec 046 §2.3 — role for the new sibling group when a Dock* edge
     /// target attaches the pane to the layout's edge. <see cref="ToolWindow"/>
     /// → <see cref="DockGroupRole.ToolWindowStrip"/> (the user is creating
-    /// an edge strip); <see cref="Document"/> → <see cref="DockGroupRole.DocumentArea"/>;
-    /// untyped → <see cref="DockGroupRole.General"/>.
+    /// an edge strip); <see cref="Document"/> → <see cref="DockGroupRole.DocumentArea"/>.
     /// </summary>
-    private static DockGroupRole RoleForEdgeWrap(DockableContent pane) => CategoryOf(pane) switch
-    {
-        DockContentCategory.Document => DockGroupRole.DocumentArea,
-        DockContentCategory.ToolWindow => DockGroupRole.ToolWindowStrip,
-        _ => DockGroupRole.General,
-    };
+    private static DockGroupRole RoleForEdgeWrap(DockableContent pane) =>
+        CategoryOf(pane) == DockContentCategory.ToolWindow
+            ? DockGroupRole.ToolWindowStrip
+            : DockGroupRole.DocumentArea;
 
     private static DockTabGroup WrapAsGroup(DockableContent pane) =>
         WrapAsGroup(pane, InferWrapRole(pane));
@@ -743,7 +733,11 @@ internal static class DockLayoutMutator
             fallback = null;
             return root;
         }
-        return InsertPaneAtTarget(afterRemove, pane, target, out fallback);
+        // The removal keeps a now-empty DocumentArea when it was the only
+        // one; once the insert adds a non-empty one, the empty well is
+        // redundant (spec 046 §6.5), so prune again after the insert.
+        return PruneRedundantEmptyDocumentAreas(
+            InsertPaneAtTarget(afterRemove, pane, target, out fallback));
     }
 
     /// <summary>
@@ -812,7 +806,7 @@ internal static class DockLayoutMutator
             // Target group has vanished (e.g. it was the source group AND
             // the dragged pane was its only document). Fall back to the
             // root-level mutator so the drop still lands somewhere sane.
-            return InsertPaneAtTarget(afterRemove, pane, target);
+            return PruneRedundantEmptyDocumentAreas(InsertPaneAtTarget(afterRemove, pane, target));
         }
 
         // Spec 046 §2.3 — when splitting a Document inside a DocumentArea
@@ -835,7 +829,9 @@ internal static class DockLayoutMutator
         if (replacement is DockSplit split && target is DockTarget.Center)
             return split; // Shouldn't happen; defensive.
 
-        return ReplaceNode(afterRemove, resolvedTarget, replacement);
+        // Same post-insert prune as MovePaneToTarget: a split that adds a
+        // new DocumentArea makes an emptied one redundant.
+        return PruneRedundantEmptyDocumentAreas(ReplaceNode(afterRemove, resolvedTarget, replacement));
     }
 
     /// <summary>

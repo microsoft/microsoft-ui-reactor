@@ -16,7 +16,6 @@ public class DockFloatingWindowRoleTests
 {
     private static Document Doc(string key) => new() { Title = key, Key = key };
     private static ToolWindow Tool(string key) => new() { Title = key, Key = key };
-    private static DockableContent Untyped(string key) => new(Title: key, Key: key);
 
     [Fact]
     public void Empty_DefaultsToGeneral()
@@ -44,13 +43,6 @@ public class DockFloatingWindowRoleTests
         // Spec §6.1 — never promote to ToolWindowStrip in floating context.
         Assert.Equal(DockGroupRole.General,
             DockFloatingWindow.InferFloatingGroupRole(new DockableContent[] { Tool("t1") }));
-    }
-
-    [Fact]
-    public void Untyped_IsGeneral()
-    {
-        Assert.Equal(DockGroupRole.General,
-            DockFloatingWindow.InferFloatingGroupRole(new DockableContent[] { Untyped("u") }));
     }
 
     [Fact]

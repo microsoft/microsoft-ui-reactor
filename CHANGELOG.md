@@ -388,6 +388,28 @@ Conventions for contributors:
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
 
+- **`DockableContent` is abstract, and its positional constructor is removed (spec 045 §5.3.1,
+  issue #1819).** Every pane is now a `Document` or a `ToolWindow`. Replace
+  `new DockableContent("Title", content, Key: key)` with
+  `new Document { Title = "Title", Content = content, Key = key }` (or a `ToolWindow` for a
+  tool pane). A `Document` is closable by default, where the old pane wasn't, so add
+  `CanClose = false` to keep a pane open. The old pane had no role, so role-aware docking
+  (spec 046) let it go anywhere. As a `Document` it follows the document rules:
+  - It can no longer be dropped into a `DockGroupRole.ToolWindowStrip` group, and that drop
+    target dims while it's dragged.
+  - Dragging it to a split or an edge creates a `DocumentArea` group instead of a `General` one.
+    That group rejects tool windows, and the last empty document area stays on screen instead of
+    collapsing.
+  - A floating window holding only documents uses a `DocumentArea` group, so tool windows can't
+    be dropped into it.
+  - `Dock(content, DockTarget.Center)` and show-from-history prefer a `DocumentArea` group
+    before the first group in tree order.
+  - `IDockLayoutStrategy.BeforeInsertDocument` and `AfterInsertDocument` now run for it.
+
+  Saved layouts that hold the old `"dockableContent"` role still load. Those panes come back as
+  documents that keep the old not-closable default, and saving writes them as `"document"`. The
+  devtools docking snapshot reports such a pane as `"document"` rather than `"content"`.
+
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
   the pool clears a control when it is returned, and the next mount and every update run the
@@ -416,6 +438,12 @@ Conventions for contributors:
   package targets now follows the restored package instead of a hardcoded version.
 
 ### Fixed
+
+- **Moving the only document out of the only document area no longer leaves an empty one behind
+  (spec 046 §6.5, issue #1819).** Dragging that document to split a group kept the emptied area as
+  the reserved well, then added a new document area next to it, so repeating the drag kept adding
+  empty wells. A move now drops an empty document area once another one holds a document, the same
+  rule closing a document already followed.
 
 - **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
   update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an

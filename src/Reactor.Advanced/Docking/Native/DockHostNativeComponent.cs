@@ -1423,9 +1423,8 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
         foreach (var item in items)
         {
             if (item is ToolWindow tw) buffer.Add(tw);
-            // Bare DockableContent in a side slot is a P1 carry-over shape;
-            // §2.8 deprecates the bare base type. Drop silently — the model
-            // exposes only ToolWindow per the spec's typed surface.
+            // A Document in a side slot isn't a pinned tool window; the
+            // model's side lists expose only ToolWindow per the typed surface.
         }
         return buffer;
     }

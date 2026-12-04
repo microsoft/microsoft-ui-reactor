@@ -91,12 +91,12 @@ internal static class DockingTearOffE2EFixtures
             });
 
             DockableContent BuildPane(string key, string title, string current, Action<string> setter, string idPrefix) =>
-                new(Title: title, Key: key, CanClose: true,
-                    Content: VStack(6,
+                new Document { Title = title, Key = key, CanClose = true,
+                    Content = VStack(6,
                         TextBox(current, setter, placeholderText: $"{title} input")
                             .AutomationId($"{idPrefix}_Input"),
                         TextBlock($"{title} state: {current}").AutomationId($"{idPrefix}_State")
-                    ).Padding(12));
+                    ).Padding(12) };
 
             var paneA = BuildPane("tearoff:a", "EditorA", textA, setTextA, "EditorA");
             var paneB = BuildPane("tearoff:b", "EditorB", textB, setTextB, "EditorB");

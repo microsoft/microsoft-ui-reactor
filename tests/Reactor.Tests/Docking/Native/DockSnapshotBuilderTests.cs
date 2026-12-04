@@ -36,20 +36,6 @@ public sealed class DockSnapshotBuilderTests : IDisposable
     }
 
     [Fact]
-    public void FromManager_BareLeaf_ReturnsLeafSnapshot()
-    {
-        var mgr = new DockManager
-        {
-            Layout = new DockableContent("Solo", null, Key: "solo"),
-        };
-        var snap = DockSnapshotBuilder.FromManager(mgr);
-        var leaf = Assert.IsType<DockSnapshotLeaf>(snap.Root);
-        Assert.Equal("solo", leaf.Pane.Key);
-        Assert.Equal("Solo", leaf.Pane.Title);
-        Assert.Equal("content", leaf.Pane.Role);
-    }
-
-    [Fact]
     public void FromManager_DocumentLeaf_CarriesDocumentRole()
     {
         var mgr = new DockManager
@@ -89,8 +75,8 @@ public sealed class DockSnapshotBuilderTests : IDisposable
         {
             Layout = new DockSplit(Orientation.Vertical, new DockNode[]
             {
-                new DockTabGroup(new[] { new DockableContent("A", null, Key: "a") }),
-                new DockTabGroup(new[] { new DockableContent("B", null, Key: "b") }),
+                new DockTabGroup(new[] { new Document { Title = "A", Content = null, Key = "a" } }),
+                new DockTabGroup(new[] { new Document { Title = "B", Content = null, Key = "b" } }),
             }),
         };
         var snap = DockSnapshotBuilder.FromManager(mgr);
@@ -186,7 +172,7 @@ public sealed class DockSnapshotBuilderTests : IDisposable
     {
         var mgr = new DockManager
         {
-            Layout = new DockableContent("Pane", null, Key: "p"),
+            Layout = new Document { Title = "Pane", Content = null, Key = "p" },
         };
         var rec = DockHostRegistry.Register(mgr);
         var snap = DockSnapshotBuilder.FromRecord(rec);

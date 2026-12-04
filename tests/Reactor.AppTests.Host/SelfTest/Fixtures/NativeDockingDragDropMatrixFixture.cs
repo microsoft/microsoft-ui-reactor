@@ -38,7 +38,7 @@ internal static class NativeDockingDragDropMatrixFixtures
     // ── Shared helpers ─────────────────────────────────────────────────
 
     private static DockableContent MakePane(string key, string text) =>
-        new(Title: key, Key: key, Content: TextBlock(text), CanClose: true);
+        new Document { Title = key, Key = key, Content = TextBlock(text), CanClose = true };
 
     private static void Simulate(
         Harness h,
@@ -1070,8 +1070,8 @@ internal static class NativeDockingDragDropMatrixFixtures
                 {
                     Layout = new DockSplit(Orientation.Horizontal, new DockNode[]
                     {
-                        new DockTabGroup(new[] { new DockableContent("L", TextBlock("body-L"), Key: "l") }),
-                        new DockTabGroup(new[] { new DockableContent("R", TextBlock("body-R"), Key: "r") }),
+                        new DockTabGroup(new[] { new Document { Title = "L", Content = TextBlock("body-L"), Key = "l" } }),
+                        new DockTabGroup(new[] { new Document { Title = "R", Content = TextBlock("body-R"), Key = "r" } }),
                     }),
                 }.Flex(grow: 1)
             );

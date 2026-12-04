@@ -108,28 +108,28 @@ public class DocumentToolWindowTests
     [Fact]
     public void DockableContent_CanFloatDefault_IsTrue()
     {
-        var pane = new DockableContent("X");
+        var pane = new Document { Title = "X" };
         Assert.True(pane.CanFloat);
     }
 
     [Fact]
     public void DockableContent_CanMoveDefault_IsTrue()
     {
-        var pane = new DockableContent("X");
+        var pane = new Document { Title = "X" };
         Assert.True(pane.CanMove);
     }
 
     [Fact]
     public void DockableContent_CanFloat_CanBeDisabled()
     {
-        var pane = new DockableContent("X") { CanFloat = false };
+        var pane = new Document { Title = "X", CanFloat = false };
         Assert.False(pane.CanFloat);
     }
 
     [Fact]
     public void DockableContent_CanMove_CanBeDisabled()
     {
-        var pane = new DockableContent("X") { CanMove = false };
+        var pane = new Document { Title = "X", CanMove = false };
         Assert.False(pane.CanMove);
     }
 }

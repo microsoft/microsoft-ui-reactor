@@ -312,7 +312,7 @@ public sealed record ToolWindow(string Title, ...) : DockableContent(...);
 - Drag-pin gesture only offered for `ToolWindow`.
 - Layout serialization distinguishes the two so a `LoadLayout` cross-version migration knows which side-pin defaults to apply.
 
-This is a non-breaking addition: `DockableContent` becomes the abstract base; phase-1 instantiations using the closed-shape `DockableContent` constructor are obsoleted (warning, not error) in favor of `Document(...)` and `ToolWindow(...)`.
+This is a non-breaking addition: `DockableContent` becomes the abstract base; phase-1 instantiations using the closed-shape `DockableContent` constructor are obsoleted (warning, not error) in favor of `Document(...)` and `ToolWindow(...)`. (#1819 completed this before the stable release by removing the constructor outright; saved `"dockableContent"` panes load as documents.)
 
 **See also: [spec 046](046-docking-content-types-and-reserved-area.md)** — extends this category split with a `DockGroupRole` tag on `DockTabGroup` (`General` / `DocumentArea` / `ToolWindowStrip`) and a `DockSides` `AllowedSides` mask on `ToolWindow`, so role-aware routing can prefer the document well over the leftmost descendant for `Dock(Center)` and the drop-target overlay can grey incompatible drops.
 
