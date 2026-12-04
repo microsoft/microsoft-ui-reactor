@@ -1279,7 +1279,7 @@ public static partial class ReactorApp
     }
 
     /// <summary>
-    /// Checks the process command-line for <c>--devtools</c> or the deprecated <c>--preview</c>.
+    /// Checks the process command-line for <c>--devtools</c>.
     /// If a devtools subverb is selected, launches the corresponding flow (list, run, etc.).
     /// With <c>--vscode</c>, starts the capture server for the VS Code preview panel. Devtools
     /// dispatch requires the build-time <c>Reactor.DevtoolsSupport</c> switch.
@@ -1302,12 +1302,6 @@ public static partial class ReactorApp
     private static bool TryRunDevtoolsCore(string[] args, string title, double? width, double? height, bool fullScreen, Action<ReactorHost>? configure, Type? hostRoot = null, Func<Component>? hostRootFactory = null, Func<RenderContext, Element>? rootRenderFunc = null, bool exitOnUnavailable = false, Core.SourceLocation? rootMountSite = null)
     {
         var options = DevtoolsCliParser.Parse(args);
-
-        if (options.PreviewAndDevtoolsConflict)
-        {
-            Console.Error.WriteLine("[devtools] Error: pass either --devtools or --preview, not both.");
-            return true;
-        }
 
         if (!string.IsNullOrEmpty(options.EmbedValidationError))
         {
