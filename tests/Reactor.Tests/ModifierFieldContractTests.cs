@@ -54,7 +54,7 @@ public class ModifierFieldContractTests
 
     private static readonly string[] Containers = ["Layout", "Visual", "Accessibility"];
 
-    private static Type BucketType(Bucket bucket) => bucket switch
+    internal static Type BucketType(Bucket bucket) => bucket switch
     {
         Bucket.Root => typeof(ElementModifiers),
         Bucket.Layout => typeof(LayoutModifiers),
@@ -321,7 +321,7 @@ public class ModifierFieldContractTests
 
     private static Field Find(string id) => Fields.Single(f => $"{f.Bucket}.{f.Name}" == id);
 
-    private static PropertyInfo Property(Field f) =>
+    internal static PropertyInfo Property(Field f) =>
         BucketType(f.Bucket).GetProperty(f.Name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
 
     private static ElementModifiers EmptyBucket(Bucket bucket) => bucket switch
@@ -353,7 +353,7 @@ public class ModifierFieldContractTests
         };
     }
 
-    private static object? Read(Field f, ElementModifiers m)
+    internal static object? Read(Field f, ElementModifiers m)
     {
         object? holder = f.Bucket switch
         {
@@ -376,7 +376,7 @@ public class ModifierFieldContractTests
     /// comparer that collapsed the nullable (<c>GetValueOrDefault()</c>) would equate the two and
     /// fail those rows; with a non-default first sample it would pass every row.
     /// </remarks>
-    private static (object V1, object V2, Func<object> Fresh) Samples(Type type)
+    internal static (object V1, object V2, Func<object> Fresh) Samples(Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
 

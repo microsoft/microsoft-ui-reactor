@@ -123,30 +123,29 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
             double customDragY = customDragGlyph[1] + customDragGlyph[3] / 2;
             Console.WriteLine($"Custom link drag screen positions: ({customX},{customY}) to ({customDragX},{customDragY})");
             Assert.IsTrue(Math.Abs(customDragX - customX) > 4, "Custom link glyphs must be farther apart than the drag threshold");
-            string routingBeforeClick = outer.Current.HelpText;
             Point(customX, customY);
+            int customClick = PressCount(outer.Current.HelpText) + 1;
             Mouse(2); mouseHeld = true;
-            Wait(() => outer.Current.HelpText != routingBeforeClick &&
-                outer.Current.HelpText.Split(" | ")[^1].StartsWith("press ", StringComparison.Ordinal),
+            string? customClickPress = null;
+            WaitRouted(outer, () => (customClickPress = Routed(outer.Current.HelpText, "press", customClick)) is not null,
                 "custom button click press delivered");
-            Assert.IsTrue(outer.Current.HelpText.Split(" | ")[^1]
-                .Contains("nativePending=True tracking=True", StringComparison.Ordinal),
+            Assert.IsTrue(customClickPress!.Contains("nativePending=True tracking=True", StringComparison.Ordinal),
                 "A pending native click must keep selection layout tracking active");
             Mouse(4); mouseHeld = false;
-            Wait(() => outer.Current.HelpText.Split(" | ")[^1].StartsWith("release ", StringComparison.Ordinal) &&
-                outer.Current.HelpText.Split(" | ")[^1].Contains("nativePending=False", StringComparison.Ordinal),
+            WaitRouted(outer, () => Routed(outer.Current.HelpText, "release", customClick) is { } release &&
+                release.Contains("nativePending=False", StringComparison.Ordinal),
                 "custom button release clears the pending native press");
             Wait(() => customButton.Current.HelpText == "Custom clicks 1", "custom link button click");
             Thread.Sleep((int)GetDoubleClickTime() + 1);
             Point(customX, customY);
-            string routingBeforeCustomPress = outer.Current.HelpText;
+            int customPressCount = PressCount(outer.Current.HelpText) + 1;
             Mouse(2); mouseHeld = true;
-            Wait(() => outer.Current.HelpText != routingBeforeCustomPress &&
-                outer.Current.HelpText.Split(" | ")[^1].StartsWith("press ", StringComparison.Ordinal) &&
+            string? customPress = null;
+            WaitRouted(outer, () => (customPress = Routed(outer.Current.HelpText, "press", customPressCount)) is not null &&
                 outerText.GetSelection().Single().GetText(-1) == "",
-                "custom button press was routed without selecting a word");
-            string customPress = outer.Current.HelpText.Split(" | ")[^1];
-            Assert.IsTrue(customPress.Contains("nativePending=True tracking=True", StringComparison.Ordinal),
+                "custom button press was routed without selecting a word",
+                () => $"selected='{outerText.GetSelection().Single().GetText(-1)}'");
+            Assert.IsTrue(customPress!.Contains("nativePending=True tracking=True", StringComparison.Ordinal),
                 "A pending native press must keep selection layout tracking active");
             Point(customDragX, customDragY);
             Assert.IsTrue(GetCursorPos(out var customDragCursor));
@@ -240,16 +239,29 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
                 new PropertyCondition(AutomationElement.IsScrollPatternAvailableProperty, true));
             Assert.IsNotNull(scrollElement);
             var scroll = (ScrollPattern)scrollElement.GetCurrentPattern(ScrollPattern.Pattern);
+            var timelineReset = Find("SelectionTimelineReset");
+            var timelineResetInvoke = (InvokePattern)timelineReset.GetCurrentPattern(InvokePattern.Pattern);
+            int timelineResets = 0;
             void ResetLongScroll()
             {
-                scroll.SetScrollPercent(ScrollPattern.NoScroll, 0);
+                // Not ScrollPattern.SetScrollPercent: it jumps ahead of an autoscroll step still queued
+                // in the ScrollPresenter, which then lands after the reset (issue #1812).
+                string completed = $"Timeline reset {++timelineResets} ";
+                timelineResetInvoke.Invoke();
                 try
                 {
+                    Wait(() => timelineReset.Current.HelpText.StartsWith(completed, StringComparison.Ordinal),
+                        "timeline reset request completed");
                     Wait(() => scroll.Current.VerticalScrollPercent == 0, "reset before edge drag");
+                    Assert.AreEqual($"{completed}offset=0", timelineReset.Current.HelpText,
+                        "The reset request completed at the top");
+                    Thread.Sleep(SampleIntervalMs);
+                    Assert.AreEqual(0, scroll.Current.VerticalScrollPercent,
+                        "No autoscroll step lands after the reset");
                 }
                 finally
                 {
-                    Console.WriteLine($"Edge drag reset: scroll={scroll.Current.VerticalScrollPercent}; routing={longElement.Current.HelpText}");
+                    Console.WriteLine($"Edge drag reset: {timelineReset.Current.HelpText}; scroll={scroll.Current.VerticalScrollPercent}; routing={longElement.Current.HelpText}");
                 }
             }
             foreach (int clickCount in new[] { 2, 3 })
@@ -259,6 +271,7 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
                 var anchorGlyph = Glyph(longText.DocumentRange, 7);
                 double anchorX = anchorGlyph[0] + anchorGlyph[2] / 2;
                 double anchorY = anchorGlyph[1] + anchorGlyph[3] / 2;
+                int dragPress = PressCount(longElement.Current.HelpText) + clickCount;
                 for (int click = 1; click < clickCount; click++) Click(anchorX, anchorY);
                 Mouse(2); mouseHeld = true;
                 string initial = clickCount == 2 ? "paragraph " : "drag paragraph 00";
@@ -296,15 +309,15 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
                     lastLength = selected.Length;
                 }
                 Mouse(4); mouseHeld = false;
-                Wait(() => longElement.Current.HelpText.Split(" | ")[^1] is var latest &&
-                    latest.StartsWith("release ", StringComparison.Ordinal) &&
-                    latest.Contains("captures=0", StringComparison.Ordinal),
+                WaitRouted(longElement, () => Routed(longElement.Current.HelpText, "release", dragPress) is { } release &&
+                    release.Contains("captures=0", StringComparison.Ordinal),
                     $"click count {clickCount} drag release delivered before resetting the scroller");
                 Console.WriteLine($"Granular stationary edge drag passed: clicks={clickCount}; scroll={lastScroll}; selectedLength={lastLength}");
             }
             ResetLongScroll();
             var firstGlyph = Glyph(longText.DocumentRange, 1);
             Point(firstGlyph[0] + firstGlyph[2] / 2, firstGlyph[1] + firstGlyph[3] / 2);
+            int characterDragPress = PressCount(longElement.Current.HelpText) + 1;
             Mouse(2); mouseHeld = true;
             Wait(() => longText.GetSelection().Single().CompareEndpoints(TextPatternRangeEndpoint.Start,
                 longText.DocumentRange, TextPatternRangeEndpoint.Start) > 0, "long-message press delivered");
@@ -331,8 +344,7 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
                 Console.WriteLine($"Stationary drag sample {sample}: pointer={stationary.X},{stationary.Y}; scrollPercent={previousScroll}; selectedLength={previousLength}");
             }
             Mouse(4); mouseHeld = false;
-            Wait(() => longElement.Current.HelpText.Split(" | ")[^1] is var release &&
-                release.StartsWith("release ", StringComparison.Ordinal) &&
+            WaitRouted(longElement, () => Routed(longElement.Current.HelpText, "release", characterDragPress) is { } release &&
                 release.Contains("captures=0", StringComparison.Ordinal),
                 "character drag release delivered before sampling the stopped scroller");
             Thread.Sleep(SampleIntervalMs);
@@ -377,13 +389,6 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
             var blankMove = MoveInput(blankBounds.Left + blankBounds.Width / 2, blankBounds.Top + blankBounds.Height / 2);
             var down = new Input { Union = new InputUnion { Mouse = new MouseInput { Flags = 2 } } };
             var up = new Input { Union = new InputUnion { Mouse = new MouseInput { Flags = 4 } } };
-            static int PressCount(string routing)
-            {
-                string press = routing.Split(" | ").Last(entry => entry.StartsWith("press pressCount=", StringComparison.Ordinal));
-                int start = "press pressCount=".Length;
-                return int.Parse(press.AsSpan(start, press.IndexOf(' ', start) - start),
-                    global::System.Globalization.CultureInfo.InvariantCulture);
-            }
             int finalPress = PressCount(inner.Current.HelpText) + 3;
             // One batch keeps all four clicks in the same double-click interval.
             Input[] clickAwaySequence = [innerMove, down, up, blankMove, down, up, innerMove, down, up, down, up];
@@ -393,8 +398,7 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
             mouseHeld = false;
             Wait(() => blank.Current.HelpText == "Blank clicks 2",
                 "blank chat click resets pending multiclick state");
-            Wait(() => inner.Current.HelpText.Split(" | ")[^1].StartsWith(
-                    $"release pressCount={finalPress} ", StringComparison.Ordinal),
+            WaitRouted(inner, () => Routed(inner.Current.HelpText, "release", finalPress) is not null,
                 "all three inner clicks finished");
             Assert.AreEqual("inner ", innerText.GetSelection().Single().GetText(-1),
                 "two presses after click-away select a word rather than a paragraph");
@@ -501,14 +505,46 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
         Wait(() => Find("FixtureStatus").Current.Name == "Ready", "fresh fixture reset");
         ((InvokePattern)Find("Nav_" + fixture).GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         Wait(() => Find("FixtureStatus").Current.Name == "Loaded: " + fixture, "edge fixture navigation");
-        var message = Find("SelectionEdgeMessage");
+        // "Loaded" is rendered in the same reconcile that mounts the fixture, so it says nothing about
+        // what UIA can reach yet: the scroller and its content are still being realized after it flips
+        // (issue #1816). Wait for the message and a scrollable ancestor rather than finding them once.
+        var realizing = global::System.Diagnostics.Stopwatch.StartNew();
+        AutomationElement? foundMessage = null, foundScroller = null;
+        string lastRealization = "not polled";
+        try
+        {
+            Wait(() =>
+            {
+                try
+                {
+                    foundMessage = window.FindFirst(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "SelectionEdgeMessage"));
+                    foundScroller = foundMessage is null ? null : TreeWalker.ControlViewWalker.GetParent(foundMessage);
+                    while (foundScroller is not null && !foundScroller.TryGetCurrentPattern(ScrollPattern.Pattern, out _))
+                        foundScroller = TreeWalker.ControlViewWalker.GetParent(foundScroller);
+                    bool? scrollable = foundScroller is null ? null
+                        : ((ScrollPattern)foundScroller.GetCurrentPattern(ScrollPattern.Pattern)).Current.VerticallyScrollable;
+                    lastRealization = $"message={foundMessage is not null}; scroller={foundScroller?.Current.ClassName ?? "none"}; " +
+                        $"verticallyScrollable={scrollable?.ToString() ?? "n/a"}";
+                    return scrollable == true;
+                }
+                catch (ElementNotAvailableException ex)
+                {
+                    lastRealization = "element not available: " + ex.Message;
+                    return false;
+                }
+            }, "edge message inside a scroller with a nonzero scrolling extent");
+        }
+        catch (AssertFailedException)
+        {
+            Console.WriteLine($"{fixture}: last realization state after {realizing.ElapsedMilliseconds}ms: {lastRealization}");
+            throw;
+        }
+        Console.WriteLine($"{fixture}: message and scroller realized {realizing.ElapsedMilliseconds}ms after Loaded");
+        var message = foundMessage!;
+        var scrollElement = foundScroller!;
         var text = (TextPattern)message.GetCurrentPattern(TextPattern.Pattern);
-        AutomationElement? scrollElement = TreeWalker.ControlViewWalker.GetParent(message);
-        while (scrollElement is not null && !scrollElement.TryGetCurrentPattern(ScrollPattern.Pattern, out _))
-            scrollElement = TreeWalker.ControlViewWalker.GetParent(scrollElement);
-        Assert.IsNotNull(scrollElement);
         var scroll = (ScrollPattern)scrollElement.GetCurrentPattern(ScrollPattern.Pattern);
-        Assert.IsTrue(scroll.Current.VerticallyScrollable, "A nonzero scrolling extent is required");
         bool mouseHeld = false;
         nint previousDpi = SetThreadDpiAwarenessContext(-4);
         Assert.AreNotEqual((nint)0, previousDpi, "Per-monitor-aware input coordinates");
@@ -575,6 +611,7 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
             Stable(scroll.Current.VerticalScrollPercent, "release outside viewport stops scrolling");
 
             Begin();
+            int heldPress = PressCount(message.Current.HelpText);
             viewport = scrollElement.Current.BoundingRectangle;
             before = scroll.Current.VerticalScrollPercent;
             Point(x, viewport.Top - 12);
@@ -583,9 +620,8 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
             Assert.AreEqual("Capture not released", Find("SelectionCaptureStatus").Current.Name,
                 "Capture-loss positive control has not already run");
             ((InvokePattern)Find("SelectionReleaseCapture").GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            Wait(() => message.Current.HelpText.Split(" | ", StringSplitOptions.None)[^1]
-                is var latest && latest.Contains("capture-lost", StringComparison.Ordinal)
-                && latest.Contains("left=True", StringComparison.Ordinal)
+            WaitRouted(message, () => Routed(message.Current.HelpText, "capture-lost", heldPress) is { } lost
+                && lost.Contains("left=True", StringComparison.Ordinal)
                 && Find("SelectionCaptureStatus").Current.Name == "Released captures=0",
                 "native capture-lost event delivered while button remains held");
             Thread.Sleep(SampleIntervalMs);
@@ -666,11 +702,46 @@ public sealed partial class MarkdownSelectionInputProofTests : AppTestBase
         return text!;
     }
 
-    private static void Wait(Func<bool> predicate, string operation)
+    private static void Wait(Func<bool> predicate, string operation, Func<string>? diagnostics = null)
     {
         var until = DateTime.UtcNow.AddSeconds(WaitSeconds);
         do { if (predicate()) return; Thread.Sleep(PollIntervalMs); } while (DateTime.UtcNow < until);
-        Assert.Fail($"Timed out: {operation}");
+        string detail = "";
+        if (diagnostics is not null)
+        {
+            try { detail = "; " + diagnostics(); }
+            catch (SystemException ex) { detail = $"; diagnostics failed: {ex.GetType().Name}: {ex.Message}"; }
+        }
+        Assert.Fail($"Timed out: {operation}{detail}");
+    }
+
+    private static void WaitRouted(AutomationElement traced, Func<bool> predicate, string operation,
+        Func<string>? diagnostics = null) =>
+        Wait(predicate, operation, () =>
+            (diagnostics is null ? "" : diagnostics() + "; ") + $"routing={traced.Current.HelpText}");
+
+    /// <summary>
+    /// Finds the traced <paramref name="kind"/> entry for press <paramref name="press"/>. The event a step
+    /// caused need not be the last entry: WinUI re-raises PointerMoved at a stationary pointer, so replayed
+    /// moves can follow a press or release before the next poll (#1811).
+    /// </summary>
+    private static string? Routed(string routing, string kind, int press) =>
+        routing.Split(" | ").LastOrDefault(entry =>
+            entry.StartsWith($"{kind} pressCount={press} ", StringComparison.Ordinal));
+
+    /// <summary>
+    /// The fixture's running press count, read from the newest entry of any kind: every entry carries it,
+    /// while the press entry itself can age out of the 20-entry trace during a long drag.
+    /// </summary>
+    private static int PressCount(string routing)
+    {
+        const string marker = " pressCount=";
+        string latest = routing.Split(" | ")[^1];
+        int start = latest.IndexOf(marker, StringComparison.Ordinal);
+        if (start < 0) return 0;
+        start += marker.Length;
+        return int.Parse(latest.AsSpan(start, latest.IndexOf(' ', start) - start),
+            global::System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static void GuardForeground()

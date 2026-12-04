@@ -872,7 +872,152 @@ internal static class ModifierEmitter
         EmitBucketMerge(sb, "LayoutModifiers", layout);
         EmitBucketMerge(sb, "VisualModifiers", visual);
         EmitBucketMerge(sb, "AccessibilityModifiers", accessibility);
+
+        // ── Shared-target layering (issue #1784, spec 067 §6.3) ──
+        EmitLayering(sb, root, layout, visual, accessibility);
         return sb.ToString();
+    }
+
+    // A field whose apply arm writes a property, so on a shared target only the outermost declaring
+    // layer writes it. Behaviours, callbacks, reference edges and the presence-compared rich
+    // tooltip and flyout content apply per layer.
+    private static bool IsLayeredProperty(ModifierSlot slot) =>
+        slot.Shape is not (ApplyShape.Behavior or ApplyShape.ReferenceEdge) && !slot.CallbackSlot && slot.Skip != SkipEquality.BlocksSkipWhenSet;
+
+    // The fields of a layer above that cover `slot` underneath. At mount a composite family's physical
+    // value (Margin, Padding, BorderThickness) replaces everything below it, while an inline edge
+    // overlays whatever base is already on the control (issue #965). So the physical field covers
+    // the whole family underneath, and an inline edge covers only the same edge.
+    private static List<ModifierSlot> CoveringFields(ModifierSlot slot)
+    {
+        if (slot.CompositeFamily is not { } family || IsFamilyBase(slot)) return [slot];
+        var bases = ModifierSchema.Slots.Where(s => s.CompositeFamily == family && IsFamilyBase(s)).ToList();
+        if (bases.Count != 1)
+            throw new InvalidOperationException($"Composite family {family} needs exactly one physical field, found {bases.Count}.");
+        return [slot, bases[0]];
+    }
+
+    private static bool IsFamilyBase(ModifierSlot slot) => !slot.Name.Contains("Inline");
+
+    private static string FieldOf(string bag, ModifierSlot slot, bool nullableBag) => slot.Bucket switch
+    {
+        ModifierBucket.Root => $"{bag}{(nullableBag ? "?" : "")}.{slot.Name}",
+        ModifierBucket.Layout => $"{bag}{(nullableBag ? "?" : "")}.Layout?.{slot.Name}",
+        ModifierBucket.Visual => $"{bag}{(nullableBag ? "?" : "")}.Visual?.{slot.Name}",
+        _ => $"{bag}{(nullableBag ? "?" : "")}.Accessibility?.{slot.Name}",
+    };
+
+    private static void EmitLayering(StringBuilder sb, List<ModifierSlot> root, List<ModifierSlot> layout, List<ModifierSlot> visual,
+        List<ModifierSlot> accessibility)
+    {
+        string NoneDeclared(ModifierSlot slot, string bag, bool nullableBag) =>
+            string.Join(" && ", CoveringFields(slot).Select(s => $"{FieldOf(bag, s, nullableBag)} is null"));
+
+        sb.Append("\npublic partial record ElementModifiers\n{\n");
+        sb.Append("    /// <summary>\n");
+        sb.Append("    /// This bag without the property fields <paramref name=\"declared\"/> sets (spec 067 §6.3). An inline edge of a\n");
+        sb.Append("    /// composite family also goes when <paramref name=\"declared\"/> sets the family's physical value. Handlers,\n");
+        sb.Append("    /// callbacks, reference edges and the rich tooltip and flyout content stay: every layer of a shared target\n");
+        sb.Append("    /// applies its own.\n");
+        sb.Append("    /// </summary>\n");
+        sb.Append("    internal ElementModifiers WithoutPropertiesOf(ElementModifiers declared)\n");
+        EmitFiltered(sb, root, layout, visual, accessibility, (slot, _) => NoneDeclared(slot, "declared", nullableBag: false));
+
+        // One term per field: this bag sets it and `other` sets none of the fields that cover it. A
+        // restorable composition field is left out: the remaining-owner walk already restores the
+        // declaration underneath without reconciling the element that holds it.
+        var layered = root.Concat(layout).Concat(visual).Concat(accessibility).Where(s => IsLayeredProperty(s) && !s.RestorableOwner).ToList();
+        sb.Append("    /// <summary>Whether this bag sets a property field <paramref name=\"other\"/> does not cover, leaving out the\n");
+        sb.Append("    /// restorable composition fields the remaining-owner walk restores.</summary>\n");
+        sb.Append("    internal bool DeclaresPropertiesNotIn(ElementModifiers? other) =>\n        ");
+        sb.Append(string.Join("\n        || ", layered.Select(s =>
+            $"({FieldOf("this", s, nullableBag: false)} is not null && {NoneDeclared(s, "other", nullableBag: true)})")));
+        sb.Append(";\n\n");
+
+        // Composite families: a family a wrapper partly drops is rebuilt by the layers underneath.
+        var families = ModifierSchema.Slots.Where(s => s.CompositeFamily is not null && IsLayeredProperty(s))
+            .GroupBy(s => s.CompositeFamily!).ToList();
+
+        sb.Append("    /// <summary>The composite families this bag sets any field of (spec 067 §6.3).</summary>\n");
+        sb.Append("    internal ModifierFamilies DeclaredFamilies() =>\n        ");
+        sb.Append(string.Join("\n        | ", families.Select(g =>
+            "(" + string.Join(" || ", g.Select(s => $"{FieldOf("this", s, nullableBag: false)} is not null"))
+            + $" ? ModifierFamilies.{g.Key} : ModifierFamilies.None)")));
+        sb.Append(";\n\n");
+        sb.Append("    /// <summary>The composite families whose physical field (Margin, Padding, BorderThickness) this bag sets.</summary>\n");
+        sb.Append("    internal ModifierFamilies PhysicalFamilies() =>\n        ");
+        sb.Append(string.Join("\n        | ", families.Select(g =>
+            $"({FieldOf("this", g.Single(IsFamilyBase), nullableBag: false)} is not null ? ModifierFamilies.{g.Key} : ModifierFamilies.None)")));
+        sb.Append(";\n\n");
+        sb.Append("    /// <summary>The composite families with a field this bag sets that <paramref name=\"other\"/> does not cover.</summary>\n");
+        sb.Append("    internal ModifierFamilies FamiliesNotCoveredBy(ElementModifiers? other) =>\n        ");
+        sb.Append(string.Join("\n        | ", families.Select(g =>
+            "(" + string.Join(" || ", g.Select(s => $"({FieldOf("this", s, nullableBag: false)} is not null && {NoneDeclared(s, "other", nullableBag: true)})"))
+            + $" ? ModifierFamilies.{g.Key} : ModifierFamilies.None)")));
+        sb.Append(";\n\n");
+        sb.Append("    /// <summary>This bag without any field of <paramref name=\"families\"/>.</summary>\n");
+        sb.Append("    internal ElementModifiers WithoutFamilies(ModifierFamilies families)\n    {\n");
+        sb.Append("        if ((families & DeclaredFamilies()) == ModifierFamilies.None) return this;\n");
+        foreach (var (name, slots) in new[] { ("Layout", layout), ("Visual", visual), ("Accessibility", accessibility) })
+        {
+            var members = slots.Where(s => s.CompositeFamily is not null && IsLayeredProperty(s)).ToList();
+            if (members.Count == 0) continue;
+            sb.Append("        var ").Append(name.ToLowerInvariant()).Append(" = ").Append(name).Append(" is null ? null : ").Append(name).Append(" with\n        {\n");
+            foreach (var slot in members)
+                sb.Append("            ").Append(slot.Name).Append(" = (families & ModifierFamilies.").Append(slot.CompositeFamily)
+                    .Append(") != 0 ? null : ").Append(name).Append('.').Append(slot.Name).Append(",\n");
+            sb.Append("        };\n");
+        }
+        if (root.Any(s => s.CompositeFamily is not null && IsLayeredProperty(s)))
+            throw new InvalidOperationException("A root composite-family field: WithoutFamilies only rewrites the buckets.");
+        sb.Append("        return this with { ");
+        sb.Append(string.Join(", ", new[] { ("Layout", layout), ("Visual", visual), ("Accessibility", accessibility) }
+            .Where(b => b.Item2.Any(s => s.CompositeFamily is not null && IsLayeredProperty(s)))
+            .Select(b => $"{b.Item1} = {b.Item1.ToLowerInvariant()}")));
+        sb.Append(" };\n    }\n}\n\n");
+
+        sb.Append("/// <summary>The composite modifier families, each writing one native property (spec 067 §6.3).</summary>\n");
+        sb.Append("[global::System.Flags]\ninternal enum ModifierFamilies\n{\n    None = 0,\n");
+        for (int i = 0; i < families.Count; i++)
+            sb.Append("    ").Append(families[i].Key).Append(" = ").Append(1 << i).Append(",\n");
+        sb.Append("}\n");
+    }
+    // A copy of this bag keeping only the layered property fields `keep` holds for (an expression over the
+    // field's current value), with everything else untouched. Returns `this` when it would keep every field it
+    // has, and rebuilds only the buckets that lose a field, so the common no-overlap case allocates nothing.
+    private static void EmitFiltered(StringBuilder sb, List<ModifierSlot> root, List<ModifierSlot> layout, List<ModifierSlot> visual,
+        List<ModifierSlot> accessibility, Func<ModifierSlot, string, string> keep)
+    {
+        var buckets = new[] { ("Layout", layout), ("Visual", visual), ("Accessibility", accessibility) };
+        var rootProperties = root.Where(IsLayeredProperty).ToList();
+        string Drops(ModifierSlot slot, string current) => $"({current} is not null && !({keep(slot, current)}))";
+        sb.Append("    {\n");
+        foreach (var (name, slots) in buckets)
+        {
+            var properties = slots.Where(IsLayeredProperty).ToList();
+            var local = name.ToLowerInvariant();
+            if (properties.Count == 0)
+            {
+                sb.Append("        var ").Append(local).Append(" = ").Append(name).Append(";\n");
+                continue;
+            }
+            sb.Append("        var ").Append(local).Append(" = ").Append(name).Append(" is null || !(")
+                .Append(string.Join("\n            || ", properties.Select(s => Drops(s, $"{name}.{s.Name}"))))
+                .Append(")\n            ? ").Append(name).Append("\n            : ").Append(name).Append(" with\n            {\n");
+            foreach (var slot in properties)
+                sb.Append("                ").Append(slot.Name).Append(" = ").Append(keep(slot, $"{name}.{slot.Name}"))
+                    .Append(" ? ").Append(name).Append('.').Append(slot.Name).Append(" : null,\n");
+            sb.Append("            };\n");
+        }
+        sb.Append("        if (ReferenceEquals(layout, Layout) && ReferenceEquals(visual, Visual) && ReferenceEquals(accessibility, Accessibility)");
+        if (rootProperties.Count > 0)
+            sb.Append("\n            && !(").Append(string.Join("\n                || ", rootProperties.Select(s => Drops(s, s.Name)))).Append(')');
+        sb.Append(")\n            return this;\n");
+        sb.Append("        return this with\n        {\n");
+        sb.Append("            Layout = layout,\n            Visual = visual,\n            Accessibility = accessibility,\n");
+        foreach (var slot in rootProperties)
+            sb.Append("            ").Append(slot.Name).Append(" = ").Append(keep(slot, slot.Name)).Append(" ? ").Append(slot.Name).Append(" : null,\n");
+        sb.Append("        };\n    }\n\n");
     }
 
     private static void EmitBucketMerge(StringBuilder sb, string record, List<ModifierSlot> slots)
