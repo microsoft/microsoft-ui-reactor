@@ -86,6 +86,9 @@ public sealed class InfiniteResource<TItem>
     private int _loadedItemCount;
     private LoadState _loadState = LoadState.Loading.Instance;
     private int? _totalCount;
+    // The total came from SeedTotalCount, not a page: the first page replaces it outright,
+    // even with no total of its own.
+    private bool _totalSeeded;
     private int _highestInflightEnd; // max end-index (exclusive) across in-flight pages
     private int _highestLoadedEnd;   // same for completed pages
 
@@ -302,6 +305,7 @@ public sealed class InfiniteResource<TItem>
         lock (_lock)
         {
             _totalCount = totalCount;
+            _totalSeeded = true;
             RebuildItemsLocked();
         }
     }
@@ -354,6 +358,8 @@ public sealed class InfiniteResource<TItem>
             if (endExclusive > _highestLoadedEnd) _highestLoadedEnd = endExclusive;
 
             if (page.TotalCount is { } tc) _totalCount = tc;
+            else if (_totalSeeded && pageIndex == 0) _totalCount = null;
+            if (pageIndex == 0) _totalSeeded = false;
 
             // Preserve the last-applied cursor for the resource's overall end-of-list state.
             _nextCursor = nextCursor;
@@ -378,6 +384,7 @@ public sealed class InfiniteResource<TItem>
         lock (_lock)
         {
             _pages.Remove(pageIndex);
+            RemoveLruLocked(pageIndex);
             _loadState = new LoadState.Error(ex);
             _erroredPage = pageIndex;
             // The failed page no longer extends the view, or a failed first page would leave a
@@ -429,11 +436,7 @@ public sealed class InfiniteResource<TItem>
             if (!_pages.TryGetValue(pageIndex, out var slot)) return;
             if (slot.Items is not null) return;
             _pages.Remove(pageIndex);
-            if (_lruNodes.TryGetValue(pageIndex, out var node))
-            {
-                _lruOrder.Remove(node);
-                _lruNodes.Remove(pageIndex);
-            }
+            RemoveLruLocked(pageIndex);
             RecomputeHighestInflightEndLocked();
             RebuildItemsLocked();
         }
@@ -453,6 +456,15 @@ public sealed class InfiniteResource<TItem>
     }
 
     // ────────── Private helpers ──────────
+
+    // Test-only (InternalsVisibleTo Reactor.Tests).
+    internal int LruEntryCountForTests { get { lock (_lock) return _lruOrder.Count; } }
+
+    private void RemoveLruLocked(int pageIndex)
+    {
+        if (_lruNodes.Remove(pageIndex, out var node))
+            _lruOrder.Remove(node);
+    }
 
     // Finds a loaded page larger than the page size whose rows span [firstRow, lastRow].
     private bool TryFindCoveringPageLocked(int firstRow, int lastRow, out int pageIndex)

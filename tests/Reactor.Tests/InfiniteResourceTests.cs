@@ -546,5 +546,33 @@ public class InfiniteResourceTests
         Assert.False(resource.IsRowLoaded(0));
         Assert.True(resource.IsRowLoaded(2));
     }
+
+    [Fact]
+    public void A_Seeded_Total_Gives_Way_To_A_First_Page_Without_One()
+    {
+        var resource = new InfiniteResource<int>(new InfiniteResourceOptions(PageSize: 10));
+        resource.BindCallbacks(_ => { }, () => { });
+        resource.SeedTotalCount(500);
+        Assert.Equal(500, resource.Items.Count);
+
+        resource.ApplyPageResult(0, new Page<int, string>(Enumerable.Range(0, 10).ToList(), "10"));
+
+        Assert.Null(resource.TotalCount);
+        Assert.Equal(10, resource.Items.Count);
+    }
+
+    [Fact]
+    public void A_Failed_Page_Leaves_No_LRU_Entry_Behind()
+    {
+        var resource = new InfiniteResource<string>(new InfiniteResourceOptions(PageSize: 1, MaxLoadedPages: 1));
+        resource.BindCallbacks(_ => { }, () => { });
+        for (int p = 0; p < 50; p++)
+        {
+            resource.MarkPageInFlight(p);
+            resource.ApplyPageError(p, new InvalidOperationException());
+        }
+
+        Assert.Equal(0, resource.LruEntryCountForTests);
+    }
 }
 
