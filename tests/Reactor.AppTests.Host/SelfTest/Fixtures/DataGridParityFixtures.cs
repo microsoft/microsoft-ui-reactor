@@ -462,7 +462,7 @@ internal static class DataGridParityFixtures
 
             H.Check("HookPaging_RowHeight_Loaded",
                 await Harness.WaitFor(
-                    () => state?.HookResource is not null && H.FindTextContaining("Emp-000000") is not null,
+                    () => state?.RowsResource is not null && H.FindTextContaining("Emp-000000") is not null,
                     maxPasses: 25, perPassMs: 20));
             if (state is null || source is null || setRowHeight is null) return;
 
@@ -471,16 +471,16 @@ internal static class DataGridParityFixtures
 
             // Positive control: an actual sort change restarts the hook — a new resource and a
             // re-fetch of page 0. Proves the probes below can see a restart.
-            var mountResource = state.HookResource;
+            var mountResource = state.RowsResource;
             var mountCalls = source.CallCount;
             state.ToggleSort("Name");
             H.Check("HookPaging_RowHeight_SortRestartsHook",
                 await Harness.WaitFor(
-                    () => !ReferenceEquals(state.HookResource, mountResource) && source.CallCount > mountCalls,
+                    () => !ReferenceEquals(state.RowsResource, mountResource) && source.CallCount > mountCalls,
                     maxPasses: 25, perPassMs: 20));
             await Harness.Render(200);
 
-            var sortedResource = state.HookResource;
+            var sortedResource = state.RowsResource;
             var sortedCalls = source.CallCount;
             var warningsBefore = Volatile.Read(ref pageSizeWarnings);
 
@@ -509,7 +509,7 @@ internal static class DataGridParityFixtures
             await Harness.Render(400);
 
             H.Check("HookPaging_RowHeight_ResourceNotRestarted",
-                ReferenceEquals(state.HookResource, sortedResource));
+                ReferenceEquals(state.RowsResource, sortedResource));
             H.Check($"HookPaging_RowHeight_NoRefetch (before={sortedCalls}, after={source.CallCount})",
                 source.CallCount == sortedCalls);
             H.Check("HookPaging_RowHeight_SortedRowsStillVisible",
@@ -540,6 +540,7 @@ internal static class DataGridParityFixtures
         public List<ParityItem> Items { get; } = items;
         public int CallCount;
         public Exception? Failure { get; set; }
+        public DataRequest? LastRequest { get; private set; }
 
         public DataSourceCapabilities Capabilities => caps;
         public RowKey GetRowKey(ParityItem item) => item.Id;
@@ -547,9 +548,12 @@ internal static class DataGridParityFixtures
         public async Task<DataPage<ParityItem>> GetPageAsync(DataRequest request, CancellationToken ct = default)
         {
             Interlocked.Increment(ref CallCount);
+            LastRequest = request;
             if (delayMs > 0) await Task.Delay(delayMs, ct);
             if (Failure is { } failure) throw failure;
             IEnumerable<ParityItem> rows = Items;
+            if (caps.HasFlag(DataSourceCapabilities.ServerSearch) && request.SearchQuery is { } query)
+                rows = rows.Where(r => r.Name.Contains(query, StringComparison.Ordinal));
             if (caps.HasFlag(DataSourceCapabilities.ServerSort) && request.Sort is [var sort, ..])
             {
                 rows = sort.Direction == SortDirection.Ascending
@@ -649,10 +653,10 @@ internal static class DataGridParityFixtures
             // Let each sort render, so each one is a query the grid actually ran.
             async Task<bool> ToggleAndRender()
             {
-                var previous = state.HookResource;
+                var previous = state.RowsResource;
                 state.ToggleSort("Name");
                 return await Harness.WaitFor(
-                    () => !ReferenceEquals(state.HookResource, previous) && !state.IsLoading,
+                    () => !ReferenceEquals(state.RowsResource, previous) && !state.IsLoading,
                     maxPasses: 25, perPassMs: 20);
             }
 
@@ -742,6 +746,231 @@ internal static class DataGridParityFixtures
             H.Check("FailedFirstPage_ErrorTemplateShown",
                 await Harness.WaitFor(() => H.FindTextContaining("Failed to load data") is not null
                         && H.FindTextContaining("first page failed (#1819)") is not null,
+                    maxPasses: 50, perPassMs: 20));
+        }
+    }
+
+    /// <summary>A source the test can sort, filter and raise <c>DataChanged</c> on.</summary>
+    private sealed class ObservableListBackedSource(List<ParityItem> items, DataSourceCapabilities caps)
+        : IObservableDataSource<ParityItem>
+    {
+        private readonly ListBackedSource _inner = new(items, caps);
+        public List<ParityItem> Items => _inner.Items;
+        public event EventHandler? DataChanged;
+        public void RaiseDataChanged() => DataChanged?.Invoke(this, EventArgs.Empty);
+        public DataSourceCapabilities Capabilities => _inner.Capabilities;
+        public RowKey GetRowKey(ParityItem item) => item.Id;
+        public Task<DataPage<ParityItem>> GetPageAsync(DataRequest request, CancellationToken ct = default)
+            => _inner.GetPageAsync(request, ct);
+    }
+
+    /// <summary>
+    /// An observable source's <c>DataChanged</c> reloads the rows on screen, including when the
+    /// event comes from a worker thread and when the grid sorts on its side.
+    /// </summary>
+    internal class ObservableSourceChangesReachTheScreen(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            // ObservableListDataSource: server-capable, raises DataChanged from collection changes.
+            var collection = new global::System.Collections.ObjectModel.ObservableCollection<ParityItem>(CreateItems(30));
+            using var observable = new ObservableListDataSource<ParityItem>(collection, p => p.Id);
+            DataGridState<ParityItem>? state = null;
+
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var grid = DataGrid(source: observable, columns: CreateColumns(), rowHeight: 36).Height(500);
+                return grid with { Props = grid.Props with { OnStateReadyInternal = s => state = s } };
+            });
+            H.Check("Observable_Mounted",
+                await Harness.WaitFor(() => state is not null && H.FindTextContaining("Emp-000000") is not null,
+                    maxPasses: 25, perPassMs: 20));
+            if (state is null) return;
+
+            collection[0] = collection[0] with { Name = "Emp-000000-changed" };
+            H.Check("Observable_ReplacedRowShown",
+                await Harness.WaitFor(() => H.FindTextContaining("Emp-000000-changed") is not null,
+                    maxPasses: 50, perPassMs: 20));
+
+            collection.Add(new ParityItem(30, "Emp-000030", "Dept-6", "Title-30"));
+            H.Check("Observable_AddedRowCounted",
+                await Harness.WaitFor(() => state.ItemCount == 31, maxPasses: 50, perPassMs: 20));
+
+            var workerFailed = false;
+            await Task.Run(() =>
+            {
+                try { collection[1] = collection[1] with { Name = "Emp-000001-worker" }; }
+                catch { workerFailed = true; }
+            });
+            H.Check("Observable_WorkerThreadChangeDidNotThrow", !workerFailed);
+            H.Check("Observable_WorkerThreadChangeShown",
+                await Harness.WaitFor(() => H.FindTextContaining("Emp-000001-worker") is not null,
+                    maxPasses: 50, perPassMs: 20));
+
+            // A source without ServerSort, sorted on the grid's side: the first page reloads the
+            // whole result, so the change shows in the sorted rows.
+            var fallback = new ObservableListBackedSource(CreateItems(30), DataSourceCapabilities.None);
+            DataGridState<ParityItem>? fallbackState = null;
+            var fallbackHost = H.CreateHost();
+            fallbackHost.Mount(ctx =>
+            {
+                var grid = DataGrid(source: fallback, columns: CreateColumns(), rowHeight: 36).Height(500);
+                return grid with { Props = grid.Props with { OnStateReadyInternal = s => fallbackState = s } };
+            });
+            H.Check("ObservableFallback_Mounted",
+                await Harness.WaitFor(() => fallbackState is not null && fallbackState.ItemCount == 30,
+                    maxPasses: 25, perPassMs: 20));
+            if (fallbackState is null) return;
+            fallbackState.ToggleSort("Name");
+            fallbackState.ToggleSort("Name"); // descending: Emp-000029 first
+            H.Check("ObservableFallback_Sorted",
+                await Harness.WaitFor(() => fallbackState.GetItemAt(0)?.Id == 29, maxPasses: 50, perPassMs: 20));
+
+            fallback.Items.Add(new ParityItem(30, "Emp-000030", "Dept-6", "Title-30"));
+            fallback.RaiseDataChanged();
+            H.Check("ObservableFallback_ReloadedSorted",
+                await Harness.WaitFor(() => fallbackState.GetItemAt(0)?.Id == 30 && fallbackState.ItemCount == 31,
+                    maxPasses: 50, perPassMs: 20));
+        }
+    }
+
+    /// <summary>
+    /// Typing a search reloads the grid with the query, though the search box no longer calls
+    /// <c>LoadDataAsync</c>: the request rebuilt on re-render carries it.
+    /// </summary>
+    internal class SearchReloadsTheRows(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var source = new ListBackedSource(CreateItems(200),
+                DataSourceCapabilities.ServerSearch | DataSourceCapabilities.ServerCount);
+            DataGridState<ParityItem>? state = null;
+
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var grid = DataGrid(source: source, columns: CreateColumns(), rowHeight: 36, showSearch: true).Height(500);
+                return grid with { Props = grid.Props with { OnStateReadyInternal = s => state = s } };
+            });
+            H.Check("Search_Mounted",
+                await Harness.WaitFor(() => state is not null && state.ItemCount == 200, maxPasses: 25, perPassMs: 20));
+            if (state is null) return;
+
+            var box = H.FindControl<TextBox>(_ => true);
+            H.Check("Search_BoxFound", box is not null);
+            if (box is null) return;
+            box.Text = "Emp-00012";
+
+            H.Check("Search_SourceGotQuery",
+                await Harness.WaitFor(() => source.LastRequest?.SearchQuery == "Emp-00012", maxPasses: 50, perPassMs: 20));
+            H.Check("Search_OnlyMatchingRows",
+                await Harness.WaitFor(() => state.ItemCount == 10 && H.FindTextContaining("Emp-000125") is not null,
+                    maxPasses: 50, perPassMs: 20));
+        }
+    }
+
+    /// <summary>
+    /// Scrolling through many pages keeps at most <c>DataGridComponent.MaxLoadedPages</c> of them
+    /// loaded, as the removed DataPageCache kept at most 20 blocks, and dropped pages load again
+    /// when scrolled back into view.
+    /// </summary>
+    internal class PageCapDropsOldPagesAndReloadsThem(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override TimeSpan FixtureTimeout => TimeSpan.FromSeconds(30);
+
+        public override async Task RunAsync()
+        {
+            var source = new ListBackedSource(CreateItems(10_000), DataSourceCapabilities.ServerCount);
+            DataGridState<ParityItem>? state = null;
+
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var grid = DataGrid(source: source, columns: CreateColumns(), rowHeight: 36).Height(500);
+                return grid with { Props = grid.Props with { OnStateReadyInternal = s => state = s } };
+            });
+            H.Check("PageCap_Mounted",
+                await Harness.WaitFor(() => state is not null && H.FindTextContaining("Emp-000000") is not null,
+                    maxPasses: 25, perPassMs: 20));
+            if (state is null) return;
+
+            var sv = H.FindControl<ScrollViewer>(s => s.Content is ItemsRepeater);
+            H.Check("PageCap_ScrollViewerFound", sv is not null);
+            if (sv is null) return;
+
+            var pageRows = state.BlockSize;
+            for (int page = 0; page < 60; page += 2)
+            {
+                sv.ChangeView(null, page * pageRows * 36.0, null, disableAnimation: true);
+                await Harness.Render(30);
+            }
+            await Harness.Render(300);
+
+            var loaded = state.LoadedItems.Count;
+            var cap = Microsoft.UI.Reactor.Controls.DataGridComponent<ParityItem>.MaxLoadedPages * pageRows;
+            H.Check($"PageCap_LoadedRowsBounded (loaded={loaded}, cap={cap})", loaded > 0 && loaded <= cap);
+            H.Check("PageCap_FirstPageDropped", !state.IsItemLoaded(0));
+
+            sv.ChangeView(null, 0, null, disableAnimation: true);
+            H.Check("PageCap_DroppedPageReloads",
+                await Harness.WaitFor(() => state.IsItemLoaded(0) && H.FindTextContaining("Emp-000001") is not null,
+                    maxPasses: 50, perPassMs: 20));
+        }
+    }
+
+    /// <summary>
+    /// A data change after the user scrolled over rows that were already loaded reaches the
+    /// realized rows. That scroll requested no pages, so nothing armed the settle timer, and the
+    /// last stamped render is older than the scroll.
+    /// </summary>
+    /// <remarks>
+    /// Non-vacuous: without the grid stamping the hook's own render when rows change outside a
+    /// scroll, the realized-row refresh skipped it (<c>ShouldSkipRefresh</c>) and the old name
+    /// stayed on screen.
+    /// </remarks>
+    internal class RowsChangeAfterScrollOverLoadedRows(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            // Client-side sorted, so every row loads at once and scrolling requests no pages.
+            var source = new ObservableListBackedSource(CreateItems(200), DataSourceCapabilities.None);
+            DataGridState<ParityItem>? state = null;
+
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var grid = DataGrid(
+                    source: source,
+                    columns: CreateColumns(),
+                    selectionMode: Microsoft.UI.Reactor.Controls.SelectionMode.Single,
+                    rowHeight: 36).Height(500);
+                return grid with { Props = grid.Props with { OnStateReadyInternal = s => state = s } };
+            });
+            H.Check("ChangeAfterScroll_Mounted",
+                await Harness.WaitFor(() => state is not null && H.FindTextContaining("Emp-000000") is not null,
+                    maxPasses: 25, perPassMs: 20));
+            if (state is null) return;
+            state.ToggleSort("Name");
+            H.Check("ChangeAfterScroll_AllRowsLoaded",
+                await Harness.WaitFor(() => state.SortVersion > 0 && state.IsItemLoaded(199), maxPasses: 50, perPassMs: 20));
+
+            state.HandleRowClick(1);
+            await Harness.Render(300);
+
+            var sv = H.FindControl<ScrollViewer>(s => s.Content is ItemsRepeater);
+            H.Check("ChangeAfterScroll_ScrollViewerFound", sv is not null);
+            if (sv is null) return;
+            sv.ChangeView(null, 150 * 36, null, disableAnimation: true);
+            H.Check("ChangeAfterScroll_ScrolledRowsShown",
+                await Harness.WaitFor(() => H.FindTextContaining("Emp-000152") is not null, maxPasses: 50, perPassMs: 20));
+            await Harness.Render(300); // let the scroll settle
+
+            var index = source.Items.FindIndex(i => i.Id == 152);
+            source.Items[index] = source.Items[index] with { Name = "Emp-000152-changed" };
+            source.RaiseDataChanged();
+            H.Check("ChangeAfterScroll_ChangedRowShown",
+                await Harness.WaitFor(() => H.FindTextContaining("Emp-000152-changed") is not null,
                     maxPasses: 50, perPassMs: 20));
         }
     }

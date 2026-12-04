@@ -171,17 +171,20 @@ Conventions for contributors:
   you can see:
   - In that client-side mode, `TotalCount` is the number of rows the grid shows, also when only a
     sort runs client-side (it was the source's count).
-  - Loaded pages stay loaded instead of the oldest of 20 being dropped, and the grid prefetches one
-    page each side of the visible rows.
-  - A sort, filter or search change still fetches its rows again, including when it returns to an
-    earlier query.
-  - `DataGridState<T>.LoadDataAsync` on a state with no rendered grid loads through the same
-    `InfiniteResource<T>`, exposed as `HookResource`, and completes once the first page is in. A
-    failed load no longer throws; it shows as `LoadState.Error` on `HookResource`. On the state a
-    rendered grid owns, it refetches the rows from the source.
+  - `DataGridState<T>.LoadDataAsync` loads through the same `InfiniteResource<T>`, now exposed as
+    `RowsResource`, and completes once the first page is in. A failed first page throws and shows
+    as `LoadState.Error` on `RowsResource`. It used to throw only while the grid sorted or filtered
+    on its side; a source that pages on the server failed silently into the page cache. A load that
+    a newer one replaces completes instead of waiting for its rows.
   - Shift-click selects the range without a `visibleOrder` whenever every row is loaded, for example
     a `ListDataSource` that fits in one page. It used to only for client-side sorted or filtered
     rows.
+
+- **`UseInfiniteResource` no longer allocates a row array the size of `TotalCount` on every page
+  change (issue #1819).** `InfiniteResource<T>.Items` is now a view over the loaded pages, so a
+  source that reports millions of rows costs no more than the pages it has loaded. A page dropped
+  by `MaxLoadedPages` also releases its `QueryCache` entry, which the cache then evicts after
+  `CacheTime` instead of holding every page the resource loaded.
 
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
@@ -410,11 +413,19 @@ Conventions for contributors:
 
 - **`DataPageCache<T>`, `CacheBlock<T>`, `BlockStatus`, `ReactorFeatureFlags.UseHookBasedPaging`, and
   `DataGridState<T>.PageCache` and `RowKeyCache` are removed (spec 020 §11.3, issue #1819).** They
-  belonged to the DataGrid paging path that `UseDataSource` replaced. **Migration:** drop any
-  assignment to `UseHookBasedPaging`. Replace a `DataPageCache<T>` with
-  `UseDataSource(source, request)`, as the "Migrating from a DataPageCache-Style Cache" section of
-  the async resources guide walks through. Read `DataGridState<T>.HookResource` instead of
-  `PageCache`, and `GetRowKeyAt(index)` instead of `RowKeyCache`.
+  belonged to the DataGrid paging path that `UseDataSource` replaced. `DataGridState<T>.HookResource`
+  is renamed `RowsResource`, and `SetHookResource` is now internal: only the rendered grid attaches
+  its hook's resource. **Migration:** drop any assignment to `UseHookBasedPaging`. Replace a
+  `DataPageCache<T>` with `UseDataSource(source, request)`, as the "Migrating from a
+  DataPageCache-Style Cache" section of the async resources guide walks through. On a
+  `DataGridState<T>`:
+  - `PageCache.TotalCount` → `TotalCount`, `PageCache.IsLoaded(row)` → `IsItemLoaded(row)`,
+    `PageCache.PeekItem(row)` → `GetItemAt(row)`.
+  - `PageCache.RequestBlock` and `GetBlockAsync` → `EnsureRangeLoaded(first, last)`, with
+    `StateChanged` (or `RowsResource`) to see the rows land. `BlockLoaded` → `StateChanged`.
+  - `PageCache.Invalidate` and `SetState` → `LoadDataAsync()`, which reloads with the current sort,
+    filter and search.
+  - `RowKeyCache[row]` → `GetRowKeyAt(row)`, and `HookResource` → `RowsResource`.
 
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
@@ -449,7 +460,14 @@ Conventions for contributors:
   its error template when the first page fails (issue #1819).** On the `UseDataSource` path, a page
   arriving after a scroll was skipped by the realized-row refresh once any earlier state change had
   rendered, leaving placeholders, and a failed first page left a page of placeholder rows instead
-  of the error.
+  of the error. An observable source's `DataChanged` raised off the UI thread now reloads on the UI
+  thread.
+
+- **A page whose fetch the source cancels on its own, such as an HTTP timeout, fails instead of
+  staying in flight (issue #1819).** `UseInfiniteResource` treated any cancelled fetch as its own,
+  so the page never loaded, never errored and was never requested again. It now shows as
+  `LoadState.Error`, and `Retry()` or scrolling back to it requests it again. A failed first page
+  also no longer leaves a page of placeholder rows in `InfiniteResource<T>.Items`.
 
 - **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
   update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an

@@ -391,14 +391,6 @@ Set of currently hidden column names.
 public IReadOnlySet<string> HiddenColumns  // get
 ```
 
-#### `HookResource`
-
-The [`InfiniteResource<TItem>`](../data/paging.md#infiniteresourcetitem) the grid's rows come from: the one a rendered DataGrid's `UseDataSource` hook owns, or the one [`DataGridState.LoadDataAsync`](#loaddataasync) created for a state driven without a renderer. Null until either has run.
-
-```csharp
-public InfiniteResource<T>? HookResource  // get
-```
-
 #### `IsEditing`
 
 Whether a cell is currently in edit mode.
@@ -445,6 +437,14 @@ Hard cap on the page size used for the client-fallback "load all rows" path: a s
 
 ```csharp
 public static int MaxClientFallbackPageSize  // get, set
+```
+
+#### `RowsResource`
+
+The [`InfiniteResource<TItem>`](../data/paging.md#infiniteresourcetitem) the rows come from, loaded by [`DataGridState.LoadDataAsync`](#loaddataasync): its load state, total count and pages. Null until a load has started.
+
+```csharp
+public InfiniteResource<T>? RowsResource  // get
 ```
 
 #### `SearchQuery`
@@ -681,7 +681,7 @@ public void DismissCommitError(RowKey key)
 
 #### `EnsureRangeLoaded`
 
-Request that the pages covering the given row range be loaded. Prefetches one page ([`DataGridState.BlockSize`](#datagridstatet) rows) before and after the range so that small scrolls don't hit loading placeholders.
+Request that the pages covering the given row range be loaded. Prefetches one page (the constructor's `blockSize` rows, or 50) before and after the range so that small scrolls don't hit loading placeholders. Pages load in the background; watch [`DataGridState.StateChanged`](#statechanged) for them to land.
 
 ```csharp
 public void EnsureRangeLoaded(int firstRow, int lastRow)
@@ -1053,9 +1053,9 @@ public Task LoadDataAsync(CancellationToken cancellationToken = default)
 
 **Remarks**
 
-For a state driven without a renderer, such as a headless test, this fetches the first page and completes once it has loaded or failed; a failure shows up as a [`LoadState.Error`](../data/async-values.md#loadstateerror) on [`DataGridState.HookResource`](#hookresource). Later pages load through [`DataGridState.EnsureRangeLoaded`](#ensurerangeloaded). Call it again after changing the sort, filter or search. Rows come through the same [`InfiniteResource<TItem>`](../data/paging.md#infiniteresourcetitem) machinery a rendered grid uses, including the client-side sort and filter for a source that can't do them.
+Fetches the first page and completes once it has loaded. If it fails, the task faults with the source's exception, and [`DataGridState.RowsResource`](#rowsresource) shows it as a [`LoadState.Error`](../data/async-values.md#loadstateerror). Later pages load through [`DataGridState.EnsureRangeLoaded`](#ensurerangeloaded). Call it again after changing the sort, filter or search; a load that a newer one replaces completes without waiting for its rows.
 
-When a rendered DataGrid owns this state, the grid already reloads when the sort, filter or search changes. This call then refetches the rows from the source, as an [`IObservableDataSource.DataChanged`](../data/IObservableDataSource.md#datachanged) event does, without waiting for them.
+Rows come through the same [`InfiniteResource<TItem>`](../data/paging.md#infiniteresourcetitem) machinery a rendered DataGrid uses, including the client-side sort and filter for a source that can't run them. Page completions run on the [`SynchronizationContext`](https://learn.microsoft.com/dotnet/api/system.threading.synchronizationcontext) this is called on, or inline when there is none.
 
 #### `MoveFocus`
 
@@ -1175,24 +1175,6 @@ public void SetFocus(int rowIndex, int colIndex)
 | --- | --- | --- |
 | `rowIndex` | `int` |  |
 | `colIndex` | `int` |  |
-
-#### `SetHookResource`
-
-Attach (or replace) the hook-owned [`InfiniteResource<TItem>`](../data/paging.md#infiniteresourcetitem) backing this grid's data. [`DataGridState.ItemCount`](#itemcount), [`DataGridState.GetItemAt`](#getitemat), [`DataGridState.GetRowKeyAt`](#getrowkeyat), and [`DataGridState.EnsureRangeLoaded`](#ensurerangeloaded) read from the resource.
-
-```csharp
-public void SetHookResource(InfiniteResource<T>? resource)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `resource` | [`InfiniteResource<T>?`](../data/paging.md#infiniteresourcetitem) |  |
-
-**Remarks**
-
-Pass `null` to detach. Deps-change in the hook creates a new resource; call this each render so the latest reference is used. Re-attaching the same reference is a no-op. Attaching a different resource stops a load [`DataGridState.LoadDataAsync`](#loaddataasync) started.
 
 #### `SetSearchQuery`
 

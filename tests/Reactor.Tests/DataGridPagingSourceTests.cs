@@ -27,6 +27,7 @@ public class DataGridPagingSourceTests
         public List<DataRequest> Requests { get; } = new();
         public Func<DataRequest, CancellationToken, Task>? Gate { get; set; }
         public Exception? Failure { get; set; }
+        public int? ReportedTotal { get; set; }
         public IReadOnlyList<Item> Items { get; set; } = items;
 
         public DataSourceCapabilities Capabilities => caps;
@@ -40,7 +41,7 @@ public class DataGridPagingSourceTests
             var offset = request.ContinuationToken is { } t ? int.Parse(t) : 0;
             var page = Items.Skip(offset).Take(request.PageSize).ToList();
             var end = offset + page.Count;
-            return new DataPage<Item>(page, end < Items.Count ? end.ToString() : null, Items.Count);
+            return new DataPage<Item>(page, end < Items.Count ? end.ToString() : null, ReportedTotal ?? Items.Count);
         }
     }
 
@@ -69,6 +70,41 @@ public class DataGridPagingSourceTests
         Assert.Same(request, Assert.Single(inner.Requests));
         Assert.Equal(50, page.Items.Count);
         Assert.Equal(50, page.Items[0].Id);
+    }
+
+    [Fact]
+    public async Task Client_Fallback_Reports_The_Rows_It_Shows_As_The_Total()
+    {
+        // A sort-only fallback used to report the source's own count, which overstates the rows
+        // when the load is capped or the source counts differently.
+        var inner = new RecordingSource(CreateItems(30), DataSourceCapabilities.None) { ReportedTotal = 5000 };
+        var paging = new DataGridPagingSource<Item>(inner);
+
+        var page = await paging.GetPageAsync(
+            new DataRequest { PageSize = 50, Sort = NameDescending }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(30, page.Items.Count);
+        Assert.Equal(30, page.TotalCount);
+    }
+
+    [Fact]
+    public async Task Client_Fallback_Later_Page_Reloads_After_A_Failed_Load()
+    {
+        var inner = new RecordingSource(CreateItems(120), DataSourceCapabilities.None)
+        {
+            Failure = new InvalidOperationException("boom"),
+        };
+        var paging = new DataGridPagingSource<Item>(inner);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => paging.GetPageAsync(
+            new DataRequest { PageSize = 50, Sort = NameDescending }, TestContext.Current.CancellationToken));
+
+        inner.Failure = null;
+        var page = await paging.GetPageAsync(
+            new DataRequest { PageSize = 50, ContinuationToken = "50", Sort = NameDescending },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, inner.Requests.Count);
+        Assert.Equal(69, page.Items[0].Id);
     }
 
     [Fact]
@@ -210,7 +246,7 @@ public class DataGridPagingSourceTests
     }
 
     [Fact]
-    public async Task LoadDataAsync_Failed_First_Page_Surfaces_As_Load_Error()
+    public async Task LoadDataAsync_Failed_First_Page_Faults_And_Surfaces_As_Load_Error()
     {
         var inner = new RecordingSource(CreateItems(10), DataSourceCapabilities.ServerCount)
         {
@@ -218,12 +254,90 @@ public class DataGridPagingSourceTests
         };
         var state = new DataGridState<Item>(inner, Columns, SelectionMode.None);
 
-        await state.LoadDataAsync(TestContext.Current.CancellationToken);
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => state.LoadDataAsync(TestContext.Current.CancellationToken));
 
-        var error = Assert.IsType<LoadState.Error>(state.HookResource!.LoadState);
-        Assert.Equal("boom", error.Exception.Message);
+        Assert.Equal("boom", thrown.Message);
+        var error = Assert.IsType<LoadState.Error>(state.RowsResource!.LoadState);
+        Assert.Same(thrown, error.Exception);
         Assert.Equal(0, state.ItemCount);
         Assert.False(state.IsLoading);
+    }
+
+    [Fact]
+    public async Task LoadDataAsync_First_Page_The_Source_Cancels_Faults_Instead_Of_Hanging()
+    {
+        // An HTTP timeout, say: the source's own cancellation, not the caller's.
+        var inner = new RecordingSource(CreateItems(10), DataSourceCapabilities.ServerCount)
+        {
+            Gate = async (_, _) => { await Task.Yield(); throw new TaskCanceledException("timed out"); },
+        };
+        var state = new DataGridState<Item>(inner, Columns, SelectionMode.None);
+
+        var load = state.LoadDataAsync(TestContext.Current.CancellationToken);
+
+        Assert.Same(load, await Task.WhenAny(load, Task.Delay(5000, TestContext.Current.CancellationToken)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load);
+        Assert.IsType<LoadState.Error>(state.RowsResource!.LoadState);
+        Assert.Equal(0, state.ItemCount);
+        Assert.False(state.IsLoading);
+    }
+
+    [Fact]
+    public async Task LoadDataAsync_Replaced_By_A_Newer_Load_Completes()
+    {
+        var release = new TaskCompletionSource();
+        var inner = new RecordingSource(CreateItems(10), DataSourceCapabilities.ServerCount)
+        {
+            Gate = (_, ct) => release.Task.WaitAsync(ct),
+        };
+        var state = new DataGridState<Item>(inner, Columns, SelectionMode.None);
+        var first = state.LoadDataAsync(TestContext.Current.CancellationToken);
+
+        inner.Gate = null;
+        await state.LoadDataAsync(TestContext.Current.CancellationToken);
+
+        Assert.Same(first, await Task.WhenAny(first, Task.Delay(5000, TestContext.Current.CancellationToken)));
+        await first;
+        Assert.Equal(10, state.ItemCount);
+        release.SetResult();
+    }
+
+    [Fact]
+    public async Task LoadDataAsync_Replaced_By_A_Renderer_Resource_Completes()
+    {
+        var inner = new RecordingSource(CreateItems(10), DataSourceCapabilities.ServerCount)
+        {
+            Gate = (_, ct) => Task.Delay(Timeout.Infinite, ct),
+        };
+        var state = new DataGridState<Item>(inner, Columns, SelectionMode.None);
+        var load = state.LoadDataAsync(TestContext.Current.CancellationToken);
+
+        inner.Gate = null;
+        var ctx = new RenderContext();
+        ctx.BeginRender(() => { });
+        var resource = ctx.UseDataSource(state.PagingSource, new DataRequest { PageSize = 50 }, new QueryCache(),
+            new InfiniteResourceOptions(PageSize: 50), new InlineDispatcher());
+        state.SetHookResource(resource);
+
+        Assert.Same(load, await Task.WhenAny(load, Task.Delay(5000, TestContext.Current.CancellationToken)));
+        await load;
+        Assert.Same(resource, state.RowsResource);
+    }
+
+    [Fact]
+    public async Task Refreshing_A_Loaded_State_Reloads_Its_Rows()
+    {
+        var inner = new RecordingSource(CreateItems(10), DataSourceCapabilities.ServerCount);
+        var state = new DataGridState<Item>(inner, Columns, SelectionMode.None);
+        await state.LoadDataAsync(TestContext.Current.CancellationToken);
+        var before = state.RowsResource;
+
+        inner.Items = CreateItems(10).Select(i => i with { Name = "fresh" }).ToList();
+        before!.Refresh();
+
+        Assert.NotSame(before, state.RowsResource);
+        Assert.Equal("fresh", state.GetItemAt(0)!.Name);
     }
 
     [Fact]
@@ -244,7 +358,7 @@ public class DataGridPagingSourceTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load);
         release.SetResult();
         await Task.Delay(20, TestContext.Current.CancellationToken);
-        Assert.Null(state.HookResource);
+        Assert.Null(state.RowsResource);
         Assert.Equal(0, state.ItemCount);
         Assert.False(state.IsLoading);
     }
@@ -266,19 +380,19 @@ public class DataGridPagingSourceTests
     }
 
     [Fact]
-    public async Task EnsureRangeLoaded_Skips_A_Loaded_Range()
+    public async Task EnsureRangeLoaded_Fetches_Nothing_For_A_Loaded_Range()
     {
         var inner = new RecordingSource(CreateItems(1000), DataSourceCapabilities.ServerCount);
         var state = new DataGridState<Item>(inner, Columns, SelectionMode.None, blockSize: 20);
         await state.LoadDataAsync(TestContext.Current.CancellationToken);
         state.EnsureRangeLoaded(100, 110);
-        var resource = state.HookResource;
+        var resource = state.RowsResource;
         inner.Requests.Clear();
 
         state.EnsureRangeLoaded(100, 110);
 
         Assert.Empty(inner.Requests);
-        Assert.Same(resource, state.HookResource);
+        Assert.Same(resource, state.RowsResource);
     }
 
     [Fact]
@@ -326,4 +440,57 @@ public class DataGridPagingSourceTests
 
         Assert.Equal("5", Assert.Single(state.SelectedKeys).Value);
     }
+
+    // ── Value-type rows ──────────────────────────────────────────
+
+    private sealed class IntSource(int count, DataSourceCapabilities caps) : IDataSource<int>
+    {
+        public Exception? Failure { get; set; }
+        public DataSourceCapabilities Capabilities => caps;
+        public RowKey GetRowKey(int item) => item;
+
+        public Task<DataPage<int>> GetPageAsync(DataRequest request, CancellationToken cancellationToken = default)
+        {
+            if (Failure is { } failure) return Task.FromException<DataPage<int>>(failure);
+            var offset = request.ContinuationToken is { } t ? int.Parse(t) : 0;
+            var page = Enumerable.Range(offset, Math.Max(0, Math.Min(request.PageSize, count - offset))).ToList();
+            var end = offset + page.Count;
+            return Task.FromResult(new DataPage<int>(page, end < count ? end.ToString() : null,
+                caps.HasFlag(DataSourceCapabilities.ServerCount) ? count : null));
+        }
+    }
+
+    private static readonly FieldDescriptor[] IntColumns =
+    [
+        new FieldDescriptor { Name = "Value", FieldType = typeof(int), GetValue = o => (int)o, IsReadOnly = true },
+    ];
+
+    [Fact]
+    public async Task Value_Type_Rows_Tell_Unloaded_Rows_From_Loaded_Ones()
+    {
+        var state = new DataGridState<int>(new IntSource(1000, DataSourceCapabilities.ServerCount), IntColumns,
+            SelectionMode.Multiple, blockSize: 20);
+        await state.LoadDataAsync(TestContext.Current.CancellationToken);
+
+        // Row 0 holds a legitimate default value; row 500 is on a page nobody requested.
+        Assert.True(state.IsItemLoaded(0));
+        Assert.Equal("0", state.GetRowKeyAt(0));
+        Assert.False(state.IsItemLoaded(500));
+        Assert.Null(state.GetRowKeyAt(500));
+        Assert.Equal(20, state.LoadedItems.Count);
+        Assert.Equal(-1, state.GetRowIndex(500));
+    }
+
+    [Fact]
+    public async Task Value_Type_Rows_Failed_First_Page_Leaves_No_Rows()
+    {
+        var state = new DataGridState<int>(
+            new IntSource(100, DataSourceCapabilities.None) { Failure = new InvalidOperationException("boom") },
+            IntColumns, SelectionMode.None);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => state.LoadDataAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(0, state.ItemCount);
+    }
 }
+

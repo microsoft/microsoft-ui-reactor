@@ -1541,6 +1541,10 @@ internal static class SelfTestFixtureRegistry
         ("DataGrid_ReturningToEarlierSortRefetches", static harness => new DataGridParityFixtures.ReturningToEarlierSortRefetches(harness)),
         ("DataGrid_RowsLandAfterScrollFollowingStateChange", static harness => new DataGridParityFixtures.RowsLandAfterScrollFollowingStateChange(harness)),
         ("DataGrid_FailedFirstPageShowsError", static harness => new DataGridParityFixtures.FailedFirstPageShowsError(harness)),
+        ("DataGrid_RowsChangeAfterScrollOverLoadedRows", static harness => new DataGridParityFixtures.RowsChangeAfterScrollOverLoadedRows(harness)),
+        ("DataGrid_ObservableSourceChangesReachTheScreen", static harness => new DataGridParityFixtures.ObservableSourceChangesReachTheScreen(harness)),
+        ("DataGrid_SearchReloadsTheRows", static harness => new DataGridParityFixtures.SearchReloadsTheRows(harness)),
+        ("DataGrid_PageCapDropsOldPagesAndReloadsThem", static harness => new DataGridParityFixtures.PageCapDropsOldPagesAndReloadsThem(harness)),
         // UseResource integration (real dispatcher)
         ("AsyncResource.BasicResolve", static harness => new AsyncResourceFixtures.BasicResolve(harness)),
         ("AsyncResource.SyncCompleteNoFlash", static harness => new AsyncResourceFixtures.SyncCompleteNoFlash(harness)),

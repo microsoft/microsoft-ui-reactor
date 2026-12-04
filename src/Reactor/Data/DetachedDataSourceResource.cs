@@ -12,7 +12,7 @@ namespace Microsoft.UI.Reactor.Data;
 /// <remarks>
 /// Pages live only in the resource. A private cache would start an eviction timer that roots the
 /// cache, and the resource with it, after the owner drops this object. <see cref="InfiniteResource{T}.Refresh"/>
-/// swaps in a new resource; <paramref name="changed"/> runs after every change, including that one,
+/// swaps in a new resource; the <c>changed</c> callback runs after every change, including that one,
 /// so read <see cref="Resource"/> again there.
 /// </remarks>
 internal sealed class DetachedDataSourceResource<T> : IDisposable

@@ -116,6 +116,10 @@ public class AdvancedInternalSurfaceTests
         // (headless tests, issue #1819) through the same hook state UseDataSource drives, with no
         // QueryCache. There is no render context to call the public hook from.
         "type: Microsoft.UI.Reactor.Data.DetachedDataSourceResource`1",
+        // DataGridState tells loaded rows from placeholders by page occupancy, which a null
+        // check can't do for value-type rows, and scans only loaded rows for a key (#1819).
+        "member: Microsoft.UI.Reactor.Core.InfiniteResource`1::IsRowLoaded",
+        "member: Microsoft.UI.Reactor.Core.InfiniteResource`1::LoadedRows",
 
         // ── Performance hooks ─────────────────────────────────────────────────
         "member: Microsoft.UI.Reactor.Core.ElementFactory`1::ShouldSkipRefresh",

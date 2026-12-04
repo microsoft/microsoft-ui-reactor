@@ -321,7 +321,7 @@ Scope: new `Reactor/Core/Hooks/UseMutation.cs`; modifications to `Reactor/Contro
 
 - [x] Every existing `DataGridPagingFixtures` test passes on the hook path (#1819 made it the only path)
 - [x] Every existing `DataGridScrollFixtures` test passes on the hook path (#1819)
-- [~] Every existing `DataGridEditFixtures` test passes on both paths (covers the `UseMutation` port) — hook-path edit-lifecycle parity shipped (`DataGrid_HookPagingEditLifecycle`: renders editable cells under `UseHookBasedPaging`, asserts no spurious commit and no editor leak). Full tap-driven commit-cycle on the hook path still requires pointer automation and remains deferred; `EditLifecycle` / `EditCommitCycle` continue to cover the legacy path and `AsyncResource.Framerate.DataGridEditMutation` covers the UseMutation mechanics at framerate.
+- [x] Every existing `DataGridEditFixtures` test passes on the hook path (#1819 made it the only path, so `EditLifecycle` / `EditCommitCycle` run on it; `DataGrid_HookPagingEditLifecycle` stays as extra coverage). A tap-driven commit cycle still needs pointer automation and remains deferred.
 - [~] Add `DataGridParityFixtures.cs` — shipped with observable behavioral parity assertions (mount, incremental fetch, scroll, scroll-back, small dataset); tree-equality via `TreeSerializer` deferred (no public serializer exists yet)
 
 #### Tests — selfhost (framerate regression for DataGrid)
@@ -426,7 +426,7 @@ Run before merging any phase:
 - [ ] **All selfhost fixtures** (`dotnet run --project tests/Reactor.AppTests.Host -- --self-test`) including the `AsyncResource.*` prefix
 - [ ] **Framerate fixtures** (`--filter "AsyncResource.Framerate"`) — these are the regression canary for "works once, breaks at 60Hz"
 - [ ] **E2E regression** (`dotnet test tests/Reactor.AppTests`) — no new E2E tests required; verify no existing AT/a11y regression
-- [ ] **DataGrid parity CI job** (phase 3 only) — both `UseHookBasedPaging` values green
+- [x] ~~**DataGrid parity CI job** (phase 3 only) — both `UseHookBasedPaging` values green~~ Superseded by #1819: one path, covered by the regular DataGrid selftests.
 - [ ] **Unobserved-task assertion** — a test-collection-level subscription to `TaskScheduler.UnobservedTaskException` fails the run on any fire
 - [ ] **Memory leak probe** — before/after `GC.GetTotalMemory(true)` delta on the rapid-remount fixtures; budget enforced in CI
 

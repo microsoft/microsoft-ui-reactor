@@ -55,9 +55,10 @@ mutations and fires `DataChanged`.
 The `Capabilities` flag is the negotiation point. A source that returns
 `ServerSort | ServerFilter` tells the grid to *send* sort/filter through
 `DataRequest` and trust the page response; a source that returns `None`
-opts into the grid's client-side fallback path. Custom sources usually
-sit between the two — server sort, client search — and the grid honors
-each flag independently. See [async-resources](async-resources.md) for
+opts into the grid's client-side sort and filter. Custom sources usually
+sit between the two — server sort, client filter, say — and the grid
+honors each flag independently. Search is up to the source; the grid
+never searches rows itself. See [async-resources](async-resources.md) for
 the pattern that wraps a REST endpoint into an `IDataSource<T>`
 without leaking `HttpClient` into your components.
 
@@ -356,7 +357,7 @@ class PagingDemo : Component
 
         var columns = UseMemo(() => AutoColumns<Product>());
 
-        // The grid loads a viewport-sized page at a time as you scroll
+        // The grid loads a page of rows at a time as you scroll
         return DataGrid<Product>(source, columns).Height(400);
     }
 }
@@ -367,16 +368,19 @@ class PagingDemo : Component
 Paging runs through [`UseDataSource`](async-resources.md), which projects
 the source onto an `InfiniteResource<T>`. The page size is set once, when
 the grid mounts, from the row height, so the first page fills even a tall
-window. Pages near the visible range are fetched ahead of the scroll, and
-every page that has loaded stays loaded. A sort, filter, or search change
-starts again from the first page.
+window. Pages next to the visible range are fetched ahead of the scroll.
+The grid keeps the 20 most recently used pages and drops older ones, which
+load again when they scroll back into view. A sort, filter, or search
+change starts again from the first page.
 
-The source declares what it can do server-side. When it lacks
-`ServerSort` or `ServerFilter` and the user sorts or filters, the grid
-loads the rows in one request, at most
+The source declares what it can do server-side. When the user sorts and
+the source lacks `ServerSort`, or filters and it lacks `ServerFilter`, the
+grid loads the rows in one request, at most
 `DataGridState<T>.MaxClientFallbackPageSize` of them (100,000 by
-default), and sorts or filters them itself. Search reaches such a
-source only if it declares `ServerSearch`.
+default), and sorts or filters them itself. That request still carries
+whatever sort or filter the source can run. While the grid sorts or
+filters this way, it drops the search unless the source declares
+`ServerSearch`.
 
 This is a pull model: the grid asks for a row index, and an unloaded row
 reads as a placeholder while its page is fetched. It is the same paging

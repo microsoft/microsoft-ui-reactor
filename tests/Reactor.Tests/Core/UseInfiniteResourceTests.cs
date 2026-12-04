@@ -335,4 +335,69 @@ public class UseInfiniteResourceTests
         Assert.Equal(beforeCount, resource.Items.Count);
         Assert.Equal(0, resource.Items[0]);
     }
+
+    // ────────── Cancellation by the source ──────────
+
+    [Fact]
+    public void Page_The_Source_Cancels_Synchronously_Fails_And_Can_Be_Retried()
+    {
+        var cache = NewCache();
+        var ctx = new RenderContext();
+        ctx.BeginRender(() => { });
+        int call = 0;
+        Func<string?, CancellationToken, Task<Page<int, string>>> fetcher = (_, _) =>
+            ++call == 1
+                ? Task.FromCanceled<Page<int, string>>(new CancellationToken(canceled: true))
+                : Task.FromResult(new Page<int, string>(Enumerable.Range(0, 10).ToList(), "10"));
+
+        var resource = ctx.UseInfiniteResource(fetcher, cache, Array.Empty<object>(),
+            new InfiniteResourceOptions(PageSize: 10), new InlineDispatcher());
+
+        Assert.IsType<TaskCanceledException>(Assert.IsType<LoadState.Error>(resource.LoadState).Exception);
+        resource.Retry();
+        Assert.IsType<LoadState.Idle>(resource.LoadState);
+        Assert.Equal(10, resource.Items.Count);
+    }
+
+    [Fact]
+    public async Task Page_The_Source_Cancels_Asynchronously_Fails()
+    {
+        var cache = NewCache();
+        var ctx = new RenderContext();
+        ctx.BeginRender(() => { });
+        Func<string?, CancellationToken, Task<Page<int, string>>> fetcher = async (_, _) =>
+        {
+            await Task.Yield();
+            throw new TaskCanceledException("timed out");
+        };
+
+        var resource = ctx.UseInfiniteResource(fetcher, cache, Array.Empty<object>(),
+            new InfiniteResourceOptions(PageSize: 10), new InlineDispatcher());
+
+        for (int i = 0; i < 100 && resource.LoadState is LoadState.Loading; i++)
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.IsType<LoadState.Error>(resource.LoadState);
+    }
+
+    // ────────── Eviction releases cache entries ──────────
+
+    [Fact]
+    public void Evicted_Page_Releases_Its_Cache_Entry()
+    {
+        var cache = NewCache();
+        var ctx = new RenderContext();
+        ctx.BeginRender(() => { });
+        var resource = ctx.UseInfiniteResource(FakeFetcher(100, 10), cache, Array.Empty<object>(),
+            new InfiniteResourceOptions(PageSize: 10, MaxLoadedPages: 1, CacheTime: TimeSpan.Zero),
+            new InlineDispatcher());
+        Assert.Equal(1, cache.Count);
+
+        resource.FetchNext();
+
+        cache.EvictNow();
+        Assert.Equal(1, cache.Count);
+        Assert.False(resource.IsRowLoaded(0));
+        Assert.True(resource.IsRowLoaded(10));
+    }
 }
+

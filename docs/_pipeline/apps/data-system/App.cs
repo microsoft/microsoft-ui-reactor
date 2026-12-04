@@ -191,7 +191,7 @@ class PagingDemo : Component
 
         var columns = UseMemo(() => AutoColumns<Product>());
 
-        // The grid loads a viewport-sized page at a time as you scroll
+        // The grid loads a page of rows at a time as you scroll
         return DataGrid<Product>(source, columns).Height(400);
     }
 }

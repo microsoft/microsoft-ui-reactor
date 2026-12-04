@@ -396,12 +396,10 @@ public class DataGridState<T>
 
     private InfiniteResource<T>? _hookResource;
 
-    // Non-null while LoadDataAsync, rather than a renderer, drives _hookResource.
+    // Non-null while LoadDataAsync, rather than a renderer, drives _hookResource, with the
+    // task that LoadDataAsync call is waiting on.
     private DetachedDataSourceResource<T>? _headlessLoader;
-
-    // A row whose page isn't loaded reads as null, unless T is a non-nullable value type, whose
-    // placeholders can't be told apart from loaded rows.
-    private static readonly bool s_placeholdersAreNull = default(T) is null;
+    private TaskCompletionSource? _headlessFirstPage;
 
     /// <summary>
     /// The source the grid pages through: the constructor's source, plus the client-side sort and
@@ -411,23 +409,19 @@ public class DataGridState<T>
     internal IDataSource<T> PagingSource => _pagingSource;
 
     /// <summary>
-    /// The <see cref="InfiniteResource{T}"/> the grid's rows come from: the one a rendered
-    /// DataGrid's <c>UseDataSource</c> hook owns, or the one <see cref="LoadDataAsync"/> created
-    /// for a state driven without a renderer. Null until either has run.
+    /// The <see cref="InfiniteResource{T}"/> the rows come from, loaded by
+    /// <see cref="LoadDataAsync"/>: its load state, total count and pages. Null until a load has
+    /// started.
     /// </summary>
-    public InfiniteResource<T>? HookResource => _hookResource;
+    public InfiniteResource<T>? RowsResource => _hookResource;
 
     /// <summary>
-    /// Attach (or replace) the hook-owned <see cref="InfiniteResource{T}"/> backing this
-    /// grid's data. <see cref="ItemCount"/>, <see cref="GetItemAt"/>, <see cref="GetRowKeyAt"/>,
-    /// and <see cref="EnsureRangeLoaded"/> read from the resource.
+    /// Attach (or replace) the resource a rendered DataGrid's <c>UseDataSource</c> hook owns.
+    /// <see cref="DataGridComponent{T}"/> calls this every render; a deps change in the hook
+    /// creates a new resource. Re-attaching the same reference is a no-op, and attaching a
+    /// different one stops a load <see cref="LoadDataAsync"/> started. Pass <c>null</c> to detach.
     /// </summary>
-    /// <remarks>
-    /// Pass <c>null</c> to detach. Deps-change in the hook creates a new resource; call
-    /// this each render so the latest reference is used. Re-attaching the same reference
-    /// is a no-op. Attaching a different resource stops a load <see cref="LoadDataAsync"/> started.
-    /// </remarks>
-    public void SetHookResource(InfiniteResource<T>? resource)
+    internal void SetHookResource(InfiniteResource<T>? resource)
     {
         if (ReferenceEquals(_hookResource, resource)) return;
         StopHeadlessLoader();
@@ -448,6 +442,10 @@ public class DataGridState<T>
     {
         _headlessLoader?.Dispose();
         _headlessLoader = null;
+        // A load that something else replaced completes rather than waiting forever: the
+        // state has moved on, which is what its caller was waiting for.
+        _headlessFirstPage?.TrySetResult();
+        _headlessFirstPage = null;
     }
 
     /// <summary>
@@ -487,18 +485,9 @@ public class DataGridState<T>
         get
         {
             if (_hookResource is null) return Array.Empty<T>();
-            var items = _hookResource.Items;
             var result = new List<T>();
-            for (int i = 0; i < items.Count; i++)
-            {
-                if (_mutations.TryGetValue(i, out var mutated))
-                {
-                    result.Add(mutated);
-                    continue;
-                }
-                var it = items[i];
-                if (it is not null) result.Add(it);
-            }
+            foreach (var (index, item) in _hookResource.LoadedRows())
+                result.Add(_mutations.TryGetValue(index, out var mutated) ? mutated : item);
             return result;
         }
     }
@@ -530,11 +519,10 @@ public class DataGridState<T>
             if (resource.TotalCount is { } total) return total;
             if (resource.LoadState is LoadState.Loading) return 0;
             // No total: count up to the last loaded row. The resource's view also spans pages
-            // that were requested but never landed, so a failed first page would otherwise
-            // leave a page of placeholder rows where the error template belongs.
-            var items = resource.Items;
-            var count = items.Count;
-            while (count > 0 && items[count - 1] is null && !_mutations.ContainsKey(count - 1))
+            // still in flight, which the grid would otherwise show as placeholder rows it never
+            // fills, since without a total it doesn't request past the rows it has.
+            var count = resource.Items.Count;
+            while (count > 0 && !resource.IsRowLoaded(count - 1) && !_mutations.ContainsKey(count - 1))
                 count--;
             return count;
         }
@@ -542,8 +530,9 @@ public class DataGridState<T>
 
     /// <summary>
     /// Request that the pages covering the given row range be loaded. Prefetches one page
-    /// (<see cref="BlockSize"/> rows) before and after the range so that small scrolls don't
-    /// hit loading placeholders.
+    /// (the constructor's <c>blockSize</c> rows, or 50) before and after the range so that
+    /// small scrolls don't hit loading placeholders. Pages load in the background; watch
+    /// <see cref="StateChanged"/> for them to land.
     /// </summary>
     public void EnsureRangeLoaded(int firstRow, int lastRow)
     {
@@ -565,12 +554,10 @@ public class DataGridState<T>
 
     private static bool AreRowsLoaded(InfiniteResource<T> resource, int firstRow, int lastRow)
     {
-        if (!s_placeholdersAreNull) return false;
-        var items = resource.Items;
-        if (lastRow >= items.Count) return false;
+        if (lastRow >= resource.Items.Count) return false;
         for (int i = firstRow; i <= lastRow; i++)
         {
-            if (items[i] is null) return false;
+            if (!resource.IsRowLoaded(i)) return false;
         }
         return true;
     }
@@ -584,7 +571,7 @@ public class DataGridState<T>
         if (_mutations.TryGetValue(index, out var mutated))
             return mutated;
         var resource = _hookResource;
-        if (resource is null || index < 0 || index >= resource.Items.Count) return default;
+        if (resource is null || !resource.IsRowLoaded(index)) return default;
         return resource.Items[index];
     }
 
@@ -597,7 +584,7 @@ public class DataGridState<T>
         if (_keyOverrides.TryGetValue(index, out var overridden))
             return overridden;
         var resource = _hookResource;
-        if (resource is null || index < 0 || index >= resource.Items.Count) return null;
+        if (resource is null || !resource.IsRowLoaded(index)) return null;
         var item = resource.Items[index];
         if (item is null) return null;
         return _source.GetRowKey(item).Value;
@@ -607,9 +594,7 @@ public class DataGridState<T>
     public bool IsItemLoaded(int index)
     {
         if (_mutations.ContainsKey(index)) return true;
-        var resource = _hookResource;
-        if (resource is null || index < 0 || index >= resource.Items.Count) return false;
-        return resource.Items[index] is not null;
+        return _hookResource?.IsRowLoaded(index) == true;
     }
 
     /// <summary>Fires when state changes requiring a re-render.</summary>
@@ -1656,13 +1641,11 @@ public class DataGridState<T>
 
         var resource = _hookResource;
         if (resource is null) return -1;
-        var items = resource.Items;
-        for (int i = 0; i < items.Count; i++)
+        foreach (var (index, item) in resource.LoadedRows())
         {
-            if (_mutations.ContainsKey(i)) continue;
-            var it = items[i];
-            if (it is null) continue;
-            if (_source.GetRowKey(it).Value == keyStr) return i;
+            if (_mutations.ContainsKey(index)) continue;
+            if (item is null) continue;
+            if (_source.GetRowKey(item).Value == keyStr) return index;
         }
         return -1;
     }
@@ -2117,18 +2100,20 @@ public class DataGridState<T>
 
     /// <summary>Load the rows for the current sort, filter and search state.</summary>
     /// <remarks>
-    /// <para>For a state driven without a renderer, such as a headless test, this fetches the
-    /// first page and completes once it has loaded or failed; a failure shows up as a
-    /// <see cref="LoadState.Error"/> on <see cref="HookResource"/>. Later pages load through
-    /// <see cref="EnsureRangeLoaded"/>. Call it again after changing the sort, filter or search.
-    /// Rows come through the same <see cref="InfiniteResource{T}"/> machinery a rendered grid
-    /// uses, including the client-side sort and filter for a source that can't do them.</para>
-    /// <para>When a rendered DataGrid owns this state, the grid already reloads when the sort,
-    /// filter or search changes. This call then refetches the rows from the source, as an
-    /// <see cref="IObservableDataSource{T}.DataChanged"/> event does, without waiting for them.</para>
+    /// <para>Fetches the first page and completes once it has loaded. If it fails, the task
+    /// faults with the source's exception, and <see cref="RowsResource"/> shows it as a
+    /// <see cref="LoadState.Error"/>. Later pages load through <see cref="EnsureRangeLoaded"/>.
+    /// Call it again after changing the sort, filter or search; a load that a newer one replaces
+    /// completes without waiting for its rows.</para>
+    /// <para>Rows come through the same <see cref="InfiniteResource{T}"/> machinery a rendered
+    /// DataGrid uses, including the client-side sort and filter for a source that can't run them.
+    /// Page completions run on the <see cref="SynchronizationContext"/> this is called on, or
+    /// inline when there is none.</para>
     /// </remarks>
     public Task LoadDataAsync(CancellationToken cancellationToken = default)
     {
+        // A rendered grid reloads through its hook whenever the query changes, so for the state
+        // it owns this is a refetch, as an IObservableDataSource.DataChanged event triggers.
         if (_hookResource is not null && _headlessLoader is null)
         {
             _hookResource.Refresh();
@@ -2159,6 +2144,7 @@ public class DataGridState<T>
             dispatcher: SynchronizationContextDispatcher.CaptureCurrent());
 
         _headlessLoader = loader;
+        _headlessFirstPage = firstPage;
         AttachResource(loader.Resource);
         loader.Start();
 
@@ -2167,7 +2153,7 @@ public class DataGridState<T>
             using (cancellationToken.Register(() => firstPage.TrySetCanceled(cancellationToken)))
                 await firstPage.Task;
         }
-        catch (OperationCanceledException) when (ReferenceEquals(_headlessLoader, loader))
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && ReferenceEquals(_headlessLoader, loader))
         {
             StopHeadlessLoader();
             AttachResource(null);
@@ -2183,7 +2169,12 @@ public class DataGridState<T>
         if (!ReferenceEquals(_headlessLoader, loader)) return;
         AttachResource(loader.Resource);
         if (loader.IsFirstPageSettled)
-            firstPage.TrySetResult();
+        {
+            if (loader.Resource.LoadState is LoadState.Error error)
+                firstPage.TrySetException(error.Exception);
+            else
+                firstPage.TrySetResult();
+        }
         StateChanged?.Invoke();
     }
 

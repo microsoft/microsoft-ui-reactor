@@ -7150,7 +7150,7 @@ IReadOnlyList<T> LoadedItems { get; }
 IReadOnlySet<RowKey> ExpandedRows { get; }
 IReadOnlySet<RowKey> SelectedKeys { get; }
 IReadOnlySet<string> HiddenColumns { get; }
-InfiniteResource<T> HookResource { get; }
+InfiniteResource<T> RowsResource { get; }
 RowKey? AnchorKey { get; }
 RowKey? EditingRowKey { get; }
 RowKey? FocusedKey { get; }
@@ -7225,7 +7225,6 @@ SelectAll(IReadOnlyList<RowKey> allKeys) → void
 SelectRange(RowKey from, RowKey to, IReadOnlyList<RowKey> visibleOrder) → void
 SetFilter(FilterDescriptor filter) → void
 SetFocus(int rowIndex, int colIndex) → void
-SetHookResource(InfiniteResource<T> resource) → void
 SetSearchQuery(string query) → void
 SetSelectionMode(SelectionMode mode) → void
 ShowColumn(string columnName) → void

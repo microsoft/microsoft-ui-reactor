@@ -108,6 +108,13 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             or Microsoft.UI.Input.PointerUpdateKind.XButton1Released
             or Microsoft.UI.Input.PointerUpdateKind.XButton2Released);
 
+    /// <summary>
+    /// The most pages the grid keeps loaded; scrolling further drops the least recently used,
+    /// and they load again when scrolled back into view. A page covers a 2160px-tall viewport,
+    /// so this holds far more than the visible rows and their prefetch.
+    /// </summary>
+    internal const int MaxLoadedPages = 20;
+
     public override Element Render()
     {
         var el = Props;
@@ -314,10 +321,21 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             queryCache.InvalidatePattern(cacheKeyPrefix + "/");
         lastRequestRef.Current = request;
 
+        // Keep at most MaxLoadedPages pages, dropping the least recently used, and let the
+        // shared cache drop a page as soon as nothing holds it (CacheTime zero): the prefix is
+        // unique to this mount, so no other hook can reuse the grid's pages after it unmounts.
         var resource = UseDataSource(
             state.PagingSource,
             request,
-            options: new InfiniteResourceOptions(PageSize: pageSize, CacheKeyPrefix: cacheKeyPrefix));
+            options: new InfiniteResourceOptions(
+                PageSize: pageSize,
+                MaxLoadedPages: MaxLoadedPages,
+                CacheTime: TimeSpan.Zero,
+                CacheKeyPrefix: cacheKeyPrefix));
+
+        // Drop the grid's cached pages on unmount right away rather than at the next eviction
+        // sweep; a client-side sorted or filtered page can hold MaxClientFallbackPageSize rows.
+        UseEffect(() => () => queryCache.InvalidatePattern(cacheKeyPrefix + "/"));
 
         // Attach (or re-attach on deps-change) the latest resource reference. The
         // state reads data from this resource in its accessors.
@@ -339,11 +357,22 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         {
             if (source is IObservableDataSource<T> observable)
             {
-                void OnDataChanged(object? sender, EventArgs e)
+                // A source can raise DataChanged on any thread (ObservableListDataSource forwards
+                // item property changes from the thread that made them); the edit state and the
+                // paging hook belong to the UI thread.
+                var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+                void Reload()
                 {
                     if (state.IsEditing || state.IsRowEditing)
                         state.CancelEdit();
-                    state.HookResource?.Refresh();
+                    state.RowsResource?.Refresh();
+                }
+                void OnDataChanged(object? sender, EventArgs e)
+                {
+                    if (dispatcher is null || dispatcher.HasThreadAccess)
+                        Reload();
+                    else
+                        dispatcher.TryEnqueue(Reload);
                 }
                 observable.DataChanged += OnDataChanged;
                 return () => observable.DataChanged -= OnDataChanged;
@@ -418,7 +447,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         // Surface fetch errors directly — otherwise a failed page 0 just collapses into
         // the empty template and users have no idea why their grid is blank.
         Exception? loadError = null;
-        if (state.HookResource?.LoadState is LoadState.Error err)
+        if (state.RowsResource?.LoadState is LoadState.Error err)
             loadError = err.Exception;
 
         // One-shot "this grid is owed focus" debt for the real-XAML-focus seam (#976).

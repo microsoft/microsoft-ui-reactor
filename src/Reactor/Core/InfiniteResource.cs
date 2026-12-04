@@ -128,7 +128,7 @@ public sealed class InfiniteResource<TItem>
     /// Flat, virtualized view. Indices beyond loaded content are either null-placeholders
     /// (in-flight or about-to-fetch) or, past the known end, not returned.
     /// </summary>
-    public IReadOnlyList<TItem?> Items { get; private set; } = new ItemsView<TItem>(Array.Empty<TItem?>());
+    public IReadOnlyList<TItem?> Items { get; private set; } = ItemsView<TItem>.Empty;
 
     /// <summary>
     /// Returns the item at <paramref name="index"/> or null when the slot is in-flight /
@@ -247,11 +247,24 @@ public sealed class InfiniteResource<TItem>
     private Action<int>? _pageRequestedCallback;
     private Action? _refreshCallback;
 
-    internal void BindCallbacks(Action<int> pageRequested, Action refresh)
+    private Action<int>? _pageEvictedCallback;
+
+    internal void BindCallbacks(Action<int> pageRequested, Action refresh, Action<int>? pageEvicted = null)
     {
         _pageRequestedCallback = pageRequested;
         _refreshCallback = refresh;
+        _pageEvictedCallback = pageEvicted;
     }
+
+    /// <summary>
+    /// Whether the row at <paramref name="index"/> is loaded. Unlike a null check on
+    /// <see cref="Items"/>, this also works when <typeparamref name="TItem"/> is a value type,
+    /// whose placeholders read as <c>default</c>.
+    /// </summary>
+    internal bool IsRowLoaded(int index) => ((ItemsView<TItem>)Items).IsLoaded(index);
+
+    /// <summary>The loaded rows of <see cref="Items"/> with their indices, in index order.</summary>
+    internal IEnumerable<KeyValuePair<int, TItem>> LoadedRows() => ((ItemsView<TItem>)Items).LoadedRows();
 
     internal void MarkPageInFlight(int pageIndex)
     {
@@ -290,6 +303,7 @@ public sealed class InfiniteResource<TItem>
 
     internal bool ApplyPageResult<TCursor>(int pageIndex, Page<TItem, TCursor> page)
     {
+        List<int>? evicted;
         lock (_lock)
         {
             object? nextCursor = page.NextCursor;
@@ -309,8 +323,12 @@ public sealed class InfiniteResource<TItem>
             if (!_hasFetchedFirst && pageIndex == 0) _hasFetchedFirst = true;
             _erroredPage = -1;
 
-            EvictIfOverCapLocked();
+            evicted = EvictIfOverCapLocked();
             RebuildItemsLocked();
+        }
+        if (evicted is not null && _pageEvictedCallback is { } onEvicted)
+        {
+            foreach (var p in evicted) onEvicted(p);
         }
         return true;
     }
@@ -322,6 +340,9 @@ public sealed class InfiniteResource<TItem>
             _pages.Remove(pageIndex);
             _loadState = new LoadState.Error(ex);
             _erroredPage = pageIndex;
+            // The failed page no longer extends the view, or a failed first page would leave a
+            // page of placeholder rows behind.
+            RecomputeHighestInflightEndLocked();
             RebuildItemsLocked();
         }
     }
@@ -373,17 +394,7 @@ public sealed class InfiniteResource<TItem>
                 _lruOrder.Remove(node);
                 _lruNodes.Remove(pageIndex);
             }
-            // Recompute _highestInflightEnd conservatively.
-            int maxEnd = _highestLoadedEnd;
-            foreach (var (idx, s) in _pages)
-            {
-                if (s.Items is null)
-                {
-                    int end = (idx + 1) * _options.PageSize;
-                    if (end > maxEnd) maxEnd = end;
-                }
-            }
-            _highestInflightEnd = maxEnd;
+            RecomputeHighestInflightEndLocked();
             RebuildItemsLocked();
         }
     }
@@ -402,6 +413,21 @@ public sealed class InfiniteResource<TItem>
     }
 
     // ────────── Private helpers ──────────
+
+    // Recompute _highestInflightEnd conservatively from the pages still in flight.
+    private void RecomputeHighestInflightEndLocked()
+    {
+        int maxEnd = _highestLoadedEnd;
+        foreach (var (idx, s) in _pages)
+        {
+            if (s.Items is null)
+            {
+                int end = (idx + 1) * _options.PageSize;
+                if (end > maxEnd) maxEnd = end;
+            }
+        }
+        _highestInflightEnd = maxEnd;
+    }
 
     private int NextPageIndexLocked()
     {
@@ -424,9 +450,11 @@ public sealed class InfiniteResource<TItem>
         }
     }
 
-    private void EvictIfOverCapLocked()
+    // Returns the evicted page indices, or null when none were evicted.
+    private List<int>? EvictIfOverCapLocked()
     {
-        if (_options.MaxLoadedPages is not { } cap) return;
+        if (_options.MaxLoadedPages is not { } cap) return null;
+        List<int>? evicted = null;
         while (_pages.Count > cap && _lruOrder.First is { } oldest)
         {
             int pageIdx = oldest.Value;
@@ -436,8 +464,10 @@ public sealed class InfiniteResource<TItem>
             {
                 _loadedItemCount -= items.Count;
                 _pages.Remove(pageIdx);
+                (evicted ??= new List<int>()).Add(pageIdx);
             }
         }
+        return evicted;
     }
 
     private void RebuildItemsLocked()
@@ -447,27 +477,117 @@ public sealed class InfiniteResource<TItem>
         else if (_loadState is LoadState.EndOfList) desiredLength = _highestLoadedEnd;
         else desiredLength = Math.Max(_highestLoadedEnd, _highestInflightEnd);
 
-        var backing = new TItem?[desiredLength];
+        // A snapshot of the loaded pages, not a row array: a source can report millions of rows
+        // while only a few pages are loaded, and this runs on every page transition.
+        var loaded = new Dictionary<int, IReadOnlyList<TItem>>(_pages.Count);
+        List<(int Start, IReadOnlyList<TItem> Items)>? oversized = null;
         foreach (var (pageIdx, slot) in _pages)
         {
-            if (slot.Items is null) continue;
-            int start = pageIdx * _options.PageSize;
-            for (int i = 0; i < slot.Items.Count && start + i < desiredLength; i++)
-                backing[start + i] = slot.Items[i];
+            if (slot.Items is not { } items) continue;
+            loaded[pageIdx] = items;
+            // A page may carry more rows than the page size (DataGrid's client sort/filter
+            // fallback returns the whole result as page 0); its rows past the page size are
+            // looked up by position.
+            if (items.Count > _options.PageSize)
+                (oversized ??= new()).Add((pageIdx * _options.PageSize, items));
         }
-        Items = new ItemsView<TItem>(backing);
+        Items = new ItemsView<TItem>(desiredLength, _options.PageSize, loaded, oversized);
     }
 
     private readonly record struct PageSlot(IReadOnlyList<TItem>? Items, object? NextCursor = null);
 }
 
-/// <summary>Thin <see cref="IReadOnlyList{T}"/> wrapper so <c>Items</c> swaps atomically.</summary>
+/// <summary>
+/// Immutable <see cref="IReadOnlyList{T}"/> view over a snapshot of the loaded pages, so
+/// <c>Items</c> swaps atomically. Rows of unloaded pages read as <c>default</c>.
+/// </summary>
 internal sealed class ItemsView<T> : IReadOnlyList<T?>
 {
-    private readonly T?[] _items;
-    public ItemsView(T?[] items) { _items = items; }
-    public T? this[int index] => _items[index];
-    public int Count => _items.Length;
-    public IEnumerator<T?> GetEnumerator() => ((IEnumerable<T?>)_items).GetEnumerator();
-    global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => _items.GetEnumerator();
+    private readonly int _count;
+    private readonly int _pageSize;
+    private readonly Dictionary<int, IReadOnlyList<T>> _pages;
+    private readonly List<(int Start, IReadOnlyList<T> Items)>? _oversized;
+
+    public static readonly ItemsView<T> Empty = new(0, 1, new Dictionary<int, IReadOnlyList<T>>(), null);
+
+    public ItemsView(
+        int count, int pageSize, Dictionary<int, IReadOnlyList<T>> pages,
+        List<(int Start, IReadOnlyList<T> Items)>? oversized)
+    {
+        _count = count;
+        _pageSize = pageSize;
+        _pages = pages;
+        _oversized = oversized;
+    }
+
+    public T? this[int index]
+    {
+        get
+        {
+            if ((uint)index >= (uint)_count) throw new ArgumentOutOfRangeException(nameof(index));
+            return TryGet(index, out var item) ? item : default;
+        }
+    }
+
+    public int Count => _count;
+
+    /// <summary>Whether the row at <paramref name="index"/> comes from a loaded page.</summary>
+    public bool IsLoaded(int index) => (uint)index < (uint)_count && TryGet(index, out _);
+
+    private bool TryGet(int index, out T? item)
+    {
+        var pageIndex = index / _pageSize;
+        if (_pages.TryGetValue(pageIndex, out var page))
+        {
+            var offset = index - pageIndex * _pageSize;
+            if (offset < page.Count)
+            {
+                item = page[offset];
+                return true;
+            }
+        }
+        if (_oversized is { } oversized)
+        {
+            foreach (var (start, rows) in oversized)
+            {
+                var offset = index - start;
+                if (offset >= 0 && offset < rows.Count)
+                {
+                    item = rows[offset];
+                    return true;
+                }
+            }
+        }
+        item = default;
+        return false;
+    }
+
+    /// <summary>The loaded rows with their indices, in index order, each index once.</summary>
+    public IEnumerable<KeyValuePair<int, T>> LoadedRows()
+    {
+        var starts = new List<(int Start, IReadOnlyList<T> Items)>(_pages.Count);
+        foreach (var (pageIndex, rows) in _pages)
+            starts.Add((pageIndex * _pageSize, rows));
+        starts.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+
+        var next = 0;
+        foreach (var (start, rows) in starts)
+        {
+            for (int i = Math.Max(next - start, 0); i < rows.Count; i++)
+            {
+                var index = start + i;
+                if (index >= _count) break;
+                yield return new KeyValuePair<int, T>(index, rows[i]);
+                next = index + 1;
+            }
+        }
+    }
+
+    public IEnumerator<T?> GetEnumerator()
+    {
+        for (int i = 0; i < _count; i++)
+            yield return TryGet(i, out var item) ? item : default;
+    }
+
+    global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }

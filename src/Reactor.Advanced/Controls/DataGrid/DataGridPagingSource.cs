@@ -40,7 +40,7 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
 
     public RowKey GetRowKey(T item) => _inner.GetRowKey(item);
 
-    /// <summary>Whether <paramref name="request"/>'s sorts or filters need the client fallback.</summary>
+    /// <summary>Whether these sorts or filters need the client fallback.</summary>
     public bool NeedsClientFallback(IReadOnlyList<SortDescriptor>? sort, IReadOnlyList<FilterDescriptor>? filters)
     {
         var caps = _inner.Capabilities;
