@@ -59,7 +59,11 @@ internal enum SkipEquality
     NotCompared,
 }
 
-/// <summary>How the apply arm decides a field changed (spec 067 §6.6).</summary>
+/// <summary>
+/// How the apply arm decides a field changed (spec 067 §6.6). <see cref="Value"/> uses the skip
+/// gate's own comparison: <c>BrushesEqual</c> for brushes, <c>FontFamiliesEqual</c> for font
+/// families, <c>!=</c> for the rest.
+/// </summary>
 internal enum WriteEquality { Value, Reference }
 
 /// <summary>What <c>ElementPool.CleanElement</c> does to a receiver's DP on pool return (spec 067 §6.2).</summary>

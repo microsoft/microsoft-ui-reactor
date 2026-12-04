@@ -30,6 +30,8 @@ internal static class InteractionStateApplier
     private static InteractionStateTracker? InteractionTrackerOf(object sender)
         => sender is UIElement uie ? Reconciler.GetCompositionState(uie)?.InteractionTracker : null;
 
+    internal static bool HasInteractionTracker(UIElement element) => AnyTrackers && InteractionTrackerOf(element) is not null;
+
     /// <summary>Whether a state's BorderBrush is still the local value, so a normal write would replace it.</summary>
     internal static bool ShowsInteractionBorderBrush(FrameworkElement element)
         => AnyTrackers && InteractionTrackerOf(element) is { BorderBrushOverrideApplied: true } tracker
@@ -39,6 +41,15 @@ internal static class InteractionStateApplier
     internal static bool ShowsInteractionBackground(FrameworkElement element)
         => AnyTrackers && InteractionTrackerOf(element) is { BackgroundOverrideApplied: true } tracker
             && GetBackgroundProperty(element) is { } property && ReferenceEquals(element.ReadLocalValue(property), tracker.ActiveBackground);
+
+    /// <summary>Whether a state's Foreground is still the local value, so a normal write would replace it.</summary>
+    internal static bool ShowsInteractionForeground(FrameworkElement element)
+        => AnyTrackers && InteractionTrackerOf(element) is { ForegroundOverrideApplied: true } tracker
+            && ForegroundModifier.GetProperty(element) is { } property && ReferenceEquals(element.ReadLocalValue(property), tracker.ActiveForeground);
+
+    /// <summary>Whether the state showing now declares no foreground under <paramref name="config"/> (null when the states go away).</summary>
+    internal static bool StateForegroundEnds(UIElement element, InteractionStatesConfig? config)
+        => InteractionTrackerOf(element) is { } tracker && GetStateValues(config, tracker.CurrentState)?.Foreground is null;
 
     // Test-only: drives a hover-in / hover-out transition without synthesizing pointer input.
     internal static void SimulatePointerOverForTests(UIElement uie, bool isOver)
@@ -58,6 +69,8 @@ internal static class InteractionStateApplier
     {
         public InteractionState CurrentState;
         public InteractionStatesConfig Config = null!;
+        // The config whose state values were last put on screen (a transition or a refresh).
+        public InteractionStatesConfig? ShownConfig;
         // Background/Foreground keep the raw local value (DependencyProperty.UnsetValue when there was
         // none) a state restores when it ends, captured when the state first writes over the
         // property. With no local value the property is cleared, so a {ThemeResource} Style
@@ -242,6 +255,36 @@ internal static class InteractionStateApplier
     }
 
     /// <summary>
+    /// After the outermost layer of an update has set the final config: a showing state whose
+    /// Background or BorderBrush changed or was withdrawn shows the new brush (or the normal one) now,
+    /// not at its next transition. A modifier used to rewrite a fresh but equal normal brush on every
+    /// update, which hid this until brushes compared by value (spec 067 Q5). Foreground keeps its
+    /// instance compare on a tracked control, so its normal write still takes over until the next
+    /// transition. Layers on one control share the tracker, so only the final config counts.
+    /// </summary>
+    internal static void RefreshShowingStateBrushes(UIElement uie)
+    {
+        if (uie is not FrameworkElement fe || InteractionTrackerOf(fe) is not { } tracker
+            || tracker.CurrentState == InteractionState.Normal || tracker.ShownConfig is not { } shown
+            || ReferenceEquals(shown, tracker.Config))
+            return;
+        var shownValues = GetStateValues(shown, tracker.CurrentState);
+        var values = GetStateValues(tracker.Config, tracker.CurrentState);
+        tracker.ShownConfig = tracker.Config;
+        // Only the brush whose state value changed: the other may hold a normal brush this update wrote.
+        bool background = !BrushHelper.BrushesEqual(shownValues?.Background, values?.Background);
+        bool borderBrush = !BrushHelper.BrushesEqual(shownValues?.BorderBrush, values?.BorderBrush);
+        // A changed or withdrawn BorderBrush takes as the normal brush whatever replaced the state's this update: a
+        // setter may have written a new one (Background checks that itself).
+        bool preserved = tracker.PreserveUpdatedBorderBrush;
+        if (borderBrush) tracker.PreserveUpdatedBorderBrush = true;
+        if (background || borderBrush)
+            ApplyInteractionBrushes(fe, tracker, values, background, applyForeground: false, applyBorderBrush: borderBrush);
+        // A state brush still shows, so only the recapture above needed the flag.
+        if (borderBrush && values?.BorderBrush is not null) tracker.PreserveUpdatedBorderBrush = preserved;
+    }
+
+    /// <summary>
     /// Removes InteractionStates from an element, unregistering handlers and clearing state.
     /// </summary>
     internal static void ClearInteractionStates(UIElement uie, bool restoreBrushes = false)
@@ -365,6 +408,7 @@ internal static class InteractionStateApplier
         tracker.CurrentState = newState;
 
         var config = tracker.Config;
+        tracker.ShownConfig = config;
         var curve = config.Curve ?? Curve.Ease(200, Easing.Standard);
 
         // Resolve effective state values (Pressed inherits from PointerOver)
@@ -424,18 +468,19 @@ internal static class InteractionStateApplier
     /// again instead of a brush captured earlier that would pin the theme it had then.
     /// <paramref name="values"/> null is the Normal state.
     /// </summary>
-    private static void ApplyInteractionBrushes(FrameworkElement fe, InteractionStateTracker tracker, InteractionStateValues? values)
+    private static void ApplyInteractionBrushes(FrameworkElement fe, InteractionStateTracker tracker, InteractionStateValues? values,
+        bool applyBackground = true, bool applyForeground = true, bool applyBorderBrush = true)
     {
-        var backgroundProperty = GetBackgroundProperty(fe);
+        var backgroundProperty = applyBackground ? GetBackgroundProperty(fe) : null;
         if (backgroundProperty is not null)
             ApplyInteractionBrush(fe, backgroundProperty, values?.Background,
                 ref tracker.NormalBackground, ref tracker.ActiveBackground, ref tracker.BackgroundOverrideApplied);
 
-        if (ForegroundModifier.GetProperty(fe) is { } foregroundProperty)
+        if (applyForeground && ForegroundModifier.GetProperty(fe) is { } foregroundProperty)
             ApplyInteractionBrush(fe, foregroundProperty, values?.Foreground,
                 ref tracker.NormalForeground, ref tracker.ActiveForeground, ref tracker.ForegroundOverrideApplied);
 
-        var borderProperty = GetBorderBrushProperty(fe);
+        var borderProperty = applyBorderBrush ? GetBorderBrushProperty(fe) : null;
         if (borderProperty is not null)
         {
             if (values?.BorderBrush is { } borderBrush)
