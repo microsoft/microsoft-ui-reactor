@@ -1049,5 +1049,56 @@ internal static class DataGridParityFixtures
                     maxPasses: 50, perPassMs: 20));
         }
     }
+
+    /// <summary>
+    /// Pages a fast scroll requested that land after it stopped don't leave the rows in view as
+    /// placeholders, even when there are more of them than <c>DataGridState.MaxLoadedPages</c>.
+    /// </summary>
+    /// <remarks>
+    /// Non-vacuous: each late page evicted the least recently used one, and the pages in view
+    /// were last marked when scrolling stopped, so enough late pages evicted them and nothing
+    /// asked for them again until the next scroll.
+    /// </remarks>
+    internal class LatePagesKeepTheRowsInView(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override TimeSpan FixtureTimeout => TimeSpan.FromSeconds(40);
+
+        public override async Task RunAsync()
+        {
+            var source = new ListBackedSource(CreateItems(20_000), DataSourceCapabilities.ServerCount, delayMs: 1500);
+            DataGridState<ParityItem>? state = null;
+
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var grid = DataGrid(source: source, columns: CreateColumns(), rowHeight: 36).Height(500);
+                return grid with { Props = grid.Props with { OnStateReadyInternal = s => state = s } };
+            });
+            H.Check("LatePages_Mounted",
+                await Harness.WaitFor(() => state is not null && H.FindTextContaining("Emp-000000") is not null,
+                    maxPasses: 150, perPassMs: 20));
+            if (state is null) return;
+
+            var sv = H.FindControl<ScrollViewer>(s => s.Content is ItemsRepeater);
+            H.Check("LatePages_ScrollViewerFound", sv is not null);
+            if (sv is null) return;
+
+            // Request far more pages than the cap, then come back to the top before any lands.
+            var pageRows = state.BlockSize;
+            for (int page = 2; page < 2 + 3 * DataGridState<ParityItem>.MaxLoadedPages; page += 3)
+            {
+                sv.ChangeView(null, (double)page * pageRows * 36.0, null, disableAnimation: true);
+                await Harness.Render(16);
+            }
+            sv.ChangeView(null, 0, null, disableAnimation: true);
+            await Harness.Render(200);
+
+            // Let every late page land, then check the rows in view.
+            await Harness.Render(4000);
+            H.Check("LatePages_RowsInViewShowData",
+                await Harness.WaitFor(() => state.IsItemLoaded(0) && H.FindTextContaining("Emp-000001") is not null,
+                    maxPasses: 150, perPassMs: 20));
+        }
+    }
 }
 

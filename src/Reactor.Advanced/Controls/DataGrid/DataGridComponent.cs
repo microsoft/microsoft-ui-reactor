@@ -230,9 +230,18 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             onRowsArrivedRef.Current = () =>
             {
                 if (dq is not null && IsScrollActive())
+                {
                     DeferRenderToSettle();
-                else
-                    s.RenderDispatchTick = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                    return;
+                }
+                s.RenderDispatchTick = global::System.Diagnostics.Stopwatch.GetTimestamp();
+
+                // Pages requested during a fast scroll can land after it stopped, and each one
+                // that lands can evict the least recently used page past MaxLoadedPages, which
+                // may be one in view. Mark the rows in view as recently used again, which also
+                // reloads any that were evicted; outside the render, since it can fetch.
+                if (dq is not null && s.LastVisibleLast > 0)
+                    dq.TryEnqueue(() => s.EnsureRangeLoaded(s.LastVisibleFirst, s.LastVisibleLast));
             };
 
             stateRef.Current = s;
