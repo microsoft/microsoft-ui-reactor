@@ -158,6 +158,9 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
     // nothing to keep, while losing it means fetching the whole chain again.
     private readonly Dictionary<int, TCursor?> _evictedCursors = new();
 
+    // Test-only (InternalsVisibleTo Reactor.Tests).
+    internal int EvictedCursorCountForTests { get { lock (_gate) return _evictedCursors.Count; } }
+
     /// <summary>
     /// Optional: computes the cursor for an arbitrary page index directly, bypassing the
     /// "wait for page N-1" constraint. Used by <c>UseDataSource</c> to expose the offset
@@ -249,7 +252,10 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
     {
         lock (_gate)
         {
-            _evictedCursors[pageIndex] = nextCursor is TCursor c ? c : default;
+            // An indexed source computes any page's cursor itself, so only a chained one needs
+            // the history.
+            if (CursorFromPageIndex is null)
+                _evictedCursors[pageIndex] = nextCursor is TCursor c ? c : default;
             if (_cache is null) return;
             var key = CacheKeyFor(pageIndex);
             if (!_subscribedKeys.Remove(key)) return;

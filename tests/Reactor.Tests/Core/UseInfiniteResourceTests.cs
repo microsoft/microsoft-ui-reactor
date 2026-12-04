@@ -502,5 +502,22 @@ public class UseInfiniteResourceTests
 
         Assert.Equal(new string?[] { "10" }, fetched);
     }
+
+    [Fact]
+    public void An_Indexed_Source_Keeps_No_Cursor_History_For_Evicted_Pages()
+    {
+        using var state = new InfiniteHookState<int, string>(
+            NewCache(), new InfiniteResourceOptions(PageSize: 10, MaxLoadedPages: 1), "indexed", () => { },
+            new InlineDispatcher());
+        state.SetFetcher(FakeFetcher(1000, 10, reportedTotal: 1000));
+        state.CursorFromPageIndex = i => i == 0 ? null : (i * 10).ToString();
+        state.TransitionToDeps("indexed", Array.Empty<object>());
+        state.KickOffFirstPage();
+
+        for (int p = 1; p < 50; p++) state.Resource.EnsureRange(p * 10, p * 10);
+
+        Assert.True(state.Resource.IsRowLoaded(490));
+        Assert.Equal(0, state.EvictedCursorCountForTests);
+    }
 }
 
