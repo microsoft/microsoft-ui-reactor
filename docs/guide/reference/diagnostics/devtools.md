@@ -6,10 +6,10 @@ Types the developer tools use to start inside an app.
 
 ## `DevtoolsCliOptions`
 
-Parsed result of a `--devtools` / `--preview` invocation. [`DevtoolsCliOptions.Subverb`](#subverb) is `null` when neither flag is present.
+Parsed result of a `--devtools` invocation. [`DevtoolsCliOptions.Subverb`](#subverb) is `null` when the command line has no devtools verb, or when its arguments fail validation.
 
 ```csharp
-public sealed record DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, string? ScreenshotOutputPath, int? McpPort, string? LogLevel, McpTransport Transport, bool UsedDeprecatedPreview, bool PreviewAndDevtoolsConflict, string? ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
+public sealed record DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, string? ScreenshotOutputPath, int? McpPort, string? LogLevel, McpTransport Transport, string? ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
 ```
 
 Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
@@ -18,10 +18,10 @@ Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
 
 #### `DevtoolsCliOptions`
 
-Parsed result of a `--devtools` / `--preview` invocation. [`DevtoolsCliOptions.Subverb`](#subverb) is `null` when neither flag is present.
+Parsed result of a `--devtools` invocation. [`DevtoolsCliOptions.Subverb`](#subverb) is `null` when the command line has no devtools verb, or when its arguments fail validation.
 
 ```csharp
-public DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, string? ScreenshotOutputPath, int? McpPort, string? LogLevel, McpTransport Transport, bool UsedDeprecatedPreview, bool PreviewAndDevtoolsConflict, string? ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
+public DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, string? ScreenshotOutputPath, int? McpPort, string? LogLevel, McpTransport Transport, string? ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
 ```
 
 **Parameters**
@@ -37,8 +37,6 @@ public DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool 
 | `McpPort` | `int?` |  |  |
 | `LogLevel` | `string?` |  |  |
 | `Transport` | [`McpTransport`](#mcptransport) |  |  |
-| `UsedDeprecatedPreview` | `bool` |  |  |
-| `PreviewAndDevtoolsConflict` | `bool` |  |  |
 | `ProjectIdentifier` | `string?` | `null` |  |
 | `LogsDisabled` | `bool` | `false` |  |
 | `LogsCapacityMb` | `int?` | `null` |  |
@@ -126,12 +124,6 @@ public bool LogsDisabled  // get, init
 public int? McpPort  // get, init
 ```
 
-#### `PreviewAndDevtoolsConflict`
-
-```csharp
-public bool PreviewAndDevtoolsConflict  // get, init
-```
-
 #### `ProjectIdentifier`
 
 ```csharp
@@ -154,12 +146,6 @@ public DevtoolsSubverb? Subverb  // get, init
 
 ```csharp
 public McpTransport Transport  // get, init
-```
-
-#### `UsedDeprecatedPreview`
-
-```csharp
-public bool UsedDeprecatedPreview  // get, init
 ```
 
 #### `VsCodeMode`

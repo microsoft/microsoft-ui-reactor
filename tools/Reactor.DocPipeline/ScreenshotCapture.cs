@@ -7,7 +7,7 @@ namespace Microsoft.UI.Reactor.Cli.Docs;
 
 /// <summary>
 /// Captures screenshots of a running Reactor doc app with the winapp UI Automation library.
-/// Launches the app with <c>--preview --vscode</c> so the in-app preview host can switch
+/// Launches the app with <c>--devtools run --vscode</c> so the in-app preview host can switch
 /// between the manifest's components (<c>POST /preview</c>), waits for the startup delay,
 /// then captures the window's client area with Windows Graphics Capture
 /// (<see cref="WinAppCapture"/>).
@@ -571,7 +571,7 @@ internal static class ScreenshotCapture
             $" --width {width.ToString(CultureInfo.InvariantCulture)}" +
             $" --height {height.ToString(CultureInfo.InvariantCulture)}";
 
-        return $"run --project \"{csproj}\" -p:Platform={platform} -- --preview --vscode --fps 5"
+        return $"run --project \"{csproj}\" -p:Platform={platform} -- --devtools run --vscode --fps 5"
              + sizeArgs
              + BuildCaptureOriginArgs(captureOrigin);
     }
