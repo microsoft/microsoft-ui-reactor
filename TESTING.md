@@ -198,8 +198,8 @@ is permitted. See [issue #1053](https://github.com/microsoft/microsoft-ui-reacto
 
 ### Committed index generation and verification
 
-Run generation and verification separately. `Index_IsUpToDate` checks only the primary
-API index; the complete `ApiIndexGeneratorTests` class also checks the plugin copy.
+Run generation and verification separately. `ApiIndexGeneratorTests.Index_IsUpToDate`
+compares both the primary API index and the plugin copy.
 Never run the whole class with `UPDATE_API_INDEX=1`: another test can read stale files
 before the generating test writes them, and xUnit does not guarantee their order.
 
@@ -207,11 +207,11 @@ From the repo root, generate with `mur --regen-api` (both API copies) or
 `dotnet run --project tools/Reactor.SearchIndex` (the Gallery search index), then verify:
 
 ```powershell
-dotnet test tests/Reactor.Tests -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true -e UPDATE_API_INDEX=0 -e UPDATE_SEARCH_INDEX=0 --filter-class "*Tooling.ApiIndexGeneratorTests"
-dotnet test tests/Reactor.Tests -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true -e UPDATE_API_INDEX=0 -e UPDATE_SEARCH_INDEX=0 --filter-class "*Tooling.SearchIndexGeneratorTests"
+dotnet test tests/Reactor.Tests -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true -e UPDATE_API_INDEX=0 --filter-class "*Tooling.ApiIndexGeneratorTests" --filter-method "*Index_IsUpToDate"
+dotnet run --project tools/Reactor.SearchIndex -- --check
 ```
 
-Use `-p:Platform=ARM64` on ARM64. If the SignaturesGen apphost cannot run there, the
+Use `-p:Platform=ARM64` for the API test on ARM64. If the SignaturesGen apphost cannot run there, the
 in-process fallback regenerates both API copies:
 
 ```powershell
@@ -220,11 +220,11 @@ dotnet test tests/Reactor.Tests -p:Platform=ARM64 -p:SkipSignaturesGen=true -p:S
 
 The fallback **intentionally fails after writing**, with "regenerated; verification was
 not performed". Run the separate verification command afterwards; do not connect it with
-`&&` to the expected failure. The legacy `UPDATE_SEARCH_INDEX=1` test path behaves the
-same way. `-e` scopes each switch to the test process, while the explicit `=0` overrides
-any `UPDATE_*` left in the parent PowerShell session. Keep both `Skip*` build properties:
-without them, the build can regenerate an API index before the test gets to compare it.
-The search tool also supports `-- --check`, which returns 1 for a stale index without writing.
+`&&` to the expected failure. `-e` scopes the API update switch to the test process,
+while the explicit `=0` overrides any `UPDATE_API_INDEX` left in the parent PowerShell
+session. Keep both `Skip*` build properties: without them, the build can regenerate an
+API index before the test gets to compare it. The Search index test always compares
+without writing; use its CLI to regenerate.
 
 ### Console-mutating tests need collection isolation
 

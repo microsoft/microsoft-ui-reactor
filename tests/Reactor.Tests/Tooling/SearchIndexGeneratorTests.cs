@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.UI.Reactor.SearchIndex;
@@ -15,8 +14,7 @@ namespace Microsoft.UI.Reactor.Tests.Tooling;
 /// external winui-search CLI fetches. Drives SearchIndexGenerator.Generate(...) in-process
 /// against the gallery source + editorial sidecar and asserts byte-equality with the
 /// committed file, so adding/removing/renaming a control or changing its first sample
-/// snippet fails CI until the index is regenerated. The UPDATE_SEARCH_INDEX=1 arm rewrites
-/// the committed file and deliberately fails, requiring a separate verification run.
+/// snippet fails CI until the index is regenerated with tools/Reactor.SearchIndex.
 ///
 /// The structural/differential facts are written so each one fails if the code it targets
 /// is deleted or no-op'd (extraction, editorial merge, sort, or the header contract).
@@ -48,35 +46,6 @@ public sealed class SearchIndexGeneratorTests
     static ControlEntry Find(IndexRoot root, string id) =>
         root.Controls.FirstOrDefault(c => c.Id == id) ?? throw new Xunit.Sdk.XunitException($"control '{id}' missing from index");
 
-    static string VerifyCommand =>
-        "dotnet test tests/Reactor.Tests -p:Platform=" + (RuntimeInformation.ProcessArchitecture == global::System.Runtime.InteropServices.Architecture.Arm64 ? "ARM64" : "x64") +
-        " -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true -e UPDATE_API_INDEX=0 -e UPDATE_SEARCH_INDEX=0" +
-        " --filter-class \"*Tooling.SearchIndexGeneratorTests\"";
-
-    static void UpdateIndex(byte[] generatedBytes, string path)
-    {
-        File.WriteAllBytes(path, generatedBytes);
-        Assert.Fail("Search index regenerated; verification was not performed. Re-run with update mode disabled:\n  " + VerifyCommand);
-    }
-
-    [Fact]
-    public void Update_WritesBytes_AndRequiresSeparateVerification()
-    {
-        var path = Path.Join(Path.GetTempPath(), "reactor-search-update-" + Guid.NewGuid().ToString("N") + ".json");
-        var generatedBytes = Encoding.UTF8.GetBytes("{\"generated\":true}\n");
-        try
-        {
-            var error = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => UpdateIndex(generatedBytes, path));
-            Assert.Equal(generatedBytes, File.ReadAllBytes(path));
-            Assert.Contains("regenerated; verification was not performed", error.Message);
-            Assert.Contains(VerifyCommand, error.Message);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
-
     // ── The gate ────────────────────────────────────────────────────────────
 
     [Fact]
@@ -84,12 +53,6 @@ public sealed class SearchIndexGeneratorTests
     {
         var generated = Generate().Json;
         var generatedBytes = Encoding.UTF8.GetBytes(generated); // UTF-8, no BOM (GetBytes emits no preamble)
-
-        if (Environment.GetEnvironmentVariable("UPDATE_SEARCH_INDEX") == "1")
-        {
-            UpdateIndex(generatedBytes, CommittedPath());
-            return;
-        }
 
         // Byte comparison (not File.ReadAllText, which would silently strip a stray BOM) — the
         // committed file is fetched raw by the winui-search CLI, so a BOM is a real diff.
@@ -105,7 +68,7 @@ public sealed class SearchIndexGeneratorTests
             throw new Xunit.Sdk.XunitException(
                 "samples/ReactorGallery/reactor-search-index.json is stale (content or BOM/encoding). Regenerate by running:\n" +
                 "  dotnet run --project tools/Reactor.SearchIndex\n" +
-                "Then verify in a separate run with update mode disabled:\n  " + VerifyCommand + "\n" +
+                "Verify without writing:\n  dotnet run --project tools/Reactor.SearchIndex -- --check\n" +
                 detail);
         }
     }

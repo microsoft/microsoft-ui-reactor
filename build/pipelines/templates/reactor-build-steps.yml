@@ -269,7 +269,6 @@ steps:
     - pwsh: |
         dotnet test tests/Reactor.Tests/Reactor.Tests.csproj `
           --no-restore -p:Platform=x64 -p:CI=true --configuration ${{ parameters.configuration }} `
-          -e UPDATE_API_INDEX=0 -e UPDATE_SEARCH_INDEX=0 `
           --filter-not-class "*AnalyzerTests*" `
           --report-trx --results-directory "$(Build.SourcesDirectory)\TestResults"
       displayName: 'Unit tests (Reactor.Tests)'

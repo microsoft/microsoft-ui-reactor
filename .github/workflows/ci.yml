@@ -189,8 +189,7 @@ jobs:
         # `run:` block) so a non-zero exit here fails the job. PowerShell surfaces only
         # the last command's exit code, so a chained failure would be masked whenever a
         # later command succeeds — that hid 14 Devtools failures from PR CI once.
-        # Override test-host update switches too; the Skip* properties only stop build-time regeneration.
-        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-restore -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true -e UPDATE_API_INDEX=0 -e UPDATE_SEARCH_INDEX=0 --hangdump --hangdump-timeout 180s --hangdump-type None
+        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-restore -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true --hangdump --hangdump-timeout 180s --hangdump-type None
 
       - name: Test (Reactor.Advanced.Tests)
         # !cancelled() so this still runs when Reactor.Tests failed above — we want
