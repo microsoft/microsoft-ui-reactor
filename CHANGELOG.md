@@ -469,6 +469,11 @@ Conventions for contributors:
   `LoadState.Error`, and `Retry()` or scrolling back to it requests it again. A failed first page
   also no longer leaves a page of placeholder rows in `InfiniteResource<T>.Items`.
 
+- **`InfiniteResource<T>.Refresh()` keeps the known `TotalCount` while the first page reloads, as
+  documented (issue #1819).** It used to start from an empty list, so a `DataGrid` over an
+  asynchronous observable source showed the loading template on every `DataChanged` and lost its
+  scroll position. The grid now also reloads the rows in view after a refresh.
+
 - **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
   update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an
   unrelated update switched to the record brush. Removing the modifier cleared the property even

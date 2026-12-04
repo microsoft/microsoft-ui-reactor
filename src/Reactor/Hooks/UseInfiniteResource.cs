@@ -487,8 +487,11 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
         // Unsubscribe now; RequestPage re-subscribes each key as its page is requested again.
         UnsubscribeAll();
 
-        // Reset the resource and kick off page 0.
+        // Reset the resource and kick off page 0, keeping the known total (see
+        // InfiniteResource.Refresh) so the list doesn't collapse while it reloads.
+        var previousTotal = Resource.TotalCount;
         Resource = CreateResource();
+        if (previousTotal is { } total) Resource.SeedTotalCount(total);
         _pendingScope?.SetLoading(this, true);
         _rerender();
         RequestPageCore(0);

@@ -292,6 +292,20 @@ public sealed class InfiniteResource<TItem>
     /// <summary>The loaded rows of <see cref="Items"/> with their indices, in index order.</summary>
     internal IEnumerable<KeyValuePair<int, TItem>> LoadedRows() => ((ItemsView<TItem>)Items).LoadedRows();
 
+    /// <summary>
+    /// Starts a refreshed resource with the total its predecessor knew, so a list over it keeps
+    /// its extent (and scroll position) while the first page reloads, as <see cref="Refresh"/>
+    /// promises. The first page's own total replaces it.
+    /// </summary>
+    internal void SeedTotalCount(int totalCount)
+    {
+        lock (_lock)
+        {
+            _totalCount = totalCount;
+            RebuildItemsLocked();
+        }
+    }
+
     internal void MarkPageInFlight(int pageIndex)
     {
         lock (_lock) MarkPageInFlightLocked(pageIndex);

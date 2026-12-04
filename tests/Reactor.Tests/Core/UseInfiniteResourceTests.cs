@@ -427,5 +427,35 @@ public class UseInfiniteResourceTests
 
         Assert.Equal("new-0", resource.Items[0]);
     }
+
+    [Fact]
+    public void Refresh_Keeps_The_Total_While_The_First_Page_Reloads()
+    {
+        var cache = NewCache();
+        var ctx = new RenderContext();
+        ctx.BeginRender(() => { });
+        var gate = new TaskCompletionSource<Page<int, string>>();
+        var calls = 0;
+        Func<string?, CancellationToken, Task<Page<int, string>>> fetcher = (_, _) =>
+            ++calls == 1
+                ? Task.FromResult(new Page<int, string>(Enumerable.Range(0, 10).ToList(), "10", 100))
+                : gate.Task;
+        var resource = ctx.UseInfiniteResource(fetcher, cache, Array.Empty<object>(),
+            new InfiniteResourceOptions(PageSize: 10), new InlineDispatcher());
+
+        resource.Refresh();
+        ctx.BeginRender(() => { });
+        resource = ctx.UseInfiniteResource(fetcher, cache, Array.Empty<object>(),
+            new InfiniteResourceOptions(PageSize: 10), new InlineDispatcher());
+
+        Assert.IsType<LoadState.Loading>(resource.LoadState);
+        Assert.Equal(100, resource.TotalCount);
+        Assert.Equal(100, resource.Items.Count);
+        Assert.False(resource.IsRowLoaded(0));
+
+        gate.SetResult(new Page<int, string>(Enumerable.Range(0, 10).ToList(), "10", 80));
+        Assert.Equal(80, resource.TotalCount);
+        Assert.True(resource.IsRowLoaded(0));
+    }
 }
 

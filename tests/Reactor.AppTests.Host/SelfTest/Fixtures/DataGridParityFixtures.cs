@@ -751,10 +751,10 @@ internal static class DataGridParityFixtures
     }
 
     /// <summary>A source the test can sort, filter and raise <c>DataChanged</c> on.</summary>
-    private sealed class ObservableListBackedSource(List<ParityItem> items, DataSourceCapabilities caps)
+    private sealed class ObservableListBackedSource(List<ParityItem> items, DataSourceCapabilities caps, int delayMs = 0)
         : IObservableDataSource<ParityItem>
     {
-        private readonly ListBackedSource _inner = new(items, caps);
+        private readonly ListBackedSource _inner = new(items, caps, delayMs);
         public List<ParityItem> Items => _inner.Items;
         public event EventHandler? DataChanged;
         public void RaiseDataChanged() => DataChanged?.Invoke(this, EventArgs.Empty);
@@ -972,6 +972,56 @@ internal static class DataGridParityFixtures
             H.Check("ChangeAfterScroll_ChangedRowShown",
                 await Harness.WaitFor(() => H.FindTextContaining("Emp-000152-changed") is not null,
                     maxPasses: 50, perPassMs: 20));
+        }
+    }
+
+    /// <summary>
+    /// A data change from a source that loads asynchronously keeps the grid where the user
+    /// scrolled and reloads the rows in view.
+    /// </summary>
+    /// <remarks>
+    /// Non-vacuous: the refreshed resource started with no total, so the grid reported zero rows
+    /// and swapped the list for the loading template, which dropped its scroll position; and only
+    /// the first page was requested again, so rows in view stayed placeholders.
+    /// </remarks>
+    internal class ObservableRefreshKeepsScrollPosition(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override TimeSpan FixtureTimeout => TimeSpan.FromSeconds(30);
+
+        public override async Task RunAsync()
+        {
+            var source = new ObservableListBackedSource(CreateItems(5_000), DataSourceCapabilities.ServerCount, delayMs: 60);
+            DataGridState<ParityItem>? state = null;
+
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var grid = DataGrid(source: source, columns: CreateColumns(), rowHeight: 36).Height(500);
+                return grid with { Props = grid.Props with { OnStateReadyInternal = s => state = s } };
+            });
+            H.Check("RefreshScroll_Mounted",
+                await Harness.WaitFor(() => state is not null && H.FindTextContaining("Emp-000000") is not null,
+                    maxPasses: 50, perPassMs: 20));
+            if (state is null) return;
+
+            var sv = H.FindControl<ScrollViewer>(s => s.Content is ItemsRepeater);
+            H.Check("RefreshScroll_ScrollViewerFound", sv is not null);
+            if (sv is null) return;
+            sv.ChangeView(null, 3000 * 36, null, disableAnimation: true);
+            H.Check("RefreshScroll_ScrolledRowsShown",
+                await Harness.WaitFor(() => H.FindTextContaining("Emp-003003") is not null, maxPasses: 75, perPassMs: 20));
+            await Harness.Render(300);
+            var offset = sv.VerticalOffset;
+
+            source.Items[3003] = source.Items[3003] with { Name = "Emp-003003-changed" };
+            source.RaiseDataChanged();
+
+            H.Check("RefreshScroll_ChangedRowShown",
+                await Harness.WaitFor(() => H.FindTextContaining("Emp-003003-changed") is not null,
+                    maxPasses: 100, perPassMs: 20));
+            var current = H.FindControl<ScrollViewer>(s => s.Content is ItemsRepeater);
+            H.Check($"RefreshScroll_PositionKept (before={offset:F0}, after={current?.VerticalOffset:F0})",
+                current is not null && Math.Abs(current.VerticalOffset - offset) < 36 * 5);
         }
     }
 }

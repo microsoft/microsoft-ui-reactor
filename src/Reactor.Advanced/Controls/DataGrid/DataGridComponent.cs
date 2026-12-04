@@ -334,6 +334,16 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         // state reads data from this resource in its accessors.
         state.SetHookResource(resource);
 
+        // A new resource starts with only its first page requested. After a refresh it keeps the
+        // old extent, so the list stays where the user scrolled; ask for the rows in view again,
+        // since no scroll event will. For a new query the list starts over at the top and this
+        // is clamped to the first page.
+        UseEffect(() =>
+        {
+            if (state.LastVisibleLast > 0)
+                state.EnsureRangeLoaded(state.LastVisibleFirst, state.LastVisibleLast);
+        }, resource);
+
         // The resource swaps its Items view whenever a page lands, so a new view means the hook
         // re-rendered with new rows.
         var lastItemsRef = UseRef<object?>(null);
