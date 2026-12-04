@@ -329,6 +329,10 @@ internal static class HostIdleAndThemeResourceFixtures
                         TreeView(treeNodes),
                         // Not memoized: the DSL builds fresh but equivalent node arrays every render.
                         TreeView(new TreeViewNodeData("FreshRoot", [new TreeViewNodeData("FreshChild")])),
+                        // Node text read from the resource during Render: the refresh changes the
+                        // tree's shape, so it has to rebuild rather than keep the old nodes.
+                        TreeView(new TreeViewNodeData(ThemeRef.Resolve(AppKey, isDark: false) is SolidColorBrush { Color: var shapeColor }
+                            && shapeColor == Colors.Red ? "ShapeRed" : "ShapeNotRed")),
                         LazyVStack(lazyItems, static s => s,
                             static (_, _) => TextBlock("LazyProbe").Foreground(Theme.Ref(AppKey))));
                 });
@@ -380,6 +384,7 @@ internal static class HostIdleAndThemeResourceFixtures
                     H.Check($"ThemeMemo_{probe}RerenderAloneIsStale", ProbeColor(target, probe) == Colors.Red, $"color={ProbeColor(target, probe)}");
                 H.Check("ThemeMemo_ListItemRerenderAloneIsStale", ListItemColor(target) == Colors.Red, $"color={ListItemColor(target)}");
                 H.Check("ThemeMemo_GapItemRerenderAloneIsStale", ListItemColor(target, "GapItemProbe") == Colors.Red);
+                H.Check("ThemeMemo_TreeShapeRerenderAloneIsStale", FindTreeView(target, "ShapeRed") is not null);
 
                 await Task.Run(Theme.NotifyResourcesChanged);
                 await host.WaitForIdleAsync();
@@ -398,6 +403,8 @@ internal static class HostIdleAndThemeResourceFixtures
                 H.Check("ThemeMemo_MarginNestedKeepsModifiers", AncestorMargin(FindText(target, "MarginNestedProbe"), new Thickness(13)));
                 H.Check("ThemeMemo_TreeViewNodesKept", NodeKept(treeView, rootNode), DescribeNode(treeView, rootNode));
                 H.Check("ThemeMemo_FreshTreeViewNodesKept", NodeKept(freshTreeView, freshRoot), DescribeNode(freshTreeView, freshRoot));
+                H.Check("ThemeMemo_TreeShapeChangeRebuilt",
+                    FindTreeView(target, "ShapeNotRed") is not null && FindTreeView(target, "ShapeRed") is null);
                 H.Check("ThemeMemo_ListViewSelectionKept", listView?.SelectedIndex == 1, $"selected={listView?.SelectedIndex}");
 
                 // A second edit, notified from the UI thread: the call is repeatable.

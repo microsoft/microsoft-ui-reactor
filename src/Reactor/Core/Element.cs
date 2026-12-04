@@ -6531,7 +6531,11 @@ public record TemplatedTreeViewElement<T>(
     public Action<T>? OnItemInvoked { get; init; }
     /// <summary>Invoked with the developer's <c>T</c> just before a node expands.</summary>
     public Action<T>? OnExpanding { get; init; }
-    /// <summary>Per-item initial-expansion selector. Defaults to collapsed.</summary>
+    /// <summary>
+    /// Per-item expansion selector. Defaults to collapsed. A node takes the declared value when
+    /// it is created, and again whenever the declared value for its item changes. Otherwise
+    /// the user's own expansion is kept across re-renders.
+    /// </summary>
     public Func<T, bool>? IsExpanded { get; init; }
     public TreeViewSelectionMode SelectionMode { get; init; } = TreeViewSelectionMode.Single;
     public bool CanDragItems { get; init; }

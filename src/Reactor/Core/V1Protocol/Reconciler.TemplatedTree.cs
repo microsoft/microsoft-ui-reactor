@@ -298,8 +298,11 @@ public sealed partial class Reconciler
                 // hand back the current T (value-type T is boxed fresh).
                 node.Content = newItem;
 
+                // The selector declares a node's expansion. Write it only when the declared
+                // value changed, so a node the user expanded or collapsed keeps that state
+                // across re-renders and resource refreshes.
                 bool expanded = newEl.GetIsExpanded(newItem);
-                if (node.IsExpanded != expanded)
+                if (expanded != oldEl.GetIsExpanded(match.OldItem) && node.IsExpanded != expanded)
                 {
                     node.IsExpanded = expanded;
                     CountPerfChanges();

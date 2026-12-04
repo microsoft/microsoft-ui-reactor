@@ -28,6 +28,10 @@ Conventions for contributors:
 
 ### Added
 
+- **`TreeView<T>` takes `.Set(...)` (issue #1819).** `TreeView<T>(...).Set(tv => ...)` configures
+  the native `TreeView` on mount and on every update, as `ListView<T>`, `GridView<T>` and the
+  node-mode `TreeView` already do.
+
 - **Generated wrappers of `ButtonBase`-derived controls take a Reactor `Command` (spec 058 §8.5,
   issue #1793).** `[GenerateReactorWrapper]` on a control such as the Toolkit `SettingsCard` now
   surfaces `Command? Command`, a `command:` factory parameter and a `.Command(cmd)` modifier. A click runs the command (an
@@ -162,6 +166,12 @@ Conventions for contributors:
   described in `docs/_pipeline/ai-author-skill.md` (PR #1692).
 
 ### Changed
+
+- **`TreeView<T>` keeps the nodes a user expanded or collapsed across re-renders (issue #1819).**
+  The `IsExpanded` selector is written to a node when the node is created, and again only when
+  the value it declares for that item changes. Before, every update wrote it back, so any
+  re-render or `Theme.NotifyResourcesChanged` collapsed what the user had expanded. To drive
+  expansion from state, change what the selector returns for that item.
 
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
@@ -392,10 +402,13 @@ Conventions for contributors:
   (the fix for #447), and nodes that used it rendered blank once WinUI recycled their
   containers. For rich node content, use the typed
   `TreeView<T>(items, keySelector, childrenSelector, viewBuilder)`, where `viewBuilder` returns
-  each node's element and can `switch` on the item for different node shapes. Its
-  `IsExpanded`, `OnItemInvoked`, `OnExpanding`, `SelectionMode`, `CanDragItems`, `AllowDrop`
-  and `CanReorderItems` match the node-mode ones, and its callbacks hand back your own item.
-  Text trees built with `TreeView(TreeNode(...))` work as before.
+  each node's element and can `switch` on the item for different node shapes. `OnItemInvoked`,
+  `OnExpanding`, `SelectionMode`, `CanDragItems`, `AllowDrop`, `CanReorderItems` and `.Set(...)`
+  match the node-mode ones, and the callbacks hand back your own item. A node's `IsExpanded`
+  becomes a selector on the tree, `with { IsExpanded = item => ... }`. Node views mount when
+  WinUI realizes their rows and unmount when the rows are recycled, as in `ListView<T>`, so an
+  effect that has to run for collapsed nodes belongs in the component that owns the tree. Text
+  trees built with `TreeView(TreeNode(...))` work as before.
 
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:

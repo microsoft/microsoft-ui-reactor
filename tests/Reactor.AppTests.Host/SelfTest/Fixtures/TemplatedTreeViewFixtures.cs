@@ -748,4 +748,123 @@ internal static class TemplatedTreeViewFixtures
                     && H.FindTextContaining("rightfile.txt") is not null));
         }
     }
+
+    // ── 15. .Set(...) runs on mount and again on every update ─────────────
+    internal class SetAppliesOnMountAndUpdate(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                return VStack(
+                    Button("SetFlip", () => set(1)),
+                    TreeView(SampleTree(),
+                        keySelector: n => n.Id,
+                        childrenSelector: ChildrenOf,
+                        viewBuilder: BuildNodeView)
+                        .Set(tv => tv.MinWidth = phase == 0 ? 101 : 202)
+                );
+            });
+
+            await Harness.Render();
+            var tv = H.FindControl<WinXC.TreeView>(_ => true);
+            H.Check("TTV_Set_AppliedOnMount", tv?.MinWidth == 101, $"minWidth={tv?.MinWidth}");
+            if (tv is null) return;
+
+            H.ClickButton("SetFlip");
+            await Harness.Render();
+            H.Check("TTV_Set_ReappliedOnUpdate", tv.MinWidth == 202, $"minWidth={tv.MinWidth}");
+        }
+    }
+
+    // ── 16. A node the user expanded stays expanded across re-renders ─────
+    // The selector is written only when its declared value changes, so a re-render
+    // that declares the same value leaves the user's expansion alone.
+    internal class UserExpansionSurvivesRerender(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, set) = ctx.UseState(0);
+                return VStack(
+                    Button("Rerender", () => set(1)),
+                    Button("ExpandPics", () => set(2)),
+                    Button("CollapsePics", () => set(3)),
+                    TextBlock($"phase:{phase}"),
+                    TreeView(SampleTree(),
+                        keySelector: n => n.Id,
+                        childrenSelector: ChildrenOf,
+                        viewBuilder: BuildNodeView)
+                        with { IsExpanded = n => phase == 2 && n.Id == "pics" }
+                );
+            });
+
+            await Harness.Render();
+            var tv = H.FindControl<WinXC.TreeView>(_ => true);
+            H.Check("TTV_UserExpand_TreeFound", tv is { RootNodes.Count: 2 });
+            if (tv is not { RootNodes.Count: 2 }) return;
+            var docs = tv.RootNodes[0];
+            var pics = tv.RootNodes[1];
+            H.Check("TTV_UserExpand_InitiallyCollapsed", !docs.IsExpanded && !pics.IsExpanded);
+
+            docs.IsExpanded = true;
+            await Harness.Render();
+
+            H.ClickButton("Rerender");
+            H.Check("TTV_UserExpand_Rerendered", await WaitFor(() => H.FindText("phase:1") is not null));
+            H.Check("TTV_UserExpand_KeptAcrossRerender",
+                ReferenceEquals(tv.RootNodes[0], docs) && docs.IsExpanded, $"expanded={docs.IsExpanded}");
+
+            H.ClickButton("ExpandPics");
+            H.Check("TTV_UserExpand_ExpandDeclared", await WaitFor(() => H.FindText("phase:2") is not null));
+            H.Check("TTV_UserExpand_DeclaredExpandApplied", pics.IsExpanded);
+            H.Check("TTV_UserExpand_UnchangedDeclarationKeepsUserState", docs.IsExpanded);
+
+            H.ClickButton("CollapsePics");
+            H.Check("TTV_UserExpand_CollapseDeclared", await WaitFor(() => H.FindText("phase:3") is not null));
+            H.Check("TTV_UserExpand_DeclaredCollapseApplied", !pics.IsExpanded);
+        }
+    }
+
+    // ── 17. A resource refresh keeps the user's expansion ─────────────────
+    // Theme.NotifyResourcesChanged updates every element, so the tree's update runs
+    // even though nothing the app declared changed.
+    internal class UserExpansionSurvivesResourceRefresh(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            int views = 0;
+            var host = H.CreateHost();
+            using var isolation = ThemeResourceListeners.IsolateForTest(host);
+            host.Mount(_ =>
+                TreeView(SampleTree(),
+                    keySelector: n => n.Id,
+                    childrenSelector: ChildrenOf,
+                    viewBuilder: n => { views++; return BuildNodeView(n); })
+                    with { IsExpanded = _ => false }
+            );
+
+            await Harness.Render();
+            var tv = H.FindControl<WinXC.TreeView>(_ => true);
+            H.Check("TTV_RefreshExpand_TreeFound", tv is { RootNodes.Count: 2 });
+            if (tv is not { RootNodes.Count: 2 }) return;
+            var docs = tv.RootNodes[0];
+
+            docs.IsExpanded = true;
+            H.Check("TTV_RefreshExpand_ChildRealized",
+                await WaitFor(() => H.FindTextContaining("readme.md") is not null));
+
+            int viewsBefore = views;
+            Theme.NotifyResourcesChanged();
+            // The refresh rebuilds the realized node views, which shows it reached this tree.
+            H.Check("TTV_RefreshExpand_RefreshReachedTree", await WaitFor(() => views > viewsBefore),
+                $"views={views} before={viewsBefore}");
+            H.Check("TTV_RefreshExpand_KeptExpanded",
+                ReferenceEquals(tv.RootNodes[0], docs) && docs.IsExpanded, $"expanded={docs.IsExpanded}");
+        }
+    }
 }
