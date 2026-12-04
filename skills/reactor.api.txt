@@ -4757,8 +4757,6 @@ event EventHandler RightClick
 AppWindow AppWindow { get; }
 ReactorHost Host { get; }
 TaskbarItem TaskbarItem { get; }
-TaskbarOverlay Overlay { get; }
-TaskbarProgress Progress { get; }
 ValueTuple<double, double> Position { get; }
 Window NativeWindow { get; }
 WindowKey? Key { get; }
@@ -4773,7 +4771,6 @@ uint Dpi { get; }
 Activate() → void
 BeginDragMove() → void
 CenterOnScreen() → void
-ClearThumbnailToolbar() → void
 Close() → void
 Dispose() → void
 Hide() → void
@@ -4786,7 +4783,6 @@ SetNoActivate(bool noActivate) → void
 SetOpacity(double opacity) → void
 SetPosition(double x, double y) → void
 SetSize(double width, double height) → void
-SetThumbnailToolbar(IReadOnlyList<ThumbnailToolbarButton> buttons) → void
 Show() → void
 Update(WindowSpec next) → void
 event EventHandler Activated

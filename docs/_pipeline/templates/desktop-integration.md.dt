@@ -109,21 +109,23 @@ Caveats:
 
 ## Taskbar integration
 
-`TaskbarItem` groups the per-window taskbar features while keeping the older
-shortcuts on `ReactorWindow` for compatibility. The jump list is the one
-taskbar surface that is *not* on `TaskbarItem`, because it is per-process
-rather than per-window — see [Jump list](#jump-list) below.
+`ReactorWindow.TaskbarItem` holds the per-window taskbar features. It's
+allocated on first use, as is each feature on it, so a window that never
+touches the taskbar doesn't initialise the shell's taskbar COM object. The
+jump list is the one taskbar surface that is *not* on `TaskbarItem`, because
+it is per-process rather than per-window — see [Jump list](#jump-list) below.
 
 ```csharp snippet="windows/taskbar"
 ```
 
-Facade members:
+Members:
 
-- `Progress` — same instance as `ReactorWindow.Progress`.
-- `Overlay` — same instance as `ReactorWindow.Overlay`.
+- `Progress` — the taskbar progress indicator (`State`, `Value`, `Clear()`).
+- `Overlay` — the overlay badge icon and its accessible description.
 - `Description` — forwards to `ITaskbarList3.SetThumbnailTooltip`.
-- `SetThumbnailToolbar` / `ClearThumbnailToolbar` — same toolbar pipeline as the
-  `ReactorWindow` shortcut methods.
+- `SetThumbnailToolbar` / `ClearThumbnailToolbar` — the thumbnail toolbar
+  buttons. Clicks arrive through the window's message loop and run `OnClick`
+  on the UI thread.
 
 Caveats:
 
