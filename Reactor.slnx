@@ -6,6 +6,12 @@
   <Folder Name="/perf_bench/">
     <Project Path="tests/perf_bench/PerfBench.Shared/PerfBench.Shared.csproj" />
   </Folder>
+  <Folder Name="/perf_bench/BrushWrite/">
+    <Project Path="tests/perf_bench/PerfBench.BrushWrite/BrushWrite.Reactor.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+  </Folder>
   <Folder Name="/perf_bench/ControlModel/">
     <Project Path="tests/perf_bench/PerfBench.ControlModel/PerfBench.ControlModel.csproj">
       <Platform Solution="*|ARM64" Project="ARM64" />

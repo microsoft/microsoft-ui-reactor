@@ -163,6 +163,24 @@ Conventions for contributors:
 
 ### Changed
 
+- **Modifier brushes and font families are compared by value before they're written (spec 067 §6.6,
+  §13 Q5).** `.Background()`, `.BorderBrush()`, `.Foreground()` and `.FontFamily()` used to write a
+  fresh brush or font family every time an element updated for another reason, even when the colour
+  or family was the same, which marked the control for redraw. That hit any element declaring a hex
+  or named colour string (`.Foreground("Red")` allocates a new brush per render) or a new
+  `SolidColorBrush`. Now an equal solid-colour brush or font family is skipped, and the control
+  keeps the instance it already has, so to change a brush in place mutate the one on the control or
+  declare a different value. Gradient and other brushes still compare by instance, and so does the
+  foreground of a control with `.InteractionStates()`. On a 4,800-cell grid whose updates leave the
+  colours alone, updates per second rose 5% when the text changed and 156% when only an automation
+  id did, and they didn't change when every colour changed. A `TextBlock`'s `.FontFamily(family)`
+  modifier now also wins over its record `FontFamily` on every update, as it already did at mount,
+  and removing the modifier shows the record font again. A modifier a flyout declares on its target
+  now wins over the target's record `Background` or `BorderBrush` (Border, Canvas), `Foreground`
+  (RichTextBlock) or `FontFamily` (TextBlock) on every update too, and when the flyout drops that
+  modifier the target's record shows again instead of the property being cleared. When an update
+  changes or removes the `Background` or `BorderBrush` of an interaction state that is showing, the
+  new brush (or the normal one) shows right away instead of at the next pointer change.
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
   **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`
