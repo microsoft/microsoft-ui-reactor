@@ -152,9 +152,15 @@ public sealed class InfiniteResource<TItem>
                 if (slot.Items is { } loaded)
                 {
                     int offset = index - pageIndex * _options.PageSize;
-                    if (offset >= 0 && offset < loaded.Count) result = loaded[offset];
+                    if (offset >= 0 && offset < loaded.Count) return loaded[offset];
                 }
-                // else: in-flight → placeholder
+                // In flight or short: a page larger than the page size may still hold the row,
+                // as the Items view would show it; otherwise it's a placeholder.
+                if (TryFindCoveringPageLocked(index, index, out var holder))
+                {
+                    TouchLru(holder);
+                    return _pages[holder].Items![index - holder * _options.PageSize];
+                }
                 return result;
             }
 
@@ -204,7 +210,9 @@ public sealed class InfiniteResource<TItem>
                     TouchLru(p);
                 }
                 else if (TryFindCoveringPageLocked(
-                    p * _options.PageSize, Math.Min((p + 1) * _options.PageSize, Items.Count) - 1, out var covering))
+                    Math.Max(p * _options.PageSize, firstIndex),
+                    Math.Min((p + 1) * _options.PageSize - 1, lastIndex),
+                    out var covering))
                 {
                     // A page larger than the page size already holds these rows; asking the
                     // source for them again would only fetch a slice of what is loaded.
@@ -489,18 +497,31 @@ public sealed class InfiniteResource<TItem>
     private List<int>? EvictIfOverCapLocked()
     {
         if (_options.MaxLoadedPages is not { } cap) return null;
-        List<int>? evicted = null;
-        while (_pages.Count > cap && _lruOrder.First is { } oldest)
+
+        // Only loaded pages count toward the cap; a page still in flight holds no rows, and
+        // evicting a loaded page to make room for it would drop rows that just arrived.
+        int loaded = 0;
+        foreach (var slot in _pages.Values)
         {
-            int pageIdx = oldest.Value;
-            _lruOrder.RemoveFirst();
-            _lruNodes.Remove(pageIdx);
+            if (slot.Items is not null) loaded++;
+        }
+
+        List<int>? evicted = null;
+        var node = _lruOrder.First;
+        while (loaded > cap && node is not null)
+        {
+            var next = node.Next;
+            int pageIdx = node.Value;
             if (_pages.TryGetValue(pageIdx, out var slot) && slot.Items is { } items)
             {
+                _lruOrder.Remove(node);
+                _lruNodes.Remove(pageIdx);
                 _loadedItemCount -= items.Count;
                 _pages.Remove(pageIdx);
+                loaded--;
                 (evicted ??= new List<int>()).Add(pageIdx);
             }
+            node = next;
         }
         return evicted;
     }

@@ -502,5 +502,49 @@ public class InfiniteResourceTests
 
         Assert.Empty(requested);
     }
+
+    [Fact]
+    public void EnsureRange_Requests_Rows_Past_An_Oversized_Page_When_The_Total_Is_Unknown()
+    {
+        var requested = new List<int>();
+        var resource = new InfiniteResource<int>(new InfiniteResourceOptions(PageSize: 10));
+        resource.BindCallbacks(requested.Add, () => { });
+        resource.ApplyPageResult(0, new Page<int, string>(Enumerable.Range(0, 25).ToList(), "25"));
+
+        resource.EnsureRange(25, 25);
+
+        Assert.Equal(new[] { 2 }, requested);
+    }
+
+    [Fact]
+    public void ItemAt_Reads_A_Row_An_Oversized_Page_Holds_While_Its_Own_Page_Is_In_Flight()
+    {
+        var resource = new InfiniteResource<int>(new InfiniteResourceOptions(PageSize: 10));
+        resource.BindCallbacks(_ => { }, () => { });
+        resource.MarkPageInFlight(0);
+        resource.MarkPageInFlight(1);
+        resource.ApplyPageResult(0, new Page<int, string>(Enumerable.Range(100, 25).ToList(), null, TotalCount: 25));
+
+        Assert.Equal(115, resource.Items[15]);
+        Assert.Equal(115, resource.ItemAt(15));
+    }
+
+    [Fact]
+    public void Pages_In_Flight_Do_Not_Count_Toward_MaxLoadedPages()
+    {
+        var resource = new InfiniteResource<string>(new InfiniteResourceOptions(PageSize: 1, MaxLoadedPages: 2));
+        resource.BindCallbacks(_ => { }, () => { });
+        for (int p = 0; p < 5; p++) resource.MarkPageInFlight(p);
+
+        resource.ApplyPageResult(0, new Page<string, string>(new[] { "a" }, "1", TotalCount: 5));
+        resource.ApplyPageResult(1, new Page<string, string>(new[] { "b" }, "2", TotalCount: 5));
+
+        Assert.True(resource.IsRowLoaded(0));
+        Assert.True(resource.IsRowLoaded(1));
+
+        resource.ApplyPageResult(2, new Page<string, string>(new[] { "c" }, "3", TotalCount: 5));
+        Assert.False(resource.IsRowLoaded(0));
+        Assert.True(resource.IsRowLoaded(2));
+    }
 }
 
