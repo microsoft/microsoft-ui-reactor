@@ -346,6 +346,12 @@ public sealed partial class ReactorWindow : IDisposable
         }
     }
 
+    /// <summary>
+    /// The taskbar item if <see cref="TaskbarItem"/> has been read, without allocating
+    /// it. Used by the message pump and dispose chain.
+    /// </summary>
+    internal TaskbarItem? TaskbarItemIfCreated => Volatile.Read(ref _taskbarItem);
+
     /// <summary>Per-window DPI in raw units (96, 120, 144, 192, ...). Phase 2 makes this observable.</summary>
     public uint Dpi
     {
@@ -1498,7 +1504,7 @@ public sealed partial class ReactorWindow : IDisposable
                     // notification code (0 for thumb buttons, but we don't
                     // filter on it — non-thumb commands are just ignored when
                     // the iId doesn't match a slot). (spec 036 §11.5)
-                    var taskbarItem = Volatile.Read(ref _taskbarItem);
+                    var taskbarItem = TaskbarItemIfCreated;
                     if (taskbarItem is null) break;
                     var slot = (uint)(args.WParam & 0xFFFF);
                     if (taskbarItem.TryDispatchThumbnailClick(slot))
@@ -3531,7 +3537,7 @@ public sealed partial class ReactorWindow : IDisposable
                     // Release thumbnail-toolbar HICONs and clear the
                     // click-dispatch map so a late WM_COMMAND can't reach
                     // freed handlers. (spec 036 §11.5)
-                    Volatile.Read(ref _taskbarItem)?.ReleaseThumbnailToolbar();
+                    TaskbarItemIfCreated?.ReleaseThumbnailToolbar();
                 }
             }
         }

@@ -147,4 +147,10 @@ public sealed class TaskbarItem
     /// </summary>
     internal void ReleaseThumbnailToolbar()
         => Volatile.Read(ref _thumbnailToolbar)?.Dispose();
+
+    // Test-only accessors (InternalsVisibleTo Reactor.AppTests.Host): read the lazy
+    // fields without allocating them.
+    internal TaskbarProgress? ProgressIfCreated => Volatile.Read(ref _progress);
+    internal TaskbarOverlay? OverlayIfCreated => Volatile.Read(ref _overlay);
+    internal ThumbnailToolbarState? ThumbnailToolbarIfCreated => Volatile.Read(ref _thumbnailToolbar);
 }

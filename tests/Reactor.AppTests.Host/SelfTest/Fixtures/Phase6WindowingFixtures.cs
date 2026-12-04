@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Reactor.Core;
@@ -72,13 +71,13 @@ internal static class Phase6WindowingFixtures
             {
                 // Lazy allocation: an app that never touches the taskbar allocates nothing,
                 // and reading TaskbarItem allocates none of the features on it.
-                H.Check("TaskbarItem_Lazy_NotAllocatedOnOpen", WindowTaskbarItem(win) is null);
+                H.Check("TaskbarItem_Lazy_NotAllocatedOnOpen", win.TaskbarItemIfCreated is null);
 
                 var item = win.TaskbarItem;
                 H.Check("TaskbarItem_SameInstance", ReferenceEquals(item, win.TaskbarItem));
-                H.Check("TaskbarItem_Lazy_ProgressNotAllocated", ItemProgress(item) is null);
-                H.Check("TaskbarItem_Lazy_OverlayNotAllocated", ItemOverlay(item) is null);
-                H.Check("TaskbarItem_Lazy_ToolbarNotAllocated", ItemToolbar(item) is null);
+                H.Check("TaskbarItem_Lazy_ProgressNotAllocated", item.ProgressIfCreated is null);
+                H.Check("TaskbarItem_Lazy_OverlayNotAllocated", item.OverlayIfCreated is null);
+                H.Check("TaskbarItem_Lazy_ToolbarNotAllocated", item.ThumbnailToolbarIfCreated is null);
 
                 H.Check("TaskbarItem_Progress_SameInstance", ReferenceEquals(item.Progress, item.Progress));
                 H.Check("TaskbarItem_Overlay_SameInstance", ReferenceEquals(item.Overlay, item.Overlay));
@@ -118,26 +117,37 @@ internal static class Phase6WindowingFixtures
             var item = win.TaskbarItem;
             var hwnd = win.Hwnd;
             int aClicks = 0, bClicks = 0;
-            bool accepted = false;
             try
             {
                 var btnA = new ThumbnailToolbarButton("a", WindowIcon.FromPath("nonexistent.ico"), "A", () => aClicks++);
                 var btnB = new ThumbnailToolbarButton("b", WindowIcon.FromPath("nonexistent.ico"), "B", () => bClicks++);
-                item.SetThumbnailToolbar(new[] { btnA, btnB });
 
-                // The click map is only populated once the shell accepted the buttons, so
-                // the routing checks are meaningful only when ThumbBarAddButtons succeeded.
-                var state = ItemToolbar(item);
-                accepted = state is not null && ToolbarInitialized(state);
-                Console.WriteLine($"# TaskbarItem thumbnail toolbar accepted by shell: {accepted}");
+                // The guards moved here from ReactorWindow along with the implementation.
+                var offThreadSet = await Task.Run(() => Throws<InvalidOperationException>(() => item.SetThumbnailToolbar(new[] { btnA })));
+                H.Check("TaskbarItem_SetThumbnailToolbar_OffThread_Throws", offThreadSet);
+                var offThreadClear = await Task.Run(() => Throws<InvalidOperationException>(item.ClearThumbnailToolbar));
+                H.Check("TaskbarItem_ClearThumbnailToolbar_OffThread_Throws", offThreadClear);
+
+                item.SetThumbnailToolbar(new[] { btnA, btnB });
+                var state = item.ThumbnailToolbarIfCreated;
+                H.Check("TaskbarItem_ThumbnailToolbar_Allocated", state is not null);
+                if (state is null) return;
+
+                // The shell fills the click map only once it accepts the buttons. When it
+                // doesn't (no taskbar button on this desktop), seed the map so the window's
+                // WM_COMMAND routing is still checked; the shell-dependent legs are skipped.
+                bool accepted = state.IsInitialized;
+                if (!accepted)
+                    state.SeedSlotsForTest(new[] { btnA, btnB });
+
+                _ = SendMessageW(hwnd, WM_COMMAND, 1, 0);
+                H.Check("TaskbarItem_ThumbnailClick_RoutesToSlot", aClicks == 0 && bClicks == 1, $"a={aClicks} b={bClicks} shell={accepted}");
+
+                _ = SendMessageW(hwnd, WM_COMMAND, 5, 0);
+                H.Check("TaskbarItem_ThumbnailClick_UnusedSlotIgnored", aClicks == 0 && bClicks == 1, $"a={aClicks} b={bClicks} shell={accepted}");
+
                 if (accepted)
                 {
-                    _ = SendMessageW(hwnd, WM_COMMAND, 1, 0);
-                    H.Check("TaskbarItem_ThumbnailClick_RoutesToSlot", aClicks == 0 && bClicks == 1, $"a={aClicks} b={bClicks}");
-
-                    _ = SendMessageW(hwnd, WM_COMMAND, 5, 0);
-                    H.Check("TaskbarItem_ThumbnailClick_UnusedSlotIgnored", aClicks == 0 && bClicks == 1, $"a={aClicks} b={bClicks}");
-
                     item.ClearThumbnailToolbar();
                     _ = SendMessageW(hwnd, WM_COMMAND, 0, 0);
                     H.Check("TaskbarItem_ThumbnailClick_ClearedNotRouted", aClicks == 0, $"a={aClicks}");
@@ -146,52 +156,39 @@ internal static class Phase6WindowingFixtures
                     _ = SendMessageW(hwnd, WM_COMMAND, 0, 0);
                     H.Check("TaskbarItem_ThumbnailClick_AfterReplace", aClicks == 1, $"a={aClicks}");
                 }
+                else
+                {
+                    const string reason = "shell rejected ThumbBarAddButtons (no taskbar button on this desktop)";
+                    H.Skip("TaskbarItem_ThumbnailClick_ClearedNotRouted", reason);
+                    H.Skip("TaskbarItem_ThumbnailClick_AfterReplace", reason);
+                }
             }
             finally { await CloseAndSettle(win); }
 
-            H.Check("TaskbarItem_WindowDisposed", WindowDisposed(win));
+            H.Check("TaskbarItem_WindowDisposed", win.IsClosingOrDisposed);
 
-            bool threw = false;
-            try { item.SetThumbnailToolbar(Array.Empty<ThumbnailToolbarButton>()); }
-            catch (ObjectDisposedException) { threw = true; }
-            H.Check("TaskbarItem_SetThumbnailToolbar_AfterDispose_Throws", threw);
+            // Dispose must drop the click map so a late WM_COMMAND can't reach a released handler.
+            int aBefore = aClicks, bBefore = bClicks;
+            bool dispatched = item.TryDispatchThumbnailClick(0) | item.TryDispatchThumbnailClick(1);
+            H.Check("TaskbarItem_ThumbnailToolbar_ReleasedOnDispose", !dispatched && aClicks == aBefore && bClicks == bBefore,
+                $"dispatched={dispatched} a={aClicks} b={bClicks}");
 
-            bool clearThrew = false;
-            try { item.ClearThumbnailToolbar(); }
-            catch (Exception) { clearThrew = true; }
-            H.Check("TaskbarItem_ClearThumbnailToolbar_AfterDispose_NoOp", !clearThrew);
+            H.Check("TaskbarItem_SetThumbnailToolbar_AfterDispose_Throws",
+                Throws<ObjectDisposedException>(() => item.SetThumbnailToolbar(Array.Empty<ThumbnailToolbarButton>())));
+            H.Check("TaskbarItem_ClearThumbnailToolbar_AfterDispose_NoOp", !Throws<Exception>(item.ClearThumbnailToolbar));
 
-            if (accepted)
-            {
-                // The last accepted set held one button. Dispose must drop it so a late
-                // WM_COMMAND can't reach a released handler.
-                H.Check("TaskbarItem_ThumbnailToolbar_ReleasedOnDispose", !item.TryDispatchThumbnailClick(0) && aClicks == 1, $"a={aClicks}");
-            }
-
-            // Writes after dispose keep managed state and skip the shell.
+            // Writes after dispose don't throw and keep the managed state.
             var progress = item.Progress;
             progress.Value = 0.5;
             H.Check("TaskbarItem_Progress_AfterDispose_KeepsState", progress.State == TaskbarProgressState.Normal && Math.Abs(progress.Value - 0.5) < 1e-9);
         }
+
+        private static bool Throws<T>(Action action) where T : Exception
+        {
+            try { action(); return false; }
+            catch (T) { return true; }
+        }
     }
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_taskbarItem")]
-    private static extern ref TaskbarItem? WindowTaskbarItem(ReactorWindow window);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_disposed")]
-    private static extern ref bool WindowDisposed(ReactorWindow window);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_progress")]
-    private static extern ref TaskbarProgress? ItemProgress(TaskbarItem item);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_overlay")]
-    private static extern ref TaskbarOverlay? ItemOverlay(TaskbarItem item);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_thumbnailToolbar")]
-    private static extern ref ThumbnailToolbarState? ItemToolbar(TaskbarItem item);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_initialized")]
-    private static extern ref bool ToolbarInitialized(ThumbnailToolbarState state);
 
     [DllImport("user32.dll")]
     private static extern nint SendMessageW(nint hWnd, uint msg, nuint wParam, nint lParam);
