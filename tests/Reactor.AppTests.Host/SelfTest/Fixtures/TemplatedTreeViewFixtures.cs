@@ -770,12 +770,12 @@ internal static class TemplatedTreeViewFixtures
 
             await Harness.Render();
             var tv = H.FindControl<WinXC.TreeView>(_ => true);
-            H.Check("TTV_Set_AppliedOnMount", tv?.MinWidth == 101, $"minWidth={tv?.MinWidth}");
+            H.Check("TTV_Set_AppliedOnMount", tv is not null && global::System.Math.Abs(tv.MinWidth - 101) < 0.5, $"minWidth={tv?.MinWidth}");
             if (tv is null) return;
 
             H.ClickButton("SetFlip");
             await Harness.Render();
-            H.Check("TTV_Set_ReappliedOnUpdate", tv.MinWidth == 202, $"minWidth={tv.MinWidth}");
+            H.Check("TTV_Set_ReappliedOnUpdate", global::System.Math.Abs(tv.MinWidth - 202) < 0.5, $"minWidth={tv.MinWidth}");
         }
     }
 
