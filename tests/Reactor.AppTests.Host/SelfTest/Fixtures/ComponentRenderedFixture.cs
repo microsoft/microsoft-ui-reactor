@@ -217,7 +217,7 @@ internal class ComponentRendered_HostControlRootAndThrowingRoot(Harness h) : Sel
         var root = new RenderedHostControlRoot();
         hostControl.Mount(root);
         H.SetContent(new Microsoft.UI.Xaml.Controls.Border { Child = hostControl });
-        // A standalone ReactorHostControl is not ReactorApp.ActiveHostInternal, so Harness.Render()
+        // A standalone ReactorHostControl isn't a host Harness.Render() drains, so Harness.Render()
         // cannot await its loop; poll instead.
         H.Check("ComponentRendered_HostControl_RootMount", await Harness.WaitFor(
             () => For(nameof(RenderedHostControlRoot)).Any(e => (string)e.Payload[2]! == ComponentRenderTrace.Reasons.Mount),

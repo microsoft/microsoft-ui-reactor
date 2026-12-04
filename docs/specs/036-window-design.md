@@ -5,6 +5,8 @@
 **Proposed** — 2026-05-07. No code yet.
 
 > **Superseded by spec 054:** `WindowSpec.IsResizable`, `WindowSpec.IsShownInSwitchers`, `WindowSpec.IsAlwaysOnTop`, and `WindowStartPosition.RestoreFromPersistence` were removed/replaced by the windowing evolution surface.
+>
+> **Removed before stable:** `ReactorApp.ActiveHost` (issue #1819). See §12.4.
 
 This spec proposes a first-class **Window** model for Microsoft.UI.Reactor (Reactor). Today the
 framework hides Window creation behind `ReactorApp.Run`'s `OnLaunched` path

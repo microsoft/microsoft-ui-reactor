@@ -101,7 +101,7 @@ internal class ReactorSource_NullRenderDropsLateConflictRootHooks(Harness h) : S
                     control = new ReactorHostControl();
                     LateNullRootControlMount.Mount(control);
                     H.SetContent(new WinUI.Border { Child = control });
-                    // A standalone ReactorHostControl is not ReactorApp.ActiveHostInternal: poll its loop.
+                    // A standalone ReactorHostControl isn't a host Harness.Render() drains: poll its loop.
                     await Harness.WaitFor(() => Find(H, "late-null-root-control") is not null, maxPasses: 32, perPassMs: 10);
                 },
                 render: async () =>
