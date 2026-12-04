@@ -388,6 +388,13 @@ Conventions for contributors:
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
 
+- **`IDockBehavior` and `DockManager.Behavior` are removed (spec 045 §5.3.5, issue #1819).** Both
+  were `[Obsolete]` since docking Phase 2, and the docking host never called the interface, so
+  setting `Behavior` had no effect. Move the handlers to the per-event props on `DockManager`.
+  `OnDocked(src, target)` becomes `OnContentDocked = e => …` with `e.Content` and `e.Target`, and
+  `OnFloating(content)` becomes `OnContentFloated` (or `OnContentFloating`, which can cancel the
+  tear-out) with `e.Content`.
+
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
   the pool clears a control when it is returned, and the next mount and every update run the
