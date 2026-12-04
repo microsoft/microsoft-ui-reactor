@@ -14,8 +14,7 @@ namespace Microsoft.UI.Reactor.Tests.Tooling;
 /// external winui-search CLI fetches. Drives SearchIndexGenerator.Generate(...) in-process
 /// against the gallery source + editorial sidecar and asserts byte-equality with the
 /// committed file, so adding/removing/renaming a control or changing its first sample
-/// snippet fails CI until the index is regenerated. The UPDATE_SEARCH_INDEX=1 arm rewrites
-/// the committed file (same ergonomics as ApiIndexGeneratorTests' UPDATE_API_INDEX).
+/// snippet fails CI until the index is regenerated with tools/Reactor.SearchIndex.
 ///
 /// The structural/differential facts are written so each one fails if the code it targets
 /// is deleted or no-op'd (extraction, editorial merge, sort, or the header contract).
@@ -55,12 +54,6 @@ public sealed class SearchIndexGeneratorTests
         var generated = Generate().Json;
         var generatedBytes = Encoding.UTF8.GetBytes(generated); // UTF-8, no BOM (GetBytes emits no preamble)
 
-        if (Environment.GetEnvironmentVariable("UPDATE_SEARCH_INDEX") == "1")
-        {
-            File.WriteAllBytes(CommittedPath(), generatedBytes);
-            return;
-        }
-
         // Byte comparison (not File.ReadAllText, which would silently strip a stray BOM) — the
         // committed file is fetched raw by the winui-search CLI, so a BOM is a real diff.
         var committedBytes = File.ReadAllBytes(CommittedPath());
@@ -75,8 +68,7 @@ public sealed class SearchIndexGeneratorTests
             throw new Xunit.Sdk.XunitException(
                 "samples/ReactorGallery/reactor-search-index.json is stale (content or BOM/encoding). Regenerate by running:\n" +
                 "  dotnet run --project tools/Reactor.SearchIndex\n" +
-                "  (or: $env:UPDATE_SEARCH_INDEX=1; dotnet test tests/Reactor.Tests " +
-                "--filter \"FullyQualifiedName~Tooling.SearchIndexGeneratorTests.Index_IsUpToDate\")\n" +
+                "Verify without writing:\n  dotnet run --project tools/Reactor.SearchIndex -- --check\n" +
                 detail);
         }
     }
