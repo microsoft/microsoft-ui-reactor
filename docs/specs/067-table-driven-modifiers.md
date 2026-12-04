@@ -596,9 +596,61 @@ a behaviour change. Layer 6 generates each list from its own flag.
 
 Decorators, keyed memos and flyout decorators can share one control. Composition modifiers
 resolve the surviving declaration across that chain (`FindRemainingModifierOwner`,
-`Reconciler.Modifiers.cs:136`, spec 066 §6). This is row F logic and stays hand-coded. Rows A–D
-have no remaining-owner semantics today, and the generated arms keep it that way. Giving them
-remaining-owner semantics would be a behaviour change.
+`Reconciler.Modifiers.cs:136`, spec 066 §6). This is row F logic and stays hand-coded.
+
+Every property field follows the same rule since issue #1784: the outermost layer that declares a
+field owns it, as it does at mount, where it applies last. On update, each layer applies its old
+and new bags without the property fields a layer above declares in either render
+(`WithoutPropertiesOf`, generated from the schema for every slot but behaviours, callbacks,
+reference edges and the presence-compared rich tooltip and flyout slots). A composite family's
+physical field (`Margin`, `Padding`, `BorderThickness`) also covers the inline edges underneath it,
+since at mount it replaces them. A layer above strips from its old bag every field it dropped that
+an inner layer declares (inner layers report their declarations upward), so it never clears one. A
+field it still declares was masked in every layer underneath, so no inner arm wrote it and the layer
+above leaves it alone, along with any interaction-state brush showing over it. The exception is a
+Border, whose descriptor writes its record `Background` (else its own modifier `Background`) itself:
+when that write happens, the Border reports it upward and the layer above writes its `Background`
+again. If an interaction state's background is showing, it goes back on and the layer's brush
+becomes the one leaving the state restores. A layer whose layer above dropped a field declines the shallow skip, so the declaration
+underneath is written (`DeclaresPropertiesNotIn`), and a same-key keyed Memo under such a drop, its
+own or a layer's above it, reconciles the element it wraps for the same reason. It uses its
+recorded shared edge when it has one and runs the factory once more otherwise, and either way the
+wrapped element's setters run again. The layering helpers return the bag they were given when
+nothing overlaps, so a shared target whose layers declare different fields allocates nothing for
+it. The composition fields are layered too; the remaining-owner walk above still releases a
+departing value before handlers and setters run, and restores the declaration underneath, so they
+don't decline the skip.
+
+A composite family is different, because an inline edge overlays whatever base is already on the
+control (issue #965): `Flyout(Button().Margin(2), …).MarginInlineStart(8)` mounts as `8,2,2,2`.
+While both layers keep their declarations the field rules give the mount result, with the outer
+layer writing its family again over every inner write (the family counts as a whole in the layer
+below's report). When a wrapper drops part of a family the layer underneath declares, the old
+composition can't be undone field by field, so that layer writes its whole declaration again
+(`FamiliesNotCoveredBy`, `WithoutFamilies`), planned from its declaration before masking. If it
+declares only inline edges and no deeper layer declares the family, it first releases the family
+through the arm's removal path, as dropping its own modifier would, so its edges land on the
+property's released value. The same release runs in a wrapper that still declares a family every
+layer underneath just dropped, since those inner removals were masked and nothing else clears the
+wrapper's departed fields. A layer that takes the shallow skip still reports the families it and
+every layer it wraps on the control declare (a decorator's target through its handler's resolver, a
+keyed Memo's body through its recorded edge), so no layer above releases a family it holds.
+
+One mixed case is not resolved. A text `ToolTip` and a `RichToolTip` on different layers both write
+`ToolTipService.ToolTip`, but the rich tooltip is per-layer content.
+
+Two composite-family cases behave as they did before #1784. An inline edge is resolved against the
+live property, and only the owning layer records the overlay it wrote (issue #965), so when two
+layers declare the same inline edge, flipping `FlowDirection` leaves the old edge on the other side.
+And the release in the drop transition clears the property as a single-layer removal does, so a
+Border record thickness written in that same update is lost with it (issue #1781).
+
+One Memo case is not resolved either. A keyed Memo that keeps its body (same key, no dropped field
+of its own) does not report that body's families to the drop transition above it unless it took the
+shallow skip with a recorded edge: in `Flyout(Memo(key, () => TextBlock().Margin(2)).MarginInlineStart(3), …).MarginInlineStart(8)`,
+dropping the outer edge rebuilds the Memo layer's edge over a released `Margin` (`3,0,0,0`, where a
+fresh mount gives `3,2,2,2`). Reaching the body would mean re-running the factory on every such
+update.
 
 ### §6.4 Theme bindings
 

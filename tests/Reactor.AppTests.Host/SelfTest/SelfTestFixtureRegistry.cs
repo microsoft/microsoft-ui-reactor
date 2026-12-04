@@ -2489,6 +2489,7 @@ internal static class SelfTestFixtureRegistry
         ("OptionalSetterCollision", static harness => new OptionalSetterCollisionFixture.Execution(harness)),
         ("InitialOnly", static harness => new InitialOnlyFixture.Execution(harness)),
         ("BrushHelperParse", static harness => new BrushHelperParseFixture.Execution(harness)),
+        ("LayeredModifierPrecedence", static harness => new LayeredModifierPrecedenceFixture.Execution(harness)),
         ("LatentBrushRepro", static harness => new LatentBrushReproFixture.Execution(harness)),
         ("CrossAxisMeasureStaleness", static harness => new CrossAxisMeasureStalenessFixture(harness)),
         // Issue #845 — LV/GV Update clears Header/ItemContainerStyle to null
