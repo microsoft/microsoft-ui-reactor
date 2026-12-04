@@ -19,11 +19,10 @@
     <AppendPlatformToOutputPath>false</AppendPlatformToOutputPath>
 
     <!-- Framework-internal analyzers only. Never packed into the
-         Microsoft.UI.Reactor.nupkg — these rules (REACTOR_DOC_001 / _002)
-         exist to keep the Reactor SDK's own public-API XML doc honest so
-         the spec 041 reference-doc generator stays accurate. They have no
-         purpose on consumer code and used to leak there when bundled into
-         Reactor.Analyzers.dll; see the corresponding `<None Pack="true">`
+         Microsoft.UI.Reactor.nupkg — these rules guard the framework's own
+         XML documentation and native flyout-placement write entry point.
+         They have no purpose on consumer code. Documentation rules used to leak
+         there when bundled into Reactor.Analyzers.dll; see the `<None Pack="true">`
          block in src/Reactor/Reactor.csproj which only ships the public
          Reactor.Analyzers.dll. -->
     <IsPackable>false</IsPackable>

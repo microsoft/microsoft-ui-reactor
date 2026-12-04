@@ -112,9 +112,11 @@ resource lookup, a variable) is a text button and needs no extra name.
 These are the rules shipping out of
 [`src/Reactor.Analyzers/`](https://github.com/microsoft/reactor) today.
 Severity is the default; consumers can promote or suppress per project
-via `.editorconfig`. One entry — `REACTOR_DOC_001` — ships from the
-sibling `src/Reactor.Analyzers.Internal/` project instead; see
-[The doc-system analyzer](#the-doc-system-analyzer) for why.
+via `.editorconfig`. Two entries listed here for contributors —
+`REACTOR_DOC_001` and `REACTOR_FLYOUT_001` — live in the sibling
+`src/Reactor.Analyzers.Internal/` project and are not shipped to consumers.
+See [The doc-system analyzer](#the-doc-system-analyzer) for the documentation rule.
+The flyout rule guards native placement writes in `src/Reactor`.
 
 | Id | Severity | Title | Source |
 |---|---|---|---|
@@ -141,6 +143,7 @@ sibling `src/Reactor.Analyzers.Internal/` project instead; see
 | `REACTOR_DSL_004` | Info | Redundant .WithKey inside a ForEach over IReactorKeyed items; the factory already supplies that exact key | `MissingWithKeyAnalyzer.cs` |
 | `REACTOR_DOCK_001` | Warning | OnLiveLayoutChanged feeds the live layout back into state | `OnLiveLayoutRoundTripAnalyzer.cs` |
 | `REACTOR_DOC_001` | Warning | Public API missing XML doc summary | `XmlDocSummaryAnalyzer.cs` |
+| `REACTOR_FLYOUT_001` | Error | Route native flyout placement writes through FlyoutPlacement.Apply (repo-only) | `FlyoutPlacementWriteAnalyzer.cs` |
 | `REACTOR_EVENT_001` | Warning | Event wired via .Set(+=/-=) re-subscribes every render; use a declarative On* modifier or .OnMountAdd/.OnUnmountAdd | `SetEventSubscriptionAnalyzer.cs` |
 | `REACTOR_ITEMS_001` | Warning | .Set(ItemsSource=...) on a Reactor-owned collection | `SetOwnedItemsSourceAnalyzer.cs` |
 | `REACTOR_ITEMS_002` | Warning | ItemsView viewBuilder returns a statically non-ItemContainer root (mount-time InvalidOperationException); wrap it with ItemContainer(...) | `ItemsViewContainerRootAnalyzer.cs` |
@@ -418,11 +421,17 @@ The doc analyzer registers a `SymbolAction` instead of a
 symbol-level callback is the cheaper and more accurate hook. It is not
 alone: `ComponentInpcAnalyzer` (`REACTOR_STATE_001`) and
 `StaticNavigationHandleAnalyzer` (`REACTOR_NAV_001`) register symbol
-actions too, for the same reason. Everything else uses
-the syntax-node pattern from the rule pipeline above. When you author a
-new analyzer, the question to ask first is "is this rule about a
-location in source, or about a thing in the type system" — the answer
-picks the registration kind.
+actions too, for the same reason. `FlyoutPlacementWriteAnalyzer` instead
+registers operation actions to identify native placement writes by symbol;
+bounded control-flow analysis follows scalar local DP declarations, copies and
+overwrites through ordinary branches and loops. Bodies containing exception
+regions, switch/patterns, deconstruction or ref/out operations skip alias inference.
+Tuple/heap storage, captured locals, parameters and helper returns are not tracked;
+direct native property and DP symbols are still guarded in those bodies. Its Error diagnostic
+allows those writes only inside the exact `FlyoutPlacement.Apply` method.
+It cannot detect a deleted call, so the positive routing test and per-branch
+live fixtures remain necessary. Choose syntax, symbol or operation callbacks
+according to the information the rule needs.
 
 ## Patterns
 

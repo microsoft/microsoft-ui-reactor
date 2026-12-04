@@ -51,10 +51,10 @@ namespace Microsoft.UI.Reactor.Core;
 /// and folded together. <c>CommandBarFlyout</c> is affected by the same crash: it simply never
 /// reached the validator beforehand, because the flyout was installed as <c>AttachedFlyout</c>
 /// metadata that nothing ever called <c>ShowAttachedFlyout</c> on. A latent crash masked by a
-/// separate defect reads exactly like a working code path. <c>FlyoutPlacementGuardTests</c>
-/// now holds this file to being the only one under <c>src/Reactor</c> that writes the DP, and
-/// holds every flyout mount/update site to calling <see cref="Apply"/>, so a second helper
-/// cannot reappear unnoticed.
+/// separate defect reads exactly like a working code path. Internal analyzer
+/// <c>REACTOR_FLYOUT_001</c> identifies native writes by symbol and permits them only in
+/// <see cref="Apply"/>. <c>FlyoutPlacementGuardTests</c> retains the decision and positive
+/// routing checks; live fixtures cover each branch, since a missing write is not a bypass.
 /// </para>
 /// </remarks>
 internal static class FlyoutPlacement
