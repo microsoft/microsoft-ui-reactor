@@ -396,8 +396,9 @@ Conventions for contributors:
   If components there need that host or its `Window`, provide it with a `Context<T>` and
   `.Provide(...)` where you construct the host, and read it with `UseContext`. Tray-flyout content
   also gets null from `UseWindow()`, and its host and window are internal. Content there can get its
-  window id from one of its own controls through `XamlRoot.ContentIslandEnvironment.AppWindowId`,
-  for example in `.Set(...)`. `ActiveHost` was never reliable in either case, since constructing any
+  window id from one of its own controls once it is loaded, by subscribing to `Loaded` in
+  `.OnMount(...)` and reading `XamlRoot.ContentIslandEnvironment.AppWindowId` there. `ActiveHost`
+  was never reliable in either case, since constructing any
   other host repointed it and disposing any host cleared it. `PickFileAsync` already finds the
   right window for both. Hot reload, charting activation and devtools keep using the internal host
   tracking they used before.
