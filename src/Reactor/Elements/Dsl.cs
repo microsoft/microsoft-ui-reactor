@@ -1071,8 +1071,9 @@ public static partial class Factories
     /// <remarks>
     /// Heterogeneous nodes with per-shape visuals are expressed as a
     /// <c>switch</c> inside <paramref name="viewBuilder"/> (the C# equivalent of
-    /// WinUI's <c>ItemTemplateSelector</c>). This supersedes the deprecated
-    /// <see cref="TreeViewNodeData.ContentElement"/> (issue #447). (spec 039 §0.3)
+    /// WinUI's <c>ItemTemplateSelector</c>). Use it instead of the node-mode
+    /// <see cref="TreeView(TreeViewNodeData[])"/>, which renders each node as
+    /// plain text, whenever nodes need rich visuals (issue #447). (spec 039 §0.3)
     /// </remarks>
     public static TemplatedTreeViewElement<T> TreeView<T>(
         IReadOnlyList<T> items,

@@ -654,9 +654,9 @@ public Func<TElement, IKeyedItemSource> GetSource  // get, init
 
 ## `TreeChildren<TElement, TControl>`
 
-§14 Phase 3 finish — Port (8). Hierarchical children for [`TreeView`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview). The strategy declares only the data shape (a [`TreeViewNodeData`](../controls/collection-items.md#treeviewnodedata) tree); the engine builds a matching [`TreeViewNode`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeviewnode) tree on [`TreeView.RootNodes`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview.rootnodes), mounting per-node `ContentElement` through the reconciler when any node uses one.
+§14 Phase 3 finish — Port (8). Hierarchical children for [`TreeView`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview). The strategy declares only the data shape (a [`TreeViewNodeData`](../controls/collection-items.md#treeviewnodedata) tree); the engine builds a matching [`TreeViewNode`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeviewnode) tree on [`TreeView.RootNodes`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview.rootnodes). Each node's `Content` is its [`TreeViewNodeData`](../controls/collection-items.md#treeviewnodedata), shown as text through `Reconciler.TreeViewTextItemTemplate`.
 
-**MVP scope:** positional rebuild on Update — old `ContentElement` subtrees are unmounted and the WinUI tree is reconstructed. No keyed reconcile (descendant component state inside ContentElement nodes is lost across renders that touch the tree). Same correctness contract as the legacy `UpdateTreeView` arm.
+**MVP scope:** positional rebuild on Update — the WinUI tree is reconstructed. No keyed reconcile. For rich per-node visuals and keyed, in-place updates use the typed `TreeView<T>(items, keySelector, childrenSelector, viewBuilder)`.
 
 ```csharp
 public sealed record TreeChildren<TElement, TControl>(Func<TElement, IReadOnlyList<TreeViewNodeData>> GetNodes) : ChildrenStrategy<TElement, TControl> where TElement : Element where TControl : TreeView
@@ -668,9 +668,9 @@ Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`. Inherits from [`ChildrenStrat
 
 #### `TreeChildren`
 
-§14 Phase 3 finish — Port (8). Hierarchical children for [`TreeView`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview). The strategy declares only the data shape (a [`TreeViewNodeData`](../controls/collection-items.md#treeviewnodedata) tree); the engine builds a matching [`TreeViewNode`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeviewnode) tree on [`TreeView.RootNodes`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview.rootnodes), mounting per-node `ContentElement` through the reconciler when any node uses one.
+§14 Phase 3 finish — Port (8). Hierarchical children for [`TreeView`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview). The strategy declares only the data shape (a [`TreeViewNodeData`](../controls/collection-items.md#treeviewnodedata) tree); the engine builds a matching [`TreeViewNode`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeviewnode) tree on [`TreeView.RootNodes`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview.rootnodes). Each node's `Content` is its [`TreeViewNodeData`](../controls/collection-items.md#treeviewnodedata), shown as text through `Reconciler.TreeViewTextItemTemplate`.
 
-**MVP scope:** positional rebuild on Update — old `ContentElement` subtrees are unmounted and the WinUI tree is reconstructed. No keyed reconcile (descendant component state inside ContentElement nodes is lost across renders that touch the tree). Same correctness contract as the legacy `UpdateTreeView` arm.
+**MVP scope:** positional rebuild on Update — the WinUI tree is reconstructed. No keyed reconcile. For rich per-node visuals and keyed, in-place updates use the typed `TreeView<T>(items, keySelector, childrenSelector, viewBuilder)`.
 
 ```csharp
 public TreeChildren(Func<TElement, IReadOnlyList<TreeViewNodeData>> GetNodes)
