@@ -109,26 +109,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `delay` | `int` |  |
 
-## `DisabledFocusable`
-
-Keeps the button keyboard-focusable while presenting it as disabled (visually dimmed, click suppressed). Use for submit buttons gated on validation: a true `.IsEnabled(false)` removes the button from tab order, which combined with commit-on-blur inputs like NumberBox/ DatePicker produces a focus trap where Tab skips a Submit that is \*about\* to become valid. Conceptually the Fluent UI React `disabledFocusable` / ARIA `aria-disabled` pattern; UIA still sees the button as enabled (a custom AutomationPeer override for full AT "unavailable" reporting is a tracked follow-up).
-
-```csharp
-ButtonElement DisabledFocusable(this ButtonElement el, bool disabled = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsDisabledFocusable() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`ButtonElement`](../elements/buttons.md#buttonelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `disabled` | `bool` | `true` |  |
-
 ## `Interval`
 
 ```csharp

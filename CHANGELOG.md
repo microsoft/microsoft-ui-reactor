@@ -415,6 +415,26 @@ Conventions for contributors:
   Visual Studio 2022. The build's fallback to the `Microsoft.VSSDK.BuildTools`
   package targets now follows the restored package instead of a hardcoded version.
 
+- **The obsolete fluent modifier aliases are removed (issues #268, #260 and #1819).** They were
+  one-line forwarders, marked `[Obsolete]` before `v0.1.0-preview.1`. Each replacement takes the
+  same receiver, and all but `.Disabled` take the same argument. `.Disabled` inverts it, so don't
+  rename `.Disabled(x)` to `.IsEnabled(x)` by search and replace: that compiles with the opposite
+  meaning.
+
+  | Removed | Use instead |
+  | --- | --- |
+  | `.Visible(x)` | `.IsVisible(x)` |
+  | `.Disabled()` / `.Disabled(x)` | `.IsEnabled(false)` / `.IsEnabled(!x)` |
+  | `.DisabledFocusable(x)` (Button) | `.IsDisabledFocusable(x)` |
+  | `.Selectable(x)` (TextBlock) | `.IsTextSelectionEnabled(x)` |
+  | `.ReadOnly(x)` (TextBox, RatingControl) | `.IsReadOnly(x)` |
+  | `.Editable(x)` (ComboBox) | `.IsEditable(x)` |
+  | `.Closable(x)` (InfoBar) | `.IsClosable(x)` |
+  | `.Active(x)` (ProgressRing) | `.IsActive(x)` |
+  | `.IsAddButtonVisible(x)`, `.ShowAddButton(x)` (TabView) | `.IsAddTabButtonVisible(x)` |
+  | `.LightDismiss(x)` (Popup) | `.IsLightDismissEnabled(x)` |
+  | `.AccessKeyDisplayRequested(h)` | `.OnAccessKeyDisplayRequested(h)` |
+
 ### Fixed
 
 - **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an

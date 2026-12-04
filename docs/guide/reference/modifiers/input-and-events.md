@@ -6,26 +6,6 @@ Modifiers are extension methods that return a changed copy of the element, so yo
 
 **Learn more:** [Input and gestures](../../input-and-gestures.md)
 
-## `Disabled`
-
-Sets Control.IsEnabled.
-
-```csharp
-T Disabled<T>(this T el, bool disabled = true) where T : Element
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsEnabled(false) — aligns with WinUI naming (see #268).
-
-**Applies to:** any element.
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `disabled` | `bool` | `true` |  |
-
 ## `Drag`
 
 Opts a subtree in or out of window drag-from-background hit testing. Use `.Drag(false)` on custom interactive regions that should not start a window move.

@@ -18,7 +18,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`Button`](../factories/buttons.md#button)
 
-**Modifiers:** [`AccentButton`](../modifiers/buttons.md#accentbutton), [`Click`](../modifiers/buttons.md#click), [`Command`](../modifiers/buttons.md#command), [`DisabledFocusable`](../modifiers/buttons.md#disabledfocusable), [`IsDisabledFocusable`](../modifiers/buttons.md#isdisabledfocusable), [`Set`](../modifiers/native-properties.md#set), [`SubtleButton`](../modifiers/buttons.md#subtlebutton), [`TextLink`](../modifiers/buttons.md#textlink)
+**Modifiers:** [`AccentButton`](../modifiers/buttons.md#accentbutton), [`Click`](../modifiers/buttons.md#click), [`Command`](../modifiers/buttons.md#command), [`IsDisabledFocusable`](../modifiers/buttons.md#isdisabledfocusable), [`Set`](../modifiers/native-properties.md#set), [`SubtleButton`](../modifiers/buttons.md#subtlebutton), [`TextLink`](../modifiers/buttons.md#textlink)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |

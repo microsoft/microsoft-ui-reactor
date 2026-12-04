@@ -231,16 +231,6 @@ public class ElementExtensionsCoverageTests
         Assert.True(hitTestable.Modifiers!.IsHitTestVisible);
     }
 
-    [Fact]
-    [Obsolete("Tests the deprecated Disabled shim")]
-    public void Disabled_Shim_Inverts_To_IsEnabled()
-    {
-        var el = Button("Y").Disabled();
-        Assert.False(el.Modifiers!.IsEnabled);
-        var enabled = Button("Y").Disabled(false);
-        Assert.True(enabled.Modifiers!.IsEnabled);
-    }
-
     // ────────────────────────────────────────────────────────────────
     //  Sugar — text / textfield / shapes / popup
     // ────────────────────────────────────────────────────────────────
@@ -264,14 +254,6 @@ public class ElementExtensionsCoverageTests
     }
 
     [Fact]
-    [Obsolete("Tests the deprecated Selectable shim")]
-    public void TextBlock_Selectable_Shim()
-    {
-        var el = TextBlock("x").Selectable();
-        Assert.True(el.IsTextSelectionEnabled);
-    }
-
-    [Fact]
     public void TextBox_Sugar()
     {
         var el = TextBox("x", _ => { })
@@ -286,14 +268,6 @@ public class ElementExtensionsCoverageTests
     }
 
     // Path.StrokeDashArray uses DoubleCollection (WinUI), tested in selftest.
-
-    [Fact]
-    [Obsolete("Tests the deprecated ReadOnly shim for TextBox")]
-    public void TextBox_ReadOnly_Shim()
-    {
-        var el = TextBox("x", _ => { }).ReadOnly();
-        Assert.True(el.IsReadOnly);
-    }
 
     [Fact]
     public void Popup_Sugar_IsLightDismissEnabled_And_Offset()
@@ -339,14 +313,6 @@ public class ElementExtensionsCoverageTests
     }
 
     [Fact]
-    [Obsolete("Tests the deprecated Editable shim")]
-    public void ComboBox_Editable_Shim()
-    {
-        var el = ComboBox(new string[] { "a" }, 0, _ => { }).Editable();
-        Assert.True(el.IsEditable);
-    }
-
-    [Fact]
     public void NumberBox_Range_And_SpinButtons()
     {
         var el = NumberBox(5, _ => { }).Range(0, 10).SpinButtons();
@@ -379,26 +345,10 @@ public class ElementExtensionsCoverageTests
     }
 
     [Fact]
-    [Obsolete("Tests the deprecated ReadOnly shim for RatingControl")]
-    public void RatingControl_ReadOnly_Shim()
-    {
-        var el = RatingControl(0, _ => { }).ReadOnly();
-        Assert.True(el.IsReadOnly);
-    }
-
-    [Fact]
     public void InfoBar_Severity_And_IsClosable()
     {
         var el = InfoBar("Title", "Msg").Severity(InfoBarSeverity.Warning).IsClosable(false);
         Assert.Equal(InfoBarSeverity.Warning, el.Severity);
-        Assert.False(el.IsClosable);
-    }
-
-    [Fact]
-    [Obsolete("Tests the deprecated Closable shim")]
-    public void InfoBar_Closable_Shim()
-    {
-        var el = InfoBar("Title", "Msg").Closable(false);
         Assert.False(el.IsClosable);
     }
 
@@ -444,14 +394,6 @@ public class ElementExtensionsCoverageTests
     public void ProgressRing_IsActive_Sugar()
     {
         var el = ProgressRing().IsActive(false);
-        Assert.False(el.IsActive);
-    }
-
-    [Fact]
-    [Obsolete("Tests the deprecated Active shim")]
-    public void ProgressRing_Active_Shim()
-    {
-        var el = ProgressRing().Active(false);
         Assert.False(el.IsActive);
     }
 
@@ -518,22 +460,6 @@ public class ElementExtensionsCoverageTests
         Assert.False(TabView([]).FillContentArea);
         Assert.True(TabView([]).FillContentArea().FillContentArea);
         Assert.False(TabView([]).FillContentArea().FillContentArea(false).FillContentArea);
-    }
-
-    [Fact]
-    [Obsolete("Tests the deprecated IsAddButtonVisible shim")]
-    public void TabView_IsAddButtonVisible_Shim()
-    {
-        var el = TabView([]).IsAddButtonVisible(false);
-        Assert.False(el.IsAddTabButtonVisible);
-    }
-
-    [Fact]
-    [Obsolete("Tests the deprecated ShowAddButton shim")]
-    public void TabView_ShowAddButton_Shim()
-    {
-        var el = TabView([]).ShowAddButton(false);
-        Assert.False(el.IsAddTabButtonVisible);
     }
 
     [Fact]

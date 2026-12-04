@@ -456,8 +456,8 @@ public class ModifierSchemaTests
             && first.Modifiers.Any(SyntaxKind.ThisKeyword)
             && !(m.TypeParameterList?.Parameters.Any(tp => tp.Identifier.Text == first.Type?.ToString()) ?? false);
 
-        // Direct assignment, or through a forwarder (`.Visible` → `.IsVisible`, `.Backdrop` → its
-        // helper), followed by name a few calls deep.
+        // Direct assignment, or through a forwarder (`.Margin(double)` → `.Margin(Thickness)`,
+        // `.Backdrop` → its helper), followed by name a few calls deep.
         bool Writes(MethodDeclarationSyntax method, string slot, int depth = 3) =>
             method.DescendantNodes().OfType<AssignmentExpressionSyntax>()
                 .Any(a => a.Left is IdentifierNameSyntax { Identifier.Text: var name } && name == slot)
@@ -466,7 +466,9 @@ public class ModifierSchemaTests
                 .Any(called => all[called].Any(callee => callee != method && Writes(callee, slot, depth - 1))));
 
         Assert.Contains(methods["Width"], m => Writes(m, "Width"));        // positive controls: direct,
-        Assert.Contains(methods["Visible"], m => Writes(m, "IsVisible"));  // and through a forwarder
+        var marginForwarder = methods["Margin"].Single(m => m.ParameterList.Parameters is [_, { Identifier.Text: "uniform" }]);
+        Assert.Empty(marginForwarder.DescendantNodes().OfType<AssignmentExpressionSyntax>());
+        Assert.True(Writes(marginForwarder, "Margin"));                     // and through a forwarder
         Assert.DoesNotContain(methods["Drag"], m => Writes(m, "DragSource"));
         Assert.DoesNotContain(methods["FontSize"], m => m.TypeParameterList is null);   // the typed overload is excluded
 
