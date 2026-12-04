@@ -315,12 +315,12 @@ Scope: new `Reactor/Core/Hooks/UseMutation.cs`; modifications to `Reactor/Contro
 - [x] Replace `CacheBlock<T>.LoadingBlock(index)` placeholder check with `InfiniteResource<T>.Items[i] == null` check (via `DataGridState.IsItemLoaded` / `GetItemAt`)
 - [x] Remove private `BlockLoaded` event wiring under the flag — hook re-render subscription replaces it (state's `LoadDataAsync` returns early when a hook resource is attached, so `OnBlockLoaded` is never wired)
 - [x] Port `DataGridState.BeginAsyncCommit` / `CompleteAsyncCommit` / `FailAsyncCommit` to `UseMutation` (`OnOptimistic` / `OnSuccess` / `OnError`) — `HandleAsyncCommit` now routes through a `Mutation<CommitMutationInput, bool>` installed on `DataGridState.CommitDispatcher`
-- [ ] CI matrix: run the full DataGrid selfhost suite with both `UseHookBasedPaging = false` **and** `= true`. Fail the build on any divergence in reconciler output.
+- [x] ~~CI matrix: run the full DataGrid selfhost suite with both `UseHookBasedPaging = false` **and** `= true`.~~ Superseded by #1819: the hook path is the only path, so the whole DataGrid selfhost suite now runs on it.
 
 #### Tests — parity (both paths in CI)
 
-- [~] Every existing `DataGridPagingFixtures` test passes on both paths (hook-path covered by new `DataGrid_HookPaging*` fixtures — legacy fixtures still run the old `DataPageCache` path)
-- [~] Every existing `DataGridScrollFixtures` test passes on both paths (hook-path covered by `DataGrid_HookPagingScrollPopulates` / `ScrollBack`)
+- [x] Every existing `DataGridPagingFixtures` test passes on the hook path (#1819 made it the only path)
+- [x] Every existing `DataGridScrollFixtures` test passes on the hook path (#1819)
 - [~] Every existing `DataGridEditFixtures` test passes on both paths (covers the `UseMutation` port) — hook-path edit-lifecycle parity shipped (`DataGrid_HookPagingEditLifecycle`: renders editable cells under `UseHookBasedPaging`, asserts no spurious commit and no editor leak). Full tap-driven commit-cycle on the hook path still requires pointer automation and remains deferred; `EditLifecycle` / `EditCommitCycle` continue to cover the legacy path and `AsyncResource.Framerate.DataGridEditMutation` covers the UseMutation mechanics at framerate.
 - [~] Add `DataGridParityFixtures.cs` — shipped with observable behavioral parity assertions (mount, incremental fetch, scroll, scroll-back, small dataset); tree-equality via `TreeSerializer` deferred (no public serializer exists yet)
 
@@ -333,15 +333,19 @@ Scope: new `Reactor/Core/Hooks/UseMutation.cs`; modifications to `Reactor/Contro
 
 - [x] Enable `UseHookBasedPaging` by default on the HeadTrax sample — set in `Program.cs` before `ReactorApp.Run<App>` so the DataGrid renders through `UseDataSource` / `UseInfiniteResource` out of the box. Title-bar indicator shows `"hook paging"` vs. `"legacy paging"` so QA can confirm the active path.
 - [x] Keep a reversion path for one release cycle — pass `--legacy-paging` on the command line to flip back to the `DataPageCache<T>` path for side-by-side comparison (documented inline in `Program.cs`)
-- [ ] Dogfood in production for at least one release cycle before deletion below
+- [x] Dogfood in production for at least one release cycle before deletion below (HeadTrax ran on hook paging from 2026-04-18 until #1819 removed the flag)
 
 ### 3.5 Delete `DataPageCache`
 
-- [ ] Verify `UseHookBasedPaging = true` is the default and no consumer still reads `DataPageCache`
-- [ ] Delete `Reactor/Data/DataPageCache.cs`
-- [ ] Delete `DataGridState` fields and methods that were only used by the legacy path
-- [ ] Delete `ReactorFeatureFlags.UseHookBasedPaging`
-- [ ] Update docs / CLAUDE.md references
+Done in #1819, after porting the legacy path's client-side sort/filter fallback to the hook path
+(`DataGridPagingSource<T>`) and driving headless `DataGridState.LoadDataAsync` through the same
+`InfiniteResource<T>` machinery.
+
+- [x] Verify no consumer still reads `DataPageCache`
+- [x] Delete `Reactor/Data/DataPageCache.cs` (with `CacheBlock<T>` and `BlockStatus`)
+- [x] Delete `DataGridState` fields and methods that were only used by the legacy path (`PageCache`, `RowKeyCache`)
+- [x] Delete `ReactorFeatureFlags.UseHookBasedPaging`
+- [x] Update docs references
 
 **Phase 3 exit criteria:** DataGrid public API unchanged; `DataPageCache.cs` deleted; all selfhost DataGrid tests green on the hook path; HeadTrax `EmployeeGrid` soaked through one release.
 

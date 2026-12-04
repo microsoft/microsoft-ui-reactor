@@ -1037,7 +1037,6 @@ PersistedScope { Window, Application }
 RenderErrorSource { RootRender, ComponentRender, Reconcile, Effects, Cleanup }
 TemplatedControlKind { ListView, GridView, FlipView }
 V1UnmountDisposition { CollectSelf, ContinueDefaultTraversal, SkipPool }
-BlockStatus { Loading, Loaded, Failed }
 DataSourceCapabilities { None, ServerSort, ServerFilter, ServerSearch, ServerCount, ServerSelect, Mutate, Refresh }
 FilterOperator { Equals, NotEquals, Contains, StartsWith, EndsWith, GreaterThan, GreaterThanOrEqual, LessThan, LessThanOrEqual, Between, In, IsNull, IsNotNull }
 PinPosition { None, Left, Right }
@@ -1458,19 +1457,6 @@ Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
 
-### record CacheBlock<T>
-new(int BlockIndex, IReadOnlyList<T> Items, BlockStatus Status, string Error = null)
-BlockStatus Status { get; init; }
-IReadOnlyList<T> Items { get; init; }
-int BlockIndex { get; init; }
-string Error { get; init; }
-Deconstruct(ref int BlockIndex, ref IReadOnlyList<T> Items, ref BlockStatus Status, ref string Error) → void
-Equals(CacheBlock<T> other) → bool
-Equals(object obj) → bool
-GetHashCode() → int
-LoadingBlock(int index) → CacheBlock<T>
-ToString() → string
-
 ### class CacheDiagnosticEvent
 new(object route)
 object Route { get; }
@@ -1889,24 +1875,6 @@ Equals(DataPage<T> other) → bool
 Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
-
-### class DataPageCache<T>
-new(IDataSource<T> source, int blockSize = 50, int maxBlocks = 20)
-DataRequest CurrentState { get; }
-int BlockSize { get; }
-int CachedBlockCount { get; }
-int MaxBlocks { get; }
-int? TotalCount { get; }
-GetBlock(int blockIndex) → CacheBlock<T>
-GetBlockAsync(int blockIndex, CancellationToken cancellationToken = default) → ValueTask<CacheBlock<T>>
-GetBlockStatus(int blockIndex) → BlockStatus
-GetItem(int rowIndex) → T
-Invalidate() → void
-IsLoaded(int rowIndex) → bool
-PeekItem(int rowIndex) → T
-RequestBlock(int blockIndex) → void
-SetState(DataRequest state) → void
-event Action<int> BlockLoaded
 
 ### record DataRequest
 new()
@@ -4677,7 +4645,6 @@ ToString() → string
 ### static class ReactorFeatureFlags
 bool FocusRevalidation { get; set; }
 bool HighlightReconcileChanges { get; set; }
-bool UseHookBasedPaging { get; set; }
 bool WarnLayoutFootguns { get; set; }
 
 ### class ReactorHost
@@ -7175,7 +7142,6 @@ ToString() → string
 ### class DataGridState<T>
 new(IDataSource<T> source, IReadOnlyList<FieldDescriptor> columns, SelectionMode selectionMode, int blockSize = 0)
 Action<RowKey, T, T> CommitDispatcher { get; set; }
-DataPageCache<T> PageCache { get; }
 IReadOnlyList<FieldDescriptor> AllColumns { get; }
 IReadOnlyList<FieldDescriptor> Columns { get; }
 IReadOnlyList<FilterDescriptor> Filters { get; }
@@ -7205,7 +7171,6 @@ int? TotalCount { get; }
 object EditingValue { get; }
 string EditingColumnName { get; }
 string SearchQuery { get; }
-string[] RowKeyCache { get; }
 BeginAsyncCommit(RowKey key, T originalItem) → void
 BeginEdit() → bool
 BeginEdit(int rowIndex, int colIndex) → bool

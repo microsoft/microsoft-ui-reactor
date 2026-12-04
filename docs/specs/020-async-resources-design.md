@@ -753,7 +753,8 @@ continue to pass. Plan:
    parity tests against `DataPageCache`.
 3. Port `DataGrid` to `UseInfiniteResource` behind a feature flag; run both
    paths in CI until parity is proven.
-4. Delete `DataPageCache`.
+4. Delete `DataPageCache`. (Done in #1819, which also ported the client-side sort/filter
+   fallback for sources without `ServerSort` / `ServerFilter`.)
 
 ### 11.4 Knock-on win
 

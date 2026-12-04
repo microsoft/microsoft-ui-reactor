@@ -40,18 +40,6 @@ public static bool HighlightReconcileChanges  // get, set
 
 Default: `false`. Intended for interactive debugging sessions. When off, the reconciler skips all collection work so there is zero overhead.
 
-### `UseHookBasedPaging`
-
-When true, `DataGridComponent` reads paged data through `UseInfiniteResource` / `UseDataSource` instead of the legacy `DataPageCache`. Part of the Phase-3 migration in `docs/specs/020-async-resources-design.md` §11.
-
-```csharp
-public static bool UseHookBasedPaging  // get, set
-```
-
-**Remarks**
-
-Default: `false`. The hook-based path is covered by `DataGridParityFixtures` but is not yet the default for consumers with custom `IDataSource` implementations.
-
 ### `WarnLayoutFootguns`
 
 When true, the reconciler emits a one-time diagnostic warning — at mount and on update — for layout "footguns" that silently collapse to `0×0` — most notably an `HStack`/`VStack` placed in a `Grid` [`GridSize.Auto`](../layout/GridSize.md#auto) track with no explicit size and no explicitly-sized children (issue #345). Each warning is written to `Debug.WriteLine`.

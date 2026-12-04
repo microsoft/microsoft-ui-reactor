@@ -247,7 +247,7 @@ public DataGridState(IDataSource<T> source, IReadOnlyList<FieldDescriptor> colum
 | `source` | [`IDataSource<T>`](../data/IDataSource.md) |  | Data source feeding rows into the grid. |
 | `columns` | `IReadOnlyList<FieldDescriptor>` |  | Column descriptors defining accessor + editor + renderer per column. |
 | `selectionMode` | [`SelectionMode`](#selectionmode_1) |  | Single-row, multi-row, or no selection. |
-| `blockSize` | `int` | `0` | Page cache block size. When 0 (default), the cache uses its built-in default (50). Pass a viewport-derived value to ensure the first block fills the screen. |
+| `blockSize` | `int` | `0` | Page size for loading rows. When 0 (default), 50 rows per page. Pass a viewport-derived value to ensure the first page fills the screen. |
 
 ### Properties
 
@@ -393,7 +393,7 @@ public IReadOnlySet<string> HiddenColumns  // get
 
 #### `HookResource`
 
-The hook-owned [`InfiniteResource<TItem>`](../data/paging.md#infiniteresourcetitem) when running under `ReactorFeatureFlags.UseHookBasedPaging`, or null in legacy mode.
+The [`InfiniteResource<TItem>`](../data/paging.md#infiniteresourcetitem) the grid's rows come from: the one a rendered DataGrid's `UseDataSource` hook owns, or the one [`DataGridState.LoadDataAsync`](#loaddataasync) created for a state driven without a renderer. Null until either has run.
 
 ```csharp
 public InfiniteResource<T>? HookResource  // get
@@ -409,7 +409,7 @@ public bool IsEditing  // get
 
 #### `IsLoading`
 
-Whether data is currently being fetched.
+Whether the first page of data is being fetched.
 
 ```csharp
 public bool IsLoading  // get
@@ -425,7 +425,7 @@ public bool IsRowEditing  // get
 
 #### `ItemCount`
 
-Total number of items in the data set. In paged mode, this is the total count from the data source (even if not all pages are loaded yet). The VirtualList uses this for the full scrollbar extent. Unloaded items render as placeholders.
+Total number of items in the data set: the total count from the data source, even if not all pages are loaded yet. The VirtualList uses this for the full scrollbar extent. Unloaded items render as placeholders.
 
 ```csharp
 public int ItemCount  // get
@@ -433,7 +433,7 @@ public int ItemCount  // get
 
 #### `LoadedItems`
 
-Currently loaded items. In paged mode, returns items from all loaded cache blocks plus any mutations overlay. Prefer GetItemAt for index-based access.
+Currently loaded items, with committed edits applied. Rows whose page hasn't loaded are skipped. Prefer GetItemAt for index-based access.
 
 ```csharp
 public IReadOnlyList<T> LoadedItems  // get
@@ -441,26 +441,10 @@ public IReadOnlyList<T> LoadedItems  // get
 
 #### `MaxClientFallbackPageSize`
 
-Hard cap on the page size used for the client-fallback "load all rows" path. Apps mounting against a non-server-capable source that expect more rows should configure their backing store accordingly. TASK-097.
+Hard cap on the page size used for the client-fallback "load all rows" path: a source without [`DataSourceCapabilities.ServerSort`](../data/enums.md#values) or [`DataSourceCapabilities.ServerFilter`](../data/enums.md#values) has its rows loaded in one request of at most this many rows while a sort or filter it can't run is active, and sorted or filtered in memory. Apps mounting against such a source that expect more rows should configure their backing store accordingly. TASK-097.
 
 ```csharp
 public static int MaxClientFallbackPageSize  // get, set
-```
-
-#### `PageCache`
-
-The underlying page cache, or null if using legacy eager loading.
-
-```csharp
-public DataPageCache<T>? PageCache  // get
-```
-
-#### `RowKeyCache`
-
-Pre-computed row key strings (legacy — prefer GetRowKeyAt for paginated access).
-
-```csharp
-public string[] RowKeyCache  // get
 ```
 
 #### `SearchQuery`
@@ -505,7 +489,7 @@ public IReadOnlyList<SortDescriptor> Sorts  // get
 
 #### `TotalCount`
 
-Total item count from the data source.
+Total item count reported by the data source, or null until it reports one.
 
 ```csharp
 public int? TotalCount  // get
@@ -697,7 +681,7 @@ public void DismissCommitError(RowKey key)
 
 #### `EnsureRangeLoaded`
 
-Request that blocks covering the given row range be loaded. Prefetches one block before and one block after the visible range so that small scrolls don't hit loading placeholders.
+Request that the pages covering the given row range be loaded. Prefetches one page ([`DataGridState.BlockSize`](#datagridstatet) rows) before and after the range so that small scrolls don't hit loading placeholders.
 
 ```csharp
 public void EnsureRangeLoaded(int firstRow, int lastRow)
@@ -847,7 +831,7 @@ public FilterDescriptor? GetFilter(string field)
 
 #### `GetItemAt`
 
-Get the item at a specific row index. Returns default(T) if the item's block hasn't been loaded yet. Does not trigger fetches — ItemCount is bounded to loaded items, so indices within range are always available.
+Get the item at a specific row index, with committed edits applied. Returns default(T) if the item's page hasn't been loaded yet. Does not trigger fetches.
 
 ```csharp
 public T? GetItemAt(int index)
@@ -883,7 +867,7 @@ public object? GetRowEditValue(string columnName)
 
 #### `GetRowIndex`
 
-Get the row index for a given row key, or -1 if not found. Searches the key cache (legacy mode) or scans loaded cache blocks (paged mode).
+Get the row index for a given row key, or -1 if not found. Searches committed edits, then the loaded rows.
 
 ```csharp
 public int GetRowIndex(RowKey key)
@@ -1055,7 +1039,7 @@ public bool IsSelected(RowKey key)
 
 #### `LoadDataAsync`
 
-Load data from the source using current sort/filter state.
+Load the rows for the current sort, filter and search state.
 
 ```csharp
 public Task LoadDataAsync(CancellationToken cancellationToken = default)
@@ -1066,6 +1050,12 @@ public Task LoadDataAsync(CancellationToken cancellationToken = default)
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `cancellationToken` | `CancellationToken` | `default` |  |
+
+**Remarks**
+
+For a state driven without a renderer, such as a headless test, this fetches the first page and completes once it has loaded or failed; a failure shows up as a [`LoadState.Error`](../data/async-values.md#loadstateerror) on [`DataGridState.HookResource`](#hookresource). Later pages load through [`DataGridState.EnsureRangeLoaded`](#ensurerangeloaded). Call it again after changing the sort, filter or search. Rows come through the same [`InfiniteResource<TItem>`](../data/paging.md#infiniteresourcetitem) machinery a rendered grid uses, including the client-side sort and filter for a source that can't do them.
+
+When a rendered DataGrid owns this state, the grid already reloads when the sort, filter or search changes. This call then refetches the rows from the source, as an [`IObservableDataSource.DataChanged`](../data/IObservableDataSource.md#datachanged) event does, without waiting for them.
 
 #### `MoveFocus`
 
@@ -1188,7 +1178,7 @@ public void SetFocus(int rowIndex, int colIndex)
 
 #### `SetHookResource`
 
-Attach (or replace) the hook-owned [`InfiniteResource<TItem>`](../data/paging.md#infiniteresourcetitem) backing this grid's data. When attached, the legacy [`DataPageCache<T>`](../data/paging.md#datapagecachet) path is bypassed — [`DataGridState.ItemCount`](#itemcount), [`DataGridState.GetItemAt`](#getitemat), [`DataGridState.GetRowKeyAt`](#getrowkeyat), and [`DataGridState.EnsureRangeLoaded`](#ensurerangeloaded) read from the resource.
+Attach (or replace) the hook-owned [`InfiniteResource<TItem>`](../data/paging.md#infiniteresourcetitem) backing this grid's data. [`DataGridState.ItemCount`](#itemcount), [`DataGridState.GetItemAt`](#getitemat), [`DataGridState.GetRowKeyAt`](#getrowkeyat), and [`DataGridState.EnsureRangeLoaded`](#ensurerangeloaded) read from the resource.
 
 ```csharp
 public void SetHookResource(InfiniteResource<T>? resource)
@@ -1202,7 +1192,7 @@ public void SetHookResource(InfiniteResource<T>? resource)
 
 **Remarks**
 
-Pass `null` to detach. Deps-change in the hook creates a new resource; call this each render so the latest reference is used. Re-attaching the same reference is a no-op.
+Pass `null` to detach. Deps-change in the hook creates a new resource; call this each render so the latest reference is used. Re-attaching the same reference is a no-op. Attaching a different resource stops a load [`DataGridState.LoadDataAsync`](#loaddataasync) started.
 
 #### `SetSearchQuery`
 
