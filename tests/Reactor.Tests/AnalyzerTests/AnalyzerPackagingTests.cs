@@ -47,15 +47,15 @@ public class AnalyzerPackagingTests
             .Select(t => (DiagnosticAnalyzer)Activator.CreateInstance(t)!)
             .SelectMany(a => a.SupportedDiagnostics)
             .Select(d => d.Id)
-            .Where(id => id.StartsWith("REACTOR_DOC_", StringComparison.Ordinal))
+            .Where(id => id.StartsWith("REACTOR_DOC_", StringComparison.Ordinal)
+                || id == FlyoutPlacementWriteAnalyzer.DiagnosticId)
             .OrderBy(id => id)
             .ToArray();
 
         Assert.True(
             leakedIds.Length == 0,
-            "REACTOR_DOC_* rules must not ship in Reactor.Analyzers.dll — they " +
-            "would fire on every consumer's public API and produce build-time " +
-            "noise. Move them to Reactor.Analyzers.Internal (not packed into the " +
+            "Framework-internal documentation and flyout-placement rules must not ship in " +
+            "Reactor.Analyzers.dll. Move them to Reactor.Analyzers.Internal (not packed into the " +
             "nupkg). Leaked IDs: " + string.Join(", ", leakedIds));
     }
 
@@ -80,5 +80,6 @@ public class AnalyzerPackagingTests
             .ToHashSet();
 
         Assert.Contains("REACTOR_DOC_001", docIds);
+        Assert.Equal(@internal, typeof(FlyoutPlacementWriteAnalyzer).Assembly);
     }
 }
