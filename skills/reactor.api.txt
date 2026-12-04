@@ -3224,13 +3224,6 @@ Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
 
-### record ItemsHostOptions
-new()
-Equals(ItemsHostOptions other) → bool
-Equals(object obj) → bool
-GetHashCode() → int
-ToString() → string
-
 ### record ItemsRepeaterElement<T>
 new(IReadOnlyList<T> Items, Func<T, string> KeySelector, Func<T, int, Element> ViewBuilder)
 Func<T, int, Element> ViewBuilder { get; init; }

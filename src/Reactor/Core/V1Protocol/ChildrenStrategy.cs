@@ -161,12 +161,6 @@ public sealed record ItemsHost<TElement, TControl>(
     public Action<TControl, IList<object>>? SetCollection { get; init; }
 }
 
-/// <summary>Placeholder for future ItemsHost options (virtualization mode,
-/// container template etc.). Phase 1 carries no fields — Phase 3 may add
-/// when more handler authors arrive. Retained for source compat with the
-/// Phase 1 ItemsHost shape.</summary>
-public sealed record ItemsHostOptions;
-
 /// <summary>§14 Phase 3 finish — single dispatch marker for every
 /// items-binder strategy variant. The engine probes this base interface
 /// ONCE at the top of <c>V1HandlerAdapter.DispatchChildrenMount</c> /
