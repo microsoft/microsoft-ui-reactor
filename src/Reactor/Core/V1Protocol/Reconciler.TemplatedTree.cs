@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WinUI = Microsoft.UI.Xaml.Controls;
@@ -18,6 +19,13 @@ namespace Microsoft.UI.Reactor.Core;
 public sealed partial class Reconciler
 {
     // ── Typed, data-driven TreeView<T> ───────────────────────────────────
+
+    // The IsExpanded value the typed TreeView last declared for each node. An update
+    // writes the selector only when it declares something different, so the user's own
+    // expansion survives re-renders. Compared against this snapshot, not the old
+    // element's selector, because a selector that reads mutable app state returns the
+    // new value through the old delegate too.
+    private readonly ConditionalWeakTable<WinUI.TreeViewNode, StrongBox<bool>> _typedTreeDeclaredExpansion = new();
 
     /// <summary>
     /// Mounts a typed <see cref="TemplatedTreeViewElementBase"/>. Builds a WinUI
@@ -70,9 +78,11 @@ public sealed partial class Reconciler
     /// view itself is mounted lazily per realized container, so nothing is
     /// mounted here.
     /// </summary>
-    private static WinUI.TreeViewNode BuildTemplatedTreeNode(TemplatedTreeViewElementBase el, object item)
+    private WinUI.TreeViewNode BuildTemplatedTreeNode(TemplatedTreeViewElementBase el, object item)
     {
-        var node = new WinUI.TreeViewNode { Content = item, IsExpanded = el.GetIsExpanded(item) };
+        bool expanded = el.GetIsExpanded(item);
+        var node = new WinUI.TreeViewNode { Content = item, IsExpanded = expanded };
+        _typedTreeDeclaredExpansion.AddOrUpdate(node, new StrongBox<bool>(expanded));
         var children = el.GetChildren(item);
         if (children is not null)
             foreach (var child in children)
@@ -302,10 +312,19 @@ public sealed partial class Reconciler
                 // value changed, so a node the user expanded or collapsed keeps that state
                 // across re-renders and resource refreshes.
                 bool expanded = newEl.GetIsExpanded(newItem);
-                if (expanded != oldEl.GetIsExpanded(match.OldItem) && node.IsExpanded != expanded)
+                if (!_typedTreeDeclaredExpansion.TryGetValue(node, out var declared))
                 {
-                    node.IsExpanded = expanded;
-                    CountPerfChanges();
+                    declared = new StrongBox<bool>(oldEl.GetIsExpanded(match.OldItem));
+                    _typedTreeDeclaredExpansion.AddOrUpdate(node, declared);
+                }
+                if (declared.Value != expanded)
+                {
+                    declared.Value = expanded;
+                    if (node.IsExpanded != expanded)
+                    {
+                        node.IsExpanded = expanded;
+                        CountPerfChanges();
+                    }
                 }
 
                 DiffTemplatedTreeNodes(

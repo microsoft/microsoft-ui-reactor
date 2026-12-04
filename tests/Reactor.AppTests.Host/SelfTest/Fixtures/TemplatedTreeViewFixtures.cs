@@ -867,4 +867,45 @@ internal static class TemplatedTreeViewFixtures
                 ReferenceEquals(tv.RootNodes[0], docs) && docs.IsExpanded, $"expanded={docs.IsExpanded}");
         }
     }
+
+    // ── 18. A selector that reads mutable app state still drives expansion ──
+    // The old element's selector reads the same set, so it returns the new value too.
+    // The change has to be detected against what the tree last declared.
+    internal class SelectorReadingMutableStateApplies(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var expandedIds = new HashSet<string>();
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (tick, set) = ctx.UseState(0);
+                return VStack(
+                    Button("ExpandDocs", () => { expandedIds.Add("docs"); set(1); }),
+                    Button("CollapseDocs", () => { expandedIds.Remove("docs"); set(2); }),
+                    TextBlock($"tick:{tick}"),
+                    TreeView(SampleTree(),
+                        keySelector: n => n.Id,
+                        childrenSelector: ChildrenOf,
+                        viewBuilder: BuildNodeView)
+                        with { IsExpanded = n => expandedIds.Contains(n.Id) }
+                );
+            });
+
+            await Harness.Render();
+            var tv = H.FindControl<WinXC.TreeView>(_ => true);
+            H.Check("TTV_MutableSelector_TreeFound", tv is { RootNodes.Count: 2 });
+            if (tv is not { RootNodes.Count: 2 }) return;
+            var docs = tv.RootNodes[0];
+            H.Check("TTV_MutableSelector_InitiallyCollapsed", !docs.IsExpanded);
+
+            H.ClickButton("ExpandDocs");
+            H.Check("TTV_MutableSelector_ExpandRendered", await WaitFor(() => H.FindText("tick:1") is not null));
+            H.Check("TTV_MutableSelector_ExpandApplied", docs.IsExpanded);
+
+            H.ClickButton("CollapseDocs");
+            H.Check("TTV_MutableSelector_CollapseRendered", await WaitFor(() => H.FindText("tick:2") is not null));
+            H.Check("TTV_MutableSelector_CollapseApplied", !docs.IsExpanded);
+        }
+    }
 }

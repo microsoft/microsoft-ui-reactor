@@ -266,6 +266,7 @@ internal static class SelfTestFixtureRegistry
         ("TTV_SetAppliesOnMountAndUpdate", static harness => new TemplatedTreeViewFixtures.SetAppliesOnMountAndUpdate(harness)),
         ("TTV_UserExpansionSurvivesRerender", static harness => new TemplatedTreeViewFixtures.UserExpansionSurvivesRerender(harness)),
         ("TTV_UserExpansionSurvivesResourceRefresh", static harness => new TemplatedTreeViewFixtures.UserExpansionSurvivesResourceRefresh(harness)),
+        ("TTV_SelectorReadingMutableStateApplies", static harness => new TemplatedTreeViewFixtures.SelectorReadingMutableStateApplies(harness)),
         // ItemsView reconciler arm — mount / update / layout-kind / selection.
         ("ItemsView_Mount", static harness => new ItemsViewFixtures.ItemsView_BasicMount(harness)),
         ("ItemsView_Layout_UniformGrid", static harness => new ItemsViewFixtures.ItemsView_LayoutKind_AppliesUniformGrid(harness)),
