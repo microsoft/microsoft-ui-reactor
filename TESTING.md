@@ -39,6 +39,44 @@ dotnet test tests/Reactor.Tests -p:Platform=x64 && dotnet test tests/Reactor.Sel
 
 For `Reactor.DocPipeline.Tests`, see [Running the doc pipeline tests](docs/contributing/doc-pipeline.md#running-the-doc-pipeline-tests).
 
+## Keeping test projects connected to CI
+
+`CiTestProjectCoverageTests` in `Reactor.Tests` recursively inventories `.csproj`
+files, including paths outside `tests/<name>/`. It asks the installed SDK to
+batch-evaluate Debug/Release and target-framework inputs without restoring or building:
+framework references from shared props/imports and the effective `Compile` items
+(including linked globs and exclusions) determine which projects contain tests.
+The inner-framework scan generates the SDK's implicit C# symbols, so methods
+behind `NET10_0_OR_GREATER` or `WINDOWS` follow compilation; an explicit
+`DisableImplicitFrameworkDefines` remains respected.
+SDK evaluation errors fail the check instead of silently dropping a project.
+Framework/test attributes are recognized for xUnit, MSTest and NUnit; generated
+tests that do not exist before a build and custom test attributes need an explicit
+extension to this inventory. Perf harnesses without test methods are excluded.
+
+Each suite must have a direct, single-command `dotnet test` step in an unrestricted
+PR workflow. Path, branch and event-type restrictions do not establish coverage
+under this contract; use an unrestricted entry or extend the check explicitly.
+The check supports literal project/directory/`.slnx` paths, working directories,
+quoted arguments, line continuations and standard options before the selector.
+Multiple-command scripts, shell wrappers, comments, here-strings, discovery/help
+commands, exit-code suppression and dynamic project selectors do not establish
+coverage. Keep test commands in separate steps so a later command cannot hide a
+failure.
+
+PR conditions follow a bounded authoring contract: no condition, `true`, normal
+status functions, `github.event_name == 'pull_request'`, and the existing broad
+`needs.changes.outputs.non-md == 'true'` gate (optionally OR'ed with
+`compiled-docs`) are supported. Both job and step conditions and the literal
+`needs` graph are checked. Missing, cyclic or dynamic dependencies do not establish
+coverage; skipped or unproven dependencies also block it unless the job explicitly
+uses `always()` or `!cancelled()`. Change-output conditions require a declared
+`changes` dependency. Failure-ignoring or unknown conditions do not establish coverage. If a workflow
+uses another form, the failure means its execution is **unproven**, and the
+contract needs a reviewed extension or a simpler direct step. This is not a
+general shell/GitHub expression interpreter or proof of full runtime coverage.
+Keep MTP's zero-test failure policy and each tier's result checks in place.
+
 ## Flag translation
 
 The suites moved to Microsoft.Testing.Platform when xunit.v3 v4 removed VSTest
