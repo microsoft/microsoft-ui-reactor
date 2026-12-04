@@ -477,7 +477,7 @@ public class InfiniteResourceTests
     {
         var evicted = new List<int>();
         var resource = new InfiniteResource<string>(new InfiniteResourceOptions(PageSize: 1, MaxLoadedPages: 2));
-        resource.BindCallbacks(_ => { }, () => { }, evicted.Add);
+        resource.BindCallbacks(_ => { }, () => { }, (p, _) => evicted.Add(p));
 
         resource.ApplyPageResult(0, new Page<string, string>(new[] { "a" }, "1"));
         resource.ApplyPageResult(1, new Page<string, string>(new[] { "b" }, "2"));

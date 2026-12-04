@@ -153,6 +153,10 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
     // is inherently serial, so deep-scroll requests must chain forward one page at a
     // time rather than all-at-once.
     private readonly SortedSet<int> _deferredRequests = new();
+    // Next cursors of pages MaxLoadedPages evicted. The page's cache entry is released with it
+    // and can expire, and with it the cursor the next page needs; a cursor costs next to
+    // nothing to keep, while losing it means fetching the whole chain again.
+    private readonly Dictionary<int, TCursor?> _evictedCursors = new();
 
     /// <summary>
     /// Optional: computes the cursor for an arbitrary page index directly, bypassing the
@@ -214,6 +218,7 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
         }
         _pageCts.Clear();
         _deferredRequests.Clear();
+        _evictedCursors.Clear();
 
         // Unsubscribe from old keys.
         UnsubscribeAll();
@@ -240,10 +245,11 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
 
     // An LRU-evicted page (MaxLoadedPages) releases its cache subscription, so the cache can
     // drop it after CacheTime instead of holding every page the resource ever loaded.
-    private void OnPageEvicted(int pageIndex)
+    private void OnPageEvicted(int pageIndex, object? nextCursor)
     {
         lock (_gate)
         {
+            _evictedCursors[pageIndex] = nextCursor is TCursor c ? c : default;
             if (_cache is null) return;
             var key = CacheKeyFor(pageIndex);
             if (!_subscribedKeys.Remove(key)) return;
@@ -452,6 +458,7 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
             cursor = entry.Value.NextCursor;
             return true;
         }
+        if (_evictedCursors.TryGetValue(pageIndex, out cursor)) return true;
         cursor = default;
         return false;
     }
@@ -494,6 +501,7 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
         // subscribed: their entries can outlive the eviction until CacheTime, and must not
         // answer the refetch.
         _cache?.InvalidatePattern($"{KeyPrefix}/size:{_options.PageSize}/page:");
+        _evictedCursors.Clear();
         // Unsubscribe now; RequestPage re-subscribes each key as its page is requested again.
         UnsubscribeAll();
 

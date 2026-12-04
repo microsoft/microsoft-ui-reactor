@@ -276,9 +276,10 @@ public sealed class InfiniteResource<TItem>
     private Action<int>? _pageRequestedCallback;
     private Action? _refreshCallback;
 
-    private Action<int>? _pageEvictedCallback;
+    // Called with each page MaxLoadedPages evicts and that page's next cursor.
+    private Action<int, object?>? _pageEvictedCallback;
 
-    internal void BindCallbacks(Action<int> pageRequested, Action refresh, Action<int>? pageEvicted = null)
+    internal void BindCallbacks(Action<int> pageRequested, Action refresh, Action<int, object?>? pageEvicted = null)
     {
         _pageRequestedCallback = pageRequested;
         _refreshCallback = refresh;
@@ -347,7 +348,7 @@ public sealed class InfiniteResource<TItem>
 
     internal bool ApplyPageResult<TCursor>(int pageIndex, Page<TItem, TCursor> page)
     {
-        List<int>? evicted;
+        List<(int Page, object? NextCursor)>? evicted;
         lock (_lock)
         {
             object? nextCursor = page.NextCursor;
@@ -383,7 +384,7 @@ public sealed class InfiniteResource<TItem>
         }
         if (evicted is not null && _pageEvictedCallback is { } onEvicted)
         {
-            foreach (var p in evicted) onEvicted(p);
+            foreach (var (p, cursor) in evicted) onEvicted(p, cursor);
         }
         return true;
     }
@@ -528,8 +529,8 @@ public sealed class InfiniteResource<TItem>
         }
     }
 
-    // Returns the evicted page indices, or null when none were evicted.
-    private List<int>? EvictIfOverCapLocked()
+    // Returns the evicted pages with their next cursors, or null when none were evicted.
+    private List<(int Page, object? NextCursor)>? EvictIfOverCapLocked()
     {
         if (_options.MaxLoadedPages is not { } cap) return null;
 
@@ -541,7 +542,7 @@ public sealed class InfiniteResource<TItem>
             if (slot.Items is not null) loaded++;
         }
 
-        List<int>? evicted = null;
+        List<(int Page, object? NextCursor)>? evicted = null;
         var node = _lruOrder.First;
         while (loaded > cap && node is not null)
         {
@@ -554,7 +555,7 @@ public sealed class InfiniteResource<TItem>
                 _loadedItemCount -= items.Count;
                 _pages.Remove(pageIdx);
                 loaded--;
-                (evicted ??= new List<int>()).Add(pageIdx);
+                (evicted ??= new()).Add((pageIdx, slot.NextCursor));
             }
             node = next;
         }

@@ -476,5 +476,31 @@ public class UseInfiniteResourceTests
         cache.EvictNow();
         Assert.Equal(0, cache.Count);
     }
+
+    [Fact]
+    public void Revisiting_An_Evicted_Cursor_Page_Fetches_Only_That_Page()
+    {
+        var cache = NewCache();
+        var ctx = new RenderContext();
+        ctx.BeginRender(() => { });
+        var fetched = new List<string?>();
+        var fake = FakeFetcher(100, 10, reportedTotal: 100);
+        Func<string?, CancellationToken, Task<Page<int, string>>> fetcher = (cursor, ct) =>
+        {
+            fetched.Add(cursor);
+            return fake(cursor, ct);
+        };
+        var resource = ctx.UseInfiniteResource(fetcher, cache, Array.Empty<object>(),
+            new InfiniteResourceOptions(PageSize: 10, MaxLoadedPages: 1, CacheTime: TimeSpan.Zero), new InlineDispatcher());
+        resource.FetchNext();
+        resource.FetchNext(); // pages 0 and 1 evicted, their cache entries released
+        cache.EvictNow();
+        fetched.Clear();
+
+        resource.ItemAt(15);
+        Assert.Equal(15, resource.Items[15]);
+
+        Assert.Equal(new string?[] { "10" }, fetched);
+    }
 }
 
