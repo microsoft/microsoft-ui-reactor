@@ -163,6 +163,26 @@ Conventions for contributors:
 
 ### Changed
 
+- **`DataGrid` always pages through `UseDataSource` / `UseInfiniteResource` (spec 020 §11.3,
+  issue #1819).** The hook path that `ReactorFeatureFlags.UseHookBasedPaging` turned on is now the
+  only one, and it does what the old default did: a sort or filter the source can't run
+  server-side (no `ServerSort` or `ServerFilter`) loads the rows in one request, capped by
+  `DataGridState<T>.MaxClientFallbackPageSize`, and sorts or filters them in the grid. Differences
+  you can see:
+  - In that client-side mode, `TotalCount` is the number of rows the grid shows, also when only a
+    sort runs client-side (it was the source's count).
+  - Loaded pages stay loaded instead of the oldest of 20 being dropped, and the grid prefetches one
+    page each side of the visible rows.
+  - A sort, filter or search change still fetches its rows again, including when it returns to an
+    earlier query.
+  - `DataGridState<T>.LoadDataAsync` on a state with no rendered grid loads through the same
+    `InfiniteResource<T>`, exposed as `HookResource`, and completes once the first page is in. A
+    failed load no longer throws; it shows as `LoadState.Error` on `HookResource`. On the state a
+    rendered grid owns, it refetches the rows from the source.
+  - Shift-click selects the range without a `visibleOrder` whenever every row is loaded, for example
+    a `ListDataSource` that fits in one page. It used to only for client-side sorted or filtered
+    rows.
+
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
   **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`
@@ -388,6 +408,14 @@ Conventions for contributors:
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
 
+- **`DataPageCache<T>`, `CacheBlock<T>`, `BlockStatus`, `ReactorFeatureFlags.UseHookBasedPaging`, and
+  `DataGridState<T>.PageCache` and `RowKeyCache` are removed (spec 020 §11.3, issue #1819).** They
+  belonged to the DataGrid paging path that `UseDataSource` replaced. **Migration:** drop any
+  assignment to `UseHookBasedPaging`. Replace a `DataPageCache<T>` with
+  `UseDataSource(source, request)`, as the "Migrating from a DataPageCache-Style Cache" section of
+  the async resources guide walks through. Read `DataGridState<T>.HookResource` instead of
+  `PageCache`, and `GetRowKeyAt(index)` instead of `RowKeyCache`.
+
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
   the pool clears a control when it is returned, and the next mount and every update run the
@@ -416,6 +444,12 @@ Conventions for contributors:
   package targets now follows the restored package instead of a hardcoded version.
 
 ### Fixed
+
+- **`DataGrid` fills in rows that scroll into view after a click or another state change, and shows
+  its error template when the first page fails (issue #1819).** On the `UseDataSource` path, a page
+  arriving after a scroll was skipped by the realized-row refresh once any earlier state change had
+  rendered, leaving placeholders, and a failed first page left a page of placeholder rows instead
+  of the error.
 
 - **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
   update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an

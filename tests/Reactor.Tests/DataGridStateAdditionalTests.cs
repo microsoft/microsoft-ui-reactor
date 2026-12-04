@@ -971,7 +971,7 @@ public class DataGridStateAdditionalTests
         );
         var state = new DataGridState<TestItem>(source, TestColumns, SelectionMode.Multiple);
         await state.LoadDataAsync(TestContext.Current.CancellationToken);
-        Assert.NotNull(state.PageCache);
+        Assert.NotNull(state.HookResource);
         Assert.Equal(2, state.ItemCount);
     }
 

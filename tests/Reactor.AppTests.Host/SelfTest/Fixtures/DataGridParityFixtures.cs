@@ -15,17 +15,12 @@ using static Microsoft.UI.Reactor.Advanced.Factories;
 namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 
 /// <summary>
-/// Selfhost fixtures that validate the hook-based DataGrid paging path
-/// (UseInfiniteResource + UseDataSource adapter) produces behavior that
-/// matches the legacy DataPageCache path. Each fixture toggles
-/// <see cref="ReactorFeatureFlags.UseHookBasedPaging"/> around the mount
-/// and restores the previous value on exit.
+/// Selfhost fixtures for the DataGrid's hook-based paging (UseInfiniteResource + the
+/// UseDataSource adapter, spec 020 §11). They were written as the parity gate against the
+/// DataPageCache path that hook paging replaced (#1819), and now cover the behavior that
+/// path had: visible rows after scroll, commit semantics, loading on mount, and the client
+/// sort/filter fallback for sources that can't sort or filter server-side.
 /// </summary>
-/// <remarks>
-/// A full rendered-tree equality assertion is out of scope; the fixtures here
-/// assert observable behavioral parity: same visible rows after scroll, same
-/// commit semantics, same loading behavior on mount.
-/// </remarks>
 internal static class DataGridParityFixtures
 {
     private record ParityItem(int Id, string Name, string Dept, string Title);
@@ -68,31 +63,17 @@ internal static class DataGridParityFixtures
         };
     }
 
-    /// <summary>
-    /// Runs <paramref name="action"/> with <see cref="ReactorFeatureFlags.UseHookBasedPaging"/>
-    /// forced to the requested value, restoring the previous value on exit. Tests
-    /// that flip the flag run sequentially inside the selfhost runner so there's no
-    /// race with concurrent DataGrid fixtures.
-    /// </summary>
-    private static async Task WithHookPaging(bool enabled, Func<Task> action)
-    {
-        var previous = ReactorFeatureFlags.UseHookBasedPaging;
-        ReactorFeatureFlags.UseHookBasedPaging = enabled;
-        try { await action(); }
-        finally { ReactorFeatureFlags.UseHookBasedPaging = previous; }
-    }
-
     // ── Parity test 1: Mount + initial data on hook path ────────────────
 
     /// <summary>
     /// Mounts a DataGrid with 10k items on the hook path and asserts the same
-    /// visible-data shape the legacy path produces in <see cref="DataGridPagingFixtures.IncrementalLoadVerification"/>:
+    /// visible-data shape <see cref="DataGridPagingFixtures.IncrementalLoadVerification"/> checks:
     /// initial render shows rows, total-count is reported, and only a few pages
     /// are fetched (not all 10k items).
     /// </summary>
     internal class HookPagingMountAndLoad(Harness h) : SelfTestFixtureBase(h)
     {
-        public override Task RunAsync() => WithHookPaging(true, RunInner);
+        public override Task RunAsync() => RunInner();
 
         private async Task RunInner()
         {
@@ -129,11 +110,11 @@ internal static class DataGridParityFixtures
     /// <summary>
     /// Programmatically scrolls the DataGrid to a deep offset and asserts the
     /// rows at the target position populate with real data, matching
-    /// <see cref="DataGridScrollFixtures.ScrollPopulatesData"/>'s legacy behavior.
+    /// <see cref="DataGridScrollFixtures.ScrollPopulatesData"/>.
     /// </summary>
     internal class HookPagingScrollPopulates(Harness h) : SelfTestFixtureBase(h)
     {
-        public override Task RunAsync() => WithHookPaging(true, RunInner);
+        public override Task RunAsync() => RunInner();
 
         private async Task RunInner()
         {
@@ -182,7 +163,7 @@ internal static class DataGridParityFixtures
 
     internal class HookPagingScrollBack(Harness h) : SelfTestFixtureBase(h)
     {
-        public override Task RunAsync() => WithHookPaging(true, RunInner);
+        public override Task RunAsync() => RunInner();
 
         private async Task RunInner()
         {
@@ -243,7 +224,7 @@ internal static class DataGridParityFixtures
     /// </summary>
     internal class HookPagingSmallDataset(Harness h) : SelfTestFixtureBase(h)
     {
-        public override Task RunAsync() => WithHookPaging(true, RunInner);
+        public override Task RunAsync() => RunInner();
 
         private async Task RunInner()
         {
@@ -288,7 +269,7 @@ internal static class DataGridParityFixtures
         // budget without anything being wedged. See INVESTIGATION.md Cluster T2.
         public override TimeSpan FixtureTimeout => TimeSpan.FromSeconds(30);
 
-        public override Task RunAsync() => WithHookPaging(true, RunInner);
+        public override Task RunAsync() => RunInner();
 
         private async Task RunInner()
         {
@@ -350,7 +331,7 @@ internal static class DataGridParityFixtures
 
     /// <summary>
     /// Hook-path counterpart of <see cref="DataGridEditFixtures.EditLifecycle"/>. Mounts
-    /// an editable DataGrid with <c>UseHookBasedPaging = true</c>, an <c>onRowChanged</c>
+    /// an editable DataGrid with an <c>onRowChanged</c>
     /// commit callback, and verifies the grid survives the edit-enabled lifecycle:
     /// data loads through <c>UseInfiniteResource</c>, editable columns render, no
     /// TextBox editor leaks before edit begins, and the commit path is wired
@@ -360,7 +341,7 @@ internal static class DataGridParityFixtures
     /// </summary>
     internal class HookPagingEditLifecycle(Harness h) : SelfTestFixtureBase(h)
     {
-        public override Task RunAsync() => WithHookPaging(true, RunInner);
+        public override Task RunAsync() => RunInner();
 
         private async Task RunInner()
         {
@@ -407,7 +388,7 @@ internal static class DataGridParityFixtures
                 textBoxesBefore.Count == 0);
 
             // 3. Grid stays alive across a few more render ticks. This is the same
-            //    "does the edit-enabled lifecycle survive?" gate the legacy
+            //    "does the edit-enabled lifecycle survive?" gate the
             //    EditLifecycle fixture asserts — under the hook path, data loading
             //    arrives via UseInfiniteResource and the reconciler must not trip
             //    over the lack of BlockLoaded events.
@@ -429,8 +410,7 @@ internal static class DataGridParityFixtures
     /// <summary>
     /// A runtime <c>RowHeight</c> change (e.g. a density toggle) on the hook path must not
     /// restart pagination. <c>UseDataSource</c> latches its first page size for the hook's
-    /// lifetime (#1458), so the grid's page size is the mount-time value shared with the
-    /// legacy path's <c>DataPageCache</c> block size.
+    /// lifetime (#1458), so the grid's page size is its mount-time value.
     /// </summary>
     /// <remarks>
     /// Non-vacuous: before the fix the grid re-derived the page size from <c>RowHeight</c>
@@ -442,7 +422,7 @@ internal static class DataGridParityFixtures
     /// </remarks>
     internal class HookPagingRowHeightChangeKeepsPages(Harness h) : SelfTestFixtureBase(h)
     {
-        public override Task RunAsync() => WithHookPaging(true, RunInner);
+        public override Task RunAsync() => RunInner();
 
         private async Task RunInner()
         {
@@ -546,4 +526,224 @@ internal static class DataGridParityFixtures
             }
         }
     }
+
+    // ── Client sort/filter fallback through the rendered grid ───────────
+
+    /// <summary>
+    /// Serves pages by offset from a list it can sort itself, but declares only the
+    /// capabilities it is given: with <see cref="DataSourceCapabilities.None"/> the grid has
+    /// to sort and filter on its side. Optionally delays each page to make loads async.
+    /// </summary>
+    private sealed class ListBackedSource(List<ParityItem> items, DataSourceCapabilities caps, int delayMs = 0)
+        : IDataSource<ParityItem>
+    {
+        public List<ParityItem> Items { get; } = items;
+        public int CallCount;
+        public Exception? Failure { get; set; }
+
+        public DataSourceCapabilities Capabilities => caps;
+        public RowKey GetRowKey(ParityItem item) => item.Id;
+
+        public async Task<DataPage<ParityItem>> GetPageAsync(DataRequest request, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref CallCount);
+            if (delayMs > 0) await Task.Delay(delayMs, ct);
+            if (Failure is { } failure) throw failure;
+            IEnumerable<ParityItem> rows = Items;
+            if (caps.HasFlag(DataSourceCapabilities.ServerSort) && request.Sort is [var sort, ..])
+            {
+                rows = sort.Direction == SortDirection.Ascending
+                    ? rows.OrderBy(r => r.Name, StringComparer.Ordinal)
+                    : rows.OrderByDescending(r => r.Name, StringComparer.Ordinal);
+            }
+            var all = rows.ToList();
+            var offset = request.ContinuationToken is { } t ? int.Parse(t) : 0;
+            var page = all.Skip(offset).Take(request.PageSize).ToList();
+            var end = offset + page.Count;
+            return new DataPage<ParityItem>(page, end < all.Count ? end.ToString() : null, all.Count);
+        }
+    }
+
+    private static List<ParityItem> CreateItems(int count)
+        => Enumerable.Range(0, count).Select(i => new ParityItem(
+            Id: i, Name: $"Emp-{i:D6}", Dept: $"Dept-{i % 12}", Title: $"Title-{i % 50}")).ToList();
+
+    /// <summary>
+    /// A source without <c>ServerSort</c>/<c>ServerFilter</c> still gets sorted and filtered
+    /// rows on screen: the grid loads its rows in one request and sorts/filters them itself, as
+    /// the removed DataPageCache path's <c>LoadDataAsync</c> did (#1819).
+    /// </summary>
+    /// <remarks>
+    /// Non-vacuous: before the fallback was ported, the hook path forwarded the sort to a source
+    /// that ignores it, so the first rows stayed <c>Emp-000000</c>... and the last row
+    /// (<c>Emp-000199</c>) was never realized in a 500px viewport.
+    /// </remarks>
+    internal class ClientSortFilterFallback(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var source = new ListBackedSource(CreateItems(200), DataSourceCapabilities.None);
+            DataGridState<ParityItem>? state = null;
+
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var grid = DataGrid(source: source, columns: CreateColumns(), rowHeight: 36).Height(500);
+                return grid with { Props = grid.Props with { OnStateReadyInternal = s => state = s } };
+            });
+
+            H.Check("Fallback_Mounted",
+                await Harness.WaitFor(() => state is not null && H.FindTextContaining("Emp-000000") is not null,
+                    maxPasses: 25, perPassMs: 20));
+            if (state is null) return;
+
+            state.ToggleSort("Name");
+            state.ToggleSort("Name"); // descending
+            // Rows 198 and 199 sit far below a 500px viewport until the sort brings them to the top.
+            H.Check("Fallback_SortedDescendingOnScreen",
+                await Harness.WaitFor(() => H.FindTextContaining("Emp-000199") is not null
+                        && H.FindTextContaining("Emp-000198") is not null,
+                    maxPasses: 50, perPassMs: 20));
+            H.Check($"Fallback_EveryRowLoaded (count={state.ItemCount})",
+                state.ItemCount == 200 && state.IsItemLoaded(199) && state.GetItemAt(0)?.Id == 199);
+
+            state.SetFilter(new FilterDescriptor("Dept", FilterOperator.Equals, "Dept-3"));
+            var expected = CreateItems(200).Count(i => i.Dept == "Dept-3");
+            H.Check($"Fallback_FilteredCount (expected={expected})",
+                await Harness.WaitFor(() => state.ItemCount == expected, maxPasses: 50, perPassMs: 20));
+            H.Check("Fallback_FilteredRowsSortedDescending",
+                state.LoadedItems.Select(i => i.Dept).All(d => d == "Dept-3")
+                && state.LoadedItems.Select(i => i.Name).SequenceEqual(
+                    state.LoadedItems.Select(i => i.Name).OrderByDescending(n => n, StringComparer.Ordinal)));
+        }
+    }
+
+    /// <summary>
+    /// Returning to an earlier sort fetches its rows again, so a data change made in between
+    /// shows up, as it did when the removed DataPageCache path reloaded on every sort change.
+    /// </summary>
+    /// <remarks>
+    /// Non-vacuous: without the grid dropping its cached pages on a query change, the
+    /// unsorted query's page 0 came back from the QueryCache with the old name.
+    /// </remarks>
+    internal class ReturningToEarlierSortRefetches(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var source = new ListBackedSource(CreateItems(30),
+                DataSourceCapabilities.ServerSort | DataSourceCapabilities.ServerCount);
+            DataGridState<ParityItem>? state = null;
+
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var grid = DataGrid(source: source, columns: CreateColumns(), rowHeight: 36).Height(500);
+                return grid with { Props = grid.Props with { OnStateReadyInternal = s => state = s } };
+            });
+
+            H.Check("Refetch_Mounted",
+                await Harness.WaitFor(() => state is not null && H.FindTextContaining("Emp-000000") is not null,
+                    maxPasses: 25, perPassMs: 20));
+            if (state is null) return;
+
+            // Let each sort render, so each one is a query the grid actually ran.
+            async Task<bool> ToggleAndRender()
+            {
+                var previous = state.HookResource;
+                state.ToggleSort("Name");
+                return await Harness.WaitFor(
+                    () => !ReferenceEquals(state.HookResource, previous) && !state.IsLoading,
+                    maxPasses: 25, perPassMs: 20);
+            }
+
+            H.Check("Refetch_AscendingRendered", await ToggleAndRender());
+            source.Items[0] = source.Items[0] with { Name = "Emp-000000-renamed" };
+
+            H.Check("Refetch_DescendingRendered", await ToggleAndRender());
+            var calls = source.CallCount;
+            H.Check("Refetch_UnsortedRendered", await ToggleAndRender()); // the mount-time query again
+            H.Check("Refetch_ReturnedQueryShowsChangedRow",
+                await Harness.WaitFor(() => H.FindTextContaining("Emp-000000-renamed") is not null,
+                    maxPasses: 50, perPassMs: 20));
+            H.Check($"Refetch_SourceCalledAgain (before={calls}, after={source.CallCount})",
+                source.CallCount > calls);
+        }
+    }
+
+    /// <summary>
+    /// Rows that land after a scroll replace their placeholders even when an earlier
+    /// <c>StateChanged</c> render (a click here) has stamped the grid's render-dispatch tick.
+    /// </summary>
+    /// <remarks>
+    /// Non-vacuous: the realized-row refresh skips a render older than the last scroll
+    /// (<c>ShouldSkipRefresh</c>). The hook's own re-render for an arriving page carried no
+    /// stamp, so once any StateChanged render had stamped one, rows scrolled into view stayed
+    /// placeholders. The removed DataPageCache path raised StateChanged for every block, which
+    /// stamped the render or left it to the settle timer.
+    /// </remarks>
+    internal class RowsLandAfterScrollFollowingStateChange(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var source = new ListBackedSource(CreateItems(10_000), DataSourceCapabilities.ServerCount, delayMs: 40);
+            DataGridState<ParityItem>? state = null;
+
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var grid = DataGrid(
+                    source: source,
+                    columns: CreateColumns(),
+                    selectionMode: Microsoft.UI.Reactor.Controls.SelectionMode.Single,
+                    rowHeight: 36).Height(500);
+                return grid with { Props = grid.Props with { OnStateReadyInternal = s => state = s } };
+            });
+
+            H.Check("LandAfterScroll_Mounted",
+                await Harness.WaitFor(() => state is not null && H.FindTextContaining("Emp-000001") is not null,
+                    maxPasses: 50, perPassMs: 20));
+            if (state is null) return;
+
+            state.HandleRowClick(1);
+            await Harness.Render(300);
+            H.Check("LandAfterScroll_ClickStampedARender", state.RenderDispatchTick > 0);
+
+            var sv = H.FindControl<ScrollViewer>(s => s.Content is ItemsRepeater);
+            H.Check("LandAfterScroll_ScrollViewerFound", sv is not null);
+            if (sv is null) return;
+
+            // Row 2000 sits on a page nothing has requested yet.
+            sv.ChangeView(null, 2000 * 36, null, disableAnimation: true);
+            H.Check("LandAfterScroll_TargetRowsShowData",
+                await Harness.WaitFor(() => H.FindTextContaining("Emp-002003") is not null,
+                    maxPasses: 75, perPassMs: 20));
+        }
+    }
+
+    /// <summary>
+    /// A first page that fails shows the grid's error template with the exception message.
+    /// </summary>
+    /// <remarks>
+    /// Non-vacuous: the resource's row view still spanned the failed in-flight page, so the
+    /// grid reported a page of placeholder rows and never reached the error template.
+    /// </remarks>
+    internal class FailedFirstPageShowsError(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var source = new ListBackedSource(CreateItems(100), DataSourceCapabilities.ServerCount, delayMs: 20)
+            {
+                Failure = new InvalidOperationException("first page failed (#1819)"),
+            };
+
+            var host = H.CreateHost();
+            host.Mount(ctx => DataGrid(source: source, columns: CreateColumns(), rowHeight: 36).Height(500));
+
+            H.Check("FailedFirstPage_ErrorTemplateShown",
+                await Harness.WaitFor(() => H.FindTextContaining("Failed to load data") is not null
+                        && H.FindTextContaining("first page failed (#1819)") is not null,
+                    maxPasses: 50, perPassMs: 20));
+        }
+    }
 }
+

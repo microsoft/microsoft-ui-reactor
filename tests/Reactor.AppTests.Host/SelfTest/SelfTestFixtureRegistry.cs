@@ -1537,6 +1537,10 @@ internal static class SelfTestFixtureRegistry
         ("DataGrid_HookPagingEditLifecycle", static harness => new DataGridParityFixtures.HookPagingEditLifecycle(harness)),
         ("DataGrid_HookPagingRowHeightChangeKeepsPages", static harness => new DataGridParityFixtures.HookPagingRowHeightChangeKeepsPages(harness)),
         ("AsyncResource.Framerate.DataGridScroll", static harness => new DataGridParityFixtures.HookPagingFramerateScroll(harness)),
+        ("DataGrid_ClientSortFilterFallback", static harness => new DataGridParityFixtures.ClientSortFilterFallback(harness)),
+        ("DataGrid_ReturningToEarlierSortRefetches", static harness => new DataGridParityFixtures.ReturningToEarlierSortRefetches(harness)),
+        ("DataGrid_RowsLandAfterScrollFollowingStateChange", static harness => new DataGridParityFixtures.RowsLandAfterScrollFollowingStateChange(harness)),
+        ("DataGrid_FailedFirstPageShowsError", static harness => new DataGridParityFixtures.FailedFirstPageShowsError(harness)),
         // UseResource integration (real dispatcher)
         ("AsyncResource.BasicResolve", static harness => new AsyncResourceFixtures.BasicResolve(harness)),
         ("AsyncResource.SyncCompleteNoFlash", static harness => new AsyncResourceFixtures.SyncCompleteNoFlash(harness)),

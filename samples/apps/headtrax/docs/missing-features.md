@@ -74,10 +74,10 @@ SegmentedControl(
 
 ## ~~DataGrid: incremental / demand-paged data fetching~~ (FIXED)
 
-**Fixed:** The DataGrid now uses `DataPageCache<T>` for block-based incremental loading. When the data source supports server-side sort/filter/search (declared via `DataSourceCapabilities`), `LoadDataAsync` fetches only the first block (~50 items) to get `TotalCount`, and additional blocks are loaded on demand as the user scrolls into unloaded regions. For sources that don't support server-side operations, the legacy eager path is retained as a fallback.
+**Fixed:** The DataGrid pages through `UseDataSource` / `UseInfiniteResource`. When the data source supports server-side sort/filter/search (declared via `DataSourceCapabilities`), the grid fetches only the first page (sized to fill the viewport) to get `TotalCount`, and further pages load on demand as the user scrolls into unloaded regions. For a sort or filter the source can't run server-side, the grid loads the rows in one request (capped by `DataGridState<T>.MaxClientFallbackPageSize`) and sorts/filters them itself.
 
 **What changed:**
-- `DataGridState<T>` now creates a `DataPageCache<T>` internally and uses `GetItemAt(index)` / `GetRowKeyAt(index)` for cache-aware item access
-- `DataGridComponent` uses `state.ItemCount` (total from cache) for VirtualList itemCount and renders placeholder rows for unloaded blocks
-- `BlockLoaded` events trigger `StateChanged` → component re-render → visible rows update
-- Edit mutations go through a local overlay (`_mutations` dictionary) that sits on top of the cache
+- `DataGridState<T>` reads rows from the hook's `InfiniteResource<T>` and uses `GetItemAt(index)` / `GetRowKeyAt(index)` for page-aware item access (the earlier `DataPageCache<T>` path was removed in #1819)
+- `DataGridComponent` uses `state.ItemCount` (the source's total) for VirtualList itemCount and renders placeholder rows for unloaded pages
+- Arriving pages re-render the grid through the hook; visible rows update
+- Edit mutations go through a local overlay (`_mutations` dictionary) that sits on top of the loaded pages

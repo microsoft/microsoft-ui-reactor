@@ -17,18 +17,6 @@ namespace Microsoft.UI.Reactor.Core;
 public static class ReactorFeatureFlags
 {
     /// <summary>
-    /// When true, <c>DataGridComponent</c> reads paged data through
-    /// <c>UseInfiniteResource</c> / <c>UseDataSource</c> instead of the legacy
-    /// <c>DataPageCache</c>. Part of the Phase-3 migration in
-    /// <c>docs/specs/020-async-resources-design.md</c> §11.
-    /// </summary>
-    /// <remarks>
-    /// Default: <c>false</c>. The hook-based path is covered by <c>DataGridParityFixtures</c>
-    /// but is not yet the default for consumers with custom <c>IDataSource</c> implementations.
-    /// </remarks>
-    public static bool UseHookBasedPaging { get; set; }
-
-    /// <summary>
     /// When true, stale <c>UseResource</c> entries refetch on window activation / app
     /// resume events. Per-resource opt-out is exposed through
     /// <c>ResourceOptions.RefetchOnWindowFocus</c> (default <c>false</c>).

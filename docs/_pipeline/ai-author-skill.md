@@ -732,7 +732,7 @@ on `Microsoft.UI.Reactor.Factories` — already imported by the standard
 Data sources: `IDataSource<T>` (abstract), `ListDataSource<T>` (in-memory
 with client-side sort/filter/search), `ObservableListDataSource<T>` (wraps
 `ObservableCollection<T>`). `IMutableDataSource<T>` adds CRUD.
-`DataPageCache<T>(source, blockSize, maxBlocks)` for incremental paging.
+`DataGrid<T>` pages through `UseDataSource` on its own; a custom paged list uses `UseDataSource(source, request)` for incremental paging.
 `FieldDescriptor` — unified field metadata (name, type, getter/setter,
 width, pin, sortable, validators, cell renderer, formatter).
 
