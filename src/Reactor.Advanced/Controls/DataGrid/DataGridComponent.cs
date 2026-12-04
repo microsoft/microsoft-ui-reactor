@@ -240,8 +240,16 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 // that lands can evict the least recently used page past MaxLoadedPages, which
                 // may be one in view. Mark the rows in view as recently used again, which also
                 // reloads any that were evicted; outside the render, since it can fetch.
+                // A failed page also lands here (its slot is gone), so leave failures alone: asking
+                // again would fail again, in a loop. Scrolling or Retry() asks for them again.
                 if (dq is not null && s.LastVisibleLast > 0)
-                    dq.TryEnqueue(() => s.EnsureRangeLoaded(s.LastVisibleFirst, s.LastVisibleLast));
+                {
+                    dq.TryEnqueue(() =>
+                    {
+                        if (s.RowsResource?.LoadState is LoadState.Error) return;
+                        s.EnsureRangeLoaded(s.LastVisibleFirst, s.LastVisibleLast);
+                    });
+                }
             };
 
             stateRef.Current = s;

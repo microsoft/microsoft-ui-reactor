@@ -540,6 +540,7 @@ internal static class DataGridParityFixtures
         public List<ParityItem> Items { get; } = items;
         public int CallCount;
         public Exception? Failure { get; set; }
+        public Func<DataRequest, bool>? FailWhen { get; set; }
         public DataRequest? LastRequest { get; private set; }
 
         public DataSourceCapabilities Capabilities => caps;
@@ -551,6 +552,7 @@ internal static class DataGridParityFixtures
             LastRequest = request;
             if (delayMs > 0) await Task.Delay(delayMs, ct);
             if (Failure is { } failure) throw failure;
+            if (FailWhen?.Invoke(request) == true) throw new InvalidOperationException("page failed");
             IEnumerable<ParityItem> rows = Items;
             if (caps.HasFlag(DataSourceCapabilities.ServerSearch) && request.SearchQuery is { } query)
                 rows = rows.Where(r => r.Name.Contains(query, StringComparison.Ordinal));
@@ -1098,6 +1100,48 @@ internal static class DataGridParityFixtures
             H.Check("LatePages_RowsInViewShowData",
                 await Harness.WaitFor(() => state.IsItemLoaded(0) && H.FindTextContaining("Emp-000001") is not null,
                     maxPasses: 150, perPassMs: 20));
+        }
+    }
+
+    /// <summary>
+    /// A page that keeps failing is asked for once per scroll or <c>Retry()</c>, not over and
+    /// over on its own.
+    /// </summary>
+    /// <remarks>
+    /// Non-vacuous: every page that lands, including a failure, made the grid ask for the rows in
+    /// view again, which re-requested the failed page, which failed again.
+    /// </remarks>
+    internal class FailingPageIsNotRequestedInALoop(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var source = new ListBackedSource(CreateItems(10_000), DataSourceCapabilities.ServerCount, delayMs: 20);
+            DataGridState<ParityItem>? state = null;
+
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var grid = DataGrid(source: source, columns: CreateColumns(), rowHeight: 36).Height(500);
+                return grid with { Props = grid.Props with { OnStateReadyInternal = s => state = s } };
+            });
+            H.Check("FailingPage_Mounted",
+                await Harness.WaitFor(() => state is not null && H.FindTextContaining("Emp-000000") is not null,
+                    maxPasses: 50, perPassMs: 20));
+            if (state is null) return;
+
+            source.FailWhen = r => r.ContinuationToken is not null;
+            var sv = H.FindControl<ScrollViewer>(s => s.Content is ItemsRepeater);
+            H.Check("FailingPage_ScrollViewerFound", sv is not null);
+            if (sv is null) return;
+            sv.ChangeView(null, 5000 * 36, null, disableAnimation: true);
+            H.Check("FailingPage_Failed",
+                await Harness.WaitFor(() => state.RowsResource?.LoadState is LoadState.Error, maxPasses: 100, perPassMs: 20));
+            await Harness.Render(500);
+
+            var calls = Volatile.Read(ref source.CallCount);
+            await Harness.Render(1000);
+            var later = Volatile.Read(ref source.CallCount);
+            H.Check($"FailingPage_RequestsSettle (before={calls}, after={later})", later == calls);
         }
     }
 }

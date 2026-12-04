@@ -1546,6 +1546,7 @@ internal static class SelfTestFixtureRegistry
         ("DataGrid_ObservableRefreshKeepsScrollPosition", static harness => new DataGridParityFixtures.ObservableRefreshKeepsScrollPosition(harness)),
         ("DataGrid_FailedRefreshShowsError", static harness => new DataGridParityFixtures.FailedRefreshShowsError(harness)),
         ("DataGrid_LatePagesKeepTheRowsInView", static harness => new DataGridParityFixtures.LatePagesKeepTheRowsInView(harness)),
+        ("DataGrid_FailingPageIsNotRequestedInALoop", static harness => new DataGridParityFixtures.FailingPageIsNotRequestedInALoop(harness)),
         ("DataGrid_SearchReloadsTheRows", static harness => new DataGridParityFixtures.SearchReloadsTheRows(harness)),
         ("DataGrid_PageCapDropsOldPagesAndReloadsThem", static harness => new DataGridParityFixtures.PageCapDropsOldPagesAndReloadsThem(harness)),
         // UseResource integration (real dispatcher)
