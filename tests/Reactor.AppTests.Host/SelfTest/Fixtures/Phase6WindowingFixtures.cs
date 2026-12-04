@@ -7,7 +7,7 @@ using static Microsoft.UI.Reactor.Factories;
 namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 
 /// <summary>Spec 054 Phase 6 fixtures for the TaskbarItem facade.</summary>
-internal static class Phase6WindowingFixtures
+internal static partial class Phase6WindowingFixtures
 {
     private static void EnsureUIDispatcher()
     {
@@ -79,8 +79,10 @@ internal static class Phase6WindowingFixtures
                 H.Check("TaskbarItem_Lazy_OverlayNotAllocated", item.OverlayIfCreated is null);
                 H.Check("TaskbarItem_Lazy_ToolbarNotAllocated", item.ThumbnailToolbarIfCreated is null);
 
-                H.Check("TaskbarItem_Progress_SameInstance", ReferenceEquals(item.Progress, item.Progress));
-                H.Check("TaskbarItem_Overlay_SameInstance", ReferenceEquals(item.Overlay, item.Overlay));
+                var firstProgress = item.Progress;
+                H.Check("TaskbarItem_Progress_SameInstance", ReferenceEquals(firstProgress, item.Progress));
+                var firstOverlay = item.Overlay;
+                H.Check("TaskbarItem_Overlay_SameInstance", ReferenceEquals(firstOverlay, item.Overlay));
 
                 var progress = item.Progress;
                 progress.State = TaskbarProgressState.Indeterminate;
@@ -169,7 +171,9 @@ internal static class Phase6WindowingFixtures
 
             // Dispose must drop the click map so a late WM_COMMAND can't reach a released handler.
             int aBefore = aClicks, bBefore = bClicks;
-            bool dispatched = item.TryDispatchThumbnailClick(0) | item.TryDispatchThumbnailClick(1);
+            bool dispatched0 = item.TryDispatchThumbnailClick(0);
+            bool dispatched1 = item.TryDispatchThumbnailClick(1);
+            bool dispatched = dispatched0 || dispatched1;
             H.Check("TaskbarItem_ThumbnailToolbar_ReleasedOnDispose", !dispatched && aClicks == aBefore && bClicks == bBefore,
                 $"dispatched={dispatched} a={aClicks} b={bClicks}");
 
@@ -190,6 +194,6 @@ internal static class Phase6WindowingFixtures
         }
     }
 
-    [DllImport("user32.dll")]
-    private static extern nint SendMessageW(nint hWnd, uint msg, nuint wParam, nint lParam);
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static partial nint SendMessageW(nint hWnd, uint msg, nuint wParam, nint lParam);
 }
