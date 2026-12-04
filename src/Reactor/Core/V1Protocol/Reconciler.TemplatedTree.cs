@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WinUI = Microsoft.UI.Xaml.Controls;
@@ -20,12 +19,18 @@ public sealed partial class Reconciler
 {
     // ── Typed, data-driven TreeView<T> ───────────────────────────────────
 
-    // The IsExpanded value the typed TreeView last declared for each node. An update
-    // writes the selector only when it declares something different, so the user's own
-    // expansion survives re-renders. Compared against this snapshot, not the old
-    // element's selector, because a selector that reads mutable app state returns the
-    // new value through the old delegate too.
-    private readonly ConditionalWeakTable<WinUI.TreeViewNode, StrongBox<bool>> _typedTreeDeclaredExpansion = new();
+    // The IsExpanded value the typed TreeView last declared for each node (a boxed bool, or
+    // unset). An update writes the selector only when it declares something different, so
+    // the user's own expansion survives re-renders. Compared against this snapshot, not the
+    // old element's selector, because a selector that reads mutable app state returns the
+    // new value through the old delegate too. An attached DP rather than a table keyed by
+    // the node, because WinRT can hand back a fresh managed wrapper for the same native node.
+    private static readonly DependencyProperty s_typedTreeDeclaredExpandedProperty =
+        DependencyProperty.RegisterAttached(
+            "ReactorTypedTreeDeclaredExpanded",
+            typeof(object),
+            typeof(Reconciler),
+            new PropertyMetadata(null));
 
     /// <summary>
     /// Mounts a typed <see cref="TemplatedTreeViewElementBase"/>. Builds a WinUI
@@ -78,11 +83,11 @@ public sealed partial class Reconciler
     /// view itself is mounted lazily per realized container, so nothing is
     /// mounted here.
     /// </summary>
-    private WinUI.TreeViewNode BuildTemplatedTreeNode(TemplatedTreeViewElementBase el, object item)
+    private static WinUI.TreeViewNode BuildTemplatedTreeNode(TemplatedTreeViewElementBase el, object item)
     {
         bool expanded = el.GetIsExpanded(item);
         var node = new WinUI.TreeViewNode { Content = item, IsExpanded = expanded };
-        _typedTreeDeclaredExpansion.AddOrUpdate(node, new StrongBox<bool>(expanded));
+        node.SetValue(s_typedTreeDeclaredExpandedProperty, expanded);
         var children = el.GetChildren(item);
         if (children is not null)
             foreach (var child in children)
@@ -312,14 +317,12 @@ public sealed partial class Reconciler
                 // value changed, so a node the user expanded or collapsed keeps that state
                 // across re-renders and resource refreshes.
                 bool expanded = newEl.GetIsExpanded(newItem);
-                if (!_typedTreeDeclaredExpansion.TryGetValue(node, out var declared))
+                bool declared = node.GetValue(s_typedTreeDeclaredExpandedProperty) is bool last
+                    ? last
+                    : oldEl.GetIsExpanded(match.OldItem);
+                if (declared != expanded)
                 {
-                    declared = new StrongBox<bool>(oldEl.GetIsExpanded(match.OldItem));
-                    _typedTreeDeclaredExpansion.AddOrUpdate(node, declared);
-                }
-                if (declared.Value != expanded)
-                {
-                    declared.Value = expanded;
+                    node.SetValue(s_typedTreeDeclaredExpandedProperty, expanded);
                     if (node.IsExpanded != expanded)
                     {
                         node.IsExpanded = expanded;
