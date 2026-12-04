@@ -28,6 +28,20 @@ Conventions for contributors:
 
 ### Added
 
+- **Generated wrappers of `ButtonBase`-derived controls take a Reactor `Command` (spec 058 §8.5,
+  issue #1793).** `[GenerateReactorWrapper]` on a control such as the Toolkit `SettingsCard` now
+  surfaces `Command? Command`, a `command:` factory parameter and a `.Command(cmd)` modifier. A click runs the command (an
+  `OnClick` callback takes precedence, and a command that can't run never runs), the control is
+  disabled while `Command.IsEnabled` is false, and the description, accelerator and access key are
+  applied, as with `Button(Command)`. A command with an action also turns on the click's gating
+  bool, so `SettingsCard(command: save)` is clickable as with `onClick`. The label shows only where
+  `[WrapCommand]` maps it:
+  `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` fills those
+  control properties from the command when the element leaves them unset, and `REACTORGEN024`
+  reports a target it can't map. The building blocks are public on `CommandBindings`
+  (`Invoke`, `EffectiveCallback` and the `BindCommand` descriptor entry), so hand-written
+  descriptors get the same behaviour.
+
 - **A generated wrapper's event turns on the bool that gates it (spec 058 §8, issue #1794).** When
   a wrapped control has a surfaced `{Event}` and a settable `bool Is{Event}Enabled`, setting
   `On{Event}` writes `Is{Event}Enabled = true` while the element leaves it unset, so the Toolkit
@@ -149,6 +163,13 @@ Conventions for contributors:
 
 ### Changed
 
+- **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
+  `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
+  **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`
+  to keep the new behaviour. To keep the native `ICommand`, set it with `.Set(c => c.Command = myCommand)`,
+  or keep it as a property under another name with `[WrapAlias("NativeCommand", "Command")]`.
+  `Exclude = new[] { "Command" }` opts out of the Reactor command.
+
 - **Breaking: wrapper generator full wrappers infer element and text-or-element slots (spec 058
   §8.4, issue #1797).** A `UIElement`-typed property other than the content slot
   (`SettingsCard.HeaderIcon` and `ActionIcon`, `SettingsExpander.ItemsHeader`) becomes an `Element?`
@@ -164,10 +185,13 @@ Conventions for contributors:
   reads its property through `GetValue`, so a style value of another type (the Toolkit's glyph
   `ActionIcon`) can't throw.
 
-- **A `Border`'s concrete `.Background(brush)` modifier now wins over its record `Background` on
-  every update, as it already did at mount (spec 047 §6.2, issue #1780).** Before, whichever of
-  the two had changed last won. `.Background(Theme.X)` still yields to the record, and `BorderBrush`
-  and `Canvas` keep their old rule for now (issue #1781).
+- **A concrete brush modifier now wins over the record brush on every update, as it already did at
+  mount (spec 047 §6.2, issues #1780, #1781).** This covers a `Border`'s `.Background(brush)`
+  and `.BorderBrush(brush)` against its record `Background` and `BorderBrush`, and a `Canvas`'s
+  `.Background(brush)` against its record `Background`. Before, whichever of the two had changed
+  last won. Removing the modifier shows the record brush, and setting the record to `null` with no
+  modifier releases the property, so a `.Background(Theme.X)` or `.BorderBrush(Theme.X)` brush,
+  which still yields to the record, shows again.
 - **Wrapper generator: element slots track the child they mounted (spec 058).** A
   `[WrapElementSlot]` now reconciles, unmounts and clears only the child it put in the control
   property. A value written there by a `.Set(...)` setter or an `OnUnmount` callback is left alone,
@@ -356,6 +380,14 @@ Conventions for contributors:
 
 ### Removed
 
+- **`ModifiedElement` is removed (issue #1819).** It was a wrapper record kept for code written
+  before modifiers were stored on the element, and nothing in Reactor has produced it since
+  before the first preview. The fluent modifiers (`.Margin()`, `.Background()`, `.OnMount()` and
+  the rest) already store modifiers on `Element.Modifiers`, so only code that built one by hand
+  breaks. Replace `new ModifiedElement(inner, mods)` with the fluent modifiers, or with
+  `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
+  source publishing and keyed-list diagnostics no longer look through the wrapper.
+
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
   the pool clears a control when it is returned, and the next mount and every update run the
@@ -384,6 +416,13 @@ Conventions for contributors:
   package targets now follows the restored package instead of a hardcoded version.
 
 ### Fixed
+
+- **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
+  update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an
+  unrelated update switched to the record brush. Removing the modifier cleared the property even
+  while the record still declared a brush, and setting the record to `null` left the old brush in
+  place. A hover state now exits to whichever brush wins, and keeps showing while a removed
+  modifier hands the property to the record.
 
 - **Reusing a brush instance no longer leaves a hover brush on screen, or lets a `Border`'s record
   `Background` replace its `.Background(brush)` modifier (issue #1780).** The modifier apply arms
@@ -530,8 +569,8 @@ Conventions for contributors:
 - `.LayoutAnimation()` uses linear easing for position and optional size changes in
   non-spring mode (#1652).
 
-- **Unmount clears a `.Ref` declared on a keyed `Memo` or a `ModifiedElement` (issue #1659).** Those
-  layers mount no control of their own, so the ref points at the control their child mounted, and
+- **Unmount clears a `.Ref` declared on a keyed `Memo` (issue #1659).** A keyed Memo
+  mounts no control of its own, so the ref points at the control its child mounted, and
   unmount only cleared refs declared on that control's own element and its decorators. The ref kept
   pointing at the control after it left the tree, and after an unrelated element rented it from the
   pool. Unmount now clears every ref the reconciler pointed at the control, whichever layer declared
@@ -539,7 +578,7 @@ Conventions for contributors:
 
 - **An exit `.Transition()` declared on a keyed `Memo(key, …)` now plays when the Memo is removed or
   its key changes (issues #1663 and #1665).** The control used to leave the tree at once, while the
-  same exit declared on the element itself, or on the element a `ModifiedElement` wraps, kept it
+  same exit declared on the element itself kept it
   until the exit finished. A Memo that adds or drops its exit on a render that keeps its key is
   honoured too.
 

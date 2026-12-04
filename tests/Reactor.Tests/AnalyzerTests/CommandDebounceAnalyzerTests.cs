@@ -301,6 +301,213 @@ namespace TestApp
         }.RunAsync(TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task Fires_On_Generated_Wrapper_Factory_Command_Parameter()
+    {
+        // A [GenerateReactorWrapper] factory lives in the app's namespace; its `command:`
+        // parameter still binds the command (issue #1793).
+        var source = Stubs + @"
+namespace Microsoft.UI.Reactor.Wrappers
+{
+    [System.AttributeUsage(System.AttributeTargets.Class)]
+    public sealed class GenerateReactorWrapperAttribute : System.Attribute
+    {
+        public GenerateReactorWrapperAttribute(System.Type controlType) { }
+    }
+}
+
+namespace TestApp
+{
+    using Microsoft.UI.Reactor.Core;
+
+    public sealed class Card { }
+
+    [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Card))]
+    public sealed partial record CardElement : Element
+    {
+        public static CardElement SettingsCard(string header = null, Command command = null) => new CardElement();
+    }
+
+    public sealed class Comp : Component
+    {
+        void Save() { }
+
+        public Element Render()
+            => CardElement.SettingsCard(command: {|REACTOR_HOOKS_009:new Command { Label = ""Save"", Execute = Save, DebounceMs = 1500 }|});
+    }
+}";
+
+        await new CSharpAnalyzerTest<CommandDebounceAnalyzer, DefaultVerifier>
+        {
+            TestCode = source,
+        }.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task No_Diagnostic_When_Command_Is_Data_For_A_Wrapper_Object_Parameter()
+    {
+        // Only the Command-typed `command:` parameter binds; `commandParameter:` is data.
+        var source = Stubs + @"
+namespace Microsoft.UI.Reactor.Wrappers
+{
+    [System.AttributeUsage(System.AttributeTargets.Class)]
+    public sealed class GenerateReactorWrapperAttribute : System.Attribute
+    {
+        public GenerateReactorWrapperAttribute(System.Type controlType) { }
+    }
+}
+
+namespace TestApp
+{
+    using Microsoft.UI.Reactor.Core;
+
+    public sealed class Card { }
+
+    [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Card))]
+    public sealed partial record CardElement : Element
+    {
+        public static CardElement SettingsCard(object commandParameter = null, Command command = null) => new CardElement();
+    }
+
+    public sealed class Comp : Component
+    {
+        void Save() { }
+
+        public Element Render()
+            => CardElement.SettingsCard(commandParameter: new Command { Label = ""data"", Execute = Save, DebounceMs = 1500 });
+    }
+}";
+
+        await new CSharpAnalyzerTest<CommandDebounceAnalyzer, DefaultVerifier>
+        {
+            TestCode = source,
+        }.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task No_Diagnostic_For_NonFactory_Helper_On_Wrapper_Element()
+    {
+        // A static helper on the wrapper record that doesn't return the element isn't a bind.
+        var source = Stubs + @"
+namespace Microsoft.UI.Reactor.Wrappers
+{
+    [System.AttributeUsage(System.AttributeTargets.Class)]
+    public sealed class GenerateReactorWrapperAttribute : System.Attribute
+    {
+        public GenerateReactorWrapperAttribute(System.Type controlType) { }
+    }
+}
+
+namespace TestApp
+{
+    using Microsoft.UI.Reactor.Core;
+
+    public sealed class Card { }
+
+    [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Card))]
+    public sealed partial record CardElement : Element
+    {
+        public static Command Normalize(Command command) => command;
+    }
+
+    public sealed class Comp : Component
+    {
+        void Save() { }
+
+        public Command Make()
+            => CardElement.Normalize(new Command { Label = ""Save"", Execute = Save, DebounceMs = 1500 });
+    }
+}";
+
+        await new CSharpAnalyzerTest<CommandDebounceAnalyzer, DefaultVerifier>
+        {
+            TestCode = source,
+        }.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    // The generated `.Command(cmd)` modifier binds like the `command:` parameter.
+    [InlineData("CardElement", "CardElementExtensions", true)]
+    // A user `.Command(...)` extension on another record, or in another class, isn't the generated one.
+    [InlineData("OtherElement", "OtherElementExtensions", false)]
+    [InlineData("CardElement", "MyHelpers", false)]
+    public async Task Generated_Wrapper_Command_Modifier_Is_A_Binding(string receiver, string className, bool fires)
+    {
+        var argument = @"new Command { Label = ""Save"", Execute = Save, DebounceMs = 1500 }";
+        if (fires) argument = "{|REACTOR_HOOKS_009:" + argument + "|}";
+        var source = Stubs + @"
+namespace Microsoft.UI.Reactor.Wrappers
+{
+    [System.AttributeUsage(System.AttributeTargets.Class)]
+    public sealed class GenerateReactorWrapperAttribute : System.Attribute
+    {
+        public GenerateReactorWrapperAttribute(System.Type controlType) { }
+    }
+}
+
+namespace TestApp
+{
+    using Microsoft.UI.Reactor.Core;
+
+    public sealed class Card { }
+
+    [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Card))]
+    public sealed partial record CardElement : Element;
+
+    public sealed record OtherElement : Element;
+
+    public static partial class " + className + @"
+    {
+        public static " + receiver + @" Command(this " + receiver + @" element, Command value) => element;
+    }
+
+    public sealed class Comp : Component
+    {
+        void Save() { }
+
+        public Element Render()
+            => new " + receiver + @"().Command(" + argument + @");
+    }
+}";
+
+        await new CSharpAnalyzerTest<CommandDebounceAnalyzer, DefaultVerifier>
+        {
+            TestCode = source,
+        }.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task No_Diagnostic_When_Command_Is_Run_Through_CommandBindings()
+    {
+        // CommandBindings.Invoke runs a command; it doesn't bind it to a control (issue #1793).
+        var source = Stubs + @"
+namespace Microsoft.UI.Reactor.Core
+{
+    public static class CommandBindings
+    {
+        public static void Invoke(Command cmd) { }
+    }
+}
+
+namespace TestApp
+{
+    using Microsoft.UI.Reactor.Core;
+
+    public sealed class Comp : Component
+    {
+        void Save() { }
+
+        public void Run()
+            => CommandBindings.Invoke(new Command { Label = ""Save"", Execute = Save, DebounceMs = 1500 });
+    }
+}";
+
+        await new CSharpAnalyzerTest<CommandDebounceAnalyzer, DefaultVerifier>
+        {
+            TestCode = source,
+        }.RunAsync(TestContext.Current.CancellationToken);
+    }
+
     // ── Code fix ────────────────────────────────────────────────────────
 
     [Fact]

@@ -330,6 +330,8 @@ internal static class SelfTestFixtureRegistry
         ("Toolkit_HeaderedItemsControl_KeyedChildren", static harness => new ToolkitHeaderedItemsControlFixture(harness)),
         ("Toolkit_MetadataControl_CommandParameter", static harness => new ToolkitMetadataCommandFixture(harness)),
         ("Toolkit_SettingsCard_ClickEnablesCard", static harness => new ToolkitSettingsCardClickEnabledFixture(harness)),
+        // Issue #1793: ButtonBase-derived generated wrappers bind a Reactor Command like Button(Command).
+        ("WrapperCommand_ButtonBase", static harness => new WrapperCommandFixture(harness)),
         // A child whose update returns a new control is unmounted when it leaves a
         // single-child slot, as it is when it leaves a panel (SlotReplacementFixtures).
         ("SlotReplace_Border", static harness => new SlotReplacementFixtures.InBorder(harness)),
@@ -792,14 +794,13 @@ internal static class SelfTestFixtureRegistry
         ("ControlUpdate_Shapes", static harness => new ControlUpdateFixtures.ShapeUpdate(harness)),
         ("ControlUpdate_StatusControls", static harness => new ControlUpdateFixtures.StatusControlUpdate(harness)),
         ("ControlUpdate_Grid", static harness => new ControlUpdateFixtures.GridUpdate(harness)),
-        ("ControlUpdate_ModifiedElementUnwrap", static harness => new ControlUpdateFixtures.ModifiedElementUnwrap(harness)),
+        ("ControlUpdate_InlineModifierUpdate", static harness => new ControlUpdateFixtures.InlineModifierUpdate(harness)),
         ("ControlUpdate_HyperlinkButton", static harness => new ControlUpdateFixtures.HyperlinkButtonUpdate(harness)),
         // Control update tests — wave 2 (remaining UpdateXxx + Mount paths)
         ("ControlUpdate2_NavigationView", static harness => new ControlUpdateFixtures2.NavigationViewUpdate(harness)),
         ("ControlUpdate2_Image", static harness => new ControlUpdateFixtures2.ImageUpdate(harness)),
         ("ControlUpdate2_AdditionalControls", static harness => new ControlUpdateFixtures2.AdditionalControlsMountUpdate(harness)),
         ("ControlUpdate2_TextBitmaskDiff", static harness => new ControlUpdateFixtures2.TextBitmaskDiffUpdate(harness)),
-        ("ControlUpdate2_LegacyModifiedElement", static harness => new ControlUpdateFixtures2.LegacyModifiedElementUpdate(harness)),
         ("ControlUpdate2_ButtonVariants", static harness => new ControlUpdateFixtures2.ButtonVariantsUpdate(harness)),
         ("ControlUpdate2_ExpanderContent", static harness => new ControlUpdateFixtures2.ExpanderContentUpdate(harness)),
         ("ControlUpdate2_VisibilityModifier", static harness => new ControlUpdateFixtures2.VisibilityModifier(harness)),
@@ -1113,7 +1114,6 @@ internal static class SelfTestFixtureRegistry
         ("Transition_KeyedExitProbeLimitBoundary", static harness => new TransitionTests.KeyedExitProbeLimitBoundary(harness)),
         ("Transition_KeyedMapSkipArmsUseOwnControls", static harness => new TransitionTests.KeyedMapSkipArmsUseOwnControls(harness)),
         ("Transition_WrapperExit_Direct", static harness => new TransitionTests.WrapperExitTransition(harness, TransitionTests.ExitWrapper.Direct)),
-        ("Transition_WrapperExit_Modified", static harness => new TransitionTests.WrapperExitTransition(harness, TransitionTests.ExitWrapper.Modified)),
         ("Transition_WrapperExit_Memo", static harness => new TransitionTests.WrapperExitTransition(harness, TransitionTests.ExitWrapper.Memo)),
         ("Transition_WrapperExit_MemoReplaced", static harness => new TransitionTests.WrapperExitTransition(harness, TransitionTests.ExitWrapper.MemoReplaced)),
         ("Transition_WrapperExit_MemoExitAdded", static harness => new TransitionTests.WrapperExitTransition(harness, TransitionTests.ExitWrapper.MemoExitAdded)),

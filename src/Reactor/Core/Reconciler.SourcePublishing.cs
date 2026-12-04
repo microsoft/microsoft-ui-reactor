@@ -79,32 +79,15 @@ public sealed partial class Reconciler
     internal static Element WithItemKey(Element built, Internal.IItemViewSource source, int index)
     {
         if (built.Key is not null || source is not Internal.IKeyedItemSource keyed) return built;
-        // A legacy ModifiedElement mounts (and tags) its inner element: an author's key there wins.
-        if (built is ModifiedElement && InnermostOf(built).Key is not null) return built;
         var key = source is TemplatedListElementBase templated ? templated.GetItemIdentityKey(index) : keyed.GetKeyAt(index);
-        return key is not null ? WithKeyThrough(built, key) : built;
+        return key is not null ? built with { Key = key } : built;
     }
-
-    private static Element InnermostOf(Element element)
-    {
-        while (element is ModifiedElement modified) element = modified.Inner;
-        return element;
-    }
-
-    // The key on the element the parent diffs (the outermost) and on the one Mount tags and
-    // publishes (the innermost of a ModifiedElement chain).
-    private static Element WithKeyThrough(Element element, string key)
-        => element is ModifiedElement modified
-            ? modified with { Key = key, Inner = WithKeyThrough(modified.Inner, key) }
-            : element with { Key = key };
 
     private void PublishSource(UIElement control, Element element)
     {
-        var kind = element;
-        while (kind is ModifiedElement modified) kind = modified.Inner;
         // A KeyedMemoElement realizes its factory output, which published itself.
-        if (kind is KeyedMemoElement) return;
-        Component? component = kind is ComponentElement && _componentNodes.TryGetValue(control, out var node)
+        if (element is KeyedMemoElement) return;
+        Component? component = element is ComponentElement && _componentNodes.TryGetValue(control, out var node)
             ? node.Component
             : null;
         var value = Diagnostics.ReactorSourcePublisher.Publish(control, element, CurrentDiagnosticOwner, component);
@@ -152,12 +135,8 @@ public sealed partial class Reconciler
     /// </summary>
     internal void PublishSourceOnSkip(UIElement control, Element newEl) => PublishSource(control, newEl);
 
-    /// <summary>
-    /// The key a templated-list item's realized element carries: the stamped item key, or an
-    /// author's own key on a wrapped (<see cref="ModifiedElement"/>) inner element, which
-    /// <see cref="WithItemKey"/> leaves in place.
-    /// </summary>
-    internal static string? ItemKeyOf(Element itemElement) => itemElement.Key ?? InnermostOf(itemElement).Key;
+    /// <summary>The key a templated-list item's realized element carries: the stamped item key.</summary>
+    internal static string? ItemKeyOf(Element itemElement) => itemElement.Key;
 
     /// <summary>
     /// After a templated-list item view was mounted or updated into <paramref name="control"/>:
@@ -209,7 +188,7 @@ public sealed partial class Reconciler
     /// </summary>
     internal void RefreshItemIdentityOnSkip(FrameworkElement control, Element newEl)
     {
-        var kind = InnermostOf(newEl);
+        var kind = newEl;
         var key = ItemKeyOf(newEl);
         bool publish = PublishesItemIdentity;
         // The control can realize an element other than the item's: a keyed Memo's factory
@@ -231,8 +210,6 @@ public sealed partial class Reconciler
         }
         // An untagged keyed Memo output has nothing to re-key, and its wrapper is never the tag.
         if (kind is KeyedMemoElement) return;
-        // A legacy ModifiedElement mounts (and tags) its inner element, so that element is
-        // re-tagged with the item key.
         var target = string.Equals(kind.Key, key, StringComparison.Ordinal) ? kind : kind with { Key = key };
         RefreshElementTagOnSkip(control, state?.DecoratorElement ?? state?.Element, target, tagOnly: true);
         if (publish) PublishItemIdentity(control, target, key);
@@ -261,9 +238,7 @@ public sealed partial class Reconciler
         if (_publishedRootName is { } previousRoot && !string.Equals(previousRoot, rootName, StringComparison.Ordinal))
             RenameRootOwner(control, previousRoot, rootName);
         _publishedRootName = rootName;
-        // A root wrapped in modifiers (ModifiedElement) is still the kind it wraps.
         var kind = tree;
-        while (kind is ModifiedElement modified) kind = modified.Inner;
         Component? component = kind is ComponentElement && _componentNodes.TryGetValue(control, out var node)
             ? node.Component
             : null;

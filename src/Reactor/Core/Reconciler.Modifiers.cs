@@ -102,11 +102,6 @@ public sealed partial class Reconciler
     {
         // DeclaresRestorableModifier is generated from the schema's RestorableOwner slots
         // (Reconciler.Pooling.Generated.cs, spec 067 §6.2).
-        while (target is ModifiedElement wrapped)
-        {
-            if (DeclaresRestorableModifier(wrapped.Modifiers) || DeclaresRestorableModifier(wrapped.WrappedModifiers)) return true;
-            target = wrapped.Inner;
-        }
         if (DeclaresRestorableModifier(target.Modifiers)) return true;
         if (targets is not null)
             foreach (var entry in targets)
@@ -120,8 +115,7 @@ public sealed partial class Reconciler
             || (_v1Handlers.TryGet(newElement.GetType(), out var entry) && entry is IV1SourceTargetResolver))) return false;
         if (control.GetValue(ReactorAttached.StateProperty) is not ReactorState { ModifierTargets: { } targets }) return false;
         // A Memo resource refresh passes a fresh element as both old and new.
-        // Rebind using the previously recorded target, including through legacy wrappers.
-        while (oldElement is ModifiedElement wrapped) oldElement = wrapped.Inner;
+        // Rebind using the previously recorded target.
         for (int i = 0; i < targets.Count; i++)
         {
             if (!ReferenceEquals(targets[i].Parent, oldElement)) continue;
@@ -134,17 +128,11 @@ public sealed partial class Reconciler
     internal (Element Source, ElementModifiers Modifiers)? FindRemainingModifierOwner(Func<ElementModifiers, bool> declares)
     {
         // During target recursion the mounted decorator still describes the old tree.
-        // Resolve one property: outer decorators win; inner legacy declarations override outer ones.
+        // Resolve one property: outer decorators win over their targets.
         var root = ModifierUpdate.Root;
         for (var depth = 0; root is not null && depth <= ReactorSourceMap.MaxDecoratorDepth; depth++)
         {
             var modifiers = ReferenceEquals(root, ModifierUpdate.Root) ? ModifierUpdate.Modifiers : null;
-            if (root is ModifiedElement && modifiers is null) modifiers = root.Modifiers;
-            while (root is ModifiedElement wrapped && depth++ <= ReactorSourceMap.MaxDecoratorDepth)
-            {
-                if (declares(wrapped.WrappedModifiers)) modifiers = wrapped.WrappedModifiers;
-                root = wrapped.Inner;
-            }
             if (root.Modifiers is { } inner && declares(inner)) return (root, inner);
             if (modifiers is not null && declares(modifiers)) return (root, modifiers);
             // Match Mount and Update dispatch: a per-host handler can shadow a global decorator.
@@ -172,7 +160,7 @@ public sealed partial class Reconciler
     /// <summary>
     /// The outermost <c>.Animate()</c> declaration in the shared-target chain updating
     /// <paramref name="control"/> whose properties include <paramref name="channel"/>, walked the way
-    /// <see cref="FindRemainingModifierOwner"/> walks it: legacy wrappers, a handler's source target,
+    /// <see cref="FindRemainingModifierOwner"/> walks it: a handler's source target,
     /// a decorator target, then the recorded shared-control edges. Null outside that update.
     /// </summary>
     private AnimationConfig? FindChannelAnimation(UIElement control, AnimateProperty channel)
@@ -181,12 +169,7 @@ public sealed partial class Reconciler
         var root = ModifierUpdate.Root;
         for (var depth = 0; root is not null && depth <= ReactorSourceMap.MaxDecoratorDepth; depth++)
         {
-            while (true)
-            {
-                if (root.AnimationConfig is { } config && (config.Properties & channel) != 0) return config;
-                if (root is not ModifiedElement wrapped || depth++ > ReactorSourceMap.MaxDecoratorDepth) break;
-                root = wrapped.Inner;
-            }
+            if (root.AnimationConfig is { } config && (config.Properties & channel) != 0) return config;
             var type = root.GetType();
             Element? next = null;
             if (_v1Handlers.TryGet(type, out var handler))
@@ -257,7 +240,7 @@ public sealed partial class Reconciler
     internal void ApplyModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, Action requestRerender,
         bool keepRemovedBackground = false, bool ownsControl = false,
         ForegroundModifier.UpdateAction foregroundUpdate = ForegroundModifier.UpdateAction.None,
-        bool preserveInteractionBrushes = false)
+        bool preserveInteractionBrushes = false, bool keepRemovedBorderBrush = false)
     {
         // Guard each property: only call into WinUI when the value actually changed.
         // Each WinUI property set is a managed→native interop call, so avoiding
@@ -283,7 +266,7 @@ public sealed partial class Reconciler
         ApplyToolTipPlacementModifier(fe, oldM, m);
         ApplyFlyoutModifiers(fe, oldM, m, ownsControl, requestRerender);
         ApplyIsEnabledAndCornerRadiusModifiers(fe, oldM, m);
-        ApplyBorderModifiers(fe, oldM, m, ownsControl, preserveInteractionBrushes);
+        ApplyBorderModifiers(fe, oldM, m, ownsControl, preserveInteractionBrushes, keepRemovedBorderBrush);
         // Outer Flyout layers can also write common foreground on the shared target.
         ApplyBackgroundAndForegroundModifiers(fe, oldM, m, keepRemovedBackground, foregroundUpdate,
             preserveInteractionBrushes || _retainsFlyoutInteractionStates);
@@ -505,7 +488,8 @@ public sealed partial class Reconciler
     }
 
     /// <summary>BorderBrush and BorderThickness with its BiDi-aware inline overlay (BorderInlineStart).</summary>
-    private void ApplyBorderModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, bool ownsControl, bool preserveInteractionBrushes)
+    private void ApplyBorderModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, bool ownsControl, bool preserveInteractionBrushes,
+        bool keepRemovedBorderBrush)
     {
         // BorderBrush / BorderThickness (Control, Border, and concrete panels)
         bool borderBrushChanged = !ReferenceEquals(m.BorderBrush, oldM?.BorderBrush);
@@ -519,9 +503,13 @@ public sealed partial class Reconciler
                 && (!(preserveInteractionBrushes || borderTracker.PreserveUpdatedBorderBrush)
                     || InteractionStateApplier.OwnsInteractionBorderBrush(fe, borderTracker.ActiveBorderBrush));
             // Even a native write after setters must replace the old restore value: the
-            // new normal brush can be the same object as the active interaction brush.
-            borderTracker.NormalBorderBrush = m.BorderBrush;
-            borderTracker.NormalBorderBrushHasLocalValue = m.BorderBrush is not null;
+            // new normal brush can be the same object as the active interaction brush. A removal
+            // the descriptor handled already set the record brush as the restore value.
+            if (!keepRemovedBorderBrush)
+            {
+                borderTracker.NormalBorderBrush = m.BorderBrush;
+                borderTracker.NormalBorderBrushHasLocalValue = m.BorderBrush is not null;
+            }
         }
         if (!keepBorderBrush && m.BorderBrush is not null && borderBrushChanged)
         {
@@ -531,7 +519,7 @@ public sealed partial class Reconciler
             else if (fe is WinUI.StackPanel bbStack) bbStack.BorderBrush = m.BorderBrush;
             else if (fe is WinUI.RelativePanel bbRelative) bbRelative.BorderBrush = m.BorderBrush;
         }
-        else if (!keepBorderBrush && m.BorderBrush is null && oldM?.BorderBrush is not null)
+        else if (!keepBorderBrush && !keepRemovedBorderBrush && m.BorderBrush is null && oldM?.BorderBrush is not null)
         {
             if (fe is WinUI.Control bbCtrl) bbCtrl.ClearValue(WinUI.Control.BorderBrushProperty);
             else if (fe is WinUI.Border bbBdr) bbBdr.ClearValue(WinUI.Border.BorderBrushProperty);

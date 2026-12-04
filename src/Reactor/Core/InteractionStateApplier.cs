@@ -30,6 +30,16 @@ internal static class InteractionStateApplier
     private static InteractionStateTracker? InteractionTrackerOf(object sender)
         => sender is UIElement uie ? Reconciler.GetCompositionState(uie)?.InteractionTracker : null;
 
+    /// <summary>Whether a state's BorderBrush is still the local value, so a normal write would replace it.</summary>
+    internal static bool ShowsInteractionBorderBrush(FrameworkElement element)
+        => AnyTrackers && InteractionTrackerOf(element) is { BorderBrushOverrideApplied: true } tracker
+            && OwnsInteractionBorderBrush(element, tracker.ActiveBorderBrush);
+
+    /// <summary>Whether a state's Background is still the local value, so a normal write would replace it.</summary>
+    internal static bool ShowsInteractionBackground(FrameworkElement element)
+        => AnyTrackers && InteractionTrackerOf(element) is { BackgroundOverrideApplied: true } tracker
+            && GetBackgroundProperty(element) is { } property && ReferenceEquals(element.ReadLocalValue(property), tracker.ActiveBackground);
+
     // Test-only: drives a hover-in / hover-out transition without synthesizing pointer input.
     internal static void SimulatePointerOverForTests(UIElement uie, bool isOver)
     {
@@ -140,12 +150,13 @@ internal static class InteractionStateApplier
             tracker.NormalBackground = restoreValue;
     }
 
-    internal static void UpdateInteractionBorderBrushRestoreValue(UIElement element, Brush restoreValue)
+    // A null restore value releases the local value on exit, as removing the brush did.
+    internal static void UpdateInteractionBorderBrushRestoreValue(UIElement element, Brush? restoreValue)
     {
         if (InteractionTrackerOf(element) is { BorderBrushOverrideApplied: true } tracker)
         {
             tracker.NormalBorderBrush = restoreValue;
-            tracker.NormalBorderBrushHasLocalValue = true;
+            tracker.NormalBorderBrushHasLocalValue = restoreValue is not null;
         }
     }
 

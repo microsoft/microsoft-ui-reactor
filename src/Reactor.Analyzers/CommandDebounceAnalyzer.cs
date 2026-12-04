@@ -194,18 +194,19 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
         // keyboard accelerators and rarely debounced; widening to array elements would enlarge the
         // heuristic's false-positive surface for little gain, so it is intentionally left out.
         return usages
-            .Select(static usage => ClimbParentheses(usage).Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax invocation } }
-                ? invocation
-                : null)
-            .Where(static invocation => invocation is not null)
-            .Any(invocation =>
+            .Select(static usage => ClimbParentheses(usage).Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax invocation } } argument
+                ? (invocation, argument)
+                : (null, null))
+            .Where(static pair => pair.invocation is not null)
+            .Any(pair =>
             {
-                var calleeName = GetInvokedName(invocation!);
+                var invocation = pair.invocation!;
+                var calleeName = GetInvokedName(invocation);
                 var calleeIsUseCommand = calleeName == UseCommandName;
 
                 return isUseCommand
-                    ? calleeIsUseCommand && IsReactorUseCommand(invocation!, ctx)
-                    : !calleeIsUseCommand && IsReactorBinding(invocation!, calleeName, ctx);
+                    ? calleeIsUseCommand && IsReactorUseCommand(invocation, ctx)
+                    : !calleeIsUseCommand && IsReactorBinding(invocation, pair.argument!, calleeName, ctx);
             });
     }
 
@@ -235,7 +236,7 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
         return true;
     }
 
-    private static bool IsReactorBinding(InvocationExpressionSyntax invocation, string? calleeName, SyntaxNodeAnalysisContext ctx)
+    private static bool IsReactorBinding(InvocationExpressionSyntax invocation, ArgumentSyntax argument, string? calleeName, SyntaxNodeAnalysisContext ctx)
     {
         // When Roslyn can resolve the callee, trust it: a binding only counts if the method lives
         // in a Reactor namespace (a Dsl factory or the `.Command(...)` modifier). A resolved callee
@@ -243,13 +244,23 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
         // `Button`/`MenuItem`/`.Command(...)`) — not a Reactor bind — so we must not warn on it.
         //
         // Assumption (verified for the current API surface): every public method in the Reactor
-        // namespaces that takes a single Command argument IS a binding sink (the Dsl factories +
-        // the `.Command(...)` modifier); the lone non-bind is `internal CommandBindings.Invoke`,
-        // which is unreachable from user code, and `UseCommand` is excluded by the caller. So a
-        // namespace match here is a safe proxy for "is a bind." Revisit (whitelist actual binding
-        // APIs) if a *public* non-bind Command-taking API is ever added to a Reactor namespace.
+        // namespaces that takes a Command argument IS a binding sink (the Dsl factories + the
+        // `.Command(...)` modifier), except the CommandBindings helpers (`Invoke`,
+        // `EffectiveCallback`), which run or inspect a command rather than bind it and are excluded
+        // below. `UseCommand` is excluded by the caller. So a namespace match here is a safe proxy
+        // for "is a bind." Revisit (whitelist actual binding APIs) if another *public* non-bind
+        // Command-taking API is ever added to a Reactor namespace.
         if (ctx.SemanticModel.GetSymbolInfo(invocation, ctx.CancellationToken).Symbol is IMethodSymbol method)
-            return IsReactorNamespace(method.ContainingNamespace?.ToDisplayString());
+            return (IsReactorNamespace(method.ContainingNamespace?.ToDisplayString())
+                    && !(method.ContainingType?.Name == "CommandBindings"
+                        && method.ContainingNamespace?.ToDisplayString() == CommandNamespace))
+                // A [GenerateReactorWrapper] element's generated factory lives in the app's
+                // namespace, and its Command-typed `command:` parameter binds the command
+                // (issue #1793). Other parameters, such as `object? commandParameter`, are data.
+                || (IsGeneratedWrapperFactory(method) && BindsToReactorCommandParameter(argument, ctx))
+                // ...and so does its generated `.Command(cmd)` fluent modifier, an extension in the
+                // app's `{Element}Extensions` class.
+                || (IsGeneratedWrapperCommandModifier(method) && BindsToReactorCommandParameter(argument, ctx));
 
         // Symbol info unavailable (unresolved / incomplete code mid-edit) — fall back to a
         // conservative syntactic match so the footgun is still surfaced: a known binding factory,
@@ -258,6 +269,36 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
         if (invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Command" }) return true;
 
         return false;
+    }
+
+    // Whether the argument lands on a parameter typed as the Reactor Command (the generated
+    // `command:` parameter), rather than on an object-typed data parameter.
+    private static bool BindsToReactorCommandParameter(ArgumentSyntax argument, SyntaxNodeAnalysisContext ctx) =>
+        ctx.SemanticModel.GetOperation(argument, ctx.CancellationToken)
+            is Microsoft.CodeAnalysis.Operations.IArgumentOperation { Parameter.Type: INamedTypeSymbol { Name: "Command" } type }
+        && type.ContainingNamespace?.ToDisplayString() == CommandNamespace;
+
+    // A generated factory is a static method on the [GenerateReactorWrapper] element that returns
+    // that element; a static helper on the same record that returns anything else isn't a bind.
+    private static bool IsGeneratedWrapperFactory(IMethodSymbol method) =>
+        method.IsStatic
+        && method.ContainingType is { } type
+        && SymbolEqualityComparer.Default.Equals(method.ReturnType.OriginalDefinition, type.OriginalDefinition)
+        && type.GetAttributes().Any(a =>
+            a.AttributeClass?.ToDisplayString() == "Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapperAttribute");
+
+    // The generated modifier is `static {Element} Command(this {Element} element, Command? value)` in
+    // `{Element}Extensions`, where the element is a [GenerateReactorWrapper] record. Requiring that
+    // receiver, return type and class keeps an unrelated user `.Command(...)` extension out.
+    private static bool IsGeneratedWrapperCommandModifier(IMethodSymbol method)
+    {
+        var definition = method.ReducedFrom ?? method;
+        return definition is { IsExtensionMethod: true, Name: "Command", Parameters.Length: 2 }
+            && definition.Parameters[0].Type is INamedTypeSymbol receiver
+            && SymbolEqualityComparer.Default.Equals(definition.ReturnType.OriginalDefinition, receiver.OriginalDefinition)
+            && definition.ContainingType?.Name == receiver.Name + "Extensions"
+            && receiver.GetAttributes().Any(a =>
+                a.AttributeClass?.ToDisplayString() == "Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapperAttribute");
     }
 
     // True when ns is the Reactor root namespace or a descendant of it. Shared by the binding-sink

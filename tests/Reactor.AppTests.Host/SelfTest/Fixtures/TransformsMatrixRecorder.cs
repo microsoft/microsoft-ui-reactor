@@ -191,7 +191,7 @@ internal sealed class TransformsMatrixRecorder(Border caseHost, Border freshHost
         if (d.Transition) e = WithTransition(e);
         if (d.Feature) e = WithFeature(e);
         if (d.Plain || _case.Wrapper != WrapperAxis.Decorator) return WithTransform(e, d.Transform, d.Second);
-        return new ModifiedElement(e, WithTransform(TextBlock(""), d.Transform, d.Second).Modifiers ?? new ElementModifiers());
+        return WithTransform(Flyout(e, TextBlock("")), d.Transform, d.Second);
     }
 
     private static Element WithTransform(Element e, TransformAxis axis, bool second)

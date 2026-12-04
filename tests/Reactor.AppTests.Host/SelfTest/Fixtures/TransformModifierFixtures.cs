@@ -1616,7 +1616,6 @@ internal sealed class TransformModifierDecoratorFixture(Harness h) : SelfTestFix
         foreach (string property in new[] { "Scale", "Rotation", "Translation", "CenterPoint" })
         foreach (bool removeOuter in new[] { true, false })
         foreach (bool custom in new[] { false, true })
-        foreach (string legacy in new[] { "None", "Outer", "Target" })
         {
             using var reconciler = new Reconciler();
             Element plain = Border(TextBlock("Decorator transforms")).Width(120).Height(40);
@@ -1627,19 +1626,9 @@ internal sealed class TransformModifierDecoratorFixture(Harness h) : SelfTestFix
                 "Translation" => element.Translation(value * 8, value * 4, 0),
                 _ => element.CenterPoint(new Vector3(value * 10, value * 5, 0)),
             };
-            Element Wrap(Element inner)
-            {
-                if (legacy == "Target")
-                    inner = new ModifiedElement(inner with { Modifiers = null }, inner.Modifiers ?? new());
-                return custom ? new Forwarder(inner) : Flyout(inner, TextBlock("Menu"));
-            }
+            Element Wrap(Element inner) => custom ? new Forwarder(inner) : Flyout(inner, TextBlock("Menu"));
             Element before = Configure(Wrap(removeOuter ? plain : Configure(plain, 1.5f)), 2);
             Element after = removeOuter ? Wrap(Configure(plain, 1.5f)) : Configure(Wrap(plain), 2);
-            if (legacy == "Outer")
-            {
-                before = new ModifiedElement(before with { Modifiers = null }, before.Modifiers ?? new());
-                after = new ModifiedElement(after with { Modifiers = null }, after.Modifiers ?? new());
-            }
             var target = (Border)reconciler.Mount(before, () => { })!;
             H.SetContent(target);
             await Harness.Render();
@@ -1653,7 +1642,7 @@ internal sealed class TransformModifierDecoratorFixture(Harness h) : SelfTestFix
                 "Translation" => Effective.Translation(target) == new Vector3(expected * 8, expected * 4, 0),
                 _ => Effective.CenterPoint(target) == new Vector3(expected * 10, expected * 5, 0),
             };
-            H.Check($"TransformDecorator_{property}_{custom}_{legacy}_{removeOuter}", correct,
+            H.Check($"TransformDecorator_{property}_{custom}_{removeOuter}", correct,
                 $"scale={Effective.Scale(target)},rotation={Effective.Rotation(target)},translation={Effective.Translation(target)},center={Effective.CenterPoint(target)}");
             H.SetContent(null);
         }

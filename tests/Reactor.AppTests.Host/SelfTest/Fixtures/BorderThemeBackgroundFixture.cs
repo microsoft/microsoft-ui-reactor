@@ -350,8 +350,8 @@ internal sealed class BorderBackgroundRemovalThrowFixture(Harness h) : SelfTestF
             await Harness.Render();
             // Positive control: the setter really threw during this update.
             H.Check(Name + "_SetterThrew", H.FindText(Name + " caught") is not null);
-            Console.WriteLine($"# {Name}_NoMarkRetained: marks={host.Reconciler.BackgroundRemovalMarkCount}");
-            H.Check(Name + "_NoMarkRetained", host.Reconciler.BackgroundRemovalMarkCount == 0);
+            Console.WriteLine($"# {Name}_NoMarkRetained: marks={host.Reconciler.ModifierRemovalMarkCount}");
+            H.Check(Name + "_NoMarkRetained", host.Reconciler.ModifierRemovalMarkCount == 0);
         }
         finally
         {

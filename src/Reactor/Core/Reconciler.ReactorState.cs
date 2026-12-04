@@ -58,7 +58,7 @@ public sealed partial class Reconciler
         // Shared-control child roots with transform or opacity declarations to restore.
         internal List<(Element Parent, Element Target)>? ModifierTargets;
         // The .Ref cells the modifiers pointed at this control, whichever layer declared them: a
-        // layer that mounts no control (a keyed Memo, a ModifiedElement) isn't on the element
+        // layer that mounts no control (a keyed Memo, a flyout decorator) isn't on the element
         // chain unmount walks, so unmount clears these instead (#1659). An ElementRef, or a
         // List<ElementRef> when layers declare different refs.
         internal object? ProducerRefs;
