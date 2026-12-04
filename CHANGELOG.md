@@ -392,12 +392,14 @@ Conventions for contributors:
   `[Obsolete]` since the window model landed (#215). Use `ReactorApp.PrimaryWindow?.Host` for the
   main window's host, pick a window from `ReactorApp.Windows`, keep the `ReactorWindow` returned
   by `OpenWindow`, or call `UseWindow()` inside a component to reach the window it renders in.
-  `UseWindow()` returns null for content rendered by a host you build with `new ReactorHost(window)`
-  and for tray-flyout content. If components there need the host or its `Window`, provide it from
-  where you construct the host with a `Context<T>` and `.Provide(...)`, and read it with
-  `UseContext`. `ActiveHost` was never reliable there anyway, since constructing any other host
-  repointed it and disposing any host cleared it. Pickers already find their window through
-  `PickFileAsync`. Hot reload, charting activation and devtools keep using the internal host
+  `UseWindow()` returns null for content rendered by a host you build with `new ReactorHost(window)`.
+  If components there need that host or its `Window`, provide it with a `Context<T>` and
+  `.Provide(...)` where you construct the host, and read it with `UseContext`. Tray-flyout content
+  also gets null from `UseWindow()`, and its host and window are internal. Content there can get its
+  window id from one of its own controls through `XamlRoot.ContentIslandEnvironment.AppWindowId`,
+  for example in `.Set(...)`. `ActiveHost` was never reliable in either case, since constructing any
+  other host repointed it and disposing any host cleared it. `PickFileAsync` already finds the
+  right window for both. Hot reload, charting activation and devtools keep using the internal host
   tracking they used before.
 
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
