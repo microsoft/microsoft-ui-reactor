@@ -1,3 +1,4 @@
+using System.Linq;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Docking;
 using Microsoft.UI.Xaml.Controls;
@@ -34,24 +35,51 @@ public class DockApiShapeTests
     }
 
     [Fact]
-    public void DockableContent_DefaultPermissions_AreFalse()
+    public void DockableContent_CannotBeDerivedOutsideTheLibrary()
     {
-        var pane = new DockableContent("My Pane");
-        Assert.Equal("My Pane", pane.Title);
-        Assert.Null(pane.Content);
-        Assert.Null(pane.Key);
-        Assert.False(pane.CanClose);
-        Assert.False(pane.CanPin);
-        Assert.Null(pane.Width);
-        Assert.Null(pane.Height);
-        Assert.Null(pane.PersistenceState);
+        // #1819 — every pane is a Document or a ToolWindow. The positional
+        // constructor is gone and the base initializer is private protected,
+        // but a record's copy constructor is always protected, so the
+        // internal abstract Category member is what stops another assembly
+        // from adding a role-less third pane kind.
+        var type = typeof(DockableContent);
+        Assert.True(type.IsAbstract);
+        Assert.Empty(type.GetConstructors(
+            global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Instance));
+
+        var direct = CompileConsumer(
+            "public record MyPane : DockableContent { public MyPane() : base(new Document()) { } }");
+        Assert.Contains(direct, d => d.Id == "CS0534");
+
+        // Positive control: the same compilation setup accepts a Document subclass.
+        var viaDocument = CompileConsumer("public record MyDoc : Document { }");
+        Assert.Empty(viaDocument);
     }
 
+    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("SingleFile", "IL3000", Justification = "Test-only: references the built assemblies to compile a consumer with Roslyn. JIT-only host, never single-file published.")]
+    private static global::System.Collections.Generic.List<Microsoft.CodeAnalysis.Diagnostic> CompileConsumer(string body)
+    {
+        var tpa = (string?)global::System.AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty;
+        var paths = tpa.Split(global::System.IO.Path.PathSeparator)
+            .Where(static p => p.EndsWith(".dll", global::System.StringComparison.OrdinalIgnoreCase) && global::System.IO.File.Exists(p))
+            .Append(typeof(DockableContent).Assembly.Location)
+            .Append(typeof(Element).Assembly.Location)
+            .Distinct(global::System.StringComparer.OrdinalIgnoreCase);
+        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "DockConsumer",
+            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(
+                "using Microsoft.UI.Reactor.Docking;\nnamespace Consumer;\n" + body)],
+            paths.Select(static p => (Microsoft.CodeAnalysis.MetadataReference)Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(p)),
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+        return compilation.GetDiagnostics()
+            .Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+            .ToList();
+    }
     [Fact]
     public void DockTabGroup_DefaultTabPosition_IsTop()
     {
         var grp = new DockTabGroup(
-            Documents: new[] { new DockableContent("A"), new DockableContent("B") });
+            Documents: new[] { new Document { Title = "A" }, new Document { Title = "B" } });
         Assert.Equal(TabPosition.Top, grp.TabPosition);
         Assert.False(grp.CompactTabs);
         Assert.False(grp.ShowWhenEmpty);
@@ -63,7 +91,7 @@ public class DockApiShapeTests
     [Fact]
     public void DockableContent_With_ChangesProducesEquatableRecord()
     {
-        var a = new DockableContent("Pane", Key: "k1", CanClose: true);
+        var a = new Document { Title = "Pane", Key = "k1", CanClose = true };
         var b = a with { Title = "Pane" };
         var c = a with { Title = "Renamed" };
 
@@ -74,8 +102,8 @@ public class DockApiShapeTests
     [Fact]
     public void DockSplit_StructuralEquality_DoesNotHoldAcrossDistinctArrayInstances()
     {
-        var leaf1a = new DockableContent("L1", Key: "k1");
-        var leaf1b = new DockableContent("L1", Key: "k1");
+        var leaf1a = new Document { Title = "L1", Key = "k1" };
+        var leaf1b = new Document { Title = "L1", Key = "k1" };
 
         var split1 = new DockSplit(Orientation.Horizontal, new DockNode[] { leaf1a });
         var split2 = new DockSplit(Orientation.Horizontal, new DockNode[] { leaf1b });
@@ -93,14 +121,14 @@ public class DockApiShapeTests
     [Fact]
     public void DockableContent_IsADockNode()
     {
-        DockNode node = new DockableContent("X");
-        Assert.IsType<DockableContent>(node);
+        DockNode node = new Document { Title = "X" };
+        Assert.IsAssignableFrom<DockableContent>(node);
     }
 
     [Fact]
     public void DockTabGroup_IsADockNode()
     {
-        DockNode node = new DockTabGroup(new[] { new DockableContent("X") });
+        DockNode node = new DockTabGroup(new[] { new Document { Title = "X" } });
         Assert.IsType<DockTabGroup>(node);
     }
 
@@ -109,8 +137,8 @@ public class DockApiShapeTests
     {
         DockNode node = new DockSplit(Orientation.Vertical, new DockNode[]
         {
-            new DockableContent("A"),
-            new DockableContent("B"),
+            new Document { Title = "A" },
+            new Document { Title = "B" },
         });
         Assert.IsType<DockSplit>(node);
     }
@@ -160,10 +188,10 @@ public class DockApiShapeTests
         // Per spec 045 §4.3, Key is `object?`. Apps can supply any hashable
         // value: strings, GUIDs, enums, domain identifiers. We exercise the
         // common shapes to verify the type accepts each.
-        var stringKey   = new DockableContent("a", Key: "string-key");
-        var guidKey     = new DockableContent("b", Key: global::System.Guid.NewGuid());
-        var intKey      = new DockableContent("c", Key: 42);
-        var enumKey     = new DockableContent("d", Key: DockTarget.Center);
+        var stringKey   = new Document { Title = "a", Key = "string-key" };
+        var guidKey     = new Document { Title = "b", Key = global::System.Guid.NewGuid() };
+        var intKey      = new Document { Title = "c", Key = 42 };
+        var enumKey     = new Document { Title = "d", Key = DockTarget.Center };
 
         Assert.NotNull(stringKey.Key);
         Assert.NotNull(guidKey.Key);

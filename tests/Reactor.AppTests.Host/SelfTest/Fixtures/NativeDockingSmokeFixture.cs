@@ -28,14 +28,14 @@ internal static class NativeDockingSmokeFixtures
             // XAML wrapper; last registration wins on the same TElement.
             DockingNativeInterop.Register(host.Reconciler);
 
-            var pane1 = new DockableContent(
-                Title: "Solution Explorer",
-                Content: TextBlock("native-solution-content"),
-                Key: "tool:solution");
-            var pane2 = new DockableContent(
-                Title: "Properties",
-                Content: TextBlock("native-properties-content"),
-                Key: "tool:properties");
+            var pane1 = new Document {
+                Title = "Solution Explorer",
+                Content = TextBlock("native-solution-content"),
+                Key = "tool:solution" };
+            var pane2 = new Document {
+                Title = "Properties",
+                Content = TextBlock("native-properties-content"),
+                Key = "tool:properties" };
 
             host.Mount(_ => new DockManager
             {
@@ -102,8 +102,8 @@ internal static class NativeDockingSmokeFixtures
             {
                 Layout = new DockTabGroup(new[]
                 {
-                    new DockableContent("Alpha", TextBlock("native-body-alpha"), Key: "k:a", CanClose: true),
-                    new DockableContent("Beta",  TextBlock("native-body-beta"),  Key: "k:b"),
+                    new Document { Title = "Alpha", Content = TextBlock("native-body-alpha"), Key = "k:a", CanClose = true },
+                    new Document { Title = "Beta",  Content = TextBlock("native-body-beta"),  Key = "k:b" },
                 }),
             });
             await Harness.Render();
@@ -144,10 +144,10 @@ internal static class NativeDockingSmokeFixtures
             // the consumer's re-render before context propagation runs.)
             DockManager Build(bool alphaActive)
             {
-                var alpha = new DockableContent(
-                    Title: "Alpha",
-                    Key: "k:alpha",
-                    Content: Memo(ctx =>
+                var alpha = new Document {
+                    Title = "Alpha",
+                    Key = "k:alpha",
+                    Content = Memo(ctx =>
                     {
                         var dockHost = ctx.UseDockHost();
                         var pane = ctx.UsePane();
@@ -157,15 +157,15 @@ internal static class NativeDockingSmokeFixtures
                             TextBlock($"alpha-pane-title:{pane.Title}"),
                             TextBlock($"alpha-pane-key:{pane.Key}"),
                             TextBlock($"alpha-active:{isActive}"));
-                    }));
-                var beta = new DockableContent(
-                    Title: "Beta",
-                    Key: "k:beta",
-                    Content: Memo(ctx =>
+                    }) };
+                var beta = new Document {
+                    Title = "Beta",
+                    Key = "k:beta",
+                    Content = Memo(ctx =>
                     {
                         var isActive = ctx.UseIsActivePane();
                         return TextBlock($"beta-active:{isActive}");
-                    }));
+                    }) };
                 return new DockManager
                 {
                     Layout = new DockTabGroup(new[] { alpha, beta }),
@@ -213,15 +213,16 @@ internal static class NativeDockingSmokeFixtures
             {
                 Layout = new DockTabGroup(new[]
                 {
-                    new DockableContent("Center", TextBlock("center-body"), Key: "k:center"),
+                    new Document { Title = "Center", Content = TextBlock("center-body"), Key = "k:center" },
                 }),
                 LeftSide = new[]
                 {
-                    new DockableContent(
-                        Title: "Outline",
-                        Key: "k:outline",
-                        Content: TextBlock("outline-popup-body"),
-                        CanPin: true),
+                    new ToolWindow
+                    {
+                        Title = "Outline",
+                        Key = "k:outline",
+                        Content = TextBlock("outline-popup-body"),
+                    },
                 },
             };
 
@@ -274,17 +275,17 @@ internal static class NativeDockingSmokeFixtures
             {
                 Layout = new DockTabGroup(new[]
                 {
-                    new DockableContent("Center", TextBlock("center-body"), Key: "k:center"),
+                    new Document { Title = "Center", Content = TextBlock("center-body"), Key = "k:center" },
                 }),
             });
             await Harness.Render();
 
             var baselineCount = DockFloatingTracker.Count;
 
-            var pane = new DockableContent(
-                Title: "Output (floating)",
-                Key: "k:output-floating",
-                Content: TextBlock("floating-pane-body"));
+            var pane = new Document {
+                Title = "Output (floating)",
+                Key = "k:output-floating",
+                Content = TextBlock("floating-pane-body") };
 
             // The harness opens its own primary Window outside ReactorApp's
             // registry, so a fixture-spawned floating window can otherwise
@@ -337,8 +338,8 @@ internal static class NativeDockingSmokeFixtures
             var host = H.CreateHost();
             DockingNativeInterop.Register(host.Reconciler);
 
-            var a = new DockableContent("Alpha", TextBlock("body-alpha"), Key: "k:a", CanClose: true);
-            var b = new DockableContent("Beta",  TextBlock("body-beta"),  Key: "k:b", CanClose: true);
+            var a = new Document { Title = "Alpha", Content = TextBlock("body-alpha"), Key = "k:a", CanClose = true };
+            var b = new Document { Title = "Beta",  Content = TextBlock("body-beta"),  Key = "k:b", CanClose = true };
             var managerEl = new DockManager
             {
                 Layout = new DockTabGroup(new[] { a, b }, SelectedIndex: 0),
@@ -391,16 +392,16 @@ internal static class NativeDockingSmokeFixtures
 
             // CanMove is an init-only property on the base record, not on
             // the positional P1 ctor — set it via 'with'.
-            var pinned = new DockableContent(
-                Title: "Pinned",
-                Content: TextBlock("body-pinned"),
-                Key: "k:pinned",
-                CanClose: false) with { CanMove = false };
-            var movable = new DockableContent(
-                Title: "Movable",
-                Content: TextBlock("body-movable"),
-                Key: "k:movable",
-                CanClose: true);
+            var pinned = new Document {
+                Title = "Pinned",
+                Content = TextBlock("body-pinned"),
+                Key = "k:pinned",
+                CanClose = false } with { CanMove = false };
+            var movable = new Document {
+                Title = "Movable",
+                Content = TextBlock("body-movable"),
+                Key = "k:movable",
+                CanClose = true };
 
             var managerEl = new DockManager
             {
@@ -467,11 +468,11 @@ internal static class NativeDockingSmokeFixtures
             DockManager Build() => new DockManager
             {
                 Layout = new DockTabGroup(
-                    docs.Select(d => new DockableContent(
-                        Title: d.Title,
-                        Key: d.Id,
-                        Content: TextBlock(d.Body),
-                        CanClose: true)).ToArray()),
+                    docs.Select(d => new Document {
+                        Title = d.Title,
+                        Key = d.Id,
+                        Content = TextBlock(d.Body),
+                        CanClose = true }).ToArray()),
             };
 
             host.Mount(_ => Build());
@@ -555,24 +556,24 @@ internal static class NativeDockingSmokeFixtures
                                 Orientation.Horizontal,
                                 new DockNode[]
                                 {
-                                    new DockableContent("Editor",
-                                        TextBlock("editor-body"),
-                                        Key: "k:editor"),
-                                    new DockableContent("Tools",
-                                        TextBlock("tools-body"),
-                                        Key: "k:tools"),
+                                    new Document { Title = "Editor",
+                                        Content = TextBlock("editor-body"),
+                                        Key = "k:editor" },
+                                    new Document { Title = "Tools",
+                                        Content = TextBlock("tools-body"),
+                                        Key = "k:tools" },
                                 }),
                             // Bottom row — horizontal split with two leaves.
                             new DockSplit(
                                 Orientation.Horizontal,
                                 new DockNode[]
                                 {
-                                    new DockableContent("Output",
-                                        TextBlock("output-body"),
-                                        Key: "k:output"),
-                                    new DockableContent("Terminal",
-                                        TextBlock("terminal-body"),
-                                        Key: "k:terminal"),
+                                    new Document { Title = "Output",
+                                        Content = TextBlock("output-body"),
+                                        Key = "k:output" },
+                                    new Document { Title = "Terminal",
+                                        Content = TextBlock("terminal-body"),
+                                        Key = "k:terminal" },
                                 }),
                         }),
                 };
@@ -716,8 +717,8 @@ internal static class NativeDockingSmokeFixtures
                     Orientation.Horizontal,
                     new DockNode[]
                     {
-                        new DockableContent("L", TextBlock("l-body"), Key: "k:l"),
-                        new DockableContent("R", TextBlock("r-body"), Key: "k:r"),
+                        new Document { Title = "L", Content = TextBlock("l-body"), Key = "k:l" },
+                        new Document { Title = "R", Content = TextBlock("r-body"), Key = "k:r" },
                     }),
             };
 
@@ -816,7 +817,7 @@ internal static class NativeDockingSmokeFixtures
             {
                 Layout = new DockTabGroup(new[]
                 {
-                    new DockableContent("Center", TextBlock("dt-center-body"), Key: "k:center"),
+                    new Document { Title = "Center", Content = TextBlock("dt-center-body"), Key = "k:center" },
                 }),
                 ShowDropTargets = show,
                 OnDropTargetHovered = t => lastHover = t,
@@ -917,8 +918,8 @@ internal static class NativeDockingSmokeFixtures
             DockableContent? docked = null;
             DockTarget? dockedAt = null;
 
-            var paneA = new DockableContent("Tab A", TextBlock("body-a"), Key: "h:a", CanClose: true);
-            var paneB = new DockableContent("Tab B", TextBlock("body-b"), Key: "h:b", CanClose: true);
+            var paneA = new Document { Title = "Tab A", Content = TextBlock("body-a"), Key = "h:a", CanClose = true };
+            var paneB = new Document { Title = "Tab B", Content = TextBlock("body-b"), Key = "h:b", CanClose = true };
 
             host.Mount(_ => new DockManager
             {
@@ -1014,23 +1015,23 @@ internal static class NativeDockingSmokeFixtures
             // Five docs. "mover" is the one we relocate; the four
             // anchor docs stay put inside their own groups so the four
             // groups remain identifiable across moves.
-            var anchorA = new DockableContent("Anchor A",
-                TextBlock("anchor A — G1 home").SemiBold(),
-                Key: "g:anchorA");
-            var anchorB = new DockableContent("Anchor B",
-                TextBlock("anchor B — G2 home").SemiBold(),
-                Key: "g:anchorB");
-            var anchorC = new DockableContent("Anchor C",
-                TextBlock("anchor C — G3 home").SemiBold(),
-                Key: "g:anchorC");
-            var anchorD = new DockableContent("Anchor D",
-                TextBlock("anchor D — G4 home").SemiBold(),
-                Key: "g:anchorD");
-            var mover = new DockableContent("Mover",
-                VStack(4,
+            var anchorA = new Document { Title = "Anchor A",
+                Content = TextBlock("anchor A — G1 home").SemiBold(),
+                Key = "g:anchorA" };
+            var anchorB = new Document { Title = "Anchor B",
+                Content = TextBlock("anchor B — G2 home").SemiBold(),
+                Key = "g:anchorB" };
+            var anchorC = new Document { Title = "Anchor C",
+                Content = TextBlock("anchor C — G3 home").SemiBold(),
+                Key = "g:anchorC" };
+            var anchorD = new Document { Title = "Anchor D",
+                Content = TextBlock("anchor D — G4 home").SemiBold(),
+                Key = "g:anchorD" };
+            var mover = new Document { Title = "Mover",
+                Content = VStack(4,
                     TextBlock("⭐ Mover").SemiBold(),
                     TextBlock("watch me move through every group + target").FontSize(11)),
-                Key: "g:mover");
+                Key = "g:mover" };
 
             // Initial layout: 2×2 grid of four single-doc groups; mover
             // starts as a sibling tab inside G1 so step 1 (G1.Center) is
@@ -1232,31 +1233,31 @@ internal static class NativeDockingSmokeFixtures
                             Orientation.Horizontal,
                             new DockNode[]
                             {
-                                new DockableContent("Editor",
-                                    VStack(8,
+                                new Document { Title = "Editor",
+                                    Content = VStack(8,
                                         TextBlock("editor body — top half, left pane").SemiBold(),
                                         TextBlock("Drag programmatically below to watch this pane resize.")),
-                                    Key: "k:editor"),
-                                new DockableContent("Tools",
-                                    VStack(8,
+                                    Key = "k:editor" },
+                                new Document { Title = "Tools",
+                                    Content = VStack(8,
                                         TextBlock("tools body — top half, right pane").SemiBold(),
                                         TextBlock("Outline / properties etc.")),
-                                    Key: "k:tools"),
+                                    Key = "k:tools" },
                             }),
                         new DockSplit(
                             Orientation.Horizontal,
                             new DockNode[]
                             {
-                                new DockableContent("Output",
-                                    VStack(8,
+                                new Document { Title = "Output",
+                                    Content = VStack(8,
                                         TextBlock("output body — bottom half, left").SemiBold(),
                                         TextBlock("Build / test output.")),
-                                    Key: "k:output"),
-                                new DockableContent("Terminal",
-                                    VStack(8,
+                                    Key = "k:output" },
+                                new Document { Title = "Terminal",
+                                    Content = VStack(8,
                                         TextBlock("terminal body — bottom half, right").SemiBold(),
                                         TextBlock("PS> _")),
-                                    Key: "k:terminal"),
+                                    Key = "k:terminal" },
                             }),
                     }),
             };
@@ -1489,15 +1490,15 @@ internal static class NativeDockingSmokeFixtures
                         new DockTabGroup(
                             new DockableContent[]
                             {
-                                new("L1", TextBlock("chrome-left-1"), Key: "ch:l:1"),
-                                new("L2", TextBlock("chrome-left-2"), Key: "ch:l:2"),
+                                new Document { Title = "L1", Content = TextBlock("chrome-left-1"), Key = "ch:l:1" },
+                                new Document { Title = "L2", Content = TextBlock("chrome-left-2"), Key = "ch:l:2" },
                             },
                             TabChrome: leftChrome),
                         new DockTabGroup(
                             new DockableContent[]
                             {
-                                new("R1", TextBlock("chrome-right-1"), Key: "ch:r:1"),
-                                new("R2", TextBlock("chrome-right-2"), Key: "ch:r:2"),
+                                new Document { Title = "R1", Content = TextBlock("chrome-right-1"), Key = "ch:r:1" },
+                                new Document { Title = "R2", Content = TextBlock("chrome-right-2"), Key = "ch:r:2" },
                             },
                             TabChrome: rightChrome),
                     }),
@@ -1630,15 +1631,15 @@ internal static class NativeDockingSmokeFixtures
             {
                 Layout = new DockTabGroup(new[]
                 {
-                    new DockableContent("Center", TextBlock("center-body"), Key: "k:center"),
+                    new Document { Title = "Center", Content = TextBlock("center-body"), Key = "k:center" },
                 }),
             });
             await Harness.Render();
 
-            var pane = new DockableContent(
-                Title: "Floater",
-                Key: "k:tb-float",
-                Content: TextBlock("floating-tb-body"));
+            var pane = new Document {
+                Title = "Floater",
+                Key = "k:tb-float",
+                Content = TextBlock("floating-tb-body") };
 
             var savedPolicy = ReactorApp.ShutdownPolicy;
             ReactorApp.ShutdownPolicy = ShutdownPolicy.Explicit;
@@ -1733,13 +1734,13 @@ internal static class NativeDockingSmokeFixtures
             {
                 Layout = new DockTabGroup(new[]
                 {
-                    new DockableContent("Center", TextBlock("multi-center-body"), Key: "k:multi-center"),
+                    new Document { Title = "Center", Content = TextBlock("multi-center-body"), Key = "k:multi-center" },
                 }),
             });
             await Harness.Render();
 
-            var pane1 = new DockableContent("FA", TextBlock("body-a"), Key: "k:fa");
-            var pane2 = new DockableContent("FB", TextBlock("body-b"), Key: "k:fb");
+            var pane1 = new Document { Title = "FA", Content = TextBlock("body-a"), Key = "k:fa" };
+            var pane2 = new Document { Title = "FB", Content = TextBlock("body-b"), Key = "k:fb" };
 
             var savedPolicy = ReactorApp.ShutdownPolicy;
             ReactorApp.ShutdownPolicy = ShutdownPolicy.Explicit;
@@ -1816,16 +1817,16 @@ internal static class NativeDockingSmokeFixtures
             {
                 Layout = new DockTabGroup(new[]
                 {
-                    new DockableContent("Center", TextBlock("close-center"), Key: "k:close-center"),
+                    new Document { Title = "Center", Content = TextBlock("close-center"), Key = "k:close-center" },
                 }),
             });
             await Harness.Render();
 
-            var pane = new DockableContent(
-                Title: "ToClose",
-                Key: "k:to-close",
-                Content: TextBlock("close-floating-body"),
-                CanClose: true);
+            var pane = new Document {
+                Title = "ToClose",
+                Key = "k:to-close",
+                Content = TextBlock("close-floating-body"),
+                CanClose = true };
 
             var savedPolicy = ReactorApp.ShutdownPolicy;
             ReactorApp.ShutdownPolicy = ShutdownPolicy.Explicit;

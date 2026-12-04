@@ -6,8 +6,8 @@ namespace Microsoft.UI.Reactor.Docking;
 /// <summary>
 /// Sealed algebra of nodes that make up a docking layout. Implementations:
 /// <see cref="DockSplit"/>, <see cref="DockTabGroup"/>,
-/// <see cref="DockableContent"/> (with Phase 2 subclasses
-/// <see cref="Document"/> and <see cref="ToolWindow"/>).
+/// <see cref="DockableContent"/> (the abstract pane base; panes are
+/// <see cref="Document"/>s or <see cref="ToolWindow"/>s).
 /// </summary>
 /// <remarks>
 /// Spec 045 §4.3. Sealed via the abstract base + sealed concrete records;
@@ -75,10 +75,9 @@ public sealed record DockTabGroup(
 /// and per-pane permission flags.
 /// </summary>
 /// <remarks>
-/// Spec 045 §4.3. Phase 1 collapses Visual Studio's document/tool-window
-/// distinction into this single role. Phase 2 introduces sealed subclasses
-/// <see cref="Document"/> and <see cref="ToolWindow"/> (§5.3.1); the
-/// <see cref="DockableContent"/> base remains for source compat.
+/// Spec 045 §4.3 / §5.3.1. This is the abstract base of the two pane roles:
+/// create panes as <see cref="Document"/> (closable, routes to the document
+/// area) or <see cref="ToolWindow"/> (hideable, pinnable to a side strip).
 ///
 /// <para>
 /// <see cref="Key"/> identity rules per spec 042 (keyed reconciliation):
@@ -88,14 +87,8 @@ public sealed record DockTabGroup(
 /// WinUI.Dock's <c>Title</c>-as-key convention (with the <c>##</c>
 /// namespace hack) — there is no fallback to title-keying.
 /// </para>
-///
-/// <para>
-/// Phase 1 ships the closed-shape positional constructor below for source
-/// compat; Phase 2's subclasses use init-only properties so apps can
-/// opt-in to the new permission flags additively.
-/// </para>
 /// </remarks>
-public record DockableContent : DockNode
+public abstract record DockableContent : DockNode
 {
     /// <summary>The pane's display title (tab caption / floating-window title).</summary>
     public string Title { get; init; }
@@ -135,45 +128,24 @@ public record DockableContent : DockNode
     public double? Height { get; init; }
 
     /// <summary>
-    /// Opaque per-pane state envelope persisted alongside the layout JSON.
-    /// Phase 2 introduces <see cref="Document{TState}"/> for typed state;
-    /// this string field stays as the untyped escape hatch for P1 source
-    /// compat (spec 045 §5.3.2).
+    /// Opaque per-pane state string persisted alongside the layout JSON.
+    /// Use <see cref="Document{TState}"/> for typed state on a document;
+    /// this string is the untyped option and the only one for a
+    /// <see cref="ToolWindow"/> (spec 045 §5.3.2).
     /// </summary>
     public string? PersistenceState { get; init; }
 
     /// <summary>
-    /// Phase-1 closed-shape positional constructor — kept for source compat
-    /// with apps that built against the P1 API. Phase 2 adds positional
-    /// fields via the <see cref="Document"/> / <see cref="ToolWindow"/>
-    /// subclasses instead of extending this constructor.
+    /// Base initializer for the <see cref="Document"/> and
+    /// <see cref="ToolWindow"/> roles (spec 045 §5.3.1).
     /// </summary>
-    /// <remarks>
-    /// Spec 045 §5.3.1: "Non-breaking deprecation of the closed-shape
-    /// <c>DockableContent(...)</c> constructor: warning analyzer points
-    /// users to <c>Document(...)</c> / <c>ToolWindow(...)</c>. The base
-    /// type still accepts the old shape for P1 source compat."
-    /// </remarks>
-    public DockableContent(
-        string Title,
-        Element? Content = null,
-        object? Key = null,
-        bool CanClose = false,
-        bool CanPin = false,
-        double? Width = null,
-        double? Height = null,
-        string? PersistenceState = null)
-    {
-        this.Title = Title;
-        this.Content = Content;
-        this.Key = Key;
-        this.CanClose = CanClose;
-        this.CanPin = CanPin;
-        this.Width = Width;
-        this.Height = Height;
-        this.PersistenceState = PersistenceState;
-    }
+    private protected DockableContent() { Title = string.Empty; }
 
-    /// <summary>Parameterless constructor — for with-expression chaining and Phase-2 subclass init.</summary>
-    protected DockableContent() { Title = string.Empty; }
+    /// <summary>
+    /// The pane's routing category (spec 046 §6.3). Only <see cref="Document"/>
+    /// and <see cref="ToolWindow"/> implement it, and an abstract internal
+    /// member can't be overridden from another assembly, so every pane has
+    /// one of the two roles.
+    /// </summary>
+    internal abstract Native.DockContentCategory Category { get; }
 }

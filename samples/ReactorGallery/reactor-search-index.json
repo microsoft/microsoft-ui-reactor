@@ -847,7 +847,7 @@
         {
           "header": "Two-pane list / detail",
           "language": "csharp",
-          "code": "new DockManager\n{\n    Layout = new DockSplit(Orientation.Horizontal,\n    [\n        new DockTabGroup([ new DockableContent(\n            Title: \"Items\", Content: ListBox(Items, selected, setSelected), Key: \"items\", CanClose: true) ], Width: 200),\n        new DockTabGroup([ new DockableContent(\n            Title: \"Detail\", Content: VStack(8, TextBlock(Items[selected]).FontSize(22).SemiBold()), Key: \"detail\", CanClose: true) ]),\n    ]),\n}.WithKey($\"dock-{layoutKey}\").Height(360)\n// Re-key the DockManager to reset the user's drag-modified layout."
+          "code": "new DockManager\n{\n    Layout = new DockSplit(Orientation.Horizontal,\n    [\n        new DockTabGroup([ new Document {\n            Title = \"Items\", Content = ListBox(Items, selected, setSelected), Key = \"items\" } ], Width: 200),\n        new DockTabGroup([ new Document {\n            Title = \"Detail\", Content = VStack(8, TextBlock(Items[selected]).FontSize(22).SemiBold()), Key = \"detail\" } ]),\n    ]),\n}.WithKey($\"dock-{layoutKey}\").Height(360)\n// Re-key the DockManager to reset the user's drag-modified layout."
         }
       ]
     },

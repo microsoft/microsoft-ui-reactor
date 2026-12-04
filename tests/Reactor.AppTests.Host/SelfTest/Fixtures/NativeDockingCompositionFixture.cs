@@ -38,15 +38,15 @@ internal static class NativeDockingCompositionFixtures
                 {
                     Layout = new DockTabGroup(new DockableContent[]
                     {
-                        new DockableContent(
-                            Title: "Counter",
+                        new Document {
+                            Title = "Counter",
                             // The body re-renders with the live count
                             // every time setCount fires — exercises the
                             // §2.30 "app owns content" claim.
-                            Content: VStack(4,
+                            Content = VStack(4,
                                 TextBlock($"count={count}"),
                                 Button("inc", () => setCount(count + 1))),
-                            Key: "comp:counter"),
+                            Key = "comp:counter" },
                     }),
                 };
             });
@@ -96,19 +96,19 @@ internal static class NativeDockingCompositionFixtures
                     {
                         new DockTabGroup(new DockableContent[]
                         {
-                            new DockableContent(
-                                Title: "Left",
-                                Content: VStack(4,
+                            new Document {
+                                Title = "Left",
+                                Content = VStack(4,
                                     TextBlock($"left-tick={tick}"),
                                     Button("bump", () => setTick(tick + 1))),
-                                Key: "comp:left"),
+                                Key = "comp:left" },
                         }),
                         new DockTabGroup(new DockableContent[]
                         {
-                            new DockableContent(
-                                Title: "Right",
-                                Content: TextBlock($"right-tick={tick}"),
-                                Key: "comp:right"),
+                            new Document {
+                                Title = "Right",
+                                Content = TextBlock($"right-tick={tick}"),
+                                Key = "comp:right" },
                         }),
                     }),
                 };
@@ -188,11 +188,11 @@ internal static class NativeDockingCompositionFixtures
             {
                 new DockTabGroup(new DockableContent[]
                 {
-                    new DockableContent("Left", null, Key: "rehy:left"),
+                    new Document { Title = "Left", Content = null, Key = "rehy:left" },
                 }),
                 new DockTabGroup(new DockableContent[]
                 {
-                    new DockableContent("Right", null, Key: "rehy:right"),
+                    new Document { Title = "Right", Content = null, Key = "rehy:right" },
                 }),
             });
 
@@ -220,10 +220,10 @@ internal static class NativeDockingCompositionFixtures
                 DockSplit s => s with { Children = s.Children.Select(RebuildWithApp).ToArray() },
                 DockTabGroup g => g with
                 {
-                    Documents = g.Documents.Select(d => new DockableContent(
-                        Title: d.Title ?? string.Empty,
-                        Content: TextBlock($"rehy-body-{d.Key}"),
-                        Key: d.Key)).ToArray(),
+                    Documents = g.Documents.Select(d => new Document {
+                        Title = d.Title ?? string.Empty,
+                        Content = TextBlock($"rehy-body-{d.Key}"),
+                        Key = d.Key }).ToArray(),
                 },
                 _ => node,
             };

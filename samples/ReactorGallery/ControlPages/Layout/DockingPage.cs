@@ -26,25 +26,27 @@ class DockingPage : Component
             [
                 new DockTabGroup(
                 [
-                    new DockableContent(
-                        Title: "Items",
-                        Content: ListBox(Items, selected, setSelected).Padding(8),
-                        Key: "items",
-                        CanClose: true),
+                    new Document
+                    {
+                        Title = "Items",
+                        Content = ListBox(Items, selected, setSelected).Padding(8),
+                        Key = "items",
+                    },
                 ], Width: 200),
                 new DockTabGroup(
                 [
-                    new DockableContent(
-                        Title: "Detail",
-                        Content: VStack(8,
+                    new Document
+                    {
+                        Title = "Detail",
+                        Content = VStack(8,
                             TextBlock(Items[selected]).FontSize(22).SemiBold(),
                             TextBlock($"You selected entry #{selected + 1}.").Foreground(Theme.SecondaryText),
                             TextBlock("Drag tabs to re-dock, or tear one out to float it in its own window.")
                                 .Foreground(Theme.SecondaryText)
                                 .TextWrapping(TextWrapping.Wrap)
                         ).Padding(16),
-                        Key: "detail",
-                        CanClose: true),
+                        Key = "detail",
+                    },
                 ]),
             ]),
         }.WithKey($"dock-{layoutKey}").Height(360);
@@ -61,10 +63,10 @@ new DockManager
 {
     Layout = new DockSplit(Orientation.Horizontal,
     [
-        new DockTabGroup([ new DockableContent(
-            Title: ""Items"", Content: ListBox(Items, selected, setSelected), Key: ""items"", CanClose: true) ], Width: 200),
-        new DockTabGroup([ new DockableContent(
-            Title: ""Detail"", Content: VStack(8, TextBlock(Items[selected]).FontSize(22).SemiBold()), Key: ""detail"", CanClose: true) ]),
+        new DockTabGroup([ new Document {
+            Title = ""Items"", Content = ListBox(Items, selected, setSelected), Key = ""items"" } ], Width: 200),
+        new DockTabGroup([ new Document {
+            Title = ""Detail"", Content = VStack(8, TextBlock(Items[selected]).FontSize(22).SemiBold()), Key = ""detail"" } ]),
     ]),
 }.WithKey($""dock-{layoutKey}"").Height(360)
 // Re-key the DockManager to reset the user's drag-modified layout.")

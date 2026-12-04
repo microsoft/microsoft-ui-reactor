@@ -187,28 +187,28 @@ public sealed class DockHostKeyboardTests
     [Fact]
     public void AutomationIdForPane_NullKey_ReturnsNull()
     {
-        var leaf = new DockableContent("no-key");
+        var leaf = new Document { Title = "no-key" };
         Assert.Null(DockHostNativeComponent.AutomationIdForPane(leaf));
     }
 
     [Fact]
     public void AutomationIdForPane_EmptyStringKey_ReturnsNull()
     {
-        var leaf = new DockableContent("e", Key: string.Empty);
+        var leaf = new Document { Title = "e", Key = string.Empty };
         Assert.Null(DockHostNativeComponent.AutomationIdForPane(leaf));
     }
 
     [Fact]
     public void AutomationIdForPane_StringKey_PrefixesPane()
     {
-        var leaf = new DockableContent("t", Key: "main");
+        var leaf = new Document { Title = "t", Key = "main" };
         Assert.Equal("pane:main", DockHostNativeComponent.AutomationIdForPane(leaf));
     }
 
     [Fact]
     public void AutomationIdForPane_IntKey_StringifiesViaToString()
     {
-        var leaf = new DockableContent("t", Key: 42);
+        var leaf = new Document { Title = "t", Key = 42 };
         Assert.Equal("pane:42", DockHostNativeComponent.AutomationIdForPane(leaf));
     }
 }

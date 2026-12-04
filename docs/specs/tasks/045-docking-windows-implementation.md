@@ -772,8 +772,9 @@ WinUI.Dock wrapper for side-by-side review.
 ### 2.8 Documents vs tool windows (spec §5.3.1)
 
 - [x] `DockableContent` becomes the abstract base. `src/Reactor/Docking/DockNode.cs`
-  — open record; the P1 closed-shape positional ctor is preserved for
-  source compat.
+  — abstract record; the P1 closed-shape positional ctor was removed in
+  #1819, and an internal abstract `Category` keeps other assemblies from
+  deriving from it.
 - [x] `public sealed record Document(...)` — closable, lives in
   `DocumentPane`; `CanClose` defaults to `true`, `CanPin` defaults
   to `false`. `src/Reactor/Docking/Document.cs`.
@@ -800,15 +801,11 @@ WinUI.Dock wrapper for side-by-side review.
   auto-enables the pin button on `ToolWindow` tabs whose
   `CanAutoHide=true`; a Document tab never gets the affordance
   even when an `onPinRequested` callback is supplied.
-- [~] **Non-breaking deprecation** of the closed-shape
-  `DockableContent(...)` constructor: warning analyzer points users
-  to `Document(...)` / `ToolWindow(...)`. **Blocked on the docking
-  analyzer pack** — the analyzer source-gen lives in
-  `src/Reactor.Analyzers/` but no docking-specific rule is wired
-  there yet. The base type still accepts the old shape for P1
-  source compat (`DockNode.cs`'s open-record constructor remains
-  in place); the deprecation pass adds the rule in a follow-up
-  commit alongside the next analyzer batch.
+- [x] **Retire the closed-shape `DockableContent(...)` constructor.**
+  Superseded by #1819: rather than a warning analyzer, `DockableContent`
+  became abstract and the positional constructor was removed before the
+  stable release. Panes are `Document` or `ToolWindow`; saved layouts
+  with the old `"dockableContent"` role load as not-closable documents.
 
 ### 2.9 Per-pane content state (spec §5.3.2)
 
@@ -991,8 +988,8 @@ mirrored from the manager onto the model (done each render in
 `BeforeInsertDocument` / `BeforeInsertToolWindow` first, returns
 early when the strategy claims placement, and otherwise queues the
 default `DockOp` then fires `AfterInsertDocument` / `AfterInsertToolWindow`.
-Bare `DockableContent` (P1 source-compat shape) bypasses the typed
-hooks entirely. The drain side — actually applying the queued
+Every pane is a `Document` or a `ToolWindow` since #1819, so every
+programmatic insert reaches one of the typed hooks. The drain side — actually applying the queued
 mutations to the rendered tree — still rides on §2.16 model
 integration.*
 

@@ -46,16 +46,18 @@ class DockingDemo : Component
             {
                 Layout = new DockSplit(Orientation.Horizontal, [
                     new DockTabGroup([
-                        new DockableContent(
-                            Title: "Items",
-                            Content: ListBox(Items, selected, setSelected).Padding(8),
-                            Key: "items",
-                            CanClose: true),
+                        new Document
+                        {
+                            Title = "Items",
+                            Content = ListBox(Items, selected, setSelected).Padding(8),
+                            Key = "items",
+                        },
                     ], Width: 240),
                     new DockTabGroup([
-                        new DockableContent(
-                            Title: "Detail",
-                            Content: VStack(8,
+                        new Document
+                        {
+                            Title = "Detail",
+                            Content = VStack(8,
                                 TextBlock(Items[selected]).FontSize(24).SemiBold(),
                                 TextBlock($"You selected entry #{selected}.").Opacity(0.7),
                                 TextBlock(
@@ -64,8 +66,8 @@ class DockingDemo : Component
                                     "restores the two-pane shape."
                                 ).Opacity(0.6).TextWrapping(TextWrapping.Wrap)
                             ).Padding(16),
-                            Key: "detail",
-                            CanClose: true),
+                            Key = "detail",
+                        },
                     ]),
                 ]),
             }.WithKey($"dock-{layoutKey}").Flex(grow: 1)

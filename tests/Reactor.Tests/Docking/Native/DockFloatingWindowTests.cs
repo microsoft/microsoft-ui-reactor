@@ -38,7 +38,7 @@ public class DockFloatingWindowTests
     {
         // §4.3 — tabs-in-titlebar (Edge pattern): the TabView is the
         // window root so its strip occupies the title-bar zone.
-        var pane = new DockableContent(Title: "FloatPane", Content: new TextBlockElement("body"));
+        var pane = new Document { Title = "FloatPane", Content = new TextBlockElement("body") };
         var tv = BuildRoot(pane);
         Assert.NotNull(tv);
     }
@@ -46,7 +46,7 @@ public class DockFloatingWindowTests
     [Fact]
     public void BuildFloatingRoot_HasOneTabWithPaneTitle()
     {
-        var pane = new DockableContent(Title: "MyDoc", Content: new TextBlockElement("body"));
+        var pane = new Document { Title = "MyDoc", Content = new TextBlockElement("body") };
         var tv = BuildRoot(pane);
         Assert.Single(tv.Tabs);
         Assert.Equal("MyDoc", tv.Tabs[0].Header);
@@ -57,7 +57,7 @@ public class DockFloatingWindowTests
     {
         // §4.6 — the tab strip is themed to merge with the OS title bar
         // (TabChrome.TitleBar applies TitleBarBackgroundFillBrush).
-        var pane = new DockableContent(Title: "P", Content: new TextBlockElement("body"));
+        var pane = new Document { Title = "P", Content = new TextBlockElement("body") };
         var tv = BuildRoot(pane);
         Assert.NotEmpty(tv.Setters);
     }
@@ -69,7 +69,7 @@ public class DockFloatingWindowTests
         // handed to Window.SetTitleBar on mount so the OS reserves
         // caption-button inset and treats the footer as drag-move
         // surface.
-        var pane = new DockableContent(Title: "P", Content: new TextBlockElement("body"));
+        var pane = new Document { Title = "P", Content = new TextBlockElement("body") };
         var tv = BuildRoot(pane);
         Assert.NotNull(tv.TabStripFooter);
         // The drag region is a BorderElement with an OnMount handler
@@ -83,7 +83,7 @@ public class DockFloatingWindowTests
     {
         // §2.17 — UseDockState consumers inside the floating window
         // resolve to PaneState=Floating. Lock the context wiring.
-        var pane = new DockableContent(Title: "P", Content: new TextBlockElement("body"));
+        var pane = new Document { Title = "P", Content = new TextBlockElement("body") };
         var holder = new ReactorWindow?[] { null };
         var root = DockFloatingWindow.BuildFloatingRoot(pane, holder, manager: null);
         Assert.NotNull(root.ContextValues);

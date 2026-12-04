@@ -161,6 +161,61 @@ public class LayoutSerializerTests
     }
 
     [Fact]
+    public void Load_LegacyDockableContentRole_LoadsAsNotClosableDocument()
+    {
+        // #1819 — layouts saved before DockableContent became abstract
+        // wrote plain panes with role "dockableContent". They load as
+        // Documents that keep the old shape's not-closable default, and an
+        // explicit flag in the file still wins. A missing role is the same
+        // legacy shape.
+        var json = """
+        {
+          "$schema": 2,
+          "root": {
+            "kind": "tabGroup",
+            "documents": [
+              { "title": "Plain", "key": "p", "role": "dockableContent", "state": "s1", "width": 120 },
+              { "title": "Closable", "key": "c", "role": "dockableContent", "canClose": true, "canFloat": false },
+              { "title": "NoRole", "key": "n" },
+              { "title": "Future", "key": "f", "role": "panel" }
+            ]
+          }
+        }
+        """;
+        var result = DockLayoutSerializer.Load(json);
+        Assert.True(result.Success, $"expected success, got failure: {result.FailureReason}");
+        var grp = Assert.IsType<DockTabGroup>(result.Root);
+
+        var plain = Assert.IsType<Document>(grp.Documents[0]);
+        Assert.Equal("p", plain.Key);
+        Assert.False(plain.CanClose);
+        Assert.False(plain.CanPin);
+        Assert.True(plain.CanFloat);
+        Assert.Equal("s1", plain.PersistenceState);
+        Assert.Equal(120, plain.Width);
+
+        var closable = Assert.IsType<Document>(grp.Documents[1]);
+        Assert.True(closable.CanClose);
+        Assert.False(closable.CanFloat);
+
+        var noRole = Assert.IsType<Document>(grp.Documents[2]);
+        Assert.False(noRole.CanClose);
+
+        // An unknown (newer) role loads the same way rather than failing.
+        var future = Assert.IsType<Document>(grp.Documents[3]);
+        Assert.Equal("f", future.Key);
+        Assert.False(future.CanClose);
+
+        // Saving rewrites them as documents; the not-closable ones carry
+        // the explicit override so the next load is identical.
+        var resaved = DockLayoutSerializer.Save(grp);
+        Assert.DoesNotContain("dockableContent", resaved);
+        var reloaded = Assert.IsType<DockTabGroup>(DockLayoutSerializer.Load(resaved).Root);
+        Assert.False(Assert.IsType<Document>(reloaded.Documents[0]).CanClose);
+        Assert.True(Assert.IsType<Document>(reloaded.Documents[1]).CanClose);
+    }
+
+    [Fact]
     public void Load_UnknownTabChrome_FailsValidationToFallback()
     {
         // Load() wraps validation errors into a fallback result rather
@@ -663,7 +718,7 @@ public class LayoutSerializerTests
         // fallback channel — only failures emit. Regression guard against
         // accidentally inverting the Fail() vs success branches.
         var json = DockLayoutSerializer.Save(new DockTabGroup(
-            new DockableContent[] { new("X", Key: "x") }));
+            new DockableContent[] { new Document { Title = "X", Key = "x" } }));
         using var listener = new DockingFallbackListener();
         listener.EnableEvents(ReactorEventSource.Log, EventLevel.Warning, EventKeywords.All);
 

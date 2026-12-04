@@ -18,8 +18,8 @@ public class DockTabGroupRendererTests
     {
         var docs = new DockableContent[]
         {
-            new("Alpha", Content: new TextBlockElement("A body"), CanClose: true),
-            new("Beta",  Content: new TextBlockElement("B body"), CanClose: false),
+            new Document { Title = "Alpha", Content = new TextBlockElement("A body"), CanClose = true },
+            new Document { Title = "Beta",  Content = new TextBlockElement("B body"), CanClose = false },
         };
         var group = new DockTabGroup(docs);
 
@@ -41,7 +41,7 @@ public class DockTabGroupRendererTests
     [Fact]
     public void Render_SelectedIndex_ClampsOutOfRange()
     {
-        var docs = new DockableContent[] { new("Only") };
+        var docs = new DockableContent[] { new Document { Title = "Only" } };
         var group = new DockTabGroup(docs, SelectedIndex: 99);
 
         var tab = (TabViewElement)DockTabGroupRenderer.Render(
@@ -56,7 +56,7 @@ public class DockTabGroupRendererTests
     [Fact]
     public void Render_NegativeSelectedIndex_DefaultsToZero()
     {
-        var docs = new DockableContent[] { new("Only"), new("Two") };
+        var docs = new DockableContent[] { new Document { Title = "Only" }, new Document { Title = "Two" } };
         var group = new DockTabGroup(docs, SelectedIndex: -1);
 
         var tab = (TabViewElement)DockTabGroupRenderer.Render(
@@ -74,8 +74,8 @@ public class DockTabGroupRendererTests
         DockableContent? captured = null;
         var docs = new DockableContent[]
         {
-            new("A", CanClose: true),
-            new("B", CanClose: true),
+            new Document { Title = "A", CanClose = true },
+            new Document { Title = "B", CanClose = true },
         };
         var group = new DockTabGroup(docs);
 
@@ -106,7 +106,7 @@ public class DockTabGroupRendererTests
     [Fact]
     public void Render_NullLeafContent_FallsBackToBorder()
     {
-        var docs = new DockableContent[] { new("A", Content: null) };
+        var docs = new DockableContent[] { new Document { Title = "A", Content = null } };
         var group = new DockTabGroup(docs);
         var tab = (TabViewElement)DockTabGroupRenderer.Render(
             group,
@@ -262,7 +262,7 @@ public class DockTabGroupRendererTests
 
     // ── §2.8: pure resolution — compact request ────────────────────────
 
-    public enum PaneKind { Tool, Document, Mixed, Untyped }
+    public enum PaneKind { Tool, Document, Mixed }
 
     [Theory]
     [InlineData(PaneKind.Tool, TabPosition.Top, false, true)]        // record defaults → flip
@@ -271,7 +271,6 @@ public class DockTabGroupRendererTests
     [InlineData(PaneKind.Document, TabPosition.Top, false, false)]
     [InlineData(PaneKind.Document, TabPosition.Top, true, true)]     // explicit compact honored
     [InlineData(PaneKind.Mixed, TabPosition.Top, false, false)]
-    [InlineData(PaneKind.Untyped, TabPosition.Top, false, false)]
     public void ResolveCompactTabs_FollowsContentTypeDefaults(
         PaneKind kind, TabPosition position, bool compactTabs, bool expected)
     {
@@ -279,12 +278,11 @@ public class DockTabGroupRendererTests
         {
             PaneKind.Tool     => new DockableContent[] { new ToolWindow { Title = "T", Key = "t" } },
             PaneKind.Document => new DockableContent[] { new Document { Title = "D", Key = "d" } },
-            PaneKind.Mixed    => new DockableContent[]
+            _                 => new DockableContent[]
             {
                 new Document { Title = "D", Key = "d" },
                 new ToolWindow { Title = "T", Key = "t" },
             },
-            _                 => new DockableContent[] { new("P") },
         };
         var group = new DockTabGroup(docs, position, compactTabs);
 
@@ -398,7 +396,7 @@ public class DockTabGroupRendererTests
     [Fact]
     public void Render_DefaultTabChrome_IsWin11()
     {
-        var group = new DockTabGroup(new DockableContent[] { new("A") });
+        var group = new DockTabGroup(new DockableContent[] { new Document { Title = "A" } });
         Assert.Equal(TabChrome.Win11, group.TabChrome);
     }
 
@@ -411,7 +409,7 @@ public class DockTabGroupRendererTests
         // Pool-safety contract per §4.6 — every preset starts with the
         // shared "clear managed keys" setter so a TabView reused across
         // chrome flips doesn't leak prior overrides.
-        var group = new DockTabGroup(new DockableContent[] { new("A") }, TabChrome: chrome);
+        var group = new DockTabGroup(new DockableContent[] { new Document { Title = "A" } }, TabChrome: chrome);
         var setters = DockTabGroupRenderer.BuildSetters(group);
         Assert.Equal(expectedCount, setters.Length);
     }

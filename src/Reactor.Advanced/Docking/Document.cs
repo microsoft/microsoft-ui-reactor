@@ -7,15 +7,15 @@ namespace Microsoft.UI.Reactor.Docking;
 /// pinned to a side. Default tab styling: top-position, full.
 /// </summary>
 /// <remarks>
-/// Spec 045 §5.3.1 (Phase 2 addition). Documents and <see cref="ToolWindow"/>s
-/// distinguish themselves only via their default permission flags and
-/// default placement; both reconcile through the same pane pipeline.
+/// Spec 045 §5.3.1. Documents and <see cref="ToolWindow"/>s
+/// distinguish themselves via their default permission flags and
+/// role-aware placement (spec 046); both reconcile through the same pane
+/// pipeline. Every pane is one or the other: <see cref="DockableContent"/>
+/// is abstract.
 ///
 /// <para>
-/// Use object-initializer syntax (<c>new Document { Title = "X", Key = id }</c>)
-/// rather than the positional <see cref="DockableContent"/> constructor —
-/// this matches the rest of Reactor's record style and lets apps opt into
-/// the new permission flags additively.
+/// Create documents with object-initializer syntax
+/// (<c>new Document { Title = "X", Content = view, Key = id }</c>).
 /// </para>
 /// </remarks>
 public record Document : DockableContent
@@ -25,6 +25,8 @@ public record Document : DockableContent
     /// Default false (spec 045 §5.3.8).
     /// </summary>
     public bool CanDockAsToolWindow { get; init; } = false;
+
+    internal sealed override Native.DockContentCategory Category => Native.DockContentCategory.Document;
 
     /// <summary>Parameterless ctor — overrides the base permission defaults to Document semantics.</summary>
     public Document()
@@ -78,6 +80,8 @@ public sealed record ToolWindow : DockableContent
     /// call throws.
     /// </remarks>
     public DockSides AllowedSides { get; init; } = DockSides.All;
+
+    internal override Native.DockContentCategory Category => Native.DockContentCategory.ToolWindow;
 
     /// <summary>Parameterless ctor — overrides the base permission defaults to ToolWindow semantics.</summary>
     public ToolWindow()

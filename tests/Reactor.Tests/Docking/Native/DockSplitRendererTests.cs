@@ -13,7 +13,7 @@ namespace Microsoft.UI.Reactor.Tests.Docking.Native;
 /// </summary>
 public class DockSplitRendererTests
 {
-    private static DockableContent Leaf(string title) => new(title, Key: title);
+    private static DockableContent Leaf(string title) => new Document { Title = title, Key = title };
 
     private static Element RenderChild(DockNode node) =>
         node switch

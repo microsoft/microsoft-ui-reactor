@@ -38,7 +38,7 @@ internal static class NativeDockingDragDropMatrixFixtures
     // ── Shared helpers ─────────────────────────────────────────────────
 
     private static DockableContent MakePane(string key, string text) =>
-        new(Title: key, Key: key, Content: TextBlock(text), CanClose: true);
+        new Document { Title = key, Key = key, Content = TextBlock(text), CanClose = true };
 
     private static void Simulate(
         Harness h,
@@ -1070,8 +1070,8 @@ internal static class NativeDockingDragDropMatrixFixtures
                 {
                     Layout = new DockSplit(Orientation.Horizontal, new DockNode[]
                     {
-                        new DockTabGroup(new[] { new DockableContent("L", TextBlock("body-L"), Key: "l") }),
-                        new DockTabGroup(new[] { new DockableContent("R", TextBlock("body-R"), Key: "r") }),
+                        new DockTabGroup(new[] { new Document { Title = "L", Content = TextBlock("body-L"), Key = "l" } }),
+                        new DockTabGroup(new[] { new Document { Title = "R", Content = TextBlock("body-R"), Key = "r" } }),
                     }),
                 }.Flex(grow: 1)
             );
@@ -1107,6 +1107,169 @@ internal static class NativeDockingDragDropMatrixFixtures
 
             H.Check("M16_SplitsStableAcrossRepeat", splitsAfterSecond == splitsAfterFirst);
             H.Check("M16_TabsStableAcrossRepeat", tabsAfterSecond == tabsAfterFirst);
+            DockDragSession.ResetForTest();
+        }
+    }
+
+    /// <summary>
+    /// #1819 — the programmatic twin of M16. <c>DockHostModel.Dock</c> on an
+    /// already-docked document runs its own remove + insert in the drain, so
+    /// it needs the same post-insert prune: repeating a split of the only
+    /// document must not leave the emptied document area behind.
+    /// </summary>
+    internal class ModelDockRepeatSplit_LeavesNoEmptyWell(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            DockingNativeInterop.Register(host.Reconciler);
+
+            var a = MakePane("a", "body-a");
+            var b = MakePane("b", "body-b");
+            var managerEl = new DockManager { Layout = new DockTabGroup(new[] { a, b }) };
+            host.Mount(_ => managerEl);
+            await Harness.Render();
+            var model = DockHostModelBridge.Get(managerEl);
+            H.Check("M21_ModelResolved", model is not null);
+            if (model is null) return;
+
+            model.Dock(a, DockTarget.SplitRight);
+            await Harness.Render();
+            var splitsAfterFirst = SplitCount(H);
+            var tabViewsAfterFirst = TabViewCount(H);
+
+            model.Dock(a, DockTarget.SplitRight);
+            await Harness.Render();
+
+            H.Check("M21_FirstDockSplit", splitsAfterFirst == 1 && tabViewsAfterFirst == 2);
+            H.Check("M21_SplitsStableAcrossRepeat", SplitCount(H) == splitsAfterFirst);
+            H.Check("M21_NoEmptyDocumentAreaInModel",
+                model.Root is not null && !HasEmptyDocumentArea(model.Root));
+        }
+    }
+
+    /// <summary>
+    /// #1819 — the group-targeted <c>DockHostModel.Dock(content, group, target)</c>
+    /// drain also removes then inserts, so splitting a General group with the
+    /// only document from the only document area must not keep the emptied
+    /// well next to the new one.
+    /// </summary>
+    internal class ModelDockToGroupSplit_LeavesNoEmptyWell(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            DockingNativeInterop.Register(host.Reconciler);
+
+            var a = MakePane("a", "body-a");
+            var b = MakePane("b", "body-b");
+            var general = new DockTabGroup(new[] { b });
+            var managerEl = new DockManager
+            {
+                Layout = new DockSplit(Orientation.Horizontal, new DockNode[]
+                {
+                    general,
+                    new DockTabGroup(new[] { a }, Role: DockGroupRole.DocumentArea),
+                }),
+            };
+            host.Mount(_ => managerEl);
+            await Harness.Render();
+            var model = DockHostModelBridge.Get(managerEl);
+            H.Check("M23_ModelResolved", model is not null);
+            if (model is null) return;
+
+            model.Dock(a, general, DockTarget.SplitBottom);
+            await Harness.Render();
+
+            H.Check("M23_PaneStillVisible", H.FindText("body-a") is not null);
+            H.Check("M23_NoEmptyDocumentAreaInModel",
+                model.Root is not null && !HasEmptyDocumentArea(model.Root));
+        }
+    }
+
+    /// <summary>
+    /// #1819 — docking a NEW document as a split next to the reserved empty
+    /// well (the state after the last document closed) adds a non-empty
+    /// document area, so the empty one is redundant and the drain prunes it.
+    /// </summary>
+    internal class ModelDockNewSplitBesideReservedWell_PrunesIt(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            DockingNativeInterop.Register(host.Reconciler);
+
+            var b = MakePane("b", "body-b");
+            var managerEl = new DockManager
+            {
+                Layout = new DockSplit(Orientation.Horizontal, new DockNode[]
+                {
+                    new DockTabGroup(new[] { b }),
+                    new DockTabGroup(Array.Empty<DockableContent>(), Role: DockGroupRole.DocumentArea),
+                }),
+            };
+            host.Mount(_ => managerEl);
+            await Harness.Render();
+            var model = DockHostModelBridge.Get(managerEl);
+            H.Check("M24_ModelResolved", model is not null);
+            if (model is null) return;
+            H.Check("M24_ReservedWellBeforeDock",
+                model.Root is not null && HasEmptyDocumentArea(model.Root));
+
+            model.Dock(MakePane("fresh", "body-fresh"), DockTarget.SplitRight);
+            await Harness.Render();
+
+            H.Check("M24_NewPaneVisible", H.FindText("body-fresh") is not null);
+            H.Check("M24_NoEmptyDocumentAreaInModel",
+                model.Root is not null && !HasEmptyDocumentArea(model.Root));
+        }
+    }
+
+    private static bool HasEmptyDocumentArea(DockNode node) => node switch
+    {
+        DockTabGroup g => g.Role == DockGroupRole.DocumentArea && g.Documents.Count == 0,
+        DockSplit s => s.Children.Any(HasEmptyDocumentArea),
+        _ => false,
+    };
+
+    /// <summary>
+    /// #1819 — a pane dropped in from another window (the second half of a
+    /// tear-off move) lands next to the empty document area the tear-off
+    /// kept as the reserved well. The new document area makes that well
+    /// redundant, so the drop prunes it.
+    /// </summary>
+    internal class CrossWindowSplitDrop_PrunesEmptiedWell(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            DockDragSession.ResetForTest();
+            var host = H.CreateHost();
+            DockingNativeInterop.Register(host.Reconciler);
+
+            var b = MakePane("b", "body-b");
+            var torn = MakePane("torn", "body-torn");
+            DockNode? live = null;
+            host.Mount(_ => new DockManager
+            {
+                Layout = new DockSplit(Orientation.Horizontal, new DockNode[]
+                {
+                    new DockTabGroup(new[] { b }),
+                    new DockTabGroup(Array.Empty<DockableContent>(), Role: DockGroupRole.DocumentArea),
+                }),
+                ShowDropTargets = true,
+                OnLiveLayoutChanged = layout => live = layout,
+            });
+            await Harness.Render();
+
+            // `torn` isn't in this host's layout, so the confirm takes the
+            // cross-window insert path.
+            Simulate(H, torn, new DockManager(), DockTarget.SplitRight);
+            await Harness.Render();
+
+            H.Check("M22_DroppedPaneVisible", H.FindText("body-torn") is not null);
+            H.Check("M22_DropReportedLayout", live is not null);
+            H.Check("M22_NoEmptyDocumentAreaAfterDrop",
+                live is not null && !HasEmptyDocumentArea(live));
             DockDragSession.ResetForTest();
         }
     }

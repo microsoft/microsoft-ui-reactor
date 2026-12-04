@@ -7677,7 +7677,6 @@ DockableContent ToolWindow { get; init; }
 DockableContent ToolWindow { get; init; }
 
 ### record DockableContent
-new(string Title, Element Content = null, object Key = null, bool CanClose = false, bool CanPin = false, double? Width = null, double? Height = null, string PersistenceState = null)
 Element Content { get; init; }
 bool CanClose { get; init; }
 bool CanFloat { get; init; }
