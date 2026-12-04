@@ -357,8 +357,17 @@ public sealed class InfiniteResource<TItem>
             int endExclusive = pageIndex * _options.PageSize + page.Items.Count;
             if (endExclusive > _highestLoadedEnd) _highestLoadedEnd = endExclusive;
 
-            if (page.TotalCount is { } tc) _totalCount = tc;
-            else if (_totalSeeded && pageIndex == 0) _totalCount = null;
+            // A reported total always wins. A seeded one (see SeedTotalCount) gives way to the
+            // first page even when it reports none, unless another page already replaced it.
+            if (page.TotalCount is { } tc)
+            {
+                _totalCount = tc;
+                _totalSeeded = false;
+            }
+            else if (_totalSeeded && pageIndex == 0)
+            {
+                _totalCount = null;
+            }
             if (pageIndex == 0) _totalSeeded = false;
 
             // Preserve the last-applied cursor for the resource's overall end-of-list state.

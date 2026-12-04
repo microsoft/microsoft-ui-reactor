@@ -574,5 +574,18 @@ public class InfiniteResourceTests
 
         Assert.Equal(0, resource.LruEntryCountForTests);
     }
+
+    [Fact]
+    public void A_Total_A_Later_Page_Reported_First_Survives_A_First_Page_Without_One()
+    {
+        var resource = new InfiniteResource<int>(new InfiniteResourceOptions(PageSize: 10));
+        resource.BindCallbacks(_ => { }, () => { });
+        resource.SeedTotalCount(500);
+
+        resource.ApplyPageResult(30, new Page<int, string>(Enumerable.Range(300, 10).ToList(), "310", TotalCount: 600));
+        resource.ApplyPageResult(0, new Page<int, string>(Enumerable.Range(0, 10).ToList(), "10"));
+
+        Assert.Equal(600, resource.TotalCount);
+    }
 }
 
