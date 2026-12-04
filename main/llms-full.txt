@@ -36449,6 +36449,22 @@ style. Render a themed `Button` with `.Padding(24)` and then without
 > selected property flags; an explicit ambient `WithAnimation` scope still takes
 > precedence.
 
+### Modifiers on a shared target [#modifiers-on-a-shared-target]
+
+A flyout decorator or keyed `Memo` puts its own modifiers on the control of the
+element it wraps, so both layers can declare the same property. The wrapper's
+value wins, at mount and on every update: in
+`Flyout(TextBlock(t).Width(100), menu).Width(50)` the width stays 50 when only
+the inner `Width` changes, and dropping the wrapper's `.Width(50)` brings back
+100. Within a composite family the result matches mount too: a wrapper's `.Margin()`
+replaces the target's `.MarginInlineStart()`, and a wrapper's `.MarginInlineStart(8)` lays
+its edge over the target's `.Margin(2)` (`8,2,2,2`). The same goes for `Padding` and
+`.BorderThickness()` with `.BorderInlineStart()`.
+Handlers, gestures, lifecycle callbacks, `.Ref()`, reference edges, and
+`.WithToolTip()`, `.WithFlyout()` and `.WithContextFlyout()` content apply on
+every layer. A text `.ToolTip()` follows the wrapper-wins rule, but mixing it
+with `.WithToolTip()` across layers isn't resolved.
+
 Reference modifiers are the exception to "just write this value" in the
 implementation, but not in the authoring model. `.Ref(cell)` binds the
 current element into an `ElementRef` cell; reference-property modifiers
