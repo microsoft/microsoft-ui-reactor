@@ -756,6 +756,7 @@ internal static class DataGridParityFixtures
     {
         private readonly ListBackedSource _inner = new(items, caps, delayMs);
         public List<ParityItem> Items => _inner.Items;
+        public Exception? Failure { get => _inner.Failure; set => _inner.Failure = value; }
         public event EventHandler? DataChanged;
         public void RaiseDataChanged() => DataChanged?.Invoke(this, EventArgs.Empty);
         public DataSourceCapabilities Capabilities => _inner.Capabilities;
@@ -1022,6 +1023,30 @@ internal static class DataGridParityFixtures
             var current = H.FindControl<ScrollViewer>(s => s.Content is ItemsRepeater);
             H.Check($"RefreshScroll_PositionKept (before={offset:F0}, after={current?.VerticalOffset:F0})",
                 current is not null && Math.Abs(current.VerticalOffset - offset) < 36 * 5);
+        }
+    }
+
+    /// <summary>
+    /// A refresh whose first page fails after an earlier load succeeded shows the error
+    /// template, not a list of placeholders at the old extent.
+    /// </summary>
+    internal class FailedRefreshShowsError(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var source = new ObservableListBackedSource(CreateItems(500), DataSourceCapabilities.ServerCount, delayMs: 20);
+
+            var host = H.CreateHost();
+            host.Mount(ctx => DataGrid(source: source, columns: CreateColumns(), rowHeight: 36).Height(500));
+            H.Check("FailedRefresh_Loaded",
+                await Harness.WaitFor(() => H.FindTextContaining("Emp-000000") is not null, maxPasses: 50, perPassMs: 20));
+
+            source.Failure = new InvalidOperationException("refresh failed (#1819)");
+            source.RaiseDataChanged();
+
+            H.Check("FailedRefresh_ErrorTemplateShown",
+                await Harness.WaitFor(() => H.FindTextContaining("refresh failed (#1819)") is not null,
+                    maxPasses: 50, perPassMs: 20));
         }
     }
 }

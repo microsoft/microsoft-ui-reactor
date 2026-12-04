@@ -597,6 +597,18 @@ public class DataGridState<T>
         return _source.GetRowKey(item).Value;
     }
 
+    /// <summary>Whether any row is loaded or edited.</summary>
+    internal bool HasLoadedRows
+    {
+        get
+        {
+            if (_mutations.Count > 0) return true;
+            if (_hookResource is null) return false;
+            using var rows = _hookResource.LoadedRows().GetEnumerator();
+            return rows.MoveNext();
+        }
+    }
+
     /// <summary>Whether the item at a specific row index is loaded.</summary>
     public bool IsItemLoaded(int index)
     {

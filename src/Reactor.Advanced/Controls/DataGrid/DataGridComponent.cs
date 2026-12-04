@@ -474,7 +474,9 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         var focusDebtRef = UseRef<FrameworkElement?>(null);
 
         Element dataContent;
-        if (loadError is not null && itemCount == 0)
+        // A failed refresh keeps the previous extent but has no rows to show, so check for rows,
+        // not the count.
+        if (loadError is not null && !state.HasLoadedRows)
         {
             dataContent = RenderDefaultError(loadError);
         }
