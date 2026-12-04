@@ -270,7 +270,7 @@
       "id": "lifecycle-batch-11",
       "agent": "lifecycle",
       "files": [
-        "src/Reactor/Core/Localization/LocaleContext.cs",
+        "src/Reactor/Core/Localization/IntlContexts.cs",
         "src/Reactor/Core/Localization/LocaleProviderElement.cs",
         "src/Reactor/Core/Localization/IntlAccessor.cs",
         "src/Reactor/Core/Localization/MessageCache.cs",
@@ -963,7 +963,7 @@
       "id": "general-batch-5",
       "agent": "general",
       "files": [
-        "src/Reactor/Core/Localization/LocaleContext.cs",
+        "src/Reactor/Core/Localization/IntlContexts.cs",
         "src/Reactor/Core/Localization/LocaleProviderElement.cs",
         "src/Reactor/Core/Localization/IntlAccessor.cs",
         "src/Reactor/Core/Localization/MessageCache.cs",
