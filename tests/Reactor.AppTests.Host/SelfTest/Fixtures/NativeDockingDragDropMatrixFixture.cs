@@ -1187,6 +1187,44 @@ internal static class NativeDockingDragDropMatrixFixtures
         }
     }
 
+    /// <summary>
+    /// #1819 — docking a NEW document as a split next to the reserved empty
+    /// well (the state after the last document closed) adds a non-empty
+    /// document area, so the empty one is redundant and the drain prunes it.
+    /// </summary>
+    internal class ModelDockNewSplitBesideReservedWell_PrunesIt(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            DockingNativeInterop.Register(host.Reconciler);
+
+            var b = MakePane("b", "body-b");
+            var managerEl = new DockManager
+            {
+                Layout = new DockSplit(Orientation.Horizontal, new DockNode[]
+                {
+                    new DockTabGroup(new[] { b }),
+                    new DockTabGroup(Array.Empty<DockableContent>(), Role: DockGroupRole.DocumentArea),
+                }),
+            };
+            host.Mount(_ => managerEl);
+            await Harness.Render();
+            var model = DockHostModelBridge.Get(managerEl);
+            H.Check("M24_ModelResolved", model is not null);
+            if (model is null) return;
+            H.Check("M24_ReservedWellBeforeDock",
+                model.Root is not null && HasEmptyDocumentArea(model.Root));
+
+            model.Dock(MakePane("fresh", "body-fresh"), DockTarget.SplitRight);
+            await Harness.Render();
+
+            H.Check("M24_NewPaneVisible", H.FindText("body-fresh") is not null);
+            H.Check("M24_NoEmptyDocumentAreaInModel",
+                model.Root is not null && !HasEmptyDocumentArea(model.Root));
+        }
+    }
+
     private static bool HasEmptyDocumentArea(DockNode node) => node switch
     {
         DockTabGroup g => g.Role == DockGroupRole.DocumentArea && g.Documents.Count == 0,

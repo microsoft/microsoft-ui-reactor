@@ -1654,10 +1654,10 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
                     workingLayout = DockLayoutMutator.InsertPaneAtTarget(
                         found ? afterRemove : beforeRemove, dockOp.Content, dockOp.Target,
                         out var routingFallback);
-                    // A move of an already-docked pane follows the same
-                    // post-insert prune as a drag move (spec 046 §6.5).
-                    if (found)
-                        workingLayout = DockLayoutMutator.PruneRedundantEmptyDocumentAreas(workingLayout);
+                    // An insert that adds a non-empty document area makes an
+                    // empty one redundant (spec 046 §6.5), whether this was a
+                    // move or a new pane landing beside the reserved well.
+                    workingLayout = DockLayoutMutator.PruneRedundantEmptyDocumentAreas(workingLayout);
                     // Spec 046 §6.3 — when role-aware routing couldn't find an
                     // accepting group and degraded to leftmost-descendant,
                     // collect the fallback so the render caller can log it
@@ -1721,9 +1721,7 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
                         // Don't fire OnContentDocked when the dock didn't land.
                         break;
                     }
-                    workingLayout = found
-                        ? DockLayoutMutator.PruneRedundantEmptyDocumentAreas(result)
-                        : result;
+                    workingLayout = DockLayoutMutator.PruneRedundantEmptyDocumentAreas(result);
                     layoutChanged = true;
                     manager.OnContentDocked?.Invoke(new DockContentDockedEventArgs
                     {

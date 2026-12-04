@@ -453,9 +453,10 @@ Conventions for contributors:
   (spec 046 §6.5, issue #1819).** Dragging that document to split a group, docking it there with
   `DockHostModel.Dock`, or tearing it out and dropping it back as a split kept the emptied area as
   the reserved well, then added a new document area next to it, so repeating the move kept adding
-  empty wells. A move now drops every empty document area once another one holds a document, the
-  same rule closing a document already followed. That includes an empty area the app declared
-  without `ShowWhenEmpty`; set `ShowWhenEmpty = true` to keep one.
+  empty wells. A move, or docking a document as a split beside the empty area, now drops every
+  empty document area once another one holds a document, the same rule closing a document already
+  followed. That includes an empty area the app declared without `ShowWhenEmpty`; set
+  `ShowWhenEmpty = true` to keep one.
 
 - **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
   update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an
