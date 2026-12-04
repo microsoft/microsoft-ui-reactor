@@ -102,11 +102,6 @@ public sealed partial class Reconciler
     {
         // DeclaresRestorableModifier is generated from the schema's RestorableOwner slots
         // (Reconciler.Pooling.Generated.cs, spec 067 §6.2).
-        while (target is ModifiedElement wrapped)
-        {
-            if (DeclaresRestorableModifier(wrapped.Modifiers) || DeclaresRestorableModifier(wrapped.WrappedModifiers)) return true;
-            target = wrapped.Inner;
-        }
         if (DeclaresRestorableModifier(target.Modifiers)) return true;
         if (targets is not null)
             foreach (var entry in targets)
@@ -120,8 +115,7 @@ public sealed partial class Reconciler
             || (_v1Handlers.TryGet(newElement.GetType(), out var entry) && entry is IV1SourceTargetResolver))) return false;
         if (control.GetValue(ReactorAttached.StateProperty) is not ReactorState { ModifierTargets: { } targets }) return false;
         // A Memo resource refresh passes a fresh element as both old and new.
-        // Rebind using the previously recorded target, including through legacy wrappers.
-        while (oldElement is ModifiedElement wrapped) oldElement = wrapped.Inner;
+        // Rebind using the previously recorded target.
         for (int i = 0; i < targets.Count; i++)
         {
             if (!ReferenceEquals(targets[i].Parent, oldElement)) continue;
@@ -134,17 +128,11 @@ public sealed partial class Reconciler
     internal (Element Source, ElementModifiers Modifiers)? FindRemainingModifierOwner(Func<ElementModifiers, bool> declares)
     {
         // During target recursion the mounted decorator still describes the old tree.
-        // Resolve one property: outer decorators win; inner legacy declarations override outer ones.
+        // Resolve one property: outer decorators win over their targets.
         var root = ModifierUpdate.Root;
         for (var depth = 0; root is not null && depth <= ReactorSourceMap.MaxDecoratorDepth; depth++)
         {
             var modifiers = ReferenceEquals(root, ModifierUpdate.Root) ? ModifierUpdate.Modifiers : null;
-            if (root is ModifiedElement && modifiers is null) modifiers = root.Modifiers;
-            while (root is ModifiedElement wrapped && depth++ <= ReactorSourceMap.MaxDecoratorDepth)
-            {
-                if (declares(wrapped.WrappedModifiers)) modifiers = wrapped.WrappedModifiers;
-                root = wrapped.Inner;
-            }
             if (root.Modifiers is { } inner && declares(inner)) return (root, inner);
             if (modifiers is not null && declares(modifiers)) return (root, modifiers);
             // Match Mount and Update dispatch: a per-host handler can shadow a global decorator.
@@ -202,7 +190,7 @@ public sealed partial class Reconciler
             : modifiers;
 
     // Whether a Border's or Canvas's descriptor wrote Background this update: it pairs the record brush with the
-    // effective modifier (a legacy ModifiedElement's merged in, issue #1781) and writes when either changes.
+    // modifier and writes when either changes.
     private static bool DescriptorWritesBackground(Element oldEl, Element newEl, ElementModifiers? oldModifiers, ElementModifiers? modifiers) =>
         (oldEl, newEl) switch
         {
@@ -349,7 +337,7 @@ public sealed partial class Reconciler
     /// <summary>
     /// The outermost <c>.Animate()</c> declaration in the shared-target chain updating
     /// <paramref name="control"/> whose properties include <paramref name="channel"/>, walked the way
-    /// <see cref="FindRemainingModifierOwner"/> walks it: legacy wrappers, a handler's source target,
+    /// <see cref="FindRemainingModifierOwner"/> walks it: a handler's source target,
     /// a decorator target, then the recorded shared-control edges. Null outside that update.
     /// </summary>
     private AnimationConfig? FindChannelAnimation(UIElement control, AnimateProperty channel)
@@ -358,12 +346,7 @@ public sealed partial class Reconciler
         var root = ModifierUpdate.Root;
         for (var depth = 0; root is not null && depth <= ReactorSourceMap.MaxDecoratorDepth; depth++)
         {
-            while (true)
-            {
-                if (root.AnimationConfig is { } config && (config.Properties & channel) != 0) return config;
-                if (root is not ModifiedElement wrapped || depth++ > ReactorSourceMap.MaxDecoratorDepth) break;
-                root = wrapped.Inner;
-            }
+            if (root.AnimationConfig is { } config && (config.Properties & channel) != 0) return config;
             var type = root.GetType();
             Element? next = null;
             if (_v1Handlers.TryGet(type, out var handler))

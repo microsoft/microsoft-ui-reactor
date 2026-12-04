@@ -55,12 +55,11 @@ public class ReconcilerRegressionTests
     [Fact]
     public void Modified_Wrapping_Component_Is_Record_Equal()
     {
-        // Component<Counter>().Margin(16) wraps in ModifiedElement.
+        // Component<Counter>().Margin(16) stores the modifiers inline.
         // If a tree-level equality check skips this, the component won't re-render.
-        var inner = new ComponentElement(typeof(CounterComponent));
         var mods = new ElementModifiers { Margin = new Thickness(16) };
-        var a = new ModifiedElement(inner, mods);
-        var b = new ModifiedElement(inner, mods);
+        var a = new ComponentElement(typeof(CounterComponent)) { Modifiers = mods };
+        var b = new ComponentElement(typeof(CounterComponent)) { Modifiers = mods };
 
         Assert.Equal(a, b);
     }
@@ -79,9 +78,8 @@ public class ReconcilerRegressionTests
     {
         // ScrollView(Border(Component<Counter>().Margin(16)))
         // Multiple layers of wrapping, all structurally identical across renders
-        var comp = new ComponentElement(typeof(CounterComponent));
         var mods = new ElementModifiers { Margin = new Thickness(16) };
-        var modified = new ModifiedElement(comp, mods);
+        var modified = new ComponentElement(typeof(CounterComponent)) { Modifiers = mods };
         var border = new BorderElement(modified) { Padding = new Thickness(24) };
 
         var a = new ScrollViewerElement(border);
@@ -123,10 +121,9 @@ public class ReconcilerRegressionTests
     public void CanUpdate_Modified_Wrapping_Component_Returns_True()
     {
         var reconciler = new Reconciler();
-        var comp = new ComponentElement(typeof(CounterComponent));
         var mods = new ElementModifiers { Margin = new Thickness(16) };
-        var a = new ModifiedElement(comp, mods);
-        var b = new ModifiedElement(comp, mods);
+        var a = new ComponentElement(typeof(CounterComponent)) { Modifiers = mods };
+        var b = new ComponentElement(typeof(CounterComponent)) { Modifiers = mods };
 
         Assert.True(reconciler.CanUpdate(a, b));
     }

@@ -139,7 +139,6 @@ internal static class ReactorSourcePublisher
 
     private static void Describe(Element element, out SourceLocation? site, out object? key, out Element effective)
     {
-        while (element is ModifiedElement modified) element = modified.Inner;
         var unwrapped = global::Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.UnwrapDecorators(element);
         effective = unwrapped ?? element;
         // Exactly what GetSource reports: the target's call site, never the decorator's.
@@ -360,8 +359,6 @@ internal static class ReactorSourcePublisher
         string? root = null,
         string? rootHooks = null)
     {
-        while (element is ModifiedElement modified) element = modified.Inner;
-
         // A target-wrapping decorator realizes its target's control; describe that. The call
         // site is the target's only (none when the target is unstamped, or the decorator chain
         // is cyclic), as ReactorSourceMap.GetSource reports: the decorator's own call site is

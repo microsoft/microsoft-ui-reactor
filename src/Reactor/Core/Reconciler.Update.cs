@@ -89,37 +89,9 @@ public sealed partial class Reconciler
         int mountMark = _mountFrames;
         var modifierParent = ReferenceEquals(ModifierUpdate.Control, control) ? _reconcilingElement : null;
         int implicitSlot = modifierParent is null ? 0 : _implicitSlot + 1;
-        var modifierTarget = newEl;
-        var mountedModifierTarget = modifierParent is null ? null : RecordModifierTarget(control, modifierParent, modifierTarget);
-        // Unwrap all layers of ModifiedElement, accumulating modifiers.
-        // Inner modifiers override outer ones (via Merge: other wins where non-null).
+        var mountedModifierTarget = modifierParent is null ? null : RecordModifierTarget(control, modifierParent, newEl);
         ElementModifiers? oldModifiers = oldEl.Modifiers;
         ElementModifiers? modifiers = newEl.Modifiers;
-        while (oldEl is ModifiedElement oldMod && newEl is ModifiedElement newMod)
-        {
-            oldModifiers = oldModifiers is not null
-                ? oldModifiers.Merge(oldMod.WrappedModifiers)
-                : oldMod.WrappedModifiers;
-            modifiers = modifiers is not null
-                ? modifiers.Merge(newMod.WrappedModifiers)
-                : newMod.WrappedModifiers;
-            oldEl = oldMod.Inner;
-            newEl = newMod.Inner;
-        }
-        // Merge any modifiers from the final inner element.
-        // When there were no ModifiedElement wrapper layers, oldModifiers/modifiers
-        // are still referentially the element's own Modifiers, so the Merge below
-        // would be a self-merge (x.Merge(x)) that allocates a fresh, value-identical
-        // ElementModifiers (plus its non-null Layout/Visual bucket sub-records) for
-        // nothing. For a large keyed grid that is ~6 needless allocations per changed
-        // cell every render (a Layout+Visual cell: parent + 2 buckets, on each of the
-        // old and new sides). Skip the self-merge when the accumulator is already the
-        // element's own modifiers; only merge when a wrapper layer contributed a
-        // distinct instance that must be combined.
-        if (oldEl.Modifiers is not null && !ReferenceEquals(oldModifiers, oldEl.Modifiers))
-            oldModifiers = oldModifiers is not null ? oldModifiers.Merge(oldEl.Modifiers) : oldEl.Modifiers;
-        if (newEl.Modifiers is not null && !ReferenceEquals(modifiers, newEl.Modifiers))
-            modifiers = modifiers is not null ? modifiers.Merge(newEl.Modifiers) : newEl.Modifiers;
         bool sharesModifierTarget = RefreshModifierTarget(control, mountedModifierTarget ?? oldEl, newEl);
 
         // Compute the ancestor-aware effective theme for ThemeRef-backed ResourceOverrides
@@ -454,47 +426,33 @@ public sealed partial class Reconciler
             // new normal brush a state's exit restores.
             bool refreshesRestoreValues = preserveInteractionBrushes || newEl.InteractionStates is not null;
             // Border's and Canvas's descriptors pair the record brush with the modifier (issues #1780,
-            // #1781). A legacy ModifiedElement's modifiers merge outside the element, so hand them the
-            // merged ones, or a wrapper's brush loses to the record.
-            Element handlerOldEl = oldEl, handlerNewEl = newEl;
-            bool mergedWrapperModifiers = !ReferenceEquals(oldModifiers, oldEl.Modifiers) || !ReferenceEquals(modifiers, newEl.Modifiers);
-            if ((refreshesRestoreValues || mergedWrapperModifiers) && control is WinUI.Border border
+            // #1781).
+            if (refreshesRestoreValues && control is WinUI.Border border
                 && oldEl is BorderElement oldBorder && newEl is BorderElement newBorder
                 && entry is V1Protocol.V1HandlerAdapter<BorderElement, WinUI.Border> borderAdapter
                 && borderAdapter.IsBackedByDescriptor(BorderElement.Descriptor))
             {
-                if (mergedWrapperModifiers)
-                {
-                    handlerOldEl = oldBorder = oldBorder with { Modifiers = oldModifiers };
-                    handlerNewEl = newBorder = newBorder with { Modifiers = modifiers };
-                }
                 // Border's descriptor writes its record/modifier fallback before setters. A layer above that
                 // declares the brush owns it, so its restore value stays the layer above's (issue #1784).
-                if (refreshesRestoreValues && layersAbove.New?.Background is null && (!Equals(oldBorder.Background, newBorder.Background)
+                if (layersAbove.New?.Background is null && (!Equals(oldBorder.Background, newBorder.Background)
                     || !Equals(oldBorder.Modifiers?.Background, newBorder.Modifiers?.Background)))
                     InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(border,
                         (object?)newBorder.Modifiers?.Background ?? newBorder.Background ?? DependencyProperty.UnsetValue);
                 // BorderBrush pairs the same way (issue #1781).
-                if (refreshesRestoreValues && layersAbove.New?.BorderBrush is null && (!Equals(oldBorder.BorderBrush, newBorder.BorderBrush)
+                if (layersAbove.New?.BorderBrush is null && (!Equals(oldBorder.BorderBrush, newBorder.BorderBrush)
                     || !Equals(oldBorder.Modifiers?.BorderBrush, newBorder.Modifiers?.BorderBrush)))
                     InteractionStateApplier.UpdateInteractionBorderBrushRestoreValue(border,
                         newBorder.Modifiers?.BorderBrush ?? newBorder.BorderBrush);
             }
-            else if ((refreshesRestoreValues || mergedWrapperModifiers) && control is WinUI.Canvas canvas
+            else if (refreshesRestoreValues && control is WinUI.Canvas canvas
                 && oldEl is CanvasElement oldCanvas && newEl is CanvasElement newCanvas
                 && entry is V1Protocol.V1HandlerAdapter<CanvasElement, WinUI.Canvas> canvasAdapter
-                && canvasAdapter.IsBackedByDescriptor(CanvasElement.Descriptor))
-            {
-                if (mergedWrapperModifiers)
-                {
-                    handlerOldEl = oldCanvas = oldCanvas with { Modifiers = oldModifiers };
-                    handlerNewEl = newCanvas = newCanvas with { Modifiers = modifiers };
-                }
-                if (refreshesRestoreValues && layersAbove.New?.Background is null && (!Equals(oldCanvas.Background, newCanvas.Background)
+                && canvasAdapter.IsBackedByDescriptor(CanvasElement.Descriptor)
+                && layersAbove.New?.Background is null
+                && (!Equals(oldCanvas.Background, newCanvas.Background)
                     || !Equals(oldCanvas.Modifiers?.Background, newCanvas.Modifiers?.Background)))
-                    InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(canvas,
-                        (object?)newCanvas.Modifiers?.Background ?? newCanvas.Background ?? DependencyProperty.UnsetValue);
-            }
+                InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(canvas,
+                    (object?)newCanvas.Modifiers?.Background ?? newCanvas.Background ?? DependencyProperty.UnsetValue);
             // Issue #1784: a layer above dropped Background. The Border's descriptor writes its fallback (its
             // modifier, else its record) only when that changes, so it goes back on here, before setters run, or
             // becomes the brush a showing state's exit restores.
@@ -525,7 +483,7 @@ public sealed partial class Reconciler
                         || (modifierParent is null && foreground is not null
                             && ReferenceEquals(oldForeground, foreground) && entry.OwnsControl(newEl))))
                     InteractionStateApplier.ReleaseRemovedInteractionForeground(control, config: null);
-                v1Result = entry.Update(handlerOldEl, handlerNewEl, control, requestRerender, this);
+                v1Result = entry.Update(oldEl, newEl, control, requestRerender, this);
             }
             ownsControl = entry.OwnsControl(newEl);
             return ReferenceEquals(v1Result, control) ? null : v1Result;
@@ -633,7 +591,7 @@ public sealed partial class Reconciler
         // A nested update can replace the control or introduce its first
         // restorable inner declaration. Publish the edge before outer restoration.
         if (modifierParent is not null && (result is not null || mountedModifierTarget is null))
-            RecordModifierTarget(target, modifierParent, modifierTarget);
+            RecordModifierTarget(target, modifierParent, newEl);
         if (result is not null) ModifierUpdate.Control = target;
         // Re-publish only when the value can change: a replaced control (its mount already
         // published, but a handler may have swapped it without Mount) or a new call site /

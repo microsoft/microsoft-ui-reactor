@@ -74,14 +74,6 @@ public class XamlInteropTests
         Assert.Equal("page-1", el.Key);
     }
 
-    [Fact]
-    public void XamlPageElement_Can_Be_Wrapped_In_ModifiedElement()
-    {
-        var inner = new XamlPageElement(typeof(Page));
-        var modified = new ModifiedElement(inner, new ElementModifiers { Margin = new Thickness(8) });
-        Assert.Equal(inner, modified.Inner);
-    }
-
     // ── XamlHostElement record tests ─────────────────────────────
 
     [Fact]
@@ -271,25 +263,5 @@ public class XamlInteropTests
         var a = new XamlHostElement(factory) { TypeKey = "A" };
         var b = new XamlHostElement(factory) { TypeKey = "B" };
         Assert.NotEqual(a, b);
-    }
-
-    // ── ModifiedElement wrapping ──────────────────────────────────
-
-    [Fact]
-    public void CanUpdate_Modified_XamlPageElements_Returns_True()
-    {
-        var reconciler = new Reconciler();
-        var a = new ModifiedElement(new XamlPageElement(typeof(Page), "a"), new ElementModifiers());
-        var b = new ModifiedElement(new XamlPageElement(typeof(Page), "b"), new ElementModifiers());
-        Assert.True(reconciler.CanUpdate(a, b));
-    }
-
-    [Fact]
-    public void CanUpdate_Modified_XamlHostElements_Returns_True()
-    {
-        var reconciler = new Reconciler();
-        var a = new ModifiedElement(new XamlHostElement(() => null!), new ElementModifiers());
-        var b = new ModifiedElement(new XamlHostElement(() => null!), new ElementModifiers());
-        Assert.True(reconciler.CanUpdate(a, b));
     }
 }

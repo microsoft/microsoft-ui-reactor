@@ -104,7 +104,6 @@ internal static class LayeredModifierPrecedenceFixture
             CheckWrapperBackgroundOverBorderRecordChange();
             CheckNaNSizeUnderWrapper();
             CheckHoverExitRestoresWrapperBrush();
-            CheckLegacyWrappedBorderUnderWrapper();
             CheckRecordBaseUnderInlineEdges();
             return Task.CompletedTask;
         }
@@ -179,26 +178,6 @@ internal static class LayeredModifierPrecedenceFixture
             Run("BorderBorderBrush", i => Flyout(Border(TextBlock("child")).BorderBrush(Brushes[i]), TextBlock("flyout"))
                 .BorderBrush(Brushes[2]).InteractionStates(s => s.PointerOver(borderBrush: orange)),
                 static c => ((WinUI.Border)c).BorderBrush);
-        }
-
-        // A legacy ModifiedElement around a Border hands its merged background to the Border's descriptor, which writes
-        // it; the flyout wrapper's unchanged background is written again over it.
-        private void CheckLegacyWrappedBorderUnderWrapper()
-        {
-            Element Render(int i) => Flyout(new ModifiedElement(Border(TextBlock("child")), new ElementModifiers { Background = Brushes[i] }),
-                TextBlock("flyout")).Background(Brushes[2]);
-            using var reconciler = new Reconciler();
-            var initial = Render(0);
-            var border = (WinUI.Border)reconciler.Mount(initial, static () => { })!;
-            try
-            {
-                var mounted = ColorOf(border.Background);
-                reconciler.Update(initial, Render(1), border, static () => { });
-                H.Check("LayeredPrecedence_LegacyWrappedBorderUnderWrapper",
-                    mounted == Brushes[2].Color.ToString() && ReferenceEquals(border.Background, Brushes[2]),
-                    $"mounted={mounted} updated={ColorOf(border.Background)}");
-            }
-            finally { reconciler.UnmountChild(border); }
         }
 
         // Only the target's own content changes and both layers keep their declarations: the wrapper still wins.
