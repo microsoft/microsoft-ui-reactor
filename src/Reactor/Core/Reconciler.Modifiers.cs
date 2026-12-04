@@ -866,6 +866,7 @@ public sealed partial class Reconciler
             {
                 borderTracker.NormalBorderBrush = m.BorderBrush;
                 borderTracker.NormalBorderBrushHasLocalValue = m.BorderBrush is not null;
+                borderTracker.BorderBrushRestorePrepared = keepBorderBrush;
             }
         }
         if (!keepBorderBrush && m.BorderBrush is not null && borderBrushChanged)

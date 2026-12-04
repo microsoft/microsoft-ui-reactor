@@ -459,6 +459,28 @@ internal static class EquivalentBrushWriteFixture
                 }
                 finally { reconciler.UnmountChild(panel); }
             }
+            // The same, with the normal BorderBrush modifier changing too: the modifier applies after the setter,
+            // so its brush is what pointer exit restores.
+            using (var reconciler = new Reconciler())
+            {
+                var initial = VStack(TextBlock("c")).Set(p => p.BorderBrush = Solid(blueColor)).BorderBrush(Solid(blueColor))
+                    .InteractionStates(s => s.PointerOver(borderBrush: Solid(Microsoft.UI.Colors.Red)));
+                var panel = (WinUI.StackPanel)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(panel, true);
+                    var hovered = ColorOf(panel.BorderBrush);
+                    reconciler.Update(initial, VStack(TextBlock("c")).Set(p => p.BorderBrush = Solid(Microsoft.UI.Colors.Green))
+                        .BorderBrush(Solid(Microsoft.UI.Colors.White))
+                        .InteractionStates(s => s.PointerOver(borderBrush: Solid(Microsoft.UI.Colors.Orange))), panel, static () => { });
+                    var during = ColorOf(panel.BorderBrush);
+                    InteractionStateApplier.SimulatePointerOverForTests(panel, false);
+                    H.Check("EquivalentBrushWrite_HoveredStateChangedUnderSetterAndModifier_ModifierRestored",
+                        hovered == Microsoft.UI.Colors.Red && during == Microsoft.UI.Colors.Orange && ColorOf(panel.BorderBrush) == Microsoft.UI.Colors.White,
+                        $"hovered={hovered} during={during} exit={ColorOf(panel.BorderBrush)}");
+                }
+                finally { reconciler.UnmountChild(panel); }
+            }
 
             // A flyout and its panel both declare states on the shared control. Only the final config
             // counts: dropping the flyout's states leaves no state brush stuck after the pointer

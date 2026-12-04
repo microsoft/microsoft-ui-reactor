@@ -87,6 +87,9 @@ internal static class InteractionStateApplier
         public bool NormalBorderBrushHasLocalValue;
         public bool BorderBrushOverrideApplied;
         public bool PreserveUpdatedBorderBrush;
+        // A BorderBrush modifier set the restore value this update (ApplyBorderModifiers); the showing-state
+        // refresh must not replace it with what a setter wrote before the modifiers ran.
+        public bool BorderBrushRestorePrepared;
     }
 
     internal enum InteractionState { Normal, PointerOver, Pressed, Focused }
@@ -264,8 +267,10 @@ internal static class InteractionStateApplier
     /// </summary>
     internal static void RefreshShowingStateBrushes(UIElement uie)
     {
-        if (uie is not FrameworkElement fe || InteractionTrackerOf(fe) is not { } tracker
-            || tracker.CurrentState == InteractionState.Normal || tracker.ShownConfig is not { } shown
+        if (uie is not FrameworkElement fe || InteractionTrackerOf(fe) is not { } tracker) return;
+        bool restorePrepared = tracker.BorderBrushRestorePrepared;
+        tracker.BorderBrushRestorePrepared = false;
+        if (tracker.CurrentState == InteractionState.Normal || tracker.ShownConfig is not { } shown
             || ReferenceEquals(shown, tracker.Config))
             return;
         var shownValues = GetStateValues(shown, tracker.CurrentState);
@@ -275,9 +280,10 @@ internal static class InteractionStateApplier
         bool background = !BrushHelper.BrushesEqual(shownValues?.Background, values?.Background);
         bool borderBrush = !BrushHelper.BrushesEqual(shownValues?.BorderBrush, values?.BorderBrush);
         // A changed or withdrawn BorderBrush takes as the normal brush whatever replaced the state's this update: a
-        // setter may have written a new one (Background checks that itself).
+        // setter may have written a new one (Background checks that itself). A modifier's prepared restore value
+        // applies after setters, so it stands.
         bool preserved = tracker.PreserveUpdatedBorderBrush;
-        if (borderBrush) tracker.PreserveUpdatedBorderBrush = true;
+        if (borderBrush && !restorePrepared) tracker.PreserveUpdatedBorderBrush = true;
         if (background || borderBrush)
             ApplyInteractionBrushes(fe, tracker, values, background, applyForeground: false, applyBorderBrush: borderBrush);
         // A state brush still shows, so only the recapture above needed the flag.
