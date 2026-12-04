@@ -4,81 +4,81 @@ using Xunit;
 namespace Microsoft.UI.Reactor.Tests;
 
 /// <summary>
-/// Phase 4 tests: PersistedStateCache unit tests and UsePersisted hook tests.
+/// Phase 4 tests: ApplicationPersistedScope.Default unit tests and UsePersisted hook tests.
 /// </summary>
 // Shares the process-wide ApplicationPersistedScope.Default with other
-// persistence tests; setup/teardown Clear() must not race another class's
+// persistence tests; setup/teardown Trim(0) must not race another class's
 // Set/TryGet against the singleton.
-[Collection("PersistedStateCache")]
+[Collection("ApplicationPersistedScope")]
 public class PersistedStateTests : IDisposable
 {
     public PersistedStateTests()
     {
         // Reset cache before each test to avoid cross-test contamination
-        PersistedStateCache.Clear();
+        ApplicationPersistedScope.Default.Trim(0);
     }
 
     public void Dispose()
     {
-        PersistedStateCache.Clear();
+        ApplicationPersistedScope.Default.Trim(0);
     }
 
     // ════════════════════════════════════════════════════════════════
-    //  PersistedStateCache unit tests
+    //  ApplicationPersistedScope.Default unit tests
     // ════════════════════════════════════════════════════════════════
 
     [Fact]
     public void TryGet_Returns_False_When_Key_Not_Present()
     {
-        Assert.False(PersistedStateCache.TryGet<int>("missing", out _));
+        Assert.False(ApplicationPersistedScope.Default.TryGet<int>("missing", out _));
     }
 
     [Fact]
     public void Set_Then_TryGet_Returns_Stored_Value()
     {
-        PersistedStateCache.Set("count", 42);
-        Assert.True(PersistedStateCache.TryGet<int>("count", out var value));
+        ApplicationPersistedScope.Default.Set("count", 42);
+        Assert.True(ApplicationPersistedScope.Default.TryGet<int>("count", out var value));
         Assert.Equal(42, value);
     }
 
     [Fact]
-    public void Clear_Removes_All_Entries()
+    public void Trim_Zero_Removes_All_Entries()
     {
-        PersistedStateCache.Set("a", 1);
-        PersistedStateCache.Set("b", "hello");
-        PersistedStateCache.Clear();
+        ApplicationPersistedScope.Default.Set("a", 1);
+        ApplicationPersistedScope.Default.Set("b", "hello");
+        ApplicationPersistedScope.Default.Trim(0);
 
-        Assert.False(PersistedStateCache.TryGet<int>("a", out _));
-        Assert.False(PersistedStateCache.TryGet<string>("b", out _));
+        Assert.False(ApplicationPersistedScope.Default.TryGet<int>("a", out _));
+        Assert.False(ApplicationPersistedScope.Default.TryGet<string>("b", out _));
     }
 
     [Fact]
     public void Set_With_Same_Key_Overwrites_Previous_Value()
     {
-        PersistedStateCache.Set("key", 1);
-        PersistedStateCache.Set("key", 99);
+        ApplicationPersistedScope.Default.Set("key", 1);
+        ApplicationPersistedScope.Default.Set("key", 99);
 
-        Assert.True(PersistedStateCache.TryGet<int>("key", out var value));
+        Assert.True(ApplicationPersistedScope.Default.TryGet<int>("key", out var value));
         Assert.Equal(99, value);
     }
 
     [Fact]
     public void Remove_Deletes_Single_Entry()
     {
-        PersistedStateCache.Set("a", 1);
-        PersistedStateCache.Set("b", 2);
-        PersistedStateCache.Remove("a");
+        ApplicationPersistedScope.Default.Set("a", 1);
+        ApplicationPersistedScope.Default.Set("b", 2);
+        ApplicationPersistedScope.Default.Remove("a");
 
-        Assert.False(PersistedStateCache.TryGet<int>("a", out _));
-        Assert.True(PersistedStateCache.TryGet<int>("b", out var value));
+        Assert.False(ApplicationPersistedScope.Default.TryGet<int>("a", out _));
+        Assert.True(ApplicationPersistedScope.Default.TryGet<int>("b", out var value));
         Assert.Equal(2, value);
     }
 
     [Fact]
     public void TryGet_String_Value()
     {
-        PersistedStateCache.Set("name", "Alice");
-        Assert.True(PersistedStateCache.TryGet<string>("name", out var value));
+        ApplicationPersistedScope.Default.Set("name", "Alice");
+        Assert.True(ApplicationPersistedScope.Default.TryGet<string>("name", out var value));
         Assert.Equal("Alice", value);
     }
 
@@ -137,7 +137,7 @@ public class PersistedStateTests : IDisposable
         set("saved");
         Assert.Equal(0, oldRenders);
         Assert.Equal(2, currentRenders);
-        Assert.False(PersistedStateCache.TryGet<string>("cached-setter", out _));
+        Assert.False(ApplicationPersistedScope.Default.TryGet<string>("cached-setter", out _));
 
         ctx.BeginRender(() => currentRenders++);
         Assert.Equal("saved", ctx.UsePersisted<string?>("cached-setter", null, PersistedScope.Application).Value);
@@ -145,7 +145,7 @@ public class PersistedStateTests : IDisposable
         ctx.DetachFromHost();
         set("too-late");
         Assert.Equal(2, currentRenders);
-        Assert.True(PersistedStateCache.TryGet<string>("cached-setter", out var saved));
+        Assert.True(ApplicationPersistedScope.Default.TryGet<string>("cached-setter", out var saved));
         Assert.Equal("saved", saved);
 
         var remounted = new RenderContext();
@@ -223,7 +223,7 @@ public class PersistedStateTests : IDisposable
         ctx1.RunCleanups();
 
         // Verify cache has the value
-        Assert.True(PersistedStateCache.TryGet<int>("scroll-pos", out var cached));
+        Assert.True(ApplicationPersistedScope.Default.TryGet<int>("scroll-pos", out var cached));
         Assert.Equal(150, cached);
 
         // Second component instance — remount should see cached value
@@ -276,8 +276,8 @@ public class PersistedStateTests : IDisposable
     [Fact]
     public void UsePersisted_Incompatible_Cached_Values_Use_Initial_Value()
     {
-        PersistedStateCache.Set<string?>("null-key", null);
-        PersistedStateCache.Set("wrong-type", "saved");
+        ApplicationPersistedScope.Default.Set<string?>("null-key", null);
+        ApplicationPersistedScope.Default.Set("wrong-type", "saved");
 
         var ctx = new RenderContext();
         ctx.BeginRender(() => { });
@@ -328,20 +328,20 @@ public class PersistedStateTests : IDisposable
         ctx.RunCleanups();
 
         // Each key cached independently
-        Assert.True(PersistedStateCache.TryGet<int>("key-alpha", out var a));
+        Assert.True(ApplicationPersistedScope.Default.TryGet<int>("key-alpha", out var a));
         Assert.Equal(10, a);
-        Assert.True(PersistedStateCache.TryGet<int>("key-beta", out var b));
+        Assert.True(ApplicationPersistedScope.Default.TryGet<int>("key-beta", out var b));
         Assert.Equal(200, b);
     }
 
     [Fact]
-    public void PersistedStateCache_Clear_Resets_All_Subsequent_Mount_Gets_Initial()
+    public void Trim_Zero_Resets_All_Subsequent_Mount_Gets_Initial()
     {
         // Populate cache
-        PersistedStateCache.Set("key", 42);
+        ApplicationPersistedScope.Default.Set("key", 42);
 
-        // Clear
-        PersistedStateCache.Clear();
+        // Empty the cache
+        ApplicationPersistedScope.Default.Trim(0);
 
         // Mount gets initial, not cached
         var ctx = new RenderContext();
@@ -416,7 +416,7 @@ public class PersistedStateTests : IDisposable
         Assert.Contains("cleanup", events);
 
         // And persisted state was saved
-        Assert.True(PersistedStateCache.TryGet<int>("key", out _));
+        Assert.True(ApplicationPersistedScope.Default.TryGet<int>("key", out _));
     }
 
     [Fact]

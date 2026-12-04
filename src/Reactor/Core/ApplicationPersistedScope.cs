@@ -14,10 +14,6 @@ namespace Microsoft.UI.Reactor.Core;
 ///   <item><description>Registers for OS memory-pressure notifications and shrinks to 25% of capacity when the host signals over-limit.</description></item>
 ///   <item><description>Exposes a stable public surface (<see cref="IPersistedStateScope"/>) so component code can target Window-or-Application scope explicitly.</description></item>
 /// </list>
-/// <remarks>
-/// The legacy internal-static <c>PersistedStateCache</c> shim is preserved for
-/// callers inside this assembly, delegating to <see cref="Default"/>.
-/// </remarks>
 public sealed class ApplicationPersistedScope : IPersistedStateScope
 {
     /// <summary>Default capacity for the singleton process-wide scope.</summary>
@@ -178,29 +174,4 @@ public sealed class ApplicationPersistedScope : IPersistedStateScope
     /// disposing the singleton.
     /// </summary>
     public int Trim(int targetCount) => _cache.Trim(targetCount);
-}
-
-/// <summary>
-/// Internal shim preserving the legacy call sites that referenced the
-/// static <c>PersistedStateCache</c>. Routes through
-/// <see cref="ApplicationPersistedScope.Default"/> so the LRU policy and
-/// memory-pressure handler take effect everywhere.
-/// </summary>
-internal static class PersistedStateCache
-{
-    internal static bool TryGet<T>(string key, out T value)
-        => ApplicationPersistedScope.Default.TryGet(key, out value);
-
-    internal static void Set<T>(string key, T value)
-        => ApplicationPersistedScope.Default.Set(key, value);
-
-    internal static void Remove(string key)
-        => ApplicationPersistedScope.Default.Remove(key);
-
-    internal static void Clear()
-    {
-        // Trim to zero — used by long-running tests that need a clean slate
-        // between cases without rebuilding the singleton.
-        ApplicationPersistedScope.Default.Trim(0);
-    }
 }
