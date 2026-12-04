@@ -461,10 +461,12 @@ public class InfiniteResourceTests
         resource.BindCallbacks(_ => { }, () => { });
 
         resource.ApplyPageResult(2, new Page<string, string>(new[] { "e", "f" }, "6", TotalCount: 8));
-        resource.ApplyPageResult(0, new Page<string, string>(new[] { "a", "b", "c" }, "2", TotalCount: 8));
-        resource.ApplyPageResult(1, new Page<string, string>(new[] { "c", "d" }, "4", TotalCount: 8));
+        resource.ApplyPageResult(0, new Page<string, string>(new[] { "a", "b", "old" }, "2", TotalCount: 8));
+        resource.ApplyPageResult(1, new Page<string, string>(new[] { "new", "d" }, "4", TotalCount: 8));
 
-        Assert.Equal(new[] { "a", "b", "c", "d", "e", "f" }, resource.LoadedRows().Select(r => r.Value));
+        // Row 2 is on both page 0 (oversized) and page 1; both views pick page 1's value.
+        Assert.Equal("new", resource.Items[2]);
+        Assert.Equal(new[] { "a", "b", "new", "d", "e", "f" }, resource.LoadedRows().Select(r => r.Value));
         Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, resource.LoadedRows().Select(r => r.Key));
         Assert.Null(resource.Items[6]);
         Assert.False(resource.IsRowLoaded(6));
@@ -484,6 +486,21 @@ public class InfiniteResourceTests
 
         Assert.Equal(new[] { 0 }, evicted);
         Assert.False(resource.IsRowLoaded(0));
+    }
+
+    [Fact]
+    public void EnsureRange_Over_Rows_An_Oversized_Page_Holds_Requests_Nothing_And_Keeps_It_Recent()
+    {
+        var requested = new List<int>();
+        var resource = new InfiniteResource<int>(new InfiniteResourceOptions(PageSize: 10, MaxLoadedPages: 2));
+        resource.BindCallbacks(requested.Add, () => { });
+        resource.ApplyPageResult(0, new Page<int, string>(Enumerable.Range(0, 25).ToList(), null, TotalCount: 25));
+
+        resource.EnsureRange(10, 24);
+        Assert.Equal(7, resource.ItemAt(7));
+        Assert.Equal(22, resource.ItemAt(22));
+
+        Assert.Empty(requested);
     }
 }
 

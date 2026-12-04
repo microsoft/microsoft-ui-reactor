@@ -161,6 +161,14 @@ public sealed class InfiniteResource<TItem>
             // Unknown page — schedule fetch unless past known end.
             if (_totalCount is { } total && index >= total) return default;
 
+            // A page larger than the page size already holds this row.
+            if (TryFindCoveringPageLocked(index, index, out var covering))
+            {
+                TouchLru(covering);
+                var rows = _pages[covering].Items!;
+                return rows[index - covering * _options.PageSize];
+            }
+
             // Claim the slot before releasing the lock so concurrent ItemAt callers dedup —
             // they'll observe the in-flight placeholder on their next TryGetValue. The hook's
             // MarkPageInFlight is still correct: it's idempotent against an existing in-flight
@@ -191,13 +199,23 @@ public sealed class InfiniteResource<TItem>
             int lastPage = lastIndex / _options.PageSize;
             for (int p = firstPage; p <= lastPage; p++)
             {
-                if (!_pages.ContainsKey(p))
+                if (_pages.ContainsKey(p))
+                {
+                    TouchLru(p);
+                }
+                else if (TryFindCoveringPageLocked(
+                    p * _options.PageSize, Math.Min((p + 1) * _options.PageSize, Items.Count) - 1, out var covering))
+                {
+                    // A page larger than the page size already holds these rows; asking the
+                    // source for them again would only fetch a slice of what is loaded.
+                    TouchLru(covering);
+                }
+                else
                 {
                     // Claim the slot inside the lock so concurrent callers dedup.
                     MarkPageInFlightLocked(p);
                     toFetch.Add(p);
                 }
-                else TouchLru(p);
             }
         }
 
@@ -414,6 +432,23 @@ public sealed class InfiniteResource<TItem>
 
     // ────────── Private helpers ──────────
 
+    // Finds a loaded page larger than the page size whose rows span [firstRow, lastRow].
+    private bool TryFindCoveringPageLocked(int firstRow, int lastRow, out int pageIndex)
+    {
+        foreach (var (idx, slot) in _pages)
+        {
+            if (slot.Items is not { } rows || rows.Count <= _options.PageSize) continue;
+            int start = idx * _options.PageSize;
+            if (firstRow >= start && lastRow < start + rows.Count && lastRow >= firstRow)
+            {
+                pageIndex = idx;
+                return true;
+            }
+        }
+        pageIndex = -1;
+        return false;
+    }
+
     // Recompute _highestInflightEnd conservatively from the pages still in flight.
     private void RecomputeHighestInflightEndLocked()
     {
@@ -570,16 +605,17 @@ internal sealed class ItemsView<T> : IReadOnlyList<T?>
             starts.Add((pageIndex * _pageSize, rows));
         starts.Sort(static (a, b) => a.Start.CompareTo(b.Start));
 
+        // Where pages overlap, the value is the indexer's, so both agree.
         var next = 0;
         foreach (var (start, rows) in starts)
         {
-            for (int i = Math.Max(next - start, 0); i < rows.Count; i++)
+            var end = Math.Min(start + rows.Count, _count);
+            for (int index = Math.Max(next, start); index < end; index++)
             {
-                var index = start + i;
-                if (index >= _count) break;
-                yield return new KeyValuePair<int, T>(index, rows[i]);
-                next = index + 1;
+                if (TryGet(index, out var item))
+                    yield return new KeyValuePair<int, T>(index, item!);
             }
+            next = Math.Max(next, end);
         }
     }
 

@@ -396,6 +396,14 @@ public class DataGridState<T>
 
     private InfiniteResource<T>? _hookResource;
 
+    /// <summary>
+    /// The most pages the grid keeps loaded, rendered or not; scrolling further drops the least
+    /// recently used, and they load again when scrolled back into view. A rendered grid's page
+    /// covers a 2160px-tall viewport, so this holds far more than the visible rows and their
+    /// prefetch. The removed DataPageCache kept the same 20 blocks.
+    /// </summary>
+    internal const int MaxLoadedPages = 20;
+
     // Non-null while LoadDataAsync, rather than a renderer, drives _hookResource, with the
     // task that LoadDataAsync call is waiting on.
     private DetachedDataSourceResource<T>? _headlessLoader;
@@ -546,9 +554,8 @@ public class DataGridState<T>
         var endRow = Math.Min(lastRow + blockSize, total - 1);
         if (endRow < startRow) return;
 
-        // The resource dedups loaded and in-flight pages itself; skipping a fully loaded range
-        // just saves it the walk on every scroll tick.
-        if (AreRowsLoaded(resource, startRow, endRow)) return;
+        // Always ask, even for loaded rows: the resource skips loaded and in-flight pages, and
+        // marks the ones in view as recently used so MaxLoadedPages evicts others first.
         resource.EnsureRange(startRow, endRow);
     }
 
@@ -2139,7 +2146,7 @@ public class DataGridState<T>
         var firstPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         DetachedDataSourceResource<T>? loader = null;
         loader = new DetachedDataSourceResource<T>(
-            _pagingSource, request, pageSize,
+            _pagingSource, request, pageSize, MaxLoadedPages,
             changed: () => OnLoaderChanged(loader!, firstPage),
             dispatcher: SynchronizationContextDispatcher.CaptureCurrent());
 

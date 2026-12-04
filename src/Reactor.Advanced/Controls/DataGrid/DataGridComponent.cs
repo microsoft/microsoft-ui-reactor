@@ -108,13 +108,6 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             or Microsoft.UI.Input.PointerUpdateKind.XButton1Released
             or Microsoft.UI.Input.PointerUpdateKind.XButton2Released);
 
-    /// <summary>
-    /// The most pages the grid keeps loaded; scrolling further drops the least recently used,
-    /// and they load again when scrolled back into view. A page covers a 2160px-tall viewport,
-    /// so this holds far more than the visible rows and their prefetch.
-    /// </summary>
-    internal const int MaxLoadedPages = 20;
-
     public override Element Render()
     {
         var el = Props;
@@ -329,7 +322,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             request,
             options: new InfiniteResourceOptions(
                 PageSize: pageSize,
-                MaxLoadedPages: MaxLoadedPages,
+                MaxLoadedPages: DataGridState<T>.MaxLoadedPages,
                 CacheTime: TimeSpan.Zero,
                 CacheKeyPrefix: cacheKeyPrefix));
 

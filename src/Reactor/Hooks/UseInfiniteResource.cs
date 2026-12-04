@@ -480,11 +480,10 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
         }
         _pageCts.Clear();
         _deferredRequests.Clear();
-        if (_cache is not null)
-        {
-            foreach (var key in _subscribedKeys)
-                _cache.Invalidate(key);
-        }
+        // Every page of this query, including ones MaxLoadedPages evicted and so no longer
+        // subscribed: their entries can outlive the eviction until CacheTime, and must not
+        // answer the refetch.
+        _cache?.InvalidatePattern($"{KeyPrefix}/size:{_options.PageSize}/page:");
         // Unsubscribe now; RequestPage re-subscribes each key as its page is requested again.
         UnsubscribeAll();
 

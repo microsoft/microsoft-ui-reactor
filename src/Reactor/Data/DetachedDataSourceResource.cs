@@ -22,15 +22,17 @@ internal sealed class DetachedDataSourceResource<T> : IDisposable
     /// <param name="source">The source to page.</param>
     /// <param name="request">The sort, filter and search to page with.</param>
     /// <param name="pageSize">Rows per page, clamped to at least 1.</param>
+    /// <param name="maxLoadedPages">Most pages kept loaded; the least recently used go first.</param>
     /// <param name="changed">Runs as pages go in flight, land or fail.</param>
     /// <param name="dispatcher">Where page completions run; inline on the completing thread when null.</param>
     public DetachedDataSourceResource(
-        IDataSource<T> source, DataRequest request, int pageSize, Action changed, IHookDispatcher? dispatcher)
+        IDataSource<T> source, DataRequest request, int pageSize, int maxLoadedPages,
+        Action changed, IHookDispatcher? dispatcher)
     {
         pageSize = Math.Max(1, pageSize);
         _state = new InfiniteHookState<T, string>(
             cache: null,
-            new InfiniteResourceOptions(PageSize: pageSize),
+            new InfiniteResourceOptions(PageSize: pageSize, MaxLoadedPages: maxLoadedPages),
             hookId: nameof(DetachedDataSourceResource<T>),
             rerender: changed,
             dispatcher: dispatcher,

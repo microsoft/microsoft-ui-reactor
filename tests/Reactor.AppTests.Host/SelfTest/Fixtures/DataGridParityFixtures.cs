@@ -801,7 +801,7 @@ internal static class DataGridParityFixtures
             await Task.Run(() =>
             {
                 try { collection[1] = collection[1] with { Name = "Emp-000001-worker" }; }
-                catch { workerFailed = true; }
+                catch (Exception) { workerFailed = true; }
             });
             H.Check("Observable_WorkerThreadChangeDidNotThrow", !workerFailed);
             H.Check("Observable_WorkerThreadChangeShown",
@@ -871,7 +871,7 @@ internal static class DataGridParityFixtures
     }
 
     /// <summary>
-    /// Scrolling through many pages keeps at most <c>DataGridComponent.MaxLoadedPages</c> of them
+    /// Scrolling through many pages keeps at most <c>DataGridState.MaxLoadedPages</c> of them
     /// loaded, as the removed DataPageCache kept at most 20 blocks, and dropped pages load again
     /// when scrolled back into view.
     /// </summary>
@@ -902,13 +902,13 @@ internal static class DataGridParityFixtures
             var pageRows = state.BlockSize;
             for (int page = 0; page < 60; page += 2)
             {
-                sv.ChangeView(null, page * pageRows * 36.0, null, disableAnimation: true);
+                sv.ChangeView(null, (double)page * pageRows * 36.0, null, disableAnimation: true);
                 await Harness.Render(30);
             }
             await Harness.Render(300);
 
             var loaded = state.LoadedItems.Count;
-            var cap = Microsoft.UI.Reactor.Controls.DataGridComponent<ParityItem>.MaxLoadedPages * pageRows;
+            var cap = DataGridState<ParityItem>.MaxLoadedPages * pageRows;
             H.Check($"PageCap_LoadedRowsBounded (loaded={loaded}, cap={cap})", loaded > 0 && loaded <= cap);
             H.Check("PageCap_FirstPageDropped", !state.IsItemLoaded(0));
 

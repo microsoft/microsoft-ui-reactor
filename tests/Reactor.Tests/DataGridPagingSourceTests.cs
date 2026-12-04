@@ -174,6 +174,22 @@ public class DataGridPagingSourceTests
     }
 
     [Fact]
+    public async Task Paging_From_The_Source_Again_Releases_The_Client_Side_Result()
+    {
+        var inner = new RecordingSource(CreateItems(120), DataSourceCapabilities.None);
+        var paging = new DataGridPagingSource<Item>(inner);
+        await paging.GetPageAsync(new DataRequest { PageSize = 50, Sort = NameDescending }, TestContext.Current.CancellationToken);
+        await paging.GetPageAsync(new DataRequest { PageSize = 50 }, TestContext.Current.CancellationToken);
+
+        // The same sorted query again, a later page first: the earlier result is gone, so it reloads.
+        await paging.GetPageAsync(
+            new DataRequest { PageSize = 50, ContinuationToken = "50", Sort = NameDescending },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(3, inner.Requests.Count);
+    }
+
+    [Fact]
     public async Task Client_Fallback_Sends_The_Source_Only_What_It_Can_Run()
     {
         var inner = new RecordingSource(CreateItems(9),
@@ -393,6 +409,29 @@ public class DataGridPagingSourceTests
 
         Assert.Empty(inner.Requests);
         Assert.Same(resource, state.RowsResource);
+    }
+
+    [Fact]
+    public async Task Rows_In_View_Stay_Loaded_While_Scrolling_Evicts_Others()
+    {
+        var inner = new RecordingSource(CreateItems(10_000), DataSourceCapabilities.ServerCount);
+        var state = new DataGridState<Item>(inner, Columns, SelectionMode.None, blockSize: 10);
+        await state.LoadDataAsync(TestContext.Current.CancellationToken);
+
+        // Fill the page cap with pages 0..19.
+        for (int p = 0; p < 19; p++)
+            state.EnsureRangeLoaded(p * 10 + 5, p * 10 + 5);
+        Assert.True(state.IsItemLoaded(0));
+        Assert.True(state.IsItemLoaded(199));
+
+        // Rows 0..10 come back into view (pages 0 and 1), then the user jumps far ahead.
+        state.EnsureRangeLoaded(0, 0);
+        state.EnsureRangeLoaded(5000, 5000);
+
+        Assert.True(state.IsItemLoaded(0));
+        Assert.True(state.IsItemLoaded(15));
+        Assert.False(state.IsItemLoaded(20));
+        Assert.True(state.LoadedItems.Count <= DataGridState<Item>.MaxLoadedPages * 10);
     }
 
     [Fact]

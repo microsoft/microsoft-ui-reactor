@@ -399,5 +399,33 @@ public class UseInfiniteResourceTests
         Assert.False(resource.IsRowLoaded(0));
         Assert.True(resource.IsRowLoaded(10));
     }
+
+    [Fact]
+    public void Refresh_Refetches_Pages_Evicted_Before_It()
+    {
+        var cache = NewCache();
+        var ctx = new RenderContext();
+        ctx.BeginRender(() => { });
+        var version = "old";
+        Func<string?, CancellationToken, Task<Page<string, string>>> fetcher = (cursor, _) =>
+        {
+            int start = cursor is null ? 0 : int.Parse(cursor);
+            return Task.FromResult(new Page<string, string>(
+                Enumerable.Range(start, 10).Select(i => $"{version}-{i}").ToList(), (start + 10).ToString(), 100));
+        };
+        var resource = ctx.UseInfiniteResource(fetcher, cache, Array.Empty<object>(),
+            new InfiniteResourceOptions(PageSize: 10, MaxLoadedPages: 1), new InlineDispatcher(),
+            cursorFromPageIndex: i => i == 0 ? null : (i * 10).ToString());
+        resource.EnsureRange(10, 10); // page 1 evicts page 0, whose cache entry lives on
+
+        version = "new";
+        resource.Refresh();
+        ctx.BeginRender(() => { });
+        resource = ctx.UseInfiniteResource(fetcher, cache, Array.Empty<object>(),
+            new InfiniteResourceOptions(PageSize: 10, MaxLoadedPages: 1), new InlineDispatcher(),
+            cursorFromPageIndex: i => i == 0 ? null : (i * 10).ToString());
+
+        Assert.Equal("new-0", resource.Items[0]);
+    }
 }
 

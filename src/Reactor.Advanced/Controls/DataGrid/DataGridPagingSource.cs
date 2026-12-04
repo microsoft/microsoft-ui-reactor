@@ -49,9 +49,15 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
     }
 
     public Task<DataPage<T>> GetPageAsync(DataRequest request, CancellationToken cancellationToken = default)
-        => NeedsClientFallback(request.Sort, request.Filters)
-            ? GetFallbackPageAsync(request, cancellationToken)
-            : _inner.GetPageAsync(request, cancellationToken);
+    {
+        if (NeedsClientFallback(request.Sort, request.Filters))
+            return GetFallbackPageAsync(request, cancellationToken);
+
+        // Back to paging from the source: release the last client-side result, which can hold
+        // MaxClientFallbackPageSize rows.
+        lock (_lock) _current = null;
+        return _inner.GetPageAsync(request, cancellationToken);
+    }
 
     private async Task<DataPage<T>> GetFallbackPageAsync(DataRequest request, CancellationToken cancellationToken)
     {
