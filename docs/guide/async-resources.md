@@ -177,9 +177,9 @@ and initial `PageSize` match. Different page sizes use separate cache entries.
 
 ## Migrating from a DataPageCache-Style Cache
 
-If you've rolled a block-cache over `IDataSource<T>` — the pre-Phase-3
-`DataPageCache<T>` is the canonical example — the replacement path is five
-mechanical steps:
+If you've rolled a block-cache over `IDataSource<T>` — Reactor's own
+`DataPageCache<T>`, removed in #1819, is the canonical example — the
+replacement path is five mechanical steps:
 
 1. **Swap the cache field for a hook call.** Replace the long-lived
    `DataPageCache<T>` instance with `var resource = UseDataSource(source, request, options);`.
@@ -204,9 +204,23 @@ mechanical steps:
    through `request` into the hook's deps. The hook cancels in-flight
    fetches, unsubscribes the old cache keys, and restarts on page 0.
 
-The `DataGrid<T>` built-in runs both code paths today, gated by
-`ReactorFeatureFlags.UseHookBasedPaging`. See
-[data-system.md](data-system.md) for the full DataGrid story.
+Two things a hand-rolled cache often did that the hook leaves to you:
+
+- **Client-side sort and filter.** If your cache loaded every row and
+  sorted or filtered them itself when the source lacked
+  `DataSourceCapabilities.ServerSort` or `ServerFilter`, do that in an
+  `IDataSource<T>` that wraps the real one and hand the wrapper to
+  `UseDataSource`.
+- **Refetch on returning to an earlier query.** Pages stay in the
+  `QueryCache` after the query moves on, so switching back to an earlier
+  sort serves its cached pages. If it should refetch, as a cache that
+  reloaded on every change did, give the hook a `CacheKeyPrefix` and call
+  `QueryCache.InvalidatePattern` with it when the request changes.
+
+`DataGrid<T>` pages this way, and does both: it sorts and filters on its
+side for a source that can't, and refetches whenever its sort, filter or
+search changes. See [data-system.md](data-system.md) for the full
+DataGrid story.
 
 > **Mutation overlay still lives on the caller.** The hook's page table is
 > server-sourced and immutable. Optimistic edits should be kept in your

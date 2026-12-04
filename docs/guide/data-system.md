@@ -55,9 +55,10 @@ mutations and fires `DataChanged`.
 The `Capabilities` flag is the negotiation point. A source that returns
 `ServerSort | ServerFilter` tells the grid to *send* sort/filter through
 `DataRequest` and trust the page response; a source that returns `None`
-opts into the grid's client-side fallback path. Custom sources usually
-sit between the two — server sort, client search — and the grid honors
-each flag independently. See [async-resources](async-resources.md) for
+opts into the grid's client-side sort and filter. Custom sources usually
+sit between the two — server sort, client filter, say — and the grid
+honors each flag independently. Search is up to the source; the grid
+never searches rows itself. See [async-resources](async-resources.md) for
 the pattern that wraps a REST endpoint into an `IDataSource<T>`
 without leaking `HttpClient` into your components.
 
@@ -336,8 +337,8 @@ for an initial width, or let the grid auto-size.
 
 ## Incremental Paging
 
-For large datasets, `DataPageCache<T>` loads data in blocks as the user
-scrolls. The grid shows placeholder rows for unloaded blocks:
+For large datasets, the grid loads rows a page at a time as the user
+scrolls. It shows placeholder rows for pages that haven't loaded yet:
 
 ```csharp
 class PagingDemo : Component
@@ -356,7 +357,7 @@ class PagingDemo : Component
 
         var columns = UseMemo(() => AutoColumns<Product>());
 
-        // DataPageCache loads 50-row blocks on demand, keeps 20 in LRU cache
+        // The grid loads a page of rows at a time as you scroll
         return DataGrid<Product>(source, columns).Height(400);
     }
 }
@@ -364,18 +365,30 @@ class PagingDemo : Component
 
 ![Incremental paging with block loading](images/data-system/paging.png)
 
-The cache uses an LRU eviction policy — when `maxBlocks` is reached, the
-least-recently-accessed block is evicted. The `BlockLoaded` event fires
-when a block finishes loading, triggering a re-render for the affected rows.
+Paging runs through [`UseDataSource`](async-resources.md), which projects
+the source onto an `InfiniteResource<T>`. The page size is set once, when
+the grid mounts, from the row height, so the first page fills even a tall
+window. Pages next to the visible range are fetched ahead of the scroll.
+The grid keeps the 20 most recently used pages and drops older ones, which
+load again when they scroll back into view. A sort, filter, or search
+change starts again from the first page.
 
-`DataPageCache<T>` follows a pull model: the grid asks for a row index,
-the cache returns the loaded block or initiates the fetch and returns a
-`Loading` placeholder. This is the same paging shape Compose Paging 3
-uses, and it differs from the "fetch on scroll" pattern in
-[`VirtualList.onVisibleRangeChanged`](collections.md#lazy-loading) by
-keying off row index rather than scroll position. Use `DataPageCache<T>`
-when you want a count-known surface; use the visible-range callback
-when you want a count-unknown infinite feed.
+The source declares what it can do server-side. When the user sorts and
+the source lacks `ServerSort`, or filters and it lacks `ServerFilter`, the
+grid loads the rows in one request, at most
+`DataGridState<T>.MaxClientFallbackPageSize` of them (100,000 by
+default), and sorts or filters them itself. That request still carries
+whatever sort or filter the source can run. While the grid sorts or
+filters this way, it drops the search unless the source declares
+`ServerSearch`.
+
+This is a pull model: the grid asks for a row index, and an unloaded row
+reads as a placeholder while its page is fetched. It is the same paging
+shape Compose Paging 3 uses, and it differs from the "fetch on scroll"
+pattern in [`VirtualList.onVisibleRangeChanged`](collections.md#lazy-loading)
+by keying off row index rather than scroll position. The grid suits a
+count-known surface (a source that reports `TotalCount`); use the
+visible-range callback when you want a count-unknown infinite feed.
 
 ## Row Details
 

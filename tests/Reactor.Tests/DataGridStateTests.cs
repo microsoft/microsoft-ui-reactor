@@ -35,7 +35,8 @@ public class DataGridStateTests
             new() { Name = "Price", FieldType = typeof(double), GetValue = o => ((TestItem)o).Price, Width = 100 },
         };
     }
-
+
+
     // ── Block size ────────────────────────────────────────────────
 
     [Theory]
@@ -629,8 +630,7 @@ public class DataGridStateTests
 
         await state.LoadDataAsync(TestContext.Current.CancellationToken);
 
-        // At least twice: once for IsLoading=true, once for IsLoading=false.
-        // In paged mode, BlockLoaded also fires StateChanged.
+        // At least twice: once when the first page goes in flight, once when it lands.
         Assert.True(changes >= 2, $"Expected >= 2 StateChanged fires, got {changes}");
     }
 

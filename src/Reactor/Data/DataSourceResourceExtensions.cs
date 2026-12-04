@@ -59,18 +59,41 @@ public static class DataSourceResourceExtensions
             options = options with { PageSize = pageSize };
 
         return ctx.UseInfiniteResource<T, string>(
-            fetchPage: async (cursor, ct) =>
-            {
-                var req = request with { PageSize = pageSize, ContinuationToken = cursor };
-                var page = await source.GetPageAsync(req, ct).ConfigureAwait(false);
-                return new Page<T, string>(page.Items, page.ContinuationToken, page.TotalCount);
-            },
+            fetchPage: CreatePageFetcher(source, request, pageSize),
             cache: cache,
-            deps: new object[] { source, request.Sort ?? (object)"", request.Filters ?? (object)"", request.SearchQuery ?? "" },
+            deps: CreateDeps(source, request),
             options: options,
             dispatcher: dispatcher,
-            cursorFromPageIndex: pageIndex => pageIndex == 0 ? null : (pageIndex * pageSize).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+            cursorFromPageIndex: pageIndex => OffsetCursor(pageIndex, pageSize));
     }
+
+    /// <summary>
+    /// The page fetcher <c>UseDataSource</c> hands to <c>UseInfiniteResource</c>: one
+    /// <see cref="IDataSource{T}.GetPageAsync"/> call per page, at <paramref name="pageSize"/>,
+    /// with the request's sort, filter and search.
+    /// </summary>
+    internal static Func<string?, CancellationToken, Task<Page<T, string>>> CreatePageFetcher<T>(
+        IDataSource<T> source, DataRequest request, int pageSize)
+        => async (cursor, ct) =>
+        {
+            var req = request with { PageSize = pageSize, ContinuationToken = cursor };
+            var page = await source.GetPageAsync(req, ct).ConfigureAwait(false);
+            return new Page<T, string>(page.Items, page.ContinuationToken, page.TotalCount);
+        };
+
+    /// <summary>
+    /// The resource deps for a source and request: identity on the source, value on the
+    /// request's sort, filter and search.
+    /// </summary>
+    internal static object[] CreateDeps<T>(IDataSource<T> source, DataRequest request)
+        => new object[] { source, request.Sort ?? (object)"", request.Filters ?? (object)"", request.SearchQuery ?? "" };
+
+    /// <summary>
+    /// The continuation token for <paramref name="pageIndex"/> under the offset-as-string
+    /// convention: null for the first page, the row offset after that.
+    /// </summary>
+    internal static string? OffsetCursor(int pageIndex, int pageSize)
+        => pageIndex == 0 ? null : (pageIndex * pageSize).ToString(global::System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Overload that reads the ambient <see cref="QueryCache"/> from

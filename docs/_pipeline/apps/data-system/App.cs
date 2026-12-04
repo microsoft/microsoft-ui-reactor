@@ -191,7 +191,7 @@ class PagingDemo : Component
 
         var columns = UseMemo(() => AutoColumns<Product>());
 
-        // DataPageCache loads 50-row blocks on demand, keeps 20 in LRU cache
+        // The grid loads a page of rows at a time as you scroll
         return DataGrid<Product>(source, columns).Height(400);
     }
 }

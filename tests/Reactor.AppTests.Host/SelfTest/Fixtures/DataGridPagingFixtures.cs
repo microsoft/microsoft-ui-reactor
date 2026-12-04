@@ -12,7 +12,7 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 /// <summary>
 /// Selfhost tests for DataGrid incremental/paginated data loading.
 /// Verifies that large datasets don't eagerly load all rows, and that
-/// scrolling triggers additional page loads via DataPageCache.
+/// scrolling triggers additional page loads through the grid's UseDataSource hook.
 /// </summary>
 internal static class DataGridPagingFixtures
 {
@@ -68,7 +68,7 @@ internal static class DataGridPagingFixtures
     /// <summary>
     /// Mount a DataGrid with 10,000 items and verify that only a small
     /// number of pages are fetched (not all 10K items). The DataGrid should
-    /// use DataPageCache for incremental block loading.
+    /// load pages incrementally through its UseDataSource hook.
     /// </summary>
     internal class IncrementalLoadVerification(Harness h) : SelfTestFixtureBase(h)
     {
