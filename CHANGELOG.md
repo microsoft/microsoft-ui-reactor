@@ -417,6 +417,20 @@ Conventions for contributors:
 
 ### Fixed
 
+- **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
+  (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the
+  control of the element it wraps, and both can declare the same property. The wrapper applies last
+  at mount, so its value showed. But an update that changed only the inner value wrote it over the
+  wrapper's unchanged one: `Flyout(TextBlock(t).Width(100 → 200), …).Width(50)` went from 50 to
+  200. Removing the wrapper's value cleared the property instead of bringing back the inner one.
+  This applied to every property modifier, including brushes on a `Border`, whose descriptor writes
+  the modifier background itself. Now each layer skips the property fields a wrapper declares, a
+  wrapper never clears a field the inner element declares, and a field the wrapper drops is
+  written from the element underneath. An active interaction-state brush on the wrapper survives
+  an update that changes only the inner element. Inside a composite family such as `.Margin()`
+  with its inline edges, a wrapper's inline edge still lays over the target's margin, as at mount.
+  Handlers, callbacks, `.Ref()`, reference edges and
+  `.WithToolTip()` / `.WithFlyout()` / `.WithContextFlyout()` content still apply per layer.
 - **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
   update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an
   unrelated update switched to the record brush. Removing the modifier cleared the property even
