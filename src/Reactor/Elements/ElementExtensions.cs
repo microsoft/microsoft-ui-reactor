@@ -2700,6 +2700,9 @@ public static partial class ElementExtensions
     public static TemplatedFlipViewElement<T> Set<T>(this TemplatedFlipViewElement<T> el, Action<WinUI.FlipView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
+    public static TemplatedTreeViewElement<T> Set<T>(this TemplatedTreeViewElement<T> el, Action<WinUI.TreeView> configure) =>
+        el with { Setters = [.. el.Setters, configure] };
+
     // ── Shape convenience modifiers ─────────────────────────────────
 
     public static RectangleElement Fill(this RectangleElement el, Brush brush) =>

@@ -203,7 +203,7 @@ internal interface IItemsBinderStrategy
     /// pipeline (<c>BindKeyedItemsSource</c>) owns container teardown.
     /// Default no-op is reserved for binders whose realized children are
     /// torn down elsewhere; positional / hierarchical binders that own
-    /// realization (TabItemsHost, PreMountedItems, TreeChildren) override
+    /// realization (TabItemsHost, PreMountedItems) override
     /// it.</summary>
     void Unbind(FrameworkElement control, Reconciler reconciler) { }
 }
@@ -345,15 +345,14 @@ public sealed record Imperative<TElement, TControl>(
 /// <see cref="WinUI.TreeView"/>. The strategy declares only the data
 /// shape (a <see cref="TreeViewNodeData"/> tree); the engine builds a
 /// matching <see cref="WinUI.TreeViewNode"/> tree on
-/// <see cref="WinUI.TreeView.RootNodes"/>, mounting per-node
-/// <c>ContentElement</c> through the reconciler when any node uses one.
+/// <see cref="WinUI.TreeView.RootNodes"/>. Each node's <c>Content</c> is its
+/// <see cref="TreeViewNodeData"/>, shown as text through
+/// <c>Reconciler.TreeViewTextItemTemplate</c>.
 ///
-/// <para><b>MVP scope:</b> positional rebuild on Update — old
-/// <c>ContentElement</c> subtrees are unmounted and the WinUI tree is
-/// reconstructed. No keyed reconcile (descendant component state
-/// inside ContentElement nodes is lost across renders that touch the
-/// tree). Same correctness contract as the legacy
-/// <c>UpdateTreeView</c> arm.</para></summary>
+/// <para><b>MVP scope:</b> positional rebuild on Update — the WinUI tree is
+/// reconstructed. No keyed reconcile. For rich per-node visuals and keyed,
+/// in-place updates use the typed
+/// <c>TreeView&lt;T&gt;(items, keySelector, childrenSelector, viewBuilder)</c>.</para></summary>
 public sealed record TreeChildren<TElement, TControl>(
     Func<TElement, IReadOnlyList<TreeViewNodeData>> GetNodes)
     : ChildrenStrategy<TElement, TControl>, IItemsBinderStrategy
@@ -364,79 +363,34 @@ public sealed record TreeChildren<TElement, TControl>(
     {
         var tree = (TControl)control;
         var nodes = GetNodes((TElement)element);
-        bool hasContentElements = HasAnyContentElement(nodes);
 
         // A resource-refresh pass (Theme.NotifyResourcesChanged) updates every element, even an
         // unchanged TreeView that is otherwise skipped. When the node tree has the same shape
-        // (the same array, or a fresh but equivalent one from the DSL), refresh mounted node
-        // content in place rather than rebuilding, which would reset expansion, selection and
-        // descendant state.
+        // (the same array, or a fresh but equivalent one from the DSL), keep it rather than
+        // rebuilding, which would reset expansion and selection. Text nodes hold no themed content.
         if (!isMount && reconciler.ResourceRefreshActive
-            && oldElement is TElement oldTyped && GetNodes(oldTyped) is var oldNodes && SameShape(oldNodes, nodes))
-        {
-            if (hasContentElements)
-                RefreshTreeContent(tree.RootNodes, oldNodes, nodes, reconciler, requestRerender);
+            && oldElement is TElement oldTyped && SameShape(GetNodes(oldTyped), nodes))
             return;
-        }
 
-        if (isMount)
-        {
-            // Pick the ItemTemplate once at mount based on whether any
-            // node uses ContentElement — mirrors MountTreeView's choice
-            // between the text-bound template and the ContentControl shell.
-            tree.ItemTemplate = hasContentElements
-                ? Reconciler.SharedContentControlTemplate.Value
-                : Reconciler.TreeViewTextItemTemplate.Value;
-        }
-        else
-        {
-            // Update — tear down any previously mounted ContentElement UI
-            // subtrees before clearing the WinUI tree, so descendant
-            // unmount hooks fire. Same teardown the legacy arm performs.
-            UnmountTreeContent(tree.RootNodes, reconciler);
+        if (!isMount)
             tree.RootNodes.Clear();
-            // ItemTemplate may flip if the new tree gained / lost any
-            // ContentElement. Assigning the same Lazy<DataTemplate> is
-            // a no-op identity write.
-            tree.ItemTemplate = hasContentElements
-                ? Reconciler.SharedContentControlTemplate.Value
-                : Reconciler.TreeViewTextItemTemplate.Value;
-        }
+        tree.ItemTemplate = Reconciler.TreeViewTextItemTemplate.Value;
 
         for (int i = 0; i < nodes.Count; i++)
-            tree.RootNodes.Add(CreateTreeNode(nodes[i], hasContentElements, reconciler, requestRerender));
+            tree.RootNodes.Add(CreateTreeNode(nodes[i]));
     }
 
-    // Legacy TreeViewNodeData.ContentElement reads — [Obsolete] in favor of
-    // typed TreeView<T> (issue #447); suppress CS0618 at the internal use sites.
-#pragma warning disable CS0618
-    private static bool HasAnyContentElement(IReadOnlyList<TreeViewNodeData> nodes)
+    private static WinUI.TreeViewNode CreateTreeNode(TreeViewNodeData data)
     {
-        for (int i = 0; i < nodes.Count; i++)
-        {
-            var n = nodes[i];
-            if (n.ContentElement is not null) return true;
-            if (n.Children is not null && HasAnyContentElement(n.Children)) return true;
-        }
-        return false;
-    }
-
-    private static WinUI.TreeViewNode CreateTreeNode(TreeViewNodeData data, bool mountElements, Reconciler reconciler, Action requestRerender)
-    {
-        var node = new WinUI.TreeViewNode { IsExpanded = data.IsExpanded };
-        if (mountElements && data.ContentElement is not null)
-            node.Content = reconciler.Mount(data.ContentElement, requestRerender);
-        else
-            node.Content = data;
+        var node = new WinUI.TreeViewNode { Content = data, IsExpanded = data.IsExpanded };
         if (data.Children is not null)
             for (int i = 0; i < data.Children.Length; i++)
-                node.Children.Add(CreateTreeNode(data.Children[i], mountElements, reconciler, requestRerender));
+                node.Children.Add(CreateTreeNode(data.Children[i]));
         return node;
     }
-#pragma warning restore CS0618
 
-    // Same node structure: equal text, expansion and children, and content elements in the same
-    // places. Arrays are compared by shape, not reference, because the DSL builds fresh ones.
+    // Same node structure: equal text, expansion and children. Arrays are compared by shape,
+    // not reference, because the DSL builds fresh ones.
     private static bool SameShape(IReadOnlyList<TreeViewNodeData> a, IReadOnlyList<TreeViewNodeData> b)
     {
         if (ReferenceEquals(a, b)) return true;
@@ -445,63 +399,12 @@ public sealed record TreeChildren<TElement, TControl>(
         {
             var x = a[i];
             var y = b[i];
-#pragma warning disable CS0618
             if (x.Content != y.Content || x.IsExpanded != y.IsExpanded
-                || (x.ContentElement is null) != (y.ContentElement is null)
                 || (x.Children is null) != (y.Children is null))
                 return false;
-#pragma warning restore CS0618
             if (x.Children is not null && !SameShape(x.Children, y.Children!)) return false;
         }
         return true;
-    }
-
-    private static void RefreshTreeContent(
-        IList<WinUI.TreeViewNode> treeNodes, IReadOnlyList<TreeViewNodeData> oldData,
-        IReadOnlyList<TreeViewNodeData> newData, Reconciler reconciler, Action requestRerender)
-    {
-        for (int i = 0; i < treeNodes.Count && i < newData.Count; i++)
-        {
-            var node = treeNodes[i];
-            var o = oldData[i];
-            var d = newData[i];
-#pragma warning disable CS0618
-            if (d.ContentElement is { } content)
-            {
-                // Either side may be Empty, which mounts nothing: reconcile against whatever is
-                // there (possibly nothing) and take the result even when it is null.
-                var existing = node.Content as UIElement;
-                var next = reconciler.ReconcileV1Child(o.ContentElement, content, existing, requestRerender);
-                if (!ReferenceEquals(existing, next)) node.Content = next;
-            }
-#pragma warning restore CS0618
-            if (d.Children is not null && o.Children is not null)
-                RefreshTreeContent(node.Children, o.Children, d.Children, reconciler, requestRerender);
-        }
-    }
-
-    private static void UnmountTreeContent(IList<WinUI.TreeViewNode> nodes, Reconciler reconciler)
-    {
-        for (int i = 0; i < nodes.Count; i++)
-        {
-            var node = nodes[i];
-            if (node.Content is UIElement ui) reconciler.UnmountChild(ui);
-            UnmountTreeContent(node.Children, reconciler);
-        }
-    }
-
-    void IItemsBinderStrategy.Unbind(FrameworkElement control, Reconciler reconciler)
-    {
-        // Issue #375 — tear down every mounted TreeViewNodeData.ContentElement
-        // subtree so descendant Component UseEffect cleanups fire on host
-        // unmount. Without this hook the V1HandlerAdapter dispatcher would
-        // fall into the default no-op Unbind for TreeChildren (it's an
-        // IItemsBinderStrategy but neither ITemplatedItemsStrategy nor
-        // IErasedTemplatedItemsStrategy), leaking the same class of cleanups
-        // the issue tracked under DockableContent. Reuses the same
-        // UnmountTreeContent helper the bind-update path already invokes.
-        var tree = (TControl)control;
-        UnmountTreeContent(tree.RootNodes, reconciler);
     }
 }
 
