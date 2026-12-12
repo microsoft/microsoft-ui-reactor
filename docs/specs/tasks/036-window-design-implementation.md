@@ -262,7 +262,8 @@ into the new path so every later phase rides on `OpenWindow`.
   default policy (functionally equivalent to today's single-window exit).
 - [x] `[Obsolete]` shim on `ReactorApp.ActiveHost`. Internal callers route
   through `ActiveHostInternal` to avoid in-tree obsolete warnings. Test
-  harness migrated to `PrimaryWindow?.Host`.
+  harness migrated to `PrimaryWindow?.Host`. The public shim was removed
+  in issue #1819; `ActiveHostInternal` stays.
 
 ### 1.4 `ReactorAppContext`
 
@@ -943,9 +944,11 @@ scaffolding that lands in Phase 9.
 - [ ] Update `docs/guide/` — add a "Windows" page covering the model
   (one section per spec §). Mirror the structure of existing guides.
 - [ ] Update `docs/api/` (if generated) to reflect new public types.
-- [ ] Verify `[Obsolete]` warnings on `ActiveHost` and the legacy
+- [x] Verify `[Obsolete]` warnings on `ActiveHost` and the legacy
   `MainDispatcherQueue` static (Phase 4 dropped the latter — confirm
   the obsoletion was on the public surface for the prior release).
+  `ActiveHost` shipped `[Obsolete]` from preview.1 through preview.18
+  and was removed in issue #1819.
 
 ### 9.4 Performance regression gate
 
