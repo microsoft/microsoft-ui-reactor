@@ -21,7 +21,6 @@
     <SelfContained>true</SelfContained>
     <PublishAot Condition="'$(CompatibilityAot)' == 'true'">true</PublishAot>
     <PublishAot Condition="'$(CompatibilityAot)' != 'true'">false</PublishAot>
-    <ToolkitVersion>8.3.260402-preview2</ToolkitVersion>
     <DefineConstants Condition="'$(CompatibilityNativeBaseline)' == 'true'">$(DefineConstants);COMPATIBILITY_NATIVE_BASELINE</DefineConstants>
     <SampleMappings Condition="'$(SampleMappings)' == ''">..\..\samples\apps\wct-controls\WctControls.cs</SampleMappings>
     <SamplePages Condition="'$(SamplePages)' == ''">..\..\samples\apps\wct-controls\SamplePages.cs</SamplePages>
@@ -55,9 +54,6 @@
   </ItemGroup>
   <ItemGroup Condition="'$(ReactorPackageVersion)' != ''">
     <PackageReference Include="Microsoft.UI.Reactor" Version="$(ReactorPackageVersion)" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(ManagePackageVersionsCentrally)' != 'true'">
-    <PackageReference Update="CommunityToolkit.WinUI.Controls.*" Version="$(ToolkitVersion)" />
   </ItemGroup>
   <ItemGroup Condition="'$(CompatibilityPackaged)' == 'true'">
     <AppxManifest Include="$(CompatibilityManifest)" />
