@@ -366,7 +366,7 @@ public sealed record DockHost(...) : Element
 }
 ```
 
-Reactor-idiomatic delivery: events are `Action<TArgs>?` props on the record. Apps can compose them with their own state hooks. The `IDockBehavior` interface from phase 1 collapses into these (its three methods map to `OnContentDocked`, `OnContentFloating`, and the per-group docked variant).
+Reactor-idiomatic delivery: events are `Action<TArgs>?` props on the record. Apps can compose them with their own state hooks. The `IDockBehavior` interface from phase 1 collapses into these (its three methods map to `OnContentDocked`, `OnContentFloating`, and the per-group docked variant). Phase 2 kept `IDockBehavior` and `DockManager.Behavior` as `[Obsolete]` for one release; both were removed before stable (issue #1819).
 
 **`OnFloatingWindowClosed` close-reason discriminator (issue #417).** A floating window's `Window.Closed` fires for *both* a genuine user close (X / Alt+F4 / app-driven `Close()` / host-unmount / last tab closed) and the *synthetic* close that Reactor itself triggers right after a cross-window dock-back — where the pane is alive in its new dock position and the app must **not** release per-document resources. `DockFloatingWindowClosedEventArgs` carries a `required DockFloatingCloseReason Reason` to tell them apart:
 
@@ -769,7 +769,6 @@ public sealed record DockHost(
     string Id,                          // global identity, used by DefaultHostId
     DockNode? Layout = null,
     IDockAdapter? Adapter = null,
-    IDockBehavior? Behavior = null,
     string? PersistenceId = null,
     int LayoutSchemaVersion = 2) : Element;
 ```
