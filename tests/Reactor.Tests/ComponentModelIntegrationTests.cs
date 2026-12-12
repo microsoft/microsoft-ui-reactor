@@ -11,21 +11,21 @@ namespace Microsoft.UI.Reactor.Tests;
 /// through a shared ContextScope.
 /// </summary>
 // Shares the process-wide ApplicationPersistedScope.Default with other
-// persistence tests; setup/teardown Clear() must not race another class's
+// persistence tests; setup/teardown Trim(0) must not race another class's
 // Set/TryGet against the singleton.
-[Collection("PersistedStateCache")]
+[Collection("ApplicationPersistedScope")]
 public class ComponentModelIntegrationTests : IDisposable
 {
     private readonly ContextScope _scope = new();
 
     public ComponentModelIntegrationTests()
     {
-        PersistedStateCache.Clear();
+        ApplicationPersistedScope.Default.Trim(0);
     }
 
     public void Dispose()
     {
-        PersistedStateCache.Clear();
+        ApplicationPersistedScope.Default.Trim(0);
     }
 
     // ── Helpers ─────────────────────────────────────────────────
@@ -380,7 +380,7 @@ public class ComponentModelIntegrationTests : IDisposable
         Assert.Contains("cleanup-effect:5", comp.Log);
 
         // Verify persisted state was saved
-        Assert.True(PersistedStateCache.TryGet<int>("effect-order-key", out var cached));
+        Assert.True(ApplicationPersistedScope.Default.TryGet<int>("effect-order-key", out var cached));
         Assert.Equal(5, cached);
     }
 
