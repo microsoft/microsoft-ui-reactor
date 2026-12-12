@@ -16,12 +16,13 @@ public record LocaleProviderElement(
     bool PseudoLocalize = false) : Element;
 
 /// <summary>
-/// Component that manages the LocaleProvider lifecycle: creates the LocaleContext,
-/// updates it when the locale prop changes, and handles FlowDirection.
+/// Component that manages the LocaleProvider lifecycle: builds the IntlAccessor for the
+/// current locale, provides it via <see cref="IntlContexts.Locale"/>, flushes the shared
+/// message cache when the locale changes, and handles FlowDirection.
 /// </summary>
 internal sealed class LocaleProviderComponent : Component<LocaleProviderElement>
 {
-    private static readonly MessageCache SharedMessageCache = new();
+    internal static readonly MessageCache SharedMessageCache = new();
 
     public override Element Render()
     {
@@ -35,27 +36,8 @@ internal sealed class LocaleProviderComponent : Component<LocaleProviderElement>
             new IntlAccessor(locale, resourceProvider, SharedMessageCache, defaultLocale, pseudoLocalize),
             locale, defaultLocale, pseudoLocalize);
 
-        // Legacy: manage the old LocaleContext.Current lifecycle for backward compat
-        Context.UseEffect(() =>
-        {
-            var ctx = new LocaleContext(accessor);
-            var previous = LocaleContext.Current;
-            LocaleContext.Current = ctx;
-
-            return () =>
-            {
-                LocaleContext.Current = previous;
-            };
-        });
-
-        Context.UseEffect(() =>
-        {
-            if (LocaleContext.Current is { } ctx)
-            {
-                ctx.UpdateAccessor(accessor);
-                SharedMessageCache.Flush();
-            }
-        }, locale);
+        // Drop cached formatters on mount and on every locale switch.
+        Context.UseEffect(() => SharedMessageCache.Flush(), locale);
 
         // Wrap the child in a Border that sets FlowDirection on the visual tree.
         // WinUI inherits FlowDirection down the tree, so all descendants get RTL/LTR
