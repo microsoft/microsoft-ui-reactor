@@ -415,6 +415,10 @@ Conventions for contributors:
   Visual Studio 2022. The build's fallback to the `Microsoft.VSSDK.BuildTools`
   package targets now follows the restored package instead of a hardcoded version.
 
+- **`ItemsHostOptions` is removed (spec 047, issue #1819).** The empty record was left over
+  from an experimental `ItemsHost` shape that was replaced before any preview shipped, and no
+  API accepts it. Code that only names the type should delete the reference.
+
 ### Fixed
 
 - **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
