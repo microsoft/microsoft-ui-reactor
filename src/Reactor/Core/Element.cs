@@ -2758,6 +2758,7 @@ public record CommandHostElement(Command[] Commands, Element Child) : Element;
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.TextBlock), ClearValueOnUnset = true)]  // spec 058 §15 (P5.7); nullable styling props use the dp ClearValue channel (issue #522 recycle reset)
 [global::Microsoft.UI.Reactor.Wrappers.WrapAlias("Content", "Text")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapAlias("Weight", "FontWeight")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("FontFamily")]  // paired with the modifier in Customize, as on Border (issue #1781)
 public partial record TextBlockElement(string Content) : Element
 {
     public double? FontSize { get; init; }
@@ -2778,6 +2779,17 @@ public partial record TextBlockElement(string Content) : Element
     /// <summary>Bitmask of underline / strikethrough decorations. Default <c>None</c>.</summary>
     public global::Windows.UI.Text.TextDecorations TextDecorations { get; init; } = global::Windows.UI.Text.TextDecorations.None;
     internal Action<WinUI.TextBlock>[] Setters { get; init; } = [];
+
+    // FontFamily: the record is written only while no FontFamily modifier is declared, so the
+    // modifier wins and its arm owns every write it makes. The arm compares by value (spec 067 Q5),
+    // so a record write under an equal modifier would otherwise stand. Unset clears, as before.
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TextBlockElement, WinUI.TextBlock> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TextBlockElement, WinUI.TextBlock> d)
+        => d.OneWay(
+            get: static e => e.Modifiers?.FontFamily is null && e.FontFamily is { } family
+                ? family : global::Microsoft.UI.Reactor.Optional<Microsoft.UI.Xaml.Media.FontFamily>.Unset,
+            set: static (c, v) => c.FontFamily = v,
+            dp:  WinUI.TextBlock.FontFamilyProperty);
 
     /// <summary>
     /// EXP-2: Bitmask diff — compare two TextBlockElement instances (pure C#, no COM interop)
@@ -4654,7 +4666,10 @@ public partial record BorderElement(Element? Child) : Element
                 ? Optional<(Brush? Record, Brush? Modifier)>.Unset
                 : (e.Background, e.Modifiers?.Background),
             static (border, brushes) => border.Background = brushes.Modifier ?? brushes.Record,
-            WinUI.Border.BackgroundProperty)
+            WinUI.Border.BackgroundProperty,
+            // The brush shown compares by value like the modifier arm (spec 067 Q5), so a fresh but
+            // equal declaration keeps the brush the control already has.
+            RecordModifierBrush.EffectiveComparer.Instance)
         // BorderBrush (issue #1781): the record is written only while no concrete modifier is
         // declared, so the modifier wins and its arm (with its interaction-state handling) owns
         // every write it makes. Tell the reconciler a removed modifier was handled here, so
@@ -4679,6 +4694,22 @@ public partial record BorderElement(Element? Child) : Element
 /// </summary>
 internal static class RecordModifierBrush
 {
+    /// <summary>
+    /// Compares a paired (record, modifier) value by the brush it shows, by value. A modifier added or
+    /// removed always counts as a change, so the record takes over (and the layer above learns of it)
+    /// even when it equals the departed modifier.
+    /// </summary>
+    internal sealed class EffectiveComparer : IEqualityComparer<(Brush? Record, Brush? Modifier)>
+    {
+        internal static readonly EffectiveComparer Instance = new();
+
+        public bool Equals((Brush? Record, Brush? Modifier) x, (Brush? Record, Brush? Modifier) y)
+            => (x.Modifier is null) == (y.Modifier is null)
+                && BrushHelper.BrushesEqual(x.Modifier ?? x.Record, y.Modifier ?? y.Record);
+
+        public int GetHashCode((Brush? Record, Brush? Modifier) obj) => 0;
+    }
+
     internal static void Mount(FrameworkElement control, DependencyProperty property, Brush? record, Brush? modifier)
     {
         if (modifier is null && record is not null) control.SetValue(property, record);

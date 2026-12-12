@@ -167,10 +167,137 @@ public sealed partial class Reconciler
     // What the layers below declared in this update's new and old renders.
     private ElementModifiers? _sharedLayersBelow;
     private ElementModifiers? _sharedLayersBelowOld;
-    // Whether a Border under this layer had its descriptor write Background this update. The descriptor
-    // writes its record brush (else its modifier) itself, outside the masked modifiers, so the layer
-    // above that declares Background writes its own again.
-    private bool _sharedBackgroundWrittenBelow;
+    // The properties a built-in descriptor under this layer wrote this update from its record (or its
+    // own unmasked modifier), outside the masked modifiers, so the layer above that declares one
+    // writes its own again.
+    private DescriptorWrites _sharedWrittenBelow;
+
+    [Flags]
+    private enum DescriptorWrites : byte { None = 0, Background = 1, BorderBrush = 2, Foreground = 4, FontFamily = 8 }
+
+    // Mirrors the built-in descriptors (issues #1780, #1781, spec 067 Q5): Border's Background pairs
+    // its record with its modifier; Border's BorderBrush and Canvas's Background write, take over or
+    // clear the record while no modifier is declared (RecordModifierBrush.Update); TextBlock's
+    // FontFamily writes or clears the record while no modifier is declared; RichTextBlock writes its
+    // typed Foreground. A custom handler for the same element writes nothing here.
+    private static DescriptorWrites DescriptorWritesOf(IV1HandlerEntry entry, Element oldEl, Element newEl)
+    {
+        // A conservative superset of RecordModifierBrush.Update's writes: an extra flag only costs the
+        // layer above a write it would have made before spec 067 Q5.
+        static bool RecordWritten(Brush? oldRecord, Brush? oldModifier, Brush? newRecord, Brush? newModifier)
+            => newModifier is null && (oldModifier is not null ? newRecord is not null : !Equals(oldRecord, newRecord));
+
+        return (oldEl, newEl) switch
+        {
+            (BorderElement o, BorderElement n) when IsBuiltIn(entry, BorderElement.Descriptor) =>
+                (!RecordModifierBrush.EffectiveComparer.Instance.Equals((o.Background, o.Modifiers?.Background), (n.Background, n.Modifiers?.Background))
+                    ? DescriptorWrites.Background : DescriptorWrites.None)
+                | (RecordWritten(o.BorderBrush, o.Modifiers?.BorderBrush, n.BorderBrush, n.Modifiers?.BorderBrush)
+                    ? DescriptorWrites.BorderBrush : DescriptorWrites.None),
+            (CanvasElement o, CanvasElement n) when IsBuiltIn(entry, CanvasElement.Descriptor) =>
+                RecordWritten(o.Background, o.Modifiers?.Background, n.Background, n.Modifiers?.Background)
+                    ? DescriptorWrites.Background : DescriptorWrites.None,
+            (RichTextBlockElement o, RichTextBlockElement n) when IsBuiltIn(entry, RichTextBlockElement.Descriptor) =>
+                !ReferenceEquals(o.Foreground, n.Foreground) ? DescriptorWrites.Foreground : DescriptorWrites.None,
+            (TextBlockElement o, TextBlockElement n) when IsBuiltIn(entry, TextBlockElement.Descriptor) =>
+                !ReferenceEquals(o.Modifiers?.FontFamily is null ? o.FontFamily : null, n.Modifiers?.FontFamily is null ? n.FontFamily : null)
+                    ? DescriptorWrites.FontFamily : DescriptorWrites.None,
+            _ => DescriptorWrites.None,
+        };
+    }
+
+    private static bool IsBuiltIn<TElement, TControl>(IV1HandlerEntry entry, V1Protocol.Descriptor.ControlDescriptor<TElement, TControl> descriptor)
+        where TElement : Element where TControl : FrameworkElement, new()
+        => entry is V1Protocol.V1HandlerAdapter<TElement, TControl> adapter && adapter.IsBackedByDescriptor(descriptor);
+
+    // A layer above on this shared target dropped a property this element's record declares, with no
+    // modifier of its own here (whose arm takes it over, issue #1784). The descriptor writes a record
+    // only when it changes, so write it here, or make it what a showing state restores, and tell the
+    // layer above, which then leaves the property alone instead of clearing it.
+    private static DescriptorWrites RestoreRecordsDroppedAbove(IV1HandlerEntry entry, UIElement control, Element el,
+        ElementModifiers aboveOld, ElementModifiers? aboveNew, bool foregroundStatesEnding)
+    {
+        static bool Dropped(object? before, object? after) => before is not null && after is null;
+
+        var restored = DescriptorWrites.None;
+        switch (el)
+        {
+            case BorderElement b when control is WinUI.Border border && IsBuiltIn(entry, BorderElement.Descriptor):
+                if (Dropped(aboveOld.Background, aboveNew?.Background) && b.Modifiers?.Background is null && b.Background is { } background)
+                {
+                    if (InteractionStateApplier.ShowsInteractionBackground(border))
+                        InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(border, background);
+                    else border.Background = background;
+                    restored |= DescriptorWrites.Background;
+                }
+                if (Dropped(aboveOld.BorderBrush, aboveNew?.BorderBrush) && b.Modifiers?.BorderBrush is null && b.BorderBrush is { } borderBrush)
+                {
+                    if (InteractionStateApplier.ShowsInteractionBorderBrush(border))
+                        InteractionStateApplier.UpdateInteractionBorderBrushRestoreValue(border, borderBrush);
+                    else border.BorderBrush = borderBrush;
+                    restored |= DescriptorWrites.BorderBrush;
+                }
+                break;
+            case CanvasElement c when control is WinUI.Canvas canvas && IsBuiltIn(entry, CanvasElement.Descriptor):
+                if (Dropped(aboveOld.Background, aboveNew?.Background) && c.Modifiers?.Background is null && c.Background is { } canvasBackground)
+                {
+                    if (InteractionStateApplier.ShowsInteractionBackground(canvas))
+                        InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(canvas, canvasBackground);
+                    else canvas.Background = canvasBackground;
+                    restored |= DescriptorWrites.Background;
+                }
+                break;
+            case TextBlockElement t when control is WinUI.TextBlock text && IsBuiltIn(entry, TextBlockElement.Descriptor):
+                if (Dropped(aboveOld.FontFamily, aboveNew?.FontFamily) && t.Modifiers?.FontFamily is null && t.FontFamily is { } family)
+                {
+                    text.FontFamily = family;
+                    restored |= DescriptorWrites.FontFamily;
+                }
+                break;
+            case RichTextBlockElement r when control is WinUI.RichTextBlock rich && IsBuiltIn(entry, RichTextBlockElement.Descriptor):
+                if (Dropped(aboveOld.Foreground, aboveNew?.Foreground) && r.Modifiers?.Foreground is null && r.Foreground is { } foreground)
+                {
+                    // A showing state's foreground stays and the record becomes what it restores, as a
+                    // dropped common foreground does under a flyout's hover. When the showing state's
+                    // foreground goes away too, its release expects a normal write, so the record is
+                    // written now.
+                    if (!foregroundStatesEnding && InteractionStateApplier.ShowsInteractionForeground(rich))
+                        InteractionStateApplier.UpdateInteractionForegroundRestoreValue(rich, foreground);
+                    else
+                    {
+                        if (InteractionStateApplier.AnyTrackers)
+                            InteractionStateApplier.UpdateInteractionForegroundRestoreValue(rich, foreground);
+                        rich.Foreground = foreground;
+                    }
+                    restored |= DescriptorWrites.Foreground;
+                }
+                break;
+        }
+        return restored;
+    }
+
+    // A property a descriptor below wrote no longer holds this layer's old value, so this layer's arm
+    // writes its declaration again (or leaves the record when it dropped its own).
+    private static ElementModifiers WithoutWrittenBelow(ElementModifiers old, DescriptorWrites written, ref bool rewritesBackground)
+    {
+        if (old.Visual is { } visual)
+        {
+            var updated = visual;
+            if ((written & DescriptorWrites.Background) != 0 && updated.Background is not null)
+            {
+                updated = updated with { Background = null };
+                rewritesBackground = true;
+            }
+            if ((written & DescriptorWrites.BorderBrush) != 0 && updated.BorderBrush is not null)
+                updated = updated with { BorderBrush = null };
+            if ((written & DescriptorWrites.Foreground) != 0 && updated.Foreground is not null)
+                updated = updated with { Foreground = null };
+            if (!ReferenceEquals(updated, visual)) old = old with { Visual = updated };
+        }
+        if ((written & DescriptorWrites.FontFamily) != 0 && old.FontFamily is not null)
+            old = old with { FontFamily = null };
+        return old;
+    }
     // The composite families a skipped layer underneath declares (ReportSkippedSharedLayer).
     private ModifierFamilies _sharedFamiliesSkippedBelow;
     // The enclosing layer state saved by EnterSharedLayer, kept off Update's frame (its shallow-skip path is the
@@ -185,7 +312,7 @@ public sealed partial class Reconciler
         public (ElementModifiers? Old, ElementModifiers? New) Own;
         public ElementModifiers? Below;
         public ElementModifiers? BelowOld;
-        public bool BackgroundWrittenBelow;
+        public DescriptorWrites WrittenBelow;
         public ModifierFamilies FamiliesSkippedBelow;
     }
 
@@ -199,7 +326,7 @@ public sealed partial class Reconciler
         _sharedLayerFrames[_sharedLayerFrameCount++] = new SharedLayerFrame
         {
             Host = _sharedLayerHost, Above = _sharedLayersAbove, Own = _sharedLayerOwn, Below = _sharedLayersBelow,
-            BelowOld = _sharedLayersBelowOld, BackgroundWrittenBelow = _sharedBackgroundWrittenBelow,
+            BelowOld = _sharedLayersBelowOld, WrittenBelow = _sharedWrittenBelow,
             FamiliesSkippedBelow = _sharedFamiliesSkippedBelow,
         };
         _sharedLayerHost = host;
@@ -208,7 +335,7 @@ public sealed partial class Reconciler
         _sharedLayerOwn = (oldModifiers, modifiers);
         _sharedLayersBelow = null;
         _sharedLayersBelowOld = null;
-        _sharedBackgroundWrittenBelow = false;
+        _sharedWrittenBelow = DescriptorWrites.None;
         _sharedFamiliesSkippedBelow = ModifierFamilies.None;
     }
 
@@ -216,7 +343,7 @@ public sealed partial class Reconciler
     // on the same control.
     [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private void ExitSharedLayer(bool sharedLayer, Element oldEl, Element newEl, ElementModifiers? oldModifiers,
-        ElementModifiers? modifiers)
+        ElementModifiers? modifiers, DescriptorWrites descriptorWrites)
     {
         ref var saved = ref _sharedLayerFrames[--_sharedLayerFrameCount];
         var declaredBelow = _sharedLayersBelow;
@@ -230,11 +357,9 @@ public sealed partial class Reconciler
             : UnionDeclared(saved.BelowOld, UnionDeclared(declaredBelowOld, DeclaredWithRecordBackground(oldEl, oldModifiers)));
         _sharedFamiliesSkippedBelow = !sharedLayer ? saved.FamiliesSkippedBelow
             : saved.FamiliesSkippedBelow | _sharedFamiliesSkippedBelow;
-        // Border's and Canvas's descriptors write Background from the record and the effective (merged,
-        // unmasked) modifier whenever either changes.
-        _sharedBackgroundWrittenBelow = !sharedLayer ? saved.BackgroundWrittenBelow
-            : saved.BackgroundWrittenBelow || _sharedBackgroundWrittenBelow
-                || DescriptorWritesBackground(oldEl, newEl, oldModifiers, modifiers);
+        // A built-in descriptor writes some brushes and the font family from its record, outside the masked modifiers.
+        _sharedWrittenBelow = !sharedLayer ? saved.WrittenBelow
+            : saved.WrittenBelow | _sharedWrittenBelow | descriptorWrites;
         saved = default;
     }
 
@@ -258,18 +383,6 @@ public sealed partial class Reconciler
         element is BorderElement { Background: { } record } && modifiers?.Background is null
             ? (modifiers ?? s_noModifiers) with { Background = record }
             : modifiers;
-
-    // Whether a Border's or Canvas's descriptor wrote Background this update: it pairs the record brush with the
-    // modifier and writes when either changes.
-    private static bool DescriptorWritesBackground(Element oldEl, Element newEl, ElementModifiers? oldModifiers, ElementModifiers? modifiers) =>
-        (oldEl, newEl) switch
-        {
-            (BorderElement o, BorderElement n) => !Equals(o.Background, n.Background)
-                || !Equals(oldModifiers?.Background, modifiers?.Background),
-            (CanvasElement o, CanvasElement n) => !Equals(o.Background, n.Background)
-                || !Equals(oldModifiers?.Background, modifiers?.Background),
-            _ => false,
-        };
 
     /// <summary>
     /// A shared layer that took the shallow skip still reports the composite families it declares, and
@@ -318,7 +431,7 @@ public sealed partial class Reconciler
         var above = UnionDeclared(layersAbove.Old, layersAbove.New);
         var belowNew = _sharedLayersBelow;
         var belowOld = _sharedLayersBelowOld;
-        if (above is null && belowNew is null && belowOld is null && !_sharedBackgroundWrittenBelow
+        if (above is null && belowNew is null && belowOld is null && _sharedWrittenBelow == DescriptorWrites.None
             && _sharedFamiliesSkippedBelow == ModifierFamilies.None)
             return (oldModifiers, modifiers, ModifierFamilies.None, false);
 
@@ -355,7 +468,7 @@ public sealed partial class Reconciler
         }
         // A field an inner layer declares is kept when this layer dropped it. A field this layer still
         // declares was masked underneath, so no inner arm wrote it and this layer leaves it (and any
-        // interaction override on it) alone, except a Background a Border's descriptor wrote itself. A
+        // interaction override on it) alone, except a property a built-in descriptor below wrote from its record. A
         // composite family counts as a whole, since an inner write of any field rewrites the native
         // property, and so does a family an inner layer dropped this update while this layer still
         // declares it.
@@ -366,11 +479,8 @@ public sealed partial class Reconciler
             // Only a field this layer stopped writing is handed back, so a layer that dropped nothing skips it.
             if (belowNew is not null && (modifiers is null || !oldModifiers.Equals(modifiers)))
                 oldModifiers = oldModifiers.WithoutPropertiesOf(modifiers is null ? belowNew : belowNew.WithoutPropertiesOf(modifiers));
-            if (_sharedBackgroundWrittenBelow && oldModifiers.Visual is { Background: not null } oldVisual)
-            {
-                oldModifiers = oldModifiers with { Visual = oldVisual with { Background = null } };
-                rewritesBackground = true;
-            }
+            if (_sharedWrittenBelow != DescriptorWrites.None)
+                oldModifiers = WithoutWrittenBelow(oldModifiers, _sharedWrittenBelow, ref rewritesBackground);
             if (belowOld is not null && modifiers is not null)
             {
                 var dropped = belowOld.DeclaredFamilies() & modifiers.DeclaredFamilies();
@@ -739,7 +849,7 @@ public sealed partial class Reconciler
         bool keepRemovedBorderBrush)
     {
         // BorderBrush / BorderThickness (Control, Border, and concrete panels)
-        bool borderBrushChanged = !ReferenceEquals(m.BorderBrush, oldM?.BorderBrush);
+        bool borderBrushChanged = !BrushHelper.BrushesEqual(m.BorderBrush, oldM?.BorderBrush);
         var borderTracker = borderBrushChanged ? GetCompositionState(fe)?.InteractionTracker : null;
         bool hasInteractionStates = _reconcilingElement?.InteractionStates is not null || preserveInteractionBrushes;
         bool keepBorderBrush = false;
@@ -756,6 +866,7 @@ public sealed partial class Reconciler
             {
                 borderTracker.NormalBorderBrush = m.BorderBrush;
                 borderTracker.NormalBorderBrushHasLocalValue = m.BorderBrush is not null;
+                borderTracker.BorderBrushRestorePrepared = keepBorderBrush;
             }
         }
         if (!keepBorderBrush && m.BorderBrush is not null && borderBrushChanged)
@@ -805,7 +916,7 @@ public sealed partial class Reconciler
         ForegroundModifier.UpdateAction foregroundUpdate, bool preserveInteractionBrushes)
     {
         // Background (Panel, Control, or Border)
-        if (m.Background is not null && !ReferenceEquals(m.Background, oldM?.Background))
+        if (m.Background is not null && !BrushHelper.BrushesEqual(m.Background, oldM?.Background))
         {
             if (preserveInteractionBrushes || InteractionStateApplier.AnyTrackers)
                 InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(fe, m.Background);

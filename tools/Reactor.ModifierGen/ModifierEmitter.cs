@@ -302,7 +302,10 @@ internal static class ModifierEmitter
         var x = slot.Name;
         if (!ReferenceTypes.Contains(slot.ClrType))
             return ($"m.{x}.HasValue && m.{x} != oldM?.{x}", $"!m.{x}.HasValue && oldM?.{x}.HasValue == true", $"m.{x}.Value");
-        var changed = slot.Write == WriteEquality.Reference ? $"!ReferenceEquals(m.{x}, oldM?.{x})" : $"m.{x} != oldM?.{x}";
+        var changed = slot.Write == WriteEquality.Reference ? $"!ReferenceEquals(m.{x}, oldM?.{x})"
+            : slot.Skip == SkipEquality.FontFamilyValue ? $"!Element.FontFamiliesEqual(m.{x}, oldM?.{x})"
+            : slot.Skip == SkipEquality.BrushValue ? $"!global::Microsoft.UI.Reactor.BrushHelper.BrushesEqual(m.{x}, oldM?.{x})"
+            : $"m.{x} != oldM?.{x}";
         return ($"m.{x} is not null && {changed}", $"m.{x} is null && oldM?.{x} is not null", $"m.{x}");
     }
 
