@@ -388,6 +388,12 @@ Conventions for contributors:
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
 
+- **`Redraw` is removed from `ChartHandle<T>`, `PieChartHandle<T>` and `TreeChartHandle`
+  (issue #1819).** It has been `[Obsolete]` and empty since charts became native element
+  trees, so calling it already did nothing. Delete the call and update the chart through
+  state instead, for example `setData(newData)` or `setRoot(newRoot)`. The handles and
+  `OnReady` stay, and still expose the chart's `Canvas`.
+
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
   the pool clears a control when it is returned, and the next mount and every update run the

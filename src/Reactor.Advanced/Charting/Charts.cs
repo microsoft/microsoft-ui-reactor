@@ -520,11 +520,6 @@ public sealed class ChartHandle<T>
     internal ChartHandle(Microsoft.UI.Xaml.Controls.Canvas canvas) { _canvas = canvas; }
 
     public Microsoft.UI.Xaml.Controls.Canvas Canvas => _canvas;
-
-    /// <summary>Re-renders the chart with new data. Prefer state-driven re-renders instead.</summary>
-    [Obsolete("Use state-driven re-renders (e.g. setData(newData)) instead of ChartHandle.Redraw. " +
-              "Charts are now native Reactor elements that diff efficiently.")]
-    public void Redraw(IReadOnlyList<T> data) { }
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -939,11 +934,6 @@ public sealed class PieChartHandle<T>
     private readonly Microsoft.UI.Xaml.Controls.Canvas _canvas;
     internal PieChartHandle(Microsoft.UI.Xaml.Controls.Canvas canvas) { _canvas = canvas; }
     public Microsoft.UI.Xaml.Controls.Canvas Canvas => _canvas;
-
-    /// <summary>Re-renders the chart with new data. Prefer state-driven re-renders instead.</summary>
-    [Obsolete("Use state-driven re-renders (e.g. setData(newData)) instead of PieChartHandle.Redraw. " +
-              "Charts are now native Reactor elements that diff efficiently.")]
-    public void Redraw(IReadOnlyList<T> data) { }
 }
 
 /// <summary>
