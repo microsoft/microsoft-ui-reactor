@@ -149,7 +149,7 @@ internal static class FixtureRegistry
         // ImperativeBridged bridge writing TabView.TabStripHeader)
         ("WrapElementSlot_TabStripHeader", static ctx => WrapElementSlotE2EFixtures.TabStripHeaderSlot(ctx)),
 
-        // Validation pit-of-success (NumberBox.Immediate + Button.DisabledFocusable)
+        // Validation pit-of-success (NumberBox.Immediate + Button.IsDisabledFocusable)
         ("Validation_ImmediateAndDisabledFocusable", static ctx => ImmediateAndDisabledFocusableFixtures.Demo(ctx)),
         // Accessibility (validated via out-of-process UIA tests)
         ("Accessibility_Showcase", static ctx => AccessibilityFixtures.AccessibilityShowcase(ctx)),

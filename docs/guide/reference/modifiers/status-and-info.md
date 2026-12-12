@@ -6,46 +6,6 @@ Modifiers are extension methods that return a changed copy of the element, so yo
 
 **Learn more:** [Status and Info](../../status-and-info.md)
 
-## `Active`
-
-Sets whether the ProgressRing is active (spinning).
-
-```csharp
-ProgressRingElement Active(this ProgressRingElement el, bool active = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsActive() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`ProgressRingElement`](../elements/status-and-info.md#progressringelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `active` | `bool` | `true` |  |
-
-## `Closable`
-
-Sets whether the InfoBar can be closed by the user.
-
-```csharp
-InfoBarElement Closable(this InfoBarElement el, bool closable = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsClosable() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`InfoBarElement`](../elements/status-and-info.md#infobarelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `closable` | `bool` | `true` |  |
-
 ## `Error`
 
 Sets severity to [`InfoBarSeverity.Error`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.infobarseverity.error) — red skin, error icon.
