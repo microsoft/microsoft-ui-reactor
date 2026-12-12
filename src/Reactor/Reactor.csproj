@@ -169,10 +169,11 @@
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false" />
     <!-- Reactor.Analyzers.Internal IS registered as an analyzer: it carries
-         the REACTOR_DOC_001 rule that polices public-API XML doc on
-         this assembly (spec 041 §10.4). It must never be packed into the
-         nupkg — this rule has no purpose on consumer code and used to
-         leak there when bundled into Reactor.Analyzers.dll. -->
+         public-API XML doc rules (spec 041 §10.4) and REACTOR_FLYOUT_001,
+         which guards the native flyout-placement write entry point.
+         It must never be packed into the nupkg — internal rules have no purpose
+         on consumer code. Documentation rules used to leak there when bundled
+         into Reactor.Analyzers.dll. -->
   </ItemGroup>
 
   <!-- Bundle Reactor.Wrappers.Abstractions.dll into this package's lib/ folder.

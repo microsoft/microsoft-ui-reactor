@@ -339,6 +339,9 @@ internal static class CommandBarFlyoutWiringFixtures
             await Harness.Render();
             H.Check("CbfReset_AutoRestoresDefaultPlacement",
                 flyout is CommandBarFlyout && flyout.Placement == freshDefault);
+            H.Check("CbfReset_AutoClearsLocalValue",
+                flyout is not null && ReferenceEquals(flyout.ReadLocalValue(WinPrim.FlyoutBase.PlacementProperty),
+                    Microsoft.UI.Xaml.DependencyProperty.UnsetValue));
             // Value embedded in the TAP name (house style) so the resolved default is a
             // recorded measurement, not an assumption — this is the exact value an unset
             // CommandBarFlyout placement lands on.

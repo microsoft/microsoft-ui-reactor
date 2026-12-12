@@ -169,6 +169,9 @@ public static class FlyoutPlacementFixtures
             H.Check("FlyoutPlacement_Update_Step2Rendered", H.FindText("PlacementStep=2") is not null);
             H.Check("FlyoutPlacement_Update_AutoResetsToPlatformDefault",
                 flyout?.Placement == new WinUI.Flyout().Placement);
+            H.Check("FlyoutPlacement_Update_AutoClearsLocalValue",
+                flyout is not null && ReferenceEquals(flyout.ReadLocalValue(WinPrim.FlyoutBase.PlacementProperty),
+                    Microsoft.UI.Xaml.DependencyProperty.UnsetValue));
             H.Check("FlyoutPlacement_Update_AutoNeverWritesAuto",
                 flyout?.Placement != WinPrim.FlyoutPlacementMode.Auto);
 
