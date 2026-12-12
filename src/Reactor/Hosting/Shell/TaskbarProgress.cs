@@ -6,7 +6,7 @@ namespace Microsoft.UI.Reactor;
 
 /// <summary>
 /// Visual taskbar progress for a top-level window. Backs
-/// <see cref="ReactorWindow.Progress"/>. (spec 036 §11.1)
+/// <see cref="TaskbarItem.Progress"/>. (spec 036 §11.1)
 /// </summary>
 /// <remarks>
 /// All writes are best-effort. The shell is the source of truth — Reactor

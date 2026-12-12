@@ -1969,6 +1969,7 @@ internal static class SelfTestFixtureRegistry
         // Spec 054 Phase 6 — TaskbarItem facade.
         ("TaskbarItem_Description_RoundTrip", static harness => new Phase6WindowingFixtures.TaskbarItemDescriptionRoundTrip(harness)),
         ("TaskbarItem_ProgressRegression", static harness => new Phase6WindowingFixtures.TaskbarItemProgressRegression(harness)),
+        ("TaskbarItem_ThumbnailToolbarLifetime", static harness => new Phase6WindowingFixtures.TaskbarItemThumbnailToolbarLifetime(harness)),
         // Spec 054 Phase 7 — title-bar inference, transparent backdrop, picker hooks.
         ("TitleBar_ImplicitExtends", static harness => new Phase7WindowingFixtures.TitleBarImplicitExtends(harness)),
         // Spec 059 — TitleBar drag-region APIs (AutoRefreshDragRegions + IsDragRegion).
