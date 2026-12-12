@@ -211,6 +211,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet test tests/ToolkitCompatibility.HeadlessTests/ToolkitCompatibility.HeadlessTests.csproj --no-restore
 
+      - name: Test (Reactor.Compile.Analyzer.Tests)
+        if: ${{ !cancelled() }}
+        run: dotnet test tests/Reactor.Compile.Analyzer.Tests/Reactor.Compile.Analyzer.Tests.csproj
+
+      - name: Test (Reactor.External.TestControl.Tests)
+        if: ${{ !cancelled() }}
+        run: dotnet test tests/external_proof/Reactor.External.TestControl.Tests/Reactor.External.TestControl.Tests.csproj -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true
+
   md-doc-gates:
     name: Markdown-only docs gates
     needs: changes
