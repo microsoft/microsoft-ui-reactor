@@ -52,9 +52,6 @@ internal sealed class DevtoolsHost : IReactorDevtoolsHost
             LogCaptureInstall.Install(capBytes, forwardConsole: forwardOut);
         }
 
-        if (options.UsedDeprecatedPreview)
-            Console.Error.WriteLine("[reactor] '--preview' is deprecated; use '--devtools run'.");
-
         var embedValidationError = GetOptionalStringProperty(options, "EmbedValidationError");
         if (!string.IsNullOrEmpty(embedValidationError))
         {

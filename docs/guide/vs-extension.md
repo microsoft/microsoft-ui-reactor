@@ -211,9 +211,6 @@ Run these from the Command Palette:
   **Live** when frames arrive.
 - The **Reactor Preview** output channel shows the app's output.
 
-If the app uses an older Reactor package without devtools, the extension
-starts it again with the old `--preview --vscode` flags.
-
 ## Tips
 
 - Check the **Reactor Preview** output pane or channel first. It shows the

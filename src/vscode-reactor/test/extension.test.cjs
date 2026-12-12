@@ -74,9 +74,10 @@ function activateExtension() {
       statSync: (file) => path.basename(file) === dotnetName ? { isFile: () => true } : fs.statSync(file),
     },
     child_process: {
-      spawn() {
+      spawn(_command, args) {
         const watcher = new EventEmitter();
         Object.assign(watcher, {
+          args,
           pid: 7000 + watchers.length,
           exitCode: null,
           signalCode: null,
@@ -160,6 +161,22 @@ test("Stop Preview before capture allows another launch", async () => {
   await preview.stop();
   await preview.start();
   assert.equal(preview.watchers.length, 2);
+  await preview.stop();
+});
+
+test("launches with --devtools run --vscode and never relaunches with --preview", async () => {
+  const preview = activateExtension();
+  await preview.start();
+  assert.equal(preview.watchers.length, 1);
+  assert.deepEqual(preview.watchers[0].args.slice(-4), ["--", "--devtools", "run", "--vscode"]);
+
+  // A `[preview]` stdout prefix used to trigger a kill and a relaunch with the removed flag.
+  preview.watchers[0].stdout.write("[preview] Starting\n");
+  await tick();
+  await tick();
+  assert.equal(preview.watchers.length, 1);
+  assert.equal(preview.watchers[0].exitCode, null);
+  assert.ok(preview.watchers.every((w) => !w.args.includes("--preview")));
   await preview.stop();
 });
 
