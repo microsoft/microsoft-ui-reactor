@@ -7,9 +7,9 @@ using static Microsoft.UI.Reactor.Factories;
 
 namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 
-// Expected placements follow the pinned Toolkit source for package 8.3.260402-preview2
-// (CommunityToolkit/Windows 39c45efed2601b22170b9f6258c9cbe7e51031d1,
-// components/Primitives/src/WrapPanel and StaggeredPanel).
+// Expected placements follow the pinned Toolkit source for package 8.3.261208
+// (CommunityToolkit/Windows 32904d10b9718a0f68bf2468465793c89a153088,
+// components/Primitives/src/WrapPanel and StaggeredPanel, unchanged since 8.3.260402-preview2).
 internal static class ToolkitPanelLayout
 {
     // Layout rounding moves an edge by at most half a physical pixel: <= 0.5 DIP at any scale >= 100%.

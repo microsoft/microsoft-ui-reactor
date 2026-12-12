@@ -2332,9 +2332,9 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 // The value written after a null check: the helper call is re-evaluated, so assert it.
                 string TxV(string x) => Tx(x) + (textMapped ? "!" : "");
                 var owned = $"__{slot.Name}Slot.Owned";
-                // Writes go through the typed setter. A DP-backed property is read through GetValue
-                // so a style value of another type (the Toolkit's glyph string for
-                // SettingsCard.ActionIcon) never reaches a throwing typed getter.
+                // Writes go through the typed setter. A DP-backed property is read through GetValue,
+                // so a default the typed getter can't return (Toolkit 8.3.260402-preview2's glyph-string
+                // SettingsCard.ActionIcon default; InferredSlots_StringDefaultIcon) never throws.
                 var setProp = $"c.{slot.ControlProp}";
                 var prop = slot.ClearDp is not null ? $"c.GetValue({slot.ClearDp})" : setProp;
                 // A DP-backed slot snapshots the control's local value before its first write

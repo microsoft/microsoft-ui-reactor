@@ -52,12 +52,16 @@ Copy-Item (Join-Path $repo 'global.json') $destinationPath
 Copy-Item (Join-Path $repo 'tests\Reactor.PackagedTests.Host\Images') (Join-Path $consumer 'Images') -Recurse
 
 [xml]$project = Get-Content (Join-Path $PSScriptRoot 'ToolkitCompatibility.csproj') -Raw
+[xml]$centralPackages = Get-Content (Join-Path $repo 'Directory.Packages.props') -Raw
 foreach ($reference in @($project.SelectNodes('//ProjectReference'))) {
     $null = $reference.ParentNode.RemoveChild($reference)
 }
 foreach ($reference in @($project.SelectNodes('//PackageReference'))) {
-    if ($reference.GetAttribute('Include').StartsWith('CommunityToolkit.')) {
-        $reference.SetAttribute('Version', '8.3.260402-preview2')
+    $id = $reference.GetAttribute('Include')
+    if ($id.StartsWith('CommunityToolkit.')) {
+        $central = $centralPackages.SelectSingleNode("//PackageVersion[@Include='$id']")
+        if (-not $central) { throw "Directory.Packages.props has no PackageVersion for $id." }
+        $reference.SetAttribute('Version', $central.GetAttribute('Version'))
     }
 }
 $properties = $project.CreateElement('PropertyGroup')
