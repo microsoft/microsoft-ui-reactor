@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.UI.Reactor.ApiIndex;
 using Xunit;
@@ -11,7 +12,8 @@ namespace Microsoft.UI.Reactor.Tests.Tooling;
 
 // Drives the api-index generator IN-PROCESS (the test host loads Microsoft.UI.Reactor.dll fine
 // on ARM64, where the SignaturesGen apphost crashes). The UPDATE_API_INDEX=1 arm is
-// the ARM64-safe way to regenerate the two committed reactor.api.txt copies.
+// the ARM64-safe way to regenerate the two committed reactor.api.txt copies; it
+// deliberately fails after writing so generation cannot masquerade as verification.
 [Collection("ConsoleTests")]
 public sealed class ApiIndexGeneratorTests
 {
@@ -364,48 +366,84 @@ public sealed class ApiIndexGeneratorTests
         }
     }
 
+    static string TestCommand =>
+        "dotnet test tests/Reactor.Tests -p:Platform=" + (RuntimeInformation.ProcessArchitecture == global::System.Runtime.InteropServices.Architecture.Arm64 ? "ARM64" : "x64") +
+        " -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true";
+
+    static string VerifyCommand => TestCommand +
+        " -e UPDATE_API_INDEX=0 --filter-class \"*Tooling.ApiIndexGeneratorTests\" --filter-method \"*Index_IsUpToDate\"";
+
+    static string RegenerationInstructions =>
+        "Regenerate both copies with `mur --regen-api`. ARM64-safe fallback (writes both copies, then intentionally fails):\n  " +
+        TestCommand + " -e UPDATE_API_INDEX=1 --filter-class \"*Tooling.ApiIndexGeneratorTests\" --filter-method \"*Index_IsUpToDate\"\n" +
+        "Then verify both copies in a separate run with update mode disabled:\n  " + VerifyCommand + "\n";
+
+    static void UpdateIndex(string generated, string[] paths, bool update)
+    {
+        if (!update) return;
+
+        foreach (var path in paths)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, generated);
+        }
+        Assert.Fail("API indexes regenerated; verification was not performed. Re-run with update mode disabled:\n  " + VerifyCommand);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UpdateMode_ControlsWriting_AndRequiresSeparateVerification(bool update)
+    {
+        var root = Path.Join(Path.GetTempPath(), "reactor-api-update-" + Guid.NewGuid().ToString("N"));
+        var paths = new[] { Path.Join(root, "primary.txt"), Path.Join(root, "mirror", "index.txt") };
+        const string generated = "# generated test index\n";
+        const string stale = "# stale test index\n";
+        try
+        {
+            foreach (var path in paths)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, stale);
+            }
+
+            if (update)
+            {
+                var error = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => UpdateIndex(generated, paths, update));
+                Assert.Contains("regenerated; verification was not performed", error.Message);
+                Assert.Contains("-e UPDATE_API_INDEX=0", error.Message);
+            }
+            else
+            {
+                UpdateIndex(generated, paths, update);
+            }
+
+            foreach (var path in paths) Assert.Equal(update ? generated : stale, File.ReadAllText(path));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public void Index_IsUpToDate()
     {
         var generated = Generate();
 
-        if (Environment.GetEnvironmentVariable("UPDATE_API_INDEX") == "1")
-        {
-            foreach (var path in OutputPaths())
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllText(path, generated);
-            }
-            return;
-        }
+        UpdateIndex(generated, OutputPaths(), Environment.GetEnvironmentVariable("UPDATE_API_INDEX") == "1");
 
-        var committed = File.ReadAllText(CommittedIndexPath());
-        if (committed != generated)
-        {
-            throw new Xunit.Sdk.XunitException(
-                "skills/reactor.api.txt is stale. Regenerate by running:\n" +
-                "  $env:UPDATE_API_INDEX=1; dotnet test tests/Reactor.Tests --filter \"FullyQualifiedName~Tooling.ApiIndexGeneratorTests.Index_IsUpToDate\" -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true -r win-arm64\n" +
-                "First diff: " + FirstDiffPreview(committed, generated));
-        }
-    }
-
-    [Fact]
-    public void Every_Committed_Copy_Matches_The_Generator()
-    {
-        // The index is committed TWICE — `skills/` for `mur --api` / the agentkit NuGet
-        // layout, and `plugins/.../references/` for the reactor-dsl skill. Both are packed
-        // independently, and Index_IsUpToDate only ever compared the first, so the mirror
-        // could drift silently and still ship.
-        var generated = Generate();
-
+        // Both the primary index and the plugin copy must match the generator,
+        // including when this method is selected on its own.
         foreach (var path in OutputPaths())
         {
             Assert.True(File.Exists(path), $"Committed API index copy is missing: {path}");
-            if (File.ReadAllText(path) != generated)
+            var committed = File.ReadAllText(path);
+            if (committed != generated)
             {
                 throw new Xunit.Sdk.XunitException(
-                    $"{path} is stale. Regenerate with the UPDATE_API_INDEX=1 command in Index_IsUpToDate.\n" +
-                    "First diff: " + FirstDiffPreview(File.ReadAllText(path), generated));
+                    $"{path} is stale.\n" + RegenerationInstructions +
+                    "First diff: " + FirstDiffPreview(committed, generated));
             }
         }
     }
