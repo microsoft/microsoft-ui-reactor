@@ -99,11 +99,12 @@ is by default, so set `ReactorApp.AppLogger` before creating hosts if you want a
 record of failures.
 
 The `ReactorRenderErrorDetails` MSBuild property overrides the build
-configuration's default:
+configuration's default. An attached debugger always shows the details, so run
+without debugging (Ctrl+F5) to preview the shipped fallback:
 
 ```xml
 <PropertyGroup>
-  <!-- Hide the details in Debug too. -->
+  <!-- Hide the details in Debug too (unless a debugger is attached). -->
   <ReactorRenderErrorDetails>false</ReactorRenderErrorDetails>
   <!-- Or show them in a Release build you are not distributing. Don't ship this. -->
   <!-- <ReactorRenderErrorDetails>true</ReactorRenderErrorDetails> -->

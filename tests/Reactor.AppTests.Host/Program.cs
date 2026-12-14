@@ -99,10 +99,6 @@ else if (args.Contains("--stress-child"))
         "Stress Child", width: 320, height: 160);
 }
 else
-{
-    // Same as SelfTestRunner.RunAll: E2E runs have no debugger and CI may build Release, and a
-    // failing fixture should still show (and screenshot) the exception text.
-    Microsoft.UI.Reactor.Core.ErrorFallback.OverrideDetails(true);
     ReactorApp.Run<TestHost>(
         "Reactor Test Host",
         width: 1200,
@@ -110,4 +106,3 @@ else
         // Spec 045 — register the native docking interop so docking E2E
         // fixtures (DockingInput_*) realize their tab/splitter chrome.
         configure: host => Microsoft.UI.Reactor.Docking.Native.DockingNativeInterop.Register(host.Reconciler));
-}

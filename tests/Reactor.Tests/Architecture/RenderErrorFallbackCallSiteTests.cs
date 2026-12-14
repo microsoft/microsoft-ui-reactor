@@ -22,14 +22,16 @@ namespace Microsoft.UI.Reactor.Tests.Architecture;
 /// <para>
 /// Nothing in the language enforces that: <c>ErrorFallback.BuildPanel</c> /
 /// <c>BuildElement</c> are reachable from anywhere in <c>Microsoft.UI.Reactor.dll</c> and from every
-/// <c>InternalsVisibleTo</c> friend. This test reads the IL of <c>Microsoft.UI.Reactor.dll</c> and
-/// <c>Microsoft.UI.Reactor.Advanced.dll</c> and fails if any method other than the two gated
-/// ones in <see cref="RenderErrorDispatch"/> (<c>BuildInTreeFallback</c>, whose built-in arm
-/// checks <see cref="ErrorFallback.ShowsDetails"/>, and <c>BuildBuiltInPanel</c>) calls or
-/// takes a delegate to either builder. Lambdas and local functions compile into their own
-/// methods, so they count as other callers. A new caller should route through the dispatch
-/// instead, or — if it is genuinely a gated "no handler configured" path — be added here with
-/// a reason.
+/// <c>InternalsVisibleTo</c> friend. This test reads the IL of <c>Microsoft.UI.Reactor.dll</c>,
+/// <c>Microsoft.UI.Reactor.Advanced.dll</c> and <c>Microsoft.UI.Reactor.Devtools.dll</c> and fails
+/// if any method other than the two gated ones in <see cref="RenderErrorDispatch"/>
+/// (<c>BuildInTreeFallback</c>, whose built-in arm checks <see cref="ErrorFallback.ShowsDetails"/>,
+/// and <c>BuildBuiltInPanel</c>) calls or takes a delegate to either builder. The gate's bypass,
+/// <c>ErrorFallback.OverrideDetails</c>, is held to the same rule: only the devtools preview
+/// (<c>DevtoolsHost.RunRunSubverb</c>, a developer-only surface) may call it from a shipped
+/// assembly. Lambdas and local functions compile into their own methods, so they count as
+/// other callers. A new caller should route through the dispatch instead, or — if it is
+/// genuinely a gated path — be added here with a reason.
 /// </para>
 /// </summary>
 public class RenderErrorFallbackCallSiteTests
@@ -37,24 +39,30 @@ public class RenderErrorFallbackCallSiteTests
     private const string FallbackTypeNamespace = "Microsoft.UI.Reactor.Core";
     private const string FallbackTypeName = "ErrorFallback";
     private const string Dispatch = "Microsoft.UI.Reactor.Core.RenderErrorDispatch";
-    private static readonly HashSet<string> DetailedBuilders = new(StringComparer.Ordinal) { "BuildPanel", "BuildElement" };
+    private static readonly HashSet<string> DetailedBuilders = new(StringComparer.Ordinal) { "BuildPanel", "BuildElement", "OverrideDetails" };
     private static readonly HashSet<(string Caller, string Builder)> AllowedCalls = new()
     {
         (Dispatch + ".BuildInTreeFallback", "BuildElement"),
         (Dispatch + ".BuildBuiltInPanel", "BuildPanel"),
+        ("Microsoft.UI.Reactor.Hosting.Devtools.DevtoolsHost.RunRunSubverb", "OverrideDetails"),
     };
 
     [Fact]
     [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("SingleFile", "IL3000", Justification = "Test-only: reads the assemblies' on-disk Location to feed the IL/metadata scanner (PEReader). IL3000 only affects single-file publish; this metadata-scanning test can't run single-file and this host is not single-file-published. Behaviour-neutral.")]
     public void Detailed_Fallbacks_Are_Only_Built_By_The_Render_Error_Dispatch()
     {
+        var devtools = global::System.IO.Path.Join(AppContext.BaseDirectory, "Microsoft.UI.Reactor.Devtools.dll");
+        Assert.True(global::System.IO.File.Exists(devtools), $"Devtools assembly not found next to the tests: {devtools}");
+
         var callers = new List<(string Assembly, string Caller, string Builder)>();
         callers.AddRange(Scan(typeof(Element).Assembly.Location));
         callers.AddRange(Scan(typeof(global::Microsoft.UI.Reactor.Advanced.Factories).Assembly.Location));
+        callers.AddRange(Scan(devtools));
 
-        // Positive control: each allowed call is found. If the scan finds neither, it is
+        // Positive control: each allowed call is found. If the scan finds none, it is
         // misconfigured (wrong assembly, renamed method, broken decoder) and an empty
-        // violation list below would prove nothing.
+        // violation list below would prove nothing. It also pins the devtools preview's
+        // documented "always shows details" behaviour.
         foreach (var allowed in AllowedCalls)
             Assert.Contains(callers, c => c.Caller == allowed.Caller && c.Builder == allowed.Builder);
 
@@ -68,7 +76,8 @@ public class RenderErrorFallbackCallSiteTests
         Assert.True(violations.Count == 0,
             "The detailed render-error fallbacks (full exception text) may only be built by " +
             "RenderErrorDispatch's ShowsDetails-gated built-in arms, after the app's RenderErrorHandler " +
-            "has been asked (issue #1291). Route these through RenderErrorDispatch instead:\n  " +
+            "has been asked, and only the devtools preview may force details on (issue #1291). " +
+            "Route these through RenderErrorDispatch instead:\n  " +
             string.Join("\n  ", violations));
     }
 
@@ -103,7 +112,7 @@ public class RenderErrorFallbackCallSiteTests
         return results;
     }
 
-    // Matches a call/ldftn target that is ErrorFallback.BuildPanel/BuildElement, whether
+    // Matches a call/ldftn target that is ErrorFallback.BuildPanel/BuildElement/OverrideDetails, whether
     // defined in this assembly (MethodDefinition) or referenced from a friend assembly
     // (MemberReference to a TypeReference). Returns the builder's name, or null.
     private static string? DetailedBuilderName(MetadataReader reader, EntityHandle handle) =>

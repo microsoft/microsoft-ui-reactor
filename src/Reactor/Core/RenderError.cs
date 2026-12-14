@@ -19,8 +19,9 @@ namespace Microsoft.UI.Reactor.Core;
 /// without a debugger it shows a neutral "Something went wrong." message, so a shipped app
 /// never puts its exception details in front of end users. The MSBuild property
 /// <c>&lt;ReactorRenderErrorDetails&gt;</c> overrides the build-configuration default
-/// (<c>true</c> shows details in any build; don't ship that, <c>false</c> hides them in
-/// Debug too). The exception is also logged through <see cref="ReactorApp.AppLogger"/> (or
+/// (<c>true</c> shows details in any build; don't ship that. <c>false</c> hides them in Debug
+/// too, unless a debugger is attached: run without debugging to preview the shipped
+/// fallback). The exception is also logged through <see cref="ReactorApp.AppLogger"/> (or
 /// the host's own logger) when one is configured; none is by default, so set
 /// <see cref="ReactorApp.AppLogger"/> before creating hosts to keep a record.</para>
 /// <para>Set it app-wide with <see cref="ReactorApp.DefaultRenderErrorHandler"/>, per window

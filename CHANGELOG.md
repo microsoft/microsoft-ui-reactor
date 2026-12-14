@@ -171,8 +171,8 @@ Conventions for contributors:
   build without a debugger shows a neutral "Something went wrong." message. App-configured
   handlers work as before, and the `--devtools run` preview always shows the details. The new
   `ReactorRenderErrorDetails` MSBuild property overrides the configuration default: `false`
-  hides the details in Debug too, and `true` restores the old behaviour in Release (don't ship
-  that). The exception is logged through `ReactorApp.AppLogger` (or the host's own logger)
+  hides the details in Debug too (an attached debugger still shows them), and `true` restores
+  the old behaviour in Release (don't ship that). The exception is logged through `ReactorApp.AppLogger` (or the host's own logger)
   when one is configured; none is by default, so set one to keep a record.
 
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native

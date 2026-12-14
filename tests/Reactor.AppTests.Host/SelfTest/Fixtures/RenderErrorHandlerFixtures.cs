@@ -225,7 +225,8 @@ internal static class RenderErrorHandlerFixtures
     }
 
     // ── Built-in fallback with details hidden ───────────────────────────────
-    // SelfTestRunner forces the detailed fallback for the whole run; these force it off to pin
+    // The test hosts build with ReactorRenderErrorDetails=true (tests/Directory.Build.props), so
+    // the detailed fallback is the default for every other fixture; these force it off to pin
     // the shipped default (a Release build with no debugger attached): no handler (or a null
     // return) shows only the neutral message. Each ends with the same fault under details-on as
     // a positive control, so a probe that cannot see the exception text cannot pass the
