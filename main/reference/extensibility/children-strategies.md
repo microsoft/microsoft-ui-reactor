@@ -182,24 +182,6 @@ Optional setter for an interface-typed Items property. On mount the engine repla
 public Action<TControl, IList<object>>? SetCollection  // get, init
 ```
 
-## `ItemsHostOptions` [#itemshostoptions]
-
-Placeholder for future ItemsHost options (virtualization mode, container template etc.). Phase 1 carries no fields — Phase 3 may add when more handler authors arrive. Retained for source compat with the Phase 1 ItemsHost shape.
-
-```csharp
-public sealed record ItemsHostOptions
-```
-
-Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`.
-
-### Constructors [#constructors_4]
-
-#### `ItemsHostOptions` [#itemshostoptions_1]
-
-```csharp
-public ItemsHostOptions()
-```
-
 ## `NamedSlot<TElement, TControl>` [#namedslottelement-tcontrol]
 
 One named slot on a [`NamedSlots<TElement, TControl>`](#namedslotstelement-tcontrol) host. [`NamedSlot.Name`](#name_1) is informational; binding is by lambda.
@@ -210,7 +192,7 @@ public sealed record NamedSlot<TElement, TControl>(string Name, Func<TElement, E
 
 Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`.
 
-### Constructors [#constructors_5]
+### Constructors [#constructors_4]
 
 #### `NamedSlot` [#namedslot]
 
@@ -266,7 +248,7 @@ public sealed record NamedSlots<TElement, TControl>(IReadOnlyList<NamedSlot<TEle
 
 Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`. Inherits from [`ChildrenStrategy<TElement, TControl>`](#childrenstrategytelement-tcontrol).
 
-### Constructors [#constructors_6]
+### Constructors [#constructors_5]
 
 #### `NamedSlots` [#namedslots]
 
@@ -300,7 +282,7 @@ public sealed record None<TElement, TControl> : ChildrenStrategy<TElement, TCont
 
 Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`. Inherits from [`ChildrenStrategy<TElement, TControl>`](#childrenstrategytelement-tcontrol).
 
-### Constructors [#constructors_7]
+### Constructors [#constructors_6]
 
 #### `None` [#none]
 
@@ -326,7 +308,7 @@ public sealed record Panel<TElement, TControl>(Func<TElement, IReadOnlyList<Elem
 
 Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`. Inherits from [`ChildrenStrategy<TElement, TControl>`](#childrenstrategytelement-tcontrol).
 
-### Constructors [#constructors_8]
+### Constructors [#constructors_7]
 
 #### `Panel` [#panel]
 
@@ -393,7 +375,7 @@ public sealed record PreMountedItems<TElement, TControl>(Func<TElement, IItemVie
 
 Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`. Inherits from [`ChildrenStrategy<TElement, TControl>`](#childrenstrategytelement-tcontrol).
 
-### Constructors [#constructors_9]
+### Constructors [#constructors_8]
 
 #### `PreMountedItems` [#premounteditems]
 
@@ -442,7 +424,7 @@ public sealed record SingleContent<TElement, TControl>(Func<TElement, Element?> 
 
 Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`. Inherits from [`ChildrenStrategy<TElement, TControl>`](#childrenstrategytelement-tcontrol).
 
-### Constructors [#constructors_10]
+### Constructors [#constructors_9]
 
 #### `SingleContent` [#singlecontent]
 
@@ -499,7 +481,7 @@ public sealed record TabItemsHost<TElement, TControl, TItem>(Func<TElement, IRea
 
 Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`. Inherits from [`ChildrenStrategy<TElement, TControl>`](#childrenstrategytelement-tcontrol).
 
-### Constructors [#constructors_11]
+### Constructors [#constructors_10]
 
 #### `TabItemsHost` [#tabitemshost]
 
@@ -571,7 +553,7 @@ public sealed record TemplatedItems<TItem, TElement, TControl>(Func<TElement, IR
 
 Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`. Inherits from [`ChildrenStrategy<TElement, TControl>`](#childrenstrategytelement-tcontrol).
 
-### Constructors [#constructors_12]
+### Constructors [#constructors_11]
 
 #### `TemplatedItems` [#templateditems]
 
@@ -627,7 +609,7 @@ public sealed record TemplatedItemsErased<TElement, TControl>(Func<TElement, IKe
 
 Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`. Inherits from [`ChildrenStrategy<TElement, TControl>`](#childrenstrategytelement-tcontrol).
 
-### Constructors [#constructors_13]
+### Constructors [#constructors_12]
 
 #### `TemplatedItemsErased` [#templateditemserased]
 
@@ -665,7 +647,7 @@ public sealed record TreeChildren<TElement, TControl>(Func<TElement, IReadOnlyLi
 
 Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`. Inherits from [`ChildrenStrategy<TElement, TControl>`](#childrenstrategytelement-tcontrol).
 
-### Constructors [#constructors_14]
+### Constructors [#constructors_13]
 
 #### `TreeChildren` [#treechildren]
 
