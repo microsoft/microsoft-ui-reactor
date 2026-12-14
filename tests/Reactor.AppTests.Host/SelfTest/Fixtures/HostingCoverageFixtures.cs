@@ -47,7 +47,7 @@ internal static class HostingCoverageFixtures
             hostControl.Mount(comp);
 
             // Place it in the test content area. Use extra delay because this
-            // standalone ReactorHostControl doesn't register with ReactorApp.ActiveHost,
+            // standalone ReactorHostControl isn't a host Harness.Render() drains,
             // so Harness.Render() can't wait on its render loop directly.
             var container = new Border { Child = hostControl };
             H.SetContent(container);
@@ -99,7 +99,7 @@ internal static class HostingCoverageFixtures
                 );
             });
 
-            // Standalone ReactorHostControl doesn't register with ReactorApp.ActiveHost,
+            // Standalone ReactorHostControl isn't a host Harness.Render() drains,
             // so Harness.Render() can't wait on its render loop directly — give it
             // wall-clock time, same as the sibling Component / Factory fixtures.
             var container = new Border { Child = hostControl };
@@ -153,7 +153,7 @@ internal static class HostingCoverageFixtures
             // Adding to visual tree triggers Loaded → OnLoaded → Mount.
             // The Loaded event fires asynchronously after the visual tree processes
             // the addition. Use extra delay to ensure the mount + render completes
-            // (this host control doesn't go through ReactorApp.ActiveHost).
+            // (Harness.Render() doesn't drain this host control).
             var container = new Border { Child = hostControl };
             H.SetContent(container);
             await Harness.Render(200);
@@ -339,7 +339,7 @@ internal static class HostingCoverageFixtures
             H.Check("HostDispose_Completed", true);
             window.Close();
 
-            // After dispose, re-set ActiveHost for subsequent fixtures
+            // After dispose, re-set ActiveHostInternal for subsequent fixtures
             var newHost = H.CreateHost();
             newHost.Mount(ctx => TextBlock("AfterDispose"));
             await Harness.Render();
