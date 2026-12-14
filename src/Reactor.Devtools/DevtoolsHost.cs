@@ -237,6 +237,11 @@ internal sealed class DevtoolsHost : IReactorDevtoolsHost
         // Installed before the first render so an error in the initial component is seen too.
         var renderErrors = vscodeMode ? PreviewRenderErrorRecorder.Install() : null;
 
+        // The preview is a developer surface that usually runs without a debugger: keep the
+        // built-in render-error fallback detailed here, as it was before shipped apps started
+        // hiding it outside a debugger. The scope lives for the whole process.
+        ErrorFallback.OverrideDetails(true);
+
         ReactorApp.RunOnSta(() =>
         {
             ReactorApp.InitProcess();

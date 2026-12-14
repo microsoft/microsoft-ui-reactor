@@ -30,14 +30,16 @@ internal static class ErrorFallback
     private static readonly global::Windows.UI.Color HeaderRed = global::Windows.UI.Color.FromArgb(255, 196, 43, 28);
     private static readonly global::Windows.UI.Color BorderRed = global::Windows.UI.Color.FromArgb(255, 255, 0, 0);
 
-    // Test seam (InternalsVisibleTo Reactor.Tests / Reactor.AppTests.Host): whether a debugger
-    // is attached is machine state, so a test cannot rely on it being either value. null = auto.
+    // Override seam (InternalsVisibleTo): whether a debugger is attached is machine state, so a
+    // test cannot rely on it being either value, and the devtools preview host (a developer-only
+    // surface) forces details on. null = auto.
     private static bool? s_detailsOverride;
 
     /// <summary>
     /// Forces <see cref="ShowsDetails"/> on (<c>true</c>) or off (<c>false</c>) until the
     /// returned scope is disposed, which restores the previous value; <c>null</c> follows
-    /// <see cref="global::System.Diagnostics.Debugger.IsAttached"/> (the default). Test-only.
+    /// <see cref="global::System.Diagnostics.Debugger.IsAttached"/> (the default). For tests
+    /// and the devtools preview host only; never call it from a shipped app path.
     /// </summary>
     internal static IDisposable OverrideDetails(bool? show)
     {
@@ -57,11 +59,7 @@ internal static class ErrorFallback
     /// takes effect on the next failure.
     /// </summary>
     internal static bool ShowsDetails =>
-        ShowsDetailsFor(s_detailsOverride, global::System.Diagnostics.Debugger.IsAttached);
-
-    /// <summary>The selection behind <see cref="ShowsDetails"/>: an override wins, else the debugger.</summary>
-    internal static bool ShowsDetailsFor(bool? detailsOverride, bool debuggerAttached) =>
-        detailsOverride ?? debuggerAttached;
+        s_detailsOverride ?? global::System.Diagnostics.Debugger.IsAttached;
 
     /// <summary>
     /// Builds the host-level fallback shown when a top-level render throws.

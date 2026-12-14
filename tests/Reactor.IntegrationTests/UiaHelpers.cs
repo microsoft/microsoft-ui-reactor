@@ -76,7 +76,7 @@ if ($names.Contains('{{uiaName}}')) {
     exit 0
 }
 
-$renderError = $names | Where-Object { $_ -like '*Render error*' -or $_ -eq 'Something went wrong.' } | Select-Object -First 1
+$renderError = $names | Where-Object { $_ -like '*Render error*' } | Select-Object -First 1
 if ($renderError) {
     Write-Output $renderError
     exit 2

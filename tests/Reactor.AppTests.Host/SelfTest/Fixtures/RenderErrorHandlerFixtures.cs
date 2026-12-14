@@ -293,6 +293,25 @@ internal static class RenderErrorHandlerFixtures
                     H.FindTextContaining(BuiltInMarker) is null && H.FindTextContaining("control root boom") is null);
                 H.SetContent(null);
                 control.Dispose();
+
+                // The handler stops supplying a fallback after an app fallback was shown: the
+                // built-in panel that replaces (and releases) it is the neutral one too.
+                CountingFallback.Mounts = CountingFallback.Unmounts = 0;
+                bool useAppFallback = true;
+                var switching = H.CreateHost();
+                switching.RenderErrorHandler = _ => useAppFallback ? Component<CountingFallback>() : null;
+                switching.Mount(_ => throw new InvalidOperationException("switching fallback boom"));
+                await Harness.Render();
+                useAppFallback = false;
+                switching.RequestRender();
+                await Harness.Render();
+
+                H.Check("RenderErrorHandler_NoDebugger_AfterApp_AppFallbackReleased",
+                    CountingFallback.Mounts == 1 && CountingFallback.Unmounts == 1,
+                    $"mounts={CountingFallback.Mounts} unmounts={CountingFallback.Unmounts}");
+                H.Check("RenderErrorHandler_NoDebugger_AfterApp_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
+                H.Check("RenderErrorHandler_NoDebugger_AfterApp_NoDetails",
+                    H.FindTextContaining(BuiltInMarker) is null && H.FindTextContaining("switching fallback boom") is null);
             }
 
             using (ErrorFallback.OverrideDetails(true))

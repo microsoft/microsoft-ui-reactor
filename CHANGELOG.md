@@ -168,10 +168,14 @@ Conventions for contributors:
   `null`), a render failure used to show the full exception text, stack trace included, in
   every build, so a shipped app could disclose it to end users. It now shows a neutral
   "Something went wrong." message unless a debugger is attached, checked when the error
-  happens. The exception is still logged through `ReactorApp.AppLogger` (or the host's own
-  logger), and app-configured handlers work as before. **To keep the old behaviour**, for
-  example in debug builds run without a debugger, return the details from a handler:
-  `ReactorApp.DefaultRenderErrorHandler = e => TextBlock(e.Exception.ToString());`.
+  happens. App-configured handlers work as before, and the `--devtools run` preview still
+  shows the details. The exception is logged through `ReactorApp.AppLogger` (or the host's
+  own logger) when one is configured; none is by default, so set one to keep a record.
+  **To see the details without a debugger**, for example in debug builds run from the
+  command line or under `dotnet watch`, return them from a handler:
+  `ReactorApp.DefaultRenderErrorHandler = e => ScrollViewer(TextBlock(e.Exception.ToString()).TextWrapping().Selectable());`.
+  Note that configuring any handler also reports effect cleanups that throw during host
+  disposal to it (`Source == Cleanup`) instead of letting the first one escape.
 
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.

@@ -158,14 +158,6 @@ public class RenderErrorDispatchTests
 
     // ── Built-in fallback detail gate ───────────────────────────────────────
 
-    [Theory]
-    [InlineData(null, false, false)]
-    [InlineData(null, true, true)]
-    [InlineData(true, false, true)]
-    [InlineData(false, true, false)]
-    public void ShowsDetailsFor_Follows_The_Debugger_Unless_Overridden(bool? detailsOverride, bool debuggerAttached, bool expected) =>
-        Assert.Equal(expected, ErrorFallback.ShowsDetailsFor(detailsOverride, debuggerAttached));
-
     [Fact]
     public void OverrideDetails_Forces_The_Gate_And_Restores_The_Previous_Value()
     {

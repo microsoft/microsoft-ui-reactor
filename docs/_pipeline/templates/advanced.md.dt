@@ -92,8 +92,10 @@ and shows a built-in fallback. While a debugger is attached, that fallback
 contains the full exception text — type, message, stack trace and inner
 exceptions — which is what you want while developing. Without a debugger,
 which is how a shipped app runs, it shows a neutral "Something went wrong."
-message instead, so exception details never reach the end user. Either way the
-exception is logged through `ReactorApp.AppLogger` (or the host's own logger).
+message instead, so exception details never reach the end user. The exception
+is also logged through `ReactorApp.AppLogger` (or the host's own logger) when
+one is configured. None is by default, so set `ReactorApp.AppLogger` before
+creating hosts if you want a record of failures outside the debugger.
 A `RenderErrorHandler` replaces the built-in fallback. Set one app-wide, per
 window, or per host:
 
@@ -101,13 +103,20 @@ window, or per host:
 ```
 
 To see the full exception text without a debugger (for example in a debug
-build run from the command line), return it from a handler yourself:
+build run from the command line or under `dotnet watch`), return it from a
+handler yourself:
 
 ```csharp
 #if DEBUG
-ReactorApp.DefaultRenderErrorHandler = error => TextBlock(error.Exception.ToString());
+ReactorApp.DefaultRenderErrorHandler = error =>
+    ScrollViewer(TextBlock(error.Exception.ToString()).TextWrapping().Selectable());
 #endif
 ```
+
+Configuring any handler also changes how effect cleanups that throw during
+host disposal are treated: they are reported to the handler (with
+`Source == Cleanup`) and the remaining cleanups still run, instead of the
+first failure escaping.
 
 A host's own handler wins; otherwise `ReactorApp.DefaultRenderErrorHandler`
 is used, resolved when the error happens. `host.EffectiveRenderErrorHandler`

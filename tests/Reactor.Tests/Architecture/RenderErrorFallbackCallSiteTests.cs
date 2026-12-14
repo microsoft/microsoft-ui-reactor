@@ -22,10 +22,12 @@ namespace Microsoft.UI.Reactor.Tests.Architecture;
 /// Nothing in the language enforces that: <c>ErrorFallback.BuildPanel</c> /
 /// <c>BuildElement</c> are reachable from anywhere in <c>Microsoft.UI.Reactor.dll</c> and from every
 /// <c>InternalsVisibleTo</c> friend. This test reads the IL of <c>Microsoft.UI.Reactor.dll</c> and
-/// <c>Microsoft.UI.Reactor.Advanced.dll</c> and fails if any type other than
-/// <see cref="RenderErrorDispatch"/> (or its compiler-generated nested types) calls or
-/// takes a delegate to either builder. A new caller should route through the dispatch
-/// instead, or — if it is genuinely a "no handler configured" path — be added here with
+/// <c>Microsoft.UI.Reactor.Advanced.dll</c> and fails if any method other than the two gated
+/// ones in <see cref="RenderErrorDispatch"/> (<c>BuildInTreeFallback</c>, whose built-in arm
+/// checks <see cref="ErrorFallback.ShowsDetails"/>, and <c>BuildBuiltInPanel</c>) calls or
+/// takes a delegate to either builder. Lambdas and local functions compile into their own
+/// methods, so they count as other callers. A new caller should route through the dispatch
+/// instead, or — if it is genuinely a gated "no handler configured" path — be added here with
 /// a reason.
 /// </para>
 /// </summary>
@@ -33,10 +35,12 @@ public class RenderErrorFallbackCallSiteTests
 {
     private const string FallbackTypeNamespace = "Microsoft.UI.Reactor.Core";
     private const string FallbackTypeName = "ErrorFallback";
+    private const string Dispatch = "Microsoft.UI.Reactor.Core.RenderErrorDispatch";
     private static readonly HashSet<string> DetailedBuilders = new(StringComparer.Ordinal) { "BuildPanel", "BuildElement" };
-    private static readonly HashSet<string> AllowedCallers = new(StringComparer.Ordinal)
+    private static readonly HashSet<(string Caller, string Builder)> AllowedCalls = new()
     {
-        "Microsoft.UI.Reactor.Core.RenderErrorDispatch",
+        (Dispatch + ".BuildInTreeFallback", "BuildElement"),
+        (Dispatch + ".BuildBuiltInPanel", "BuildPanel"),
     };
 
     [Fact]
@@ -47,14 +51,14 @@ public class RenderErrorFallbackCallSiteTests
         callers.AddRange(Scan(typeof(Element).Assembly.Location));
         callers.AddRange(Scan(typeof(global::Microsoft.UI.Reactor.Advanced.Factories).Assembly.Location));
 
-        // Positive control: the dispatch itself builds both. If the scan finds neither, it
-        // is misconfigured (wrong assembly, renamed type, broken decoder) and an empty
+        // Positive control: each allowed call is found. If the scan finds neither, it is
+        // misconfigured (wrong assembly, renamed method, broken decoder) and an empty
         // violation list below would prove nothing.
-        Assert.Contains(callers, c => AllowedCallers.Contains(c.Caller) && c.Builder == "BuildElement");
-        Assert.Contains(callers, c => AllowedCallers.Contains(c.Caller) && c.Builder == "BuildPanel");
+        foreach (var allowed in AllowedCalls)
+            Assert.Contains(callers, c => c.Caller == allowed.Caller && c.Builder == allowed.Builder);
 
         var violations = callers
-            .Where(c => !AllowedCallers.Contains(c.Caller))
+            .Where(c => !AllowedCalls.Contains((c.Caller, c.Builder)))
             .Select(c => $"{c.Assembly}: {c.Caller} -> ErrorFallback.{c.Builder}")
             .Distinct()
             .OrderBy(s => s, StringComparer.Ordinal)
@@ -62,8 +66,9 @@ public class RenderErrorFallbackCallSiteTests
 
         Assert.True(violations.Count == 0,
             "The detailed render-error fallbacks (full exception text) may only be built by " +
-            "RenderErrorDispatch, after the app's RenderErrorHandler has been asked (issue #1291). " +
-            "Route these through RenderErrorDispatch instead:\n  " + string.Join("\n  ", violations));
+            "RenderErrorDispatch's debugger-gated built-in arms, after the app's RenderErrorHandler " +
+            "has been asked (issue #1291). Route these through RenderErrorDispatch instead:\n  " +
+            string.Join("\n  ", violations));
     }
 
     private static IEnumerable<(string Assembly, string Caller, string Builder)> Scan(string assemblyPath)
@@ -79,12 +84,13 @@ public class RenderErrorFallbackCallSiteTests
 
         foreach (var typeHandle in reader.TypeDefinitions)
         {
-            var callerName = OutermostTypeName(reader, typeHandle);
+            var typeName = OutermostTypeName(reader, typeHandle);
             var methodsWithBodies = reader.GetTypeDefinition(typeHandle).GetMethods()
                 .Select(reader.GetMethodDefinition)
                 .Where(method => method.RelativeVirtualAddress != 0);
             foreach (var method in methodsWithBodies)
             {
+                var callerName = typeName + "." + reader.GetString(method.Name);
                 var il = pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes();
                 var builders = MethodTokens(il, opcodes)
                     .Select(token => DetailedBuilderName(reader, token))
