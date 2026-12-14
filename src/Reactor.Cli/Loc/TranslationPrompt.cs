@@ -167,17 +167,11 @@ internal static class TranslationPrompt
             "fr" => "- Use formal register (vous, not tu) for UI text.\n- Use proper French punctuation (space before : ; ! ?).",
             "ja" => "- Use polite form (desu/masu style).\n- Avoid katakana for words that have common kanji equivalents.\n- Keep translations concise — Japanese UI text should be shorter than English when possible.",
             "ko" => "- Use formal polite speech level (합쇼체/해요체).\n- Keep translations concise.",
-            "zh" => targetLocale.Contains("TW", StringComparison.OrdinalIgnoreCase)
-                ? "- Use Traditional Chinese characters.\n- Use Taiwan-standard terminology."
-                : "- Use Simplified Chinese characters.\n- Use PRC-standard terminology.",
+            "zh" => "- Use the Chinese script (Simplified or Traditional) and terminology conventional for the target locale.",
             "ar" => "- Use Modern Standard Arabic (MSA) for UI text.\n- Note: the UI supports RTL layout.",
             "he" => "- Note: the UI supports RTL layout.",
-            "es" => targetLocale.Contains("419", StringComparison.OrdinalIgnoreCase)
-                ? "- Use Latin American Spanish conventions."
-                : "- Use Castilian Spanish conventions (vosotros form is acceptable).",
-            "pt" => targetLocale.Contains("BR", StringComparison.OrdinalIgnoreCase)
-                ? "- Use Brazilian Portuguese conventions.\n- Use formal register (você)."
-                : "- Use European Portuguese conventions.",
+            "es" => "- Use the spelling, vocabulary and forms of address conventional for the target locale.",
+            "pt" => "- Use the spelling, vocabulary and forms of address conventional for the target locale.\n- Use formal register for UI text.",
             "ru" => "- Use formal register for UI text.",
             "tr" => "- Use formal register (siz, not sen) for UI text.",
             "hi" => "- Use formal Hindi (आप, not तुम/तू).\n- Use Devanagari script.",

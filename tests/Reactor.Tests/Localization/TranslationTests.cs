@@ -79,6 +79,26 @@ public class TranslationPromptTests
         Assert.DoesNotContain("LOCALE-SPECIFIC", prompt);
     }
 
+    // Global Readiness: regional variants are left to the target locale tag, so
+    // the prompt never names a country or region.
+    [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("zh-TW")]
+    [InlineData("es-ES")]
+    [InlineData("es-419")]
+    [InlineData("pt-BR")]
+    [InlineData("pt-PT")]
+    public void BuildSystemPrompt_RegionalVariantHint_NamesNoRegion(string targetLocale)
+    {
+        var prompt = TranslationPrompt.BuildSystemPrompt("en-US", targetLocale);
+
+        Assert.Contains("conventional for the target locale", prompt);
+        foreach (var region in new[] { "Taiwan", "PRC", "Latin America", "Castilian", "Brazil", "European" })
+        {
+            Assert.DoesNotContain(region, prompt);
+        }
+    }
+
     [Fact]
     public void BuildUserMessage_ContainsEntries()
     {

@@ -163,6 +163,12 @@ Conventions for contributors:
 
 ### Changed
 
+- **`mur loc translate` no longer names countries or regions in its AI prompt (1CS Global
+  Readiness).** The Chinese, Spanish and Portuguese hints now ask for the script, spelling and
+  vocabulary conventional for the target locale tag instead of naming Taiwan, the PRC, Latin
+  America, Castile, Brazil or Europe. A `zh-Hant`/`zh-HK` target no longer gets a Simplified
+  Chinese hint.
+
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
   **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`
