@@ -346,6 +346,9 @@ minutes or hours later still publishes the exact bits signed at tag time.
 > _not_ the fixed release-ring set (`ob_release_environment: Production` carries that).
 > Provision a nuget.org NuGet **service connection** holding the API key and reference it as
 > `publishFeedCredentials` — the key is _not_ passed as a YAML/secret env var.
+> The same job then creates the GitHub release with `GitHubRelease@1`, which needs a GitHub
+> service connection named `github-service-connection`, authorized for this pipeline only and
+> backed by a GitHub App or fine-grained token limited to Contents: write on this repository.
 > Surface the resolved version in the stage/run display name so the approver can
 > eyeball it before clicking.
 
@@ -433,8 +436,8 @@ options, ranked:
    per merged feature). Fewer, curated, still early-access, no permanent
    per-commit clutter. Zero new infrastructure — this is the §5 model.
 2. **GitHub Releases as the nightly channel.** Cut a `nightly` pre-release and
-   attach the `.nupkg` files (we already attach packages to Releases in
-   `release.yml`). Power users drop the nupkg into a local-folder feed. Public,
+   attach the `.nupkg` files (we already attach packages to Releases, from the
+   signed OneBranch build). Power users drop the nupkg into a local-folder feed. Public,
    anonymous, deletable (auto-cleans), no nuget.org pollution. Downside: no
    floating `*-nightly*` — consumers pin a downloaded file.
 3. **Self-hosted static v3 feed.** Host a flat-container index on GitHub Pages
@@ -485,8 +488,9 @@ materializes.
    `ob_release_environment: Production`) that consumes the artifact via
    `templateContext.inputs` and pushes with `NuGetCommand@2` (§8.3).
 3. Provision the portal-side prerequisites: the `microsoft-ui-reactor-release` ADO
-   Environment with a OneBranch Approver Group check, and a nuget.org NuGet
-   **service connection** referenced as `publishFeedCredentials`.
+   Environment with a OneBranch Approver Group check, a nuget.org NuGet
+   **service connection** referenced as `publishFeedCredentials`, and the
+   `github-service-connection` GitHub service connection the release step uses.
 
 After this, cutting a public release is: push a `vX.Y.Z` (stable) or
 `vX.Y.Z-preview.N` (preview) tag, then approve the pending publish. The

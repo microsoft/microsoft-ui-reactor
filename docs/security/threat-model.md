@@ -33,7 +33,7 @@ The most attacker-influenced text Reactor parses in-process is CommonMark markdo
 
 ## 3. What Reactor is, in one paragraph
 
-Reactor is a React-style declarative virtual-element-tree reconciler that targets the Windows App SDK / WinUI 3. The framework projects from a developer's element tree onto real WinUI XAML controls (`TextBlock`, `Button`, `NavigationView`, etc.) — it does not paint its own pixels, does not implement its own input pipeline, and does not bundle its own runtime. Distribution is GitHub-public-NuGet only: one framework package (`Microsoft.UI.Reactor`), one template package, and a "skill kit" zip wrapper around a framework-dependent `mur.exe` developer CLI. Status: **experimental**, MIT-licensed, no committed GA date as of this writing.
+Reactor is a React-style declarative virtual-element-tree reconciler that targets the Windows App SDK / WinUI 3. The framework projects from a developer's element tree onto real WinUI XAML controls (`TextBlock`, `Button`, `NavigationView`, etc.) — it does not paint its own pixels, does not implement its own input pipeline, and does not bundle its own runtime. Distribution is GitHub-public-NuGet only: the framework packages (`Microsoft.UI.Reactor` plus the optional `Advanced` and `Devtools` packages) on NuGet.org, and a "skill kit" zip wrapper around a framework-dependent `mur.exe` developer CLI attached to each GitHub release. The OneBranch official pipeline signs both and publishes both. Status: **experimental**, MIT-licensed, no committed GA date as of this writing.
 
 ## 4. Deployment model
 
@@ -82,11 +82,12 @@ Three things to notice:
 
 | Artifact | Format | Native code? | Signed? | Notes |
 |---|---|---|---|---|
-| `Microsoft.UI.Reactor.<v>.nupkg` | NuGet, MSIL only | No | Not yet (tracked separately) | Framework |
-| `Microsoft.UI.Reactor.<v>.snupkg` | Symbols | No | n/a | |
-| `reactor-skill-kit-<v>.zip` | Zip | No (mur.exe is framework-dependent .NET 10) | Not yet | Contains `bin/{x64,arm64}/mur.exe`, `install-skill-kit.ps1` |
+| `Microsoft.UI.Reactor.<v>.nupkg` | NuGet, MSIL only | No | Yes: Authenticode-signed DLLs and a NuGet package signature, from the OneBranch official build | Framework. Published to NuGet.org and attached to the GitHub release. |
+| `Microsoft.UI.Reactor.Advanced.<v>.nupkg`, `Microsoft.UI.Reactor.Devtools.<v>.nupkg` | NuGet, MSIL only | No | Yes, same as the framework package | Optional packages, versioned with the framework. Published to NuGet.org and attached to the GitHub release. |
+| `*.snupkg` | Symbols | No | n/a | Pushed to NuGet.org's symbol server with the packages. Not attached to the GitHub release. |
+| `reactor-skill-kit-<v>.zip` | Zip | No (mur.exe is framework-dependent .NET 10) | Partly: the `mur` `.exe`/`.dll` files and `install-skill-kit.ps1` are Authenticode-signed by the OneBranch official build. The skill markdown (`SKILL.md`, `skills/`), `mur`'s `.deps.json`/`.runtimeconfig.json`, and the zip itself are not. | Contains `bin/{x64,arm64}/mur.exe`, `install-skill-kit.ps1`, and the agent skills. Attached to the GitHub release. |
 
-No MSI, no MSIX, no Appx, no Authenticode-signed bundle. **Codesigning of NuGet and `mur.exe` is a known compliance gap** — tracked under the BinSkim/SDL stream, not in this threat model.
+No MSI, no MSIX, no Appx. Signing happens only in the OneBranch official pipeline (`build/pipelines/OneBranch.Official.Reactor.yml`), which also creates the GitHub release and attaches the packages and skill kit. GitHub Actions builds are unsigned and never published. The Visual Studio extension (VSIX) is not built by OneBranch, so it is not released. Releases created before this change carry unsigned assets built by GitHub Actions (see [§11](#11-known-open-items--questions-for-internal-security-review)).
 
 ### 4.2 What the framework does NOT do
 
@@ -210,7 +211,7 @@ Same shape as Boundary A: loopback-only HTTP (`http://127.0.0.1:<port>/mcp`) wit
 - **No network activity.** No download, no fetch, no upgrade probe. Everything operates on already-extracted local files.
 - **No elevation.** Modifies user-scope PATH; no `Start-Process -Verb RunAs`, no scheduled task install, no Start menu / Taskbar / Recommended-Pinned modification.
 
-**Residual risk:** standard PowerShell-script-from-the-internet risk applies — the developer must trust the source they downloaded the kit from. Authenticode signing of the zip would mitigate; tracked separately under the SDL signing workstream.
+**Residual risk:** standard PowerShell-script-from-the-internet risk applies — the developer must trust the source they downloaded the kit from. In kits attached by the OneBranch pipeline, `install-skill-kit.ps1` and the `mur` `.exe`/`.dll` files are Authenticode-signed, so changes to them show up in `Get-AuthenticodeSignature`. The skill markdown, `mur`'s `.deps.json`/`.runtimeconfig.json`, any added file, and the zip itself are unsigned, so tampering with those isn't detectable. Kits attached to releases made before that change are entirely unsigned.
 
 ### 7.4 Markdown rendering
 
@@ -312,13 +313,13 @@ Microsoft's internal Security Assessment policy lists six trust-boundary trigger
 |---|---|---|
 | `nuget.org` for direct & transitive deps | Compromise of upstream feed → poisoned dep gets pulled at restore | `nuget.config` clears inherited feeds and pins to `nuget.org` + `local-nupkgs/`. Dependabot enabled (`.github/dependabot.yml`). CI `vulnerable-packages` job runs [`dotnet list package --vulnerable`](https://learn.microsoft.com/dotnet/core/tools/dotnet-list-package) on every PR and fails on High/Critical findings. |
 | Source-ported OSS (Yoga / md4c / D3 / WinUIEx) | Upstream defect ported in by hand without notice | `ThirdPartyNoticeText.txt` lists each; `cgmanifest.json` registers them with Component Governance so upstream advisories surface internally. |
-| GitHub repo → NuGet publish | Compromised CI builds malicious package | `.github/workflows/release.yml` builds in `windows-latest` runner; BinSkim (PR #365) and CodeQL provide additional verification before publish. |
+| GitHub repo → NuGet publish | Compromised CI builds malicious package | The OneBranch official pipeline builds, signs, and publishes the packages to nuget.org behind an approval-gated release stage, then the same job creates the GitHub release from the same signed build output. Its GitHub service connection should be limited to Contents: write on this repository and authorized for that pipeline only. `.github/workflows/release.yml` has a read-only token, builds unsigned validation copies that stay workflow artifacts, and uses only GitHub-published actions. BinSkim (PR #365) and CodeQL provide additional verification. |
 | `GitHub.Copilot.SDK 1.0.22` transitive | Ships a third-party native `copilot.exe` runtime bundle (`runtimes/<rid>/native/`), downloaded at build time from the github/copilot-cli GitHub releases and SHA-256-verified against the release's `SHA256SUMS.txt`, without Control Flow Guard | Known; tracked under the BinSkim follow-up. Not Reactor-authored. The binary is only present in the `mur` CLI publish artifact, not in the framework NuGet. |
-| Developer-downloaded skill-kit zip | Tampering between Microsoft and developer | Authenticode signing of the zip is a known compliance gap; tracked under the SDL signing workstream. |
+| Developer-downloaded skill-kit zip | Tampering between Microsoft and developer | The kit on each GitHub release comes from the OneBranch official build, with Authenticode-signed `mur` binaries and installer script. The skill markdown, `mur`'s JSON config files and the zip container are unsigned (see [§7.3](#73-skill-kit-installer)). |
 
 ## 11. Known open items / questions for internal security review
 
-1. **Authenticode codesigning** of the NuGet package and `mur.exe` is not yet wired into `release.yml`. Recommendation needed on the signing posture for an experimental public NuGet (Microsoft Trusted Signing? per-release manual signing? defer until first stable?).
+1. **Unsigned assets on earlier releases, and no signed VSIX.** GitHub releases are now created by the OneBranch official pipeline from its signed build output. Releases made before that change still carry unsigned `.nupkg`, `.snupkg`, `reactor-skill-kit-<v>.zip` and `Reactor.VsExtension.vsix` assets built by GitHub Actions, until someone removes them (`gh release delete-asset <tag> <asset>`). The VSIX has no signed build, because OneBranch doesn't build it, so it isn't released at all.
 2. **`copilot.exe` BinSkim findings** (BA2008, no CFG) are upstream from `GitHub.Copilot.SDK`. Now scoped out of the BinSkim scan via the `runtimes/<rid>/native/` exclude in `release.yml`. Open question: should we also escalate upstream to the Copilot SDK team for a hardened build?
 3. **Continuous fuzzing.** A SharpFuzz harness for `MarkdownHtml.Render` / `Md4cParser` is in-tree (`tests/Reactor.Fuzz/`) with a smoke-test CI gate. Onboarding to a continuous-fuzzing service is the planned next step; open question is whether onboarding is required for the *experimental* release or can be deferred to first GA.
 4. **Devtools MCP authorization model.** Today: bearer token, full-tool access. Open question is whether the same-user-same-machine threat model below it (single-developer-machine, AI agent driving their own running app) needs anything beyond bearer auth (e.g., per-tool capability tokens) before broader adoption.

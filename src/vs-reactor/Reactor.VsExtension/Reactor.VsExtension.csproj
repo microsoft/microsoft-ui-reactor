@@ -4,8 +4,9 @@
       Azure DevOps / OneBranch guard. The governed OneBranch pipeline restores and
       builds Reactor.slnx against the internal-only NuGet feed and has no desktop VSIX
       tooling (VSSDK / vswhere / the VS extension-dev workload). The VSSDK packages this
-      project references are not on that feed, and the extension ships as a GitHub-built
-      VSIX (release.yml) — it is never published to nuget.org. So under TF_BUILD we
+      project references are not on that feed, and the VSIX is only built by GitHub
+      Actions (release.yml, as an unsigned workflow artifact) and locally — it is never
+      published to nuget.org. So under TF_BUILD we
       retarget to net10.0 and compile nothing, leaving GitHub Actions and local dev
       (which build the real net472 VSIX) completely untouched.
     -->

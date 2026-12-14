@@ -64,8 +64,11 @@ Structural VSIX for CI validation.
 ## CI behavior (GitHub vs. OneBranch)
 
 These projects are `Reactor.slnx` members, so a solution-wide build touches them — but they
-are `net472` VSSDK projects and the extension ships only as a `.vsix` via
-`.github/workflows/release.yml` (never to nuget.org). The internal **OneBranch** pipeline
+are `net472` VSSDK projects and the extension is never published to nuget.org.
+`.github/workflows/release.yml` builds the `.vsix` as an unsigned workflow artifact for
+reviewers. GitHub Releases carry only files the OneBranch official pipeline signs, and that
+pipeline doesn't build the VSIX, so today the only way to install it is to build it from
+source. The internal **OneBranch** pipeline
 restores the slnx in a feed-only container that lacks the VSSDK packages and desktop VSIX
 tooling, so the three csproj self-disable there using a guard on the Azure-DevOps-only variable
 `TF_BUILD`:

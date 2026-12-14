@@ -6,10 +6,13 @@ name: Package
 # Versions come from MinVer (see "Resolve version" step). Both PR and main
 # builds get the same MinVer-computed version; they differ by sha in build
 # metadata and by workflow run ID. Tag pushes (`v*`) get the tag's version
-# verbatim and additionally create a GitHub Release with the assets attached.
-# This is the interim distribution path described in
-# docs/specs/022-packaging-and-distribution.md §3 (Phase P0) while the
-# internal Microsoft NuGet feed is being plumbed through.
+# verbatim and also run the tag-only checks below.
+#
+# This workflow validates builds in public; it publishes nothing. Its outputs are
+# unsigned and stay workflow artifacts for reviewers. The OneBranch official
+# pipeline (build/pipelines/OneBranch.Official.Reactor.yml) builds and signs the
+# shipped packages, publishes them to nuget.org, and creates the GitHub Release
+# with the signed files attached.
 #
 # Both x64 and arm64 mur binaries are produced on every run so reviewers can
 # install either against a feature branch.
@@ -28,12 +31,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to pack (e.g. 0.1.0-preview.1). When dispatched manually, no Release is created.'
+        description: 'Version to pack (e.g. 0.1.0-preview.1).'
         required: true
         type: string
 
+# Read-only: this workflow never writes to the repository or creates releases.
 permissions:
-  contents: write   # required for creating Releases
+  contents: read
 
 # ─── Version strategy ───────────────────────────────────────────────────────
 # Versions come from MinVer (commit-height past the latest `v*` tag). Pattern:
@@ -48,7 +52,7 @@ permissions:
 # strictly increases as commits land. Bump to a new milestone by tagging the
 # next `v0.1.0-preview.N`; MinVer takes it from there.
 #
-# Tag pushes (`v*`) produce a clean version and create a GitHub Release.
+# Tag pushes (`v*`) produce a clean version and run the tag-only checks.
 # Pushes to main and PR builds get the same MinVer-computed version (they
 # differ by sha → unique workflow artifacts; the .nupkg filename may collide
 # across PR pushes from the same merge base, which is acceptable for
@@ -445,7 +449,7 @@ jobs:
           retention-days: 30
 
       # The whole-solution Release build, for tag releases only. CI (ci.yml) never runs on a tag,
-      # so this keeps a release gated on the same build its "Build solution" job runs. It comes
+      # so this checks the tagged commit with the same build its "Build solution" job runs. It comes
       # after the packs on purpose: packing after this build bundled an ARM64-only
       # Reactor.Wrappers.Abstractions.dll into the AnyCPU framework package, in all five Package
       # runs checked (2026-09) and in the nupkgs attached to the v0.1.0-preview.15 and
@@ -461,76 +465,3 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Restore failed (exit $LASTEXITCODE)." }
           dotnet build Reactor.slnx --no-restore --configuration Release
           if ($LASTEXITCODE -ne 0) { throw "Build failed (exit $LASTEXITCODE)." }
-
-      - name: Create GitHub Release
-        if: steps.version.outputs.is_tag == 'true'
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
-        with:
-          name: Reactor ${{ steps.version.outputs.version }}
-          tag_name: ${{ github.ref_name }}
-          draft: false
-          prerelease: ${{ contains(steps.version.outputs.version, '-') }}
-          generate_release_notes: true
-          files: |
-            artifacts/nupkg/*.nupkg
-            artifacts/nupkg/*.snupkg
-            artifacts/kit/*.zip
-            artifacts/vsix/Reactor.VsExtension.vsix
-          body: |
-            **Reactor ${{ steps.version.outputs.version }}**
-
-            > Interim distribution — see [spec 022](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/specs/022-packaging-and-distribution.md) for the rollout plan.
-
-            ## New in this release
-
-            `Reactor.VsExtension.vsix` — very rough, experimental live embedded preview for Visual Studio 2026. This is the roughest surface in the experimental Reactor repo; expect install friction, solution-load races, HWND/DPI edge cases, and breaking changes. Requires Windows 11 23H2+ and WinAppSDK 1.6+. See [VS extension guide](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/guide/vs-extension.md) or [src/vs-reactor/README.md](https://github.com/microsoft/microsoft-ui-reactor/blob/main/src/vs-reactor/README.md). Phase 1 dev distribution may be unsigned.
-
-            ## Five assets
-
-            ### `Microsoft.UI.Reactor.${{ steps.version.outputs.version }}.nupkg` — the framework
-
-            Drop into a folder and add a NuGet source pointing at it:
-
-            ```xml
-            <!-- nuget.config -->
-            <configuration>
-              <packageSources>
-                <add key="reactor-local" value="C:\path\to\folder\with\nupkg" />
-              </packageSources>
-            </configuration>
-            ```
-
-            Then in your `.csproj`:
-
-            ```xml
-            <PackageReference Include="Microsoft.UI.Reactor" Version="${{ steps.version.outputs.version }}" />
-            <PackageReference Include="Microsoft.UI.Reactor.Advanced" Version="${{ steps.version.outputs.version }}" />
-            ```
-
-            ### `Microsoft.UI.Reactor.Advanced.${{ steps.version.outputs.version }}.nupkg` — optional Win2D/advanced controls
-
-            Versioned in lock-step with the framework package.
-
-            ### `Microsoft.UI.Reactor.Devtools.${{ steps.version.outputs.version }}.nupkg` — optional devtools host (debug + VS preview)
-
-            Referenced by the scaffolded `dotnet new reactor` csproj in a
-            Debug-only `ItemGroup`, paired with `RuntimeHostConfigurationOption
-            Reactor.DevtoolsSupport=true`. Required to light up the right-click
-            devtools menu in Debug F5 launches and for the Reactor VS embedded
-            preview extension's embed-host activation. Versioned in lock-step
-            with the framework package.
-
-            ### `reactor-skill-kit-${{ steps.version.outputs.version }}.zip` — agent skill bundle + `mur` CLI
-
-            Extract, then run:
-
-            ```powershell
-            cd reactor
-            .\install-skill-kit.ps1
-            ```
-
-            Installs to `~/.claude/skills/reactor/` and adds `bin/<arch>` to your user PATH. After a new shell, `mur --version` should resolve.
-
-            ### `Reactor.VsExtension.vsix` — Visual Studio 2026 embedded preview
-
-            Double-click to install per-user, or install into the Experimental hive for smoke testing. This VSIX is intentionally rougher than the rest of the release assets and should be treated as an experimental feedback vehicle, not a stable workflow. See `src/vs-reactor/TESTING.md` before release promotion.

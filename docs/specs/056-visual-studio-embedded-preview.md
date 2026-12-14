@@ -1227,6 +1227,12 @@ of the Reactor packages (handled by the existing release pipeline in
 `.github/workflows/release.yml`; the VSIX is added as a fourth asset
 alongside the existing three NuGet/zip outputs).
 
+> **Update (2026-12):** GitHub Releases are now created by the OneBranch
+> official pipeline and carry only files it signed (see
+> [022's amendment](022-packaging-and-distribution.md)). `release.yml` no
+> longer attaches anything. OneBranch doesn't build the VSIX, so the VSIX is
+> not released until it does; users build it from source.
+
 ---
 
 ## §12 Debugging the extension
@@ -1432,6 +1438,7 @@ For Phase 1, ship the `.vsix` as a release asset on the GitHub release
 page alongside the existing NuGet packages and skill-kit zip. Update
 `.github/workflows/release.yml` to publish the VSIX as a fourth asset.
 Sign the VSIX using the existing release pipeline's signing cert.
+*(Superseded 2026-12: only the OneBranch pipeline attaches release assets; see §11.3.)*
 
 Phase 2 (later, gated on demand): publish to the VS Marketplace under the
 Reactor team's publisher account.

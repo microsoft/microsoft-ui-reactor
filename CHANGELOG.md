@@ -996,6 +996,16 @@ Conventions for contributors:
 
 ### Security
 
+- **GitHub Releases now carry the signed build (spec 022 amendment).** The OneBranch official
+  pipeline creates each GitHub Release right after the approved nuget.org publish and attaches the
+  signed `Microsoft.UI.Reactor`, `Advanced` and `Devtools` packages and
+  `reactor-skill-kit-<version>.zip`, whose `mur` binaries and installer script are signed.
+  GitHub Actions no longer creates releases: it used a third-party action to attach its own
+  unsigned builds. The Visual Studio extension VSIX is no longer attached, because the signed
+  pipeline doesn't build it yet; build it from source (see
+  [Extensions](docs/guide/vs-extension.md#install)). A tag build now also fails before publishing
+  when its package version, the tag and `<ReactorPublicVersion>` disagree.
+
 - **`PathIcon(...)` data is no longer interpolated into XAML.** It used to be spliced
   unescaped into a `<Geometry>` document passed to `XamlReader.Load`, so icon data could
   inject markup. It is now passed as a single value to WinUI's path-markup converter (see

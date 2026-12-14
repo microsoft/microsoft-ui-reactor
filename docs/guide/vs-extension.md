@@ -18,7 +18,7 @@ and to send feedback, not as your only way to run the app.
 |---|---|---|
 | Editor | Visual Studio 2026 (version 18.x) | VS Code 1.85 or later |
 | Preview | The real app window, embedded in a tool window. Mouse, keyboard, and focus work. | Screenshots of the app in a panel. It is not interactive. |
-| Get it | `Reactor.VsExtension.vsix` from GitHub Releases, or `bootstrap.ps1` | Run it from source in `src/vscode-reactor` |
+| Get it | Build it from a source checkout with `bootstrap.ps1` or `Build-Vsix.ps1` | Run it from source in `src/vscode-reactor` |
 | Starts the app with | `dotnet watch run --project <csproj> -- --devtools run --embed` | `dotnet watch run --project <csproj> -- --devtools run --vscode` |
 | Marketplace | Not listed | Not published |
 
@@ -50,16 +50,12 @@ inspect the accessibility tree, because it is the real WinUI window.
 
 ### Install
 
-Pick one of these:
+The extension is not published to the Visual Studio Marketplace, and GitHub
+releases don't include it: releases attach only files that Microsoft's release
+pipeline signs, and that pipeline doesn't build the extension yet. Build it
+from a source checkout in one of these ways:
 
 <!-- tabs -->
-
-#### From a release
-
-Download `Reactor.VsExtension.vsix` from
-[GitHub Releases](https://github.com/microsoft/microsoft-ui-reactor/releases),
-close Visual Studio, and double-click the file. It installs for your user
-account. The file may be unsigned, so Visual Studio can show a warning.
 
 #### With bootstrap.ps1
 

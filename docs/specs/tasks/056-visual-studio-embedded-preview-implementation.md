@@ -144,7 +144,9 @@ Derived from: [`docs/specs/056-visual-studio-embedded-preview.md`](../056-visual
     version) (spec §6, §11, §12).
 16. `.github/workflows/release.yml` ships `Reactor.VsExtension.vsix`
     as a release asset; signing handled by the existing pipeline
-    (spec §11.3, §14.3).
+    (spec §11.3, §14.3). *(Superseded 2026-12: only the OneBranch
+    pipeline attaches release assets, and it doesn't build the VSIX yet;
+    see spec §11.3.)*
 17. Full xunit + selftest + solution build green on Phase 1 exit.
 
 ---
@@ -790,6 +792,12 @@ green)
       the side nav.
 
 ### 1.15 Release packaging (spec §11.3, §14.3)
+
+> **Superseded (2026-12).** GitHub Releases now carry only files the
+> OneBranch official pipeline signed (spec §11.3). Don't add a
+> `release.yml` upload. Releasing the VSIX means building and signing it in
+> OneBranch, then adding it to the `GitHubRelease@1` assets in
+> `Production_PublishNuGet`.
 
 - [ ] `.github/workflows/release.yml`: add a step that picks up
       `bin/Release/Reactor.VsExtension.vsix` and uploads it as a

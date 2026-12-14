@@ -293,7 +293,7 @@ public sealed class VersionSingleSourceTests
         return string.Join("\n", lines[start..end]);
     }
 
-    static (string path, string text) ReadRepoFile(string repoRelativePath)
+    internal static (string path, string text) ReadRepoFile(string repoRelativePath)
     {
         var path = Path.Join(FindRepoRoot(), repoRelativePath);
         Assert.True(File.Exists(path), $"Expected '{path}' to exist; file moved or removed?");
