@@ -483,7 +483,7 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
             if (parameterName != "content")
                 return false;
             var args = list.Arguments;
-            var labeled = false;
+            bool stringHeader = false, elementHeader = false;
             for (var i = 0; i < args.Count; i++)
             {
                 var name = ParameterName(args[i], i, method);
@@ -492,15 +492,15 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
                 // A text-or-element slot's element form (`headerContent:`) wins over the string,
                 // so the Header the Toolkit sees is an element and the content stays unnamed.
                 if (name == labelParameter + "Content")
-                    return false;
+                    elementHeader = true;
                 // String-typed only: WCT's SettingsCard names its content from `Header is string`,
                 // so an element header (an icon, a TextBlock) leaves the content unnamed.
-                if (name == labelParameter
+                else if (name == labelParameter
                     && context.SemanticModel.GetTypeInfo(args[i].Expression, context.CancellationToken)
                         .Type?.SpecialType == SpecialType.System_String)
-                    labeled = true;
+                    stringHeader = true;
             }
-            return labeled && !HeaderOverriddenAfter(call);
+            return FinalHeaderIsString(call, stringHeader, elementHeader);
         }
 
         return ForwardsLabel(context, method.ReducedFrom ?? method.OriginalDefinition, parameterName, depth: 0);
@@ -631,15 +631,14 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// True when, after the settings factory call, the card ends up without the string header it
-    /// names its content from. Tracks the final <c>Header</c> and <c>HeaderContent</c> through
-    /// <c>with { ... }</c> initializers and the fluent <c>.Header(...)</c> /
-    /// <c>.HeaderContent(...)</c> calls, in order: a non-null element form wins over the string,
-    /// and a null <c>Header</c> removes it. A later call can restore either.
+    /// True when the card a settings factory call builds ends up with the string header it names
+    /// its content from. Starts from the factory's own <c>header</c> / <c>headerContent</c>
+    /// arguments, then follows <c>with { ... }</c> initializers and the fluent <c>.Header(...)</c> /
+    /// <c>.HeaderContent(...)</c> calls in order: a non-null element form wins over the string,
+    /// a null <c>Header</c> removes it, and a later call can restore either.
     /// </summary>
-    private static bool HeaderOverriddenAfter(InvocationExpressionSyntax call)
+    private static bool FinalHeaderIsString(InvocationExpressionSyntax call, bool stringHeader, bool elementHeader)
     {
-        bool stringHeader = true, elementHeader = false;
         SyntaxNode node = call;
         while (true)
         {
@@ -663,7 +662,7 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
                     node = fluent;
                     continue;
                 default:
-                    return !stringHeader || elementHeader;
+                    return stringHeader && !elementHeader;
             }
         }
 
