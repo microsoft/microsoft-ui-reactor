@@ -7,7 +7,7 @@ namespace Microsoft.UI.Reactor.Core.Internal;
 /// Bounded LRU cache, accessed under a lock. Used by
 /// <see cref="ApplicationPersistedScope"/> and
 /// <see cref="WindowPersistedScope"/> as their backing storage; spec 033 §2
-/// replaces the old refuse-on-full <see cref="PersistedStateCache"/> policy
+/// replaces the old refuse-on-full <c>PersistedStateCache</c> policy
 /// with eviction-on-full so later, hotter keys aren't starved by the first
 /// 4096 keys ever recorded.
 /// </summary>

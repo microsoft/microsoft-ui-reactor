@@ -70,7 +70,7 @@
         "src/Reactor/Core/ChildCollection.cs",
         "src/Reactor/Core/ElementFactory.cs",
         "src/Reactor/Core/ObservableTreeTracker.cs",
-        "src/Reactor/Core/PersistedStateCache.cs"
+        "src/Reactor/Core/ApplicationPersistedScope.cs"
       ],
       "description": "Core context, state management, and observable tracking \u2014 thread-safety boundaries"
     },
@@ -153,7 +153,7 @@
         "src/Reactor/Core/ElementPool.Generated.cs",
         "src/Reactor/Core/ElementFactory.cs",
         "src/Reactor/Core/ObservableTreeTracker.cs",
-        "src/Reactor/Core/PersistedStateCache.cs"
+        "src/Reactor/Core/ApplicationPersistedScope.cs"
       ],
       "description": "Context lifecycle, element pooling, observable dispose patterns"
     },
@@ -929,7 +929,7 @@
         "src/Reactor/Core/ChildCollection.cs",
         "src/Reactor/Core/ElementFactory.cs",
         "src/Reactor/Core/ObservableTreeTracker.cs",
-        "src/Reactor/Core/PersistedStateCache.cs",
+        "src/Reactor/Core/ApplicationPersistedScope.cs",
         "src/Reactor/Core/Theme.cs"
       ],
       "description": "Core context, state, and observable infrastructure"
