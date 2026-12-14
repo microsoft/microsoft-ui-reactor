@@ -596,7 +596,9 @@ Toolkit's `SettingsCard` does from a string `Header`. It changes nothing the gen
 `REACTOR_A11Y_003` analyzer reads it: a form field passed as the content of one of the record's own
 static factories is labeled while the label ends up a non-null string. A `{Label}Content` element
 (`headerContent:`), passed to the factory or set later with `with { ... }` or the fluent modifier,
-replaces the string and the field is reported again. `Content = "Body"` names a different content
+replaces the string and the field is reported again. `ElementLabel = "…"` names that element form
+when it isn't `{Label}Content` (a slot declared under another name with
+`[WrapElementSlot(..., TextProperty = ...)]`). `Content = "Body"` names a different content
 parameter, and names match without regard to case. Reactor's `FormField(content, label)` declares
 `[NamesContentFrom("label")]` the same way, so the analyzer knows no control by name.
 

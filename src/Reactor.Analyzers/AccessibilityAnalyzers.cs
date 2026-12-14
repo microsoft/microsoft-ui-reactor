@@ -494,7 +494,7 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
                     continue;
                 // A text-or-element slot's element form (`headerContent:`) wins over the string, so
                 // the container's label is an element and doesn't name the content.
-                if (string.Equals(name, declared.Label + "Content", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(name, declared.ElementLabel, StringComparison.OrdinalIgnoreCase))
                     elementLabel = true;
                 // String-typed only: an element label (an icon, a TextBlock) names nothing.
                 else if (string.Equals(name, declared.Label, StringComparison.OrdinalIgnoreCase)
@@ -502,7 +502,7 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
                         .Type?.SpecialType == SpecialType.System_String)
                     stringLabel = true;
             }
-            return FinalLabelIsString(call, declared.Label, stringLabel, elementLabel,
+            return FinalLabelIsString(call, declared.Label, declared.ElementLabel, stringLabel, elementLabel,
                 value => context.SemanticModel.GetTypeInfo(value, context.CancellationToken)
                     .Type?.SpecialType == SpecialType.System_String);
         }
@@ -637,12 +637,12 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
     /// <summary>
     /// True when the container a labeling factory call builds ends up with the string label it
     /// names its content from. Starts from the factory's own label arguments, then follows
-    /// <c>with { ... }</c> initializers and the fluent <c>.{Label}(...)</c> /
-    /// <c>.{Label}Content(...)</c> calls in order: a non-null element form wins over the string,
+    /// <c>with { ... }</c> initializers and the fluent modifiers for the label and its element form,
+    /// in order: a non-null element form wins over the string,
     /// a null or non-string label removes it, and a later call can restore either.
     /// </summary>
     private static bool FinalLabelIsString(
-        InvocationExpressionSyntax call, string label, bool stringLabel, bool elementLabel,
+        InvocationExpressionSyntax call, string label, string elementForm, bool stringLabel, bool elementLabel,
         Func<ExpressionSyntax, bool> isString)
     {
         SyntaxNode node = call;
@@ -674,7 +674,7 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
 
         void Apply(string member, ExpressionSyntax value)
         {
-            if (string.Equals(member, label + "Content", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(member, elementForm, StringComparison.OrdinalIgnoreCase))
                 elementLabel = !IsNullLiteral(value);
             else if (string.Equals(member, label, StringComparison.OrdinalIgnoreCase))
                 stringLabel = !IsNullLiteral(value) && isString(value);
@@ -688,7 +688,7 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
     /// generated wrapper's factory, such as a Community Toolkit <c>SettingsCard</c> wrapper declaring
     /// <c>[NamesContentFrom("Header")]</c>). Null when neither declares it.
     /// </summary>
-    private static (string Label, string Content)? ContentLabel(IMethodSymbol method)
+    private static (string Label, string Content, string ElementLabel)? ContentLabel(IMethodSymbol method)
     {
         var definition = method.ReducedFrom ?? method.OriginalDefinition;
         if (NamesContentFrom(definition.GetAttributes()) is { } onMethod)
@@ -699,7 +699,7 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
         return null;
     }
 
-    private static (string Label, string Content)? NamesContentFrom(ImmutableArray<AttributeData> attributes)
+    private static (string Label, string Content, string ElementLabel)? NamesContentFrom(ImmutableArray<AttributeData> attributes)
     {
         foreach (var attribute in attributes)
         {
@@ -709,12 +709,17 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
                 || attribute.ConstructorArguments[0].Value is not string { Length: > 0 } label)
                 continue;
             var content = "Content";
+            var elementLabel = label + "Content";
             foreach (var named in attribute.NamedArguments)
             {
-                if (named.Key == "Content" && named.Value.Value is string { Length: > 0 } value)
+                if (named.Value.Value is not string { Length: > 0 } value)
+                    continue;
+                if (named.Key == "Content")
                     content = value;
+                else if (named.Key == "ElementLabel")
+                    elementLabel = value;
             }
-            return (label, content);
+            return (label, content, elementLabel);
         }
         return null;
     }

@@ -313,9 +313,9 @@ namespace Microsoft.UI.Reactor.Wrappers
     /// <c>FormField(content, label)</c> declares <c>[NamesContentFrom("label")]</c>.</para>
     /// <para>The content counts as labeled only when the label is a non-null <c>string</c> and no
     /// element form replaces it. The analyzer reads the factory's <see cref="Label"/> and
-    /// <c>{Label}Content</c> arguments (the element form of a text-or-element slot, such as
-    /// <c>headerContent:</c>), then any later <c>with { ... }</c> or fluent <c>.{Label}(...)</c> /
-    /// <c>.{Label}Content(...)</c> on the result. Names match parameters and properties without regard to
+    /// <see cref="ElementLabel"/> arguments (the element form of a text-or-element slot, such as
+    /// <c>headerContent:</c>), then any later <c>with { ... }</c> or fluent modifier for either on the
+    /// result. Names match parameters and properties without regard to
     /// case. Declare it only when the control really does this: the analyzer takes the declaration on
     /// trust.</para></summary>
     [global::System.AttributeUsage(global::System.AttributeTargets.Class | global::System.AttributeTargets.Struct | global::System.AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
@@ -330,6 +330,12 @@ namespace Microsoft.UI.Reactor.Wrappers
 
         /// <summary>The content's parameter name. Defaults to <c>Content</c>.</summary>
         public string Content { get; set; } = "Content";
+
+        /// <summary>The parameter and property name of the label's element form, which replaces the
+        /// string when set (a text-or-element slot's element). Defaults to <c>{Label}Content</c>, the
+        /// name an inferred slot gets, such as <c>HeaderContent</c>. Set it when the slot is declared
+        /// under another name with <see cref="WrapElementSlotAttribute"/>.</summary>
+        public string? ElementLabel { get; set; }
     }
 
     /// <summary>Spec 058 §15 — projects an event's args into a <b>typed</b> <c>On{Event}</c> callback.
