@@ -6,8 +6,8 @@ namespace Microsoft.UI.Reactor.Hosting.Shell;
 
 /// <summary>
 /// Internal state for a window's thumbnail toolbar. Hidden behind
-/// <see cref="ReactorWindow.SetThumbnailToolbar(IReadOnlyList{ThumbnailToolbarButton})"/>
-/// / <see cref="ReactorWindow.ClearThumbnailToolbar"/>.
+/// <see cref="TaskbarItem.SetThumbnailToolbar(IReadOnlyList{ThumbnailToolbarButton})"/>
+/// / <see cref="TaskbarItem.ClearThumbnailToolbar"/>.
 /// </summary>
 internal sealed class ThumbnailToolbarState
 {
@@ -116,7 +116,11 @@ internal sealed class ThumbnailToolbarState
         FreeIcons(_hIcons);
         _hIcons.Clear();
         _hIcons.AddRange(newIcons);
+        AdoptSlots(buttons);
+    }
 
+    private void AdoptSlots(IReadOnlyList<ThumbnailToolbarButton> buttons)
+    {
         _slots.Clear();
         _idToSlot.Clear();
         for (int i = 0; i < buttons.Count; i++)
@@ -126,6 +130,16 @@ internal sealed class ThumbnailToolbarState
             _idToSlot[b.Id] = i;
         }
     }
+
+    /// <summary>True once the shell has accepted a button set for this window.</summary>
+    internal bool IsInitialized => _initialized;
+
+    /// <summary>
+    /// Test-only (InternalsVisibleTo Reactor.AppTests.Host): fills the click map without
+    /// the shell, so click routing can be checked on a machine whose shell rejects
+    /// <c>ThumbBarAddButtons</c>.
+    /// </summary>
+    internal void SeedSlotsForTest(IReadOnlyList<ThumbnailToolbarButton> buttons) => AdoptSlots(buttons);
 
     /// <summary>WM_COMMAND dispatch — returns true if the id matched a slot.</summary>
     public bool TryDispatchClick(uint slot)
