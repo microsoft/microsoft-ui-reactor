@@ -77,7 +77,7 @@ the thumb returns to the parent's value. The other endpoint's callback count mus
 not increase.
 
 **Keyboard control is not supported by this mapping.** In the pinned Toolkit
-`8.3.260402-preview2`, the [thumb key handlers](https://github.com/CommunityToolkit/Windows/blob/39c45efed2601b22170b9f6258c9cbe7e51031d1/components/RangeSelector/src/RangeSelector.Input.Key.cs)
+`8.3.261208`, the [thumb key handlers](https://github.com/CommunityToolkit/Windows/blob/32904d10b9718a0f68bf2468465793c89a153088/components/RangeSelector/src/RangeSelector.Input.Key.cs)
 write `RangeStart`/`RangeEnd` without raising `ValueChanged`. Arrow keys can
 therefore move the native thumbs without updating the parent or callback counts.
 A later parent update reasserts the supplied values, but rejection is not immediate.
