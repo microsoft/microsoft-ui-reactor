@@ -958,7 +958,8 @@ binding) are deferred to a follow-up pass.
   OnContentFloating/OnContentFloated). The P1 wrapper assemblies
   (`Reactor.Docking.Xaml`) suppress the obsolete warning at file
   scope while they continue to bridge the interface for source
-  compat. Removal lands one release after Phase 2 ships.
+  compat. Removal lands one release after Phase 2 ships. Removed
+  before stable (issue #1819).
 - [x] **No `+=` accumulation** — each render passes a fresh delegate;
   the reconciler holds only the current one (spec §8.10 memory).
   By construction: `DockManager` is a record with init-only Action

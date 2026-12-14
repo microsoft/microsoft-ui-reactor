@@ -396,6 +396,13 @@ Conventions for contributors:
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
 
+- **`IDockBehavior` and `DockManager.Behavior` are removed (spec 045 §5.3.5, issue #1819).** Both
+  were `[Obsolete]` since docking Phase 2, and the docking host never called the interface, so
+  setting `Behavior` had no effect. Move the handlers to the per-event props on `DockManager`.
+  `OnDocked(src, target)` becomes `OnContentDocked = e => …` with `e.Content` and `e.Target`, and
+  `OnFloating(content)` becomes `OnContentFloated` (or `OnContentFloating`, which can cancel the
+  tear-out) with `e.Content`.
+
 - **`Redraw` is removed from `ChartHandle<T>`, `PieChartHandle<T>` and `TreeChartHandle`
   (issue #1819).** It has been `[Obsolete]` and empty since charts became native element
   trees, so calling it already did nothing. Delete the call and update the chart through
