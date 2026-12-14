@@ -512,9 +512,11 @@ converted properties stay source-compatible for string, null and positional call
 any other value (a boxed number, or an `Element` that never mounted) stop compiling, which is the
 footgun the change removes, and so does a string passed to an element-only `Content`; `ObjectPropertyMode.Value` or `[WrapOneWay]` restores the old shape.
 
-A DP-backed slot reads its control property through `GetValue(dp)`, not the typed getter: after
-`ClearValue`, the Toolkit style's `SettingsCard.ActionIcon` is a glyph `string`, which the
-`IconElement` getter throws on (`InferredSlots_BareSettingsCard` selftest).
+A DP-backed slot reads its control property through `GetValue(dp)`, not the typed getter, because
+the effective value can be one the getter cannot return: Toolkit `8.3.260402-preview2` defaulted
+`SettingsCard.ActionIcon` to a glyph `string`, which the `IconElement` getter throws on after
+`ClearValue` (`InferredSlots_StringDefaultIcon` selftest). Toolkit `8.3.261208` sets a `FontIcon`
+chevron in the constructor instead, which the slot restores on release (`InferredSlots_BareSettingsCard`).
 
 ### §8.5 Reactor `Command` on `ButtonBase`-derived controls (issue #1793)
 
