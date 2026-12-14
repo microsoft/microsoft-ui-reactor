@@ -163,13 +163,11 @@ Conventions for contributors:
 
 ### Changed
 
-- **`mur loc translate` no longer names countries or regions in its AI prompt (spec 005 §10.2,
-  1CS Global Readiness).** The Spanish and Portuguese hints now ask for the spelling, vocabulary
-  and forms of address conventional for the target locale tag instead of naming Latin America,
-  Castile, Brazil or Europe, so they no longer prescribe `vosotros` or a formal `você` register.
-  The Chinese hint now picks the script from
-  the tag's `Hans`/`Hant` script subtag and otherwise defers to the tag instead of naming Taiwan
-  or the PRC. A `zh-Hant`/`zh-HK` target no longer gets a Simplified Chinese hint.
+- **`mur loc translate` leaves regional conventions to the target locale tag (spec 005 §10.2).**
+  The Spanish and Portuguese prompt hints now ask for the spelling, vocabulary and forms of
+  address conventional for the target locale instead of prescribing a variant, and the Chinese
+  hint picks the script only from a `Hans`/`Hant` script subtag. A `zh-Hant`/`zh-HK` target no
+  longer gets a Simplified Chinese hint.
 
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
