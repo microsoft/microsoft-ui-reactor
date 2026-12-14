@@ -26,23 +26,31 @@ production endpoint and ships with three hard gates:
    `localhost:{port}` gets `421`, which blocks DNS rebinding.
 3. **Per-launch bearer token.** `DevtoolsMcpServer` and `PreviewCaptureServer`
    each generate a 256-bit random token (`RandomNumberGenerator`) per launch.
-   Every request must carry `Authorization: Bearer <token>`, compared in
+   Every request except a CORS preflight (`OPTIONS`, answered `204` before
+   the check) must carry `Authorization: Bearer <token>`, compared in
    constant time, or it gets `401`. The MCP token is published in the
-   project lockfile under `%TEMP%\reactor-devtools\` (`LockfileRegistry`);
-   the capture token is printed on stdout as `CAPTURE_TOKEN=`. A request
-   with an `Origin` header that is not loopback or `vscode-webview://` gets
-   `403`, and MCP calls must be `POST` with `Content-Type: application/json`
-   (`415` otherwise), which a browser form cannot send. Bodies are capped,
+   project lockfile under `%TEMP%\reactor-devtools\` (`LockfileRegistry`,
+   written with the directory's inherited ACL);
+   the capture token is printed on stdout as `CAPTURE_TOKEN=`. The capture
+   server answers `403` to any request whose `Origin` is not loopback or
+   `vscode-webview://`; the MCP server applies the same `Origin` check to
+   `POST /mcp` tool calls, which must also carry
+   `Content-Type: application/json` (`415` otherwise), a request a browser
+   form cannot send. An authenticated `GET /mcp` (the schema document) is
+   not `Origin`-checked. Bodies are capped,
    dispatch is limited to 16 concurrent requests (`503` past that), and
-   HTTP.sys timeouts are 10–15 s. The stdio transport has no port and no
-   token; its trust comes from the parent process that owns the pipe.
+   HTTP.sys timeouts are 10–15 s. The stdio transport opens no port and never
+   checks the token; its trust comes from the parent process that owns the
+   pipe. `--vscode` / `--embed` still start the token-gated capture server.
 
 ### Caveat: same-user processes can connect
 
-The token keeps out web pages, other machines, and other users' processes.
-It does **not** keep out processes running as the same Windows user: they can
+The token keeps out web pages and other machines. It does **not** keep out
+processes running as the same Windows user, or an administrator: they can
 read the lockfile in that user's temp directory, or the app's stdout, and
-then call every registered tool. That is acceptable for the dev-inner-loop
+then call every registered tool. Other users are kept out only because
+`%TEMP%` and the app's stdout are private to the user by default; nothing in
+the devtools code restricts the lockfile further. That is acceptable for the dev-inner-loop
 use case (a human running `mur devtools` with an agent in the same terminal
 session), but it means:
 

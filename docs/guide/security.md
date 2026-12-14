@@ -13,7 +13,7 @@ your app passes to Reactor.
 | Area | What to do |
 |---|---|
 | [Devtools](#keep-devtools-out-of-shipped-builds) | Reference `Microsoft.UI.Reactor.Devtools` in Debug builds only. Don't distribute a Debug build, or a build made with `-p:ReactorDiagnostics=true`. |
-| [Render errors](#decide-what-users-see-when-a-render-fails) | Set a `RenderErrorHandler`, and keep exception details out of the element it returns. |
+| [Render errors](#decide-what-users-see-when-a-render-fails) | Set a `RenderErrorHandler` that always returns an element, and keep exception details out of it. |
 | [Markdown](#treat-markdown-from-outside-the-app-as-untrusted) | Keep the default HTML handling, and decide whether remote images may load. |
 | [Localized strings](#localized-strings-are-trusted-content) | Review `.resw` files like code. Pass user data as message arguments. |
 | [Packages](#get-packages-from-nugetorg) | Install Reactor from nuget.org. |
@@ -51,8 +51,9 @@ Devtools turn on only when all three of these are true:
    package turns it on in Debug builds and off in every other configuration.
    With the switch off, devtools can't start, and a trimmed or Native AOT
    build removes their code.
-3. The app is started with a `--devtools` argument. Without the package or
-   the switch, that argument prints an error and the app exits with code 2.
+3. The app is started with a `--devtools` argument, or the older `--preview`
+   argument it replaces. Without the package or the switch, that argument
+   prints an error and the app exits with code 2.
 
 Keep the package in a Debug-only `ItemGroup`:
 
@@ -75,24 +76,27 @@ While a devtools session runs, its servers have these defenses:
 | Defense | What it does |
 |---|---|
 | Loopback only | The servers listen on `http://127.0.0.1:<port>/`, so other machines can't reach them. |
-| Per-launch token | Each launch creates a random 256-bit token. Every request must send it as `Authorization: Bearer <token>`, or it gets `401`. The comparison runs in constant time. |
+| Per-launch token | Each launch creates a random 256-bit token. Every request except a CORS preflight (`OPTIONS`) must send it as `Authorization: Bearer <token>`, or it gets `401`. The comparison runs in constant time. |
 | Host check | A request whose `Host` header isn't `127.0.0.1:<port>` or `localhost:<port>` gets `421`. This blocks DNS rebinding from a web page. |
-| Origin check | A request with an `Origin` header that isn't a loopback or VS Code webview origin gets `403`. MCP calls must also be `POST` with `Content-Type: application/json`, which a plain web form can't send. |
+| Origin check | A request from a browser `Origin` that isn't loopback or a VS Code webview gets `403`. On the MCP server this applies to tool calls, which must also be `POST` with `Content-Type: application/json`, a request a plain web form can't send. |
 | Limits | Request bodies are capped, at most 16 requests are handled at once, and slow connections time out after 10 to 15 seconds. |
 
 The MCP token is written, with the endpoint, to a lock file under
 `%TEMP%\reactor-devtools\`. The preview server prints its token on the app's
 standard output. That is how `mur devtools` and the editor extensions find
-them. With `--mcp-transport stdio` there is no port and no token. Only the
-process that started the app can talk to it.
+them. With `--mcp-transport stdio` the MCP server opens no port, and only the
+process that started the app can send it tool calls. The editor-extension
+modes (`--vscode` and `--embed`) still start the preview server on loopback,
+with its own token.
 
-> **Caveat:** The token protects the servers from web pages and from other users' processes.
-> It does not protect them from programs running under your own Windows account,
-> because those can read the lock file or the app's output. While a session runs,
-> treat it as giving full control of the app to anything running as you. Don't
-> run devtools next to code you don't trust, and don't expose the port beyond
-> loopback with a reverse proxy, an SSH remote forward or a container port
-> published on `0.0.0.0`.
+> **Caveat:** The token keeps out web pages. It doesn't keep out programs running under your
+> own Windows account, or an administrator, because they can read the lock file
+> in your `%TEMP%` folder or the app's output. Other users can't read them as
+> long as `%TEMP%` and the app's output stay private to you, which is the Windows
+> default. While a session runs, treat it as giving full control of the app to
+> anything running as you. Don't run devtools next to code you don't trust, and
+> don't expose the port beyond loopback with a reverse proxy, an SSH remote
+> forward or a container port published on `0.0.0.0`.
 
 The same build switch gates inspector diagnostics. In a process started with
 `REACTOR_DIAGNOSTICS=1`, Reactor writes each control's source location,
@@ -110,10 +114,12 @@ receives the exception, the failing component's name and where the failure
 happened, and returns the element to show.
 
 In a build you ship, log the exception from the handler and show users a
-generic message. Don't put the exception message or stack trace in the element
-you return. They can contain file paths, data the app was working on, or
-details about your code. If the handler itself throws, Reactor shows a short
-message with no exception details.
+generic message. Return an element in every case: a handler that returns
+`null` keeps Reactor's built-in fallback, which is meant for developers and
+can include exception details. Don't put the exception message or stack trace
+in the element you return either. They can contain file paths, data the app
+was working on, or details about your code. If the handler itself throws,
+Reactor shows a short message with no exception details.
 
 [Advanced patterns](advanced.md#app-wide-render-error-handling) shows how to
 set the handler, and the
@@ -157,9 +163,9 @@ With `RichMessage`, the message pattern also decides which of your tag
 factories run and what text each one receives. Treat that text as text to
 display. Never use it as a URL, a file path or a command.
 
-Put user data in message arguments, never in the pattern. Reactor escapes
-`<`, `>` and `&` in string arguments to `RichMessage`, so an argument can't
-create a tag. It also removes bidirectional override and isolate characters
+Put user data in message arguments, never in the pattern. `RichMessage`
+treats a string argument as text: `<`, `>` and `&` in it show as typed and
+can't create a tag. Reactor also removes bidirectional override and isolate
 (U+202A to U+202E and U+2066 to U+2069) from every formatted message, so text
 can't be made to display in a misleading order. See
 [Localization](localization.md) for the localization APIs.

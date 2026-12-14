@@ -120,6 +120,7 @@ public sealed class IntlAccessor
         }
 
         string formatted;
+        bool argsEscaped = false;
         try
         {
             if (args is null)
@@ -132,6 +133,7 @@ public sealed class IntlAccessor
                 // developer-supplied factory.
                 var escaped = EscapeForRichTags(args);
                 formatted = _messageCache.Format(Locale, pattern, escaped);
+                argsEscaped = true;
             }
         }
         catch (Exception ex)
@@ -145,9 +147,9 @@ public sealed class IntlAccessor
             formatted = PseudoLocalizer.Transform(formatted);
 
         if (tags is null || tags.Count == 0)
-            return TextBlock(formatted);
+            return TextBlock(argsEscaped ? UnescapeRichText(formatted) : formatted);
 
-        return ParseRichText(formatted, tags);
+        return ParseRichText(formatted, tags, argsEscaped);
     }
 
     /// <summary>
@@ -293,21 +295,24 @@ public sealed class IntlAccessor
     // Matches <tagName>content</tagName> — non-greedy, no nesting.
     private static readonly Regex TagPattern = new(@"<(\w+)>(.*?)</\1>", RegexOptions.Compiled | RegexOptions.Singleline);
 
-    private static Element ParseRichText(string formatted, Dictionary<string, Func<string, Element>> tags)
+    private static Element ParseRichText(string formatted, Dictionary<string, Func<string, Element>> tags, bool unescape)
     {
         var elements = new List<Element>();
         int lastIndex = 0;
+
+        // Escaped args are decoded only after the tags are split, so an arg can't form a tag.
+        string Text(string segment) => unescape ? UnescapeRichText(segment) : segment;
 
         foreach (Match match in TagPattern.Matches(formatted))
         {
             // Add plain text before this tag
             if (match.Index > lastIndex)
             {
-                elements.Add(TextBlock(formatted[lastIndex..match.Index]));
+                elements.Add(TextBlock(Text(formatted[lastIndex..match.Index])));
             }
 
             var tagName = match.Groups[1].Value;
-            var tagContent = match.Groups[2].Value;
+            var tagContent = Text(match.Groups[2].Value);
 
             if (tags.TryGetValue(tagName, out var factory))
             {
@@ -325,7 +330,7 @@ public sealed class IntlAccessor
         // Add trailing plain text
         if (lastIndex < formatted.Length)
         {
-            elements.Add(TextBlock(formatted[lastIndex..]));
+            elements.Add(TextBlock(Text(formatted[lastIndex..])));
         }
 
         // Single element: return it directly. Multiple: wrap in GroupElement.
@@ -444,6 +449,28 @@ public sealed class IntlAccessor
                 : v;
         }
         return escaped;
+    }
+
+    /// <summary>
+    /// Reverses <see cref="EscapeForRichTags"/> in one pass, so <c>&amp;amp;lt;</c> decodes to
+    /// <c>&amp;lt;</c> rather than <c>&lt;</c>.
+    /// </summary>
+    private static string UnescapeRichText(string text)
+    {
+        if (text.IndexOf('&') < 0) return text;
+        var sb = new global::System.Text.StringBuilder(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '&')
+            {
+                var rest = text.AsSpan(i);
+                if (rest.StartsWith("&amp;", StringComparison.Ordinal)) { sb.Append('&'); i += 4; continue; }
+                if (rest.StartsWith("&lt;", StringComparison.Ordinal)) { sb.Append('<'); i += 3; continue; }
+                if (rest.StartsWith("&gt;", StringComparison.Ordinal)) { sb.Append('>'); i += 3; continue; }
+            }
+            sb.Append(text[i]);
+        }
+        return sb.ToString();
     }
 
     /// <summary>

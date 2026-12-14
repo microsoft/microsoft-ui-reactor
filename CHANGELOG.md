@@ -217,8 +217,9 @@ Conventions for contributors:
   `Microsoft.UI.Reactor.Devtools` and the `Reactor.DevtoolsSupport` switch out of shipped builds
   and how the devtools servers are protected, setting a `RenderErrorHandler`, rendering untrusted
   Markdown, treating `.resw` strings as trusted content, getting signed packages from nuget.org,
-  and reporting vulnerabilities through `SECURITY.md` (threat model,
-  [docs/security/threat-model.md](docs/security/threat-model.md)).
+  and reporting vulnerabilities through `SECURITY.md`. The Devtools and Packaging pages link to it,
+  and the [threat model](docs/security/threat-model.md) now records that the nuget.org packages
+  are signed by the Official release pipeline.
 
 ### Changed
 
@@ -776,6 +777,11 @@ Conventions for contributors:
   `Origin` headers, and listen on `127.0.0.1` only. The readme and `INTERNALS.md` now say so, and
   say that processes running as the same Windows user can still read the token
   ([threat model §6](docs/security/threat-model.md#6-trust-boundaries)).
+
+- **`RichMessage` shows `&`, `<` and `>` in string arguments as typed.** Arguments are escaped so
+  they can't create a tag, but the escapes were never decoded, so a name like `A & B` showed as
+  `A &amp; B`. Reactor now decodes them after the tags are split, so arguments still can't form a
+  tag (TASK-053).
 
 - **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
   (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the
