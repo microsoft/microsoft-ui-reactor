@@ -184,6 +184,38 @@ public class RichMessageTests
     }
 
     [Fact]
+    public void RichMessage_PatternEntityText_IsNotDecoded()
+    {
+        var provider = new InMemoryResourceProvider()
+            .Add("en-US", "Common", "Literal", "Type &lt;b&gt; for {what}");
+
+        var t = CreateAccessor("en-US", provider);
+        var key = new MessageKey("Common", "Literal");
+        var result = t.RichMessage(key, args: new Dictionary<string, object> { ["what"] = "bold" });
+
+        Assert.Equal("Type &lt;b&gt; for bold", Assert.IsType<TextBlockElement>(result).Content);
+    }
+
+    [Fact]
+    public void RichMessage_PseudoLocalized_ArgMarkupStaysText()
+    {
+        var provider = new InMemoryResourceProvider()
+            .Add("en-US", "Profile", "From", "From {name}");
+
+        var boldCalls = 0;
+        var t = new IntlAccessor("en-US", provider, new MessageCache(), "en-US", pseudoLocalize: true);
+        var result = t.RichMessage(new MessageKey("Profile", "From"),
+            args: new Dictionary<string, object> { ["name"] = "<bold>x</bold>" },
+            tags: new() { ["bold"] = text => { boldCalls++; return new TextBlockElement(text); } });
+
+        var content = Assert.IsType<TextBlockElement>(result).Content;
+        Assert.Equal(0, boldCalls);
+        Assert.Contains('<', content);
+        Assert.Contains('>', content);
+        Assert.DoesNotContain('\uFDD0', content);
+    }
+
+    [Fact]
     public void Message_And_RichMessage_StripBidiControlCharacters()
     {
         var provider = new InMemoryResourceProvider()

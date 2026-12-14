@@ -27,13 +27,15 @@ production endpoint and ships with three hard gates:
 3. **Per-launch bearer token.** `DevtoolsMcpServer` and `PreviewCaptureServer`
    each generate a 256-bit random token (`RandomNumberGenerator`) per launch.
    Every request except a CORS preflight (`OPTIONS`, answered `204` before
-   the check) must carry `Authorization: Bearer <token>`, compared in
+   the check) or, on the MCP server, a path other than `/mcp` (`404`) must
+   carry `Authorization: Bearer <token>`, compared in
    constant time, or it gets `401`. The MCP token is published in the
    project lockfile under `%TEMP%\reactor-devtools\` (`LockfileRegistry`,
    written with the directory's inherited ACL);
    the capture token is printed on stdout as `CAPTURE_TOKEN=`. The capture
-   server answers `403` to any request whose `Origin` is not loopback or
-   `vscode-webview://`; the MCP server applies the same `Origin` check to
+   server answers `403` to any non-preflight request whose `Origin` is not
+   loopback or `vscode-webview://`, and gives a preflight from such an origin
+   no CORS approval; the MCP server applies the same `Origin` check to
    `POST /mcp` tool calls, which must also carry
    `Content-Type: application/json` (`415` otherwise), a request a browser
    form cannot send. An authenticated `GET /mcp` (the schema document) is

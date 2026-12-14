@@ -778,10 +778,11 @@ Conventions for contributors:
   say that processes running as the same Windows user can still read the token
   ([threat model §6](docs/security/threat-model.md#6-trust-boundaries)).
 
-- **`RichMessage` shows `&`, `<` and `>` in string arguments as typed.** Arguments are escaped so
-  they can't create a tag, but the escapes were never decoded, so a name like `A & B` showed as
-  `A &amp; B`. Reactor now decodes them after the tags are split, so arguments still can't form a
-  tag (TASK-053).
+- **`RichMessage` shows `<` and `>` in string arguments as typed, and no longer turns `&` into
+  `&amp;`.** Arguments were HTML-escaped so they couldn't create a tag, but the escapes were
+  never decoded, so a name like `A & B` showed as `A &amp; B`. Reactor now masks only `<` and `>`
+  in arguments and restores them after the tags are split, so arguments still can't form a tag,
+  and entity text written in the pattern is left as written (TASK-053).
 
 - **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
   (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the

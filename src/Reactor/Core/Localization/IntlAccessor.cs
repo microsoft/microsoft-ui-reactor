@@ -120,20 +120,18 @@ public sealed class IntlAccessor
         }
 
         string formatted;
-        bool argsEscaped = false;
         try
         {
             if (args is null)
                 formatted = _messageCache.Format(Locale, pattern);
             else
             {
-                // SECURITY (TASK-053): escape `<`, `>`, `&` in arg values
-                // BEFORE formatting so a translator-controlled arg can't
-                // mint a `<link>` tag that ParseRichText would dispatch to a
+                // SECURITY (TASK-053): mask `<` and `>` in arg values BEFORE
+                // formatting so a translator-controlled arg can't mint a
+                // `<link>` tag that ParseRichText would dispatch to a
                 // developer-supplied factory.
                 var escaped = EscapeForRichTags(args);
                 formatted = _messageCache.Format(Locale, pattern, escaped);
-                argsEscaped = true;
             }
         }
         catch (Exception ex)
@@ -147,9 +145,9 @@ public sealed class IntlAccessor
             formatted = PseudoLocalizer.Transform(formatted);
 
         if (tags is null || tags.Count == 0)
-            return TextBlock(argsEscaped ? UnescapeRichText(formatted) : formatted);
+            return TextBlock(UnescapeRichText(formatted));
 
-        return ParseRichText(formatted, tags, argsEscaped);
+        return ParseRichText(formatted, tags);
     }
 
     /// <summary>
@@ -295,24 +293,22 @@ public sealed class IntlAccessor
     // Matches <tagName>content</tagName> — non-greedy, no nesting.
     private static readonly Regex TagPattern = new(@"<(\w+)>(.*?)</\1>", RegexOptions.Compiled | RegexOptions.Singleline);
 
-    private static Element ParseRichText(string formatted, Dictionary<string, Func<string, Element>> tags, bool unescape)
+    private static Element ParseRichText(string formatted, Dictionary<string, Func<string, Element>> tags)
     {
         var elements = new List<Element>();
         int lastIndex = 0;
-
-        // Escaped args are decoded only after the tags are split, so an arg can't form a tag.
-        string Text(string segment) => unescape ? UnescapeRichText(segment) : segment;
 
         foreach (Match match in TagPattern.Matches(formatted))
         {
             // Add plain text before this tag
             if (match.Index > lastIndex)
             {
-                elements.Add(TextBlock(Text(formatted[lastIndex..match.Index])));
+                elements.Add(TextBlock(UnescapeRichText(formatted[lastIndex..match.Index])));
             }
 
             var tagName = match.Groups[1].Value;
-            var tagContent = Text(match.Groups[2].Value);
+            // Masked args are restored only now, after the tags are split, so an arg cannot form a tag.
+            var tagContent = UnescapeRichText(match.Groups[2].Value);
 
             if (tags.TryGetValue(tagName, out var factory))
             {
@@ -330,7 +326,7 @@ public sealed class IntlAccessor
         // Add trailing plain text
         if (lastIndex < formatted.Length)
         {
-            elements.Add(TextBlock(Text(formatted[lastIndex..])));
+            elements.Add(TextBlock(UnescapeRichText(formatted[lastIndex..])));
         }
 
         // Single element: return it directly. Multiple: wrap in GroupElement.
@@ -435,9 +431,9 @@ public sealed class IntlAccessor
     }
 
     /// <summary>
-    /// HTML-escapes string-valued args before they are substituted into a
-    /// pattern that the <c>RichMessage</c> overloads will tag-parse. TASK-053.
-    /// Non-string values pass through untouched.
+    /// Replaces <c>&lt;</c> and <c>&gt;</c> in string-valued args with Unicode noncharacters before
+    /// they are substituted into a pattern that the <c>RichMessage</c> overloads will tag-parse, so
+    /// an arg can't form a tag. TASK-053. Non-string values pass through untouched.
     /// </summary>
     private static IDictionary<string, object> EscapeForRichTags(IDictionary<string, object> args)
     {
@@ -445,33 +441,20 @@ public sealed class IntlAccessor
         foreach (var (k, v) in args)
         {
             escaped[k] = v is string s
-                ? s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
+                ? s.Replace('<', RichTagOpenMarker).Replace('>', RichTagCloseMarker)
                 : v;
         }
         return escaped;
     }
 
-    /// <summary>
-    /// Reverses <see cref="EscapeForRichTags"/> in one pass, so <c>&amp;amp;lt;</c> decodes to
-    /// <c>&amp;lt;</c> rather than <c>&lt;</c>.
-    /// </summary>
-    private static string UnescapeRichText(string text)
-    {
-        if (text.IndexOf('&') < 0) return text;
-        var sb = new global::System.Text.StringBuilder(text.Length);
-        for (int i = 0; i < text.Length; i++)
-        {
-            if (text[i] == '&')
-            {
-                var rest = text.AsSpan(i);
-                if (rest.StartsWith("&amp;", StringComparison.Ordinal)) { sb.Append('&'); i += 4; continue; }
-                if (rest.StartsWith("&lt;", StringComparison.Ordinal)) { sb.Append('<'); i += 3; continue; }
-                if (rest.StartsWith("&gt;", StringComparison.Ordinal)) { sb.Append('>'); i += 3; continue; }
-            }
-            sb.Append(text[i]);
-        }
-        return sb.ToString();
-    }
+    // Noncharacters (U+FDD0, U+FDD1) are never interchanged text, so no pattern or locale
+    // transform produces them; the pseudo-localizer leaves them alone too.
+    private const char RichTagOpenMarker = '\uFDD0';
+    private const char RichTagCloseMarker = '\uFDD1';
+
+    /// <summary>Reverses <see cref="EscapeForRichTags"/> once the tags have been split.</summary>
+    private static string UnescapeRichText(string text) =>
+        text.Replace(RichTagOpenMarker, '<').Replace(RichTagCloseMarker, '>');
 
     /// <summary>
     /// Gets the locale-appropriate "and" conjunction word.

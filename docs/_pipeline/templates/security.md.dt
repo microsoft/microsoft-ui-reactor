@@ -90,9 +90,9 @@ While a devtools session runs, its servers have these defenses:
 | Defense | What it does |
 |---|---|
 | Loopback only | The servers listen on `http://127.0.0.1:<port>/`, so other machines can't reach them. |
-| Per-launch token | Each launch creates a random 256-bit token. Every request except a CORS preflight (`OPTIONS`) must send it as `Authorization: Bearer <token>`, or it gets `401`. The comparison runs in constant time. |
+| Per-launch token | Each launch creates a random 256-bit token. Every request to a server endpoint must send it as `Authorization: Bearer <token>`, or it gets `401`. Only CORS preflights (`OPTIONS`) and, on the MCP server, paths other than `/mcp` are answered without it, and they return no data. The comparison runs in constant time. |
 | Host check | A request whose `Host` header isn't `127.0.0.1:<port>` or `localhost:<port>` gets `421`. This blocks DNS rebinding from a web page. |
-| Origin check | A request from a browser `Origin` that isn't loopback or a VS Code webview gets `403`. On the MCP server this applies to tool calls, which must also be `POST` with `Content-Type: application/json`, a request a plain web form can't send. |
+| Origin check | A request from a browser `Origin` that isn't loopback or a VS Code webview gets `403` from the preview server, and a preflight from one gets no CORS approval. On the MCP server the check applies to tool calls, which must also be `POST` with `Content-Type: application/json`, a request a plain web form can't send. |
 | Limits | Request bodies are capped, at most 16 requests are handled at once, and slow connections time out after 10 to 15 seconds. |
 
 The MCP token is written, with the endpoint, to a lock file under
@@ -161,8 +161,10 @@ run. When the text comes from users, the network or another app:
   `MarkdownOptions.Image` to block or replace remote images if that matters
   for your content.
 - **Large input throws.** Input over `MarkdownOptions.MaxInputBytes` (4 MiB by
-  default) throws an `ArgumentException`. Check the size first, or wrap the
-  element in an `ErrorBoundary`.
+  default) throws an `ArgumentException` as soon as `Markdown(...)` is called.
+  Check the size before you call it. An `ErrorBoundary` only catches it when
+  `Markdown(...)` is called inside a child component rendered under the
+  boundary.
 
 See [Markdown](text-and-media.md#markdown-reactor-original) for the control
 itself.
@@ -179,11 +181,13 @@ With `RichMessage`, the message pattern also decides which of your tag
 factories run and what text each one receives. Treat that text as text to
 display. Never use it as a URL, a file path or a command.
 
-Put user data in message arguments, never in the pattern. `RichMessage`
-treats a string argument as text: `<`, `>` and `&` in it show as typed and
-can't create a tag. Reactor also removes bidirectional override and isolate
-(U+202A to U+202E and U+2066 to U+2069) from every formatted message, so text
-can't be made to display in a misleading order. See
+Put user data in message arguments, never in the pattern, and keep each
+placeholder in the text, not inside tag markup such as `<{name}>`.
+`RichMessage` treats a string argument as text: `<`, `>` and `&` in it show as
+typed and can't create a tag. Reactor also removes bidirectional override and
+isolate characters (U+202A to U+202E and U+2066 to U+2069) from every
+formatted message. That blocks the usual ways of making text display in a
+misleading order, but other directional marks are left alone. See
 [Localization](localization.md) for the localization APIs.
 
 ## Get packages from nuget.org
