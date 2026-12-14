@@ -286,10 +286,11 @@ process alive after the last window closes. See
 <a href="/microsoft-ui-reactor/main/guides/windows#shutdown-policy">shutdown policy</a>.</li>
 </ul>
 <h2 id="taskbar-integration"><a class="blume-heading-anchor" href="#taskbar-integration">Taskbar integration</a></h2>
-<p><code>TaskbarItem</code> groups the per-window taskbar features while keeping the older
-shortcuts on <code>ReactorWindow</code> for compatibility. The jump list is the one
-taskbar surface that is <em>not</em> on <code>TaskbarItem</code>, because it is per-process
-rather than per-window — see <a href="#jump-list">Jump list</a> below.</p>
+<p><code>ReactorWindow.TaskbarItem</code> holds the per-window taskbar features. It’s
+allocated on first use, as is each feature on it, so a window that never
+touches the taskbar doesn’t initialise the shell’s taskbar COM object. The
+jump list is the one taskbar surface that is <em>not</em> on <code>TaskbarItem</code>, because
+it is per-process rather than per-window — see <a href="#jump-list">Jump list</a> below.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">var</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> taskbar</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> UseWindow</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">()</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">!</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.TaskbarItem;</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">taskbar.Description </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "Build in progress"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">taskbar.Progress.State </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> TaskbarProgressState.Normal;</span></span>
@@ -297,13 +298,14 @@ rather than per-window — see <a href="#jump-list">Jump list</a> below.</p>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">taskbar.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">SetThumbnailToolbar</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">([</span></span>
 <span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    new</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> ThumbnailToolbarButton</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"pause"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, WindowIcon.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">FromPath</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"pause.ico"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">), </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"Pause"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, () </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=&gt;</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Pause</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">())</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">]);</span></span></code></pre>
-<p>Facade members:</p>
+<p>Members:</p>
 <ul>
-<li><code>Progress</code> — same instance as <code>ReactorWindow.Progress</code>.</li>
-<li><code>Overlay</code> — same instance as <code>ReactorWindow.Overlay</code>.</li>
+<li><code>Progress</code> — the taskbar progress indicator (<code>State</code>, <code>Value</code>, <code>Clear()</code>).</li>
+<li><code>Overlay</code> — the overlay badge icon and its accessible description.</li>
 <li><code>Description</code> — forwards to <code>ITaskbarList3.SetThumbnailTooltip</code>.</li>
-<li><code>SetThumbnailToolbar</code> / <code>ClearThumbnailToolbar</code> — same toolbar pipeline as the
-<code>ReactorWindow</code> shortcut methods.</li>
+<li><code>SetThumbnailToolbar</code> / <code>ClearThumbnailToolbar</code> — the thumbnail toolbar
+buttons. Clicks arrive through the window’s message loop and run <code>OnClick</code>
+on the UI thread.</li>
 </ul>
 <p>Caveats:</p>
 <ul>

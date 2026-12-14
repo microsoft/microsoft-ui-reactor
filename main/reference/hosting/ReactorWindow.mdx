@@ -94,14 +94,6 @@ The underlying WinUI [`Window`](https://learn.microsoft.com/windows/windows-app-
 public Window NativeWindow  // get
 ```
 
-### `Overlay` [#overlay]
-
-Taskbar overlay icon ("badge"). Lazily allocated. Shortcut kept for compatibility; equivalent to `TaskbarItem.Overlay`. (spec 036 §11.2)
-
-```csharp
-public TaskbarOverlay Overlay  // get
-```
-
 ### `PersistedScope` [#persistedscope]
 
 Per-window persisted-state scope. Bounded by this window's lifetime — disposed when the window closes. Used by [`UsePersisted`](/microsoft-ui-reactor/main/reference/hooks/UsePersisted#usepersistedtstring-t-persistedscope) when [`PersistedScope.Window`](/microsoft-ui-reactor/main/reference/hosting/persistence#values) is requested. (spec 036 §3.4 / §4.4)
@@ -116,14 +108,6 @@ DIP top-left position of the window, rounded to the nearest DIP.
 
 ```csharp
 public (double X, double Y) Position  // get
-```
-
-### `Progress` [#progress]
-
-Taskbar progress indicator for this window. Lazily allocated on first read; apps that never touch it pay no shell-COM init cost. Shortcut kept for compatibility; equivalent to `TaskbarItem.Progress`. (spec 036 §11.1)
-
-```csharp
-public TaskbarProgress Progress  // get
 ```
 
 ### `Spec` [#spec]
@@ -144,7 +128,7 @@ public WindowState State  // get
 
 ### `TaskbarItem` [#taskbaritem]
 
-Grouped taskbar features for this window. Lazily allocated.
+Taskbar features for this window: progress, overlay badge, thumbnail tooltip and thumbnail toolbar. Lazily allocated on first read, as is each feature on it, so apps that never touch the taskbar pay no shell-COM init cost. (spec 036 §11, spec 054 Phase 6)
 
 ```csharp
 public TaskbarItem TaskbarItem  // get
@@ -178,14 +162,6 @@ Center on the window's current monitor. UI-thread only.
 
 ```csharp
 public void CenterOnScreen()
-```
-
-### `ClearThumbnailToolbar` [#clearthumbnailtoolbar]
-
-Hide all thumbnail-toolbar buttons. Shortcut kept for compatibility; equivalent to `TaskbarItem.ClearThumbnailToolbar()`. Idempotent; safe to call before [`ReactorWindow.SetThumbnailToolbar`](#setthumbnailtoolbar) has been called. (spec 036 §11.5)
-
-```csharp
-public void ClearThumbnailToolbar()
 ```
 
 ### `Close` [#close]
@@ -345,26 +321,6 @@ public void SetSize(double width, double height)
 | --- | --- | --- |
 | `width` | `double` |  |
 | `height` | `double` |  |
-
-### `SetThumbnailToolbar` [#setthumbnailtoolbar]
-
-Replace the thumbnail-toolbar buttons for this window. Shortcut kept for compatibility; equivalent to `TaskbarItem.SetThumbnailToolbar(...)`. Up to seven buttons; duplicate ids throw. The first call adds the button set, later calls diff and update only the changed slots. (spec 036 §11.5)
-
-```csharp
-public void SetThumbnailToolbar(IReadOnlyList<ThumbnailToolbarButton> buttons)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `buttons` | `IReadOnlyList<ThumbnailToolbarButton>` |  |
-
-**Exceptions**
-
-| Exception | Condition |
-| --- | --- |
-| [`ArgumentException`](https://learn.microsoft.com/dotnet/api/system.argumentexception) | Thrown when more than seven buttons are supplied or when ids are duplicated. |
 
 ### `Show` [#show]
 

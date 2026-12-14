@@ -275,13 +275,17 @@ Namespace: `Microsoft.UI.Reactor`.
 
 ## `TaskbarItem` [#taskbaritem]
 
-Grouping facade for the taskbar features associated with a [`ReactorWindow`](/microsoft-ui-reactor/main/reference/hosting/ReactorWindow). Existing [`ReactorWindow.Progress`](/microsoft-ui-reactor/main/reference/hosting/ReactorWindow#progress), [`ReactorWindow.Overlay`](/microsoft-ui-reactor/main/reference/hosting/ReactorWindow#overlay), [`ReactorWindow.SetThumbnailToolbar`](/microsoft-ui-reactor/main/reference/hosting/ReactorWindow#setthumbnailtoolbar), and [`ReactorWindow.ClearThumbnailToolbar`](/microsoft-ui-reactor/main/reference/hosting/ReactorWindow#clearthumbnailtoolbar) shortcuts remain available.
+The taskbar features of a [`ReactorWindow`](/microsoft-ui-reactor/main/reference/hosting/ReactorWindow): progress, overlay badge, thumbnail tooltip and thumbnail toolbar. Reached through [`ReactorWindow.TaskbarItem`](/microsoft-ui-reactor/main/reference/hosting/ReactorWindow#taskbaritem). (spec 036 §11, spec 054 Phase 6)
 
 ```csharp
 public sealed class TaskbarItem
 ```
 
 Namespace: `Microsoft.UI.Reactor`.
+
+### Remarks [#remarks_1]
+
+Everything here is allocated lazily, so a window that never touches the taskbar pays no shell-COM init cost. The jump list is per-process rather than per-window, so it lives on [`JumpList`](#jumplist) instead.
 
 ### Properties [#properties_2]
 
@@ -295,7 +299,7 @@ public string? Description  // get, set
 
 #### `Overlay` [#overlay]
 
-Taskbar overlay icon for the owning window.
+Taskbar overlay icon ("badge") for the owning window. Lazily allocated on first read. (spec 036 §11.2)
 
 ```csharp
 public TaskbarOverlay Overlay  // get
@@ -303,7 +307,7 @@ public TaskbarOverlay Overlay  // get
 
 #### `Progress` [#progress]
 
-Taskbar progress indicator for the owning window.
+Taskbar progress indicator for the owning window. Lazily allocated on first read. (spec 036 §11.1)
 
 ```csharp
 public TaskbarProgress Progress  // get
@@ -313,7 +317,7 @@ public TaskbarProgress Progress  // get
 
 #### `ClearThumbnailToolbar` [#clearthumbnailtoolbar]
 
-Hide all thumbnail toolbar buttons for the owning window.
+Hide all thumbnail-toolbar buttons for the owning window. Idempotent; safe to call before [`TaskbarItem.SetThumbnailToolbar`](#setthumbnailtoolbar) has been called, and a no-op once the window has been disposed. (spec 036 §11.5)
 
 ```csharp
 public void ClearThumbnailToolbar()
@@ -321,7 +325,7 @@ public void ClearThumbnailToolbar()
 
 #### `SetThumbnailToolbar` [#setthumbnailtoolbar]
 
-Replace the thumbnail toolbar buttons for the owning window.
+Replace the thumbnail-toolbar buttons for the owning window. Up to seven buttons; duplicate ids throw. The first call adds the button set, later calls diff and update only the changed slots. Clicks are routed through the owning window's message pump and invoke [`ThumbnailToolbarButton.OnClick`](#onclick) on the UI thread. (spec 036 §11.5)
 
 ```csharp
 public void SetThumbnailToolbar(IReadOnlyList<ThumbnailToolbarButton> buttons)
@@ -333,9 +337,16 @@ public void SetThumbnailToolbar(IReadOnlyList<ThumbnailToolbarButton> buttons)
 | --- | --- | --- |
 | `buttons` | `IReadOnlyList<ThumbnailToolbarButton>` |  |
 
+**Exceptions**
+
+| Exception | Condition |
+| --- | --- |
+| [`ArgumentException`](https://learn.microsoft.com/dotnet/api/system.argumentexception) | Thrown when more than seven buttons are supplied or when ids are duplicated. |
+| [`ObjectDisposedException`](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception) | The owning window has been disposed. |
+
 ## `TaskbarOverlay` [#taskbaroverlay]
 
-Taskbar overlay icon ("badge") for a top-level window. Backs [`ReactorWindow.Overlay`](/microsoft-ui-reactor/main/reference/hosting/ReactorWindow#overlay). (spec 036 §11.2)
+Taskbar overlay icon ("badge") for a top-level window. Backs [`TaskbarItem.Overlay`](#overlay). (spec 036 §11.2)
 
 ```csharp
 public sealed class TaskbarOverlay
@@ -343,7 +354,7 @@ public sealed class TaskbarOverlay
 
 Namespace: `Microsoft.UI.Reactor`.
 
-### Remarks [#remarks_1]
+### Remarks [#remarks_2]
 
 Setting [`TaskbarOverlay.Icon`](#icon_1) to null clears the overlay. The icon should be 16×16 logical pixels — larger images are downscaled by the shell with quality loss; we emit a one-shot `Debug.WriteLine` when a [`WindowIcon.FromPath`](/microsoft-ui-reactor/main/reference/hosting/WindowIcon#frompath) source can't be loaded as an HICON.
 
@@ -371,7 +382,7 @@ public WindowIcon? Icon  // get, set
 
 ## `TaskbarProgress` [#taskbarprogress]
 
-Visual taskbar progress for a top-level window. Backs [`ReactorWindow.Progress`](/microsoft-ui-reactor/main/reference/hosting/ReactorWindow#progress). (spec 036 §11.1)
+Visual taskbar progress for a top-level window. Backs [`TaskbarItem.Progress`](#progress). (spec 036 §11.1)
 
 ```csharp
 public sealed class TaskbarProgress
@@ -379,7 +390,7 @@ public sealed class TaskbarProgress
 
 Namespace: `Microsoft.UI.Reactor`.
 
-### Remarks [#remarks_2]
+### Remarks [#remarks_3]
 
 All writes are best-effort. The shell is the source of truth — Reactor keeps the last-applied state for round-trip queries and idempotent re-apply only. A [`TaskbarProgressState.None`](#values_1) assignment clears both state and value; an [`TaskbarProgressState.Indeterminate`](#values_1) state ignores [`TaskbarProgress.Value`](#value).
 
@@ -433,7 +444,7 @@ Namespace: `Microsoft.UI.Reactor`.
 
 ## `ThumbnailToolbarButton` [#thumbnailtoolbarbutton]
 
-One button in a window's thumbnail toolbar (taskbar live-preview UI). Constructed declaratively and handed to [`ReactorWindow.SetThumbnailToolbar`](/microsoft-ui-reactor/main/reference/hosting/ReactorWindow#setthumbnailtoolbar). (spec 036 §11.5)
+One button in a window's thumbnail toolbar (taskbar live-preview UI). Constructed declaratively and handed to [`TaskbarItem.SetThumbnailToolbar`](#setthumbnailtoolbar). (spec 036 §11.5)
 
 ```csharp
 public sealed record ThumbnailToolbarButton(string Id, WindowIcon Icon, string Tooltip, Action OnClick, bool IsEnabled = true, bool IsVisible = true, bool DismissOnClick = false)
@@ -445,7 +456,7 @@ Namespace: `Microsoft.UI.Reactor`.
 
 #### `ThumbnailToolbarButton` [#thumbnailtoolbarbutton_1]
 
-One button in a window's thumbnail toolbar (taskbar live-preview UI). Constructed declaratively and handed to [`ReactorWindow.SetThumbnailToolbar`](/microsoft-ui-reactor/main/reference/hosting/ReactorWindow#setthumbnailtoolbar). (spec 036 §11.5)
+One button in a window's thumbnail toolbar (taskbar live-preview UI). Constructed declaratively and handed to [`TaskbarItem.SetThumbnailToolbar`](#setthumbnailtoolbar). (spec 036 §11.5)
 
 ```csharp
 public ThumbnailToolbarButton(string Id, WindowIcon Icon, string Tooltip, Action OnClick, bool IsEnabled = true, bool IsVisible = true, bool DismissOnClick = false)
