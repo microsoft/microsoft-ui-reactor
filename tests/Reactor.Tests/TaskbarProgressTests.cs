@@ -92,7 +92,7 @@ public class TaskbarProgressTests
     private static TaskbarProgress ConstructForTest()
     {
         // We can't construct directly (the ctor is internal). Use the
-        // ReactorWindow.Progress accessor via reflection-free invariants:
+        // TaskbarItem.Progress accessor via reflection-free invariants:
         // construction goes through the sealed internal ctor which we expose
         // via a helper file in the production assembly's InternalsVisibleTo
         // entry — same pattern as other window-tests. For the base shape
