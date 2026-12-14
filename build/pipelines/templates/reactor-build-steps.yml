@@ -467,7 +467,8 @@ steps:
                   continue
                 }
                 if ($debugEntries | Where-Object { $_.Type -eq 'EmbeddedPortablePdb' }) {
-                  Write-Host "  $($pkg.Name)!$($entry.FullName): PDB is embedded in the DLL"
+                  # OneBranch only publishes loose PDB files, so an embedded PDB would never reach symweb.
+                  $problems.Add("$($pkg.Name)!$($entry.FullName): PDB is embedded in the DLL; build it with DebugType=portable so it can be staged.")
                   continue
                 }
                 $cv = $pe.ReadCodeViewDebugDirectoryData($codeView)
