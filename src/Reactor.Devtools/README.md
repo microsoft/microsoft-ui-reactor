@@ -43,8 +43,10 @@ The tool prints the JSON fragment — it never writes to disk; you paste it into
 The devtools surface is **developer-loop only** and ships with hard gates:
 
 1. **Opt in at build time and launch time.** The `Reactor.DevtoolsSupport` MSBuild switch is the build-time gate; `mur devtools run` / `mur devtools app` is the session-time gate. Both must be present before the MCP server, capture server, logger, or in-app dev menu is enabled.
-2. **Loopback-only binding.** The MCP `HttpListener` binds to `http://127.0.0.1:{port}/` and is never exposed on a non-loopback adapter.
-3. **No authentication in v1.** Any local process can connect to the MCP port. Do **not** run `mur devtools` in an environment with untrusted local processes, do **not** enable `Reactor.DevtoolsSupport` in Release builds that ship to end users, and do **not** expose the MCP surface beyond localhost (reverse proxy, remote-binding SSH tunnel, or `0.0.0.0` container forwarding).
+2. **Loopback-only binding.** The MCP and capture `HttpListener`s bind to `http://127.0.0.1:{port}/` and are never exposed on a non-loopback adapter. Requests whose `Host` header isn't `127.0.0.1:{port}` or `localhost:{port}` are rejected, which blocks DNS rebinding.
+3. **Per-launch bearer token.** Each launch generates a random 256-bit token. Every request must send it as `Authorization: Bearer <token>` (compared in constant time) or it gets `401`. The MCP token is written to a lockfile under `%TEMP%\reactor-devtools\`, which is how `mur devtools` finds it. Requests from a browser `Origin` other than loopback or a VS Code webview are rejected, and MCP calls must be `POST` with `Content-Type: application/json`.
+
+The token keeps out web pages and other users' processes, but not processes running as your own Windows user: they can read the lockfile or the app's console output. While a session runs, treat it as giving full control of the app to anything running under your account. Do **not** run `mur devtools` next to untrusted code running as you, do **not** enable `Reactor.DevtoolsSupport` in Release builds that ship to end users, and do **not** expose the MCP surface beyond localhost (reverse proxy, remote-binding SSH tunnel, or `0.0.0.0` container forwarding).
 
 ## Key Features
 
@@ -57,13 +59,14 @@ The devtools surface is **developer-loop only** and ships with hard gates:
 ## Best Practices
 
 - **Reference it Debug-only.** Wrap the `PackageReference` and the `Reactor.DevtoolsSupport` switch in a `'$(Configuration)' == 'Debug'` condition so Release and AOT builds carry no devtools surface at all.
-- **Never ship devtools to end users.** The MCP port has no authentication in v1; treat it as a local development tool only.
+- **Never ship devtools to end users.** The MCP surface can drive the whole app for anyone holding the session token; treat it as a local development tool only.
 - **Keep it on loopback.** Don't expose the MCP port through a reverse proxy, remote-binding tunnel, or `0.0.0.0` container forwarding.
-- **Run only with trusted local processes.** Any process on the same machine can call the MCP tools while the session is active.
+- **Run only with trusted local processes.** Any process running as your user can read the session token and call the MCP tools while the session is active.
 
 ## Additional Documentation
 
 - [Devtools internals & ETW guide](https://github.com/microsoft/microsoft-ui-reactor/blob/main/src/Reactor.Devtools/INTERNALS.md)
+- [Security guide](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/guide/security.md)
 - [User guide](https://github.com/microsoft/microsoft-ui-reactor/tree/main/docs/guide)
 - [Model Context Protocol](https://modelcontextprotocol.io/)
 

@@ -1,0 +1,204 @@
+---
+title: "Security"
+app: security
+order: 2.9
+audience: intermediate
+goal: |
+  Security guidance for apps built with Reactor: what the framework does and
+  doesn't do at run time, keeping devtools (and the Reactor.DevtoolsSupport
+  switch) out of shipped builds and how the devtools endpoints are protected,
+  controlling what users see when a render fails, handling untrusted Markdown,
+  treating localized strings as trusted content, getting signed packages from
+  nuget.org, and reporting a vulnerability. Every statement is backed by code.
+tier: stub
+---
+
+# Security
+
+What to keep in mind about security when you build and ship an app with Reactor.
+
+Reactor is a library. It runs inside your app's process, with your app's
+permissions, and has no service or helper process of its own. Most of what
+keeps a Reactor app safe is the same as for any WinUI app. This page covers
+the places where Reactor itself is involved: developer tooling that must stay
+out of the builds you ship, what users see when a render fails, and content
+your app passes to Reactor.
+
+| Area | What to do |
+|---|---|
+| [Devtools](#keep-devtools-out-of-shipped-builds) | Reference `Microsoft.UI.Reactor.Devtools` in Debug builds only. Don't distribute a Debug build, or a build made with `-p:ReactorDiagnostics=true`. |
+| [Render errors](#decide-what-users-see-when-a-render-fails) | Set a `RenderErrorHandler`, and keep exception details out of the element it returns. |
+| [Markdown](#treat-markdown-from-outside-the-app-as-untrusted) | Keep the default HTML handling, and decide whether remote images may load. |
+| [Localized strings](#localized-strings-are-trusted-content) | Review `.resw` files like code. Pass user data as message arguments. |
+| [Packages](#get-packages-from-nugetorg) | Install Reactor from nuget.org. |
+| [Reporting](#report-a-vulnerability) | Report vulnerabilities privately, not in a public issue. |
+
+## What Reactor does at run time
+
+- **No network access of its own.** The `Microsoft.UI.Reactor` and
+  `Microsoft.UI.Reactor.Advanced` libraries make no network requests and send
+  no telemetry. WinUI still downloads an image when you give it an `http` or
+  `https` URL, for example with `Image("https://...")`.
+- **Diagnostics stay on the machine.** Reactor's events go to ETW, where only a
+  local trace session or an in-process `ReactorTrace.Subscribe` listener sees
+  them. Error events carry the exception type, never the message, because
+  messages can contain paths and user data. Don't add the message back when
+  you forward events to your own logs. [Diagnostics](diagnostics.md) has the
+  details.
+- **No listening ports unless you turn on devtools.** The only servers Reactor
+  starts are the devtools servers described below, and only in a build and a
+  launch where you turned them on.
+
+## Keep devtools out of shipped builds
+
+[Devtools](devtools.md) give a developer, or an AI agent, control of the
+running app. The MCP server that `--devtools run` starts can read the visual
+tree, hook state, screenshots and the app's captured console and debug output.
+It can also click, type, change properties and call event handlers. The
+preview server that editor extensions use serves screenshots of the window and
+can switch the component on screen.
+
+Devtools turn on only when all three of these are true:
+
+1. The app references the `Microsoft.UI.Reactor.Devtools` package.
+2. The `Reactor.DevtoolsSupport` build switch is on. The `Microsoft.UI.Reactor`
+   package turns it on in Debug builds and off in every other configuration.
+   With the switch off, devtools can't start, and a trimmed or Native AOT
+   build removes their code.
+3. The app is started with a `--devtools` argument. Without the package or
+   the switch, that argument prints an error and the app exits with code 2.
+
+Keep the package in a Debug-only `ItemGroup`:
+
+```xml
+<ItemGroup Condition="'$(Configuration)' == 'Debug'">
+  <PackageReference Include="Microsoft.UI.Reactor.Devtools" Version="{{reactorVersion}}" />
+</ItemGroup>
+```
+
+Never hand a Debug build to users. Anyone who can start it can start it with
+`--devtools`. Don't ship a build made with `-p:ReactorDiagnostics=true`
+either. That property turns the devtools switch on even in Release, and it
+also embeds source-map tables in the binary, including the project's absolute
+path on the build machine.
+
+### How the devtools servers are protected
+
+While a devtools session runs, its servers have these defenses:
+
+| Defense | What it does |
+|---|---|
+| Loopback only | The servers listen on `http://127.0.0.1:<port>/`, so other machines can't reach them. |
+| Per-launch token | Each launch creates a random 256-bit token. Every request must send it as `Authorization: Bearer <token>`, or it gets `401`. The comparison runs in constant time. |
+| Host check | A request whose `Host` header isn't `127.0.0.1:<port>` or `localhost:<port>` gets `421`. This blocks DNS rebinding from a web page. |
+| Origin check | A request with an `Origin` header that isn't a loopback or VS Code webview origin gets `403`. MCP calls must also be `POST` with `Content-Type: application/json`, which a plain web form can't send. |
+| Limits | Request bodies are capped, at most 16 requests are handled at once, and slow connections time out after 10 to 15 seconds. |
+
+The MCP token is written, with the endpoint, to a lock file under
+`%TEMP%\reactor-devtools\`. The preview server prints its token on the app's
+standard output. That is how `mur devtools` and the editor extensions find
+them. With `--mcp-transport stdio` there is no port and no token. Only the
+process that started the app can talk to it.
+
+<!-- ai:caveat -->
+The token protects the servers from web pages and from other users' processes.
+It does not protect them from programs running under your own Windows account,
+because those can read the lock file or the app's output. While a session runs,
+treat it as giving full control of the app to anything running as you. Don't
+run devtools next to code you don't trust, and don't expose the port beyond
+loopback with a reverse proxy, an SSH remote forward or a container port
+published on `0.0.0.0`.
+<!-- /ai:caveat -->
+
+The same build switch gates inspector diagnostics. In a process started with
+`REACTOR_DIAGNOSTICS=1`, Reactor writes each control's source location,
+component and hook names, and element key where XAML diagnostics tools can
+read them. Element keys can come from your data, for example a list keyed by
+email address, so don't inspect such an app on a shared machine.
+
+## Decide what users see when a render fails
+
+When a component throws while rendering and no `ErrorBoundary` catches it,
+Reactor replaces the failed content with a fallback. Set a `RenderErrorHandler`
+to decide what that fallback shows in your app. You can set one app-wide with
+`ReactorApp.DefaultRenderErrorHandler`, per window, or per host. The handler
+receives the exception, the failing component's name and where the failure
+happened, and returns the element to show.
+
+In a build you ship, log the exception from the handler and show users a
+generic message. Don't put the exception message or stack trace in the element
+you return. They can contain file paths, data the app was working on, or
+details about your code. If the handler itself throws, Reactor shows a short
+message with no exception details.
+
+[Advanced patterns](advanced.md#app-wide-render-error-handling) shows how to
+set the handler, and the
+[render errors reference](reference/components/render-errors.md) lists every
+member of `RenderError`.
+
+## Treat Markdown from outside the app as untrusted
+
+`Markdown(...)`, in the `Microsoft.UI.Reactor.Advanced` package, turns
+Markdown into WinUI elements, not HTML. Markup and script in the input never
+run. When the text comes from users, the network or another app:
+
+- **Keep the default HTML handling.** Raw HTML is shown as plain text. If you
+  set `MarkdownOptions.HtmlBlock`, your callback gets the raw HTML, and making
+  it safe is up to you.
+- **Only some links and images survive.** A link or image keeps its target only
+  when it is an absolute `http`, `https` or `mailto` URI. For anything else,
+  such as `javascript:`, `file:`, a custom protocol or a relative URL, a link
+  becomes plain text and an image is left out. A `MarkdownOptions.LinkBuilder`
+  only sees links that passed this check.
+- **Remote images load when shown.** An image with an `http` or `https` source
+  makes the app download it, which tells that server the image was viewed. Set
+  `MarkdownOptions.Image` to block or replace remote images if that matters
+  for your content.
+- **Large input throws.** Input over `MarkdownOptions.MaxInputBytes` (4 MiB by
+  default) throws an `ArgumentException`. Check the size first, or wrap the
+  element in an `ErrorBoundary`.
+
+See [Markdown](text-and-media.md#markdown-reactor-original) for the control
+itself.
+
+## Localized strings are trusted content
+
+`ReswResourceProvider` reads `.resw` files at run time from the `Strings`
+folder next to the app, as `Strings/<locale>/<namespace>.resw`. Whoever can
+change those files controls the text your app shows, so review translations
+the way you review code, and protect the install folder the way you protect
+your binaries.
+
+With `RichMessage`, the message pattern also decides which of your tag
+factories run and what text each one receives. Treat that text as text to
+display. Never use it as a URL, a file path or a command.
+
+Put user data in message arguments, never in the pattern. Reactor escapes
+`<`, `>` and `&` in string arguments to `RichMessage`, so an argument can't
+create a tag. It also removes bidirectional override and isolate characters
+(U+202A to U+202E and U+2066 to U+2069) from every formatted message, so text
+can't be made to display in a misleading order. See
+[Localization](localization.md) for the localization APIs.
+
+## Get packages from nuget.org
+
+Microsoft builds the Reactor packages on nuget.org in its release pipeline.
+The assemblies inside them are Authenticode-signed and the packages are
+NuGet-signed by Microsoft. You can check a downloaded package with
+`dotnet nuget verify --all <package>.nupkg`. Package files attached to GitHub
+releases, and packages you build yourself with `mur pack-local`, don't go
+through that signing step, so use them only for testing.
+
+## Report a vulnerability
+
+Don't report security vulnerabilities in public GitHub issues. Follow
+[SECURITY.md](https://github.com/microsoft/microsoft-ui-reactor/blob/main/SECURITY.md)
+in the repository, which explains how to report them to Microsoft privately.
+
+## Next Steps
+
+- **[Devtools](devtools.md)**: set up devtools and the `--devtools` launch modes
+- **[Packaging](packaging.md)**: publish a Release build of your app
+- **[Native AOT](native-aot.md)**: keep devtools out of, or deliberately in, an AOT build
+- **[Advanced patterns](advanced.md#app-wide-render-error-handling)**: app-wide render error handling
+- **[Diagnostics](diagnostics.md)**: Reactor's ETW events and what they contain
