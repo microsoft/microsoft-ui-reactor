@@ -79294,10 +79294,6 @@ public sealed class ApplicationPersistedScope : IPersistedStateScope, IDisposabl
 
 Namespace: `Microsoft.UI.Reactor.Core`.
 
-### Remarks [#remarks]
-
-The legacy internal-static `PersistedStateCache` shim is preserved for callers inside this assembly, delegating to [`ApplicationPersistedScope.Default`](#default).
-
 ### Constructors [#constructors]
 
 #### `ApplicationPersistedScope` [#applicationpersistedscope_1]
@@ -79424,7 +79420,7 @@ public interface IPersistedStateScope : IDisposable
 
 Namespace: `Microsoft.UI.Reactor.Core`.
 
-### Remarks [#remarks_1]
+### Remarks [#remarks]
 
 Spec 033 §2. `UsePersisted` hooks consult these scopes at hook-entry time on the UI thread; the underlying `LruCache` synchronizes its own mutations so background-thread invalidations (memory pressure events) are safe.
 
@@ -79502,7 +79498,7 @@ public interface IWindowPersistenceStore
 
 Namespace: `Microsoft.UI.Reactor.Hosting.Persistence`.
 
-### Remarks [#remarks_2]
+### Remarks [#remarks_1]
 
 Implementations must be thread-safe for concurrent reads from arbitrary threads (Reactor reads on the UI thread today, but production callers may share a store across multiple processes / consoles). Writes happen on the UI thread on close.
 
@@ -79550,7 +79546,7 @@ public sealed class JsonFileStore : IWindowPersistenceStore
 
 Namespace: `Microsoft.UI.Reactor.Hosting.Persistence`.
 
-### Remarks [#remarks_3]
+### Remarks [#remarks_2]
 
 Read failures (missing file, malformed JSON, oversize) return `false` from [`JsonFileStore.TryRead`](#tryread_1) with no exception bubbling out — the spec calls for "warn-and-default" semantics on corruption.
 
@@ -79652,7 +79648,7 @@ public sealed class PackagedSettingsStore : IWindowPersistenceStore
 
 Namespace: `Microsoft.UI.Reactor.Hosting.Persistence`.
 
-### Remarks [#remarks_4]
+### Remarks [#remarks_3]
 
 Constructing this store from an unpackaged process throws on first access (the WinRT API requires package identity). Callers must check [`PackagedSettingsStore.IsAvailable`](#isavailable) before instantiating, or fall back to [`JsonFileStore`](#jsonfilestore).
 
@@ -79729,7 +79725,7 @@ public sealed class UnpackagedAppDataStore : IWindowPersistenceStore
 
 Namespace: `Microsoft.UI.Reactor.Hosting.Persistence`.
 
-### Remarks [#remarks_5]
+### Remarks [#remarks_4]
 
 **Opt-in.** Auto-detection still selects [`JsonFileStore`](#jsonfilestore) for unpackaged processes; assign an instance to [`ReactorApp.WindowPersistenceStore`](/microsoft-ui-reactor/main/reference/hosting/ReactorApp#windowpersistencestore) before the first `OpenWindow` to use this one instead. The two stores key their data differently — this one by the `publisher`/`product` pair you supply, [`JsonFileStore`](#jsonfilestore) by the entry process's name — so switching does not migrate an existing app's saved layouts. (spec 063 §6, D2 / D3)
 
@@ -79802,7 +79798,7 @@ public sealed class WindowPersistedScope : IPersistedStateScope, IDisposable
 
 Namespace: `Microsoft.UI.Reactor.Core`.
 
-### Remarks [#remarks_6]
+### Remarks [#remarks_5]
 
 Spec 033 §2. Bounded LRU (default capacity 1024). Window-scoped state is the recommended default for new [`UsePersisted`](/microsoft-ui-reactor/main/reference/hooks/UsePersisted#usepersistedtstring-t) calls because most apps want "preserved across an unmount/remount within this window" rather than "preserved across every window in the process." Memory-pressure registration is deliberately omitted — the lifetime is already bounded by the host.
 
