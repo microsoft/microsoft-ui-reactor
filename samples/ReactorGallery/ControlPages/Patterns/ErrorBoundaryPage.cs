@@ -120,7 +120,7 @@ class UnguardedDemo : Component
         return VStack(8,
             Component<CrashingCounter>().WithKey($"attempt-{attempt}"),
             Button("Reset", () => setAttempt(attempt + 1)),
-            Caption("With no ErrorBoundary, Reactor still contains the failure to the component's own slot. Its built-in fallback shows the full exception text while a debugger is attached, and a neutral \"Something went wrong.\" otherwise. Ship a RenderErrorHandler so end users see your message instead. Set it app-wide, per window (WindowSpec.RenderErrorHandler), or per host. The gallery leaves the built-in fallback on so you can see it here.")
+            Caption("With no ErrorBoundary, Reactor still contains the failure to the component's own slot. Its built-in fallback shows the full exception text in a Debug build or under a debugger, and a neutral \"Something went wrong.\" in a Release build. Ship a RenderErrorHandler so end users see your message instead. Set it app-wide, per window (WindowSpec.RenderErrorHandler), or per host. The gallery leaves the built-in fallback on so you can see it here.")
                 .Foreground(Theme.SecondaryText).TextWrapping());
     }
 }

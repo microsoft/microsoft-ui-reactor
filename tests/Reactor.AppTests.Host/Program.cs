@@ -100,8 +100,8 @@ else if (args.Contains("--stress-child"))
 }
 else
 {
-    // Same as SelfTestRunner.RunAll: E2E runs have no debugger, and a failing fixture should
-    // still show (and screenshot) the exception text rather than the shipped neutral message.
+    // Same as SelfTestRunner.RunAll: E2E runs have no debugger and CI may build Release, and a
+    // failing fixture should still show (and screenshot) the exception text.
     Microsoft.UI.Reactor.Core.ErrorFallback.OverrideDetails(true);
     ReactorApp.Run<TestHost>(
         "Reactor Test Host",

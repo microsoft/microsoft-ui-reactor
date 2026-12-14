@@ -20,9 +20,10 @@ namespace Microsoft.UI.Reactor.Core;
 /// (<see cref="ReactorApp.DefaultRenderErrorHandler"/>, <c>WindowSpec.RenderErrorHandler</c>,
 /// or a host's <c>RenderErrorHandler</c>); every call site goes through
 /// <see cref="RenderErrorDispatch"/>. (issue #1291)
-/// <para>With no handler, the detailed surfaces are used only while a debugger is attached
-/// (<see cref="ShowsDetails"/>), so a shipped app never shows its exception text, stack
-/// trace included, to end users. The exception is still logged by the caller.</para>
+/// <para>With no handler, the detailed surfaces are used only when the app was built in Debug
+/// (the <c>Reactor.RenderErrorDetails</c> switch, see <see cref="Hosting.ReactorFeatures.RenderErrorDetails"/>)
+/// or a debugger is attached (<see cref="ShowsDetails"/>), so a shipped Release app never
+/// shows its exception text, stack trace included, to end users.</para>
 /// </remarks>
 internal static class ErrorFallback
 {
@@ -30,16 +31,16 @@ internal static class ErrorFallback
     private static readonly global::Windows.UI.Color HeaderRed = global::Windows.UI.Color.FromArgb(255, 196, 43, 28);
     private static readonly global::Windows.UI.Color BorderRed = global::Windows.UI.Color.FromArgb(255, 255, 0, 0);
 
-    // Override seam (InternalsVisibleTo): whether a debugger is attached is machine state, so a
-    // test cannot rely on it being either value, and the devtools preview host (a developer-only
-    // surface) forces details on. null = auto.
+    // Override seam (InternalsVisibleTo): the build switch and the debugger are environment
+    // state, so a test cannot rely on either value, and the devtools preview host (a
+    // developer-only surface, also used for Release / AOT runs) forces details on. null = auto.
     private static bool? s_detailsOverride;
 
     /// <summary>
     /// Forces <see cref="ShowsDetails"/> on (<c>true</c>) or off (<c>false</c>) until the
-    /// returned scope is disposed, which restores the previous value; <c>null</c> follows
-    /// <see cref="global::System.Diagnostics.Debugger.IsAttached"/> (the default). For tests
-    /// and the devtools preview host only; never call it from a shipped app path.
+    /// returned scope is disposed, which restores the previous value; <c>null</c> restores
+    /// the default rule. For tests and the devtools preview host only; never call it from a
+    /// shipped app path.
     /// </summary>
     internal static IDisposable OverrideDetails(bool? show)
     {
@@ -55,11 +56,14 @@ internal static class ErrorFallback
 
     /// <summary>
     /// Whether the built-in fallback (no handler, or the handler returned <c>null</c>) shows
-    /// the exception text. Read at error time, so attaching a debugger to a running app
-    /// takes effect on the next failure.
+    /// the exception text: when the app's build turned on <c>Reactor.RenderErrorDetails</c>
+    /// (Debug by default, <c>$(ReactorRenderErrorDetails)</c> to override), or a debugger is
+    /// attached. Read at error time, so attaching a debugger to a running Release app takes
+    /// effect on the next failure.
     /// </summary>
     internal static bool ShowsDetails =>
-        s_detailsOverride ?? global::System.Diagnostics.Debugger.IsAttached;
+        s_detailsOverride
+        ?? (Hosting.ReactorFeatures.RenderErrorDetails || global::System.Diagnostics.Debugger.IsAttached);
 
     /// <summary>
     /// Builds the host-level fallback shown when a top-level render throws.
@@ -124,8 +128,8 @@ internal static class ErrorFallback
             });
 
     /// <summary>
-    /// Neutral text shown instead of the exception: by the built-in fallback when no debugger
-    /// is attached (<see cref="ShowsDetails"/>), and whenever an app-configured
+    /// Neutral text shown instead of the exception: by the built-in fallback when details are
+    /// off (<see cref="ShowsDetails"/>), and whenever an app-configured
     /// <see cref="RenderErrorHandler"/> itself fails. An app that configured a handler asked
     /// for the exception text to stay off screen, so its failure must not fall back to the
     /// detailed fallback (issue #1291).

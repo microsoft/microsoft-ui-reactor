@@ -17,7 +17,8 @@ namespace Microsoft.UI.Reactor.Tests.Architecture;
 /// <see cref="RenderErrorHandler"/> exists to keep off screen. They must therefore only be
 /// built after the handler has been asked, which today means only from
 /// <see cref="RenderErrorDispatch"/>'s "no handler / handler returned null" branches, and
-/// there only while a debugger is attached (<see cref="ErrorFallback.ShowsDetails"/>).
+/// there only when <see cref="ErrorFallback.ShowsDetails"/> (a Debug build of the app, or a
+/// debugger attached).
 /// <para>
 /// Nothing in the language enforces that: <c>ErrorFallback.BuildPanel</c> /
 /// <c>BuildElement</c> are reachable from anywhere in <c>Microsoft.UI.Reactor.dll</c> and from every
@@ -66,7 +67,7 @@ public class RenderErrorFallbackCallSiteTests
 
         Assert.True(violations.Count == 0,
             "The detailed render-error fallbacks (full exception text) may only be built by " +
-            "RenderErrorDispatch's debugger-gated built-in arms, after the app's RenderErrorHandler " +
+            "RenderErrorDispatch's ShowsDetails-gated built-in arms, after the app's RenderErrorHandler " +
             "has been asked (issue #1291). Route these through RenderErrorDispatch instead:\n  " +
             string.Join("\n  ", violations));
     }

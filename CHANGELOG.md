@@ -163,19 +163,17 @@ Conventions for contributors:
 
 ### Changed
 
-- **The built-in render-error fallback shows exception details only while a debugger is
-  attached (issue #1291).** With no `RenderErrorHandler` configured (or one that returns
+- **The built-in render-error fallback shows exception details only in Debug builds or under a
+  debugger (issue #1291).** With no `RenderErrorHandler` configured (or one that returns
   `null`), a render failure used to show the full exception text, stack trace included, in
-  every build, so a shipped app could disclose it to end users. It now shows a neutral
-  "Something went wrong." message unless a debugger is attached, checked when the error
-  happens. App-configured handlers work as before, and the `--devtools run` preview still
-  shows the details. The exception is logged through `ReactorApp.AppLogger` (or the host's
-  own logger) when one is configured; none is by default, so set one to keep a record.
-  **To see the details without a debugger**, for example in debug builds run from the
-  command line or under `dotnet watch`, return them from a handler:
-  `ReactorApp.DefaultRenderErrorHandler = e => ScrollViewer(TextBlock(e.Exception.ToString()).TextWrapping().Selectable());`.
-  Note that configuring any handler also reports effect cleanups that throw during host
-  disposal to it (`Source == Cleanup`) instead of letting the first one escape.
+  every build, so a shipped app could disclose it to end users. It now does so only when the
+  app was built in Debug or a debugger is attached (checked when the error happens). A Release
+  build without a debugger shows a neutral "Something went wrong." message. App-configured
+  handlers work as before, and the `--devtools run` preview always shows the details. The new
+  `ReactorRenderErrorDetails` MSBuild property overrides the configuration default: `false`
+  hides the details in Debug too, and `true` restores the old behaviour in Release (don't ship
+  that). The exception is logged through `ReactorApp.AppLogger` (or the host's own logger)
+  when one is configured; none is by default, so set one to keep a record.
 
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.

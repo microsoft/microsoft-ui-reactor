@@ -290,8 +290,8 @@ must be unique. Options also take `Title`, `SuggestedFolder`, `SuggestedStartFol
 ## Render errors
 
 Outside an `ErrorBoundary`, a render failure shows a built-in fallback: the full
-exception text while a debugger is attached, a neutral "Something went wrong."
-otherwise (logged only if `ReactorApp.AppLogger` or a host logger is set). Replace it app-wide, per window, or per host; a host's own
+exception text in a Debug build or under a debugger, a neutral "Something went wrong."
+in Release (`<ReactorRenderErrorDetails>` overrides; logged only if `ReactorApp.AppLogger` or a host logger is set). Replace it app-wide, per window, or per host; a host's own
 handler wins, and `null` on the window/host falls through to the app default:
 
 ```csharp

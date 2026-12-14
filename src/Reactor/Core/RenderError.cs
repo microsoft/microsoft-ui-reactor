@@ -15,13 +15,14 @@ namespace Microsoft.UI.Reactor.Core;
 /// </returns>
 /// <remarks>
 /// <para>The built-in fallback shows the full exception text (type, message, stack trace)
-/// only while a debugger is attached. Otherwise it shows a neutral "Something went wrong."
-/// message, so a shipped app never puts its exception details in front of end users. The
-/// exception is also logged through <see cref="ReactorApp.AppLogger"/> (or the host's own
-/// logger) when one is configured; none is by default, so set <see cref="ReactorApp.AppLogger"/>
-/// before creating hosts to keep a record. To show the details without a debugger, for
-/// example in a debug build, return them from a handler, such as
-/// <c>error =&gt; ScrollViewer(TextBlock(error.Exception.ToString()).TextWrapping().Selectable())</c>.</para>
+/// only when the app was built in Debug or a debugger is attached. In a Release build
+/// without a debugger it shows a neutral "Something went wrong." message, so a shipped app
+/// never puts its exception details in front of end users. The MSBuild property
+/// <c>&lt;ReactorRenderErrorDetails&gt;</c> overrides the build-configuration default
+/// (<c>true</c> shows details in any build; don't ship that, <c>false</c> hides them in
+/// Debug too). The exception is also logged through <see cref="ReactorApp.AppLogger"/> (or
+/// the host's own logger) when one is configured; none is by default, so set
+/// <see cref="ReactorApp.AppLogger"/> before creating hosts to keep a record.</para>
 /// <para>Set it app-wide with <see cref="ReactorApp.DefaultRenderErrorHandler"/>, per window
 /// with <see cref="WindowSpec.RenderErrorHandler"/>, or per host with
 /// <see cref="Hosting.ReactorHost.RenderErrorHandler"/> /

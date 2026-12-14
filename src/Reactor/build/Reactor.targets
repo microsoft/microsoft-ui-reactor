@@ -216,6 +216,30 @@
                                     Condition="'@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'Reactor.DevtoolsSupport'))' == ''" />
   </ItemGroup>
 
+  <!--
+    Issue #1291 — render-error details. With no RenderErrorHandler, Reactor's built-in
+    fallback shows the full exception text (type, message, stack trace) only when this switch
+    is on or a debugger is attached; otherwise it shows a neutral "Something went wrong."
+    The switch follows the APP's build configuration (Reactor itself always ships Release):
+    on by default in Debug, off otherwise. An explicit $(ReactorRenderErrorDetails) wins in
+    either direction; don't ship a build made with it set to true.
+
+    Items, not a property default: items are evaluated after every property, so these see the
+    final $(ReactorRenderErrorDetails) and $(Configuration) whether this file is imported
+    before the project body (in-repo, from Directory.Build.props) or after it (NuGet). Exactly
+    one of the two is included. Trim="true" lets a trimmed / Native AOT publish fold the check.
+  -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Reactor.RenderErrorDetails"
+                                    Value="true"
+                                    Trim="true"
+                                    Condition="'$(ReactorRenderErrorDetails)' == 'true' or ('$(ReactorRenderErrorDetails)' == '' and ('$(Configuration)' == 'Debug' or '$(Configuration)' == ''))" />
+    <RuntimeHostConfigurationOption Include="Reactor.RenderErrorDetails"
+                                    Value="false"
+                                    Trim="true"
+                                    Condition="!('$(ReactorRenderErrorDetails)' == 'true' or ('$(ReactorRenderErrorDetails)' == '' and ('$(Configuration)' == 'Debug' or '$(Configuration)' == '')))" />
+  </ItemGroup>
+
   <Target Name="_NormalizeReactorDevtoolsSupportSwitch"
           BeforeTargets="_GenerateRuntimeConfigurationFilesInputCache;GenerateBuildRuntimeConfigurationFiles;PrepareForILLink">
     <!-- An explicit $(ReactorDiagnostics)=false (the final value, wherever it was set, including

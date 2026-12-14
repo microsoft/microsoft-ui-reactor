@@ -325,7 +325,8 @@ public static partial class ReactorApp
     /// <summary>
     /// App-wide replacement for the built-in render-error fallback. <c>null</c> (the default)
     /// keeps the built-in fallback, which shows the full exception text (type, message, stack
-    /// trace) only while a debugger is attached and a neutral "Something went wrong." message
+    /// trace) only when the app was built in Debug (or <c>&lt;ReactorRenderErrorDetails&gt;</c>
+    /// is <c>true</c>) or a debugger is attached, and a neutral "Something went wrong." message
     /// otherwise. (issue #1291)
     /// </summary>
     /// <remarks>

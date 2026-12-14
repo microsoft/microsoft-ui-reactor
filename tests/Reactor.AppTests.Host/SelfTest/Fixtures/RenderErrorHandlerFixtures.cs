@@ -224,13 +224,14 @@ internal static class RenderErrorHandlerFixtures
         }
     }
 
-    // ── Built-in fallback without a debugger ────────────────────────────────
+    // ── Built-in fallback with details hidden ───────────────────────────────
     // SelfTestRunner forces the detailed fallback for the whole run; these force it off to pin
-    // the shipped default: no handler (or a null return) and no debugger shows only the neutral
-    // message. Each ends with the same fault under details-on as a positive control, so a probe
-    // that cannot see the exception text cannot pass the "no details" checks vacuously.
+    // the shipped default (a Release build with no debugger attached): no handler (or a null
+    // return) shows only the neutral message. Each ends with the same fault under details-on as
+    // a positive control, so a probe that cannot see the exception text cannot pass the
+    // "no details" checks vacuously.
 
-    internal class NoDebugger_InTreeHidesDetails(Harness h) : SelfTestFixtureBase(h)
+    internal class DetailsHidden_InTreeHidesDetails(Harness h) : SelfTestFixtureBase(h)
     {
         public override Task RunAsync() => WithDefault(null, async () =>
         {
@@ -240,10 +241,10 @@ internal static class RenderErrorHandlerFixtures
                 host.Mount(_ => VStack(Component<ThrowingComponent>(), TextBlock("Sibling")));
                 await Harness.Render();
 
-                H.Check("RenderErrorHandler_NoDebugger_InTree_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
-                H.Check("RenderErrorHandler_NoDebugger_InTree_NoDetails",
+                H.Check("RenderErrorHandler_DetailsHidden_InTree_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
+                H.Check("RenderErrorHandler_DetailsHidden_InTree_NoDetails",
                     H.FindTextContaining(BuiltInMarker) is null && H.FindTextContaining("child render boom") is null);
-                H.Check("RenderErrorHandler_NoDebugger_InTree_SiblingIntact", H.FindText("Sibling") is not null);
+                H.Check("RenderErrorHandler_DetailsHidden_InTree_SiblingIntact", H.FindText("Sibling") is not null);
 
                 var log = new List<RenderError>();
                 var nullReturn = H.CreateHost();
@@ -251,9 +252,9 @@ internal static class RenderErrorHandlerFixtures
                 nullReturn.Mount(_ => VStack(Component<ThrowingComponent>()));
                 await Harness.Render();
 
-                H.Check("RenderErrorHandler_NoDebugger_NullReturn_HandlerRan", log.Count >= 1, Sources(log));
-                H.Check("RenderErrorHandler_NoDebugger_NullReturn_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
-                H.Check("RenderErrorHandler_NoDebugger_NullReturn_NoDetails",
+                H.Check("RenderErrorHandler_DetailsHidden_NullReturn_HandlerRan", log.Count >= 1, Sources(log));
+                H.Check("RenderErrorHandler_DetailsHidden_NullReturn_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
+                H.Check("RenderErrorHandler_DetailsHidden_NullReturn_NoDetails",
                     H.FindTextContaining(BuiltInMarker) is null && H.FindTextContaining("child render boom") is null);
             }
 
@@ -263,13 +264,13 @@ internal static class RenderErrorHandlerFixtures
                 detailed.Mount(_ => VStack(Component<ThrowingComponent>()));
                 await Harness.Render();
 
-                H.Check("RenderErrorHandler_NoDebugger_InTree_DebuggerShowsDetails",
+                H.Check("RenderErrorHandler_DetailsHidden_InTree_DetailsOnShowsDetails",
                     H.FindTextContaining("child render boom") is not null && H.FindText(ErrorFallback.SafeMessage) is null);
             }
         });
     }
 
-    internal class NoDebugger_HostHidesDetails(Harness h) : SelfTestFixtureBase(h)
+    internal class DetailsHidden_HostHidesDetails(Harness h) : SelfTestFixtureBase(h)
     {
         public override Task RunAsync() => WithDefault(null, async () =>
         {
@@ -279,8 +280,8 @@ internal static class RenderErrorHandlerFixtures
                 host.Mount(_ => throw new InvalidOperationException("root boom"));
                 await Harness.Render();
 
-                H.Check("RenderErrorHandler_NoDebugger_Root_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
-                H.Check("RenderErrorHandler_NoDebugger_Root_NoDetails",
+                H.Check("RenderErrorHandler_DetailsHidden_Root_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
+                H.Check("RenderErrorHandler_DetailsHidden_Root_NoDetails",
                     H.FindTextContaining(BuiltInMarker) is null && H.FindTextContaining("root boom") is null);
 
                 var control = new ReactorHostControl();
@@ -288,8 +289,8 @@ internal static class RenderErrorHandlerFixtures
                 control.Mount(_ => throw new InvalidOperationException("control root boom"));
                 await Harness.Render(50);
 
-                H.Check("RenderErrorHandler_NoDebugger_HostControl_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
-                H.Check("RenderErrorHandler_NoDebugger_HostControl_NoDetails",
+                H.Check("RenderErrorHandler_DetailsHidden_HostControl_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
+                H.Check("RenderErrorHandler_DetailsHidden_HostControl_NoDetails",
                     H.FindTextContaining(BuiltInMarker) is null && H.FindTextContaining("control root boom") is null);
                 H.SetContent(null);
                 control.Dispose();
@@ -306,11 +307,11 @@ internal static class RenderErrorHandlerFixtures
                 switching.RequestRender();
                 await Harness.Render();
 
-                H.Check("RenderErrorHandler_NoDebugger_AfterApp_AppFallbackReleased",
+                H.Check("RenderErrorHandler_DetailsHidden_AfterApp_AppFallbackReleased",
                     CountingFallback.Mounts == 1 && CountingFallback.Unmounts == 1,
                     $"mounts={CountingFallback.Mounts} unmounts={CountingFallback.Unmounts}");
-                H.Check("RenderErrorHandler_NoDebugger_AfterApp_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
-                H.Check("RenderErrorHandler_NoDebugger_AfterApp_NoDetails",
+                H.Check("RenderErrorHandler_DetailsHidden_AfterApp_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
+                H.Check("RenderErrorHandler_DetailsHidden_AfterApp_NoDetails",
                     H.FindTextContaining(BuiltInMarker) is null && H.FindTextContaining("switching fallback boom") is null);
             }
 
@@ -320,7 +321,7 @@ internal static class RenderErrorHandlerFixtures
                 detailed.Mount(_ => throw new InvalidOperationException("root boom"));
                 await Harness.Render();
 
-                H.Check("RenderErrorHandler_NoDebugger_Root_DebuggerShowsDetails",
+                H.Check("RenderErrorHandler_DetailsHidden_Root_DetailsOnShowsDetails",
                     H.FindTextContaining("root boom") is not null && H.FindText(ErrorFallback.SafeMessage) is null);
             }
         });

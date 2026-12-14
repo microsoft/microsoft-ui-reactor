@@ -22,8 +22,9 @@ internal sealed record FallbackGuardElement(Element Child, Func<Exception, Eleme
 /// </summary>
 /// <remarks>
 /// Outcome table — the built-in fallback appears only when no handler is set or the handler
-/// explicitly returned <c>null</c>, and it shows the exception text only while a debugger is
-/// attached (<see cref="ErrorFallback.ShowsDetails"/>); otherwise it is the neutral
+/// explicitly returned <c>null</c>, and it shows the exception text only when
+/// <see cref="ErrorFallback.ShowsDetails"/> (a Debug build of the app, or a debugger attached);
+/// otherwise it is the neutral
 /// <see cref="ErrorFallback.SafeMessage"/>. Once an app configured a handler it asked
 /// for the exception text to stay off screen, so every failure of the handler path (the
 /// handler throws, or its element throws while rendering) fails closed to the neutral
@@ -58,7 +59,7 @@ internal static class RenderErrorDispatch
     /// <summary>What the handler decided.</summary>
     internal enum Outcome
     {
-        /// <summary>No handler, or it returned null: built-in fallback (detailed only under a debugger).</summary>
+        /// <summary>No handler, or it returned null: built-in fallback (detailed only when <see cref="ErrorFallback.ShowsDetails"/>).</summary>
         BuiltIn,
         /// <summary>The handler returned an element.</summary>
         AppElement,
@@ -209,8 +210,8 @@ internal static class RenderErrorDispatch
 
     /// <summary>
     /// Builds the in-tree placeholder for a component whose render (or effect flush) threw.
-    /// With no handler this is the built-in <see cref="ErrorFallback.BuildElement"/> while a
-    /// debugger is attached, else <see cref="ErrorFallback.BuildSafeElement"/>.
+    /// With no handler this is the built-in <see cref="ErrorFallback.BuildElement"/> when
+    /// <see cref="ErrorFallback.ShowsDetails"/>, else <see cref="ErrorFallback.BuildSafeElement"/>.
     /// </summary>
     internal static Element BuildInTreeFallback(RenderErrorHandler? handler, RenderError error, ILogger? logger)
     {
@@ -255,8 +256,8 @@ internal static class RenderErrorDispatch
     /// before calling <see cref="RaiseUnhandled"/>.
     /// </summary>
     /// <remarks>
-    /// With no handler (or one returning <c>null</c>) the built-in panel (detailed only while
-    /// a debugger is attached) replaces the content
+    /// With no handler (or one returning <c>null</c>) the built-in panel (detailed only when
+    /// <see cref="ErrorFallback.ShowsDetails"/>) replaces the content
     /// exactly as before #1291, current tree and theme listener included, unless the current
     /// tree is itself an earlier app fallback: that one is released like any replaced
     /// fallback. Every outcome that replaces the tree (<c>ReplacesTree</c>) has the host move
@@ -301,7 +302,7 @@ internal static class RenderErrorDispatch
         }
     }
 
-    // The no-handler host panel: detailed only while a debugger is attached.
+    // The no-handler host panel: detailed only when ErrorFallback.ShowsDetails.
     private static UIElement BuildBuiltInPanel(Exception ex) =>
         ErrorFallback.ShowsDetails ? ErrorFallback.BuildPanel(ex) : ErrorFallback.BuildSafePanel();
 

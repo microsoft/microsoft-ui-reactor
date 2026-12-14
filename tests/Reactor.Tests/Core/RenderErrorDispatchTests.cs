@@ -158,23 +158,48 @@ public class RenderErrorDispatchTests
 
     // ── Built-in fallback detail gate ───────────────────────────────────────
 
-    [Fact]
-    public void OverrideDetails_Forces_The_Gate_And_Restores_The_Previous_Value()
+    private const string RenderErrorDetailsSwitch = "Reactor.RenderErrorDetails";
+
+    // The switch is process-wide AppContext state (this suite's own runtimeconfig sets it from
+    // its build configuration): set it for the body, then put back what was there.
+    private static void WithRenderErrorDetailsSwitch(bool value, Action body)
     {
-        using (ErrorFallback.OverrideDetails(false))
+        bool original = AppContext.TryGetSwitch(RenderErrorDetailsSwitch, out var on) && on;
+        AppContext.SetSwitch(RenderErrorDetailsSwitch, value);
+        try { body(); }
+        finally { AppContext.SetSwitch(RenderErrorDetailsSwitch, original); }
+    }
+
+    [Fact]
+    public void ShowsDetails_Follows_The_Build_Switch_Or_The_Debugger()
+    {
+        WithRenderErrorDetailsSwitch(true, () => Assert.True(ErrorFallback.ShowsDetails));
+        // Switch off: only an attached debugger shows details.
+        WithRenderErrorDetailsSwitch(false,
+            () => Assert.Equal(global::System.Diagnostics.Debugger.IsAttached, ErrorFallback.ShowsDetails));
+    }
+
+    [Fact]
+    public void OverrideDetails_Wins_Over_The_Build_Switch_And_Restores_The_Previous_Value()
+    {
+        WithRenderErrorDetailsSwitch(true, () =>
         {
-            Assert.False(ErrorFallback.ShowsDetails);
-            using (ErrorFallback.OverrideDetails(true))
-                Assert.True(ErrorFallback.ShowsDetails);
-            Assert.False(ErrorFallback.ShowsDetails);
-        }
-        Assert.Equal(global::System.Diagnostics.Debugger.IsAttached, ErrorFallback.ShowsDetails);
+            using (ErrorFallback.OverrideDetails(false))
+            {
+                Assert.False(ErrorFallback.ShowsDetails);
+                using (ErrorFallback.OverrideDetails(true))
+                    Assert.True(ErrorFallback.ShowsDetails);
+                Assert.False(ErrorFallback.ShowsDetails);
+            }
+            // Override released: back to the switch.
+            Assert.True(ErrorFallback.ShowsDetails);
+        });
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void BuildInTreeFallback_Without_A_Debugger_Hides_The_Exception(bool handlerReturnsNull)
+    public void BuildInTreeFallback_With_Details_Off_Hides_The_Exception(bool handlerReturnsNull)
     {
         var ex = new InvalidOperationException("secret connection string");
         RenderErrorHandler? handler = handlerReturnsNull ? _ => null : null;

@@ -88,35 +88,33 @@ invalidation and by list-item-identity recovery in
 ### App-wide render error handling
 
 Outside any `ErrorBoundary`, Reactor catches render-time exceptions itself
-and shows a built-in fallback. While a debugger is attached, that fallback
-contains the full exception text — type, message, stack trace and inner
-exceptions — which is what you want while developing. Without a debugger,
-which is how a shipped app runs, it shows a neutral "Something went wrong."
-message instead, so exception details never reach the end user. The exception
-is also logged through `ReactorApp.AppLogger` (or the host's own logger) when
-one is configured. None is by default, so set `ReactorApp.AppLogger` before
-creating hosts if you want a record of failures outside the debugger.
+and shows a built-in fallback. In a Debug build of your app, or whenever a
+debugger is attached, that fallback contains the full exception text — type,
+message, stack trace and inner exceptions — which is what you want while
+developing. In a Release build without a debugger, which is how a shipped app
+runs, it shows a neutral "Something went wrong." message instead, so exception
+details never reach the end user. The exception is also logged through
+`ReactorApp.AppLogger` (or the host's own logger) when one is configured. None
+is by default, so set `ReactorApp.AppLogger` before creating hosts if you want a
+record of failures.
+
+The `ReactorRenderErrorDetails` MSBuild property overrides the build
+configuration's default:
+
+```xml
+<PropertyGroup>
+  <!-- Hide the details in Debug too. -->
+  <ReactorRenderErrorDetails>false</ReactorRenderErrorDetails>
+  <!-- Or show them in a Release build you are not distributing. Don't ship this. -->
+  <!-- <ReactorRenderErrorDetails>true</ReactorRenderErrorDetails> -->
+</PropertyGroup>
+```
+
 A `RenderErrorHandler` replaces the built-in fallback. Set one app-wide, per
 window, or per host:
 
 ```csharp snippet="advanced/render-error-handler"
 ```
-
-To see the full exception text without a debugger (for example in a debug
-build run from the command line or under `dotnet watch`), return it from a
-handler yourself:
-
-```csharp
-#if DEBUG
-ReactorApp.DefaultRenderErrorHandler = error =>
-    ScrollViewer(TextBlock(error.Exception.ToString()).TextWrapping().Selectable());
-#endif
-```
-
-Configuring any handler also changes how effect cleanups that throw during
-host disposal are treated: they are reported to the handler (with
-`Source == Cleanup`) and the remaining cleanups still run, instead of the
-first failure escaping.
 
 A host's own handler wins; otherwise `ReactorApp.DefaultRenderErrorHandler`
 is used, resolved when the error happens. `host.EffectiveRenderErrorHandler`
