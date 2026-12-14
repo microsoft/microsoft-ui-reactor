@@ -376,6 +376,14 @@ Conventions for contributors:
   now reads `Microsoft.UI.Reactor.Advanced.xml` and its DLL beside the core ones, and a
   `--ci` compile fails if either build is missing (issue #1721).
 
+- **The Windows Community Toolkit sample and test pin moves to the stable `8.3.261208`
+  (issue #1599).** It replaces `8.3.260402-preview2` for the wct-controls sample, the selftest
+  hosts and the Toolkit compatibility harness. `8.3.261203` is skipped because it ships Windows
+  assets only for `windows10.0.26100`, which `net10.0-windows10.0.22621.0` apps can't use. The
+  sample's `Segmented` now exposes the UIA Selection and SelectionItem patterns, and
+  `SettingsCard`'s chevron is a `FontIcon` set in its constructor, which an `actionIcon:` slot
+  restores when removed. The shipped Reactor packages don't reference the Toolkit and are unchanged.
+
 ### Deprecated
 
 ### Removed
@@ -387,6 +395,19 @@ Conventions for contributors:
   breaks. Replace `new ModifiedElement(inner, mods)` with the fluent modifiers, or with
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
+
+- **`IDockBehavior` and `DockManager.Behavior` are removed (spec 045 §5.3.5, issue #1819).** Both
+  were `[Obsolete]` since docking Phase 2, and the docking host never called the interface, so
+  setting `Behavior` had no effect. Move the handlers to the per-event props on `DockManager`.
+  `OnDocked(src, target)` becomes `OnContentDocked = e => …` with `e.Content` and `e.Target`, and
+  `OnFloating(content)` becomes `OnContentFloated` (or `OnContentFloating`, which can cancel the
+  tear-out) with `e.Content`.
+
+- **`Redraw` is removed from `ChartHandle<T>`, `PieChartHandle<T>` and `TreeChartHandle`
+  (issue #1819).** It has been `[Obsolete]` and empty since charts became native element
+  trees, so calling it already did nothing. Delete the call and update the chart through
+  state instead, for example `setData(newData)` or `setRoot(newRoot)`. The handles and
+  `OnReady` stay, and still expose the chart's `Canvas`.
 
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
@@ -427,8 +448,26 @@ Conventions for contributors:
   for pre-rename Reactor packages and no longer logs the `reactor_preview_launch` telemetry
   event, and the docs screenshot pipeline launches doc apps with `--devtools run --vscode`.
 
+- **`ItemsHostOptions` is removed (spec 047, issue #1819).** The empty record was left over
+  from an experimental `ItemsHost` shape that was replaced before any preview shipped, and no
+  API accepts it. Code that only names the type should delete the reference.
+
 ### Fixed
 
+- **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
+  (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the
+  control of the element it wraps, and both can declare the same property. The wrapper applies last
+  at mount, so its value showed. But an update that changed only the inner value wrote it over the
+  wrapper's unchanged one: `Flyout(TextBlock(t).Width(100 → 200), …).Width(50)` went from 50 to
+  200. Removing the wrapper's value cleared the property instead of bringing back the inner one.
+  This applied to every property modifier, including brushes on a `Border`, whose descriptor writes
+  the modifier background itself. Now each layer skips the property fields a wrapper declares, a
+  wrapper never clears a field the inner element declares, and a field the wrapper drops is
+  written from the element underneath. An active interaction-state brush on the wrapper survives
+  an update that changes only the inner element. Inside a composite family such as `.Margin()`
+  with its inline edges, a wrapper's inline edge still lays over the target's margin, as at mount.
+  Handlers, callbacks, `.Ref()`, reference edges and
+  `.WithToolTip()` / `.WithFlyout()` / `.WithContextFlyout()` content still apply per layer.
 - **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
   update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an
   unrelated update switched to the record brush. Removing the modifier cleared the property even
