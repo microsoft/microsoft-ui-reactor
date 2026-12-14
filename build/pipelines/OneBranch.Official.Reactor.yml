@@ -122,8 +122,18 @@ extends:
           ob_sdl_binskim_break: true # always break the build on binskim issues, even if TSA enabled. You can disable it by setting to 'false'
           # NOTE: unlike CI, Official does NOT set ob_sdl_binskim_scanOutputDirectoryOnly -- the
           # release build scans the full tree (stricter compliance posture), not just out\.
-          ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}: # conditionally enable symbolsPublishing for main branch only
+          # Publish private symbols to the internal symbol server (symweb) so MSRC can debug the
+          # shipped binaries. This pipeline only builds release tags (branch pushes are excluded
+          # above) or manual runs, so gate on those, the same way the publish stage below is gated.
+          # The old main-branch gate never matched a release build, so releases shipped without
+          # symbols. The build steps stage the PDBs of every DLL in the shipped .nupkg files
+          # under out\symbols, and the default **/*.pdb search also picks up mur's PDBs.
+          ${{ if or(startsWith(variables['Build.SourceBranch'], 'refs/tags/v'), eq(variables['Build.Reason'], 'Manual')) }}:
             ob_symbolsPublishing_enabled: true # https://aka.ms/obpipelines/symbols
+            # These are portable PDBs with SourceLink (Directory.Build.props), which the debugger
+            # uses to fetch sources from GitHub. srcsrv indexing doesn't support a GitHub source
+            # provider and would only log a warning.
+            ob_symbolsPublishing_indexSources: false
           # ob_sdl_suppression_suppressionFile: $(Build.SourcesDirectory)\.gdn\job.gdnsuppress
 
         steps:
