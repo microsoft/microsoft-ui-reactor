@@ -60030,10 +60030,10 @@ Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/diagnost
 
 ## `DevtoolsCliOptions` [#devtoolsclioptions]
 
-Parsed result of a `--devtools` / `--preview` invocation. [`DevtoolsCliOptions.Subverb`](#subverb) is `null` when neither flag is present.
+Parsed result of a `--devtools` invocation. [`DevtoolsCliOptions.Subverb`](#subverb) is `null` when the command line has no devtools verb, or when its arguments fail validation.
 
 ```csharp
-public sealed record DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, string? ScreenshotOutputPath, int? McpPort, string? LogLevel, McpTransport Transport, bool UsedDeprecatedPreview, bool PreviewAndDevtoolsConflict, string? ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
+public sealed record DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, string? ScreenshotOutputPath, int? McpPort, string? LogLevel, McpTransport Transport, string? ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
 ```
 
 Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
@@ -60042,10 +60042,10 @@ Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
 
 #### `DevtoolsCliOptions` [#devtoolsclioptions_1]
 
-Parsed result of a `--devtools` / `--preview` invocation. [`DevtoolsCliOptions.Subverb`](#subverb) is `null` when neither flag is present.
+Parsed result of a `--devtools` invocation. [`DevtoolsCliOptions.Subverb`](#subverb) is `null` when the command line has no devtools verb, or when its arguments fail validation.
 
 ```csharp
-public DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, string? ScreenshotOutputPath, int? McpPort, string? LogLevel, McpTransport Transport, bool UsedDeprecatedPreview, bool PreviewAndDevtoolsConflict, string? ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
+public DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, string? ScreenshotOutputPath, int? McpPort, string? LogLevel, McpTransport Transport, string? ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
 ```
 
 **Parameters**
@@ -60061,8 +60061,6 @@ public DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool 
 | `McpPort` | `int?` |  |  |
 | `LogLevel` | `string?` |  |  |
 | `Transport` | [`McpTransport`](#mcptransport) |  |  |
-| `UsedDeprecatedPreview` | `bool` |  |  |
-| `PreviewAndDevtoolsConflict` | `bool` |  |  |
 | `ProjectIdentifier` | `string?` | `null` |  |
 | `LogsDisabled` | `bool` | `false` |  |
 | `LogsCapacityMb` | `int?` | `null` |  |
@@ -60150,12 +60148,6 @@ public bool LogsDisabled  // get, init
 public int? McpPort  // get, init
 ```
 
-#### `PreviewAndDevtoolsConflict` [#previewanddevtoolsconflict]
-
-```csharp
-public bool PreviewAndDevtoolsConflict  // get, init
-```
-
 #### `ProjectIdentifier` [#projectidentifier]
 
 ```csharp
@@ -60178,12 +60170,6 @@ public DevtoolsSubverb? Subverb  // get, init
 
 ```csharp
 public McpTransport Transport  // get, init
-```
-
-#### `UsedDeprecatedPreview` [#useddeprecatedpreview]
-
-```csharp
-public bool UsedDeprecatedPreview  // get, init
 ```
 
 #### `VsCodeMode` [#vscodemode]
@@ -103829,9 +103815,6 @@ dotnet run -- --devtools app
 | `--devtools list [file]` | Prints the names of the app's components and exits. With a file name, it also writes the list to that file. |
 | `--devtools screenshot [Component] --out shot.png` | Opens one component, saves a PNG of the window, and exits. `--out` is required. |
 
-`--preview` is an old name for `--devtools run`. It still works, but prints a
-warning.
-
 ## Set up devtools [#set-up-devtools]
 
 Devtools need two things at build time: the package and a build switch.
@@ -105343,9 +105326,6 @@ Run these from the Command Palette:
 - The status text shows **Building...** while `dotnet watch` rebuilds and
   **Live** when frames arrive.
 - The **Reactor Preview** output channel shows the app's output.
-
-If the app uses an older Reactor package without devtools, the extension
-starts it again with the old `--preview --vscode` flags.
 
 ## Tips [#tips]
 

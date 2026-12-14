@@ -593,7 +593,7 @@
 
 ### Tooling
 
-- [Source Mapping](https://microsoft.github.io/microsoft-ui-reactor/main/how-it-works/source-mapping): "Source mapping" in Microsoft.UI.Reactor (Reactor) is the chain that ties a runtime artifact — an ETW event, a --preview overlay highlight, a thrown exception — back to the C# source that produced it.
+- [Source Mapping](https://microsoft.github.io/microsoft-ui-reactor/main/how-it-works/source-mapping): "Source mapping" in Microsoft.UI.Reactor (Reactor) is the chain that ties a runtime artifact — an ETW event, a devtools overlay highlight, a thrown exception — back to the C# source that produced it.
 - [Analyzer Architecture](https://microsoft.github.io/microsoft-ui-reactor/main/how-it-works/analyzer-architecture): This page walks through the Reactor analyzer pipeline end-to-end: how a diagnostic descriptor wires into the C# compilation, what happens on each InvocationExpression, and how to add your own rule.
 - [DevTools Internals](https://microsoft.github.io/microsoft-ui-reactor/main/how-it-works/devtools-internals): This page covers the internals of Reactor's devtools — the MCP server that external agents talk to, the in-app dev menu, the runtime overlays, and the gate that keeps the whole subsystem out of retail.
 - [Perf Instrumentation](https://microsoft.github.io/microsoft-ui-reactor/main/how-it-works/perf-instrumentation): This page covers what Reactor publishes, where to read it, and how to get a clean trace.

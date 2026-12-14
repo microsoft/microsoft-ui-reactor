@@ -3434,7 +3434,7 @@
         {
           "children": [
             {
-              "description": "\"Source mapping\" in Microsoft.UI.Reactor (Reactor) is the chain that ties a runtime artifact — an ETW event, a --preview overlay highlight, a thrown exception — back to the C# source that produced it.",
+              "description": "\"Source mapping\" in Microsoft.UI.Reactor (Reactor) is the chain that ties a runtime artifact — an ETW event, a devtools overlay highlight, a thrown exception — back to the C# source that produced it.",
               "kind": "page",
               "label": "Source mapping",
               "pageId": "filesystem:how-it-works/04-(tooling)/source-mapping.md",
