@@ -1634,11 +1634,11 @@ public sealed partial class ReactorWindow : IDisposable
         int height = Math.Max(1, rect.Bottom - rect.Top);
         // Side-edge drags: the user is moving the edge perpendicular to the
         // axis they want to change. WMSZ_LEFT/RIGHT means they're moving
-        // the WIDTH; keep their width and compute height (widthMaster=true).
+        // the WIDTH; keep their width and compute height (widthDriving=true).
         // WMSZ_TOP/BOTTOM means they're moving the HEIGHT; keep their
-        // height and compute width (widthMaster=false). Corner drags pick
+        // height and compute width (widthDriving=false). Corner drags pick
         // whichever axis moved further from the user's previous drag rect.
-        bool widthMaster = edge switch
+        bool widthDriving = edge switch
         {
             WMSZ_LEFT or WMSZ_RIGHT => true,
             WMSZ_TOP or WMSZ_BOTTOM => false,
@@ -1646,7 +1646,7 @@ public sealed partial class ReactorWindow : IDisposable
                  >= Math.Abs(height - Math.Max(1, previous.Bottom - previous.Top)),
         };
 
-        if (widthMaster)
+        if (widthDriving)
         {
             // Solve for window height H such that (W - chromeH) / (H - chromeV) == ratio
             //   →   H = (W - chromeH) / ratio + chromeV.
