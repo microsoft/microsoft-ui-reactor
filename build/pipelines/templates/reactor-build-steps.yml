@@ -410,8 +410,13 @@ steps:
     # several. Authenticode signing doesn't touch the debug directory, so the signed DLLs still
     # match. A shipped DLL with no matching PDB fails the build, so a new packed assembly can't
     # silently ship without symbols. mur's PDBs are already in out\mur from dotnet publish.
+    # Runs wherever pack is on (Official and Nightly). Each entry pipeline decides whether to
+    # publish, and a tag build with publishing off fails here so releases can't lose symbols again.
     - pwsh: |
         $ErrorActionPreference = 'Stop'
+        if ($env:BUILD_SOURCEBRANCH -like 'refs/tags/v*' -and '$(ob_symbolsPublishing_enabled)' -ne 'true') {
+          throw "Release tag build $env:BUILD_SOURCEBRANCH has ob_symbolsPublishing_enabled != true; its symbols would not reach symweb."
+        }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $outDir = '${{ parameters.outputDirectory }}'
         $symbolsDir = Join-Path $outDir 'symbols'
@@ -452,7 +457,13 @@ steps:
                 $debugEntries = $pe.ReadDebugDirectory()
                 $codeView = $debugEntries | Where-Object { $_.Type -eq 'CodeView' } | Select-Object -First 1
                 if (-not $codeView) {
-                  Write-Host "  $($pkg.Name)!$($entry.FullName): no CodeView entry, nothing to publish"
+                  # Resource-only satellite assemblies have no code and no PDB. Any other DLL
+                  # without debug info would ship without symbols, so fail on it.
+                  if ($entry.Name -like '*.resources.dll') {
+                    Write-Host "  $($pkg.Name)!$($entry.FullName): resource-only satellite, no PDB"
+                  } else {
+                    $problems.Add("$($pkg.Name)!$($entry.FullName): no CodeView debug entry (built without a PDB?).")
+                  }
                   continue
                 }
                 if ($debugEntries | Where-Object { $_.Type -eq 'EmbeddedPortablePdb' }) {
