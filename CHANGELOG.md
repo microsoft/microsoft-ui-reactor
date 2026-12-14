@@ -216,10 +216,9 @@ Conventions for contributors:
   app", collects the guidance for apps built with Reactor in one place: keeping
   `Microsoft.UI.Reactor.Devtools` and the `Reactor.DevtoolsSupport` switch out of shipped builds
   and how the devtools servers are protected, setting a `RenderErrorHandler`, rendering untrusted
-  Markdown, treating `.resw` strings as trusted content, getting signed packages from nuget.org,
-  and reporting vulnerabilities through `SECURITY.md`. The Devtools and Packaging pages link to it,
-  and the [threat model](docs/security/threat-model.md) now records that the nuget.org packages
-  are signed by the Official release pipeline.
+  Markdown, treating `.resw` strings as trusted content, getting signed packages,
+  and reporting vulnerabilities through `SECURITY.md`. The Devtools and Packaging pages and the
+  [threat model](docs/security/threat-model.md) link to it.
 
 ### Changed
 

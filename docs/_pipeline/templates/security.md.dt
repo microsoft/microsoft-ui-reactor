@@ -30,7 +30,7 @@ your app passes to Reactor.
 | [Render errors](#decide-what-users-see-when-a-render-fails) | Set a `RenderErrorHandler` that always returns an element, and keep exception details out of it. |
 | [Markdown](#treat-markdown-from-outside-the-app-as-untrusted) | Keep the default HTML handling, and decide whether remote images may load. |
 | [Localized strings](#localized-strings-are-trusted-content) | Review `.resw` files like code. Pass user data as message arguments. |
-| [Packages](#get-packages-from-nugetorg) | Install Reactor from nuget.org. |
+| [Packages](#get-signed-packages) | Install Reactor from nuget.org, or from a GitHub release created by the signed pipeline. |
 | [Reporting](#report-a-vulnerability) | Report vulnerabilities privately, not in a public issue. |
 
 ## What Reactor does at run time
@@ -190,14 +190,21 @@ formatted message. That blocks the usual ways of making text display in a
 misleading order, but other directional marks are left alone. See
 [Localization](localization.md) for the localization APIs.
 
-## Get packages from nuget.org
+## Get signed packages
 
-Microsoft builds the Reactor packages on nuget.org in its release pipeline.
-The assemblies inside them are Authenticode-signed and the packages are
-NuGet-signed by Microsoft. You can check a downloaded package with
-`dotnet nuget verify --all <package>.nupkg`. Package files attached to GitHub
-releases, and packages you build yourself with `mur pack-local`, don't go
-through that signing step, so use them only for testing.
+Install Reactor from nuget.org. Microsoft builds those packages in its
+official release pipeline. The assemblies inside them are Authenticode-signed
+and the packages are NuGet-signed by Microsoft. You can check a downloaded
+package with `dotnet nuget verify --all <package>.nupkg`.
+
+GitHub Releases created by that pipeline attach the same signed packages, plus
+a skill-kit zip whose `mur` binaries and installer script are
+Authenticode-signed. The skill files inside the zip and the zip itself aren't
+signed. The Visual Studio extension isn't attached; build it from source. The
+files attached to older GitHub releases, built before the signed pipeline
+created releases (`.nupkg` and `.snupkg` packages, the skill-kit zip and the
+Visual Studio extension), are unsigned, and so are packages you build yourself
+with `mur pack-local`. Use those only for testing.
 
 ## Report a vulnerability
 
