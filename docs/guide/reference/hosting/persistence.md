@@ -14,10 +14,6 @@ public sealed class ApplicationPersistedScope : IPersistedStateScope, IDisposabl
 
 Namespace: `Microsoft.UI.Reactor.Core`.
 
-### Remarks
-
-The legacy internal-static `PersistedStateCache` shim is preserved for callers inside this assembly, delegating to [`ApplicationPersistedScope.Default`](#default).
-
 ### Constructors
 
 #### `ApplicationPersistedScope`

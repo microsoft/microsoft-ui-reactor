@@ -20,7 +20,6 @@ let currentComponentName: string | undefined;
 let currentFilePath: string | undefined;
 let isLaunching = false;
 let launchGeneration = 0;
-let legacyPreviewArgs = false;
 
 let extensionContext: vscode.ExtensionContext | undefined;
 
@@ -183,10 +182,7 @@ async function launchPreviewProcess(
     path.dirname(csprojPath);
 
   // Launch with --devtools run (no component name = default to first) and --vscode.
-  // Reactor packages older than the devtools rename only expose --preview. We probe
-  // stdout: a `[preview]` prefix means the target Reactor is pre-rename, so we kill
-  // and relaunch with the legacy args. telemetry_event_name is kept for one release.
-  const args = buildDevtoolsArgs(csprojPath, legacyPreviewArgs);
+  const args = buildDevtoolsArgs(csprojPath);
 
   // SECURITY (TASK-027): resolve `dotnet` to an absolute path **outside** the
   // workspace before spawning. CreateProcessW on Windows searches the CWD before
@@ -203,7 +199,7 @@ async function launchPreviewProcess(
   }
 
   outputChannel.appendLine(`[reactor] Launching: ${dotnetExe} ${args.join(" ")}`);
-  logTelemetry(legacyPreviewArgs ? "reactor_preview_launch" : "reactor_devtools_launch");
+  logTelemetry("reactor_devtools_launch");
 
   const proc = cp.spawn(dotnetExe, args, {
     cwd: workspaceRoot,
@@ -221,29 +217,10 @@ async function launchPreviewProcess(
   statusBarItem.tooltip = undefined;
   statusBarItem.show();
 
-  let sniffedPrefix = false;
-
   proc.stdout?.on("data", (data: Buffer) => {
     const text = data.toString();
     outputChannel.append(text);
     if (previewProcess !== proc) return;
-
-    if (!sniffedPrefix && !legacyPreviewArgs && !capturePort) {
-      if (/^\s*\[preview\]/m.test(text) && !/\[devtools\]/.test(text)) {
-        sniffedPrefix = true;
-        outputChannel.appendLine(
-          `[reactor] Target Reactor is pre-devtools — falling back to --preview --vscode`
-        );
-        legacyPreviewArgs = true;
-        killPreviewProcess().then(() => {
-          if (generation !== launchGeneration) return;
-          isLaunching = false;
-          launchPreviewProcess(context, csprojPath);
-        });
-        return;
-      }
-      if (/\[devtools\]/.test(text)) sniffedPrefix = true;
-    }
 
     const match = text.match(/CAPTURE_PORT=(\d+)/);
     if (match) {
@@ -357,15 +334,13 @@ export function resolveDotnet(workspaceRoot: string): string | null {
   return null;
 }
 
-function buildDevtoolsArgs(csprojPath: string, legacy: boolean): string[] {
-  const tail = legacy ? ["--preview", "--vscode"] : ["--devtools", "run", "--vscode"];
-  return ["watch", "run", "--project", csprojPath, "--", ...tail];
+function buildDevtoolsArgs(csprojPath: string): string[] {
+  return ["watch", "run", "--project", csprojPath, "--", "--devtools", "run", "--vscode"];
 }
 
 function logTelemetry(eventName: string) {
   // Telemetry transport not wired here; the extension's upstream harness reads the
-  // output channel in dev. The duplicated event name keeps legacy aggregators working
-  // for one release while the devtools name becomes primary.
+  // output channel in dev.
   outputChannel.appendLine(`[reactor] telemetry: ${eventName}`);
 }
 

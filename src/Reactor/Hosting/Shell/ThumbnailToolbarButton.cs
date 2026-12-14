@@ -3,7 +3,7 @@ namespace Microsoft.UI.Reactor;
 /// <summary>
 /// One button in a window's thumbnail toolbar (taskbar live-preview UI).
 /// Constructed declaratively and handed to
-/// <see cref="ReactorWindow.SetThumbnailToolbar(IReadOnlyList{ThumbnailToolbarButton})"/>.
+/// <see cref="TaskbarItem.SetThumbnailToolbar(IReadOnlyList{ThumbnailToolbarButton})"/>.
 /// (spec 036 §11.5)
 /// </summary>
 /// <param name="Id">
