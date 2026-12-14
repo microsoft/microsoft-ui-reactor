@@ -29,7 +29,9 @@ production endpoint and ships with three hard gates:
    Every request except a CORS preflight (`OPTIONS`, answered `204` before
    the check) or, on the MCP server, a path other than `/mcp` (`404`) must
    carry `Authorization: Bearer <token>`, compared in
-   constant time, or it gets `401`. The MCP token is published in the
+   constant time, or it is rejected (`401` when it reaches the token check;
+   the capture server's `Origin` check and both servers' `Host` check run
+   first). The MCP token is published in the
    project lockfile under `%TEMP%\reactor-devtools\` (`LockfileRegistry`,
    written with the directory's inherited ACL);
    the capture token is printed on stdout as `CAPTURE_TOKEN=`. The capture

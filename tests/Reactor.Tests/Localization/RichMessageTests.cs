@@ -197,6 +197,18 @@ public class RichMessageTests
     }
 
     [Fact]
+    public void RichMessage_NoArgs_PatternTextIsUnchanged()
+    {
+        var provider = new InMemoryResourceProvider()
+            .Add("en-US", "Common", "Raw", "a\uFDD0b\uFDD1c");
+
+        var t = CreateAccessor("en-US", provider);
+        var result = t.RichMessage(new MessageKey("Common", "Raw"));
+
+        Assert.Equal("a\uFDD0b\uFDD1c", Assert.IsType<TextBlockElement>(result).Content);
+    }
+
+    [Fact]
     public void RichMessage_PseudoLocalized_ArgMarkupStaysText()
     {
         var provider = new InMemoryResourceProvider()

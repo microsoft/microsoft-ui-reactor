@@ -76,7 +76,7 @@ While a devtools session runs, its servers have these defenses:
 | Defense | What it does |
 |---|---|
 | Loopback only | The servers listen on `http://127.0.0.1:<port>/`, so other machines can't reach them. |
-| Per-launch token | Each launch creates a random 256-bit token. Every request to a server endpoint must send it as `Authorization: Bearer <token>`, or it gets `401`. Only CORS preflights (`OPTIONS`) and, on the MCP server, paths other than `/mcp` are answered without it, and they return no data. The comparison runs in constant time. |
+| Per-launch token | Each launch creates a random 256-bit token. Every request to a server endpoint must send it as `Authorization: Bearer <token>`, or it is rejected, with `401` if no earlier check already rejected it. Only CORS preflights (`OPTIONS`) and, on the MCP server, paths other than `/mcp` are answered without it, and they return no data. The comparison runs in constant time. |
 | Host check | A request whose `Host` header isn't `127.0.0.1:<port>` or `localhost:<port>` gets `421`. This blocks DNS rebinding from a web page. |
 | Origin check | A request from a browser `Origin` that isn't loopback or a VS Code webview gets `403` from the preview server, and a preflight from one gets no CORS approval. On the MCP server the check applies to tool calls, which must also be `POST` with `Content-Type: application/json`, a request a plain web form can't send. |
 | Limits | Request bodies are capped, at most 16 requests are handled at once, and slow connections time out after 10 to 15 seconds. |

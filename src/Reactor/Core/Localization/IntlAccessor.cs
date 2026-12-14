@@ -120,6 +120,7 @@ public sealed class IntlAccessor
         }
 
         string formatted;
+        bool argsMasked = false;
         try
         {
             if (args is null)
@@ -132,6 +133,7 @@ public sealed class IntlAccessor
                 // developer-supplied factory.
                 var escaped = EscapeForRichTags(args);
                 formatted = _messageCache.Format(Locale, pattern, escaped);
+                argsMasked = true;
             }
         }
         catch (Exception ex)
@@ -145,9 +147,9 @@ public sealed class IntlAccessor
             formatted = PseudoLocalizer.Transform(formatted);
 
         if (tags is null || tags.Count == 0)
-            return TextBlock(UnescapeRichText(formatted));
+            return TextBlock(argsMasked ? UnescapeRichText(formatted) : formatted);
 
-        return ParseRichText(formatted, tags);
+        return ParseRichText(formatted, tags, argsMasked);
     }
 
     /// <summary>
@@ -293,22 +295,23 @@ public sealed class IntlAccessor
     // Matches <tagName>content</tagName> — non-greedy, no nesting.
     private static readonly Regex TagPattern = new(@"<(\w+)>(.*?)</\1>", RegexOptions.Compiled | RegexOptions.Singleline);
 
-    private static Element ParseRichText(string formatted, Dictionary<string, Func<string, Element>> tags)
+    private static Element ParseRichText(string formatted, Dictionary<string, Func<string, Element>> tags, bool restoreArgs)
     {
         var elements = new List<Element>();
         int lastIndex = 0;
+        string Text(string segment) => restoreArgs ? UnescapeRichText(segment) : segment;
 
         foreach (Match match in TagPattern.Matches(formatted))
         {
             // Add plain text before this tag
             if (match.Index > lastIndex)
             {
-                elements.Add(TextBlock(UnescapeRichText(formatted[lastIndex..match.Index])));
+                elements.Add(TextBlock(Text(formatted[lastIndex..match.Index])));
             }
 
             var tagName = match.Groups[1].Value;
             // Masked args are restored only now, after the tags are split, so an arg cannot form a tag.
-            var tagContent = UnescapeRichText(match.Groups[2].Value);
+            var tagContent = Text(match.Groups[2].Value);
 
             if (tags.TryGetValue(tagName, out var factory))
             {
@@ -326,7 +329,7 @@ public sealed class IntlAccessor
         // Add trailing plain text
         if (lastIndex < formatted.Length)
         {
-            elements.Add(TextBlock(UnescapeRichText(formatted[lastIndex..])));
+            elements.Add(TextBlock(Text(formatted[lastIndex..])));
         }
 
         // Single element: return it directly. Multiple: wrap in GroupElement.
@@ -448,7 +451,9 @@ public sealed class IntlAccessor
     }
 
     // Noncharacters (U+FDD0, U+FDD1) are never interchanged text, so no pattern or locale
-    // transform produces them; the pseudo-localizer leaves them alone too.
+    // transform produces them; the pseudo-localizer leaves them alone too. They are restored only
+    // when args were masked, so the one residual effect is that a noncharacter already in the
+    // pattern or an arg then shows as an angle bracket, after tag splitting, never as a tag.
     private const char RichTagOpenMarker = '\uFDD0';
     private const char RichTagCloseMarker = '\uFDD1';
 
