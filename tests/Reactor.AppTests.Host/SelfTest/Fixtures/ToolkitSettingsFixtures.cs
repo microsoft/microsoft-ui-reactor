@@ -46,13 +46,8 @@ internal static class ToolkitSettingsTestKit
 
     internal static IInvokeProvider? Invoker(UIElement element) => Peer(element).GetPattern(PatternInterface.Invoke) as IInvokeProvider;
 
-    // The Toolkit's default chevron: a FontIcon in some Toolkit versions, a glyph string default in others.
-    internal static bool IsChevron(Wct.SettingsCard card) => card.GetValue(Wct.SettingsCard.ActionIconProperty) switch
-    {
-        string glyph => glyph == "\uE974",
-        WinUI.FontIcon icon => icon.Glyph == "\uE974",
-        _ => false,
-    };
+    // The Toolkit's default chevron, the FontIcon its constructor sets (8.3.261208).
+    internal static bool IsChevron(Wct.SettingsCard card) => card.ActionIcon is WinUI.FontIcon { Glyph: "\uE974" };
 
     internal static void Noop() { }
 }
@@ -196,7 +191,15 @@ internal sealed class ToolkitSettingsCardHeaderOwnershipFixture(Harness h) : Sel
                 card.Header as string == "Text" && ownedCleanups == 1 && foreignCleanups == 0,
                 $"owned={ownedCleanups} foreign={foreignCleanups}");
 
-            // Text to unset releases the native value.
+            // Text to unset puts back the value the slot wrote over, here the foreign header.
+            await Update(current with { HeaderContent = null, Header = null });
+            H.Check("ToolkitSettings_Ownership_TextToUnsetRestoresTheOverwrittenValue",
+                ReferenceEquals(card.Header, foreign) && foreignCleanups == 0,
+                $"header={card.Header?.GetType().Name} foreign={foreignCleanups}");
+
+            // With nothing written over, text to unset releases the native value.
+            card.ClearValue(Wct.SettingsCard.HeaderProperty);
+            await Update(current with { HeaderContent = null, Header = "Text" });
             await Update(current with { HeaderContent = null, Header = null });
             H.Check("ToolkitSettings_Ownership_TextToUnsetClearsTheValue",
                 card.ReadLocalValue(Wct.SettingsCard.HeaderProperty) == DependencyProperty.UnsetValue);
@@ -301,6 +304,7 @@ internal sealed class ToolkitSettingsCardClickableFixture(Harness h) : SelfTestF
                 card.IsClickEnabled && card.IsTabStop && actionHolder is { Visibility: Visibility.Visible }
                 && ToolkitSettingsTestKit.IsChevron(card));
 
+            var defaultIcon = card.ActionIcon;
             var peer = ToolkitSettingsTestKit.Peer(card);
             var invoke = peer.GetPattern(PatternInterface.Invoke) as IInvokeProvider;
             H.Check("ToolkitSettings_Clickable_PeerIsInvokableButtonNamedFromHeader",
@@ -321,7 +325,7 @@ internal sealed class ToolkitSettingsCardClickableFixture(Harness h) : SelfTestF
             await Update(current with { ActionIcon = null, ActionIconToolTip = null, IsActionIconVisible = false });
             H.Check("ToolkitSettings_Clickable_ActionIconRestoredAndHidden",
                 actionHolder?.Visibility == Visibility.Collapsed && card.IsTabStop
-                && ToolkitSettingsTestKit.IsChevron(card)
+                && ToolkitSettingsTestKit.IsChevron(card) && ReferenceEquals(card.ActionIcon, defaultIcon)
                 && card.ReadLocalValue(Wct.SettingsCard.ActionIconToolTipProperty) == DependencyProperty.UnsetValue);
 
             await Update((current with { IsActionIconVisible = true }).IsEnabled(false));

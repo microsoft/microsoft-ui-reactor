@@ -24,8 +24,8 @@ internal sealed partial class ReactorSettingsCard : Wct.SettingsCard
 {
     public ReactorSettingsCard()
     {
-        // The Toolkit's own default action icon: a local chevron set by some Toolkit versions'
-        // constructors, or unset (a glyph-string default) in others.
+        // The Toolkit's own default action icon: the chevron FontIcon its constructor sets as a
+        // local value (8.3.261208). Snapshotted so removing a custom icon puts that same icon back.
         _defaultActionIcon = ReadLocalValue(ActionIconProperty);
         Click += static (sender, _) => SettingsCardElement.Dispatch((ReactorSettingsCard)sender);
         // Modifiers run after the descriptor, so an .IsEnabled(true) written later must not
