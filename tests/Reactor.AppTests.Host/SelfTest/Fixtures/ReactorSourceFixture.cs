@@ -863,9 +863,7 @@ internal class ReactorSource_RootRemountRenamesOwner(Harness h) : SelfTestFixtur
             // A keyed-memo root wrapped in modifiers is still a keyed-memo root: its realized
             // output keeps describing itself (element=TextBlock), with the host's root fields.
             var wrappedHost = H.CreateHost();
-            wrappedHost.Mount(_ => new ModifiedElement(
-                Memo(1, () => TextBlock("wrapped-memo-root")),
-                new ElementModifiers { Margin = new Thickness(2) }));
+            wrappedHost.Mount(_ => Memo(1, () => TextBlock("wrapped-memo-root")).Margin(2));
             await Harness.Render();
             var wrapped = Source("wrapped-memo-root");
             Console.WriteLine($"# wrapped keyed-memo root: {wrapped}");

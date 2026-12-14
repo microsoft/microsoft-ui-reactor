@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -29,6 +30,9 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
         private static readonly TimeSpan DefaultHwndTimeout = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan ReleaseTimeout = TimeSpan.FromSeconds(2);
         private static readonly TimeSpan AckRetryDelay = TimeSpan.FromMilliseconds(250);
+        private static readonly Regex SessionConflict = new Regex(
+            @"^\[devtools\] another session for this project is active at (\S+) \(pid ([0-9]+)\); stop it first\r?$",
+            RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
         private static TimeSpan ResolveHandshakeTimeoutFromEnv()
         {
@@ -141,7 +145,12 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
             return StartCoreAsync(componentName, ct, resetRestartBudget: true);
         }
 
-        public async Task StopAsync(CancellationToken ct)
+        public Task StopAsync(CancellationToken ct)
+        {
+            return StopCoreAsync(sessionConflict: null);
+        }
+
+        private async Task StopCoreAsync(string? sessionConflict)
         {
             ThrowIfDisposed();
             _stopping = true;
@@ -162,8 +171,11 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
                 {
                     try
                     {
-                        using var releaseCts = new CancellationTokenSource(ReleaseTimeout);
-                        await client.ReleaseAsync(releaseCts.Token).ConfigureAwait(false);
+                        if (sessionConflict == null)
+                        {
+                            using var releaseCts = new CancellationTokenSource(ReleaseTimeout);
+                            await client.ReleaseAsync(releaseCts.Token).ConfigureAwait(false);
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -186,7 +198,15 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
                 await SwitchToMainThreadAsync(CancellationToken.None).ConfigureAwait(true);
                 if (_launchGeneration == generation)
                 {
-                    _vm.TransitionTo(ViewStatus.Idle);
+                    if (sessionConflict == null)
+                    {
+                        _vm.TransitionTo(ViewStatus.Idle);
+                    }
+                    else
+                    {
+                        _vm.ShowError("DevTools session conflict", sessionConflict);
+                        _vm.TransitionTo(ViewStatus.BuildFailed);
+                    }
                 }
             }
             finally
@@ -398,6 +418,18 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
                 return;
             }
 
+            // The watcher starts in the launcher constructor and can report before we subscribe.
+            if (GetSessionConflict(launcher.LastStderr) is { } earlyConflict)
+            {
+                await ShowSessionConflictAsync(launcher, earlyConflict).ConfigureAwait(false);
+                return;
+            }
+
+            if (!IsCurrentGeneration(generation))
+            {
+                return;
+            }
+
             NewSessionEventArgs args;
             using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(opCt))
             {
@@ -411,7 +443,11 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
                         return;
                     }
 
-                    await SwitchToMainThreadAsync(opCt).ConfigureAwait(true);
+                    await SwitchToMainThreadAsync(CancellationToken.None).ConfigureAwait(true);
+                    if (!IsCurrentGeneration(generation))
+                    {
+                        return;
+                    }
 
                     // Clear the TCS so a late handshake from the still-spawning child
                     // routes through OnLauncherNewSession → HandleNewSessionAsync (which
@@ -507,6 +543,30 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
             }
 
             Log("stderr: " + line);
+            if (GetSessionConflict(line) is { } conflict)
+            {
+                SafeAsync.Run(_jtf, () => ShowSessionConflictAsync(source, conflict), "EmbedSession.SessionConflict");
+            }
+        }
+
+        private static string? GetSessionConflict(string stderr)
+        {
+            var match = SessionConflict.Match(stderr);
+            if (!match.Success)
+            {
+                return null;
+            }
+
+            return $"A DevTools session is already active at {match.Groups[1].Value} (PID {match.Groups[2].Value}). Close that session before starting the preview.";
+        }
+
+        private async Task ShowSessionConflictAsync(IReactorChildLauncher source, string conflict)
+        {
+            await SwitchToMainThreadAsync(CancellationToken.None).ConfigureAwait(true);
+            if (!_disposed && !_stopping && ReferenceEquals(source, _launcher))
+            {
+                await StopCoreAsync(conflict).ConfigureAwait(true);
+            }
         }
 
         private void OnLauncherStdoutLine(object? sender, string line)
@@ -755,12 +815,19 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
 
         private async Task HandleSupervisorExitedAsync(IReactorChildLauncher source, CancellationToken ct)
         {
+            await SwitchToMainThreadAsync(ct).ConfigureAwait(true);
             if (_disposed || _stopping || !ReferenceEquals(source, _launcher))
             {
                 return;
             }
 
             var stderr = source.LastStderr ?? string.Empty;
+            if (GetSessionConflict(stderr) is { } conflict)
+            {
+                await StopCoreAsync(conflict).ConfigureAwait(true);
+                return;
+            }
+
             _lastFailureStderr = stderr;
             Log("Supervisor exited." + (string.IsNullOrWhiteSpace(stderr) ? string.Empty : Environment.NewLine + stderr));
             _client?.Dispose();
@@ -770,13 +837,11 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
             if (_unexpectedRestartAttempts == 0)
             {
                 _unexpectedRestartAttempts++;
-                await SwitchToMainThreadAsync(ct).ConfigureAwait(true);
                 _vm.TransitionTo(ViewStatus.Respawning);
                 await StartCoreAsync(_lastComponentName, ct, resetRestartBudget: false).ConfigureAwait(false);
                 return;
             }
 
-            await SwitchToMainThreadAsync(ct).ConfigureAwait(true);
             _vm.ShowError("Preview crashed", string.IsNullOrWhiteSpace(stderr) ? "The Reactor preview process exited unexpectedly." : stderr);
             _vm.TransitionTo(ViewStatus.Crashed);
         }

@@ -33,11 +33,48 @@ namespace Microsoft.UI.Reactor.Wrappers
         /// or wrapping built-in WinUI controls whose metadata the framework already loads.</summary>
         public bool RegisterAssembly { get; set; } = true;
 
+        /// <summary>When true (default) the generator also emits a <c>static partial class {Element}Extensions</c>
+        /// in the record's namespace with one fluent, type-preserving modifier per surfaced value property
+        /// (<c>card.Header("Title")</c>), element slot (<c>card.Content(...)</c>), controlled change callback
+        /// (<c>expander.IsExpandedChanged(...)</c>) and event (<c>card.Click(...)</c>). A name that is already a
+        /// core Reactor modifier (<c>Width</c>, <c>Margin</c>, <c>IsEnabled</c>, …) or a member of the record is
+        /// skipped and reported as <c>REACTORGEN022</c>. Set false to hand-write the modifiers instead.</summary>
+        public bool GenerateModifiers { get; set; } = true;
+
         /// <summary>Property names to surface when <see cref="AutoDiscover"/> is false.</summary>
         public string[]? Include { get; set; }
 
         /// <summary>Property names to drop from auto-discovery.</summary>
         public string[]? Exclude { get; set; }
+
+        /// <summary>How <c>object</c>-typed control properties other than the content slot surface.
+        /// <see cref="ObjectPropertyMode.Auto"/> (default) turns content-like ones (a <c>Header</c>, a
+        /// <c>Description</c>, or any property with a <c>{Prop}Template</c> companion) into text-or-element
+        /// slots and keeps data ones (<c>CommandParameter</c>, <c>Tag</c>, <c>ItemsSource</c>, …) as
+        /// <c>object?</c> values. <c>[WrapOneWay("Prop")]</c> keeps a single property a value.</summary>
+        public ObjectPropertyMode ObjectProperties { get; set; }
+    }
+
+    /// <summary>How a full wrapper surfaces <c>object</c>-typed control properties that are not the
+    /// content slot (spec 058 §8.4, issue #1797).</summary>
+    public enum ObjectPropertyMode
+    {
+        /// <summary>Content-like properties become text-or-element slots: a <c>string?</c> <c>{Prop}</c> plus an
+        /// <c>Element?</c> <c>{Prop}Content</c> (<c>{Prop}Element</c> when the name already ends in <c>Content</c>,
+        /// and an element-only slot for a <c>Content</c> that is not the content slot). A property is content-like
+        /// when its name is <c>Header</c>, <c>Description</c>,
+        /// <c>Footer</c>, <c>Title</c>, <c>Subtitle</c> or <c>Content</c>, starts with <c>Placeholder</c>, ends in
+        /// <c>Header</c>, <c>Footer</c> or <c>Content</c>, or it has a <c>{Prop}Template</c> <c>DataTemplate</c>
+        /// companion. Data names stay values whatever their shape: <c>CommandParameter</c>, <c>Tag</c>,
+        /// <c>Value</c>, <c>DataContext</c>, <c>Selected*</c>, <c>*Source</c>, <c>*Item</c>, <c>*Items</c>,
+        /// <c>*Value</c>, <c>*Parameter</c>, <c>*Template</c>, <c>*TemplateSelector</c> and <c>*Style</c>.</summary>
+        Auto = 0,
+
+        /// <summary>Every such property stays an <c>object?</c> value, the shape before issue #1797.</summary>
+        Value = 1,
+
+        /// <summary>Every such property that is not a data name becomes a text-or-element slot, whatever its name.</summary>
+        TextOrElement = 2,
     }
 
     /// <summary>Spec 058 §15 (P5) — descriptor-only ("attach") generation. Marks an
@@ -134,7 +171,8 @@ namespace Microsoft.UI.Reactor.Wrappers
 
     /// <summary>Forces <c>property</c> to be one-way even though it has a matching
     /// <c>{property}Changed</c> event (opts out of two-way auto-pairing — e.g. <c>ProgressBar.Value</c>
-    /// is display-only despite <c>ValueChanged</c>).</summary>
+    /// is display-only despite <c>ValueChanged</c>). On a full wrapper it also keeps a content-like <c>object</c>
+    /// property an <c>object?</c> value instead of inferring a text-or-element slot (spec 058 §8.4).</summary>
     [global::System.AttributeUsage(global::System.AttributeTargets.Class | global::System.AttributeTargets.Struct, AllowMultiple = true)]
     public sealed class WrapOneWayAttribute : global::System.Attribute
     {
@@ -206,14 +244,21 @@ namespace Microsoft.UI.Reactor.Wrappers
     /// <para>A slot that shares an <c>object</c>-typed control property with a sibling text prop (e.g. a string
     /// <c>Header</c> and an element <c>HeaderContent</c> that both write <c>Header</c>) sets
     /// <see cref="TextProperty"/>: the element wins when present, otherwise the text is written as a native
-    /// string, so the control keeps its own string-only behavior (automation names, text styling).</para></summary>
+    /// string, so the control keeps its own string-only behavior (automation names, text styling).</para>
+    /// <para><b>Icon slots.</b> When the control property is typed exactly <c>IconElement</c>, the
+    /// slot is an <c>IconData?</c> instead, so callers pass <c>FontIcon("\uE701")</c> or <c>SymbolIcon("Home")</c>
+    /// directly. The generator mounts <c>Factories.Icon(data)</c> into the property with the same in-place
+    /// reconcile, ownership and release rules; equal icon data leaves the mounted icon alone. To mount a custom
+    /// icon element instead, declare the slot member on the record yourself as <c>Element?</c>: a member the
+    /// record declares decides the slot's type (<c>IconData</c> ⇒ icon slot, anything else ⇒ element slot),
+    /// which is also how a descriptor-only record opts in.</para></summary>
     [global::System.AttributeUsage(global::System.AttributeTargets.Class | global::System.AttributeTargets.Struct, AllowMultiple = true)]
     public sealed class WrapElementSlotAttribute : global::System.Attribute
     {
         /// <summary>Declares <paramref name="property"/> as a secondary element slot.</summary>
         public WrapElementSlotAttribute(string property) { Property = property; }
 
-        /// <summary>The element-facing <c>Element?</c> slot property name.</summary>
+        /// <summary>The element-facing slot property name: <c>Element?</c>, or <c>IconData?</c> for an icon slot.</summary>
         public string Property { get; }
 
         /// <summary>The control property the mounted element is assigned to. Defaults to <see cref="Property"/>.</summary>
@@ -224,6 +269,37 @@ namespace Microsoft.UI.Reactor.Wrappers
         /// In full-wrapper mode the generator declares the text property (and a factory parameter) unless the
         /// record already declares it.</summary>
         public string? TextProperty { get; set; }
+    }
+
+    /// <summary>Issue #1793 — maps the metadata of the element's Reactor <c>Command</c> onto control
+    /// properties. By default a full wrapper of a <c>ButtonBase</c>-derived control surfaces a
+    /// <c>Command? Command</c> property and a <c>command</c> factory parameter (opt out with
+    /// <c>Exclude = new[] { "Command" }</c>; see spec 058 §8.5). A click runs the command (an
+    /// <c>OnClick</c> callback takes precedence), and the control is disabled while
+    /// <c>Command.IsEnabled</c> is false, as with <c>Button(Command)</c>. The command's label is not
+    /// shown anywhere unless this attribute maps it. This attribute fills the named control properties
+    /// from the command when the element doesn't set them, for
+    /// example <c>[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]</c>
+    /// on a Toolkit <c>SettingsCard</c>.
+    /// <para>Each value names a control property surfaced as a one-way <c>string</c> or <c>object</c>
+    /// value property, the content slot, or an element slot, declared with
+    /// <see cref="WrapElementSlotAttribute"/> or inferred (matched by its control property). A text
+    /// value written to a text-or-element slot (such as an inferred <c>Header</c>) is written as the
+    /// control's native string; on any other slot it is shown as a <c>TextBlock</c>, so the slot must
+    /// accept one. <see cref="Icon"/> must name a slot or the content slot; the icon is mounted as an
+    /// <c>Icon(...)</c> element. When <see cref="Description"/> is mapped, the command sets no tooltip.
+    /// A target that can't be mapped reports <c>REACTORGEN024</c>.</para></summary>
+    [global::System.AttributeUsage(global::System.AttributeTargets.Class | global::System.AttributeTargets.Struct, AllowMultiple = false)]
+    public sealed class WrapCommandAttribute : global::System.Attribute
+    {
+        /// <summary>The control property that shows <c>Command.Label</c>, or <see langword="null"/> for none.</summary>
+        public string? Label { get; set; }
+
+        /// <summary>The control property that shows <c>Command.Description</c>, or <see langword="null"/> for none.</summary>
+        public string? Description { get; set; }
+
+        /// <summary>The control property that shows <c>Command.Icon</c>, or <see langword="null"/> for none.</summary>
+        public string? Icon { get; set; }
     }
 
     /// <summary>Spec 058 §15 — projects an event's args into a <b>typed</b> <c>On{Event}</c> callback.
@@ -254,6 +330,24 @@ namespace Microsoft.UI.Reactor.Wrappers
         /// (e.g. <c>new[]{ "SourcePageType", "Exception" }</c> → <c>Action&lt;Type,Exception&gt;</c>).
         /// Takes precedence over <see cref="Arg"/>.</summary>
         public string[]? Args { get; set; }
+
+        /// <summary>Names the control's <c>bool</c> property that must be on for the event to fire
+        /// (e.g. <c>Enables = "IsClickEnabled"</c>). While <c>On{Event}</c> is set and the element leaves
+        /// that property unset, the generated descriptor writes <c>true</c>; an explicitly supplied value
+        /// wins. A descriptor-only record that declares the property as a non-nullable <c>bool</c> can't
+        /// be unset, so it writes <c>Prop || On{Event} is not null</c>; declare <c>bool?</c> to let an
+        /// explicit <c>false</c> win. When this is null (the default), a surfaced event pairs with a public
+        /// settable <c>bool Is{Event}Enabled</c> by convention in full-wrapper mode. Set it to an empty
+        /// string to turn the pairing off.
+        /// <para>A gate written through the dependency-property channel returns to its default when the
+        /// callback is removed. A full wrapper uses that channel whenever the property has one. A
+        /// descriptor-only record uses it only for a <c>bool?</c> property with
+        /// <c>ClearValueOnUnset = true</c>. Otherwise the property keeps <c>true</c> after the callback
+        /// is removed.</para>
+        /// <para>When this is the only setting, the attribute does not change the <c>On{Event}</c>
+        /// callback's shape: an event the generator already surfaces keeps its signature. To pass the
+        /// whole args as well, add a separate bare <c>[WrapEvent("Event")]</c>.</para></summary>
+        public string? Enables { get; set; }
     }
 
     /// <summary>Spec 058 §15 (P5.19) — declares an <b>attached-property panel</b>. The generator

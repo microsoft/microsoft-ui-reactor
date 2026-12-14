@@ -184,19 +184,10 @@ reads these.
 ```csharp
 public UIElement? Mount(Element element, Action requestRerender)
 {
-    var modifierTarget = element;
-    // Unwrap legacy ModifiedElement (backward compat)
     ElementModifiers? modifiers = element.Modifiers;
-    if (element is ModifiedElement mod)
-    {
-        modifiers = mod.WrappedModifiers;
-        if (mod.Inner.Modifiers is not null)
-            modifiers = modifiers.Merge(mod.Inner.Modifiers);
-        element = mod.Inner;
-    }
 ```
 
-`Mount` unwraps modifiers, enters the context/theme scopes, and then
+`Mount` reads the element's modifiers, enters the context/theme scopes, and then
 resolves the element through four dispatch arms: per-host `_v1Handlers`,
 per-host `_typeRegistry`, the global `ControlRegistry`, and finally a
 small switch for composition primitives. Built-in and custom WinUI

@@ -598,13 +598,20 @@ internal static class ScreenshotCapture
     /// to report: the switch was still pending at <paramref name="timeout"/>, or the status
     /// could not be read. The caller must not capture in that case.
     /// </summary>
-    internal static async Task<string?> WaitForSwitchRendered(HttpClient http, int port, TimeSpan timeout, TimeSpan? pollInterval = null)
+    /// <param name="time">
+    /// Clock for the <paramref name="timeout"/> budget and the delay between polls;
+    /// <see cref="TimeProvider.System"/> when null. A test seam: it decides how many polls fit
+    /// before the timeout. Each status read is still bounded in real time.
+    /// </param>
+    internal static async Task<string?> WaitForSwitchRendered(
+        HttpClient http, int port, TimeSpan timeout, TimeSpan? pollInterval = null, TimeProvider? time = null)
     {
-        var deadline = DateTime.UtcNow + timeout;
+        time ??= TimeProvider.System;
+        var deadline = time.GetUtcNow() + timeout;
         var interval = pollInterval ?? TimeSpan.FromMilliseconds(100);
         while (true)
         {
-            var remaining = deadline - DateTime.UtcNow;
+            var remaining = deadline - time.GetUtcNow();
             if (remaining <= TimeSpan.Zero)
             {
                 return $"{RenderErrorDiagnosticCode}: the component switch did not render within " +
@@ -623,7 +630,7 @@ internal static class ScreenshotCapture
                 return $"{RenderErrorDiagnosticCode}: could not check that the component switch rendered " +
                        $"({ex.Message}). Nothing was captured.";
             }
-            await Task.Delay(interval);
+            await Task.Delay(interval, time);
         }
     }
 

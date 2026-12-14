@@ -1722,6 +1722,11 @@ Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
 
+### static class CommandBindings
+ControlDescriptor<TElement, TControl>.BindCommand<TElement, TControl>(Func<TElement, Command> getCommand, bool applyDescription = true) → ControlDescriptor<TElement, TControl>
+EffectiveCallback(Delegate userCallback, Command cmd) → Delegate
+Invoke(Command cmd) → void
+
 ### record CommandHostElement
 new(Command[] Commands, Element Child)
 Command[] Commands { get; init; }
@@ -3822,17 +3827,6 @@ string Key { get; init; }
 string Namespace { get; init; }
 Deconstruct(ref string Namespace, ref string Key) → void
 Equals(MessageKey other) → bool
-Equals(object obj) → bool
-GetHashCode() → int
-ToString() → string
-
-### record ModifiedElement
-new(Element Inner, ElementModifiers WrappedModifiers)
-Element Inner { get; init; }
-ElementModifiers WrappedModifiers { get; init; }
-Deconstruct(ref Element Inner, ref ElementModifiers WrappedModifiers) → void
-Equals(Element other) → bool
-Equals(ModifiedElement other) → bool
 Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string

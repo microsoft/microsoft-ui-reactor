@@ -74,10 +74,8 @@ public partial record TabViewElement
     /// <see cref="FrameworkElement.VerticalAlignmentProperty"/>, releasing the local value
     /// so WinUI's style default (<c>Top</c>) applies again.</para>
     ///
-    /// <para>Ownership is decided from the element's own modifiers. An alignment supplied
-    /// through a hand-built <see cref="ModifiedElement"/> wrapper is not visible here (the
-    /// reconciler unwraps those into a separate merged bag before dispatch), so pair the
-    /// opt-in with the fluent <c>.VAlign(…)</c> on the TabView element itself.</para>
+    /// <para>Ownership is decided from the element's own modifiers, so pair the opt-in with
+    /// the fluent <c>.VAlign(…)</c> on the TabView element itself.</para>
     /// </summary>
     private static Optional<VerticalAlignment> ResolveFillAlignment(TabViewElement element)
         => element.FillContentArea && element.Modifiers?.Layout?.VerticalAlignment is null

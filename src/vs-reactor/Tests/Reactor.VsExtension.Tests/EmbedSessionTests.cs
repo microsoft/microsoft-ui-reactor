@@ -297,6 +297,40 @@ namespace Reactor.VsExtension.Tests
             Assert.Contains("Microsoft.UI.Reactor.Devtools", harness.ViewModel.ErrorDetail);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task EmbedSession_DevToolsConflict_ShowsActiveSessionWithoutWaitingForHandshake(bool buffered)
+        {
+            const string conflict = "[devtools] another session for this project is active at http://127.0.0.1:5000/mcp (pid 1234); stop it first";
+            using var harness = new SessionHarness(
+                autoEmitLaunchers: new[] { false },
+                firstSessionTimeout: TimeSpan.FromSeconds(30),
+                initialStderr: buffered ? conflict + Environment.NewLine : null);
+
+            var start = harness.Session.StartAsync(null, CancellationToken.None);
+            await EventuallyAsync(() => harness.Launchers.Count == 1);
+            var launcher = harness.Launchers[0];
+            if (!buffered)
+            {
+                Assert.False(start.IsCompleted);
+                launcher.EmitStderr(conflict);
+            }
+
+            await EventuallyAsync(() => harness.ViewModel.CurrentStatus == ViewStatus.BuildFailed && start.IsCompleted);
+            await start;
+            Assert.Equal("DevTools session conflict", harness.ViewModel.ErrorTitle);
+            Assert.True(harness.ViewModel.ErrorOverlayVisible);
+            Assert.Contains("http://127.0.0.1:5000/mcp (PID 1234)", harness.ViewModel.ErrorDetail);
+            Assert.Contains("Close that session", harness.ViewModel.ErrorDetail);
+            Assert.True(launcher.Disposed);
+
+            launcher.EmitSupervisorExited();
+            launcher.EmitNewSession();
+            Assert.Single(harness.Launchers);
+            Assert.Equal(ViewStatus.BuildFailed, harness.ViewModel.CurrentStatus);
+        }
+
         [Fact]
         public async Task EmbedSession_LateHandshakeAfterTimeout_RecoversToEmbedded()
         {
@@ -468,6 +502,7 @@ namespace Reactor.VsExtension.Tests
             private readonly bool _ownerMode;
             private readonly TimeSpan _firstSessionTimeout;
             private readonly Exception? _launcherException;
+            private readonly string? _initialStderr;
 
             public SessionHarness(
                 bool dotnetAvailable = true,
@@ -478,7 +513,8 @@ namespace Reactor.VsExtension.Tests
                 bool elevated = false,
                 bool ownerMode = false,
                 TimeSpan? firstSessionTimeout = null,
-                Exception? launcherException = null)
+                Exception? launcherException = null,
+                string? initialStderr = null)
             {
                 _dotnetAvailable = dotnetAvailable;
                 _autoEmitLaunchers = new Queue<bool>(autoEmitLaunchers ?? new[] { true });
@@ -486,6 +522,7 @@ namespace Reactor.VsExtension.Tests
                 _ownerMode = ownerMode;
                 _firstSessionTimeout = firstSessionTimeout ?? TimeSpan.FromSeconds(1);
                 _launcherException = launcherException;
+                _initialStderr = initialStderr;
                 if (clients != null)
                 {
                     foreach (var queuedClient in clients)
@@ -551,6 +588,7 @@ namespace Reactor.VsExtension.Tests
                 {
                     AutoEmitOnSubscribe = _autoEmitLaunchers.Count == 0 || _autoEmitLaunchers.Dequeue(),
                     Options = options,
+                    LastStderr = _initialStderr ?? string.Empty,
                 };
                 Launchers.Add(launcher);
                 return launcher;
