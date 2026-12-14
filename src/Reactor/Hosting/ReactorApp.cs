@@ -323,9 +323,10 @@ public static partial class ReactorApp
     private static RenderErrorHandler? _defaultRenderErrorHandler;
 
     /// <summary>
-    /// App-wide replacement for the built-in render-error fallback, which shows the full
-    /// exception text (type, message, stack trace). <c>null</c> (the default) keeps the
-    /// built-in fallback. (issue #1291)
+    /// App-wide replacement for the built-in render-error fallback. <c>null</c> (the default)
+    /// keeps the built-in fallback, which shows the full exception text (type, message, stack
+    /// trace) only while a debugger is attached and a neutral "Something went wrong." message
+    /// otherwise. (issue #1291)
     /// </summary>
     /// <remarks>
     /// <para>Consulted at error time by every <see cref="Hosting.ReactorHost"/> and

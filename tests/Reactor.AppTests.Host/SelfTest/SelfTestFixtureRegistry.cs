@@ -38,6 +38,8 @@ internal static class SelfTestFixtureRegistry
         ("ErrorBoundary_Recovery", static harness => new ErrorBoundaryFixtures.Recovery(harness)),
         ("RenderErrorHandler_ChildRender_CustomFallback", static harness => new RenderErrorHandlerFixtures.ChildRender_CustomFallback(harness)),
         ("RenderErrorHandler_NullReturn_KeepsBuiltIn", static harness => new RenderErrorHandlerFixtures.NullReturn_KeepsBuiltIn(harness)),
+        ("RenderErrorHandler_NoDebugger_InTreeHidesDetails", static harness => new RenderErrorHandlerFixtures.NoDebugger_InTreeHidesDetails(harness)),
+        ("RenderErrorHandler_NoDebugger_HostHidesDetails", static harness => new RenderErrorHandlerFixtures.NoDebugger_HostHidesDetails(harness)),
         ("RenderErrorHandler_ThrowingHandler_FailsClosed", static harness => new RenderErrorHandlerFixtures.ThrowingHandler_FailsClosed(harness)),
         ("RenderErrorHandler_ThrowingFallback_FailsClosed", static harness => new RenderErrorHandlerFixtures.ThrowingFallback_FailsClosed(harness)),
         ("RenderErrorHandler_FuncAndMemoChildren", static harness => new RenderErrorHandlerFixtures.FuncAndMemoChildren(harness)),

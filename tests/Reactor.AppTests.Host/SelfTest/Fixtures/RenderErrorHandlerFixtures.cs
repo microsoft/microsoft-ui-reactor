@@ -224,6 +224,89 @@ internal static class RenderErrorHandlerFixtures
         }
     }
 
+    // ── Built-in fallback without a debugger ────────────────────────────────
+    // SelfTestRunner forces the detailed fallback for the whole run; these force it off to pin
+    // the shipped default: no handler (or a null return) and no debugger shows only the neutral
+    // message. Each ends with the same fault under details-on as a positive control, so a probe
+    // that cannot see the exception text cannot pass the "no details" checks vacuously.
+
+    internal class NoDebugger_InTreeHidesDetails(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => WithDefault(null, async () =>
+        {
+            using (ErrorFallback.OverrideDetails(false))
+            {
+                var host = H.CreateHost();
+                host.Mount(_ => VStack(Component<ThrowingComponent>(), TextBlock("Sibling")));
+                await Harness.Render();
+
+                H.Check("RenderErrorHandler_NoDebugger_InTree_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
+                H.Check("RenderErrorHandler_NoDebugger_InTree_NoDetails",
+                    H.FindTextContaining(BuiltInMarker) is null && H.FindTextContaining("child render boom") is null);
+                H.Check("RenderErrorHandler_NoDebugger_InTree_SiblingIntact", H.FindText("Sibling") is not null);
+
+                var log = new List<RenderError>();
+                var nullReturn = H.CreateHost();
+                nullReturn.RenderErrorHandler = Recording(log, _ => null);
+                nullReturn.Mount(_ => VStack(Component<ThrowingComponent>()));
+                await Harness.Render();
+
+                H.Check("RenderErrorHandler_NoDebugger_NullReturn_HandlerRan", log.Count >= 1, Sources(log));
+                H.Check("RenderErrorHandler_NoDebugger_NullReturn_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
+                H.Check("RenderErrorHandler_NoDebugger_NullReturn_NoDetails",
+                    H.FindTextContaining(BuiltInMarker) is null && H.FindTextContaining("child render boom") is null);
+            }
+
+            using (ErrorFallback.OverrideDetails(true))
+            {
+                var detailed = H.CreateHost();
+                detailed.Mount(_ => VStack(Component<ThrowingComponent>()));
+                await Harness.Render();
+
+                H.Check("RenderErrorHandler_NoDebugger_InTree_DebuggerShowsDetails",
+                    H.FindTextContaining("child render boom") is not null && H.FindText(ErrorFallback.SafeMessage) is null);
+            }
+        });
+    }
+
+    internal class NoDebugger_HostHidesDetails(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => WithDefault(null, async () =>
+        {
+            using (ErrorFallback.OverrideDetails(false))
+            {
+                var host = H.CreateHost();
+                host.Mount(_ => throw new InvalidOperationException("root boom"));
+                await Harness.Render();
+
+                H.Check("RenderErrorHandler_NoDebugger_Root_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
+                H.Check("RenderErrorHandler_NoDebugger_Root_NoDetails",
+                    H.FindTextContaining(BuiltInMarker) is null && H.FindTextContaining("root boom") is null);
+
+                var control = new ReactorHostControl();
+                H.SetContent(control);
+                control.Mount(_ => throw new InvalidOperationException("control root boom"));
+                await Harness.Render(50);
+
+                H.Check("RenderErrorHandler_NoDebugger_HostControl_NeutralShown", H.FindText(ErrorFallback.SafeMessage) is not null);
+                H.Check("RenderErrorHandler_NoDebugger_HostControl_NoDetails",
+                    H.FindTextContaining(BuiltInMarker) is null && H.FindTextContaining("control root boom") is null);
+                H.SetContent(null);
+                control.Dispose();
+            }
+
+            using (ErrorFallback.OverrideDetails(true))
+            {
+                var detailed = H.CreateHost();
+                detailed.Mount(_ => throw new InvalidOperationException("root boom"));
+                await Harness.Render();
+
+                H.Check("RenderErrorHandler_NoDebugger_Root_DebuggerShowsDetails",
+                    H.FindTextContaining("root boom") is not null && H.FindText(ErrorFallback.SafeMessage) is null);
+            }
+        });
+    }
+
     internal class ThrowingHandler_FailsClosed(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()

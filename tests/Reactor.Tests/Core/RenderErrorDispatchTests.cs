@@ -156,6 +156,44 @@ public class RenderErrorDispatchTests
         Assert.Equal(nameof(ErrorFallback.BuildSafeElement), boundary.Fallback.Method.Name);
     }
 
+    // ── Built-in fallback detail gate ───────────────────────────────────────
+
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData(null, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    public void ShowsDetailsFor_Follows_The_Debugger_Unless_Overridden(bool? detailsOverride, bool debuggerAttached, bool expected) =>
+        Assert.Equal(expected, ErrorFallback.ShowsDetailsFor(detailsOverride, debuggerAttached));
+
+    [Fact]
+    public void OverrideDetails_Forces_The_Gate_And_Restores_The_Previous_Value()
+    {
+        using (ErrorFallback.OverrideDetails(false))
+        {
+            Assert.False(ErrorFallback.ShowsDetails);
+            using (ErrorFallback.OverrideDetails(true))
+                Assert.True(ErrorFallback.ShowsDetails);
+            Assert.False(ErrorFallback.ShowsDetails);
+        }
+        Assert.Equal(global::System.Diagnostics.Debugger.IsAttached, ErrorFallback.ShowsDetails);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildInTreeFallback_Without_A_Debugger_Hides_The_Exception(bool handlerReturnsNull)
+    {
+        var ex = new InvalidOperationException("secret connection string");
+        RenderErrorHandler? handler = handlerReturnsNull ? _ => null : null;
+        Element fallback;
+        using (ErrorFallback.OverrideDetails(false))
+            fallback = RenderErrorDispatch.BuildInTreeFallback(handler, NewError(ex), logger: null);
+
+        var text = Assert.IsType<TextBlockElement>(fallback);
+        Assert.Equal(ErrorFallback.SafeMessage, text.Content);
+    }
+
     // ── RaiseUnhandled ───────────────────────────────────────────────────────
 
     [Fact]

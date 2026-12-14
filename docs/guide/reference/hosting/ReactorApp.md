@@ -28,7 +28,7 @@ public static ILogger? AppLogger  // get, set
 
 ### `DefaultRenderErrorHandler`
 
-App-wide replacement for the built-in render-error fallback, which shows the full exception text (type, message, stack trace). `null` (the default) keeps the built-in fallback. (issue #1291)
+App-wide replacement for the built-in render-error fallback. `null` (the default) keeps the built-in fallback, which shows the full exception text (type, message, stack trace) only while a debugger is attached and a neutral "Something went wrong." message otherwise. (issue #1291)
 
 ```csharp
 public static RenderErrorHandler? DefaultRenderErrorHandler  // get, set

@@ -134,10 +134,14 @@ invalidation and by list-item-identity recovery in
 ### App-wide render error handling
 
 Outside any `ErrorBoundary`, Reactor catches render-time exceptions itself
-and shows a built-in fallback containing the full exception text — type,
-message, stack trace and inner exceptions. That is useful while developing,
-but in a shipped app the text reaches the end user. A `RenderErrorHandler`
-replaces it. Set one app-wide, per window, or per host:
+and shows a built-in fallback. While a debugger is attached, that fallback
+contains the full exception text — type, message, stack trace and inner
+exceptions — which is what you want while developing. Without a debugger,
+which is how a shipped app runs, it shows a neutral "Something went wrong."
+message instead, so exception details never reach the end user. Either way the
+exception is logged through `ReactorApp.AppLogger` (or the host's own logger).
+A `RenderErrorHandler` replaces the built-in fallback. Set one app-wide, per
+window, or per host:
 
 ```csharp
 static class RenderErrorHandlerSetup
@@ -174,6 +178,15 @@ static class Telemetry
             System.Diagnostics.Debug.WriteLine(exception);
     }
 }
+```
+
+To see the full exception text without a debugger (for example in a debug
+build run from the command line), return it from a handler yourself:
+
+```csharp
+#if DEBUG
+ReactorApp.DefaultRenderErrorHandler = error => TextBlock(error.Exception.ToString());
+#endif
 ```
 
 A host's own handler wins; otherwise `ReactorApp.DefaultRenderErrorHandler`

@@ -10,21 +10,58 @@ namespace Microsoft.UI.Reactor.Core;
 /// <summary>
 /// Shared error-fallback rendering used by host shells (full-app render failure)
 /// and by the reconciler's in-tree placeholder for component <c>Render()</c> throws.
-/// Both surfaces include the full <see cref="Exception.ToString"/> output (type +
-/// message + stack + inner exception chain) so users can copy a usable repro
-/// without rerunning under a debugger.
+/// The detailed surfaces (<see cref="BuildPanel"/>, <see cref="BuildElement"/>) include the
+/// full <see cref="Exception.ToString"/> output (type + message + stack + inner exception
+/// chain); the safe ones (<see cref="BuildSafePanel"/>, <see cref="BuildSafeElement"/>)
+/// show only <see cref="SafeMessage"/>.
 /// </summary>
 /// <remarks>
 /// This is the built-in default. Apps replace it through <see cref="RenderErrorHandler"/>
 /// (<see cref="ReactorApp.DefaultRenderErrorHandler"/>, <c>WindowSpec.RenderErrorHandler</c>,
 /// or a host's <c>RenderErrorHandler</c>); every call site goes through
 /// <see cref="RenderErrorDispatch"/>. (issue #1291)
+/// <para>With no handler, the detailed surfaces are used only while a debugger is attached
+/// (<see cref="ShowsDetails"/>), so a shipped app never shows its exception text, stack
+/// trace included, to end users. The exception is still logged by the caller.</para>
 /// </remarks>
 internal static class ErrorFallback
 {
     private const string MonoFontStack = "Consolas, Cascadia Mono, Courier New";
     private static readonly global::Windows.UI.Color HeaderRed = global::Windows.UI.Color.FromArgb(255, 196, 43, 28);
     private static readonly global::Windows.UI.Color BorderRed = global::Windows.UI.Color.FromArgb(255, 255, 0, 0);
+
+    // Test seam (InternalsVisibleTo Reactor.Tests / Reactor.AppTests.Host): whether a debugger
+    // is attached is machine state, so a test cannot rely on it being either value. null = auto.
+    private static bool? s_detailsOverride;
+
+    /// <summary>
+    /// Forces <see cref="ShowsDetails"/> on (<c>true</c>) or off (<c>false</c>) until the
+    /// returned scope is disposed, which restores the previous value; <c>null</c> follows
+    /// <see cref="global::System.Diagnostics.Debugger.IsAttached"/> (the default). Test-only.
+    /// </summary>
+    internal static IDisposable OverrideDetails(bool? show)
+    {
+        var scope = new DetailsScope(s_detailsOverride);
+        s_detailsOverride = show;
+        return scope;
+    }
+
+    private sealed class DetailsScope(bool? previous) : IDisposable
+    {
+        public void Dispose() => s_detailsOverride = previous;
+    }
+
+    /// <summary>
+    /// Whether the built-in fallback (no handler, or the handler returned <c>null</c>) shows
+    /// the exception text. Read at error time, so attaching a debugger to a running app
+    /// takes effect on the next failure.
+    /// </summary>
+    internal static bool ShowsDetails =>
+        ShowsDetailsFor(s_detailsOverride, global::System.Diagnostics.Debugger.IsAttached);
+
+    /// <summary>The selection behind <see cref="ShowsDetails"/>: an override wins, else the debugger.</summary>
+    internal static bool ShowsDetailsFor(bool? detailsOverride, bool debuggerAttached) =>
+        detailsOverride ?? debuggerAttached;
 
     /// <summary>
     /// Builds the host-level fallback shown when a top-level render throws.
@@ -89,9 +126,11 @@ internal static class ErrorFallback
             });
 
     /// <summary>
-    /// Neutral text used when an app-configured <see cref="RenderErrorHandler"/> itself
-    /// fails. An app that configured a handler asked for the exception text to stay off
-    /// screen, so its failure must not fall back to the detailed fallback (issue #1291).
+    /// Neutral text shown instead of the exception: by the built-in fallback when no debugger
+    /// is attached (<see cref="ShowsDetails"/>), and whenever an app-configured
+    /// <see cref="RenderErrorHandler"/> itself fails. An app that configured a handler asked
+    /// for the exception text to stay off screen, so its failure must not fall back to the
+    /// detailed fallback (issue #1291).
     /// </summary>
     internal const string SafeMessage = "Something went wrong.";
 

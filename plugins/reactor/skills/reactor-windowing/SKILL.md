@@ -289,8 +289,9 @@ must be unique. Options also take `Title`, `SuggestedFolder`, `SuggestedStartFol
 
 ## Render errors
 
-Outside an `ErrorBoundary`, a render failure shows a built-in fallback with the
-full exception text. Replace it app-wide, per window, or per host; a host's own
+Outside an `ErrorBoundary`, a render failure shows a built-in fallback: the full
+exception text while a debugger is attached, a neutral "Something went wrong."
+otherwise (the exception is still logged). Replace it app-wide, per window, or per host; a host's own
 handler wins, and `null` on the window/host falls through to the app default:
 
 ```csharp

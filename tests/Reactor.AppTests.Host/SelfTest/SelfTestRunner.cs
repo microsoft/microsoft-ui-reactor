@@ -419,6 +419,13 @@ internal static class SelfTestRunner
     public static void RunAll()
     {
         StartHangWatchdog();
+        // The built-in render-error fallback shows the exception text only under a debugger,
+        // so a run would otherwise behave differently in and out of the IDE. Force the detailed
+        // fallback: many fixtures locate it by its "Render error" header or exception message,
+        // and their "no built-in fallback" checks are only meaningful when it carries that text.
+        // The no-debugger default is pinned by the RenderErrorHandler_NoDebugger_* fixtures,
+        // which override this back to hidden.
+        Microsoft.UI.Reactor.Core.ErrorFallback.OverrideDetails(true);
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Application.Start(_ =>
         {

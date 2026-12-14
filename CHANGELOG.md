@@ -163,6 +163,16 @@ Conventions for contributors:
 
 ### Changed
 
+- **The built-in render-error fallback shows exception details only while a debugger is
+  attached (issue #1291).** With no `RenderErrorHandler` configured (or one that returns
+  `null`), a render failure used to show the full exception text, stack trace included, in
+  every build, so a shipped app could disclose it to end users. It now shows a neutral
+  "Something went wrong." message unless a debugger is attached, checked when the error
+  happens. The exception is still logged through `ReactorApp.AppLogger` (or the host's own
+  logger), and app-configured handlers work as before. **To keep the old behaviour**, for
+  example in debug builds run without a debugger, return the details from a handler:
+  `ReactorApp.DefaultRenderErrorHandler = e => TextBlock(e.Exception.ToString());`.
+
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
   **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`

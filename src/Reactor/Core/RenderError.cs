@@ -9,11 +9,18 @@ namespace Microsoft.UI.Reactor.Core;
 /// <param name="error">What failed, where, and a way to request propagation.</param>
 /// <returns>
 /// An element to show instead of the built-in fallback, or <c>null</c> to keep the
-/// built-in fallback (which shows the full exception text). Ignored when
+/// built-in fallback. Ignored when
 /// <see cref="RenderError.Source"/> is <see cref="RenderErrorSource.Cleanup"/> or when
 /// <see cref="RenderError.Propagate"/> was called.
 /// </returns>
 /// <remarks>
+/// <para>The built-in fallback shows the full exception text (type, message, stack trace)
+/// only while a debugger is attached. Otherwise it shows a neutral "Something went wrong."
+/// message, so a shipped app never puts its exception details in front of end users. The
+/// exception is still logged through <see cref="ReactorApp.AppLogger"/> (or the host's own
+/// logger). To show the details without a debugger, for example in a debug build, return
+/// your own element from a handler, such as
+/// <c>error =&gt; TextBlock(error.Exception.ToString())</c>.</para>
 /// <para>Set it app-wide with <see cref="ReactorApp.DefaultRenderErrorHandler"/>, per window
 /// with <see cref="WindowSpec.RenderErrorHandler"/>, or per host with
 /// <see cref="Hosting.ReactorHost.RenderErrorHandler"/> /

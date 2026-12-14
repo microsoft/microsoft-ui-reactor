@@ -16,7 +16,8 @@ namespace Microsoft.UI.Reactor.Tests.Architecture;
 /// (<see cref="Exception.ToString"/>), which is exactly what an app's
 /// <see cref="RenderErrorHandler"/> exists to keep off screen. They must therefore only be
 /// built after the handler has been asked, which today means only from
-/// <see cref="RenderErrorDispatch"/>'s "no handler / handler returned null" branches.
+/// <see cref="RenderErrorDispatch"/>'s "no handler / handler returned null" branches, and
+/// there only while a debugger is attached (<see cref="ErrorFallback.ShowsDetails"/>).
 /// <para>
 /// Nothing in the language enforces that: <c>ErrorFallback.BuildPanel</c> /
 /// <c>BuildElement</c> are reachable from anywhere in <c>Microsoft.UI.Reactor.dll</c> and from every

@@ -115,6 +115,8 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 
 ### Remarks
 
+The built-in fallback shows the full exception text (type, message, stack trace) only while a debugger is attached. Otherwise it shows a neutral "Something went wrong." message, so a shipped app never puts its exception details in front of end users. The exception is still logged through [`ReactorApp.AppLogger`](../hosting/ReactorApp.md#applogger) (or the host's own logger). To show the details without a debugger, for example in a debug build, return your own element from a handler, such as `error => TextBlock(error.Exception.ToString())`.
+
 Set it app-wide with [`ReactorApp.DefaultRenderErrorHandler`](../hosting/ReactorApp.md#defaultrendererrorhandler), per window with [`WindowSpec.RenderErrorHandler`](../hosting/WindowSpec.md#rendererrorhandler), or per host with [`ReactorHost.RenderErrorHandler`](../hosting/ReactorHost.md#rendererrorhandler) / [`ReactorHostControl.RenderErrorHandler`](../hosting/ReactorHostControl.md#rendererrorhandler). A host's own handler wins; otherwise the app-wide default is used. Exceptions caught by an `ErrorBoundary` are handled by that boundary and never reach this handler.
 
 Failure is closed, not open: if the handler throws, or the element it returns throws while rendering, Reactor shows a neutral "Something went wrong." message without exception details, and does not call the handler again for that failure.
