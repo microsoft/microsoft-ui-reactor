@@ -84,6 +84,7 @@ public class TranslationPromptTests
     [Theory]
     [InlineData("zh-CN")]
     [InlineData("zh-TW")]
+    [InlineData("zh-HK")]
     [InlineData("es-ES")]
     [InlineData("es-419")]
     [InlineData("pt-BR")]
@@ -97,6 +98,30 @@ public class TranslationPromptTests
         {
             Assert.DoesNotContain(region, prompt);
         }
+    }
+
+    // The script subtag alone picks the Chinese script; a region subtag never does.
+    [Theory]
+    [InlineData("zh-Hans", "Use Simplified Chinese characters", "Traditional")]
+    [InlineData("zh-hans-SG", "Use Simplified Chinese characters", "Traditional")]
+    [InlineData("zh-Hant", "Use Traditional Chinese characters", "Simplified Chinese characters")]
+    [InlineData("zh-Hant-HK", "Use Traditional Chinese characters", "Simplified Chinese characters")]
+    [InlineData("zh-HK", "Simplified or Traditional", "Simplified Chinese characters")]
+    [InlineData("zh-CN", "Simplified or Traditional", "Traditional Chinese characters")]
+    public void BuildSystemPrompt_ChineseHint_FollowsScriptSubtag(string targetLocale, string expected, string unexpected)
+    {
+        var prompt = TranslationPrompt.BuildSystemPrompt("en-US", targetLocale);
+
+        Assert.Contains(expected, prompt);
+        Assert.DoesNotContain(unexpected, prompt);
+    }
+
+    [Fact]
+    public void BuildSystemPrompt_PortugueseHint_AddsNoRegister()
+    {
+        var prompt = TranslationPrompt.BuildSystemPrompt("en-US", "pt-PT");
+
+        Assert.DoesNotContain("formal register", prompt);
     }
 
     [Fact]
