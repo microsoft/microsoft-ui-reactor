@@ -151,6 +151,253 @@ public sealed partial class Reconciler
         return null;
     }
 
+    // Issue #1784, spec 067 §6.3: a shared target (a flyout decorator or keyed Memo over the control
+    // it wraps) has several layers declaring modifiers on one control. The outer layer applies last
+    // at mount, so its value wins. On update each layer applies its bags without the property fields
+    // a layer above declares in either render, a layer above rewrites (and never clears) a field an
+    // inner layer declares, and a layer whose wrapper dropped a field declines the shallow skip so
+    // the declaration underneath is written. Only a layer, or an element that may wrap one on its control
+    // (anything but a control-owning handler), publishes this state; an ordinary control's update leaves it alone.
+    // The element whose layer state is published. A layer reads it only when this is its parent on the
+    // control, so a parent that published nothing can't hand it an enclosing layer's state.
+    private Element? _sharedLayerHost;
+    private (ElementModifiers? Old, ElementModifiers? New) _sharedLayersAbove;
+    // The current layer's own old and new modifiers, merged into the above set only when a layer under it reads it.
+    private (ElementModifiers? Old, ElementModifiers? New) _sharedLayerOwn;
+    // What the layers below declared in this update's new and old renders.
+    private ElementModifiers? _sharedLayersBelow;
+    private ElementModifiers? _sharedLayersBelowOld;
+    // Whether a Border under this layer had its descriptor write Background this update. The descriptor
+    // writes its record brush (else its modifier) itself, outside the masked modifiers, so the layer
+    // above that declares Background writes its own again.
+    private bool _sharedBackgroundWrittenBelow;
+    // The composite families a skipped layer underneath declares (ReportSkippedSharedLayer).
+    private ModifierFamilies _sharedFamiliesSkippedBelow;
+    // The enclosing layer state saved by EnterSharedLayer, kept off Update's frame (its shallow-skip path is the
+    // reconciler's hottest, and pays for every local the method declares).
+    private SharedLayerFrame[] _sharedLayerFrames = new SharedLayerFrame[8];
+    private int _sharedLayerFrameCount;
+
+    private struct SharedLayerFrame
+    {
+        public Element? Host;
+        public (ElementModifiers? Old, ElementModifiers? New) Above;
+        public (ElementModifiers? Old, ElementModifiers? New) Own;
+        public ElementModifiers? Below;
+        public ElementModifiers? BelowOld;
+        public bool BackgroundWrittenBelow;
+        public ModifierFamilies FamiliesSkippedBelow;
+    }
+
+    // Publishes the layer state of an element that is a layer or may wrap one, saving the enclosing state.
+    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private void EnterSharedLayer(Element host, (ElementModifiers? Old, ElementModifiers? New) above,
+        ElementModifiers? oldModifiers, ElementModifiers? modifiers)
+    {
+        if (_sharedLayerFrameCount == _sharedLayerFrames.Length)
+            Array.Resize(ref _sharedLayerFrames, _sharedLayerFrames.Length * 2);
+        _sharedLayerFrames[_sharedLayerFrameCount++] = new SharedLayerFrame
+        {
+            Host = _sharedLayerHost, Above = _sharedLayersAbove, Own = _sharedLayerOwn, Below = _sharedLayersBelow,
+            BelowOld = _sharedLayersBelowOld, BackgroundWrittenBelow = _sharedBackgroundWrittenBelow,
+            FamiliesSkippedBelow = _sharedFamiliesSkippedBelow,
+        };
+        _sharedLayerHost = host;
+        // Merged only when a layer under this one reads it (SharedLayersDeclared).
+        _sharedLayersAbove = above;
+        _sharedLayerOwn = (oldModifiers, modifiers);
+        _sharedLayersBelow = null;
+        _sharedLayersBelowOld = null;
+        _sharedBackgroundWrittenBelow = false;
+        _sharedFamiliesSkippedBelow = ModifierFamilies.None;
+    }
+
+    // Restores the enclosing layer state. A layer reports its declarations, and those below it, to the layer above
+    // on the same control.
+    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private void ExitSharedLayer(bool sharedLayer, Element oldEl, Element newEl, ElementModifiers? oldModifiers,
+        ElementModifiers? modifiers)
+    {
+        ref var saved = ref _sharedLayerFrames[--_sharedLayerFrameCount];
+        var declaredBelow = _sharedLayersBelow;
+        var declaredBelowOld = _sharedLayersBelowOld;
+        _sharedLayerHost = saved.Host;
+        _sharedLayersAbove = saved.Above;
+        _sharedLayerOwn = saved.Own;
+        _sharedLayersBelow = !sharedLayer ? saved.Below
+            : UnionDeclared(saved.Below, UnionDeclared(declaredBelow, DeclaredWithRecordBackground(newEl, modifiers)));
+        _sharedLayersBelowOld = !sharedLayer ? saved.BelowOld
+            : UnionDeclared(saved.BelowOld, UnionDeclared(declaredBelowOld, DeclaredWithRecordBackground(oldEl, oldModifiers)));
+        _sharedFamiliesSkippedBelow = !sharedLayer ? saved.FamiliesSkippedBelow
+            : saved.FamiliesSkippedBelow | _sharedFamiliesSkippedBelow;
+        // Border's and Canvas's descriptors write Background from the record and the effective (merged,
+        // unmasked) modifier whenever either changes.
+        _sharedBackgroundWrittenBelow = !sharedLayer ? saved.BackgroundWrittenBelow
+            : saved.BackgroundWrittenBelow || _sharedBackgroundWrittenBelow
+                || DescriptorWritesBackground(oldEl, newEl, oldModifiers, modifiers);
+        saved = default;
+    }
+
+    // Steady-state renders declare equal bags in both renders, so the merge usually costs nothing.
+    private static ElementModifiers? UnionDeclared(ElementModifiers? a, ElementModifiers? b) =>
+        a is null ? b : b is null ? a : ReferenceEquals(a, b) || a.Equals(b) ? b : a.Merge(b);
+
+    // What the current layer and every layer above it on this shared target declare.
+    private (ElementModifiers? Old, ElementModifiers? New) SharedLayersDeclared() =>
+        (UnionDeclared(_sharedLayersAbove.Old, _sharedLayerOwn.Old), UnionDeclared(_sharedLayersAbove.New, _sharedLayerOwn.New));
+
+    // Whether a layer above the one being updated dropped a property it declared, which a declaration here (or
+    // below) takes over. Out of line so the shallow-skip path carries none of it.
+    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private bool SharedLayerAboveDroppedProperty() =>
+        SharedLayersDeclared() is { Old: { } releasedFrom } above && releasedFrom.DeclaresPropertiesNotIn(above.New);
+
+    // A Border's record Background writes the same property as a Background modifier (its descriptor writes
+    // the record, else the modifier), so the layer above counts it as declared underneath and never clears it.
+    private static ElementModifiers? DeclaredWithRecordBackground(Element element, ElementModifiers? modifiers) =>
+        element is BorderElement { Background: { } record } && modifiers?.Background is null
+            ? (modifiers ?? s_noModifiers) with { Background = record }
+            : modifiers;
+
+    // Whether a Border's or Canvas's descriptor wrote Background this update: it pairs the record brush with the
+    // modifier and writes when either changes.
+    private static bool DescriptorWritesBackground(Element oldEl, Element newEl, ElementModifiers? oldModifiers, ElementModifiers? modifiers) =>
+        (oldEl, newEl) switch
+        {
+            (BorderElement o, BorderElement n) => !Equals(o.Background, n.Background)
+                || !Equals(oldModifiers?.Background, modifiers?.Background),
+            (CanvasElement o, CanvasElement n) => !Equals(o.Background, n.Background)
+                || !Equals(oldModifiers?.Background, modifiers?.Background),
+            _ => false,
+        };
+
+    /// <summary>
+    /// A shared layer that took the shallow skip still reports the composite families it declares, and
+    /// those of every layer it wraps on the same control (a decorator's target, or a keyed Memo's body
+    /// through its recorded edge; none of them is visited either), to the layer above, whose family
+    /// release depends on whether any layer underneath still declares the family. Only families: any
+    /// other field a layer above dropped declines the skip, except the restorable composition fields,
+    /// which the remaining-owner walk restores from the layer above.
+    /// </summary>
+    private void ReportSkippedSharedLayer(Element newEl, ElementModifiers? modifiers, UIElement control)
+    {
+        var families = modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
+        var layer = SharedTargetOf(newEl, control);
+        for (var depth = 0; layer is not null && depth <= ReactorSourceMap.MaxDecoratorDepth; depth++)
+        {
+            families |= layer.Modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
+            layer = SharedTargetOf(layer, control);
+        }
+        _sharedFamiliesSkippedBelow |= families;
+    }
+
+    // The element a shared layer wraps on its control, resolved as FindRemainingModifierOwner does: the
+    // per-host handler's resolver, a built-in decorator's target, else a recorded shared edge (a keyed Memo's body).
+    private Element? SharedTargetOf(Element layer, UIElement control)
+    {
+        var type = layer.GetType();
+        Element? next = null;
+        if (_v1Handlers.TryGet(type, out var handler))
+            next = (handler as IV1SourceTargetResolver)?.GetSourceTarget(layer);
+        else if (!_typeRegistry.ContainsKey(type))
+            next = ReactorSourceMap.DecoratorTarget(layer);
+        if (next is null && _hasModifierTargets
+            && control.GetValue(ReactorAttached.StateProperty) is ReactorState { ModifierTargets: { } targets })
+            foreach (var target in targets)
+                if (ReferenceEquals(target.Parent, layer)) { next = target.Target; break; }
+        return next;
+    }
+
+    /// <summary>
+    /// The old and new modifiers this layer applies on a shared target (issue #1784), and the composite
+    /// families it releases before applying them.
+    /// </summary>
+    private (ElementModifiers? Old, ElementModifiers? New, ModifierFamilies Release, bool RewritesBackground) LayeredModifiers(ElementModifiers? oldModifiers,
+        ElementModifiers? modifiers, (ElementModifiers? Old, ElementModifiers? New) layersAbove)
+    {
+        var above = UnionDeclared(layersAbove.Old, layersAbove.New);
+        var belowNew = _sharedLayersBelow;
+        var belowOld = _sharedLayersBelowOld;
+        if (above is null && belowNew is null && belowOld is null && !_sharedBackgroundWrittenBelow
+            && _sharedFamiliesSkippedBelow == ModifierFamilies.None)
+            return (oldModifiers, modifiers, ModifierFamilies.None, false);
+
+        var release = ModifierFamilies.None;
+        bool rewritesBackground = false;
+        // The families this layer declares before any masking: a wrapper can mask the only field this
+        // layer has in a family it still has to rebuild.
+        var ownFamilies = modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
+        // Families a layer underneath still declares, including one that skipped, keep their value: no release.
+        var keptBelow = (belowNew?.DeclaredFamilies() ?? ModifierFamilies.None) | _sharedFamiliesSkippedBelow;
+        // A field a layer above declares in either render is that layer's to write or clear. When this
+        // layer's bags and the layers above are unchanged, one mask serves both renders (no family a layer
+        // above dropped needs rebuilding). Masking still matters then: an arm can write an unchanged value
+        // (a NaN size compares unequal to itself), and a masked field must not be written at all.
+        bool steady = above is not null && ReferenceEquals(above, layersAbove.New)
+            && oldModifiers is not null && modifiers is not null && oldModifiers.Equals(modifiers);
+        if (steady)
+            oldModifiers = modifiers = modifiers!.WithoutPropertiesOf(above!);
+        else if (above is not null)
+        {
+            if (oldModifiers is not null) oldModifiers = oldModifiers.WithoutPropertiesOf(above);
+            if (layersAbove.New is { } aboveNew && modifiers is not null) modifiers = modifiers.WithoutPropertiesOf(aboveNew);
+            // A composite family's inline edge overlays whatever base is on the control (issue #965), so
+            // a wrapper that drops part of a family this layer declares leaves its value under or over
+            // this layer's. This layer writes its whole declaration again, after releasing the family
+            // as dropping its modifier would when it declares only inline edges and is the deepest.
+            if (modifiers is not null && layersAbove.Old is { } aboveOld
+                && (aboveOld.FamiliesNotCoveredBy(layersAbove.New) & ownFamilies) is var rebuild
+                && rebuild != ModifierFamilies.None)
+            {
+                if (oldModifiers is not null) oldModifiers = oldModifiers.WithoutFamilies(rebuild);
+                release = rebuild & ~modifiers.PhysicalFamilies() & ~keptBelow;
+            }
+        }
+        // A field an inner layer declares is kept when this layer dropped it. A field this layer still
+        // declares was masked underneath, so no inner arm wrote it and this layer leaves it (and any
+        // interaction override on it) alone, except a Background a Border's descriptor wrote itself. A
+        // composite family counts as a whole, since an inner write of any field rewrites the native
+        // property, and so does a family an inner layer dropped this update while this layer still
+        // declares it.
+        if (oldModifiers is not null)
+        {
+            var belowFamilies = belowNew?.DeclaredFamilies() ?? ModifierFamilies.None;
+            var families = belowFamilies;
+            // Only a field this layer stopped writing is handed back, so a layer that dropped nothing skips it.
+            if (belowNew is not null && (modifiers is null || !oldModifiers.Equals(modifiers)))
+                oldModifiers = oldModifiers.WithoutPropertiesOf(modifiers is null ? belowNew : belowNew.WithoutPropertiesOf(modifiers));
+            if (_sharedBackgroundWrittenBelow && oldModifiers.Visual is { Background: not null } oldVisual)
+            {
+                oldModifiers = oldModifiers with { Visual = oldVisual with { Background = null } };
+                rewritesBackground = true;
+            }
+            if (belowOld is not null && modifiers is not null)
+            {
+                var dropped = belowOld.DeclaredFamilies() & modifiers.DeclaredFamilies();
+                families |= dropped;
+                // No layer below declares the family any more, and the inner removal may have been masked,
+                // so nothing cleared this layer's departed fields: release the family before rewriting it.
+                release |= dropped & ~keptBelow & ~modifiers.PhysicalFamilies();
+            }
+            oldModifiers = oldModifiers.WithoutFamilies(families);
+        }
+        return (oldModifiers, modifiers, release, rewritesBackground);
+    }
+
+    private static readonly ElementModifiers s_noModifiers = new();
+    private static readonly ElementModifiers s_paddingDeclared = new() { Padding = default(Thickness) };
+    private static readonly ElementModifiers s_borderThicknessDeclared = new() { BorderThickness = default(Thickness) };
+
+    // Releases each family through the arm's own removal path, as dropping its modifier would.
+    private static void ReleaseModifierFamilies(FrameworkElement fe, ModifierFamilies families)
+    {
+        if ((families & ModifierFamilies.Margin) != 0) fe.ClearValue(FrameworkElement.MarginProperty);
+        if ((families & ModifierFamilies.Padding) != 0)
+            ApplyResolvedPaddingModifier(fe, s_paddingDeclared, s_noModifiers, null, false);
+        if ((families & ModifierFamilies.Border) != 0)
+            ApplyResolvedBorderThicknessModifier(fe, s_borderThicknessDeclared, s_noModifiers, null, false);
+    }
+
     private Func<UIElement, AnimateProperty, AnimationConfig?>? _channelAnimationLookup;
 
     // Passed to AnimationHelper so a modifier write resolves its channel's .Animate() declaration
