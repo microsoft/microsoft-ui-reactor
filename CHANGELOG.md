@@ -376,9 +376,25 @@ Conventions for contributors:
   now reads `Microsoft.UI.Reactor.Advanced.xml` and its DLL beside the core ones, and a
   `--ci` compile fails if either build is missing (issue #1721).
 
+- **The Windows Community Toolkit sample and test pin moves to the stable `8.3.261208`
+  (issue #1599).** It replaces `8.3.260402-preview2` for the wct-controls sample, the selftest
+  hosts and the Toolkit compatibility harness. `8.3.261203` is skipped because it ships Windows
+  assets only for `windows10.0.26100`, which `net10.0-windows10.0.22621.0` apps can't use. The
+  sample's `Segmented` now exposes the UIA Selection and SelectionItem patterns, and
+  `SettingsCard`'s chevron is a `FontIcon` set in its constructor, which an `actionIcon:` slot
+  restores when removed. The shipped Reactor packages don't reference the Toolkit and are unchanged.
+
 ### Deprecated
 
 ### Removed
+
+- **`ModifiedElement` is removed (issue #1819).** It was a wrapper record kept for code written
+  before modifiers were stored on the element, and nothing in Reactor has produced it since
+  before the first preview. The fluent modifiers (`.Margin()`, `.Background()`, `.OnMount()` and
+  the rest) already store modifiers on `Element.Modifiers`, so only code that built one by hand
+  breaks. Replace `new ModifiedElement(inner, mods)` with the fluent modifiers, or with
+  `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
+  source publishing and keyed-list diagnostics no longer look through the wrapper.
 
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
@@ -415,14 +431,26 @@ Conventions for contributors:
   names that content from a string header. Content is still reported when an element header
   replaces the string, through `headerContent:` or a later `with { HeaderContent = ... }`. Before,
   only a wrapper record for exactly the Toolkit's `SettingsCard` was recognized (issue #1505).
-
+- **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
+  (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the
+  control of the element it wraps, and both can declare the same property. The wrapper applies last
+  at mount, so its value showed. But an update that changed only the inner value wrote it over the
+  wrapper's unchanged one: `Flyout(TextBlock(t).Width(100 → 200), …).Width(50)` went from 50 to
+  200. Removing the wrapper's value cleared the property instead of bringing back the inner one.
+  This applied to every property modifier, including brushes on a `Border`, whose descriptor writes
+  the modifier background itself. Now each layer skips the property fields a wrapper declares, a
+  wrapper never clears a field the inner element declares, and a field the wrapper drops is
+  written from the element underneath. An active interaction-state brush on the wrapper survives
+  an update that changes only the inner element. Inside a composite family such as `.Margin()`
+  with its inline edges, a wrapper's inline edge still lays over the target's margin, as at mount.
+  Handlers, callbacks, `.Ref()`, reference edges and
+  `.WithToolTip()` / `.WithFlyout()` / `.WithContextFlyout()` content still apply per layer.
 - **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
   update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an
   unrelated update switched to the record brush. Removing the modifier cleared the property even
   while the record still declared a brush, and setting the record to `null` left the old brush in
   place. A hover state now exits to whichever brush wins, and keeps showing while a removed
-  modifier hands the property to the record. The same holds, for these and a `Border`'s
-  `Background`, when the modifier sits on a legacy `ModifiedElement` wrapper.
+  modifier hands the property to the record.
 
 - **Reusing a brush instance no longer leaves a hover brush on screen, or lets a `Border`'s record
   `Background` replace its `.Background(brush)` modifier (issue #1780).** The modifier apply arms
@@ -569,8 +597,8 @@ Conventions for contributors:
 - `.LayoutAnimation()` uses linear easing for position and optional size changes in
   non-spring mode (#1652).
 
-- **Unmount clears a `.Ref` declared on a keyed `Memo` or a `ModifiedElement` (issue #1659).** Those
-  layers mount no control of their own, so the ref points at the control their child mounted, and
+- **Unmount clears a `.Ref` declared on a keyed `Memo` (issue #1659).** A keyed Memo
+  mounts no control of its own, so the ref points at the control its child mounted, and
   unmount only cleared refs declared on that control's own element and its decorators. The ref kept
   pointing at the control after it left the tree, and after an unrelated element rented it from the
   pool. Unmount now clears every ref the reconciler pointed at the control, whichever layer declared
@@ -578,7 +606,7 @@ Conventions for contributors:
 
 - **An exit `.Transition()` declared on a keyed `Memo(key, …)` now plays when the Memo is removed or
   its key changes (issues #1663 and #1665).** The control used to leave the tree at once, while the
-  same exit declared on the element itself, or on the element a `ModifiedElement` wraps, kept it
+  same exit declared on the element itself kept it
   until the exit finished. A Memo that adds or drops its exit on a render that keeps its key is
   honoured too.
 

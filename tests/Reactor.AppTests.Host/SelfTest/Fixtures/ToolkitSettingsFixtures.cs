@@ -51,13 +51,8 @@ internal static class ToolkitSettingsTestKit
 
     internal static IInvokeProvider? Invoker(UIElement element) => Peer(element).GetPattern(PatternInterface.Invoke) as IInvokeProvider;
 
-    // The Toolkit's default chevron: a FontIcon in some Toolkit versions, a glyph string default in others.
-    internal static bool IsChevron(Wct.SettingsCard card) => card.GetValue(Wct.SettingsCard.ActionIconProperty) switch
-    {
-        string glyph => glyph == "\uE974",
-        WinUI.FontIcon icon => icon.Glyph == "\uE974",
-        _ => false,
-    };
+    // The Toolkit's default chevron, the FontIcon its constructor sets locally.
+    internal static bool IsChevron(Wct.SettingsCard card) => card.ActionIcon is WinUI.FontIcon { Glyph: "\uE974" };
 
     internal static void Noop() { }
 }

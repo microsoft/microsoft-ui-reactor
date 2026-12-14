@@ -983,7 +983,6 @@ public abstract record Element
             (ComponentElement, ComponentElement) => true,
             (FuncElement, FuncElement) => true,
             (MemoElement, MemoElement) => true,
-            (ModifiedElement, ModifiedElement) => true,
             (GroupElement, GroupElement) => true,
             (ErrorBoundaryElement, ErrorBoundaryElement) => true,
 
@@ -1417,12 +1416,6 @@ public record GroupElement(Element[] Children) : Element;
 /// When the ErrorBoundary re-renders, it retries the child (error recovery).
 /// </summary>
 public record ErrorBoundaryElement(Element Child, Func<Exception, Element> Fallback) : Element;
-
-/// <summary>
-/// Wraps any element with layout modifiers (margin, alignment, size, etc.).
-/// Kept for backward compatibility. New code stores modifiers inline on Element.Modifiers.
-/// </summary>
-public record ModifiedElement(Element Inner, ElementModifiers WrappedModifiers) : Element;
 
 /// <summary>
 /// Wraps a Component class so it can participate in the element tree.

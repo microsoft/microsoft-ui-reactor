@@ -66,10 +66,12 @@ internal static class LocalEvidenceChecks
                     Path.Combine(Path.GetDirectoryName(Program.Options.Output)!, "segmented-uia.txt")) { AutoFlush = true })
                     await SegmentedUiaDiagnostics.CaptureAsync(segmented, "sample-mappings",
                         message => { Program.Results.Note(message); diagnostic.WriteLine(message); }, CompatibilityRoot.WaitAsync);
-                // The root peer can be a named container without a Selection pattern, so selection
-                // identity is read from each item's SelectionItem provider.
+                // Toolkit 8.3.261208 gives Segmented a list peer with the Selection pattern
+                // (CommunityToolkit/Windows#892); selection identity is still also read from each
+                // item's SelectionItem provider.
                 var selection = peer?.GetPattern(PatternInterface.Selection) as ISelectionProvider;
                 Program.Results.Note($"UIA Segmented root peer={peer?.GetClassName() ?? "(none)"}; Selection pattern={(selection is null ? "absent" : "present")}");
+                Program.Check(selection is not null, "Segmented root peer exposes no UIA Selection pattern.");
                 Program.Check(segmented.SelectedIndex == 0 && segmented.Items.Count > 1 && selection?.CanSelectMultiple != true,
                     "Segmented UIA selection does not describe a single-selection native control.");
                 try
