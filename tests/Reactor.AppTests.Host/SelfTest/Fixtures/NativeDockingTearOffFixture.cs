@@ -312,6 +312,56 @@ internal static class NativeDockingTearOffFixtures
         }
     }
 
+    // ─── #6b ContentFloatingCancel_Refused ─────────────────────────────────
+
+    /// <summary>An <c>OnContentFloating</c> handler that sets
+    /// <c>Cancel</c> refuses the tear-off: no floating window, no session,
+    /// the source tabs stay put, and <c>OnContentFloated</c> never fires.
+    /// This is the cancellable half of the replacement for the removed
+    /// <c>IDockBehavior.OnFloating</c> (issue #1819).</summary>
+    internal class T06b_ContentFloatingCancel_RefusesTearOff(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            ResetAll(); PrepDeterministic();
+            try
+            {
+                var host = H.CreateHost();
+                DockingNativeInterop.Register(host.Reconciler);
+                var a = MakePane("a", "body-a");
+                var b = MakePane("b", "body-b");
+                DockableContent? floatingSeen = null;
+                var floatedCount = 0;
+                host.Mount(_ => new DockManager
+                {
+                    Layout = new DockTabGroup(new[] { a, b }),
+                    OnContentFloating = e => { floatingSeen = e.Content; e.Cancel = true; },
+                    OnContentFloated = _ => floatedCount++,
+                });
+                await Harness.Render();
+                var tv = FirstTabView(H);
+                if (tv is null) { H.Check("T06b_TabViewFound", false); return; }
+
+                var item0 = (TabViewItem)tv.TabItems[0];
+                DockTabTearOff.SimulatePressForTest(tv, item0, a, 0);
+                DockTabTearOff.SimulateMoveForTest(tv, 5.0, 5.0);
+                await Harness.Render();
+
+                H.Check("T06b_FloatingFiredForPane", ReferenceEquals(floatingSeen, a));
+                H.Check("T06b_FloatedNotFired", floatedCount == 0);
+                H.Check("T06b_NoTracker", !DockTabTearOffTracker.IsActiveForTest);
+                H.Check("T06b_NoSession", DockDragSession.Current is null or { IsActive: false });
+                var tvAfter = FirstTabView(H);
+                H.Check("T06b_BothTabsStillPresent",
+                    tvAfter is not null && tvAfter.TabItems.Count == 2);
+
+                host.Mount(_ => TextBlock("done"));
+                await Harness.Render();
+            }
+            finally { ResetAll(); }
+        }
+    }
+
     // ─── #7 StaleTrackerForceCleaned_NextDragSucceeds ──────────────────────
 
     /// <summary>If a previous drag left the tracker in a non-Stop'd state
@@ -432,6 +482,68 @@ internal static class NativeDockingTearOffFixtures
                     floatingWindow is not null && !IsClosed(floatingWindow));
                 H.Check("T08_FloatingWindowOpacityRestored",
                     floatingWindow is not null && floatingWindow.Spec.Opacity >= 0.99);
+
+                host.Mount(_ => TextBlock("done"));
+                await Harness.Render();
+            }
+            finally
+            {
+                if (floatingWindow is not null) DockFloatingPaneRouter.Unregister(floatingWindow);
+                floatingWindow?.Close();
+                ReactorApp.ShutdownPolicy = savedPolicy;
+                ResetAll();
+            }
+        }
+    }
+
+    // ─── #8c TearOff_FiresFloatingThenFloated ──────────────────────────────
+
+    /// <summary>A committed tear-off fires <c>OnContentFloating</c> and then
+    /// <c>OnContentFloated</c>, once each, both carrying the torn pane.
+    /// These are the replacement for the removed
+    /// <c>IDockBehavior.OnFloating</c> (issue #1819).</summary>
+    internal class T08c_TearOff_FiresFloatingThenFloated(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            ResetAll(); PrepDeterministic();
+            var savedPolicy = ReactorApp.ShutdownPolicy;
+            ReactorApp.ShutdownPolicy = ShutdownPolicy.Explicit;
+            ReactorWindow? floatingWindow = null;
+            try
+            {
+                var host = H.CreateHost();
+                DockingNativeInterop.Register(host.Reconciler);
+                var a = MakePane("a", "body-a");
+                var b = MakePane("b", "body-b");
+                var events = new List<(string Name, DockableContent Pane)>();
+                host.Mount(_ => new DockManager
+                {
+                    Layout = new DockTabGroup(new[] { a, b }),
+                    OnContentFloating = e => events.Add(("floating", e.Content)),
+                    OnContentFloated = e => events.Add(("floated", e.Content)),
+                });
+                await Harness.Render();
+                var tv = FirstTabView(H);
+                if (tv is null) { H.Check("T08c_TabViewFound", false); return; }
+
+                var item0 = (TabViewItem)tv.TabItems[0];
+                DockTabTearOff.SimulatePressForTest(tv, item0, a, 0);
+                DockTabTearOff.SimulateMoveForTest(tv, 5.0, 5.0);
+                await Harness.Render();
+                floatingWindow = DockTabTearOffTracker.ActiveForTest?.FloatingWindow;
+                DockTabTearOffTracker.SimulateReleaseForTest(commit: true);
+                await Harness.Render();
+
+                H.Check("T08c_FloatingWindowOpened", floatingWindow is not null);
+                H.Check("T08c_ExactlyTwoEvents", events.Count == 2);
+                H.Check("T08c_FloatingFiredFirst",
+                    events.Count > 0 && events[0].Name == "floating" && ReferenceEquals(events[0].Pane, a));
+                H.Check("T08c_FloatedFiredSecond",
+                    events.Count > 1 && events[1].Name == "floated" && ReferenceEquals(events[1].Pane, a));
+                var tvAfter = FirstTabView(H);
+                H.Check("T08c_SourceKeepsOnlyB",
+                    tvAfter is not null && tvAfter.TabItems.Count == 1);
 
                 host.Mount(_ => TextBlock("done"));
                 await Harness.Render();

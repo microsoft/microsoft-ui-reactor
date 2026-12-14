@@ -17,21 +17,3 @@ Namespace: `Microsoft.UI.Reactor.Charting`. Package: `Microsoft.UI.Reactor.Advan
 ```csharp
 public Canvas Canvas  // get
 ```
-
-## Methods
-
-### `Redraw`
-
-Re-renders the tree with new data. Prefer state-driven re-renders instead.
-
-```csharp
-public void Redraw<T>(T root)
-```
-
-> **Obsolete.** Use state-driven re-renders (e.g. setRoot(newRoot)) instead of TreeChartHandle.Redraw. Tree charts are now native Reactor elements that diff efficiently.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `root` | `T` |  |
