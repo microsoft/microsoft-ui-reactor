@@ -7,7 +7,7 @@ namespace Microsoft.UI.Reactor;
 
 /// <summary>
 /// Taskbar overlay icon ("badge") for a top-level window. Backs
-/// <see cref="ReactorWindow.Overlay"/>. (spec 036 §11.2)
+/// <see cref="TaskbarItem.Overlay"/>. (spec 036 §11.2)
 /// </summary>
 /// <remarks>
 /// Setting <see cref="Icon"/> to null clears the overlay. The icon should be
