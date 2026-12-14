@@ -17,21 +17,3 @@ Namespace: `Microsoft.UI.Reactor.Charting`. Package: `Microsoft.UI.Reactor.Advan
 ```csharp
 public Canvas Canvas  // get
 ```
-
-## Methods
-
-### `Redraw`
-
-Re-renders the chart with new data. Prefer state-driven re-renders instead.
-
-```csharp
-public void Redraw(IReadOnlyList<T> data)
-```
-
-> **Obsolete.** Use state-driven re-renders (e.g. setData(newData)) instead of ChartHandle.Redraw. Charts are now native Reactor elements that diff efficiently.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `data` | `IReadOnlyList<T>` |  |

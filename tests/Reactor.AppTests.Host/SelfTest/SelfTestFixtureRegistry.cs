@@ -733,6 +733,7 @@ internal static class SelfTestFixtureRegistry
         ("PropertyGrid_Array_CustomMetadata_EnumerableAdapter", static harness => new PropertyGridFixtures.Array_CustomMetadata_EnumerableAdapter(harness)),
         // Localization
         ("Localization_LocaleSwitching", static harness => new LocalizationFixtures.LocaleSwitching(harness)),
+        ("Localization_LocaleProviderSwitching", static harness => new LocalizationFixtures.LocaleProviderSwitching(harness)),
         // TypeRegistration mismatch regression
         ("Reconciler_TypeMismatch_UpdateFallback", static harness => new TypeRegistrationMismatchFixtures.UpdateControlTypeMismatch(harness)),
         ("Reconciler_TypeMismatch_UnmountSkip", static harness => new TypeRegistrationMismatchFixtures.UnmountControlTypeMismatch(harness)),
@@ -798,6 +799,7 @@ internal static class SelfTestFixtureRegistry
         ("WrapElementSlot_TabStripHeaderLeavesForeignValue", static harness => new WrapElementSlotFixtures.TabStripHeaderLeavesForeignValue(harness)),
         ("WrapElementSlot_TabStripHeaderRestoresStyleValue", static harness => new WrapElementSlotFixtures.TabStripHeaderRestoresStyleValue(harness)),
         ("InferredSlots_BareSettingsCard", static harness => new InferredSlotFixtures.BareSettingsCard(harness)),
+        ("InferredSlots_StringDefaultIcon", static harness => new InferredSlotFixtures.StringDefaultIconSlot(harness)),
         ("WrapElementSlot_CtorDefaultRestored", static harness => new WrapElementSlotCtorDefaultFixtures.RestoresConstructorDefault(harness)),
         ("WrapElementSlot_CtorDefaultLeavesForeignValue", static harness => new WrapElementSlotCtorDefaultFixtures.LeavesForeignValue(harness)),
         ("WrapElementSlot_CtorDefaultRestoresSetterValue", static harness => new WrapElementSlotCtorDefaultFixtures.RestoresSetterValue(harness)),
@@ -2491,6 +2493,7 @@ internal static class SelfTestFixtureRegistry
         ("OptionalSetterCollision", static harness => new OptionalSetterCollisionFixture.Execution(harness)),
         ("InitialOnly", static harness => new InitialOnlyFixture.Execution(harness)),
         ("BrushHelperParse", static harness => new BrushHelperParseFixture.Execution(harness)),
+        ("LayeredModifierPrecedence", static harness => new LayeredModifierPrecedenceFixture.Execution(harness)),
         ("LatentBrushRepro", static harness => new LatentBrushReproFixture.Execution(harness)),
         ("CrossAxisMeasureStaleness", static harness => new CrossAxisMeasureStalenessFixture(harness)),
         // Issue #845 — LV/GV Update clears Header/ItemContainerStyle to null
