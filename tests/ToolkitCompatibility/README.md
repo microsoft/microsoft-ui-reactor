@@ -115,8 +115,9 @@ An annotated blocked row is **not** a new pass. Read `coveredByScenario` as the
 fully qualified scenario key in that row's lane and report run, not as a
 cross-run or cross-consumer link. Additional desired edge cases need separately
 named scenarios; these four mappings must not clear unrelated compound labels.
-The pinned Segmented provider gap stays blocked, and OS text-scale coverage is
-unchanged.
+Under Toolkit `8.3.260402-preview2` the Segmented provider gap stayed blocked (see the
+Segmented UIA comparison below for the `8.3.261208` retest), and OS text-scale coverage
+is unchanged.
 
 For historical archives, generate any new summary from a separate copy of the
 recorded metadata/TAP/JSONL and validated inventories, retaining the original
@@ -397,9 +398,20 @@ state. The diagnostic log confirmed all three native indices changed together.
 This identifies a native accessibility gap for those versions, rather than a
 Reactor mapping failure. The SDK Inspect executable required elevation and was
 not run; no Inspect property export or screen-reader announcement is claimed.
-The issue artifact preserves the version-pinned evidence. The compatibility
-scenario remains **blocked**, not passed or inapplicable; no replacement peer is
-installed. Retest the native comparison after a Toolkit/WinUI upgrade.
+The issue artifact preserves the version-pinned evidence. Under those versions the
+compatibility scenario remained **blocked**, not passed or inapplicable; no replacement
+peer is installed.
+
+Retested December 11, 2026 with Toolkit `8.3.261208`, which adds
+`SegmentedAutomationPeer` (CommunityToolkit/Windows#892), on x64 Windows
+`10.0.26100.0`, .NET SDK `11.0.100`, projection `10.0.22621.57`, Windows App SDK `2.2.0`
+and WinUI `2.2.1`. The native probe's `native-segmented-strings` and
+`native-segmented-items` captures both show that peer as the root, role List, with a
+typed Selection pattern. In the JIT/unpackaged lane the Reactor mapping's
+`uia-value-patterns` scenario passes. It now requires the root Selection pattern with
+exactly one selected item, and checks each item's SelectionItem `IsSelected` against
+the native selection at indices 0 and 1. The evidence summary is in the pull request
+that moved the Toolkit pin.
 
 ## Running
 

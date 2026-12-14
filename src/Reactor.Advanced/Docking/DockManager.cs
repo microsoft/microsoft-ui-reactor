@@ -78,22 +78,6 @@ public sealed record DockManager : Element
     public IDockAdapter? Adapter { get; init; }
 
     /// <summary>
-    /// Optional behavior hook for app-side observation of dock / float events.
-    /// Phase 2 collapses this interface into the per-event Action props
-    /// declared below (see <see cref="OnContentDocked"/> et al.); the
-    /// interface stays as a one-release <c>[Obsolete]</c> forwarder
-    /// (spec 045 §5.3.5).
-    /// </summary>
-#pragma warning disable CS0618 // IDockBehavior is obsolete during the §2.12 transition.
-    [global::System.Obsolete(
-        "Behavior is replaced by per-event Action props on DockManager " +
-        "(OnContentDocked / OnContentFloating / OnContentFloated). " +
-        "Slated for removal one release after Phase 2 ships. See spec 045 §5.3.5.",
-        error: false)]
-    public IDockBehavior? Behavior { get; init; }
-#pragma warning restore CS0618
-
-    /// <summary>
     /// Optional insertion-policy hook applied to programmatic adds. See
     /// <see cref="IDockLayoutStrategy"/> and spec 045 §5.3.6.
     /// </summary>
@@ -119,8 +103,7 @@ public sealed record DockManager : Element
     // Each *ing variant carries a Cancel flag; setting it to true aborts the
     // transition and leaves state unchanged. *ed variants are observation
     // only. No `+=` accumulation: the reconciler holds only the current
-    // delegate. Replaces <see cref="IDockBehavior"/> (kept as obsolete
-    // forwarder for one release).
+    // delegate.
 
     /// <summary>Fired before any structural layout mutation lands.</summary>
     /// <remarks>Spec 045 §5.3.5.</remarks>
