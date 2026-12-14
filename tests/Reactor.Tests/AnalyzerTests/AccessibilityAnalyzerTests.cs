@@ -468,8 +468,14 @@ public partial record LookalikeCardElement : Element
 [Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""Title"", Content = ""Body"")]
 public partial record TileElement : Element
 {
+    public object Title { get; init; }
     public static TileElement Tile(string title = null, Element body = null, Element titleContent = null, Element content = null) => null;
     public static TileElement Tile(Element title, Element body = null) => null;
+}
+
+public static class TileElementExtensions
+{
+    public static TileElement Title(this TileElement e, object value) => e;
 }
 
 public static class F
@@ -622,7 +628,11 @@ class C
         TileElement.Tile(""Wi-Fi"", ToggleSwitch()),
         TileElement.Tile(title: ""Wi-Fi"", titleContent: TextBlock(""Rich""), body: {|REACTOR_A11Y_003:ToggleSwitch()|}),
         TileElement.Tile(title: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
-        TileElement.Tile(TextBlock(""Wi-Fi""), {|REACTOR_A11Y_003:ToggleSwitch()|}));
+        TileElement.Tile(TextBlock(""Wi-Fi""), {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        TileElement.Tile(title: ""Wi-Fi"", body: {|REACTOR_A11Y_003:ToggleSwitch()|}) with { Title = TextBlock(""Rich"") },
+        TileElement.Tile(title: ""Wi-Fi"", body: {|REACTOR_A11Y_003:ToggleSwitch()|}).Title(TextBlock(""Rich"")),
+        TileElement.Tile(title: ""Wi-Fi"", body: ToggleSwitch()).Title(""Renamed""),
+        TileElement.Tile(body: ToggleSwitch()) with { Title = ""Wi-Fi"" });
 }");
 
     /// <summary>

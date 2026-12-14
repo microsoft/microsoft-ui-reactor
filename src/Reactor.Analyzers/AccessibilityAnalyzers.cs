@@ -502,7 +502,9 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
                         .Type?.SpecialType == SpecialType.System_String)
                     stringLabel = true;
             }
-            return FinalLabelIsString(call, declared.Label, stringLabel, elementLabel);
+            return FinalLabelIsString(call, declared.Label, stringLabel, elementLabel,
+                value => context.SemanticModel.GetTypeInfo(value, context.CancellationToken)
+                    .Type?.SpecialType == SpecialType.System_String);
         }
 
         return ForwardsLabel(context, method.ReducedFrom ?? method.OriginalDefinition, parameterName, depth: 0);
@@ -637,10 +639,11 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
     /// names its content from. Starts from the factory's own label arguments, then follows
     /// <c>with { ... }</c> initializers and the fluent <c>.{Label}(...)</c> /
     /// <c>.{Label}Content(...)</c> calls in order: a non-null element form wins over the string,
-    /// a null label removes it, and a later call can restore either.
+    /// a null or non-string label removes it, and a later call can restore either.
     /// </summary>
     private static bool FinalLabelIsString(
-        InvocationExpressionSyntax call, string label, bool stringLabel, bool elementLabel)
+        InvocationExpressionSyntax call, string label, bool stringLabel, bool elementLabel,
+        Func<ExpressionSyntax, bool> isString)
     {
         SyntaxNode node = call;
         while (true)
@@ -674,7 +677,7 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
             if (string.Equals(member, label + "Content", StringComparison.OrdinalIgnoreCase))
                 elementLabel = !IsNullLiteral(value);
             else if (string.Equals(member, label, StringComparison.OrdinalIgnoreCase))
-                stringLabel = !IsNullLiteral(value);
+                stringLabel = !IsNullLiteral(value) && isString(value);
         }
     }
 
