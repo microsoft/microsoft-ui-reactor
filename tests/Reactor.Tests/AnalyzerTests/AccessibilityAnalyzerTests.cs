@@ -397,12 +397,22 @@ using System.Linq;
 using static F;
 
 namespace System.Runtime.CompilerServices { public static class IsExternalInit { } }
-namespace CommunityToolkit.WinUI.Controls { public class SettingsCard { } public class SettingsExpander { } }
-public class MySettingsCard : CommunityToolkit.WinUI.Controls.SettingsCard { }
+namespace CommunityToolkit.WinUI.Controls { public class SettingsCard { } }
+public class Tile { }
+namespace Microsoft.UI.Reactor.Wrappers
+{
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Method)]
+    public sealed class NamesContentFromAttribute : Attribute
+    {
+        public NamesContentFromAttribute(string label) { }
+        public string Content { get; set; }
+    }
+}
 namespace Microsoft.UI.Reactor.Controls.Validation
 {
     public static class FormFieldDsl
     {
+        [Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""label"")]
         public static Element FormField(Element content, string label = null, bool required = false) => content;
     }
 }
@@ -420,16 +430,19 @@ public sealed class GenerateReactorWrapperAttribute : Attribute
     public GenerateReactorWrapperAttribute(Type wrapped) { }
 }
 
-public sealed class GenerateReactorDescriptorAttribute : Attribute
+// Same name, wrong namespace: not the declaration the analyzer trusts.
+public sealed class NamesContentFromAttribute : Attribute
 {
-    public GenerateReactorDescriptorAttribute(Type wrapped) { }
+    public NamesContentFromAttribute(string label) { }
 }
 
 [GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
+[Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""Header"")]
 public partial record SettingsCardElement : Element
 {
     public Element HeaderContent { get; init; }
     public static SettingsCardElement SettingsCard(string description = null, string header = null, Element content = null, Element headerContent = null) => null;
+    public static Element Row(string header, Element content) => content;
 }
 
 public static class SettingsCardElementExtensions
@@ -439,29 +452,24 @@ public static class SettingsCardElementExtensions
     public static SettingsCardElement Margin(this SettingsCardElement e, double value) => e;
 }
 
-[GenerateReactorWrapper(typeof(MySettingsCard))]
-public partial record MyCardElement : Element
+[GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
+public partial record UndeclaredCardElement : Element
 {
-    public static MyCardElement MySettingsCard(string header = null, Element content = null, Element headerContent = null) => null;
+    public static UndeclaredCardElement SettingsCard(string header = null, Element content = null) => null;
 }
 
-[GenerateReactorDescriptor(typeof(MySettingsCard))]
-public partial record DescribedCardElement : Element
+[GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
+[NamesContentFrom(""Header"")]
+public partial record LookalikeCardElement : Element
 {
-    public static DescribedCardElement SettingsCard(string header, string description = null, Element content = null) => null;
-    public static DescribedCardElement SettingsCard(Element header, Element description = null, Element content = null) => null;
+    public static LookalikeCardElement SettingsCard(string header = null, Element content = null) => null;
 }
 
-[GenerateReactorDescriptor(typeof(CommunityToolkit.WinUI.Controls.SettingsExpander))]
-public partial record DescribedExpanderElement : Element
+[Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""Title"", Content = ""Body"")]
+public partial record TileElement : Element
 {
-    public static DescribedExpanderElement SettingsExpander(string header, string description = null, Element content = null) => null;
-}
-
-[GenerateReactorDescriptor(typeof(CommunityToolkit.WinUI.Controls.SettingsExpander))]
-public partial record MislabeledElement : Element
-{
-    public static MislabeledElement SettingsCard(string header, Element content = null) => null;
+    public static TileElement Tile(string title = null, Element body = null, Element titleContent = null, Element content = null) => null;
+    public static TileElement Tile(Element title, Element body = null) => null;
 }
 
 public static class F
@@ -580,8 +588,13 @@ class C
         Microsoft.UI.Reactor.Controls.Validation.FormFieldDsl.FormField({|REACTOR_A11Y_003:ComboBox(items)|}, label: null));
 }");
 
+    /// <summary>
+    /// A wrapper record declaring <c>[NamesContentFrom("Header")]</c> names the content passed to its
+    /// own factories from a string header. A static method on the record that returns something else
+    /// isn't one of its factories.
+    /// </summary>
     [Fact]
-    public Task Toolkit_SettingsCard_Header_Names_Its_Content() => VerifyAsync(@"
+    public Task NamesContentFrom_Record_Header_Names_Its_Content() => VerifyAsync(@"
 class C
 {
     Element M() => VStack(
@@ -589,28 +602,35 @@ class C
         SettingsCardElement.SettingsCard(description: ""No header"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
         SettingsCardElement.SettingsCard(headerContent: TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
         SettingsCardElement.SettingsCard(header: ""Wi-Fi"", headerContent: null, content: ToggleSwitch()),
-        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", headerContent: TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}));
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", headerContent: TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        SettingsCardElement.Row(""Wi-Fi"", {|REACTOR_A11Y_003:ToggleSwitch()|}));
 }");
 
     /// <summary>
-    /// The generator names a wrapper's factory after the wrapped type, so a wrapper for a subclass
-    /// of the Toolkit card gets a factory named after the subclass, and that is recognized too.
+    /// Nothing about the wrapped control is special: a Toolkit card wrapper without the declaration
+    /// (or with a same-named attribute from another namespace) is reported, and any control's
+    /// record can declare its own label and content names.
     /// </summary>
     [Fact]
-    public Task Toolkit_SettingsCard_Subclass_Wrapper_Header_Names_Its_Content() => VerifyAsync(@"
+    public Task NamesContentFrom_Is_The_Only_Thing_That_Counts() => VerifyAsync(@"
 class C
 {
     Element M() => VStack(
-        MyCardElement.MySettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()),
-        MyCardElement.MySettingsCard(headerContent: TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}));
+        UndeclaredCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        LookalikeCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        TileElement.Tile(title: ""Wi-Fi"", body: ToggleSwitch()),
+        TileElement.Tile(""Wi-Fi"", ToggleSwitch()),
+        TileElement.Tile(title: ""Wi-Fi"", titleContent: TextBlock(""Rich""), body: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        TileElement.Tile(title: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        TileElement.Tile(TextBlock(""Wi-Fi""), {|REACTOR_A11Y_003:ToggleSwitch()|}));
 }");
 
     /// <summary>
-    /// A string header set by the factory no longer names the content once the element form
-    /// replaces it after the call, or the header is cleared.
+    /// The label the content ends up with decides: a later element form or cleared label stops
+    /// naming it, and a later call can restore the string.
     /// </summary>
     [Fact]
-    public Task Toolkit_SettingsCard_Header_Overridden_After_The_Factory_Does_Not_Name_Its_Content() => VerifyAsync(@"
+    public Task NamesContentFrom_Label_Changed_After_The_Factory() => VerifyAsync(@"
 class C
 {
     Element M() => VStack(
@@ -632,20 +652,6 @@ class C
         SettingsCardElement.SettingsCard(header: ""Wi-Fi"", headerContent: TextBlock(""Rich""), content: ToggleSwitch()) with { HeaderContent = null },
         SettingsCardElement.SettingsCard(headerContent: TextBlock(""Rich""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}).HeaderContent(null),
         SettingsCardElement.SettingsCard(description: ""No header"", content: ToggleSwitch()).Header(""Wi-Fi""));
-}");
-
-    /// <summary>
-    /// A descriptor-only record's factories are hand-written, so the analyzer can't tell what their
-    /// header becomes and keeps reporting the content, whatever the record wraps.
-    /// </summary>
-    [Fact]
-    public Task Toolkit_Settings_Descriptor_Records_Are_Not_Trusted_To_Name_Their_Content() => VerifyAsync(@"
-class C
-{
-    Element M() => VStack(
-        DescribedCardElement.SettingsCard(""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
-        DescribedExpanderElement.SettingsExpander(""Display"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
-        MislabeledElement.SettingsCard(""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}));
 }");
 
     /// <summary>

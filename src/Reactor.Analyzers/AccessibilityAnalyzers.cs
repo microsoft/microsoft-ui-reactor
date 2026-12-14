@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -191,8 +192,9 @@ public sealed class ImageAccessibilityAnalyzer : DiagnosticAnalyzer
 /// without a header (argument, <c>.Header()</c>, or <c>with { Header = ... }</c>),
 /// <c>.AutomationName()</c>, or <c>.LabeledBy()</c>. A <c>ToggleSwitch</c> is also labeled by its
 /// on/off content, which WinUI's peer and Reactor's caption mirror both use as its name. A field
-/// passed into a call that names it at runtime — <c>FormField(field, label: ...)</c>, a Community
-/// Toolkit <c>SettingsCard(header: ..., content: field)</c>, or a source helper that applies a
+/// passed into a call that names it at runtime — a factory declaring <c>[NamesContentFrom]</c>,
+/// such as <c>FormField(field, label: ...)</c> or a Community Toolkit
+/// <c>SettingsCard(header: ..., content: field)</c> wrapper, or a source helper that applies a
 /// label modifier to that parameter — is labeled too.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -436,8 +438,9 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
     /// True when the field's outermost expression (<see cref="ScanOwnChain"/>) is passed straight
     /// into a call that labels it:
     /// <list type="bullet">
-    /// <item>a known labeling container (<see cref="KnownContainerLabelParameter"/>) such as
-    /// Reactor's <c>FormField(content, label: "...")</c>, given a string-typed label;</item>
+    /// <item>a labeling container, one whose factory declares <c>[NamesContentFrom]</c>
+    /// (<see cref="ContentLabel"/>) such as Reactor's <c>FormField(content, label: "...")</c>,
+    /// given a string-typed label;</item>
     /// <item>a helper declared in source whose body applies <c>.AutomationName</c>,
     /// <c>.Header</c>, or <c>.LabeledBy</c> to the very parameter the field is bound to — e.g. a
     /// <c>SettingsRow(string label, Element control) =&gt; HStack(TextBlock(label),
@@ -478,29 +481,28 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
         if (parameterName is null)
             return false;
 
-        if (KnownContainerLabelParameter(method) is { } labelParameter)
+        if (ContentLabel(method) is { } declared)
         {
-            if (parameterName != "content")
+            if (!string.Equals(parameterName, declared.Content, StringComparison.OrdinalIgnoreCase))
                 return false;
             var args = list.Arguments;
-            bool stringHeader = false, elementHeader = false;
+            bool stringLabel = false, elementLabel = false;
             for (var i = 0; i < args.Count; i++)
             {
                 var name = ParameterName(args[i], i, method);
-                if (IsNullLiteral(args[i].Expression))
+                if (name is null || IsNullLiteral(args[i].Expression))
                     continue;
-                // A text-or-element slot's element form (`headerContent:`) wins over the string,
-                // so the Header the Toolkit sees is an element and the content stays unnamed.
-                if (name == labelParameter + "Content")
-                    elementHeader = true;
-                // String-typed only: WCT's SettingsCard names its content from `Header is string`,
-                // so an element header (an icon, a TextBlock) leaves the content unnamed.
-                else if (name == labelParameter
+                // A text-or-element slot's element form (`headerContent:`) wins over the string, so
+                // the container's label is an element and doesn't name the content.
+                if (string.Equals(name, declared.Label + "Content", StringComparison.OrdinalIgnoreCase))
+                    elementLabel = true;
+                // String-typed only: an element label (an icon, a TextBlock) names nothing.
+                else if (string.Equals(name, declared.Label, StringComparison.OrdinalIgnoreCase)
                     && context.SemanticModel.GetTypeInfo(args[i].Expression, context.CancellationToken)
                         .Type?.SpecialType == SpecialType.System_String)
-                    stringHeader = true;
+                    stringLabel = true;
             }
-            return FinalHeaderIsString(call, stringHeader, elementHeader);
+            return FinalLabelIsString(call, declared.Label, stringLabel, elementLabel);
         }
 
         return ForwardsLabel(context, method.ReducedFrom ?? method.OriginalDefinition, parameterName, depth: 0);
@@ -631,13 +633,14 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// True when the card a settings factory call builds ends up with the string header it names
-    /// its content from. Starts from the factory's own <c>header</c> / <c>headerContent</c>
-    /// arguments, then follows <c>with { ... }</c> initializers and the fluent <c>.Header(...)</c> /
-    /// <c>.HeaderContent(...)</c> calls in order: a non-null element form wins over the string,
-    /// a null <c>Header</c> removes it, and a later call can restore either.
+    /// True when the container a labeling factory call builds ends up with the string label it
+    /// names its content from. Starts from the factory's own label arguments, then follows
+    /// <c>with { ... }</c> initializers and the fluent <c>.{Label}(...)</c> /
+    /// <c>.{Label}Content(...)</c> calls in order: a non-null element form wins over the string,
+    /// a null label removes it, and a later call can restore either.
     /// </summary>
-    private static bool FinalHeaderIsString(InvocationExpressionSyntax call, bool stringHeader, bool elementHeader)
+    private static bool FinalLabelIsString(
+        InvocationExpressionSyntax call, string label, bool stringLabel, bool elementLabel)
     {
         SyntaxNode node = call;
         while (true)
@@ -662,65 +665,55 @@ public sealed class FormFieldLabelAnalyzer : DiagnosticAnalyzer
                     node = fluent;
                     continue;
                 default:
-                    return stringHeader && !elementHeader;
+                    return stringLabel && !elementLabel;
             }
         }
 
         void Apply(string member, ExpressionSyntax value)
         {
-            if (member == "HeaderContent") elementHeader = !IsNullLiteral(value);
-            else if (member == "Header") stringHeader = !IsNullLiteral(value);
+            if (string.Equals(member, label + "Content", StringComparison.OrdinalIgnoreCase))
+                elementLabel = !IsNullLiteral(value);
+            else if (string.Equals(member, label, StringComparison.OrdinalIgnoreCase))
+                stringLabel = !IsNullLiteral(value);
         }
     }
 
     /// <summary>
-    /// For a container that names its <c>content</c> from one of its own arguments at runtime,
-    /// the name of that argument's parameter; otherwise null.
-    /// <list type="bullet">
-    /// <item>Reactor's <c>FormField(content, label)</c> — <c>ApplyFormFieldAutomation</c> sets the
-    /// content's <c>AutomationProperties.Name</c> from the label.</item>
-    /// <item>The generated factory of a <c>[GenerateReactorWrapper]</c> record for the Community
-    /// Toolkit <c>SettingsCard</c> / <c>SettingsExpander</c>, or for a subclass of either (the
-    /// generator names the factory after the wrapped type) — the generated <c>header</c> parameter
-    /// is written as the native string <c>Header</c>, which the Toolkit names the content from. A
-    /// <c>[GenerateReactorDescriptor]</c> record's factories are hand-written, so what their
-    /// <c>header</c> becomes is unknown and they are not recognized.</item>
-    /// </list>
+    /// The label and content parameter names a <c>[NamesContentFrom]</c> declaration gives
+    /// <paramref name="method"/>: one on the method itself (Reactor's <c>FormField(content, label)</c>),
+    /// or one on the element record when the method is one of the record's own static factories (a
+    /// generated wrapper's factory, such as a Community Toolkit <c>SettingsCard</c> wrapper declaring
+    /// <c>[NamesContentFrom("Header")]</c>). Null when neither declares it.
     /// </summary>
-    private static string? KnownContainerLabelParameter(IMethodSymbol method)
+    private static (string Label, string Content)? ContentLabel(IMethodSymbol method)
     {
-        if (method.Name == "FormField"
-            && CommandDebounceAnalyzer.IsReactorNamespace(method.ContainingNamespace?.ToDisplayString()))
-            return "label";
-
-        if (method.ContainingType is { } type)
-        {
-            foreach (var attribute in type.GetAttributes())
-            {
-                if (attribute.AttributeClass?.Name == "GenerateReactorWrapperAttribute"
-                    && attribute.ConstructorArguments.Length > 0
-                    && attribute.ConstructorArguments[0].Value is ITypeSymbol wrapped
-                    && method.Name == wrapped.Name
-                    && IsToolkitSettingsControl(wrapped))
-                    return "header";
-            }
-        }
+        var definition = method.ReducedFrom ?? method.OriginalDefinition;
+        if (NamesContentFrom(definition.GetAttributes()) is { } onMethod)
+            return onMethod;
+        if (definition.IsStatic && definition.ContainingType is { } type
+            && SymbolEqualityComparer.Default.Equals(definition.ReturnType.OriginalDefinition, type.OriginalDefinition))
+            return NamesContentFrom(type.GetAttributes());
         return null;
     }
 
-    /// <summary>
-    /// True when <paramref name="type"/> is or derives from the Community Toolkit
-    /// <c>SettingsCard</c> or <c>SettingsExpander</c>.
-    /// </summary>
-    private static bool IsToolkitSettingsControl(ITypeSymbol type)
+    private static (string Label, string Content)? NamesContentFrom(ImmutableArray<AttributeData> attributes)
     {
-        for (ITypeSymbol? t = type; t is not null; t = t.BaseType)
+        foreach (var attribute in attributes)
         {
-            if (t.ToDisplayString() is "CommunityToolkit.WinUI.Controls.SettingsCard"
-                or "CommunityToolkit.WinUI.Controls.SettingsExpander")
-                return true;
+            if (attribute.AttributeClass is not { Name: "NamesContentFromAttribute" } attributeClass
+                || attributeClass.ContainingNamespace?.ToDisplayString() != "Microsoft.UI.Reactor.Wrappers"
+                || attribute.ConstructorArguments.Length != 1
+                || attribute.ConstructorArguments[0].Value is not string { Length: > 0 } label)
+                continue;
+            var content = "Content";
+            foreach (var named in attribute.NamedArguments)
+            {
+                if (named.Key == "Content" && named.Value.Value is string { Length: > 0 } value)
+                    content = value;
+            }
+            return (label, content);
         }
-        return false;
+        return null;
     }
 
     /// <summary>

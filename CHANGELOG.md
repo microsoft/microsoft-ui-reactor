@@ -28,6 +28,17 @@ Conventions for contributors:
 
 ### Added
 
+- **`[NamesContentFrom("Header")]` tells `REACTOR_A11Y_003` that a container names its content
+  (spec 058 §8.5, issue #1505).** Put it on an element record, or on a factory method, when the
+  control gives the element passed as its content an accessible name from a string label at
+  runtime, as the Community Toolkit's `SettingsCard` and `SettingsExpander` do from a string
+  `Header`. A form field passed as that content is then not reported while the label is a non-null
+  string, and is reported again when an element form such as `headerContent:` (passed to the
+  factory, or set later with `with { ... }` or the fluent modifier) replaces it. `FormField` now
+  declares `[NamesContentFrom("label")]`, and the analyzer no longer knows any control by name: a
+  Toolkit `SettingsCard` wrapper record without the attribute is now reported, so add
+  `[NamesContentFrom("Header")]` to it.
+
 - **Generated wrappers of `ButtonBase`-derived controls take a Reactor `Command` (spec 058 §8.5,
   issue #1793).** `[GenerateReactorWrapper]` on a control such as the Toolkit `SettingsCard` now
   surfaces `Command? Command`, a `command:` factory parameter and a `.Command(cmd)` modifier. A click runs the command (an
@@ -425,12 +436,6 @@ Conventions for contributors:
 
 ### Fixed
 
-- `REACTOR_A11Y_003` no longer reports content passed to the generated `SettingsCard(header: "...",
-  content: ...)` or `SettingsExpander(...)` factory of a `[GenerateReactorWrapper]` record for the
-  Community Toolkit control, including the factory of a wrapper for a subclass of it. The Toolkit
-  names that content from a string header. Content is still reported when an element header
-  replaces the string, through `headerContent:` or a later `with { HeaderContent = ... }`. Before,
-  only a wrapper record for exactly the Toolkit's `SettingsCard` was recognized (issue #1505).
 - **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
   (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the
   control of the element it wraps, and both can declare the same property. The wrapper applies last

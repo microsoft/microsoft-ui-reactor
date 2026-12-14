@@ -52,7 +52,9 @@ unless `isClickEnabled` is supplied.
 `SettingsCard` and `SettingsExpander` are bare generated wrappers. A string `header:` or
 `description:` stays a native string, so the Toolkit keeps its own accessible naming: a
 non-clickable card is an unnamed group whose content is named after the header, and a
-clickable card is a button named after it. `headerContent:` / `descriptionContent:` take rich
+clickable card is a button named after it. Both records declare `[NamesContentFrom("Header")]`,
+which tells the `REACTOR_A11Y_003` analyzer about that naming, so a toggle passed as a card's
+`content:` with a string header isn't reported as unlabeled. `headerContent:` / `descriptionContent:` take rich
 content instead; give such a card, and its interactive content, `.AutomationName(...)`.
 Each slot owns only the value it wrote: a header set by native code, `.Set(...)` or
 `.OnUnmount(...)` is never reconciled or unmounted, and releasing a slot puts back the

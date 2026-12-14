@@ -21,7 +21,8 @@ internal static class SettingsSampleChecks
             string title = phase >= 4 ? "Beta" : "Alpha";
             bool rich = phase is 1 or 2 or 7;
             var card = SettingsCardElement.SettingsCard(
-                header: title, content: ToggleSwitch(isOn: true),
+                // The rich phases replace the string header, which then names nothing, so name the toggle.
+                header: title, content: ToggleSwitch(isOn: true).AutomationName("Enabled"),
                 onClick: phase >= 5 ? () => { } : null) with
             {
                 HeaderContent = rich ? TextBlock(phase == 2 ? "Updated rich" : "Rich")

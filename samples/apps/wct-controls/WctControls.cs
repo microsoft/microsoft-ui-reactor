@@ -27,6 +27,9 @@ namespace WctControls;
 // factory is still SettingsCardElement.SettingsCard(...).
 [GenerateReactorWrapper(typeof(SettingsCard), Exclude = new[] { "CommandParameter" })]
 [WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]
+// The Toolkit names the card's content from a string Header, so a field passed as content is
+// labeled (REACTOR_A11Y_003 reads this).
+[NamesContentFrom("Header")]
 public partial record SettingsCardElement;
 
 /// <summary>
@@ -82,6 +85,8 @@ internal sealed partial class InvokableSettingsCardAutomationPeer(SettingsCard o
 // events don't follow the {Prop}Changed convention, so [WrapControlled] names them.
 [GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsExpander))]
 [WrapControlled("IsExpanded", Events = new[] { "Expanded", "Collapsed" })]
+// The header row is a Toolkit SettingsCard, so a string Header names the header-row content too.
+[NamesContentFrom("Header")]
 public partial record SettingsExpanderElement;
 
 // A circular gauge — pure value props (Value/Minimum/Maximum/Unit/…) plus a

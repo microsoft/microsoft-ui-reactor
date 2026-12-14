@@ -590,6 +590,16 @@ public partial record SettingsCardElement;
 SettingsCard(command: save)   // Header is the label string; the card is clickable
 ```
 
+`[NamesContentFrom("Header")]` on a record (or on one factory method) declares that the control
+gives the element passed as its content an accessible name from a string label at runtime, as the
+Toolkit's `SettingsCard` does from a string `Header`. It changes nothing the generator emits. The
+`REACTOR_A11Y_003` analyzer reads it: a form field passed as the content of one of the record's own
+static factories is labeled while the label ends up a non-null string. A `{Label}Content` element
+(`headerContent:`), passed to the factory or set later with `with { ... }` or the fluent modifier,
+replaces the string and the field is reported again. `Content = "Body"` names a different content
+parameter, and names match without regard to case. Reactor's `FormField(content, label)` declares
+`[NamesContentFrom("label")]` the same way, so the analyzer knows no control by name.
+
 A command with an action turns on the click's gating bool (§8, issue #1794) the same way an
 `OnClick` callback does, so `SettingsCard(command: save)` is clickable without `isClickEnabled: true`.
 The check is the dispatch gate, `CommandBindings.EffectiveCallback(OnClick, Command)`: a command with
