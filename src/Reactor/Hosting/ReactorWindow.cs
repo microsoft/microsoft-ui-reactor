@@ -1569,10 +1569,10 @@ public sealed partial class ReactorWindow : IDisposable
         if (rect == null) return;
         // Snapshot the USER'S pre-adjusted drag rect — _lastSizingRect must
         // store this (not our adjusted output) so the next frame's
-        // corner-drag master selection can compare against the user's
-        // actual cursor movement direction. Storing the adjusted rect
-        // creates an oscillation feedback loop where each frame's master
-        // flips and the window's width snaps wildly between drag-width
+        // corner-drag driving-dimension selection can compare against the
+        // user's actual cursor movement direction. Storing the adjusted rect
+        // creates an oscillation feedback loop where each frame's driving
+        // dimension flips and the window's width snaps wildly between drag-width
         // and (drag-height × ratio). (spec 054 §5.2 / R1 follow-up.)
         var userRect = *rect;
         var adjusted = userRect;
@@ -2988,7 +2988,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// null or from a different ratio), immediately resize the window so its
     /// current dimensions conform to the new ratio. Width is preserved and
     /// height is recomputed (<c>height = width / ratio</c>) — matches the
-    /// width-master convention used in the WM_SIZING handler for side-edge
+    /// width-driving convention used in the WM_SIZING handler for side-edge
     /// drags. Clamps the new height against <c>MinHeight</c>/<c>MaxHeight</c>
     /// constraints. No-op when the new ratio is null, invalid, the same as
     /// the previous (or close enough), or the window is already conforming.

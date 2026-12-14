@@ -353,11 +353,11 @@ First breaking-change phase: removes `IsResizable`.
 - [x] `Validate()`: `> 0 && double.IsFinite(AspectRatio.Value)` else
       throw; throw when combined with `ResizeMode == NoResize` (spec §5.2).
 - [x] Hook `WM_SIZING` in `WindowMessageMonitor` (today only sets
-      `_userResized = true`). Implement the master/slave dimension
+      `_userResized = true`).       Implement the driving/dependent dimension
       algorithm from spec §5.2:
-      - `WMSZ_LEFT` / `WMSZ_RIGHT` → height is master, recompute width.
-      - `WMSZ_TOP` / `WMSZ_BOTTOM` → width is master, recompute height.
-      - Corner handles → whichever has the larger user delta is master.
+            - `WMSZ_LEFT` / `WMSZ_RIGHT` → height is driving, recompute width.
+            - `WMSZ_TOP` / `WMSZ_BOTTOM` → width is driving, recompute height.
+            - Corner handles → whichever has the larger user delta is driving.
 - [x] Verify the spec §5.2 ordering claim: `WM_SIZING` runs first, then
       `WM_GETMINMAXINFO` re-clamps. **Selftest** the interaction via
       the runtime path (R1).

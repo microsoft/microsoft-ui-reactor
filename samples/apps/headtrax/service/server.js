@@ -122,7 +122,7 @@ const typeDefs = `#graphql
   }
 `;
 
-// ── Column whitelist (prevents SQL injection) ───────────────────────────────
+// ── Column allowlist (prevents SQL injection) ───────────────────────────────
 
 const ALLOWED_COLUMNS = new Set([
   "id", "employee_number", "first_name", "last_name", "email", "phone",
