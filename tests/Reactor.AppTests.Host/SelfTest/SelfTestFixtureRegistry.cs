@@ -733,6 +733,7 @@ internal static class SelfTestFixtureRegistry
         ("PropertyGrid_Array_CustomMetadata_EnumerableAdapter", static harness => new PropertyGridFixtures.Array_CustomMetadata_EnumerableAdapter(harness)),
         // Localization
         ("Localization_LocaleSwitching", static harness => new LocalizationFixtures.LocaleSwitching(harness)),
+        ("Localization_LocaleProviderSwitching", static harness => new LocalizationFixtures.LocaleProviderSwitching(harness)),
         // TypeRegistration mismatch regression
         ("Reconciler_TypeMismatch_UpdateFallback", static harness => new TypeRegistrationMismatchFixtures.UpdateControlTypeMismatch(harness)),
         ("Reconciler_TypeMismatch_UnmountSkip", static harness => new TypeRegistrationMismatchFixtures.UnmountControlTypeMismatch(harness)),
