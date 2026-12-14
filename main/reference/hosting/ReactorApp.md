@@ -12,16 +12,6 @@ Namespace: `Microsoft.UI.Reactor`.
 
 ## Properties [#properties]
 
-### `ActiveHost` [#activehost]
-
-Legacy alias for the host of the first window opened in this process. (spec 036 §4.3 / §12.4)
-
-```csharp
-public static ReactorHost? ActiveHost  // get
-```
-
-> **Obsolete.** Use ReactorApp.PrimaryWindow.Host or ReactorApp.Windows.
-
 ### `AppLogger` [#applogger]
 
 ```csharp
