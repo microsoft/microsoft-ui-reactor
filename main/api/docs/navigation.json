@@ -2668,12 +2668,6 @@
             },
             {
               "kind": "page",
-              "label": "IDockBehavior",
-              "pageId": "filesystem:reference/20-docking/IDockBehavior.md",
-              "route": "/reference/docking/IDockBehavior"
-            },
-            {
-              "kind": "page",
               "label": "IDockLayoutMigration",
               "pageId": "filesystem:reference/20-docking/IDockLayoutMigration.md",
               "route": "/reference/docking/IDockLayoutMigration"

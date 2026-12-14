@@ -1,5 +1,5 @@
 {
-  "count": 442,
+  "count": 441,
   "generator": "blume@2.2.7",
   "pages": [
     {
@@ -1967,16 +1967,6 @@
       "route": "/reference/docking/IDockAdapter",
       "title": "IDockAdapter",
       "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/docking/IDockAdapter"
-    },
-    {
-      "contentType": "doc",
-      "json": "https://microsoft.github.io/microsoft-ui-reactor/main/api/docs/pages/reference/docking/IDockBehavior.json",
-      "lastModified": null,
-      "locale": "",
-      "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/docking/IDockBehavior.md",
-      "route": "/reference/docking/IDockBehavior",
-      "title": "IDockBehavior",
-      "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/docking/IDockBehavior"
     },
     {
       "contentType": "doc",
