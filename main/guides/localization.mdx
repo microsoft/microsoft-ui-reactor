@@ -206,7 +206,7 @@ class RtlDemo : Component
 
 ![RTL detection](/microsoft-ui-reactor/main/images/localization/rtl-detection.png)
 
-Arabic, Hebrew, Farsi, Urdu, and several other languages are detected as RTL.
+Arabic, Hebrew, Persian, Urdu, and several other languages are detected as RTL.
 Use `intl.Direction` to set `FlowDirection` on your [layout](/microsoft-ui-reactor/main/guides/layout)
 containers so text and UI elements flow correctly.
 
