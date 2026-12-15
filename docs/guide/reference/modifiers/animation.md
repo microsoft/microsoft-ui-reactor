@@ -64,20 +64,25 @@ Declared in `ElementExtensions`.
 
 ## `ContentTransitions`
 
-Custom `TransitionCollection` applied to the expanding content area.
-
 ```csharp
+SettingsCardElement ContentTransitions(this SettingsCardElement element, TransitionCollection? value)
 ExpanderElement ContentTransitions(this ExpanderElement el, TransitionCollection transitions)
 ```
 
-Declared in `ElementExtensions`.
+Declared in `ElementExtensions`, `SettingsCardElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
 
-**Applies to:** [`ExpanderElement`](../elements/layout.md#expanderelement).
+| Overload | Description |
+| --- | --- |
+| `ContentTransitions(SettingsCardElement, TransitionCollection?)` | Sets [`SettingsCardElement.ContentTransitions`](../elements/settings.md#settingscardelement). |
+| `ContentTransitions(ExpanderElement, TransitionCollection)` | Custom `TransitionCollection` applied to the expanding content area. |
+
+**Applies to:** [`SettingsCardElement`](../elements/settings.md#settingscardelement), [`ExpanderElement`](../elements/layout.md#expanderelement).
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
+| `value` | `TransitionCollection?` |  |
 | `transitions` | `TransitionCollection` |  |
 
 ## `InteractionStates`

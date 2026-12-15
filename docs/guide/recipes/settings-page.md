@@ -89,6 +89,11 @@ otherwise let them live alone.
 right shape for state with cross-field invariants; a settings page is
 the opposite case — each pref is independent.
 
+**Want the Windows 11 settings look?** Swap the row helper for
+[settings cards](../settings-cards.md): `SettingsCard(header, description,
+icon, content)` and `SettingsExpander(...)` render the Toolkit's settings
+rows. They ship in the `Microsoft.UI.Reactor.Advanced` package.
+
 **Promote to `Application` scope only when prefs need to outlive the
 window.** Window scope is the safer default; an Application-scoped
 key shared across windows is a coordination problem the
@@ -96,6 +101,8 @@ key shared across windows is a coordination problem the
 
 ## Next Steps
 
+- **[Settings Cards](../settings-cards.md)** — Windows 11 settings rows
+  and expanders for the controls on this page.
 - **[Persistence](../persistence.md)** — Scope choice, migration story,
   and the disk-bridge pattern when prefs must survive a restart.
 - **[Forms](../forms.md)** — Validation surface to apply to settings

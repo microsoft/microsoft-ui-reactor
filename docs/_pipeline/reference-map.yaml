@@ -625,6 +625,12 @@ areas:
     elements: ["Win2D*"]
     factories: ["Win2D*"]
     guide-pages: [win2d-canvas]
+  - id: settings
+    title: Settings cards
+    summary: "The Windows Community Toolkit's SettingsCard and SettingsExpander, from the Microsoft.UI.Reactor.Advanced package."
+    elements: ["SettingsCard", "SettingsExpander"]
+    factories: ["SettingsCard", "SettingsExpander"]
+    guide-pages: [settings-cards]
 
 modifier-areas:
   - id: layout-and-spacing

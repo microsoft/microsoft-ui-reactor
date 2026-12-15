@@ -44,6 +44,34 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `handler` | `Action<bool?>?` |  |
 
+## `Click`
+
+```csharp
+SettingsCardElement Click(this SettingsCardElement element, Action? handler)
+ButtonElement Click(this ButtonElement el, Action? handler)
+HyperlinkButtonElement Click(this HyperlinkButtonElement el, Action? handler)
+RepeatButtonElement Click(this RepeatButtonElement el, Action? handler)
+SplitButtonElement Click(this SplitButtonElement el, Action? handler)
+```
+
+Declared in `ElementExtensions`, `SettingsCardElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
+
+| Overload | Description |
+| --- | --- |
+| `Click(SettingsCardElement, Action?)` | Sets [`SettingsCardElement.OnClick`](../elements/settings.md#settingscardelement). |
+| `Click(ButtonElement, Action?)` | Wires a click handler (sets [`ButtonElement.OnClick`](../elements/buttons.md#buttonelement)). Passing `null` clears any existing handler. |
+| `Click(HyperlinkButtonElement, Action?)` | Wires a click handler (sets [`HyperlinkButtonElement.OnClick`](../elements/buttons.md#hyperlinkbuttonelement)). Passing `null` clears. |
+| `Click(RepeatButtonElement, Action?)` | Wires a click handler that fires repeatedly while held. Passing `null` clears. |
+| `Click(SplitButtonElement, Action?)` | Wires the primary-button click handler. Passing `null` clears. |
+
+**Applies to:** [`SettingsCardElement`](../elements/settings.md#settingscardelement), [`ButtonElement`](../elements/buttons.md#buttonelement), [`HyperlinkButtonElement`](../elements/buttons.md#hyperlinkbuttonelement), [`RepeatButtonElement`](../elements/buttons.md#repeatbuttonelement), [`SplitButtonElement`](../elements/buttons.md#splitbuttonelement).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `handler` | `Action?` |  |
+
 ## `Closed`
 
 ```csharp
@@ -72,27 +100,150 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `handler` | `Action<ContentDialogResult>?` or `Action?` |  |
 
-## `Content`
+## `Command`
 
 ```csharp
-InfoBarElement Content(this InfoBarElement el, Element content)
-TitleBarElement Content(this TitleBarElement el, Element content)
+SettingsCardElement Command(this SettingsCardElement element, Command? value)
+ButtonElement Command(this ButtonElement el, Command command)
+HyperlinkButtonElement Command(this HyperlinkButtonElement el, Command command)
+RepeatButtonElement Command(this RepeatButtonElement el, Command command)
+ToggleButtonElement Command(this ToggleButtonElement el, Command command)
 ```
 
-Declared in `ElementExtensions`.
+Declared in `ElementExtensions`, `SettingsCardElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
 
 | Overload | Description |
 | --- | --- |
-| `Content(InfoBarElement, Element)` | Custom rich content rendered below the message (overload to the message string). |
-| `Content(TitleBarElement, Element)` | Sets the centered content slot of the title bar (typically a search box). |
+| `Command(SettingsCardElement, Command?)` | Sets the Reactor [`SettingsCardElement.Command`](../elements/settings.md#settingscardelement) a click runs. |
+| `Command(ButtonElement, Command)` | Binds a [`Command`](../input/Command.md) to a custom-content [`ButtonElement`](../elements/buttons.md#buttonelement) by lifting it onto the typed [`ButtonElement.Command`](../elements/buttons.md#buttonelement) property (issues #133, #153, unified in #637). The reconciler invokes Execute/ExecuteAsync on click, folds the command's [`Command.IsEnabled`](../input/Command.md#isenabled) into the IsEnabled descriptor entry (re-applied when the command's derived enabled state changes — field-aware, not on every render — and coexisting with `.IsDisabledFocusable()`'s coercion), and flows Description / Accelerator / AccessKey — all field-aware, with no per-render [`ButtonElement.Setters`](../elements/buttons.md#buttonelement) lambda. Pairs with `Button(content)` so icon-plus-label buttons auto-disable like the `Button(Command)` factory. The modifier makes the command fully take over: any [`ButtonElement.OnClick`](../elements/buttons.md#buttonelement) already on the element is cleared so the command — not a stale click handler — dispatches (issue #637; matches the pre-#637 modifier, and the `Button(Command)` factory which builds the element with no `OnClick`). A raw `.Set(...)` setter runs after the command metadata and therefore overrides it. |
+| `Command(HyperlinkButtonElement, Command)` | Binds a [`Command`](../input/Command.md) to a [`HyperlinkButtonElement`](../elements/buttons.md#hyperlinkbuttonelement), clearing any existing `OnClick` so the command takes over dispatch. See [`Command`](#command). (issues #133, #637) |
+| `Command(RepeatButtonElement, Command)` | Binds a [`Command`](../input/Command.md) to a [`RepeatButtonElement`](../elements/buttons.md#repeatbuttonelement), clearing any existing `OnClick` so the command takes over dispatch. See [`Command`](#command). (issues #133, #637) |
+| `Command(ToggleButtonElement, Command)` | Binds a [`Command`](../input/Command.md) to a [`ToggleButtonElement`](../elements/buttons.md#togglebuttonelement). The command fires on each toggle (check and uncheck), matching the `ToggleButton(Command)` factory; any existing toggle callback (`OnIsCheckedChanged` / `OnCheckedStateChanged`) is cleared so the command takes over dispatch. See [`Command`](#command). (issues #133, #637) |
 
-**Applies to:** [`InfoBarElement`](../elements/status-and-info.md#infobarelement), [`TitleBarElement`](../elements/navigation.md#titlebarelement).
+**Applies to:** [`SettingsCardElement`](../elements/settings.md#settingscardelement), [`ButtonElement`](../elements/buttons.md#buttonelement), [`HyperlinkButtonElement`](../elements/buttons.md#hyperlinkbuttonelement), [`RepeatButtonElement`](../elements/buttons.md#repeatbuttonelement), [`ToggleButtonElement`](../elements/buttons.md#togglebuttonelement).
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
+| `value` | [`Command?`](../input/Command.md) |  |
+| `command` | [`Command`](../input/Command.md) |  |
+
+## `Content`
+
+```csharp
+SettingsCardElement Content(this SettingsCardElement element, Element? value)
+SettingsExpanderElement Content(this SettingsExpanderElement element, Element? value)
+InfoBarElement Content(this InfoBarElement el, Element content)
+TitleBarElement Content(this TitleBarElement el, Element content)
+```
+
+Declared in `ElementExtensions`, `SettingsCardElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`), `SettingsExpanderElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
+
+| Overload | Description |
+| --- | --- |
+| `Content(SettingsCardElement, Element?)` | Sets the [`SettingsCardElement.Content`](../elements/settings.md#settingscardelement) child. |
+| `Content(SettingsExpanderElement, Element?)` | Sets [`SettingsExpanderElement.Content`](../elements/settings.md#settingsexpanderelement). |
+| `Content(InfoBarElement, Element)` | Custom rich content rendered below the message (overload to the message string). |
+| `Content(TitleBarElement, Element)` | Sets the centered content slot of the title bar (typically a search box). |
+
+**Applies to:** [`SettingsCardElement`](../elements/settings.md#settingscardelement), [`SettingsExpanderElement`](../elements/settings.md#settingsexpanderelement), [`InfoBarElement`](../elements/status-and-info.md#infobarelement), [`TitleBarElement`](../elements/navigation.md#titlebarelement).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `value` | [`Element?`](../elements/Element.md) |  |
 | `content` | [`Element`](../elements/Element.md) |  |
+
+## `Description`
+
+```csharp
+SettingsCardElement Description(this SettingsCardElement element, string? value)
+SettingsExpanderElement Description(this SettingsExpanderElement element, string? value)
+ComboBoxElement Description(this ComboBoxElement el, string description)
+NumberBoxElement Description(this NumberBoxElement el, string description)
+TextBoxElement Description(this TextBoxElement el, string description)
+```
+
+Declared in `ElementExtensions`, `SettingsCardElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`), `SettingsExpanderElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
+
+| Overload | Description |
+| --- | --- |
+| `Description(SettingsCardElement, string?)` | Sets [`SettingsCardElement.Description`](../elements/settings.md#settingscardelement). |
+| `Description(SettingsExpanderElement, string?)` | Sets [`SettingsExpanderElement.Description`](../elements/settings.md#settingsexpanderelement). |
+| `Description(ComboBoxElement, string)` | Help text rendered below the box. |
+| `Description(NumberBoxElement, string)` | Sets the help/description text rendered below the box. |
+| `Description(TextBoxElement, string)` | Sets the help/description text rendered below the box. |
+
+**Applies to:** [`SettingsCardElement`](../elements/settings.md#settingscardelement), [`SettingsExpanderElement`](../elements/settings.md#settingsexpanderelement), [`ComboBoxElement`](../elements/input.md#comboboxelement), [`NumberBoxElement`](../elements/input.md#numberboxelement), [`TextBoxElement`](../elements/input.md#textboxelement).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `value` | `string?` |  |
+| `description` | `string` |  |
+
+## `Header`
+
+```csharp
+SettingsCardElement Header(this SettingsCardElement element, string? value)
+SettingsExpanderElement Header(this SettingsExpanderElement element, string? value)
+AutoSuggestBoxElement Header(this AutoSuggestBoxElement el, string header)
+ComboBoxElement Header(this ComboBoxElement el, string header)
+PasswordBoxElement Header(this PasswordBoxElement el, string header)
+SliderElement Header(this SliderElement el, string header)
+TextBoxElement Header(this TextBoxElement el, string header)
+ToggleSwitchElement Header(this ToggleSwitchElement el, string header)
+```
+
+Declared in `ElementExtensions`, `SettingsCardElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`), `SettingsExpanderElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
+
+| Overload | Description |
+| --- | --- |
+| `Header(SettingsCardElement, string?)` | Sets [`SettingsCardElement.Header`](../elements/settings.md#settingscardelement). |
+| `Header(SettingsExpanderElement, string?)` | Sets [`SettingsExpanderElement.Header`](../elements/settings.md#settingsexpanderelement). |
+| `Header(AutoSuggestBoxElement, string)` | Optional label rendered above the box. |
+| `Header(ComboBoxElement, string)` |  |
+| `Header(PasswordBoxElement, string)` | Optional label rendered above the box. |
+| `Header(SliderElement, string)` |  |
+| `Header(TextBoxElement, string)` |  |
+| `Header(ToggleSwitchElement, string)` |  |
+
+**Applies to:** [`SettingsCardElement`](../elements/settings.md#settingscardelement), [`SettingsExpanderElement`](../elements/settings.md#settingsexpanderelement), [`AutoSuggestBoxElement`](../elements/input.md#autosuggestboxelement), [`ComboBoxElement`](../elements/input.md#comboboxelement), [`PasswordBoxElement`](../elements/input.md#passwordboxelement), [`SliderElement`](../elements/input.md#sliderelement), [`TextBoxElement`](../elements/input.md#textboxelement), [`ToggleSwitchElement`](../elements/input.md#toggleswitchelement).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `value` | `string?` |  |
+| `header` | `string` |  |
+
+## `HeaderContent`
+
+```csharp
+SettingsCardElement HeaderContent(this SettingsCardElement element, Element? value)
+SettingsExpanderElement HeaderContent(this SettingsExpanderElement element, Element? value)
+ExpanderElement HeaderContent(this ExpanderElement el, Element header)
+```
+
+Declared in `ElementExtensions`, `SettingsCardElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`), `SettingsExpanderElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
+
+| Overload | Description |
+| --- | --- |
+| `HeaderContent(SettingsCardElement, Element?)` | Sets the [`SettingsCardElement.HeaderContent`](../elements/settings.md#settingscardelement) element slot. |
+| `HeaderContent(SettingsExpanderElement, Element?)` | Sets the [`SettingsExpanderElement.HeaderContent`](../elements/settings.md#settingsexpanderelement) element slot. |
+| `HeaderContent(ExpanderElement, Element)` | Sets an Element header (overrides the string `Header` from the factory). The mounted child is assigned to WinUI's `Header` property, not its `HeaderTemplate` DataTemplate property. |
+
+**Applies to:** [`SettingsCardElement`](../elements/settings.md#settingscardelement), [`SettingsExpanderElement`](../elements/settings.md#settingsexpanderelement), [`ExpanderElement`](../elements/layout.md#expanderelement).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `value` | [`Element?`](../elements/Element.md) |  |
+| `header` | [`Element`](../elements/Element.md) |  |
 
 ## `IconSource`
 
@@ -135,6 +286,28 @@ Declared in `ElementExtensions`.
 | `IsCheckedChanged(ToggleSplitButtonElement, Action<bool>?)` | Wires the toggle-state-changed handler for the primary button. Passing `null` clears. |
 
 **Applies to:** [`CheckBoxElement`](../elements/input.md#checkboxelement), [`RadioButtonElement`](../elements/input.md#radiobuttonelement), [`ToggleButtonElement`](../elements/buttons.md#togglebuttonelement), [`ToggleSplitButtonElement`](../elements/buttons.md#togglesplitbuttonelement).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `handler` | `Action<bool>?` |  |
+
+## `IsExpandedChanged`
+
+```csharp
+SettingsExpanderElement IsExpandedChanged(this SettingsExpanderElement element, Action<bool>? handler)
+ExpanderElement IsExpandedChanged(this ExpanderElement el, Action<bool>? handler)
+```
+
+Declared in `ElementExtensions`, `SettingsExpanderElementExtensions` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced;`).
+
+| Overload | Description |
+| --- | --- |
+| `IsExpandedChanged(SettingsExpanderElement, Action<bool>?)` | Sets [`SettingsExpanderElement.OnIsExpandedChanged`](../elements/settings.md#settingsexpanderelement), invoked when the user changes it. |
+| `IsExpandedChanged(ExpanderElement, Action<bool>?)` | Wires the expand-state-changed handler. Passing `null` clears. |
+
+**Applies to:** [`SettingsExpanderElement`](../elements/settings.md#settingsexpanderelement), [`ExpanderElement`](../elements/layout.md#expanderelement).
 
 **Parameters**
 
