@@ -28,6 +28,30 @@ Conventions for contributors:
 
 ### Added
 
+- **`Markdown(...)` renders GitHub alerts (issue #1864).** A block quote whose first line is
+  exactly `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` (case-insensitive)
+  now renders as a styled alert with an icon, a title and a theme-colored inline-start border,
+  instead of a quote showing the marker as literal text. This ports md4c 0.6.0's admonitions
+  extension as `MarkdownParserFlags.Admonitions`, which is part of `DialectGitHub` and so on by
+  default. Clear the flag to keep the old quote rendering. While it is set, alert quotes no longer
+  reach a `MarkdownOptions.BlockQuote` override. The parser reports these blocks as
+  `MarkdownBlockType.Admonition` with a `MarkdownBlockAdmonitionDetail`,
+  `MarkdownOptions.Admonition` overrides the rendering with a `MarkdownAdmonition` carrying the
+    type, title, parsed body and default element. The titles are built-in strings
+    (`ReactorStringKeys.MarkdownAlert*`), so `Reactor.resw` or `ReactorStrings.Resolver` translates
+    them.
+
+- **`[NamesContentFrom("Header")]` tells `REACTOR_A11Y_003` that a container names its content
+  (spec 058 §8.5, issue #1505).** Put it on an element record, or on a factory method, when the
+  control gives the element passed as its content an accessible name from a string label at
+  runtime, as the Community Toolkit's `SettingsCard` and `SettingsExpander` do from a string
+  `Header`. A form field passed as that content is then not reported while the label is a non-null
+  string, and is reported again when an element form such as `headerContent:` (passed to the
+  factory, or set later with `with { ... }` or the fluent modifier) replaces it. `FormField` now
+  declares `[NamesContentFrom("label")]`, and the analyzer no longer knows any control by name: a
+  Toolkit `SettingsCard` wrapper record without the attribute is now reported, so add
+  `[NamesContentFrom("Header")]` to it.
+
 - **Reactor's built-in end-user strings can be translated (Global Readiness review).** Text Reactor
   renders into an app, such as the DataGrid's "Loading..." and "No data to display", the
   `ContentDialog` "OK" default, `StandardCommand` labels, `Validate.*` messages, the neutral
@@ -663,6 +687,15 @@ Conventions for contributors:
   documented (issue #1819).** It used to start from an empty list, so a `DataGrid` over an
   asynchronous observable source showed the loading template on every `DataChanged` and lost its
   scroll position. The grid now also reloads the rows in view after a refresh.
+
+- **A flyout's `.Background(brush)` or `.BorderBrush(brush)` no longer covers its target's own
+  hover brush while the target's record brush changes (issue #1814).** With
+  `Flyout(Canvas() with { Background = … }.InteractionStates(…), …).Background(brush)`, an update
+  that cleared or changed the target's record `Background` while the pointer was over it wrote the
+  flyout's brush over the hover brush. `Border` did the same for `Background` and `BorderBrush`.
+  The hover brush now stays until the pointer leaves, and then the flyout's brush shows. A flyout
+  brush that changes still replaces the hover brush right away, and a changed `.BorderBrush(brush)`
+  no longer comes back as the old brush when the pointer leaves.
 
 - **Moving the only document out of the only document area no longer leaves an empty one behind
   (spec 046 §6.5, issue #1819).** Dragging that document to split a group, docking it there with

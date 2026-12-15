@@ -18,7 +18,7 @@ Declared in `FormFieldDsl`. Call it through `using static Microsoft.UI.Reactor.C
 | Overload | Description |
 | --- | --- |
 | `FormField(FieldDescriptor, object, Action<object>, TypeRegistry?)` | Creates an auto-wired FormField from a FieldDescriptor. Resolves the editor from TypeRegistry, sets label/description from the descriptor, detects required from validators, and wires validation. |
-| `FormField(Element, string?, bool, string?, string?, ShowWhen)` | Wraps a form control with a label, required indicator, and description/error area. |
+| `FormField(Element, string?, bool, string?, string?, ShowWhen)` | Wraps a form control with a label, required indicator, and description/error area. The label also becomes the control's accessible name. |
 
 **Returns:** [`FormFieldElement`](../elements/forms.md#formfieldelement).
 
