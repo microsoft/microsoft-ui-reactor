@@ -419,9 +419,10 @@ internal static class AsyncResourceFixtures
                 host.Mount(_ => Factories.Component<ActivationFocusChild, ActivationFocusChildProps>(
                     new ActivationFocusChildProps(key)));
                 window.Activate();
-                if (!await Harness.WaitForWithin(() => activations > 0, 5000))
+                if (!await Harness.WaitForWithin(() => activations > 0 && IsForeground(window), 5000))
                 {
-                    H.Skip("FocusRevalidateActivation", "activating the target window raised no Activated event");
+                    // Only possible while this process holds the foreground (an interactive run).
+                    H.Skip("FocusRevalidateActivation", "this process can't take the foreground here, so its windows aren't really activated");
                     return;
                 }
                 H.Check($"FocusRevalidateActivation_InitialDataRendered (text={ActivationFocusChild.Text})",
@@ -440,9 +441,10 @@ internal static class AsyncResourceFixtures
 
                 // Coming back does, and the new value renders.
                 if (!await Reactivate(window, () => activations, null, "target")) return;
+                bool cachedAfterSweep = cache.TryGet<string>(key, out _);
                 bool refetched = await Harness.WaitForWithin(
                     () => ActivationFocusChild.Text == $"data: v{before + 1}", 5000);
-                H.Check($"FocusRevalidateActivation_ActivationRefetches (before={before}, now={ActivationFocusChild.Fetches}, text={ActivationFocusChild.Text})",
+                H.Check($"FocusRevalidateActivation_ActivationRefetches (before={before}, now={ActivationFocusChild.Fetches}, text={ActivationFocusChild.Text}, cachedAfterSweep={cachedAfterSweep}, enrolled={service.EnrolledCount})",
                     refetched && ActivationFocusChild.Fetches == before + 1);
 
                 // The throttle still applies to the host's sweep.
@@ -483,18 +485,22 @@ internal static class AsyncResourceFixtures
                 await host.WaitForIdleAsync();
             }
 
-            // Activates `target` and waits for its Activated event (and the previous
-            // window's deactivation, when given). Skips the rest of the fixture when the
-            // session can't move the foreground.
+            // Activates `target` and waits until it's the foreground window and has raised
+            // Activated (and the previous window's deactivation, when given). Skips the rest
+            // of the fixture when the session can't move the foreground.
             async Task<bool> Reactivate(Microsoft.UI.Xaml.Window target, Func<int> activated, Func<int>? deactivated, string name)
             {
                 int a = activated(), d = deactivated?.Invoke() ?? 0;
                 target.Activate();
-                if (await Harness.WaitForWithin(() => activated() > a && (deactivated is null || deactivated() > d), 5000))
+                if (await Harness.WaitForWithin(() => IsForeground(target) && activated() > a
+                    && (deactivated is null || deactivated() > d), 5000))
                     return true;
-                H.Skip("FocusRevalidateActivation", $"activating the {name} window raised no Activated event");
+                H.Skip("FocusRevalidateActivation", $"the {name} window didn't become the foreground window");
                 return false;
             }
+
+            static bool IsForeground(Microsoft.UI.Xaml.Window w)
+                => ForegroundWindow.Get() == WinRT.Interop.WindowNative.GetWindowHandle(w);
         }
     }
 
