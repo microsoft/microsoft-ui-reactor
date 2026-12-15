@@ -189,6 +189,9 @@ internal static class TranslationPrompt
     {
         foreach (var subtag in subtags.AsSpan(1))
         {
+            // A singleton (x, u, t, ...) starts extension or private-use data, never a script.
+            if (subtag.Length == 1)
+                break;
             if (subtag.Equals("Hans", StringComparison.OrdinalIgnoreCase))
                 return "- Use Simplified Chinese characters.";
             if (subtag.Equals("Hant", StringComparison.OrdinalIgnoreCase))

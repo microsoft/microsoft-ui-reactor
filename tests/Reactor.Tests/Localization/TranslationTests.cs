@@ -89,6 +89,8 @@ public class TranslationPromptTests
     [InlineData("zh-CN", ChineseDefaultHint)]
     [InlineData("zh-TW", ChineseDefaultHint)]
     [InlineData("zh-HK", ChineseDefaultHint)]
+    [InlineData("zh-CN-x-hant", ChineseDefaultHint)]
+    [InlineData("zh-u-hans", ChineseDefaultHint)]
     [InlineData("zh-Hans", "- Use Simplified Chinese characters.")]
     [InlineData("zh-hans-SG", "- Use Simplified Chinese characters.")]
     [InlineData("zh-Hant", "- Use Traditional Chinese characters.")]
