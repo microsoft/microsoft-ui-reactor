@@ -22,6 +22,15 @@ internal static class ForegroundModifier
         _ => null,
     };
 
+    /// <summary>
+    /// Whether a declared foreground is unchanged, so the apply arm skips its write (spec 067 §6.6).
+    /// Compares by colour and opacity like the shallow-skip gate, except on a control with an
+    /// interaction tracker: its override and restore bookkeeping keys on the declared instance.
+    /// </summary>
+    internal static bool Unchanged(UIElement control, Brush? previous, Brush? current)
+        => ReferenceEquals(previous, current)
+            || (BrushHelper.BrushesEqual(previous, current) && !InteractionStateApplier.HasInteractionTracker(control));
+
     internal static UpdateAction PrepareUpdate(IV1HandlerEntry entry, UIElement control, Element previous, Element current,
         Brush? oldModifier, Brush? modifier, bool preserveInteractionForeground)
     {
@@ -36,7 +45,7 @@ internal static class ForegroundModifier
         if (modifier is not null)
         {
             // The generated property entry can overwrite an otherwise unchanged modifier.
-            return ReferenceEquals(oldModifier, modifier) && !Equals(oldRichText.Foreground, newRichText.Foreground)
+            return Unchanged(richText, oldModifier, modifier) && !Equals(oldRichText.Foreground, newRichText.Foreground)
                 ? UpdateAction.Reapply
                 : UpdateAction.None;
         }
@@ -84,7 +93,7 @@ internal static class ForegroundModifier
 
         if (foreground is not null)
         {
-            if (ReferenceEquals(oldForeground, foreground) && update != UpdateAction.Reapply) return;
+            if (Unchanged(fe, oldForeground, foreground) && update != UpdateAction.Reapply) return;
             if (!InteractionStateApplier.TryReplaceInteractionForegroundRestoreValue(fe, foreground, reconciler))
             {
                 // This normal write also replaces a retained tracker's old restore value,

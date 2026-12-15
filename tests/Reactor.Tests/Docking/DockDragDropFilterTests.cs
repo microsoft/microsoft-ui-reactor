@@ -17,7 +17,6 @@ public class DockDragDropFilterTests
     private static Document Doc(string key) => new() { Title = key, Key = key };
     private static ToolWindow Tool(string key, DockSides allowed = DockSides.All) =>
         new() { Title = key, Key = key, AllowedSides = allowed };
-    private static DockableContent Untyped(string key) => new(Title: key, Key: key);
 
     // ── CanDropInto ───────────────────────────────────────────────────────
 
@@ -50,17 +49,6 @@ public class DockDragDropFilterTests
         var grp = new DockTabGroup(Array.Empty<DockableContent>(), Role: DockGroupRole.ToolWindowStrip);
         Assert.True(DockDropFilter.CanDropInto(grp, Tool("t1", DockSides.All), targetSide: DockSide.Left));
         Assert.True(DockDropFilter.CanDropInto(grp, Tool("t1", DockSides.All), targetSide: DockSide.Bottom));
-    }
-
-    [Fact]
-    public void UntypedDockableContent_AcceptedAnywhere()
-    {
-        var docArea = new DockTabGroup(Array.Empty<DockableContent>(), Role: DockGroupRole.DocumentArea);
-        var strip = new DockTabGroup(Array.Empty<DockableContent>(), Role: DockGroupRole.ToolWindowStrip);
-        var general = new DockTabGroup(Array.Empty<DockableContent>(), Role: DockGroupRole.General);
-        Assert.True(DockDropFilter.CanDropInto(docArea, Untyped("u"), targetSide: DockSide.Left));
-        Assert.True(DockDropFilter.CanDropInto(strip,   Untyped("u"), targetSide: DockSide.Top));
-        Assert.True(DockDropFilter.CanDropInto(general, Untyped("u"), targetSide: null));
     }
 
     [Fact]

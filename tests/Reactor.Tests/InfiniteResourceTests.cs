@@ -422,4 +422,170 @@ public class InfiniteResourceTests
         Assert.Contains(1, requested);
         Assert.DoesNotContain(20, requested);
     }
+
+    [Fact]
+    public void ApplyPageError_On_The_Only_Page_Leaves_No_Placeholder_Rows()
+    {
+        var resource = new InfiniteResource<string>(new InfiniteResourceOptions(PageSize: 10));
+        resource.BindCallbacks(_ => { }, () => { });
+
+        resource.MarkPageInFlight(0);
+        Assert.Equal(10, resource.Items.Count);
+        resource.ApplyPageError(0, new InvalidOperationException("boom"));
+
+        Assert.Empty(resource.Items);
+    }
+
+    [Fact]
+    public void A_Page_Larger_Than_The_Page_Size_Fills_The_Rows_After_It()
+    {
+        var resource = new InfiniteResource<int>(new InfiniteResourceOptions(PageSize: 10));
+        resource.BindCallbacks(_ => { }, () => { });
+
+        resource.MarkPageInFlight(0);
+        resource.ApplyPageResult(0, new Page<int, string>(Enumerable.Range(0, 25).ToList(), null, TotalCount: 30));
+
+        Assert.Equal(30, resource.Items.Count);
+        Assert.Equal(24, resource.Items[24]);
+        Assert.True(resource.IsRowLoaded(0));
+        Assert.True(resource.IsRowLoaded(24));
+        // An int row past the result reads as default(int), indistinguishable from a real 0.
+        Assert.False(resource.IsRowLoaded(25));
+        Assert.Equal(Enumerable.Range(0, 25), resource.LoadedRows().Select(r => r.Key));
+    }
+
+    [Fact]
+    public void LoadedRows_Lists_Each_Row_Once_In_Index_Order()
+    {
+        var resource = new InfiniteResource<string>(new InfiniteResourceOptions(PageSize: 2));
+        resource.BindCallbacks(_ => { }, () => { });
+
+        resource.ApplyPageResult(2, new Page<string, string>(new[] { "e", "f" }, "6", TotalCount: 8));
+        resource.ApplyPageResult(0, new Page<string, string>(new[] { "a", "b", "old" }, "2", TotalCount: 8));
+        resource.ApplyPageResult(1, new Page<string, string>(new[] { "new", "d" }, "4", TotalCount: 8));
+
+        // Row 2 is on both page 0 (oversized) and page 1; both views pick page 1's value.
+        Assert.Equal("new", resource.Items[2]);
+        Assert.Equal(new[] { "a", "b", "new", "d", "e", "f" }, resource.LoadedRows().Select(r => r.Value));
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, resource.LoadedRows().Select(r => r.Key));
+        Assert.Null(resource.Items[6]);
+        Assert.False(resource.IsRowLoaded(6));
+    }
+
+    [Fact]
+    public void LRU_Eviction_Reports_The_Evicted_Pages()
+    {
+        var evicted = new List<int>();
+        var resource = new InfiniteResource<string>(new InfiniteResourceOptions(PageSize: 1, MaxLoadedPages: 2));
+        resource.BindCallbacks(_ => { }, () => { }, (p, _) => evicted.Add(p));
+
+        resource.ApplyPageResult(0, new Page<string, string>(new[] { "a" }, "1"));
+        resource.ApplyPageResult(1, new Page<string, string>(new[] { "b" }, "2"));
+        Assert.Empty(evicted);
+        resource.ApplyPageResult(2, new Page<string, string>(new[] { "c" }, "3"));
+
+        Assert.Equal(new[] { 0 }, evicted);
+        Assert.False(resource.IsRowLoaded(0));
+    }
+
+    [Fact]
+    public void EnsureRange_Over_Rows_An_Oversized_Page_Holds_Requests_Nothing_And_Keeps_It_Recent()
+    {
+        var requested = new List<int>();
+        var resource = new InfiniteResource<int>(new InfiniteResourceOptions(PageSize: 10, MaxLoadedPages: 2));
+        resource.BindCallbacks(requested.Add, () => { });
+        resource.ApplyPageResult(0, new Page<int, string>(Enumerable.Range(0, 25).ToList(), null, TotalCount: 25));
+
+        resource.EnsureRange(10, 24);
+        Assert.Equal(7, resource.ItemAt(7));
+        Assert.Equal(22, resource.ItemAt(22));
+
+        Assert.Empty(requested);
+    }
+
+    [Fact]
+    public void EnsureRange_Requests_Rows_Past_An_Oversized_Page_When_The_Total_Is_Unknown()
+    {
+        var requested = new List<int>();
+        var resource = new InfiniteResource<int>(new InfiniteResourceOptions(PageSize: 10));
+        resource.BindCallbacks(requested.Add, () => { });
+        resource.ApplyPageResult(0, new Page<int, string>(Enumerable.Range(0, 25).ToList(), "25"));
+
+        resource.EnsureRange(25, 25);
+
+        Assert.Equal(new[] { 2 }, requested);
+    }
+
+    [Fact]
+    public void ItemAt_Reads_A_Row_An_Oversized_Page_Holds_While_Its_Own_Page_Is_In_Flight()
+    {
+        var resource = new InfiniteResource<int>(new InfiniteResourceOptions(PageSize: 10));
+        resource.BindCallbacks(_ => { }, () => { });
+        resource.MarkPageInFlight(0);
+        resource.MarkPageInFlight(1);
+        resource.ApplyPageResult(0, new Page<int, string>(Enumerable.Range(100, 25).ToList(), null, TotalCount: 25));
+
+        Assert.Equal(115, resource.Items[15]);
+        Assert.Equal(115, resource.ItemAt(15));
+    }
+
+    [Fact]
+    public void Pages_In_Flight_Do_Not_Count_Toward_MaxLoadedPages()
+    {
+        var resource = new InfiniteResource<string>(new InfiniteResourceOptions(PageSize: 1, MaxLoadedPages: 2));
+        resource.BindCallbacks(_ => { }, () => { });
+        for (int p = 0; p < 5; p++) resource.MarkPageInFlight(p);
+
+        resource.ApplyPageResult(0, new Page<string, string>(new[] { "a" }, "1", TotalCount: 5));
+        resource.ApplyPageResult(1, new Page<string, string>(new[] { "b" }, "2", TotalCount: 5));
+
+        Assert.True(resource.IsRowLoaded(0));
+        Assert.True(resource.IsRowLoaded(1));
+
+        resource.ApplyPageResult(2, new Page<string, string>(new[] { "c" }, "3", TotalCount: 5));
+        Assert.False(resource.IsRowLoaded(0));
+        Assert.True(resource.IsRowLoaded(2));
+    }
+
+    [Fact]
+    public void A_Seeded_Total_Gives_Way_To_A_First_Page_Without_One()
+    {
+        var resource = new InfiniteResource<int>(new InfiniteResourceOptions(PageSize: 10));
+        resource.BindCallbacks(_ => { }, () => { });
+        resource.SeedTotalCount(500);
+        Assert.Equal(500, resource.Items.Count);
+
+        resource.ApplyPageResult(0, new Page<int, string>(Enumerable.Range(0, 10).ToList(), "10"));
+
+        Assert.Null(resource.TotalCount);
+        Assert.Equal(10, resource.Items.Count);
+    }
+
+    [Fact]
+    public void A_Failed_Page_Leaves_No_LRU_Entry_Behind()
+    {
+        var resource = new InfiniteResource<string>(new InfiniteResourceOptions(PageSize: 1, MaxLoadedPages: 1));
+        resource.BindCallbacks(_ => { }, () => { });
+        for (int p = 0; p < 50; p++)
+        {
+            resource.MarkPageInFlight(p);
+            resource.ApplyPageError(p, new InvalidOperationException());
+        }
+
+        Assert.Equal(0, resource.LruEntryCountForTests);
+    }
+
+    [Fact]
+    public void A_Total_A_Later_Page_Reported_First_Survives_A_First_Page_Without_One()
+    {
+        var resource = new InfiniteResource<int>(new InfiniteResourceOptions(PageSize: 10));
+        resource.BindCallbacks(_ => { }, () => { });
+        resource.SeedTotalCount(500);
+
+        resource.ApplyPageResult(30, new Page<int, string>(Enumerable.Range(300, 10).ToList(), "310", TotalCount: 600));
+        resource.ApplyPageResult(0, new Page<int, string>(Enumerable.Range(0, 10).ToList(), "10"));
+
+        Assert.Equal(600, resource.TotalCount);
+    }
 }
+

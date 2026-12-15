@@ -7,4 +7,5 @@ dist/
 /docs/
 /public/images/
 /redirects.generated.json
+/legacy-fragments.generated.json
 .blume-verify/

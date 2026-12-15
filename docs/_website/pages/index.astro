@@ -61,6 +61,11 @@ const subsections = (group: NavGroup, skip: string[] = []) =>
     .map((child) => ({ label: child.label, pages: pagesIn(child) }));
 
 const href = (route: string) => withBase(route);
+// Written by scripts/sync.mjs; missing (no sync yet) means no moved sections.
+const movedFragments =
+  Object.values(
+    import.meta.glob<Record<string, string>>("../legacy-fragments.generated.json", { eager: true, import: "default" })
+  )[0] ?? {};
 
 // Old release tags are rebuilt with today's site code (publish.mjs --lenient),
 // and may lack pages this page links to. There a missing page only drops its
@@ -195,7 +200,7 @@ const [frontShot, backShot] = showcaseShots;
     route: "/",
   }}
 >
-  <script is:inline set:html={legacyFragmentScript(href("/get-started"), href("/"))} />
+  <script is:inline set:html={legacyFragmentScript(href, movedFragments)} />
   <div class="mx-auto max-w-6xl px-4 pb-24 pt-10 sm:px-6 sm:pt-16 lg:px-8">
     <!-- What Reactor is -->
     <section aria-labelledby="intro-title">

@@ -46,6 +46,19 @@
           return;
         }
 
+        // Old API reference pages were named after the type, like
+        // /reference/hooks/Pending. Some now live at the lowercase path, and a
+        // redirect page cannot be written for a path that differs from a real
+        // page only by case, so retry a miss once in lowercase. The lowercase
+        // path has no uppercase left, so a second miss lands here and stops.
+        var lower = rest.toLowerCase();
+        if (lower !== rest) {
+          window.location.replace(
+            base + lower + window.location.search + window.location.hash
+          );
+          return;
+        }
+
         // Not redirecting, so the body below is what the reader sees. Point its
         // link at the same base the redirect would have used, rather than a
         // hardcoded project path that would be wrong on a custom domain.

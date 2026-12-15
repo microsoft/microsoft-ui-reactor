@@ -467,7 +467,6 @@ class DataSystemGroup : Component
 | `Column<T>` | Column descriptor + builder. |
 | `IDataSource<T>` | Pluggable data source abstraction. |
 | `ListDataSource<T>` | In-memory source with client-side sort/filter. |
-| `DataPageCache<T>` | Incremental paging cache. |
 
 Detail page: [Data System](data-system.md).
 

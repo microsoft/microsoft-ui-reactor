@@ -475,11 +475,63 @@ target is rejected by the URI policy, the entire label stays plain text;
 a safe-looking URL in the label does not become a separate link. These
 nesting rules describe the callback path, not changes to the default renderer.
 
+### GitHub alerts
+
+The default `DialectGitHub` parser flags include `MarkdownParserFlags.Admonitions`,
+so a block quote whose first line is exactly `[!NOTE]`, `[!TIP]`,
+`[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` (case-insensitive) renders as
+a styled alert instead of a quote with literal marker text. Each type gets
+an icon, a bold title and an inline-start border colored with theme brushes,
+so it follows the app's theme. The marker must sit alone on the line that
+opens the quote. `> [!NOTE] text` or a marker on a later line stays an
+ordinary block quote. Clear the flag to keep the old quote rendering.
+
+`MarkdownOptions.Admonition` overrides the rendering. It receives a
+`MarkdownAdmonition` with the `Type`, the default `Title`, the parsed body as
+`Content`, and the `DefaultElement` Reactor would render, so an app can put
+the body in its own chrome or keep the default for some types:
+
+```csharp
+class MarkdownAlertsDemo : Component
+{
+    const string Notes = """
+        > [!NOTE]
+        > Settings sync across devices signed in to the same account.
+
+        > [!WARNING]
+        > Resetting the cache **cannot be undone**.
+        """;
+
+    public override Element Render() => VStack(16,
+        // Default rendering: themed border, icon, and title per alert type.
+        Markdown(Notes),
+        // Override: render warnings as a non-closable InfoBar around the parsed body.
+        Markdown(Notes, new MarkdownOptions
+        {
+            Admonition = alert => alert.Type == MarkdownAdmonitionType.Warning
+                ? InfoBar(alert.Title)
+                    .Severity(Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning)
+                    .IsClosable(false)
+                    .Content(alert.Content)
+                : alert.DefaultElement,
+        })
+    ).Padding(24);
+}
+```
+
+The default element doesn't add an accessible name of its own: screen readers
+read the visible title text, and the icon is hidden from UI Automation. With
+`TextSelection` on, the title is a selection surface, so copied text keeps it
+ahead of the body. Titles are built-in strings with English defaults
+(`ReactorStringKeys.MarkdownAlertNote` and siblings), so they translate the
+same way as Reactor's other strings, through `Reactor.resw` or
+`ReactorStrings.Resolver` (see the Localization guide).
+
 The trade-off vs. [WebView2](#webview2) is fidelity: `Markdown` does not
 support arbitrary HTML, embedded `<script>`, or CSS. It supports paragraphs,
 headings (h1–h6), lists (bullet, ordered, nested), inline code, fenced code
 blocks with optional language, links, images, bold, italic, strikethrough,
-blockquotes, hard line breaks, and tables. Anything beyond that — embedded
+blockquotes, GitHub alerts, hard line breaks, and tables. Anything beyond that — embedded
 videos, custom layouts, syntax-highlighted code with theming — falls back to
 WebView2 with an HTML-rendered fallback or a separate viewer.
 

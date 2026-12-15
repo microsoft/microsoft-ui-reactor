@@ -92,6 +92,9 @@ internal static class FixtureRegistry
         // re-render rebuild-clobber that collapsed expanded categories)
         ("NavigationView_Hierarchical", static ctx => NavigationViewE2EFixtures.HierarchicalNav(ctx)),
 
+        // The wct-controls sample's Toolkit SettingsCard / SettingsExpander under real input (issue #1505)
+        ("SettingsCard_E2E", static ctx => SettingsCardE2EFixtures.Scene(ctx)),
+
         // Observable
         ("Observable_UseObservable_Rerender", static ctx => ObservableFixtures.UseObservable_Rerender(ctx)),
         ("Observable_UseObservable_ExternalMutation", static ctx => ObservableFixtures.UseObservable_ExternalMutation(ctx)),
@@ -149,7 +152,7 @@ internal static class FixtureRegistry
         // ImperativeBridged bridge writing TabView.TabStripHeader)
         ("WrapElementSlot_TabStripHeader", static ctx => WrapElementSlotE2EFixtures.TabStripHeaderSlot(ctx)),
 
-        // Validation pit-of-success (NumberBox.Immediate + Button.DisabledFocusable)
+        // Validation pit-of-success (NumberBox.Immediate + Button.IsDisabledFocusable)
         ("Validation_ImmediateAndDisabledFocusable", static ctx => ImmediateAndDisabledFocusableFixtures.Demo(ctx)),
         // Accessibility (validated via out-of-process UIA tests)
         ("Accessibility_Showcase", static ctx => AccessibilityFixtures.AccessibilityShowcase(ctx)),

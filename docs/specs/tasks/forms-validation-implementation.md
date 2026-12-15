@@ -326,8 +326,8 @@ Derived from: `docs/proposals/forms-data-entry-ideas.md`
 - [x] `InputFormatter.TitleCase` — title case transform
 - [x] `InputFormatter.TrimWhitespace` — strip leading/trailing spaces
 - [x] `InputFormatter.MaxLength(int n)` — truncate at n characters
-- [x] `InputFormatter.AllowOnly(string regex)` — character whitelist
-- [x] `InputFormatter.DenyOnly(string regex)` — character blacklist
+- [x] `InputFormatter.AllowOnly(string regex)` — character allowlist
+- [x] `InputFormatter.DenyOnly(string regex)` — character denylist
 - [x] `InputFormatter.Custom(Func<string, string> format, Func<string, string> parse)` — developer-defined
 - [x] Unit tests per formatter: input → expected output, cursor position
 
