@@ -1194,6 +1194,8 @@ deleted; all selfhost DataGrid tests green on the new path; HeadTrax
 1. `Pending` element.
 2. Focus revalidation (per §15 Q1), feature-flagged and off by default,
    with `ResourceOptions.RefetchOnWindowFocus` per-query opt-out.
+   (Shipped with `RefetchOnWindowFocus` as a per-query opt-in. #1819 removed
+   the global flag.)
 3. **Analyzer diagnostics — expanded work item.** Resource hooks inherit
    the rules-of-hooks problem from spec 009, but the analyzer coverage is
    thin today across *all* hooks, not just these. Treat this as a broader

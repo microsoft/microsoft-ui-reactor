@@ -10,15 +10,23 @@ namespace Microsoft.UI.Reactor.Core;
 /// <para><b>Per-resource enrollment.</b> Hooks that opt in call <see cref="Enroll"/>
 /// with their cache key; the service tracks enrolled keys as a set and invalidates
 /// only those whose entry is past <c>StaleTime</c> at activation time. Non-enrolled
-/// keys are untouched.</para>
+/// keys are untouched. The service only sees entries in the <see cref="QueryCache"/>
+/// it was built with, so the default service covers resources on the default
+/// <see cref="AppContexts.QueryCache"/>. A subtree that provides its own cache also
+/// needs to provide a service built with that cache.</para>
 /// <para><b>Activation.</b> Every <see cref="Hosting.ReactorHost"/> calls
-/// <see cref="RevalidateNow"/> on the default service
-/// (<see cref="AppContexts.FocusRevalidation"/>) when its window is activated.
-/// A <see cref="Hosting.ReactorHostControl"/> embedded in a XAML app doesn't own a
-/// window, so call <see cref="RevalidateNow"/> from that window's <c>Activated</c>
-/// handler when the new state isn't <c>Deactivated</c>. A service you provide yourself through
-/// <see cref="AppContexts.FocusRevalidation"/> is never swept by a host, so you
-/// decide when it runs.</para>
+/// <see cref="OnWindowActivated"/> on the default service
+/// (<see cref="AppContexts.FocusRevalidation"/>) when its window's activation
+/// changes. The service and its throttle are shared, so activating any host's window
+/// sweeps every enrolled resource. A <see cref="Hosting.ReactorHostControl"/> embedded
+/// in a XAML app doesn't own a window, so wire that window yourself:
+/// <c>window.Activated += (_, a) =&gt; AppContexts.FocusRevalidation.DefaultValue?.OnWindowActivated(a.WindowActivationState);</c></para>
+/// <para><b>Sweeping on your own schedule.</b> A host only ever sweeps the default
+/// service. To decide when enrolled resources refetch, provide your own service
+/// through <see cref="AppContexts.FocusRevalidation"/> at the root of every host
+/// whose resources should use it (each <see cref="Hosting.ReactorWindow"/> and
+/// <see cref="Hosting.ReactorHostControl"/>), and call <see cref="RevalidateNow"/>
+/// when you want.</para>
 /// <para><b>Throttling.</b> A default 30-second window between activation-driven
 /// revalidation sweeps prevents Alt-Tab thrashing from refetching on every
 /// transient focus event. Adjustable via <see cref="ThrottleWindow"/>.</para>
@@ -110,11 +118,13 @@ public sealed class FocusRevalidationService
     }
 
     /// <summary>
-    /// The sweep <see cref="Hosting.ReactorHost"/> runs from its window's <c>Activated</c>
-    /// event: <see cref="RevalidateNow"/> on any activation, nothing on deactivation, so
-    /// leaving the window doesn't use up the throttle window.
+    /// Runs the sweep for a window activation change: <see cref="RevalidateNow"/> for any
+    /// activation, nothing for <c>Deactivated</c>, so leaving the window doesn't use up
+    /// the throttle window. <see cref="Hosting.ReactorHost"/> calls this from its
+    /// window's <c>Activated</c> event; call it from your own handler for a window
+    /// Reactor doesn't host. Returns the keys that were invalidated.
     /// </summary>
-    internal IReadOnlyList<string> OnWindowActivated(Microsoft.UI.Xaml.WindowActivationState state)
+    public IReadOnlyList<string> OnWindowActivated(Microsoft.UI.Xaml.WindowActivationState state)
         => state == Microsoft.UI.Xaml.WindowActivationState.Deactivated
             ? Array.Empty<string>()
             : RevalidateNow();

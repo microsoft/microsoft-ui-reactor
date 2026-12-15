@@ -969,13 +969,17 @@ their `StaleTime` when a window is activated.
 **Activation plumbing.** Every `ReactorHost` subscribes to its window's
 `Window.Activated` and calls `OnWindowActivated` on the default service
 (`AppContexts.FocusRevalidation.DefaultValue`), which runs `RevalidateNow` for
-any state other than `Deactivated`. The host unsubscribes on `Dispose`. A
-`ReactorHostControl` embedded in a XAML app owns no window and doesn't
-subscribe, so such an app calls `RevalidateNow` from its own window's
-`Activated` handler. A service an app provides itself through
-`AppContexts.FocusRevalidation` is never swept by a host. App resume
-(`CoreApplication.Resuming`) isn't reachable from a Windows App SDK desktop
-host and isn't hooked.
+any state other than `Deactivated`. The host unsubscribes on `Dispose`. All
+hosts share that one service and its throttle, so activating any host's window
+sweeps every enrolled resource. A `ReactorHostControl` embedded in a XAML app
+owns no window and doesn't subscribe, so such an app forwards its own window's
+`Activated` event to `OnWindowActivated`. The default service is bound to the
+default `QueryCache`, so a key enrolled by a hook on a custom cache is never
+found stale; that subtree needs its own service built with its cache. A service
+an app provides itself through `AppContexts.FocusRevalidation` is never swept
+by a host, which is how an app sweeps on its own schedule (it has to provide it
+at the root of every host). App resume (`CoreApplication.Resuming`) isn't
+reachable from a Windows App SDK desktop host and isn't hooked.
 
 Until #1819 the host's handler also required the process-wide
 `ReactorFeatureFlags.FocusRevalidation`, which nothing set, so

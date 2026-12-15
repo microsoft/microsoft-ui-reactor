@@ -419,12 +419,14 @@ internal static class AsyncResourceFixtures
                 host.Mount(_ => Factories.Component<ActivationFocusChild, ActivationFocusChildProps>(
                     new ActivationFocusChildProps(key)));
                 window.Activate();
-                if (!await Harness.WaitForWithin(() => activations > 0
-                    && ActivationFocusChild.Text.StartsWith("data:", StringComparison.Ordinal), 5000))
+                if (!await Harness.WaitForWithin(() => activations > 0, 5000))
                 {
-                    H.Skip("FocusRevalidateActivation", $"the window never activated with data (activations={activations}, text={ActivationFocusChild.Text})");
+                    H.Skip("FocusRevalidateActivation", "activating the target window raised no Activated event");
                     return;
                 }
+                H.Check($"FocusRevalidateActivation_InitialDataRendered (text={ActivationFocusChild.Text})",
+                    await Harness.WaitForWithin(
+                        () => ActivationFocusChild.Text.StartsWith("data:", StringComparison.Ordinal), 5000));
 
                 // Let any sweep from that first activation finish refetching.
                 await Settle();
