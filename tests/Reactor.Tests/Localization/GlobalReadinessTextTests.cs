@@ -253,6 +253,11 @@ public class GlobalReadinessTextTests : IDisposable
         var tr = CultureInfo.GetCultureInfo("tr-TR");
         Assert.False(CultureTextComparison.Contains("ISPARTA", "i", tr));
         Assert.True(CultureTextComparison.Contains("ISPARTA", "ı", tr));
+        // Outside Turkish, dotless ı is its own letter, not a lowercase I.
+        var en = CultureInfo.GetCultureInfo("en-US");
+        Assert.False(CultureTextComparison.Contains("ISPARTA", "ı", en));
+        Assert.False(CultureTextComparison.StartsWith("ISPARTA", "ı", en));
+        Assert.False(CultureTextComparison.EndsWith("TAI", "aı", en));
     }
 
     private record City(int Id, string Name);
@@ -386,6 +391,13 @@ public class GlobalReadinessTextTests : IDisposable
             filtered.SetFilter(new FilterDescriptor("Name", FilterOperator.Contains, "ı"));
             await filtered.LoadDataAsync(TestContext.Current.CancellationToken);
             Assert.DoesNotContain(1, filtered.LoadedItems.Select(c => c.Id));
+
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            var istanbul = new DataGridState<City>(
+                new ClientOnlySource(new City(1, "ISTANBUL")), CityColumns, SelectionMode.None);
+            istanbul.SetFilter(new FilterDescriptor("Name", FilterOperator.Contains, "ı"));
+            await istanbul.LoadDataAsync(TestContext.Current.CancellationToken);
+            Assert.Empty(istanbul.LoadedItems);
         }
         finally { CultureInfo.CurrentCulture = previous; }
     }
