@@ -52,7 +52,7 @@ namespace Microsoft.UI.Reactor.Core;
 /// reached the validator beforehand, because the flyout was installed as <c>AttachedFlyout</c>
 /// metadata that nothing ever called <c>ShowAttachedFlyout</c> on. A latent crash masked by a
 /// separate defect reads exactly like a working code path. Internal analyzer
-/// <c>REACTOR_FLYOUT_001</c> identifies native writes by symbol and permits them only in
+/// <c>REACTOR_FLYOUT_001</c> identifies native writes and PlacementProperty references by symbol and permits them only in
 /// <see cref="Apply"/>. <c>FlyoutPlacementGuardTests</c> retains the decision and positive
 /// routing checks; live fixtures cover each branch, since a missing write is not a bypass.
 /// </para>

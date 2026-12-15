@@ -8,7 +8,7 @@ using Xunit;
 namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
 
 /// <summary>
-/// Semantic write detection and bounded local DP-alias propagation for issue #964.
+/// Semantic native-write and DP-reference guards for issue #964.
 /// Stubs mirror the projected DP's static-property shape; a separate test uses WinUI metadata.
 /// </summary>
 public class FlyoutPlacementWriteAnalyzerTests
@@ -45,6 +45,7 @@ public class FlyoutPlacementWriteAnalyzerTests
             class OddName : FB { }
             class Generic<T> : FB { }
             class Hidden : FB { public new int Placement { get; set; } }
+            class HiddenDp : FB { public new static DependencyProperty PlacementProperty => DependencyProperty.Other; }
             record Description { public Mode Placement { get; init; } }
             class UnrelatedFlyout { public Mode Placement { get; set; } }
             class UnrelatedWriter
@@ -91,53 +92,65 @@ public class FlyoutPlacementWriteAnalyzerTests
     [InlineData("Native[] natives = [new() { {|REACTOR_FLYOUT_001:Placement|} = Mode.Bottom }];")]
     [InlineData("System.Collections.Generic.List<Native> natives = new() { new() { {|REACTOR_FLYOUT_001:Placement|} = Mode.Bottom } };")]
     [InlineData("flyout = new() { {|REACTOR_FLYOUT_001:Placement|} = Mode.Bottom };")]
-    [InlineData("{|REACTOR_FLYOUT_001:flyout.SetValue(FB.PlacementProperty, Mode.Auto)|};")]
-    [InlineData("{|REACTOR_FLYOUT_001:flyout.SetValue(value: Mode.Bottom, dp: PlacementProperty)|};")]
-    [InlineData("{|REACTOR_FLYOUT_001:((DependencyObject)flyout).ClearValue(FB.PlacementProperty)|};")]
     public Task Native_Writes_Are_Diagnostics(string body) => Verify(Method(body));
 
     [Theory]
-    [InlineData("var dp = FB.PlacementProperty; {|REACTOR_FLYOUT_001:flyout.SetValue(dp, Mode.Bottom)|};")]
-    [InlineData("var dp = FB.PlacementProperty; var copy = dp; dp = DependencyProperty.Other; {|REACTOR_FLYOUT_001:flyout.ClearValue(copy)|};")]
-    [InlineData("var dp = DependencyProperty.Other; dp = FB.PlacementProperty; {|REACTOR_FLYOUT_001:flyout.ClearValue(dp)|};")]
-    [InlineData("var dp = DependencyProperty.Other; if (flag) dp = FB.PlacementProperty; {|REACTOR_FLYOUT_001:flyout.SetValue(dp, Mode.Bottom)|};")]
-    [InlineData("var dp = flag ? FB.PlacementProperty : DependencyProperty.Other; {|REACTOR_FLYOUT_001:flyout.ClearValue(dp)|};")]
-    [InlineData("var dp = DependencyProperty.Other; while (flag) { dp = FB.PlacementProperty; flag = false; } {|REACTOR_FLYOUT_001:flyout.ClearValue(dp)|};")]
-    [InlineData("var dp = DependencyProperty.Other; for (int i = 0; i < 2; i++) dp = FB.PlacementProperty; {|REACTOR_FLYOUT_001:flyout.ClearValue(dp)|};")]
-    [InlineData("void Local() { var dp = FB.PlacementProperty; {|REACTOR_FLYOUT_001:flyout.ClearValue(dp)|}; } Local();")]
-    [InlineData("System.Action action = () => { var dp = FB.PlacementProperty; {|REACTOR_FLYOUT_001:flyout.ClearValue(dp)|}; }; action();")]
-    [InlineData("var dp = FB.PlacementProperty; {|REACTOR_FLYOUT_001:flyout.SetValue(dp, dp = DependencyProperty.Other)|}; flyout.ClearValue(dp);")]
-    [InlineData("var dp = FB.PlacementProperty; if (false) dp = DependencyProperty.Other; {|REACTOR_FLYOUT_001:flyout.ClearValue(dp)|};")]
-    [InlineData("object dp = FB.PlacementProperty; {|REACTOR_FLYOUT_001:flyout.ClearValue((DependencyProperty)dp)|};")]
-    [InlineData("var dp = FB.PlacementProperty; var copy = dp ?? DependencyProperty.Other; {|REACTOR_FLYOUT_001:flyout.ClearValue(copy)|};")]
-    public Task Scalar_Local_Dp_Aliases_Are_Followed(string body) => Verify(Method(body));
-
-    // These are deliberate coverage limits, not claims that the bypass is safe.
-    // A direct native write must still be diagnosed in every excluded body.
-    [Theory]
-    [InlineData("var dp = FB.PlacementProperty; try { flyout.ClearValue(dp); } catch { }")]
-    [InlineData("var dp = FB.PlacementProperty; try { } finally { flyout.ClearValue(dp); }")]
-    [InlineData("var dp = FB.PlacementProperty; try { } catch (System.Exception) when (flag) { flyout.ClearValue(dp); }")]
-    [InlineData("var dp = FB.PlacementProperty; switch (flag) { case true: flyout.ClearValue(dp); break; }")]
-    [InlineData("var dp = flag switch { true => FB.PlacementProperty, false => DependencyProperty.Other }; flyout.ClearValue(dp);")]
-    [InlineData("if (FB.PlacementProperty is DependencyProperty dp) flyout.ClearValue(dp);")]
-    [InlineData("var dp = FB.PlacementProperty; int count; (dp, count) = (DependencyProperty.Other, 1); flyout.ClearValue(dp);")]
-    [InlineData("var dp = FB.PlacementProperty; void Reset(ref DependencyProperty value) => value = DependencyProperty.Other; Reset(ref dp); flyout.ClearValue(dp);")]
-    [InlineData("var dp = FB.PlacementProperty; void Reset(out DependencyProperty value) => value = DependencyProperty.Other; Reset(out dp); flyout.ClearValue(dp);")]
-    [InlineData("var dp = FB.PlacementProperty; ref var alias = ref dp; alias = DependencyProperty.Other; flyout.ClearValue(dp);")]
-    public Task Complex_Bodies_Do_Not_Infer_Aliases_But_Keep_Direct_Symbol_Guards(string body) => Verify(Method(body +
-        " {|REACTOR_FLYOUT_001:flyout.Placement|} = Mode.Auto; {|REACTOR_FLYOUT_001:flyout.ClearValue(FB.PlacementProperty)|};"));
+    [InlineData("flyout.SetValue({|REACTOR_FLYOUT_001:FB.PlacementProperty|}, Mode.Auto);")]
+    [InlineData("flyout.SetValue(value: Mode.Bottom, dp: {|REACTOR_FLYOUT_001:PlacementProperty|});")]
+    [InlineData("((DependencyObject)flyout).ClearValue({|REACTOR_FLYOUT_001:FB.PlacementProperty|});")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|};")]
+    [InlineData("var local = flyout.ReadLocalValue({|REACTOR_FLYOUT_001:FB.PlacementProperty|});")]
+    [InlineData("var name = nameof({|REACTOR_FLYOUT_001:FB.PlacementProperty|});")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:Native.PlacementProperty|};")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:OddName.PlacementProperty|};")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:global::Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.PlacementProperty|};")]
+    [InlineData("var other = new UnrelatedWriter(); other.SetValue({|REACTOR_FLYOUT_001:FB.PlacementProperty|}, Mode.Auto); other.ClearValue({|REACTOR_FLYOUT_001:FB.PlacementProperty|});")]
+    public Task Dp_References_Including_Reads_Are_Diagnostics(string body) => Verify(Method(body));
 
     [Theory]
-    [InlineData("var pair = (FB.PlacementProperty, 0); flyout.ClearValue(pair.Item1);")]
-    [InlineData("var pair = ((FB.PlacementProperty, 0), 0); flyout.ClearValue(pair.Item1.Item1);")]
-    [InlineData("object boxed = (FB.PlacementProperty, 0); var pair = ((DependencyProperty, int))boxed; flyout.ClearValue(pair.Item1);")]
-    [InlineData("var values = new[] { FB.PlacementProperty }; flyout.ClearValue(values[0]);")]
-    [InlineData("var dp = FB.PlacementProperty; System.Action reset = () => dp = DependencyProperty.Other; reset(); flyout.ClearValue(dp);")]
-    [InlineData("var dp = FB.PlacementProperty; void Write() => flyout.ClearValue(dp); Write();")]
-    [InlineData("DependencyProperty Key() => FB.PlacementProperty; flyout.ClearValue(Key());")]
-    [InlineData("void Write(DependencyProperty key) => flyout.ClearValue(key); Write(FB.PlacementProperty);")]
-    public Task Tuple_Heap_And_Cross_Body_Origins_Are_Not_Inferred(string body) => Verify(Method(body));
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; flyout.SetValue(dp, Mode.Bottom);")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; var copy = dp; dp = DependencyProperty.Other; flyout.ClearValue(copy);")]
+    [InlineData("var dp = DependencyProperty.Other; dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; flyout.ClearValue(dp);")]
+    [InlineData("var dp = DependencyProperty.Other; if (flag) dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; flyout.SetValue(dp, Mode.Bottom);")]
+    [InlineData("var dp = flag ? {|REACTOR_FLYOUT_001:FB.PlacementProperty|} : DependencyProperty.Other; flyout.ClearValue(dp);")]
+    [InlineData("var dp = DependencyProperty.Other; while (flag) { dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; flag = false; } flyout.ClearValue(dp);")]
+    [InlineData("var dp = DependencyProperty.Other; for (int i = 0; i < 2; i++) dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; flyout.ClearValue(dp);")]
+    [InlineData("void Local() { var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; flyout.ClearValue(dp); } Local();")]
+    [InlineData("System.Action action = () => { var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; flyout.ClearValue(dp); }; action();")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; flyout.SetValue(dp, dp = DependencyProperty.Other); flyout.ClearValue(dp);")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; if (false) dp = DependencyProperty.Other; flyout.ClearValue(dp);")]
+    [InlineData("object dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; flyout.ClearValue((DependencyProperty)dp);")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; var copy = dp ?? DependencyProperty.Other; flyout.ClearValue(copy);")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; dp = DependencyProperty.Other; flyout.ClearValue(dp);")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; if (true) dp = DependencyProperty.Other; flyout.ClearValue(dp);")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; if (flag) dp = DependencyProperty.Other; else dp = DependencyProperty.Other; flyout.ClearValue(dp);")]
+    [InlineData("var dp = DependencyProperty.Other; { var copy = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; } flyout.ClearValue(dp);")]
+    public Task Local_Dp_Origins_Are_Diagnostics_Even_If_They_Are_Overwritten(string body) => Verify(Method(body));
+
+    [Theory]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; try { flyout.ClearValue(dp); } catch { }")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; try { } finally { flyout.ClearValue(dp); }")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; try { } catch (System.Exception) when (flag) { flyout.ClearValue(dp); }")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; switch (flag) { case true: flyout.ClearValue(dp); break; }")]
+    [InlineData("var dp = flag switch { true => {|REACTOR_FLYOUT_001:FB.PlacementProperty|}, false => DependencyProperty.Other }; flyout.ClearValue(dp);")]
+    [InlineData("if ({|REACTOR_FLYOUT_001:FB.PlacementProperty|} is DependencyProperty dp) flyout.ClearValue(dp);")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; int count; (dp, count) = (DependencyProperty.Other, 1); flyout.ClearValue(dp);")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; void Reset(ref DependencyProperty value) => value = DependencyProperty.Other; Reset(ref dp); flyout.ClearValue(dp);")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; void Reset(out DependencyProperty value) => value = DependencyProperty.Other; Reset(out dp); flyout.ClearValue(dp);")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; ref var alias = ref dp; alias = DependencyProperty.Other; flyout.ClearValue(dp);")]
+    public Task Complex_Bodies_Keep_Both_Native_Write_And_Dp_Reference_Guards(string body) => Verify(Method(body +
+        " {|REACTOR_FLYOUT_001:flyout.Placement|} = Mode.Auto; flyout.ClearValue({|REACTOR_FLYOUT_001:FB.PlacementProperty|});"));
+
+    [Theory]
+    [InlineData("var pair = ({|REACTOR_FLYOUT_001:FB.PlacementProperty|}, 0); flyout.ClearValue(pair.Item1);")]
+    [InlineData("var pair = (({|REACTOR_FLYOUT_001:FB.PlacementProperty|}, 0), 0); flyout.ClearValue(pair.Item1.Item1);")]
+    [InlineData("object boxed = ({|REACTOR_FLYOUT_001:FB.PlacementProperty|}, 0); var pair = ((DependencyProperty, int))boxed; flyout.ClearValue(pair.Item1);")]
+    [InlineData("var values = new[] { {|REACTOR_FLYOUT_001:FB.PlacementProperty|} }; flyout.ClearValue(values[0]);")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; System.Action reset = () => dp = DependencyProperty.Other; reset(); flyout.ClearValue(dp);")]
+    [InlineData("var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; void Write() => flyout.ClearValue(dp); Write();")]
+    [InlineData("DependencyProperty Key() => {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; flyout.ClearValue(Key());")]
+    [InlineData("void Write(DependencyProperty key) => flyout.ClearValue(key); Write({|REACTOR_FLYOUT_001:FB.PlacementProperty|});")]
+    public Task Tuple_Heap_And_Cross_Body_Dp_Origins_Are_Diagnostics(string body) => Verify(Method(body));
 
     [Theory]
     [InlineData("var description = new Description { Placement = Mode.Auto }; var copy = description with { Placement = Mode.Bottom };")]
@@ -145,16 +158,13 @@ public class FlyoutPlacementWriteAnalyzerTests
     [InlineData("Description description = new(); description = new() { Placement = Mode.Auto }; Description[] items = [new() { Placement = Mode.Bottom }];")]
     [InlineData("var unrelated = new UnrelatedFlyout { Placement = Mode.Auto }; unrelated.Placement = Mode.Bottom;")]
     [InlineData("var hidden = new Hidden { Placement = 3 }; hidden.Placement++;")]
-    [InlineData("var value = flyout.Placement; var dp = FB.PlacementProperty; var local = flyout.ReadLocalValue(dp);")]
+    [InlineData("var value = flyout.Placement;")]
     [InlineData("flyout.SetValue(DependencyProperty.Other, Mode.Auto); flyout.ClearValue(DependencyProperty.Other);")]
     [InlineData("flyout.SetValue(Other.FlyoutBase.PlacementProperty, Mode.Auto);")]
-    [InlineData("var other = new UnrelatedWriter(); other.SetValue(FB.PlacementProperty, Mode.Auto); other.ClearValue(FB.PlacementProperty);")]
-    [InlineData("var dp = FB.PlacementProperty; dp = DependencyProperty.Other; flyout.ClearValue(dp);")]
-    [InlineData("var dp = FB.PlacementProperty; if (true) dp = DependencyProperty.Other; flyout.ClearValue(dp);")]
-    [InlineData("var dp = FB.PlacementProperty; if (flag) dp = DependencyProperty.Other; else dp = DependencyProperty.Other; flyout.ClearValue(dp);")]
-    [InlineData("var dp = DependencyProperty.Other; { var copy = FB.PlacementProperty; } flyout.ClearValue(dp);")]
+    [InlineData("flyout.ClearValue(HiddenDp.PlacementProperty);")]
+    [InlineData("var other = new UnrelatedWriter(); other.SetValue(DependencyProperty.Other, Mode.Auto);")]
     [InlineData("var values = new int[20]; values[(int)flyout.Placement] = 1;")]
-    public Task Descriptions_Reads_And_Unrelated_Writes_Are_Allowed(string body) => Verify(Method(body));
+    public Task Descriptions_Placement_Reads_And_Unrelated_Dps_Are_Allowed(string body) => Verify(Method(body));
 
     [Fact]
     public Task Target_Typed_Return_And_Nested_Initializers_Use_Their_Property_Symbols() => Verify(Stubs + """
@@ -177,29 +187,66 @@ public class FlyoutPlacementWriteAnalyzerTests
             {
                 internal static void Apply(FB flyout, Mode placement)
                 {
-                    flyout.ClearValue(FB.PlacementProperty);
+                    var dp = FB.PlacementProperty;
+                    var local = flyout.ReadLocalValue(dp);
+                    flyout.ClearValue(dp);
                     flyout.Placement = placement;
-                    void Nested() { {|REACTOR_FLYOUT_001:flyout.Placement|} = placement; }
+                    void Nested() { var key = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; {|REACTOR_FLYOUT_001:flyout.Placement|} = placement; }
                     Nested();
+                    System.Action action = () => { var key = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; };
+                    action();
                 }
-                internal static void Apply(FB flyout) { {|REACTOR_FLYOUT_001:flyout.Placement|} = Mode.Bottom; }
+                internal static void Apply(FB flyout) { var key = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; {|REACTOR_FLYOUT_001:flyout.Placement|} = Mode.Bottom; }
                 internal static void Apply<T>(FB flyout, Mode placement) { {|REACTOR_FLYOUT_001:flyout.Placement|} = placement; }
                 internal static void Apply(ref FB flyout, Mode placement) { {|REACTOR_FLYOUT_001:flyout.Placement|} = placement; }
-                internal static void Other(FB flyout) { {|REACTOR_FLYOUT_001:flyout.ClearValue(FB.PlacementProperty)|}; }
+                internal static void Other(FB flyout) { flyout.ClearValue({|REACTOR_FLYOUT_001:FB.PlacementProperty|}); }
             }
         }
         namespace Other
         {
             static class FlyoutPlacement
             {
-                internal static void Apply(FB flyout, Mode placement) { {|REACTOR_FLYOUT_001:flyout.Placement|} = placement; }
+                internal static void Apply(FB flyout, Mode placement) { {|REACTOR_FLYOUT_001:flyout.Placement|} = placement; var key = {|REACTOR_FLYOUT_001:FB.PlacementProperty|}; }
             }
         }
         """, "src/Reactor/Core/FlyoutPlacement.cs");
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Dp_References_In_Initializers_And_Helper_Returns_Are_Guarded(bool field)
+    {
+        var stubs = Stubs;
+        if (field)
+        {
+            stubs = stubs.Replace("public static DependencyProperty PlacementProperty { get; } = new();",
+                "public static readonly DependencyProperty PlacementProperty = new();", StringComparison.Ordinal);
+            Assert.Contains("public static readonly DependencyProperty PlacementProperty = new();", stubs);
+        }
+        return Verify(stubs + """
+            namespace Microsoft.UI.Reactor.Core
+            {
+                static class FlyoutPlacement
+                {
+                    internal static void Apply(FB flyout, Mode placement) { flyout.ClearValue(FB.PlacementProperty); }
+                }
+            }
+            namespace Cases
+            {
+                class FieldReferences
+                {
+                    static readonly DependencyProperty Key = {|REACTOR_FLYOUT_001:FB.PlacementProperty|};
+                    DependencyProperty KeyProperty { get; } = {|REACTOR_FLYOUT_001:PlacementProperty|};
+                    DependencyProperty Read() => {|REACTOR_FLYOUT_001:FB.PlacementProperty|};
+                    string Name() => nameof({|REACTOR_FLYOUT_001:FB.PlacementProperty|});
+                }
+            }
+            """);
+    }
+
     [Fact]
     public Task A_Decoy_File_And_Generated_Code_Cannot_Grant_An_Exemption() => Verify(
-        "// <auto-generated/>\n" + Method("{|REACTOR_FLYOUT_001:flyout.Placement|} = Mode.Bottom;"),
+        "// <auto-generated/>\n" + Method("{|REACTOR_FLYOUT_001:flyout.Placement|} = Mode.Bottom; var key = {|REACTOR_FLYOUT_001:FB.PlacementProperty|};"),
         "src/Reactor/Flex/Core/FlyoutPlacement.g.cs");
 
     [Fact]
@@ -213,10 +260,10 @@ public class FlyoutPlacementWriteAnalyzerTests
             void M(FB flyout, bool flag)
             {
                 {|REACTOR_FLYOUT_001:flyout.Placement|} = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom;
-                var dp = FB.PlacementProperty;
-                {|REACTOR_FLYOUT_001:flyout.ClearValue(dp)|};
+                var dp = {|REACTOR_FLYOUT_001:FB.PlacementProperty|};
+                flyout.ClearValue(dp);
                 var copy = dp;
-                {|REACTOR_FLYOUT_001:flyout.SetValue(copy, Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Auto)|};
+                flyout.SetValue(copy, Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Auto);
             }
         }
         """, winUI: true);

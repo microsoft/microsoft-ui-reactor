@@ -8,15 +8,13 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Microsoft.UI.Reactor.Analyzers;
 
 /// <summary>
-/// Keeps writes to the native FlyoutBase.Placement dependency property inside
+/// Keeps native FlyoutBase.Placement writes and all PlacementProperty references inside
 /// Microsoft.UI.Reactor.Core.FlyoutPlacement.Apply (issue #964).
 /// </summary>
 /// <remarks>
 /// Symbol identity distinguishes native properties from immutable Element descriptions.
-/// Scalar local DP aliases are followed through ordinary assignments, branches and loops.
-/// Exception, switch/pattern, deconstruction and ref/out bodies skip alias inference;
-/// tuple/heap storage, captured locals, parameters and helper returns are not tracked.
-/// Direct native symbols remain guarded. This detects bypass writes, not missing Apply calls:
+/// Rejecting DP references at their source also covers reads and aliases in any context,
+/// without following local data flow. This detects bypasses, not missing Apply calls:
 /// the positive routing guard and live per-branch fixtures remain necessary.
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -27,11 +25,11 @@ public sealed class FlyoutPlacementWriteAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         "Route native flyout placement writes through FlyoutPlacement.Apply",
-        "Write FlyoutBase.Placement through FlyoutPlacement.Apply so Auto clears the dependency property",
+        "Write FlyoutBase.Placement and reference PlacementProperty only inside FlyoutPlacement.Apply",
         "Reactor.Internal",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Native flyout placement has one write entry point. Writing Auto directly can terminate the process when the flyout is shown.");
+        description: "Native placement writes and all PlacementProperty references belong inside FlyoutPlacement.Apply. Writing Auto directly can terminate the process when the flyout is shown.");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
 
@@ -42,20 +40,15 @@ public sealed class FlyoutPlacementWriteAnalyzer : DiagnosticAnalyzer
         context.RegisterCompilationStartAction(start =>
         {
             var flyout = start.Compilation.GetTypeByMetadataName("Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase");
-            var dependencyObject = start.Compilation.GetTypeByMetadataName("Microsoft.UI.Xaml.DependencyObject");
             var placement = flyout?.GetMembers("Placement").OfType<IPropertySymbol>().SingleOrDefault();
             var dp = flyout?.GetMembers("PlacementProperty").SingleOrDefault();
-            if (placement is null || dp is null || dependencyObject is null) return;
+            if (placement is null || dp is null) return;
 
             var apply = start.Compilation.Assembly.GetTypeByMetadataName("Microsoft.UI.Reactor.Core.FlyoutPlacement")?
                 .GetMembers("Apply").OfType<IMethodSymbol>().SingleOrDefault(m =>
                     m.IsStatic && m.Arity == 0 && m.ReturnsVoid && m.Parameters.Length == 2
                     && m.Parameters.All(p => p.RefKind == RefKind.None)
                     && Equal(m.Parameters[0].Type, flyout) && Equal(m.Parameters[1].Type, placement.Type));
-            var writers = dependencyObject.GetMembers().OfType<IMethodSymbol>()
-                .Where(m => !m.IsStatic && (m.Name == "SetValue" && m.Parameters.Length == 2
-                    || m.Name == "ClearValue" && m.Parameters.Length == 1))
-                .ToImmutableArray();
 
             bool Allowed(IOperation operation) => apply is not null && Equal(
                 operation.SemanticModel?.GetEnclosingSymbol(operation.Syntax.SpanStart, start.CancellationToken), apply);
@@ -75,13 +68,11 @@ public sealed class FlyoutPlacementWriteAnalyzer : DiagnosticAnalyzer
 
             start.RegisterOperationAction(c =>
             {
-                var call = (IInvocationOperation)c.Operation;
-                if (!writers.Any(m => Equal(m, call.TargetMethod.OriginalDefinition)) || Allowed(call)) return;
-                var value = call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 0)?.Value;
-                if (value is null) return;
-                if (FlyoutPlacementAliasFlow.IsDirectPlacement(value, dp) || FlyoutPlacementAliasFlow.ReachesPlacement(call, dp, c.CancellationToken))
-                    c.ReportDiagnostic(Diagnostic.Create(Rule, call.Syntax.GetLocation()));
-            }, OperationKind.Invocation);
+                ISymbol referenced = c.Operation is IPropertyReferenceOperation property
+                    ? property.Property : ((IFieldReferenceOperation)c.Operation).Field;
+                if (Equal(referenced.OriginalDefinition, dp.OriginalDefinition) && !Allowed(c.Operation))
+                    c.ReportDiagnostic(Diagnostic.Create(Rule, c.Operation.Syntax.GetLocation()));
+            }, OperationKind.PropertyReference, OperationKind.FieldReference);
         });
     }
 
@@ -93,5 +84,4 @@ public sealed class FlyoutPlacementWriteAnalyzer : DiagnosticAnalyzer
         else if (target is ITupleOperation tuple)
             foreach (var item in tuple.Elements.SelectMany(WriteTargets)) yield return item;
     }
-
 }

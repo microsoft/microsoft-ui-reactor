@@ -553,13 +553,14 @@ symbol-level callback is the cheaper and more accurate hook. It is not
 alone: `ComponentInpcAnalyzer` (`REACTOR_STATE_001`) and
 `StaticNavigationHandleAnalyzer` (`REACTOR_NAV_001`) register symbol
 actions too, for the same reason. `FlyoutPlacementWriteAnalyzer` instead
-registers operation actions to identify native placement writes by symbol;
-bounded control-flow analysis follows scalar local DP declarations, copies and
-overwrites through ordinary branches and loops. Bodies containing exception
-regions, switch/patterns, deconstruction or ref/out operations skip alias inference.
-Tuple/heap storage, captured locals, parameters and helper returns are not tracked;
-direct native property and DP symbols are still guarded in those bodies. Its Error diagnostic
-allows those writes only inside the exact `FlyoutPlacement.Apply` method.
+registers operation actions to identify native placement writes and all
+`FlyoutBase.PlacementProperty` references by symbol. Its Error diagnostic allows
+those writes and DP references only inside the exact `FlyoutPlacement.Apply`
+method. Even reads of the native DP must stay in that method, so aliases are
+rejected at their source without control-flow analysis. This covers tuples,
+heap storage, captured locals, parameters and helper returns as well as ordinary
+local aliases. Reads of the native `Placement` property and unrelated DP symbols
+remain allowed.
 It cannot detect a deleted call, so the positive routing test and per-branch
 live fixtures remain necessary. Choose syntax, symbol or operation callbacks
 according to the information the rule needs.
