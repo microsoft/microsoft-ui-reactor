@@ -439,6 +439,7 @@ public class GlobalReadinessTextTests : IDisposable
     [InlineData("syr-Syre", true)]
     [InlineData("arc-Armi", true)]
     [InlineData("arc-Palm", true)]
+    [InlineData("wo-Gara-SN", true)]
     [InlineData("zh-Hans-CN", false)]
     [InlineData("en_US", false)]
     [InlineData("", false)]

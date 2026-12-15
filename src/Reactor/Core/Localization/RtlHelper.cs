@@ -14,11 +14,11 @@ public static class RtlHelper
     };
 
     // ISO 15924 scripts written right to left, including variants such as Aran (Nastaliq),
-    // Syre/Syrj/Syrn (Syriac) and historic scripts. An explicit script subtag wins over the
+    // Syre/Syrj/Syrn (Syriac), Garay (Unicode 16) and historic scripts. An explicit script subtag wins over the
     // language default, so "pa-Arab-PK" is RTL and "sd-Deva-IN" is LTR.
     private static readonly HashSet<string> RtlScripts = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Adlm", "Arab", "Aran", "Armi", "Avst", "Chrs", "Cprt", "Elym", "Hatr", "Hebr", "Hung",
+        "Adlm", "Arab", "Aran", "Armi", "Avst", "Chrs", "Cprt", "Elym", "Gara", "Hatr", "Hebr", "Hung",
         "Khar", "Lydi", "Mand", "Mani", "Mend", "Merc", "Mero", "Narb", "Nbat", "Nkoo", "Orkh",
         "Ougr", "Palm", "Phli", "Phlp", "Phnx", "Prti", "Rohg", "Samr", "Sarb", "Sogd", "Sogo",
         "Syrc", "Syre", "Syrj", "Syrn", "Thaa", "Yezi",
