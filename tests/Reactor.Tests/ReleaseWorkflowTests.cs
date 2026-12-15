@@ -166,6 +166,14 @@ public sealed class ReleaseWorkflowTests
         Assert.Contains(block, l => l.StartsWith("WindowsContainerImage: 'onebranch.azurecr.io/windows/ltsc2025/vse2026:", StringComparison.Ordinal));
         Assert.Contains("- template: /build/pipelines/templates/reactor-vsix-steps.yml@self", block);
         Assert.Contains("sign: true", block);
+
+        // GitHubRelease@1 skips an asset pattern that matches nothing, so a VSIX staged anywhere
+        // but drop_build_vsix/vsix/ would leave the release without it and nothing would fail.
+        // OneBranch uploads ob_outputDirectory as drop_build_vsix; it must be where the template
+        // stages (see the steps test below).
+        static string Value(string[] block, string key) => block.Single(l => l.StartsWith(key, StringComparison.Ordinal))[key.Length..].Split('#')[0].Trim();
+        Assert.Equal("'$(Build.SourcesDirectory)\\out'", Value(block, "ob_outputDirectory:"));
+        Assert.Equal(Value(block, "ob_outputDirectory:"), Value(block, "outputDirectory:"));
     }
 
     [Fact]
@@ -189,6 +197,14 @@ public sealed class ReleaseWorkflowTests
         Assert.Contains("ReactorVsixInertMode: 'false'", trimmed[build..check]);
         Assert.Contains("files_to_sign: 'Reactor.VsExtension.dll'", trimmed[signDll..putBack]);
         Assert.Contains("files_to_sign: 'Reactor.VsExtension.vsix'", trimmed[signVsix..verify]);
+
+        // The release attaches drop_build_vsix/vsix/Reactor.VsExtension.vsix, so the VSIX must be
+        // staged, signed and verified at <outputDirectory>\vsix\Reactor.VsExtension.vsix. A pwsh
+        // step's script comes before its displayName, so each slice ends at the step's displayName.
+        Assert.Contains("$out = \"${{ parameters.outputDirectory }}\\vsix\"", trimmed[build..check]);
+        Assert.Contains("Copy-Item $vsix (Join-Path $out 'Reactor.VsExtension.vsix') -Force", trimmed[build..check]);
+        Assert.Contains("search_root: '${{ parameters.outputDirectory }}\\vsix'", trimmed[signVsix..verify]);
+        Assert.Contains("$vsix = \"${{ parameters.outputDirectory }}\\vsix\\Reactor.VsExtension.vsix\"", trimmed[signVsix..verify]);
     }
 
     [Theory]

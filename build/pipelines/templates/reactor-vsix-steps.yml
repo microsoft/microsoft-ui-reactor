@@ -9,7 +9,8 @@
 # Signing follows microsoft/cppwinrt's OneBranch VSIX job: Authenticode-sign the assembly we
 # author, put it back into the VSIX, then sign the VSIX package itself. The other DLLs in the VSIX
 # come from NuGet packages and are already Microsoft-signed; the 'Check VSIX assemblies are signed'
-# step fails if that ever changes.
+# step fails if any DLL lacks a valid Microsoft signature, and 'Verify VSIX package signature'
+# fails unless Microsoft signed the package.
 
 parameters:
   - name: outputDirectory
@@ -172,12 +173,14 @@ steps:
         [System.IO.Compression.ZipFile]::ExtractToDirectory($vsix, $extract)
         $dlls = @(Get-ChildItem $extract -Recurse -Filter *.dll -File)
         if (-not ($dlls | Where-Object Name -eq 'Reactor.VsExtension.dll')) { throw "$vsix has no Reactor.VsExtension.dll." }
-        $unsigned = @($dlls | ForEach-Object { Get-AuthenticodeSignature $_.FullName } | Where-Object Status -ne 'Valid')
+        # Valid alone accepts any trusted publisher; everything shipped in this VSIX must be Microsoft's.
+        $unsigned = @($dlls | ForEach-Object { Get-AuthenticodeSignature $_.FullName } |
+          Where-Object { $_.Status -ne 'Valid' -or $_.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)' })
         Remove-Item -Recurse -Force $extract
         if ($unsigned.Count -gt 0) {
-          throw "Assemblies in $vsix without a valid Authenticode signature:`n$(($unsigned | ForEach-Object { "$(Split-Path $_.Path -Leaf): $($_.Status)" }) -join "`n")"
+          throw "Assemblies in $vsix without a valid Microsoft Authenticode signature:`n$(($unsigned | ForEach-Object { "$(Split-Path $_.Path -Leaf): $($_.Status) $($_.SignerCertificate.Subject)" }) -join "`n")"
         }
-        Write-Host "All $($dlls.Count) assemblies in $vsix have a valid Authenticode signature."
+        Write-Host "All $($dlls.Count) assemblies in $vsix have a valid Microsoft Authenticode signature."
       displayName: 'Check VSIX assemblies are signed'
 
     # UNVERIFIED: that the external_distribution profile applies the VSIX (OPC) signature to a
@@ -205,7 +208,12 @@ steps:
           if (-not $signatures.IsSigned) { throw "$vsix has no package signature." }
           $result = $signatures.VerifySignatures($false)
           if ($result -ne [System.IO.Packaging.VerifyResult]::Success) { throw "$vsix signature verification returned $result." }
-          $signatures.Signatures | ForEach-Object { Write-Host "Signed by: $($_.Signer.Subject)" }
+          # VerifySignatures checks the digests, not who signed. A wrong signing profile must fail here.
+          foreach ($signature in $signatures.Signatures) {
+            $subject = $signature.Signer.Subject
+            Write-Host "Signed by: $subject"
+            if ($subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') { throw "$vsix is signed by '$subject', not Microsoft Corporation." }
+          }
         } finally { $package.Close() }
       displayName: 'Verify VSIX package signature'
 

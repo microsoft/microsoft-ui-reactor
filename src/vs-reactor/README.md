@@ -6,13 +6,17 @@ Live embedded preview pane for Microsoft.UI.Reactor apps in Visual Studio 2026 (
 
 ## Install
 
-Build the full VSIX, double-click it, install into the target Visual Studio hive, then restart Visual Studio:
+Each GitHub release attaches a signed `Reactor.VsExtension.vsix`, built by the OneBranch official pipeline. Close Visual Studio and double-click it.
+
+To install from a source checkout instead, build the full VSIX, double-click it, install into the target Visual Studio hive, then restart Visual Studio:
 
 ```powershell
 pwsh -File src\vs-reactor\Build-Vsix.ps1
 ```
 
-This requires Visual Studio 2026 (18.x) with the **Visual Studio extension development** workload. Visual Studio 2022 is not supported. Phase 1 may ship unsigned for dev distribution, so Visual Studio may show an unsigned-extension warning. Treat installs as developer smoke builds, not stable product drops.
+This requires Visual Studio 2026 (18.x) with the **Visual Studio extension development** workload. Visual Studio 2022 is not supported. A local build is unsigned, so Visual Studio may show an unsigned-extension warning. Treat installs as developer smoke builds, not stable product drops.
+
+A source build keeps the committed manifest version, which is higher than the `0.1.0.N` version a release VSIX gets, so Visual Studio won't replace a source build with a release one. Uninstall it first (**Extensions > Manage Extensions**).
 
 ## Debug
 

@@ -22,6 +22,8 @@
     <PackageReference Include="System.Text.Json" VersionOverride="9.0.0" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <!-- Supplies the MTP report-trx option the OneBranch `vsix` job passes to publish results. -->
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(ReactorVsixInertMode)' != 'true'">
