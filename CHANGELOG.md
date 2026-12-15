@@ -28,6 +28,10 @@ Conventions for contributors:
 
 ### Added
 
+- **`TreeView<T>` takes `.Set(...)` (issue #1819).** `TreeView<T>(...).Set(tv => ...)` configures
+  the native `TreeView` on mount and on every update, as `ListView<T>`, `GridView<T>` and the
+  node-mode `TreeView` already do.
+
 - **Generated wrappers of `ButtonBase`-derived controls take a Reactor `Command` (spec 058 §8.5,
   issue #1793).** `[GenerateReactorWrapper]` on a control such as the Toolkit `SettingsCard` now
   surfaces `Command? Command`, a `command:` factory parameter and a `.Command(cmd)` modifier. A click runs the command (an
@@ -181,6 +185,12 @@ Conventions for contributors:
   modifier the target's record shows again instead of the property being cleared. When an update
   changes or removes the `Background` or `BorderBrush` of an interaction state that is showing, the
   new brush (or the normal one) shows right away instead of at the next pointer change.
+- **`TreeView<T>` keeps the nodes a user expanded or collapsed across re-renders (issue #1819).**
+  The `IsExpanded` selector is written to a node when the node is created, and again only when
+  the value it declares for that item changes. Before, every update wrote it back, so any
+  re-render or `Theme.NotifyResourcesChanged` collapsed what the user had expanded. To drive
+  expansion from state, change what the selector returns for that item.
+
 - **`mur loc translate` leaves regional conventions to the target locale tag (spec 005 §10.2).**
   The Spanish and Portuguese prompt hints now ask for the spelling, vocabulary and forms of
   address conventional for the target locale instead of prescribing a variant, and the Chinese
@@ -419,6 +429,18 @@ Conventions for contributors:
   breaks. Replace `new ModifiedElement(inner, mods)` with the fluent modifiers, or with
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
+
+- **`TreeViewNodeData.ContentElement` is removed (issue #1819).** It was obsolete since #453
+  (the fix for #447), and nodes that used it rendered blank once WinUI recycled their
+  containers. For rich node content, use the typed
+  `TreeView<T>(items, keySelector, childrenSelector, viewBuilder)`, where `viewBuilder` returns
+  each node's element and can `switch` on the item for different node shapes. `OnItemInvoked`,
+  `OnExpanding`, `SelectionMode`, `CanDragItems`, `AllowDrop`, `CanReorderItems` and `.Set(...)`
+  match the node-mode ones, and the callbacks hand back your own item. A node's `IsExpanded`
+  becomes a selector on the tree, `with { IsExpanded = item => ... }`. Node views mount when
+  WinUI realizes their rows and unmount when the rows are recycled, as in `ListView<T>`, so an
+  effect that has to run for collapsed nodes belongs in the component that owns the tree. Text
+  trees built with `TreeView(TreeNode(...))` work as before.
 
 - **`ReactorApp.ActiveHost` is removed (spec 036 §12.4, issue #1819).** It had been
   `[Obsolete]` since the window model landed (#215). Use `ReactorApp.PrimaryWindow?.Host` for the
