@@ -283,11 +283,11 @@ static class FakeCityDirectory
     static readonly string[] Cities =
     [
         "Seattle","San Francisco","New York","Austin","Boston","London","Dublin",
-        "Tokyo","Singapore","Bangalore","Toronto","Berlin","Sydney","Denver",
+        "Tokyo","Singapore","Bengaluru","Toronto","Berlin","Sydney","Denver",
         "Chicago","Paris","Amsterdam","Zurich","Copenhagen","Stockholm","Oslo",
         "Helsinki","Vienna","Prague","Madrid","Lisbon","Barcelona","Milan","Rome",
         "Athens","Cairo","Nairobi","Cape Town","Lagos","Mumbai","Delhi","Shanghai",
-        "Beijing","Hong Kong","Seoul","Osaka","Manila","Bangkok","Jakarta",
+        "Beijing","Hong Kong SAR","Seoul","Osaka","Manila","Bangkok","Jakarta",
         "Hanoi","Dubai","Tel Aviv","Istanbul","Moscow","St. Petersburg",
     ];
 

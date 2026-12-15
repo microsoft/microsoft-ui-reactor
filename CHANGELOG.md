@@ -177,6 +177,12 @@ Conventions for contributors:
   default load-error placeholder follows the same rule: its exception type and message show
   only when details are on.
 
+- **`mur loc translate` leaves regional conventions to the target locale tag (spec 005 §10.2).**
+  The Spanish and Portuguese prompt hints now ask for the spelling, vocabulary and forms of
+  address conventional for the target locale instead of prescribing a variant, and the Chinese
+  hint picks the script only from a `Hans`/`Hant` script subtag. A `zh-Hant`/`zh-HK` target no
+  longer gets a Simplified Chinese hint.
+
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
   **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`
@@ -410,6 +416,34 @@ Conventions for contributors:
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
 
+- **`ReactorApp.ActiveHost` is removed (spec 036 §12.4, issue #1819).** It had been
+  `[Obsolete]` since the window model landed (#215). Use `ReactorApp.PrimaryWindow?.Host` for the
+  main window's host, pick a window from `ReactorApp.Windows`, keep the `ReactorWindow` returned
+  by `OpenWindow`, or call `UseWindow()` inside a component to reach the window it renders in.
+  `UseWindow()` returns null for content rendered by a host you build with `new ReactorHost(window)`.
+  If components there need that host or its `Window`, provide it with a `Context<T>` and
+  `.Provide(...)` where you construct the host, and read it with `UseContext`. Tray-flyout content
+  also gets null from `UseWindow()`, and its host and window are internal. Content there can get its
+  window id from one of its own controls once it is loaded, by subscribing to `Loaded` in
+  `.OnMount(...)` and reading `XamlRoot.ContentIslandEnvironment.AppWindowId` there. `ActiveHost`
+  was never reliable in either case, since constructing any
+  other host repointed it and disposing any host cleared it. `PickFileAsync` already finds the
+  right window for both. Hot reload, charting activation and devtools keep using the internal host
+  tracking they used before.
+
+- **`IDockBehavior` and `DockManager.Behavior` are removed (spec 045 §5.3.5, issue #1819).** Both
+  were `[Obsolete]` since docking Phase 2, and the docking host never called the interface, so
+  setting `Behavior` had no effect. Move the handlers to the per-event props on `DockManager`.
+  `OnDocked(src, target)` becomes `OnContentDocked = e => …` with `e.Content` and `e.Target`, and
+  `OnFloating(content)` becomes `OnContentFloated` (or `OnContentFloating`, which can cancel the
+  tear-out) with `e.Content`.
+
+- **`Redraw` is removed from `ChartHandle<T>`, `PieChartHandle<T>` and `TreeChartHandle`
+  (issue #1819).** It has been `[Obsolete]` and empty since charts became native element
+  trees, so calling it already did nothing. Delete the call and update the chart through
+  state instead, for example `setData(newData)` or `setRoot(newRoot)`. The handles and
+  `OnReady` stay, and still expose the chart's `Canvas`.
+
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
   the pool clears a control when it is returned, and the next mount and every update run the
@@ -436,6 +470,47 @@ Conventions for contributors:
   Studio 2026 instances, and `bootstrap.ps1` skips the extension when the newest instance is
   Visual Studio 2022. The build's fallback to the `Microsoft.VSSDK.BuildTools`
   package targets now follows the restored package instead of a hardcoded version.
+
+- **The obsolete fluent modifier aliases are removed (issues #268, #260 and #1819).** They were
+  one-line forwarders, marked `[Obsolete]` before `v0.1.0-preview.1`. Each replacement takes the
+  same receiver, and all but `.Disabled` take the same argument. `.Disabled` inverts it, so don't
+  rename `.Disabled(x)` to `.IsEnabled(x)` by search and replace: that compiles with the opposite
+  meaning.
+
+  | Removed | Use instead |
+  | --- | --- |
+  | `.Visible(x)` | `.IsVisible(x)` |
+  | `.Disabled()` / `.Disabled(x)` | `.IsEnabled(false)` / `.IsEnabled(!x)` |
+  | `.DisabledFocusable(x)` (Button) | `.IsDisabledFocusable(x)` |
+  | `.Selectable(x)` (TextBlock) | `.IsTextSelectionEnabled(x)` |
+  | `.ReadOnly(x)` (TextBox, RatingControl) | `.IsReadOnly(x)` |
+  | `.Editable(x)` (ComboBox) | `.IsEditable(x)` |
+  | `.Closable(x)` (InfoBar) | `.IsClosable(x)` |
+  | `.Active(x)` (ProgressRing) | `.IsActive(x)` |
+  | `.IsAddButtonVisible(x)`, `.ShowAddButton(x)` (TabView) | `.IsAddTabButtonVisible(x)` |
+  | `.LightDismiss(x)` (Popup) | `.IsLightDismissEnabled(x)` |
+  | `.AccessKeyDisplayRequested(h)` | `.OnAccessKeyDisplayRequested(h)` |
+
+- **The `--preview` and `--preview-list` devtools flags are removed (issue #1819).** They were
+  renamed before the first public preview, and every published package already accepts the new
+  names. Use `--devtools run [Component]` for `--preview [Component]` and `--devtools list
+  [file]` for `--preview-list [file]`. The other switches (`--vscode`, `--fps`, `--width`,
+  `--height`, `--x`, `--y`) work the same after `--devtools run`. An app started with
+  `--preview` now runs as a normal launch with no devtools. The
+  `DevtoolsCliOptions.UsedDeprecatedPreview` and `PreviewAndDevtoolsConflict` positional
+  parameters go with them, so update `Microsoft.UI.Reactor.Devtools` to the same version as
+  `Microsoft.UI.Reactor`. The VS Code extension no longer falls back to `--preview --vscode`
+  for pre-rename Reactor packages and no longer logs the `reactor_preview_launch` telemetry
+  event, and the docs screenshot pipeline launches doc apps with `--devtools run --vscode`.
+
+- **The taskbar shortcuts on `ReactorWindow` are removed, and `TaskbarItem` is the only taskbar
+  surface (issue #1819).** `window.Progress`, `window.Overlay`, `window.SetThumbnailToolbar(...)`
+  and `window.ClearThumbnailToolbar()` move to `window.TaskbarItem.Progress`,
+  `window.TaskbarItem.Overlay`, `window.TaskbarItem.SetThumbnailToolbar(...)` and
+  `window.TaskbarItem.ClearThumbnailToolbar()`. From a component, that's
+  `UseWindow()!.TaskbarItem`. Behavior is unchanged. Each feature is still allocated on first use,
+  thumbnail-toolbar clicks still reach `OnClick` on the UI thread, and the toolbar's icons and
+  click handlers are still released when the window is disposed.
 
 - **`ItemsHostOptions` is removed (spec 047, issue #1819).** The empty record was left over
   from an experimental `ItemsHost` shape that was replaced before any preview shipped, and no

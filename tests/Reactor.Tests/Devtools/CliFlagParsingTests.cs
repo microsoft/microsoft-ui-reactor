@@ -14,8 +14,6 @@ public class CliFlagParsingTests
     {
         var opts = DevtoolsCliParser.Parse(["app.exe"]);
         Assert.Null(opts.Subverb);
-        Assert.False(opts.UsedDeprecatedPreview);
-        Assert.False(opts.PreviewAndDevtoolsConflict);
     }
 
     // --width/--height let the docs screenshot harness declare the capture size
@@ -170,7 +168,6 @@ public class CliFlagParsingTests
     {
         var opts = DevtoolsCliParser.Parse(["app.exe", "--devtools", "run"]);
         Assert.Equal(DevtoolsSubverb.Run, opts.Subverb);
-        Assert.False(opts.UsedDeprecatedPreview);
     }
 
     [Fact]
@@ -220,55 +217,23 @@ public class CliFlagParsingTests
     }
 
     [Fact]
-    public void PreviewAlias_SetsDeprecatedFlag_AndMapsToRun()
-    {
-        var opts = DevtoolsCliParser.Parse(["app.exe", "--preview", "MyComp"]);
-        Assert.Equal(DevtoolsSubverb.Run, opts.Subverb);
-        Assert.True(opts.UsedDeprecatedPreview);
-        Assert.Equal("MyComp", opts.ComponentName);
-    }
-
-    [Fact]
-    public void PreviewListAlias_SetsDeprecatedFlag_AndMapsToList()
-    {
-        var opts = DevtoolsCliParser.Parse(["app.exe", "--preview-list"]);
-        Assert.Equal(DevtoolsSubverb.List, opts.Subverb);
-        Assert.True(opts.UsedDeprecatedPreview);
-    }
-
-    [Fact]
     public void DevtoolsListLegacyAlias_MapsToList()
     {
         // --devtools-list is the one-step alias used by tools that pre-date the subverb form.
         var opts = DevtoolsCliParser.Parse(["app.exe", "--devtools-list"]);
         Assert.Equal(DevtoolsSubverb.List, opts.Subverb);
-        Assert.False(opts.UsedDeprecatedPreview);
     }
 
-    [Fact]
-    public void BothPreviewAndDevtools_IsConflict()
+    // The pre-rename --preview / --preview-list aliases were removed (issue #1819);
+    // they must no longer start devtools.
+    [Theory]
+    [InlineData("--preview")]
+    [InlineData("--preview-list")]
+    public void RemovedPreviewFlags_DoNotStartDevtools(string flag)
     {
-        var opts = DevtoolsCliParser.Parse(["app.exe", "--preview", "--devtools", "run"]);
-        Assert.True(opts.PreviewAndDevtoolsConflict);
+        var opts = DevtoolsCliParser.Parse(["app.exe", flag]);
+        Assert.Null(opts.Subverb);
     }
-
-    [Fact]
-    public void BothPreviewAndDevtools_WithEmbed_DoesNotHonorEmbed()
-    {
-        var opts = DevtoolsCliParser.Parse(["app.exe", "--preview", "--devtools", "run", "--embed", "--embed-host-pid", "1234"]);
-
-        Assert.True(opts.PreviewAndDevtoolsConflict);
-        Assert.False(opts.EmbedRequested);
-        Assert.Null(opts.EmbedValidationError);
-    }
-
-    [Fact]
-    public void BothPreviewListAndDevtoolsList_IsConflict()
-    {
-        var opts = DevtoolsCliParser.Parse(["app.exe", "--preview-list", "--devtools", "list"]);
-        Assert.True(opts.PreviewAndDevtoolsConflict);
-    }
-
     [Fact]
     public void VsCodeFlag_IsPickedUp()
     {

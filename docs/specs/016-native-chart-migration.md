@@ -12,7 +12,8 @@ primitives.
 **Implemented** — Line, Bar, Area, Pie, and Tree charts migrated to native
 D3 element trees. ForceGraph kept as XamlHostElement (Option A). Handles
 updated with `[Obsolete]` on `Redraw()`. ReactorCharting.Sample converted to
-state-driven updates.
+state-driven updates. The obsolete `Redraw()` methods were later removed
+before the stable release (issue #1819); the handles and `OnReady` remain.
 
 ---
 

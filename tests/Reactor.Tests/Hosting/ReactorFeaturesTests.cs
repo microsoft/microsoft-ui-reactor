@@ -37,7 +37,6 @@ public class ReactorFeaturesTests
 
         Assert.Equal(DevtoolsSubverb.Run, options.Subverb);
         Assert.Equal(1234, options.McpPort);
-        Assert.False(options.PreviewAndDevtoolsConflict);
         Assert.DoesNotContain(
             options.GetType().GetProperties().Select(p => p.PropertyType),
             t => t.FullName == "Microsoft.UI.Reactor.Hosting.Devtools.DevtoolsMcpServer");

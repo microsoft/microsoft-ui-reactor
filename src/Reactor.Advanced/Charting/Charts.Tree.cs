@@ -182,11 +182,6 @@ public sealed class TreeChartHandle
     private readonly Canvas _canvas;
     internal TreeChartHandle(Canvas canvas) { _canvas = canvas; }
     public Canvas Canvas => _canvas;
-
-    /// <summary>Re-renders the tree with new data. Prefer state-driven re-renders instead.</summary>
-    [Obsolete("Use state-driven re-renders (e.g. setRoot(newRoot)) instead of TreeChartHandle.Redraw. " +
-              "Tree charts are now native Reactor elements that diff efficiently.")]
-    public void Redraw<T>(T root) { }
 }
 
 /// <summary>
