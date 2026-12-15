@@ -5,95 +5,6 @@ description: "Types for infinite and paged resources."
 
 **Learn more:** [Async Resources](/microsoft-ui-reactor/main/guides/async-resources), [Data System](/microsoft-ui-reactor/main/controls/data-system)
 
-## `BlockStatus` [#blockstatus]
-
-Status of a cached block.
-
-```csharp
-public enum BlockStatus
-```
-
-Namespace: `Microsoft.UI.Reactor.Data`.
-
-### Values [#values]
-
-| Name | Value | Description |
-| --- | --- | --- |
-| `Loading` | `0` | Block is currently being loaded from the data source. |
-| `Loaded` | `1` | Block data is available. |
-| `Failed` | `2` | Block load failed. |
-
-## `CacheBlock<T>` [#cacheblockt]
-
-A cached block of data from a paged data source.
-
-```csharp
-public record CacheBlock<T>(int BlockIndex, IReadOnlyList<T> Items, BlockStatus Status, string? Error = null)
-```
-
-Namespace: `Microsoft.UI.Reactor.Data`.
-
-### Constructors [#constructors]
-
-#### `CacheBlock` [#cacheblock]
-
-A cached block of data from a paged data source.
-
-```csharp
-public CacheBlock(int BlockIndex, IReadOnlyList<T> Items, BlockStatus Status, string? Error = null)
-```
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `BlockIndex` | `int` |  |  |
-| `Items` | `IReadOnlyList<T>` |  |  |
-| `Status` | [`BlockStatus`](#blockstatus) |  |  |
-| `Error` | `string?` | `null` |  |
-
-### Properties [#properties]
-
-#### `BlockIndex` [#blockindex]
-
-```csharp
-public int BlockIndex  // get, init
-```
-
-#### `Error` [#error]
-
-```csharp
-public string? Error  // get, init
-```
-
-#### `Items` [#items]
-
-```csharp
-public IReadOnlyList<T> Items  // get, init
-```
-
-#### `Status` [#status]
-
-```csharp
-public BlockStatus Status  // get, init
-```
-
-### Methods [#methods]
-
-#### `LoadingBlock` [#loadingblock]
-
-Empty loading placeholder block.
-
-```csharp
-public static CacheBlock<T> LoadingBlock(int index)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `index` | `int` |  |
-
 ## `DataPage<T>` [#datapaget]
 
 A page of data from a data source.
@@ -110,7 +21,7 @@ Namespace: `Microsoft.UI.Reactor.Data`.
 | --- | --- |
 | `T` | The item type. |
 
-### Constructors [#constructors_1]
+### Constructors [#constructors]
 
 #### `DataPage` [#datapage]
 
@@ -134,7 +45,7 @@ public DataPage(IReadOnlyList<T> Items, string? ContinuationToken = null, int? T
 | --- | --- |
 | `T` | The item type. |
 
-### Properties [#properties_1]
+### Properties [#properties]
 
 #### `ContinuationToken` [#continuationtoken]
 
@@ -144,7 +55,7 @@ Token for fetching the next page. Null means this is the last page.
 public string? ContinuationToken  // get, init
 ```
 
-#### `Items` [#items_1]
+#### `Items` [#items]
 
 The items in this page.
 
@@ -160,211 +71,6 @@ Total number of items matching the current filters (if the source supports count
 public int? TotalCount  // get, init
 ```
 
-## `DataPageCache<T>` [#datapagecachet]
-
-Caches pages of data from IDataSource, keyed by sort/filter state + page index. Evicts blocks outside the viewport via LRU when max capacity is reached.
-
-Follows a pull model (matching Compose Paging 3): accessing a row index that falls in an unloaded block triggers the fetch. The virtualizer tells the cache which blocks are needed; the cache returns immediately for loaded blocks and initiates async loads for missing ones.
-
-```csharp
-public class DataPageCache<T>
-```
-
-Namespace: `Microsoft.UI.Reactor.Data`.
-
-### Constructors [#constructors_2]
-
-#### `DataPageCache` [#datapagecache]
-
-Creates a new DataPageCache.
-
-```csharp
-public DataPageCache(IDataSource<T> source, int blockSize = 50, int maxBlocks = 20)
-```
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `source` | [`IDataSource<T>`](/microsoft-ui-reactor/main/reference/data/IDataSource) |  | The data source to cache. |
-| `blockSize` | `int` | `50` | Number of items per block (page size). Default 50. |
-| `maxBlocks` | `int` | `20` | Maximum number of blocks to keep in cache. Default 20. |
-
-### Properties [#properties_2]
-
-#### `BlockSize` [#blocksize]
-
-Number of items per block.
-
-```csharp
-public int BlockSize  // get
-```
-
-#### `CachedBlockCount` [#cachedblockcount]
-
-Number of blocks currently in the cache.
-
-```csharp
-public int CachedBlockCount  // get
-```
-
-#### `CurrentState` [#currentstate]
-
-Gets the current sort/filter state. Changing this via [`DataPageCache.SetState`](#setstate) invalidates all cached blocks.
-
-```csharp
-public DataRequest CurrentState  // get
-```
-
-#### `MaxBlocks` [#maxblocks]
-
-Maximum number of blocks in cache before LRU eviction.
-
-```csharp
-public int MaxBlocks  // get
-```
-
-#### `TotalCount` [#totalcount_1]
-
-Total known row count from the last data source response.
-
-```csharp
-public int? TotalCount  // get
-```
-
-### Methods [#methods_1]
-
-#### `GetBlock` [#getblock]
-
-Get the block containing the given block index. Returns cached data immediately for loaded blocks, or initiates an async fetch for missing blocks and returns a loading placeholder.
-
-```csharp
-public CacheBlock<T> GetBlock(int blockIndex)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `blockIndex` | `int` |  |
-
-#### `GetBlockAsync` [#getblockasync]
-
-Get the block containing the given block index asynchronously. If the block is cached, returns immediately. Otherwise waits for the fetch.
-
-```csharp
-public ValueTask<CacheBlock<T>> GetBlockAsync(int blockIndex, CancellationToken cancellationToken = default)
-```
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `blockIndex` | `int` |  |  |
-| `cancellationToken` | `CancellationToken` | `default` |  |
-
-#### `GetBlockStatus` [#getblockstatus]
-
-Get the status of a block.
-
-```csharp
-public BlockStatus GetBlockStatus(int blockIndex)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `blockIndex` | `int` |  |
-
-#### `GetItem` [#getitem]
-
-Get the item at a specific row index, or default if not loaded. Triggers an async fetch for missing blocks.
-
-```csharp
-public T? GetItem(int rowIndex)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `rowIndex` | `int` |  |
-
-#### `Invalidate` [#invalidate]
-
-Invalidate all cached blocks (e.g., after sort/filter change).
-
-```csharp
-public void Invalidate()
-```
-
-#### `IsLoaded` [#isloaded]
-
-Check if a row index is loaded.
-
-```csharp
-public bool IsLoaded(int rowIndex)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `rowIndex` | `int` |  |
-
-#### `PeekItem` [#peekitem]
-
-Read-only peek: returns the item if its block is already loaded, or default if not. Does NOT trigger a fetch for missing blocks. Safe to call during a render pass.
-
-```csharp
-public T? PeekItem(int rowIndex)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `rowIndex` | `int` |  |
-
-#### `RequestBlock` [#requestblock]
-
-Request that a block be loaded if it isn't already cached or in-flight. The fetch is deferred via Task.Yield so it never runs synchronously in the caller's stack frame, but stays on the caller's thread (UI thread). Fires [`DataPageCache.BlockLoaded`](#blockloaded) on completion.
-
-```csharp
-public void RequestBlock(int blockIndex)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `blockIndex` | `int` |  |
-
-#### `SetState` [#setstate]
-
-Update the sort/filter state. Invalidates all cached blocks.
-
-```csharp
-public void SetState(DataRequest state)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `state` | [`DataRequest`](/microsoft-ui-reactor/main/reference/data/descriptors#datarequest) |  |
-
-### Events [#events]
-
-#### `BlockLoaded` [#blockloaded]
-
-Fires when a block finishes loading (success or failure).
-
-```csharp
-public event Action<int>? BlockLoaded
-```
-
 ## `InfiniteResource<TItem>` [#infiniteresourcetitem]
 
 Pull-model paginated result view. Each call-site of `UseInfiniteResource` owns a single [`InfiniteResource<TItem>`](#infiniteresourcetitem); virtualized controls call [`InfiniteResource.ItemAt`](#itemat) / [`InfiniteResource.EnsureRange`](#ensurerange) per row to drive fetches, and render `null` slots as placeholders.
@@ -377,9 +83,9 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 
 ### Remarks [#remarks]
 
-All mutating methods are UI-thread-affined. Internally the implementation shares a lock for structural mutations (page table, cursor, load state). Callers should not enumerate [`InfiniteResource.Items`](#items_2) from a background thread.
+All mutating methods are UI-thread-affined. Internally the implementation shares a lock for structural mutations (page table, cursor, load state). Callers should not enumerate [`InfiniteResource.Items`](#items_1) from a background thread.
 
-### Properties [#properties_3]
+### Properties [#properties_1]
 
 #### `EstimatedRemaining` [#estimatedremaining]
 
@@ -397,7 +103,7 @@ True iff the server has not yet reported `NextCursor == null`.
 public bool HasMore  // get
 ```
 
-#### `Items` [#items_2]
+#### `Items` [#items_1]
 
 Flat, virtualized view. Indices beyond loaded content are either null-placeholders (in-flight or about-to-fetch) or, past the known end, not returned.
 
@@ -413,7 +119,7 @@ Current load state — updated on every fetch lifecycle event.
 public LoadState LoadState  // get
 ```
 
-#### `TotalCount` [#totalcount_2]
+#### `TotalCount` [#totalcount_1]
 
 Total items as reported by the server, or null when unknown.
 
@@ -421,7 +127,7 @@ Total items as reported by the server, or null when unknown.
 public int? TotalCount  // get
 ```
 
-### Methods [#methods_2]
+### Methods [#methods]
 
 #### `EnsureRange` [#ensurerange]
 
@@ -462,7 +168,7 @@ public TItem? ItemAt(int index)
 
 #### `Refresh` [#refresh]
 
-Invalidate all cached pages and refetch from page 1. Preserves the current [`InfiniteResource.TotalCount`](#totalcount_2) — consumers that want to snapshot scroll state should do so inside their [`LoadState.Loading`](/microsoft-ui-reactor/main/reference/data/async-values#loadstateloading) render.
+Invalidate all cached pages and refetch from page 1. Preserves the current [`InfiniteResource.TotalCount`](#totalcount_1) — consumers that want to snapshot scroll state should do so inside their [`LoadState.Loading`](/microsoft-ui-reactor/main/reference/data/async-values#loadstateloading) render.
 
 ```csharp
 public void Refresh()
@@ -486,7 +192,7 @@ public sealed record InfiniteResourceOptions(int PageSize = 50, int? MaxLoadedPa
 
 Namespace: `Microsoft.UI.Reactor.Core`.
 
-### Constructors [#constructors_3]
+### Constructors [#constructors_1]
 
 #### `InfiniteResourceOptions` [#infiniteresourceoptions_1]
 
@@ -506,7 +212,7 @@ public InfiniteResourceOptions(int PageSize = 50, int? MaxLoadedPages = null, Ti
 | `CacheTime` | `TimeSpan?` | `null` | Retention after the last subscriber leaves; null uses five minutes. |
 | `CacheKeyPrefix` | `string?` | `null` | Overrides the prefix for page cache keys; null uses a prefix unique to this hook. Page keys still include the dependency hash, initial page size, and page index. Changing deps cancels in-flight page requests, resets the page set, and loads the first page for the new deps, even if the prefix is unchanged. |
 
-### Properties [#properties_4]
+### Properties [#properties_2]
 
 #### `CacheKeyPrefix` [#cachekeyprefix]
 
@@ -566,7 +272,7 @@ public sealed record Page<TItem, TCursor>(IReadOnlyList<TItem> Items, TCursor? N
 
 Namespace: `Microsoft.UI.Reactor.Core`.
 
-### Constructors [#constructors_4]
+### Constructors [#constructors_2]
 
 #### `Page` [#page]
 
@@ -584,9 +290,9 @@ public Page(IReadOnlyList<TItem> Items, TCursor? NextCursor, int? TotalCount = n
 | `NextCursor` | `TCursor?` |  | Cursor for the next page; null signals the end of the list. |
 | `TotalCount` | `int?` | `null` | Server-reported total (when known); enables stable virtualization. |
 
-### Properties [#properties_5]
+### Properties [#properties_3]
 
-#### `Items` [#items_3]
+#### `Items` [#items_2]
 
 The page payload.
 
@@ -602,7 +308,7 @@ Cursor for the next page; null signals the end of the list.
 public TCursor? NextCursor  // get, init
 ```
 
-#### `TotalCount` [#totalcount_3]
+#### `TotalCount` [#totalcount_2]
 
 Server-reported total (when known); enables stable virtualization.
 

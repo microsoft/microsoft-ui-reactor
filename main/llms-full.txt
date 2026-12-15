@@ -3608,7 +3608,6 @@ class DataSystemGroup : Component
 | `Column<T>` | Column descriptor + builder. |
 | `IDataSource<T>` | Pluggable data source abstraction. |
 | `ListDataSource<T>` | In-memory source with client-side sort/filter. |
-| `DataPageCache<T>` | Incremental paging cache. |
 
 Detail page: [Data System](/microsoft-ui-reactor/main/controls/data-system).
 
@@ -5543,9 +5542,10 @@ mutations and fires `DataChanged`.
 The `Capabilities` flag is the negotiation point. A source that returns
 `ServerSort | ServerFilter` tells the grid to *send* sort/filter through
 `DataRequest` and trust the page response; a source that returns `None`
-opts into the grid's client-side fallback path. Custom sources usually
-sit between the two — server sort, client search — and the grid honors
-each flag independently. See [async-resources](/microsoft-ui-reactor/main/guides/async-resources) for
+opts into the grid's client-side sort and filter. Custom sources usually
+sit between the two — server sort, client filter, say — and the grid
+honors each flag independently. Search is up to the source; the grid
+never searches rows itself. See [async-resources](/microsoft-ui-reactor/main/guides/async-resources) for
 the pattern that wraps a REST endpoint into an `IDataSource<T>`
 without leaking `HttpClient` into your components.
 
@@ -5824,8 +5824,8 @@ for an initial width, or let the grid auto-size.
 
 ## Incremental Paging [#incremental-paging]
 
-For large datasets, `DataPageCache<T>` loads data in blocks as the user
-scrolls. The grid shows placeholder rows for unloaded blocks:
+For large datasets, the grid loads rows a page at a time as the user
+scrolls. It shows placeholder rows for pages that haven't loaded yet:
 
 ```csharp
 class PagingDemo : Component
@@ -5844,7 +5844,7 @@ class PagingDemo : Component
 
         var columns = UseMemo(() => AutoColumns<Product>());
 
-        // DataPageCache loads 50-row blocks on demand, keeps 20 in LRU cache
+        // The grid loads a page of rows at a time as you scroll
         return DataGrid<Product>(source, columns).Height(400);
     }
 }
@@ -5852,18 +5852,30 @@ class PagingDemo : Component
 
 ![Incremental paging with block loading](/microsoft-ui-reactor/main/images/data-system/paging.png)
 
-The cache uses an LRU eviction policy — when `maxBlocks` is reached, the
-least-recently-accessed block is evicted. The `BlockLoaded` event fires
-when a block finishes loading, triggering a re-render for the affected rows.
+Paging runs through [`UseDataSource`](/microsoft-ui-reactor/main/guides/async-resources), which projects
+the source onto an `InfiniteResource<T>`. The page size is set once, when
+the grid mounts, from the row height, so the first page fills even a tall
+window. Pages next to the visible range are fetched ahead of the scroll.
+The grid keeps the 20 most recently used pages and drops older ones, which
+load again when they scroll back into view. A sort, filter, or search
+change starts again from the first page.
 
-`DataPageCache<T>` follows a pull model: the grid asks for a row index,
-the cache returns the loaded block or initiates the fetch and returns a
-`Loading` placeholder. This is the same paging shape Compose Paging 3
-uses, and it differs from the "fetch on scroll" pattern in
-[`VirtualList.onVisibleRangeChanged`](/microsoft-ui-reactor/main/controls/collections#lazy-loading) by
-keying off row index rather than scroll position. Use `DataPageCache<T>`
-when you want a count-known surface; use the visible-range callback
-when you want a count-unknown infinite feed.
+The source declares what it can do server-side. When the user sorts and
+the source lacks `ServerSort`, or filters and it lacks `ServerFilter`, the
+grid loads the rows in one request, at most
+`DataGridState<T>.MaxClientFallbackPageSize` of them (100,000 by
+default), and sorts or filters them itself. That request still carries
+whatever sort or filter the source can run. While the grid sorts or
+filters this way, it drops the search unless the source declares
+`ServerSearch`.
+
+This is a pull model: the grid asks for a row index, and an unloaded row
+reads as a placeholder while its page is fetched. It is the same paging
+shape Compose Paging 3 uses, and it differs from the "fetch on scroll"
+pattern in [`VirtualList.onVisibleRangeChanged`](/microsoft-ui-reactor/main/controls/collections#lazy-loading)
+by keying off row index rather than scroll position. The grid suits a
+count-known surface (a source that reports `TotalCount`); use the
+visible-range callback when you want a count-unknown infinite feed.
 
 ## Row Details [#row-details]
 
@@ -16032,9 +16044,9 @@ and initial `PageSize` match. Different page sizes use separate cache entries.
 
 ## Migrating from a DataPageCache-Style Cache [#migrating-from-a-datapagecache-style-cache]
 
-If you've rolled a block-cache over `IDataSource<T>` — the pre-Phase-3
-`DataPageCache<T>` is the canonical example — the replacement path is five
-mechanical steps:
+If you've rolled a block-cache over `IDataSource<T>` — Reactor's own
+`DataPageCache<T>`, removed in #1819, is the canonical example — the
+replacement path is five mechanical steps:
 
 1. **Swap the cache field for a hook call.** Replace the long-lived
    `DataPageCache<T>` instance with `var resource = UseDataSource(source, request, options);`.
@@ -16059,9 +16071,23 @@ mechanical steps:
    through `request` into the hook's deps. The hook cancels in-flight
    fetches, unsubscribes the old cache keys, and restarts on page 0.
 
-The `DataGrid<T>` built-in runs both code paths today, gated by
-`ReactorFeatureFlags.UseHookBasedPaging`. See
-[data-system.md](/microsoft-ui-reactor/main/controls/data-system) for the full DataGrid story.
+Two things a hand-rolled cache often did that the hook leaves to you:
+
+- **Client-side sort and filter.** If your cache loaded every row and
+  sorted or filtered them itself when the source lacked
+  `DataSourceCapabilities.ServerSort` or `ServerFilter`, do that in an
+  `IDataSource<T>` that wraps the real one and hand the wrapper to
+  `UseDataSource`.
+- **Refetch on returning to an earlier query.** Pages stay in the
+  `QueryCache` after the query moves on, so switching back to an earlier
+  sort serves its cached pages. If it should refetch, as a cache that
+  reloaded on every change did, give the hook a `CacheKeyPrefix` and call
+  `QueryCache.InvalidatePattern` with it when the request changes.
+
+`DataGrid<T>` pages this way, and does both: it sorts and filters on its
+side for a source that can't, and refetches whenever its sort, filter or
+search changes. See [data-system.md](/microsoft-ui-reactor/main/controls/data-system) for the full
+DataGrid story.
 
 > **Mutation overlay still lives on the caller.** The hook's page table is
 > server-sourced and immutable. Optimistic edits should be kept in your
@@ -53424,7 +53450,7 @@ public DataGridState(IDataSource<T> source, IReadOnlyList<FieldDescriptor> colum
 | `source` | [`IDataSource<T>`](/microsoft-ui-reactor/main/reference/data/IDataSource) |  | Data source feeding rows into the grid. |
 | `columns` | `IReadOnlyList<FieldDescriptor>` |  | Column descriptors defining accessor + editor + renderer per column. |
 | `selectionMode` | [`SelectionMode`](#selectionmode_1) |  | Single-row, multi-row, or no selection. |
-| `blockSize` | `int` | `0` | Page cache block size. When 0 (default), the cache uses its built-in default (50). Pass a viewport-derived value to ensure the first block fills the screen. |
+| `blockSize` | `int` | `0` | Page size for loading rows. When 0 (default), 50 rows per page. Pass a viewport-derived value to ensure the first page fills the screen. |
 
 ### Properties [#properties_1]
 
@@ -53568,14 +53594,6 @@ Set of currently hidden column names.
 public IReadOnlySet<string> HiddenColumns  // get
 ```
 
-#### `HookResource` [#hookresource]
-
-The hook-owned [`InfiniteResource<TItem>`](/microsoft-ui-reactor/main/reference/data/paging#infiniteresourcetitem) when running under `ReactorFeatureFlags.UseHookBasedPaging`, or null in legacy mode.
-
-```csharp
-public InfiniteResource<T>? HookResource  // get
-```
-
 #### `IsEditing` [#isediting_1]
 
 Whether a cell is currently in edit mode.
@@ -53586,7 +53604,7 @@ public bool IsEditing  // get
 
 #### `IsLoading` [#isloading]
 
-Whether data is currently being fetched.
+Whether the first page of data is being fetched.
 
 ```csharp
 public bool IsLoading  // get
@@ -53602,7 +53620,7 @@ public bool IsRowEditing  // get
 
 #### `ItemCount` [#itemcount]
 
-Total number of items in the data set. In paged mode, this is the total count from the data source (even if not all pages are loaded yet). The VirtualList uses this for the full scrollbar extent. Unloaded items render as placeholders.
+Total number of items in the data set: the total count from the data source, even if not all pages are loaded yet. The VirtualList uses this for the full scrollbar extent. Unloaded items render as placeholders.
 
 ```csharp
 public int ItemCount  // get
@@ -53610,7 +53628,7 @@ public int ItemCount  // get
 
 #### `LoadedItems` [#loadeditems]
 
-Currently loaded items. In paged mode, returns items from all loaded cache blocks plus any mutations overlay. Prefer GetItemAt for index-based access.
+Currently loaded items, with committed edits applied. Rows whose page hasn't loaded are skipped. Prefer GetItemAt for index-based access.
 
 ```csharp
 public IReadOnlyList<T> LoadedItems  // get
@@ -53618,26 +53636,18 @@ public IReadOnlyList<T> LoadedItems  // get
 
 #### `MaxClientFallbackPageSize` [#maxclientfallbackpagesize]
 
-Hard cap on the page size used for the client-fallback "load all rows" path. Apps mounting against a non-server-capable source that expect more rows should configure their backing store accordingly. TASK-097.
+Hard cap on the page size used for the client-fallback "load all rows" path: a source without [`DataSourceCapabilities.ServerSort`](/microsoft-ui-reactor/main/reference/data/enums#values) or [`DataSourceCapabilities.ServerFilter`](/microsoft-ui-reactor/main/reference/data/enums#values) has its rows loaded in one request of at most this many rows while a sort or filter it can't run is active, and sorted or filtered in memory. Apps mounting against such a source that expect more rows should configure their backing store accordingly. TASK-097.
 
 ```csharp
 public static int MaxClientFallbackPageSize  // get, set
 ```
 
-#### `PageCache` [#pagecache]
+#### `RowsResource` [#rowsresource]
 
-The underlying page cache, or null if using legacy eager loading.
-
-```csharp
-public DataPageCache<T>? PageCache  // get
-```
-
-#### `RowKeyCache` [#rowkeycache]
-
-Pre-computed row key strings (legacy — prefer GetRowKeyAt for paginated access).
+The [`InfiniteResource<TItem>`](/microsoft-ui-reactor/main/reference/data/paging#infiniteresourcetitem) the rows come from, loaded by [`DataGridState.LoadDataAsync`](#loaddataasync): its load state, total count and pages. Null until a load has started.
 
 ```csharp
-public string[] RowKeyCache  // get
+public InfiniteResource<T>? RowsResource  // get
 ```
 
 #### `SearchQuery` [#searchquery]
@@ -53682,7 +53692,7 @@ public IReadOnlyList<SortDescriptor> Sorts  // get
 
 #### `TotalCount` [#totalcount]
 
-Total item count from the data source.
+Total item count reported by the data source, or null until it reports one.
 
 ```csharp
 public int? TotalCount  // get
@@ -53874,7 +53884,7 @@ public void DismissCommitError(RowKey key)
 
 #### `EnsureRangeLoaded` [#ensurerangeloaded]
 
-Request that blocks covering the given row range be loaded. Prefetches one block before and one block after the visible range so that small scrolls don't hit loading placeholders.
+Request that the pages covering the given row range be loaded. Prefetches one page (the constructor's `blockSize` rows, or 50) before and after the range so that small scrolls don't hit loading placeholders. Pages load in the background; watch [`DataGridState.StateChanged`](#statechanged) for them to land.
 
 ```csharp
 public void EnsureRangeLoaded(int firstRow, int lastRow)
@@ -54024,7 +54034,7 @@ public FilterDescriptor? GetFilter(string field)
 
 #### `GetItemAt` [#getitemat]
 
-Get the item at a specific row index. Returns default(T) if the item's block hasn't been loaded yet. Does not trigger fetches — ItemCount is bounded to loaded items, so indices within range are always available.
+Get the item at a specific row index, with committed edits applied. Returns default(T) if the item's page hasn't been loaded yet. Does not trigger fetches.
 
 ```csharp
 public T? GetItemAt(int index)
@@ -54060,7 +54070,7 @@ public object? GetRowEditValue(string columnName)
 
 #### `GetRowIndex` [#getrowindex]
 
-Get the row index for a given row key, or -1 if not found. Searches the key cache (legacy mode) or scans loaded cache blocks (paged mode).
+Get the row index for a given row key, or -1 if not found. Searches committed edits, then the loaded rows.
 
 ```csharp
 public int GetRowIndex(RowKey key)
@@ -54232,7 +54242,7 @@ public bool IsSelected(RowKey key)
 
 #### `LoadDataAsync` [#loaddataasync]
 
-Load data from the source using current sort/filter state.
+Load the rows for the current sort, filter and search state.
 
 ```csharp
 public Task LoadDataAsync(CancellationToken cancellationToken = default)
@@ -54243,6 +54253,12 @@ public Task LoadDataAsync(CancellationToken cancellationToken = default)
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `cancellationToken` | `CancellationToken` | `default` |  |
+
+**Remarks**
+
+Fetches the first page and completes once it has loaded. If it fails, the task faults with the source's exception, and [`DataGridState.RowsResource`](#rowsresource) shows it as a [`LoadState.Error`](/microsoft-ui-reactor/main/reference/data/async-values#loadstateerror). Later pages load through [`DataGridState.EnsureRangeLoaded`](#ensurerangeloaded). Call it again after changing the sort, filter or search; a load that a newer one replaces completes without waiting for its rows.
+
+Rows come through the same [`InfiniteResource<TItem>`](/microsoft-ui-reactor/main/reference/data/paging#infiniteresourcetitem) machinery a rendered DataGrid uses, including the client-side sort and filter for a source that can't run them. Page completions run on the [`SynchronizationContext`](https://learn.microsoft.com/dotnet/api/system.threading.synchronizationcontext) this is called on, or inline when there is none.
 
 #### `MoveFocus` [#movefocus]
 
@@ -54362,24 +54378,6 @@ public void SetFocus(int rowIndex, int colIndex)
 | --- | --- | --- |
 | `rowIndex` | `int` |  |
 | `colIndex` | `int` |  |
-
-#### `SetHookResource` [#sethookresource]
-
-Attach (or replace) the hook-owned [`InfiniteResource<TItem>`](/microsoft-ui-reactor/main/reference/data/paging#infiniteresourcetitem) backing this grid's data. When attached, the legacy [`DataPageCache<T>`](/microsoft-ui-reactor/main/reference/data/paging#datapagecachet) path is bypassed — [`DataGridState.ItemCount`](#itemcount), [`DataGridState.GetItemAt`](#getitemat), [`DataGridState.GetRowKeyAt`](#getrowkeyat), and [`DataGridState.EnsureRangeLoaded`](#ensurerangeloaded) read from the resource.
-
-```csharp
-public void SetHookResource(InfiniteResource<T>? resource)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `resource` | [`InfiniteResource<T>?`](/microsoft-ui-reactor/main/reference/data/paging#infiniteresourcetitem) |  |
-
-**Remarks**
-
-Pass `null` to detach. Deps-change in the hook creates a new resource; call this each render so the latest reference is used. Re-attaching the same reference is a no-op.
 
 #### `SetSearchQuery` [#setsearchquery]
 
@@ -59324,95 +59322,6 @@ Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/pag
 
 **Learn more:** [Async Resources](/microsoft-ui-reactor/main/guides/async-resources), [Data System](/microsoft-ui-reactor/main/controls/data-system)
 
-## `BlockStatus` [#blockstatus]
-
-Status of a cached block.
-
-```csharp
-public enum BlockStatus
-```
-
-Namespace: `Microsoft.UI.Reactor.Data`.
-
-### Values [#values]
-
-| Name | Value | Description |
-| --- | --- | --- |
-| `Loading` | `0` | Block is currently being loaded from the data source. |
-| `Loaded` | `1` | Block data is available. |
-| `Failed` | `2` | Block load failed. |
-
-## `CacheBlock<T>` [#cacheblockt]
-
-A cached block of data from a paged data source.
-
-```csharp
-public record CacheBlock<T>(int BlockIndex, IReadOnlyList<T> Items, BlockStatus Status, string? Error = null)
-```
-
-Namespace: `Microsoft.UI.Reactor.Data`.
-
-### Constructors [#constructors]
-
-#### `CacheBlock` [#cacheblock]
-
-A cached block of data from a paged data source.
-
-```csharp
-public CacheBlock(int BlockIndex, IReadOnlyList<T> Items, BlockStatus Status, string? Error = null)
-```
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `BlockIndex` | `int` |  |  |
-| `Items` | `IReadOnlyList<T>` |  |  |
-| `Status` | [`BlockStatus`](#blockstatus) |  |  |
-| `Error` | `string?` | `null` |  |
-
-### Properties [#properties]
-
-#### `BlockIndex` [#blockindex]
-
-```csharp
-public int BlockIndex  // get, init
-```
-
-#### `Error` [#error]
-
-```csharp
-public string? Error  // get, init
-```
-
-#### `Items` [#items]
-
-```csharp
-public IReadOnlyList<T> Items  // get, init
-```
-
-#### `Status` [#status]
-
-```csharp
-public BlockStatus Status  // get, init
-```
-
-### Methods [#methods]
-
-#### `LoadingBlock` [#loadingblock]
-
-Empty loading placeholder block.
-
-```csharp
-public static CacheBlock<T> LoadingBlock(int index)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `index` | `int` |  |
-
 ## `DataPage<T>` [#datapaget]
 
 A page of data from a data source.
@@ -59429,7 +59338,7 @@ Namespace: `Microsoft.UI.Reactor.Data`.
 | --- | --- |
 | `T` | The item type. |
 
-### Constructors [#constructors_1]
+### Constructors [#constructors]
 
 #### `DataPage` [#datapage]
 
@@ -59453,7 +59362,7 @@ public DataPage(IReadOnlyList<T> Items, string? ContinuationToken = null, int? T
 | --- | --- |
 | `T` | The item type. |
 
-### Properties [#properties_1]
+### Properties [#properties]
 
 #### `ContinuationToken` [#continuationtoken]
 
@@ -59463,7 +59372,7 @@ Token for fetching the next page. Null means this is the last page.
 public string? ContinuationToken  // get, init
 ```
 
-#### `Items` [#items_1]
+#### `Items` [#items]
 
 The items in this page.
 
@@ -59479,211 +59388,6 @@ Total number of items matching the current filters (if the source supports count
 public int? TotalCount  // get, init
 ```
 
-## `DataPageCache<T>` [#datapagecachet]
-
-Caches pages of data from IDataSource, keyed by sort/filter state + page index. Evicts blocks outside the viewport via LRU when max capacity is reached.
-
-Follows a pull model (matching Compose Paging 3): accessing a row index that falls in an unloaded block triggers the fetch. The virtualizer tells the cache which blocks are needed; the cache returns immediately for loaded blocks and initiates async loads for missing ones.
-
-```csharp
-public class DataPageCache<T>
-```
-
-Namespace: `Microsoft.UI.Reactor.Data`.
-
-### Constructors [#constructors_2]
-
-#### `DataPageCache` [#datapagecache]
-
-Creates a new DataPageCache.
-
-```csharp
-public DataPageCache(IDataSource<T> source, int blockSize = 50, int maxBlocks = 20)
-```
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `source` | [`IDataSource<T>`](/microsoft-ui-reactor/main/reference/data/IDataSource) |  | The data source to cache. |
-| `blockSize` | `int` | `50` | Number of items per block (page size). Default 50. |
-| `maxBlocks` | `int` | `20` | Maximum number of blocks to keep in cache. Default 20. |
-
-### Properties [#properties_2]
-
-#### `BlockSize` [#blocksize]
-
-Number of items per block.
-
-```csharp
-public int BlockSize  // get
-```
-
-#### `CachedBlockCount` [#cachedblockcount]
-
-Number of blocks currently in the cache.
-
-```csharp
-public int CachedBlockCount  // get
-```
-
-#### `CurrentState` [#currentstate]
-
-Gets the current sort/filter state. Changing this via [`DataPageCache.SetState`](#setstate) invalidates all cached blocks.
-
-```csharp
-public DataRequest CurrentState  // get
-```
-
-#### `MaxBlocks` [#maxblocks]
-
-Maximum number of blocks in cache before LRU eviction.
-
-```csharp
-public int MaxBlocks  // get
-```
-
-#### `TotalCount` [#totalcount_1]
-
-Total known row count from the last data source response.
-
-```csharp
-public int? TotalCount  // get
-```
-
-### Methods [#methods_1]
-
-#### `GetBlock` [#getblock]
-
-Get the block containing the given block index. Returns cached data immediately for loaded blocks, or initiates an async fetch for missing blocks and returns a loading placeholder.
-
-```csharp
-public CacheBlock<T> GetBlock(int blockIndex)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `blockIndex` | `int` |  |
-
-#### `GetBlockAsync` [#getblockasync]
-
-Get the block containing the given block index asynchronously. If the block is cached, returns immediately. Otherwise waits for the fetch.
-
-```csharp
-public ValueTask<CacheBlock<T>> GetBlockAsync(int blockIndex, CancellationToken cancellationToken = default)
-```
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `blockIndex` | `int` |  |  |
-| `cancellationToken` | `CancellationToken` | `default` |  |
-
-#### `GetBlockStatus` [#getblockstatus]
-
-Get the status of a block.
-
-```csharp
-public BlockStatus GetBlockStatus(int blockIndex)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `blockIndex` | `int` |  |
-
-#### `GetItem` [#getitem]
-
-Get the item at a specific row index, or default if not loaded. Triggers an async fetch for missing blocks.
-
-```csharp
-public T? GetItem(int rowIndex)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `rowIndex` | `int` |  |
-
-#### `Invalidate` [#invalidate]
-
-Invalidate all cached blocks (e.g., after sort/filter change).
-
-```csharp
-public void Invalidate()
-```
-
-#### `IsLoaded` [#isloaded]
-
-Check if a row index is loaded.
-
-```csharp
-public bool IsLoaded(int rowIndex)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `rowIndex` | `int` |  |
-
-#### `PeekItem` [#peekitem]
-
-Read-only peek: returns the item if its block is already loaded, or default if not. Does NOT trigger a fetch for missing blocks. Safe to call during a render pass.
-
-```csharp
-public T? PeekItem(int rowIndex)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `rowIndex` | `int` |  |
-
-#### `RequestBlock` [#requestblock]
-
-Request that a block be loaded if it isn't already cached or in-flight. The fetch is deferred via Task.Yield so it never runs synchronously in the caller's stack frame, but stays on the caller's thread (UI thread). Fires [`DataPageCache.BlockLoaded`](#blockloaded) on completion.
-
-```csharp
-public void RequestBlock(int blockIndex)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `blockIndex` | `int` |  |
-
-#### `SetState` [#setstate]
-
-Update the sort/filter state. Invalidates all cached blocks.
-
-```csharp
-public void SetState(DataRequest state)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `state` | [`DataRequest`](/microsoft-ui-reactor/main/reference/data/descriptors#datarequest) |  |
-
-### Events [#events]
-
-#### `BlockLoaded` [#blockloaded]
-
-Fires when a block finishes loading (success or failure).
-
-```csharp
-public event Action<int>? BlockLoaded
-```
-
 ## `InfiniteResource<TItem>` [#infiniteresourcetitem]
 
 Pull-model paginated result view. Each call-site of `UseInfiniteResource` owns a single [`InfiniteResource<TItem>`](#infiniteresourcetitem); virtualized controls call [`InfiniteResource.ItemAt`](#itemat) / [`InfiniteResource.EnsureRange`](#ensurerange) per row to drive fetches, and render `null` slots as placeholders.
@@ -59696,9 +59400,9 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 
 ### Remarks [#remarks]
 
-All mutating methods are UI-thread-affined. Internally the implementation shares a lock for structural mutations (page table, cursor, load state). Callers should not enumerate [`InfiniteResource.Items`](#items_2) from a background thread.
+All mutating methods are UI-thread-affined. Internally the implementation shares a lock for structural mutations (page table, cursor, load state). Callers should not enumerate [`InfiniteResource.Items`](#items_1) from a background thread.
 
-### Properties [#properties_3]
+### Properties [#properties_1]
 
 #### `EstimatedRemaining` [#estimatedremaining]
 
@@ -59716,7 +59420,7 @@ True iff the server has not yet reported `NextCursor == null`.
 public bool HasMore  // get
 ```
 
-#### `Items` [#items_2]
+#### `Items` [#items_1]
 
 Flat, virtualized view. Indices beyond loaded content are either null-placeholders (in-flight or about-to-fetch) or, past the known end, not returned.
 
@@ -59732,7 +59436,7 @@ Current load state — updated on every fetch lifecycle event.
 public LoadState LoadState  // get
 ```
 
-#### `TotalCount` [#totalcount_2]
+#### `TotalCount` [#totalcount_1]
 
 Total items as reported by the server, or null when unknown.
 
@@ -59740,7 +59444,7 @@ Total items as reported by the server, or null when unknown.
 public int? TotalCount  // get
 ```
 
-### Methods [#methods_2]
+### Methods [#methods]
 
 #### `EnsureRange` [#ensurerange]
 
@@ -59781,7 +59485,7 @@ public TItem? ItemAt(int index)
 
 #### `Refresh` [#refresh]
 
-Invalidate all cached pages and refetch from page 1. Preserves the current [`InfiniteResource.TotalCount`](#totalcount_2) — consumers that want to snapshot scroll state should do so inside their [`LoadState.Loading`](/microsoft-ui-reactor/main/reference/data/async-values#loadstateloading) render.
+Invalidate all cached pages and refetch from page 1. Preserves the current [`InfiniteResource.TotalCount`](#totalcount_1) — consumers that want to snapshot scroll state should do so inside their [`LoadState.Loading`](/microsoft-ui-reactor/main/reference/data/async-values#loadstateloading) render.
 
 ```csharp
 public void Refresh()
@@ -59805,7 +59509,7 @@ public sealed record InfiniteResourceOptions(int PageSize = 50, int? MaxLoadedPa
 
 Namespace: `Microsoft.UI.Reactor.Core`.
 
-### Constructors [#constructors_3]
+### Constructors [#constructors_1]
 
 #### `InfiniteResourceOptions` [#infiniteresourceoptions_1]
 
@@ -59825,7 +59529,7 @@ public InfiniteResourceOptions(int PageSize = 50, int? MaxLoadedPages = null, Ti
 | `CacheTime` | `TimeSpan?` | `null` | Retention after the last subscriber leaves; null uses five minutes. |
 | `CacheKeyPrefix` | `string?` | `null` | Overrides the prefix for page cache keys; null uses a prefix unique to this hook. Page keys still include the dependency hash, initial page size, and page index. Changing deps cancels in-flight page requests, resets the page set, and loads the first page for the new deps, even if the prefix is unchanged. |
 
-### Properties [#properties_4]
+### Properties [#properties_2]
 
 #### `CacheKeyPrefix` [#cachekeyprefix]
 
@@ -59885,7 +59589,7 @@ public sealed record Page<TItem, TCursor>(IReadOnlyList<TItem> Items, TCursor? N
 
 Namespace: `Microsoft.UI.Reactor.Core`.
 
-### Constructors [#constructors_4]
+### Constructors [#constructors_2]
 
 #### `Page` [#page]
 
@@ -59903,9 +59607,9 @@ public Page(IReadOnlyList<TItem> Items, TCursor? NextCursor, int? TotalCount = n
 | `NextCursor` | `TCursor?` |  | Cursor for the next page; null signals the end of the list. |
 | `TotalCount` | `int?` | `null` | Server-reported total (when known); enables stable virtualization. |
 
-### Properties [#properties_5]
+### Properties [#properties_3]
 
-#### `Items` [#items_3]
+#### `Items` [#items_2]
 
 The page payload.
 
@@ -59921,7 +59625,7 @@ Cursor for the next page; null signals the end of the list.
 public TCursor? NextCursor  // get, init
 ```
 
-#### `TotalCount` [#totalcount_3]
+#### `TotalCount` [#totalcount_2]
 
 Server-reported total (when known); enables stable virtualization.
 
@@ -71622,18 +71326,6 @@ public static bool HighlightReconcileChanges  // get, set
 **Remarks**
 
 Default: `false`. Intended for interactive debugging sessions. When off, the reconciler skips all collection work so there is zero overhead.
-
-### `UseHookBasedPaging` [#usehookbasedpaging]
-
-When true, `DataGridComponent` reads paged data through `UseInfiniteResource` / `UseDataSource` instead of the legacy `DataPageCache`. Part of the Phase-3 migration in `docs/specs/020-async-resources-design.md` §11.
-
-```csharp
-public static bool UseHookBasedPaging  // get, set
-```
-
-**Remarks**
-
-Default: `false`. The hook-based path is covered by `DataGridParityFixtures` but is not yet the default for consumers with custom `IDataSource` implementations.
 
 ### `WarnLayoutFootguns` [#warnlayoutfootguns]
 

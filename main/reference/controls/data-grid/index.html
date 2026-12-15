@@ -324,7 +324,7 @@
 <td><code>blockSize</code></td>
 <td><code>int</code></td>
 <td><code>0</code></td>
-<td>Page cache block size. When 0 (default), the cache uses its built-in default (50). Pass a viewport-derived value to ensure the first block fills the screen.</td>
+<td>Page size for loading rows. When 0 (default), 50 rows per page. Pass a viewport-derived value to ensure the first page fills the screen.</td>
 </tr>
 </tbody>
 </table></div>
@@ -382,33 +382,27 @@
 <h4 id="hiddencolumns"><a class="blume-heading-anchor" href="#hiddencolumns"><code>HiddenColumns</code></a></h4>
 <p>Set of currently hidden column names.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> IReadOnlySet</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&lt;</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">string</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&gt;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> HiddenColumns  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get</span></span></code></pre>
-<h4 id="hookresource"><a class="blume-heading-anchor" href="#hookresource"><code>HookResource</code></a></h4>
-<p>The hook-owned <a href="/microsoft-ui-reactor/main/reference/data/paging#infiniteresourcetitem"><code>InfiniteResource&lt;TItem&gt;</code></a> when running under <code>ReactorFeatureFlags.UseHookBasedPaging</code>, or null in legacy mode.</p>
-<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> InfiniteResource</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&lt;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">T</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&gt;?</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> HookResource  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get</span></span></code></pre>
 <h4 id="isediting_1"><a class="blume-heading-anchor" href="#isediting_1"><code>IsEditing</code></a></h4>
 <p>Whether a cell is currently in edit mode.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> bool</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> IsEditing  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get</span></span></code></pre>
 <h4 id="isloading"><a class="blume-heading-anchor" href="#isloading"><code>IsLoading</code></a></h4>
-<p>Whether data is currently being fetched.</p>
+<p>Whether the first page of data is being fetched.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> bool</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> IsLoading  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get</span></span></code></pre>
 <h4 id="isrowediting"><a class="blume-heading-anchor" href="#isrowediting"><code>IsRowEditing</code></a></h4>
 <p>Whether the entire row is in edit mode (vs single cell).</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> bool</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> IsRowEditing  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get</span></span></code></pre>
 <h4 id="itemcount"><a class="blume-heading-anchor" href="#itemcount"><code>ItemCount</code></a></h4>
-<p>Total number of items in the data set. In paged mode, this is the total count from the data source (even if not all pages are loaded yet). The VirtualList uses this for the full scrollbar extent. Unloaded items render as placeholders.</p>
+<p>Total number of items in the data set: the total count from the data source, even if not all pages are loaded yet. The VirtualList uses this for the full scrollbar extent. Unloaded items render as placeholders.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> int</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ItemCount  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get</span></span></code></pre>
 <h4 id="loadeditems"><a class="blume-heading-anchor" href="#loadeditems"><code>LoadedItems</code></a></h4>
-<p>Currently loaded items. In paged mode, returns items from all loaded cache blocks plus any mutations overlay. Prefer GetItemAt for index-based access.</p>
+<p>Currently loaded items, with committed edits applied. Rows whose page hasn’t loaded are skipped. Prefer GetItemAt for index-based access.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> IReadOnlyList</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&lt;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">T</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&gt;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> LoadedItems  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get</span></span></code></pre>
 <h4 id="maxclientfallbackpagesize"><a class="blume-heading-anchor" href="#maxclientfallbackpagesize"><code>MaxClientFallbackPageSize</code></a></h4>
-<p>Hard cap on the page size used for the client-fallback “load all rows” path. Apps mounting against a non-server-capable source that expect more rows should configure their backing store accordingly. TASK-097.</p>
+<p>Hard cap on the page size used for the client-fallback “load all rows” path: a source without <a href="/microsoft-ui-reactor/main/reference/data/enums#values"><code>DataSourceCapabilities.ServerSort</code></a> or <a href="/microsoft-ui-reactor/main/reference/data/enums#values"><code>DataSourceCapabilities.ServerFilter</code></a> has its rows loaded in one request of at most this many rows while a sort or filter it can’t run is active, and sorted or filtered in memory. Apps mounting against such a source that expect more rows should configure their backing store accordingly. TASK-097.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> static</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> int</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> MaxClientFallbackPageSize  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get, set</span></span></code></pre>
-<h4 id="pagecache"><a class="blume-heading-anchor" href="#pagecache"><code>PageCache</code></a></h4>
-<p>The underlying page cache, or null if using legacy eager loading.</p>
-<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> DataPageCache</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&lt;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">T</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&gt;?</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> PageCache  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get</span></span></code></pre>
-<h4 id="rowkeycache"><a class="blume-heading-anchor" href="#rowkeycache"><code>RowKeyCache</code></a></h4>
-<p>Pre-computed row key strings (legacy — prefer GetRowKeyAt for paginated access).</p>
-<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> string</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">[] RowKeyCache  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get</span></span></code></pre>
+<h4 id="rowsresource"><a class="blume-heading-anchor" href="#rowsresource"><code>RowsResource</code></a></h4>
+<p>The <a href="/microsoft-ui-reactor/main/reference/data/paging#infiniteresourcetitem"><code>InfiniteResource&lt;TItem&gt;</code></a> the rows come from, loaded by <a href="#loaddataasync"><code>DataGridState.LoadDataAsync</code></a>: its load state, total count and pages. Null until a load has started.</p>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> InfiniteResource</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&lt;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">T</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&gt;?</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> RowsResource  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get</span></span></code></pre>
 <h4 id="searchquery"><a class="blume-heading-anchor" href="#searchquery"><code>SearchQuery</code></a></h4>
 <p>Current text search query.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> string</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">?</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> SearchQuery  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get</span></span></code></pre>
@@ -425,7 +419,7 @@
 <p>Current sort descriptors (ordered by priority).</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> IReadOnlyList</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&lt;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">SortDescriptor</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&gt;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> Sorts  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get</span></span></code></pre>
 <h4 id="totalcount"><a class="blume-heading-anchor" href="#totalcount"><code>TotalCount</code></a></h4>
-<p>Total item count from the data source.</p>
+<p>Total item count reported by the data source, or null until it reports one.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> int?</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> TotalCount  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get</span></span></code></pre>
 <h3 id="methods_2"><a class="blume-heading-anchor" href="#methods_2">Methods</a></h3>
 <h4 id="beginasynccommit"><a class="blume-heading-anchor" href="#beginasynccommit"><code>BeginAsyncCommit</code></a></h4>
@@ -610,7 +604,7 @@
 </tbody>
 </table></div>
 <h4 id="ensurerangeloaded"><a class="blume-heading-anchor" href="#ensurerangeloaded"><code>EnsureRangeLoaded</code></a></h4>
-<p>Request that blocks covering the given row range be loaded. Prefetches one block before and one block after the visible range so that small scrolls don’t hit loading placeholders.</p>
+<p>Request that the pages covering the given row range be loaded. Prefetches one page (the constructor’s <code>blockSize</code> rows, or 50) before and after the range so that small scrolls don’t hit loading placeholders. Pages load in the background; watch <a href="#statechanged"><code>DataGridState.StateChanged</code></a> for them to land.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> void</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> EnsureRangeLoaded</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> firstRow</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> lastRow</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>
 <p><strong>Parameters</strong></p>
 <div class="blume-table-scroll" tabindex="0"><table>
@@ -765,7 +759,7 @@
 </tbody>
 </table></div>
 <h4 id="getitemat"><a class="blume-heading-anchor" href="#getitemat"><code>GetItemAt</code></a></h4>
-<p>Get the item at a specific row index. Returns default(T) if the item’s block hasn’t been loaded yet. Does not trigger fetches — ItemCount is bounded to loaded items, so indices within range are always available.</p>
+<p>Get the item at a specific row index, with committed edits applied. Returns default(T) if the item’s page hasn’t been loaded yet. Does not trigger fetches.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> T</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">? </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">GetItemAt</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> index</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>
 <p><strong>Parameters</strong></p>
 <div class="blume-table-scroll" tabindex="0"><table>
@@ -808,7 +802,7 @@
 </tbody>
 </table></div>
 <h4 id="getrowindex"><a class="blume-heading-anchor" href="#getrowindex"><code>GetRowIndex</code></a></h4>
-<p>Get the row index for a given row key, or -1 if not found. Searches the key cache (legacy mode) or scans loaded cache blocks (paged mode).</p>
+<p>Get the row index for a given row key, or -1 if not found. Searches committed edits, then the loaded rows.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> int</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> GetRowIndex</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">RowKey</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> key</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>
 <p><strong>Parameters</strong></p>
 <div class="blume-table-scroll" tabindex="0"><table>
@@ -1073,7 +1067,7 @@
 </tbody>
 </table></div>
 <h4 id="loaddataasync"><a class="blume-heading-anchor" href="#loaddataasync"><code>LoadDataAsync</code></a></h4>
-<p>Load data from the source using current sort/filter state.</p>
+<p>Load the rows for the current sort, filter and search state.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Task</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> LoadDataAsync</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">CancellationToken</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> cancellationToken</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> default</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>
 <p><strong>Parameters</strong></p>
 <div class="blume-table-scroll" tabindex="0"><table>
@@ -1094,6 +1088,9 @@
 </tr>
 </tbody>
 </table></div>
+<p><strong>Remarks</strong></p>
+<p>Fetches the first page and completes once it has loaded. If it fails, the task faults with the source’s exception, and <a href="#rowsresource"><code>DataGridState.RowsResource</code></a> shows it as a <a href="/microsoft-ui-reactor/main/reference/data/async-values#loadstateerror"><code>LoadState.Error</code></a>. Later pages load through <a href="#ensurerangeloaded"><code>DataGridState.EnsureRangeLoaded</code></a>. Call it again after changing the sort, filter or search; a load that a newer one replaces completes without waiting for its rows.</p>
+<p>Rows come through the same <a href="/microsoft-ui-reactor/main/reference/data/paging#infiniteresourcetitem"><code>InfiniteResource&lt;TItem&gt;</code></a> machinery a rendered DataGrid uses, including the client-side sort and filter for a source that can’t run them. Page completions run on the <a href="https://learn.microsoft.com/dotnet/api/system.threading.synchronizationcontext"><code>SynchronizationContext</code></a> this is called on, or inline when there is none.</p>
 <h4 id="movefocus"><a class="blume-heading-anchor" href="#movefocus"><code>MoveFocus</code></a></h4>
 <p>Move focus by a delta. Used for arrow key navigation.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> void</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> MoveFocus</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> rowDelta</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> colDelta</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>
@@ -1289,28 +1286,6 @@
 </tr>
 </tbody>
 </table></div>
-<h4 id="sethookresource"><a class="blume-heading-anchor" href="#sethookresource"><code>SetHookResource</code></a></h4>
-<p>Attach (or replace) the hook-owned <a href="/microsoft-ui-reactor/main/reference/data/paging#infiniteresourcetitem"><code>InfiniteResource&lt;TItem&gt;</code></a> backing this grid’s data. When attached, the legacy <a href="/microsoft-ui-reactor/main/reference/data/paging#datapagecachet"><code>DataPageCache&lt;T&gt;</code></a> path is bypassed — <a href="#itemcount"><code>DataGridState.ItemCount</code></a>, <a href="#getitemat"><code>DataGridState.GetItemAt</code></a>, <a href="#getrowkeyat"><code>DataGridState.GetRowKeyAt</code></a>, and <a href="#ensurerangeloaded"><code>DataGridState.EnsureRangeLoaded</code></a> read from the resource.</p>
-<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> void</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> SetHookResource</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">InfiniteResource</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&lt;</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">T</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&gt;? </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">resource</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>
-<p><strong>Parameters</strong></p>
-<div class="blume-table-scroll" tabindex="0"><table>
-<thead>
-<tr>
-<th>Name</th>
-<th>Type</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>resource</code></td>
-<td><a href="/microsoft-ui-reactor/main/reference/data/paging#infiniteresourcetitem"><code>InfiniteResource&lt;T&gt;?</code></a></td>
-<td></td>
-</tr>
-</tbody>
-</table></div>
-<p><strong>Remarks</strong></p>
-<p>Pass <code>null</code> to detach. Deps-change in the hook creates a new resource; call this each render so the latest reference is used. Re-attaching the same reference is a no-op.</p>
 <h4 id="setsearchquery"><a class="blume-heading-anchor" href="#setsearchquery"><code>SetSearchQuery</code></a></h4>
 <p>Set the text search query. Triggers a state change for data reload.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> void</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> SetSearchQuery</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">string</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">? </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">query</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>

@@ -114,9 +114,10 @@ mutations and fires <code>DataChanged</code>.</p>
 <p>The <code>Capabilities</code> flag is the negotiation point. A source that returns
 <code>ServerSort | ServerFilter</code> tells the grid to <em>send</em> sort/filter through
 <code>DataRequest</code> and trust the page response; a source that returns <code>None</code>
-opts into the grid’s client-side fallback path. Custom sources usually
-sit between the two — server sort, client search — and the grid honors
-each flag independently. See <a href="/microsoft-ui-reactor/main/guides/async-resources">async-resources</a> for
+opts into the grid’s client-side sort and filter. Custom sources usually
+sit between the two — server sort, client filter, say — and the grid
+honors each flag independently. Search is up to the source; the grid
+never searches rows itself. See <a href="/microsoft-ui-reactor/main/guides/async-resources">async-resources</a> for
 the pattern that wraps a REST endpoint into an <code>IDataSource&lt;T&gt;</code>
 without leaking <code>HttpClient</code> into your components.</p>
 <h2 id="defining-columns"><a class="blume-heading-anchor" href="#defining-columns">Defining Columns</a></h2>
@@ -387,8 +388,8 @@ Column state (widths, order, visibility, pinning) is managed by
 visible during horizontal scrolling. Set <code>width</code> in the column definition
 for an initial width, or let the grid auto-size.</p>
 <h2 id="incremental-paging"><a class="blume-heading-anchor" href="#incremental-paging">Incremental Paging</a></h2>
-<p>For large datasets, <code>DataPageCache&lt;T&gt;</code> loads data in blocks as the user
-scrolls. The grid shows placeholder rows for unloaded blocks:</p>
+<p>For large datasets, the grid loads rows a page at a time as the user
+scrolls. It shows placeholder rows for pages that haven’t loaded yet:</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">class</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> PagingDemo</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> : </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Component</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span></span>
 <span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> override</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Element</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Render</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">()</span></span>
@@ -405,22 +406,33 @@ scrolls. The grid shows placeholder rows for unloaded blocks:</p>
 <span class="line"></span>
 <span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">        var</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> columns</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> UseMemo</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(() </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=&gt;</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> AutoColumns</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&lt;</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Product</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&gt;());</span></span>
 <span class="line"></span>
-<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">        // DataPageCache loads 50-row blocks on demand, keeps 20 in LRU cache</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">        // The grid loads a page of rows at a time as you scroll</span></span>
 <span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">        return</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> DataGrid</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&lt;</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Product</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&gt;(source, columns).</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Height</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">400</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">);</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    }</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
 <p><img src="/microsoft-ui-reactor/main/images/data-system/paging.png" alt="Incremental paging with block loading"></p>
-<p>The cache uses an LRU eviction policy — when <code>maxBlocks</code> is reached, the
-least-recently-accessed block is evicted. The <code>BlockLoaded</code> event fires
-when a block finishes loading, triggering a re-render for the affected rows.</p>
-<p><code>DataPageCache&lt;T&gt;</code> follows a pull model: the grid asks for a row index,
-the cache returns the loaded block or initiates the fetch and returns a
-<code>Loading</code> placeholder. This is the same paging shape Compose Paging 3
-uses, and it differs from the “fetch on scroll” pattern in
-<a href="/microsoft-ui-reactor/main/controls/collections#lazy-loading"><code>VirtualList.onVisibleRangeChanged</code></a> by
-keying off row index rather than scroll position. Use <code>DataPageCache&lt;T&gt;</code>
-when you want a count-known surface; use the visible-range callback
-when you want a count-unknown infinite feed.</p>
+<p>Paging runs through <a href="/microsoft-ui-reactor/main/guides/async-resources"><code>UseDataSource</code></a>, which projects
+the source onto an <code>InfiniteResource&lt;T&gt;</code>. The page size is set once, when
+the grid mounts, from the row height, so the first page fills even a tall
+window. Pages next to the visible range are fetched ahead of the scroll.
+The grid keeps the 20 most recently used pages and drops older ones, which
+load again when they scroll back into view. A sort, filter, or search
+change starts again from the first page.</p>
+<p>The source declares what it can do server-side. When the user sorts and
+the source lacks <code>ServerSort</code>, or filters and it lacks <code>ServerFilter</code>, the
+grid loads the rows in one request, at most
+<code>DataGridState&lt;T&gt;.MaxClientFallbackPageSize</code> of them (100,000 by
+default), and sorts or filters them itself. That request still carries
+whatever sort or filter the source can run. While the grid sorts or
+filters this way, it drops the search unless the source declares
+<code>ServerSearch</code>.</p>
+<p>This is a pull model: the grid asks for a row index, and an unloaded row
+reads as a placeholder while its page is fetched. It is the same paging
+shape Compose Paging 3 uses, and it differs from the “fetch on scroll”
+pattern in <a href="/microsoft-ui-reactor/main/controls/collections#lazy-loading"><code>VirtualList.onVisibleRangeChanged</code></a>
+by keying off row index rather than scroll position. The grid suits a
+count-known surface (a source that reports <code>TotalCount</code>); use the
+visible-range callback when you want a count-unknown infinite feed.</p>
 <h2 id="row-details"><a class="blume-heading-anchor" href="#row-details">Row Details</a></h2>
 <p>Expand individual rows to show additional detail content. Pass a
 <code>rowDetailTemplate</code> to render expandable content below each row:</p>

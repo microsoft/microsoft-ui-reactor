@@ -221,9 +221,9 @@ clears the page table, and refetches page 0. Retry after error is
 <p>Hooks sharing a <code>CacheKeyPrefix</code> can reuse cached pages when their dependencies
 and initial <code>PageSize</code> match. Different page sizes use separate cache entries.</p>
 <h2 id="migrating-from-a-datapagecache-style-cache"><a class="blume-heading-anchor" href="#migrating-from-a-datapagecache-style-cache">Migrating from a DataPageCache-Style Cache</a></h2>
-<p>If you’ve rolled a block-cache over <code>IDataSource&lt;T&gt;</code> — the pre-Phase-3
-<code>DataPageCache&lt;T&gt;</code> is the canonical example — the replacement path is five
-mechanical steps:</p>
+<p>If you’ve rolled a block-cache over <code>IDataSource&lt;T&gt;</code> — Reactor’s own
+<code>DataPageCache&lt;T&gt;</code>, removed in #1819, is the canonical example — the
+replacement path is five mechanical steps:</p>
 <ol>
 <li><strong>Swap the cache field for a hook call.</strong> Replace the long-lived
 <code>DataPageCache&lt;T&gt;</code> instance with <code>var resource = UseDataSource(source, request, options);</code>.
@@ -248,9 +248,23 @@ The hook dedups in-flight fetches.</li>
 through <code>request</code> into the hook’s deps. The hook cancels in-flight
 fetches, unsubscribes the old cache keys, and restarts on page 0.</li>
 </ol>
-<p>The <code>DataGrid&lt;T&gt;</code> built-in runs both code paths today, gated by
-<code>ReactorFeatureFlags.UseHookBasedPaging</code>. See
-<a href="/microsoft-ui-reactor/main/controls/data-system">data-system.md</a> for the full DataGrid story.</p>
+<p>Two things a hand-rolled cache often did that the hook leaves to you:</p>
+<ul>
+<li><strong>Client-side sort and filter.</strong> If your cache loaded every row and
+sorted or filtered them itself when the source lacked
+<code>DataSourceCapabilities.ServerSort</code> or <code>ServerFilter</code>, do that in an
+<code>IDataSource&lt;T&gt;</code> that wraps the real one and hand the wrapper to
+<code>UseDataSource</code>.</li>
+<li><strong>Refetch on returning to an earlier query.</strong> Pages stay in the
+<code>QueryCache</code> after the query moves on, so switching back to an earlier
+sort serves its cached pages. If it should refetch, as a cache that
+reloaded on every change did, give the hook a <code>CacheKeyPrefix</code> and call
+<code>QueryCache.InvalidatePattern</code> with it when the request changes.</li>
+</ul>
+<p><code>DataGrid&lt;T&gt;</code> pages this way, and does both: it sorts and filters on its
+side for a source that can’t, and refetches whenever its sort, filter or
+search changes. See <a href="/microsoft-ui-reactor/main/controls/data-system">data-system.md</a> for the full
+DataGrid story.</p>
 <blockquote>
 <p><strong>Mutation overlay still lives on the caller.</strong> The hook’s page table is
 server-sourced and immutable. Optimistic edits should be kept in your
