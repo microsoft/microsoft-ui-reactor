@@ -259,10 +259,14 @@ internal static class SelfTestFixtureRegistry
         ("TTV_ControlPropsMountAndUpdate", static harness => new TemplatedTreeViewFixtures.ControlPropsMountAndUpdate(harness)),
         ("TTV_EmptyThenPopulate", static harness => new TemplatedTreeViewFixtures.EmptyThenPopulate(harness)),
         ("TTV_DeepNestingRenders", static harness => new TemplatedTreeViewFixtures.DeepNestingRenders(harness)),
-        // Legacy text-node TreeView — the only Reactor item template that
+        // Node-mode text TreeView — the only Reactor item template that
         // renders through a classic {Binding} (see TextTreeBindingAotFixtures).
         ("TXB_TextTreeNodeTextRendersUnderAot", static harness => new TextTreeBindingAotFixtures.TextTree_NodeTextRendersUnderAot(harness)),
         ("TTV_TwoIndependentTrees", static harness => new TemplatedTreeViewFixtures.TwoIndependentTrees(harness)),
+        ("TTV_SetAppliesOnMountAndUpdate", static harness => new TemplatedTreeViewFixtures.SetAppliesOnMountAndUpdate(harness)),
+        ("TTV_UserExpansionSurvivesRerender", static harness => new TemplatedTreeViewFixtures.UserExpansionSurvivesRerender(harness)),
+        ("TTV_UserExpansionSurvivesResourceRefresh", static harness => new TemplatedTreeViewFixtures.UserExpansionSurvivesResourceRefresh(harness)),
+        ("TTV_SelectorReadingMutableStateApplies", static harness => new TemplatedTreeViewFixtures.SelectorReadingMutableStateApplies(harness)),
         // ItemsView reconciler arm — mount / update / layout-kind / selection.
         ("ItemsView_Mount", static harness => new ItemsViewFixtures.ItemsView_BasicMount(harness)),
         ("ItemsView_Layout_UniformGrid", static harness => new ItemsViewFixtures.ItemsView_LayoutKind_AppliesUniformGrid(harness)),

@@ -327,4 +327,4 @@ TemplatedTreeViewElement<T> TreeView<T>(IReadOnlyList<T> items, Func<T, string> 
 
 **Remarks**
 
-Heterogeneous nodes with per-shape visuals are expressed as a `switch` inside `viewBuilder` (the C# equivalent of WinUI's `ItemTemplateSelector`). This supersedes the deprecated [`TreeViewNodeData.ContentElement`](../controls/collection-items.md#contentelement) (issue #447). (spec 039 §0.3)
+Heterogeneous nodes with per-shape visuals are expressed as a `switch` inside `viewBuilder` (the C# equivalent of WinUI's `ItemTemplateSelector`). Use it instead of the node-mode [`TreeView`](#treeview), which renders each node as plain text, whenever nodes need rich visuals (issue #447). (spec 039 §0.3)

@@ -105,7 +105,7 @@ The `IntlAccessor` exposes `IsRtl` and `Direction` for the active locale:
 
 ![RTL detection](screenshot://localization/rtl-detection)
 
-Arabic, Hebrew, Farsi, Urdu, and several other languages are detected as RTL.
+Arabic, Hebrew, Persian, Urdu, and several other languages are detected as RTL.
 Use `intl.Direction` to set `FlowDirection` on your [layout](layout.md)
 containers so text and UI elements flow correctly.
 

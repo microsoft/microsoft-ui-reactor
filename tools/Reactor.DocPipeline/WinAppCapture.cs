@@ -18,7 +18,7 @@ namespace Microsoft.UI.Reactor.Cli.Docs;
 /// <remarks>
 /// <para>
 /// The app is still launched and switched between components by the in-app preview host
-/// (<c>--preview</c>, <c>POST /preview</c>); only the pixels come from winapp. The preview
+/// (<c>--devtools run --vscode</c>, <c>POST /preview</c>); only the pixels come from winapp. The preview
 /// host's own frame timer starts only when something reads <c>/frame</c>, and nothing
 /// does any more, so the app no longer runs <c>PrintWindow</c> at all.
 /// </para>

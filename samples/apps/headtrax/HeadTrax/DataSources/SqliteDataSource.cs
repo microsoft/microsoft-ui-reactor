@@ -20,7 +20,7 @@ internal sealed class SqliteDataSource :
     private readonly string _connectionString;
     private readonly SqliteConnection _connection;
 
-    // Column whitelist to prevent SQL injection
+    // Column allowlist to prevent SQL injection
     private static readonly HashSet<string> AllowedColumns = new(StringComparer.OrdinalIgnoreCase)
     {
         "id", "employee_number", "first_name", "last_name", "email", "phone",
