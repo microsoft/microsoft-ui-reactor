@@ -25,13 +25,19 @@ public static class RtlHelper
     };
 
     // Language-region pairs whose CLDR likely script differs from the language's default,
-    // so a tag without a script subtag still gets the right direction: Shahmukhi Punjabi in
-    // Pakistan, Dari-script Uzbek in Afghanistan, Arabic-script Azerbaijani in Iran and Iraq,
-    // Tajik in Pakistan, Jawi Malay on the Cocos Islands, Devanagari Sindhi in India.
+    // so a tag without a script subtag still gets the right direction: Arabic script for
+    // Punjabi in Pakistan, Uzbek in Afghanistan, Azerbaijani in Iran and Iraq, Tajik in
+    // Pakistan, Malay on the Cocos Islands, Hausa in Cameroon and Sudan, Kurdish in Lebanon,
+    // Kyrgyz in China, Kazakh in Afghanistan, China, Iran and Mongolia, and Turkmen in
+    // Afghanistan and Iran; Devanagari for Sindhi in India; Cyrillic for Uyghur in
+    // Kazakhstan and Mongolia.
     private static readonly Dictionary<string, bool> RegionDirection = new(StringComparer.OrdinalIgnoreCase)
     {
         ["pa-PK"] = true, ["uz-AF"] = true, ["az-IR"] = true, ["az-IQ"] = true,
-        ["tg-PK"] = true, ["ms-CC"] = true, ["sd-IN"] = false,
+        ["tg-PK"] = true, ["ms-CC"] = true, ["ha-CM"] = true, ["ha-SD"] = true,
+        ["ku-LB"] = true, ["ky-CN"] = true, ["kk-AF"] = true, ["kk-CN"] = true,
+        ["kk-IR"] = true, ["kk-MN"] = true, ["tk-AF"] = true, ["tk-IR"] = true,
+        ["sd-IN"] = false, ["ug-KZ"] = false, ["ug-MN"] = false,
     };
 
     /// <summary>

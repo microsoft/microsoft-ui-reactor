@@ -498,7 +498,8 @@ Conventions for contributors:
     all of this falls back to ordinal and invariant rules.
   - `RtlHelper.IsRtlLocale` honours script subtags (`pa-Arab-PK`, `ku-Arab-IQ`, `ur-Aran-PK` and
     `uz-Arab-AF` are RTL, `ha-Latn-NG` and `sd-Deva-IN` are LTR) and regions whose usual script
-    differs from the language's (`pa-PK`, `uz-AF` and `az-IR` are RTL, `sd-IN` is LTR), knows `ckb`,
+    differs from the language's (`pa-PK`, `uz-AF`, `az-IR`, `ha-CM` and `ku-LB` are RTL, `sd-IN` is
+    LTR), knows `ckb`,
     `iw`, `ji`, `prs`, `pnb`, `mzn`, `nqo` and `arc`, and treats bare `ku` and `ha` as LTR, matching
     CLDR's default Latin script for Kurmanji and Hausa.
   - The default UIA name taken from a caption, the tray icon and thumbnail toolbar tooltips, the

@@ -270,31 +270,35 @@ public class GlobalReadinessTextTests : IDisposable
         new(4, "广州"), // guǎng
     ];
 
-    [Fact]
-    // The old sorts used System.Collections.Comparer.Default, which keeps the culture that was
-    // current when it was first touched. Touch it under en-US before switching to zh-CN so a
-    // regression to it sorts by en-US rules (Han by code point), not pinyin.
-    private static void UseZhCnWithComparerFrozenAtEnUs()
+    private static readonly string[] Pinyin = ["北京", "广州", "上海", "深圳"];
+
+    // A sort that ignores the current culture can't pass both: the old sorts used
+    // System.Collections.Comparer.Default, which keeps whichever culture was current when it
+    // was first touched, so it sorts the same under en-US and zh-CN. en-US's order comes
+    // from its own comparer, and must differ from pinyin for the check to mean anything.
+    private static async Task AssertSortFollowsCulture(Func<Task<IEnumerable<string>>> sort)
     {
-        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
-        _ = global::System.Collections.Comparer.Default;
-        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("zh-CN");
+        var enUs = Pinyin.OrderBy(n => n, StringComparer.Create(CultureInfo.GetCultureInfo("en-US"), false)).ToArray();
+        Assert.NotEqual(Pinyin, enUs);
+
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("zh-CN");
+            Assert.Equal(Pinyin, await sort());
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            Assert.Equal(enUs, await sort());
+        }
+        finally { CultureInfo.CurrentCulture = previous; }
     }
 
     [Fact]
-    public async Task ListDataSource_Sorts_Chinese_By_The_Current_Culture()
+    public Task ListDataSource_Sorts_By_The_Current_Culture()
     {
         var source = new ListDataSource<City>(Cities, c => (RowKey)c.Id);
         var request = new DataRequest { Sort = [new SortDescriptor("Name")] };
-
-        var previous = CultureInfo.CurrentCulture;
-        UseZhCnWithComparerFrozenAtEnUs();
-        try
-        {
-            var page = await source.GetPageAsync(request, TestContext.Current.CancellationToken);
-            Assert.Equal(new[] { "北京", "广州", "上海", "深圳" }, page.Items.Select(c => c.Name));
-        }
-        finally { CultureInfo.CurrentCulture = previous; }
+        return AssertSortFollowsCulture(async () =>
+            (await source.GetPageAsync(request, TestContext.Current.CancellationToken)).Items.Select(c => c.Name));
     }
 
     [Fact]
@@ -342,19 +346,14 @@ public class GlobalReadinessTextTests : IDisposable
     ];
 
     [Fact]
-    public async Task DataGrid_Client_Sort_Follows_The_Current_Culture()
-    {
-        var previous = CultureInfo.CurrentCulture;
-        UseZhCnWithComparerFrozenAtEnUs();
-        try
+    public Task DataGrid_Client_Sort_Follows_The_Current_Culture() =>
+        AssertSortFollowsCulture(async () =>
         {
             var sorted = new DataGridState<City>(new ClientOnlySource(Cities), CityColumns, SelectionMode.None);
             sorted.ToggleSort("Name");
             await sorted.LoadDataAsync(TestContext.Current.CancellationToken);
-            Assert.Equal(new[] { "北京", "广州", "上海", "深圳" }, sorted.LoadedItems.Select(c => c.Name));
-        }
-        finally { CultureInfo.CurrentCulture = previous; }
-    }
+            return sorted.LoadedItems.Select(c => c.Name);
+        });
 
     [Fact]
     public async Task DataGrid_Client_Filter_Follows_The_Current_Culture()
@@ -423,6 +422,14 @@ public class GlobalReadinessTextTests : IDisposable
     [InlineData("pa-IN", false)]
     [InlineData("sd-IN", false)]
     [InlineData("sd-PK", true)]
+    [InlineData("ha-CM", true)]
+    [InlineData("ha-SD", true)]
+    [InlineData("ha-NG", false)]
+    [InlineData("ku-LB", true)]
+    [InlineData("kk-CN", true)]
+    [InlineData("kk-KZ", false)]
+    [InlineData("ug-KZ", false)]
+    [InlineData("ug-CN", true)]
     [InlineData("ur-Aran-PK", true)]
     [InlineData("syr-Syre", true)]
     [InlineData("arc-Armi", true)]

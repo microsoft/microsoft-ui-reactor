@@ -139,11 +139,6 @@ internal static class GlobalReadinessTextFixture
 
             try
             {
-                // The old sort went through System.Collections.Comparer.Default, which keeps
-                // the culture current when it was first touched. Touch it under en-US so the
-                // sort check below fails on a regression to it.
-                UseCulture("en-US");
-                _ = global::System.Collections.Comparer.Default;
                 UseCulture("zh-CN");
                 var items = new[]
                 {
@@ -189,6 +184,27 @@ internal static class GlobalReadinessTextFixture
                     return order.SequenceEqual(pinyin);
                 }, maxPasses: 25, perPassMs: 20);
                 H.Check($"{prefix}_SortFollowsZhCnCollation", sorted, $"order=[{string.Join(", ", order)}]");
+
+                // The same ascending sort under en-US must follow en-US collation instead. A sort
+                // that ignores the current culture (the old one kept whichever culture was current
+                // when Comparer.Default was first touched) can't pass both checks.
+                UseCulture("en-US");
+                var enUs = pinyin.OrderBy(n => n, StringComparer.Create(CultureInfo.GetCultureInfo("en-US"), false)).ToArray();
+                H.Check($"{prefix}_EnUsOrderDiffersFromPinyin", !enUs.SequenceEqual(pinyin), $"en-US=[{string.Join(", ", enUs)}]");
+                // Let each step load: the grid's page cache keeps pages for an unchanged request,
+                // and a culture switch alone isn't part of the request.
+                state.ToggleSort("Name"); // descending
+                await Harness.Render(150);
+                state.ToggleSort("Name"); // none
+                await Harness.Render(150);
+                state.ToggleSort("Name"); // ascending again, under en-US
+                var resorted = await Harness.WaitFor(() =>
+                {
+                    order = VisualOrder(pinyin);
+                    return order.SequenceEqual(enUs);
+                }, maxPasses: 75, perPassMs: 20);
+                H.Check($"{prefix}_SortFollowsEnUsCollation", resorted,
+                    $"order=[{string.Join(", ", order.Select(Describe))}], expected=[{string.Join(", ", enUs.Select(Describe))}], sorts=[{string.Join(", ", state.Sorts.Select(s => $"{s.Field}:{s.Direction}"))}]");
 
                 // Type into the grid's own search box, as a user would.
                 var searchBox = H.FindControl<WinUI.TextBox>(_ => true);
