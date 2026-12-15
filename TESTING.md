@@ -42,17 +42,17 @@ For `Reactor.DocPipeline.Tests`, see [Running the doc pipeline tests](docs/contr
 ## Keeping test projects connected to CI
 
 `CiTestProjectCoverageTests` in `Reactor.Tests` recursively inventories `.csproj`
-files, including paths outside `tests/<name>/`. It asks the installed SDK to
-batch-evaluate Debug/Release and target-framework inputs without restoring or building:
-framework references from shared props/imports and the effective `Compile` items
-(including linked globs and exclusions) determine which projects contain tests.
-The inner-framework scan generates the SDK's implicit C# symbols, so methods
-behind `NET10_0_OR_GREATER` or `WINDOWS` follow compilation; an explicit
-`DisableImplicitFrameworkDefines` remains respected.
-SDK evaluation errors fail the check instead of silently dropping a project.
-Framework/test attributes are recognized for xUnit, MSTest and NUnit; generated
-tests that do not exist before a build and custom test attributes need an explicit
-extension to this inventory. Perf harnesses without test methods are excluded.
+files, including paths outside `tests/<name>/`. Each test project must declare a
+literal `<IsTestProject>true</IsTestProject>` in its own csproj. A direct xUnit,
+MSTest or NUnit framework reference without that declaration fails the check and
+reports the project path. Runner/adapter packages and perf harnesses do not imply
+a test project.
+
+Discovery reads XML only: it starts no SDK process and does not inspect C# sources.
+Conditional literal declarations count as test intent; MSBuild conditions,
+imports and SDK defaults are not evaluated. Projects using shared framework refs
+or generated tests must still declare `IsTestProject` locally. Malformed project
+XML fails the check instead of silently dropping a project.
 
 Each suite must have a direct, single-command `dotnet test` step in an unrestricted
 PR workflow. Path, branch and event-type restrictions do not establish coverage

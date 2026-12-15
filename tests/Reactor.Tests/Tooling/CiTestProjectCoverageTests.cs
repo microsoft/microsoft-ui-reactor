@@ -21,13 +21,13 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("tests/Ordinary/Ordinary.csproj", "xunit.v3", "Fact")]
-    [InlineData("tests/external_proof/Proof/Proof.csproj", "MSTest.TestFramework", "TestMethod")]
-    [InlineData("other/deeper/still/Proof.csproj", "NUnit", "TestCase(1)")]
-    public void New_projects_at_any_depth_fail_until_they_are_wired(string path, string framework, string attribute)
+    [InlineData("tests/Ordinary/Ordinary.csproj", "xunit.v3")]
+    [InlineData("tests/external_proof/Proof/Proof.csproj", "MSTest.TestFramework")]
+    [InlineData("other/deeper/still/Proof.csproj", "NUnit")]
+    public void New_projects_at_any_depth_fail_until_they_are_wired(string path, string framework)
     {
         using var repo = new TestRepository();
-        repo.Project(path, framework, $"class Tests {{ [{attribute}] public void Check() {{ }} }}");
+        repo.Project(path, framework);
         repo.Workflow("dotnet build Reactor.slnx");
         Assert.Equal([path], repo.Unwired());
         repo.Workflow($"dotnet test {path}");
@@ -35,21 +35,54 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("class Host { }")]
-    [InlineData("// [Fact] public void NotATest() { }")]
-    [InlineData("class Host { string sample = \"[Fact] public void NotATest() { }\"; }")]
-    public void Framework_references_without_real_test_methods_do_not_count(string source)
+    [InlineData("xunit", null)]
+    [InlineData("xunit.v3", null)]
+    [InlineData("xunit.v3.core", null)]
+    [InlineData("xunit.v3.mtp-v1", null)]
+    [InlineData("xunit.v3.mtp-v2", null)]
+    [InlineData("MSTest.TestFramework", null)]
+    [InlineData("NUnit", null)]
+    [InlineData("xunit.v3", "false")]
+    [InlineData("xunit.v3", "$(TestProject)")]
+    public void A_direct_framework_reference_requires_an_explicit_true_declaration(string framework, string? value)
     {
         using var repo = new TestRepository();
-        repo.Project("tests/Host/Host.csproj", "MSTest.TestFramework", source);
+        var declaration = value is null ? "" : $"<IsTestProject>{value}</IsTestProject>";
+        repo.Write("tests/Proof/Proof.csproj", $"<Project><PropertyGroup>{declaration}</PropertyGroup><ItemGroup><PackageReference Include='{framework}' /></ItemGroup></Project>");
+        var error = Assert.Throws<InvalidOperationException>(() => CiTestProjectCoverage.TestProjects(repo.Root));
+        Assert.Contains("tests/Proof/Proof.csproj", error.Message, StringComparison.Ordinal);
+        Assert.Contains("<IsTestProject>true</IsTestProject>", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("<ItemGroup><ProjectReference Include='Library.csproj'><IsTestProject>true</IsTestProject></ProjectReference></ItemGroup>")]
+    [InlineData("<ProjectExtensions><IsTestProject>true</IsTestProject><PackageReference Include='xunit.v3' /></ProjectExtensions>")]
+    public void Item_metadata_and_extension_data_are_not_project_declarations(string contents)
+    {
+        using var repo = new TestRepository();
+        repo.Write("Library.csproj", $"<Project>{contents}</Project>");
         Assert.Empty(CiTestProjectCoverage.TestProjects(repo.Root));
     }
 
     [Fact]
-    public void Perf_harnesses_without_a_test_framework_do_not_count()
+    public void A_framework_reference_cannot_be_hidden_by_an_item_metadata_marker()
     {
         using var repo = new TestRepository();
-        repo.Project("tests/perf/Bench/Bench.csproj", "BenchmarkDotNet", "class Bench { [Fact] public void Check() { } }");
+        repo.Write("Proof.csproj", "<Project><ItemGroup><PackageReference Include='xunit.v3' /><ProjectReference Include='Library.csproj'><IsTestProject>true</IsTestProject></ProjectReference></ItemGroup></Project>");
+        var error = Assert.Throws<InvalidOperationException>(() => CiTestProjectCoverage.TestProjects(repo.Root));
+        Assert.Contains("Proof.csproj", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("BenchmarkDotNet")]
+    [InlineData("Microsoft.NET.Test.Sdk")]
+    [InlineData("xunit.runner.visualstudio")]
+    [InlineData("MSTest.TestAdapter")]
+    [InlineData("NUnit3TestAdapter")]
+    public void Supporting_packages_and_perf_harnesses_do_not_imply_a_test_project(string package)
+    {
+        using var repo = new TestRepository();
+        repo.Project("tests/perf/Host/Host.csproj", package, isTestProject: false);
         Assert.Empty(CiTestProjectCoverage.TestProjects(repo.Root));
     }
 
@@ -128,56 +161,45 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
         repo.Write("Reactor.slnx", "<Solution><Project Path='tests/Proof/Proof.csproj' /></Solution>");
         repo.Workflow("dotnet test Reactor.slnx");
         Assert.Empty(repo.Unwired());
-        repo.Project("tests/group/New/New.csproj", "xunit.v3", "class Tests { [Theory] public void Check() { } }");
+        repo.Project("tests/group/New/New.csproj", "xunit.v3");
         Assert.Equal(["tests/group/New/New.csproj"], repo.Unwired());
     }
 
-    [Fact]
-    public void Literal_linked_test_sources_are_discovered()
+    [Theory]
+    [InlineData("true")]
+    [InlineData("TRUE")]
+    [InlineData(" true ")]
+    public void Explicit_declarations_need_no_framework_or_source_scan(string value)
     {
         using var repo = new TestRepository();
-        repo.Write("tests/Proof/Proof.csproj", "<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include='xunit.v3' /><Compile Include='../../shared/Tests.cs' /></ItemGroup></Project>");
-        repo.Write("shared/Tests.cs", "class Tests { [Xunit.FactAttribute] public void Check() { } }");
+        repo.Write("tests/Proof/Proof.csproj", $"<Project><PropertyGroup><IsTestProject>{value}</IsTestProject></PropertyGroup></Project>");
         Assert.Equal(["tests/Proof/Proof.csproj"], CiTestProjectCoverage.TestProjects(repo.Root));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Imported_framework_references_are_evaluated(bool explicitImport)
+    [Fact]
+    public void Conditional_namespaced_declarations_are_inventoried_without_evaluating_imports()
     {
         using var repo = new TestRepository();
-        var props = "<Project><ItemGroup><PackageReference Include='xunit.v3' /></ItemGroup></Project>";
-        repo.Write(explicitImport ? "SharedTests.props" : "Directory.Build.props", props);
-        var import = explicitImport ? "<Import Project='../../SharedTests.props' />" : "";
-        repo.Write("tests/Proof/Proof.csproj", $"<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>{import}</Project>");
-        repo.Write("tests/Proof/Tests.cs", "class Tests { [Fact] public void Check() { } }");
-        repo.Workflow("dotnet build Reactor.slnx");
-        Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired());
-        repo.Workflow("dotnet test tests/Proof/Proof.csproj");
-        Assert.Empty(repo.Unwired());
+        repo.Write("tests/Proof/Proof.csproj", """
+            <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+              <Import Project="Missing.props" />
+              <PropertyGroup Condition="'$(TF_BUILD)' != 'true'">
+                <IsTestProject>true</IsTestProject>
+              </PropertyGroup>
+              <ItemGroup Condition="'$(TF_BUILD)' != 'true'">
+                <PackageReference Include="xunit.v3" />
+              </ItemGroup>
+            </Project>
+            """);
+        Assert.Equal(["tests/Proof/Proof.csproj"], CiTestProjectCoverage.TestProjects(repo.Root));
     }
 
     [Fact]
-    public void Wildcard_linked_test_sources_are_discovered()
+    public void Commented_declarations_do_not_hide_a_missing_marker()
     {
         using var repo = new TestRepository();
-        repo.Write("tests/Proof/Proof.csproj", "<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include='xunit.v3' /><Compile Include='../../shared/*.cs' /></ItemGroup></Project>");
-        repo.Write("shared/Tests.cs", "class Tests { [Fact] public void Check() { } }");
-        repo.Workflow("dotnet build Reactor.slnx");
-        Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired());
-    }
-
-    [Theory]
-    [InlineData("<ItemGroup><Compile Remove='Tests.cs' /></ItemGroup>")]
-    [InlineData("<PropertyGroup><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>")]
-    public void Uncompiled_sources_do_not_make_a_host_a_test_project(string exclusion)
-    {
-        using var repo = new TestRepository();
-        repo.Project("tests/Host/Host.csproj", "xunit.v3", "class Tests { [Fact] public void Check() { } }");
-        var path = Path.Join(repo.Root, "tests/Host/Host.csproj");
-        File.WriteAllText(path, File.ReadAllText(path).Replace("</Project>", exclusion + "</Project>", StringComparison.Ordinal));
-        Assert.Empty(CiTestProjectCoverage.TestProjects(repo.Root));
+        repo.Write("tests/Proof/Proof.csproj", "<Project><!-- <IsTestProject>true</IsTestProject> --><ItemGroup><PackageReference Include='xunit.v3' /></ItemGroup></Project>");
+        Assert.Throws<InvalidOperationException>(() => CiTestProjectCoverage.TestProjects(repo.Root));
     }
 
     [Theory]
@@ -329,64 +351,23 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
         Assert.Single(repo.Unwired());
     }
 
-    [Theory]
-    [InlineData("net10.0", "NET10_0", false)]
-    [InlineData("net10.0", "NET10_0_OR_GREATER", false)]
-    [InlineData("net10.0-windows10.0.22621.0", "WINDOWS", false)]
-    [InlineData("net10.0", "NET10_0", true)]
-    [InlineData("net10.0", "NET10_0_OR_GREATER", true)]
-    [InlineData("net10.0-windows10.0.22621.0", "WINDOWS", true)]
-    public void SDK_preprocessor_symbols_match_compilation(string framework, string symbol, bool disabled)
-    {
-        using var repo = new TestRepository();
-        repo.Write("tests/Proof/Proof.csproj", $"""
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup>
-                <TargetFramework>{framework}</TargetFramework>
-                <DisableImplicitFrameworkDefines>{disabled.ToString().ToLowerInvariant()}</DisableImplicitFrameworkDefines>
-              </PropertyGroup>
-              <ItemGroup><PackageReference Include="xunit.v3" /></ItemGroup>
-            </Project>
-            """);
-        repo.Write("tests/Proof/Tests.cs", $"#if {symbol}\nclass Tests {{ [Fact] public void Check() {{ }} }}\n#endif");
-        Assert.Equal(disabled ? [] : new[] { "tests/Proof/Proof.csproj" }, CiTestProjectCoverage.TestProjects(repo.Root));
-    }
-
     [Fact]
-    public void Conditional_inner_framework_and_release_inputs_are_discovered()
+    public void Invalid_project_XML_fails_instead_of_removing_a_project()
     {
         using var repo = new TestRepository();
-        repo.Write("tests/Proof/Proof.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup><TargetFrameworks>net9.0;net10.0</TargetFrameworks></PropertyGroup>
-              <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' and '$(Configuration)' == 'Release'">
-                <PackageReference Include="xunit.v3" />
-                <Compile Include="../../shared/Tests.cs" />
-              </ItemGroup>
-            </Project>
-            """);
-        repo.Write("shared/Tests.cs", "class Tests { [Fact] public void Check() { } }");
-        Assert.Equal(["tests/Proof/Proof.csproj"], CiTestProjectCoverage.TestProjects(repo.Root));
-    }
-
-    [Fact]
-    public void Invalid_import_fails_instead_of_removing_a_project()
-    {
-        using var repo = new TestRepository();
-        repo.Write("Proof.csproj", "<Project Sdk='Microsoft.NET.Sdk'><Import Project='Missing.props' /></Project>");
-        var error = Assert.Throws<InvalidOperationException>(() => CiTestProjectCoverage.TestProjects(repo.Root));
-        Assert.Contains("Missing.props", error.Message, StringComparison.Ordinal);
+        repo.Write("Proof.csproj", "<Project>");
+        Assert.Throws<global::System.Xml.XmlException>(() => CiTestProjectCoverage.TestProjects(repo.Root));
     }
 
     private static TestRepository ProofRepository()
     {
         var repo = new TestRepository { CheckWiringOnly = true };
-        repo.Project("tests/Proof/Proof.csproj", "xunit.v3", "class Tests { [Fact] public void Check() { } }");
+        repo.Project("tests/Proof/Proof.csproj", "xunit.v3");
         return repo;
     }
 
-    // Metadata fixtures use real SDK evaluation. Workflow-only fixtures supply a
-    // declared inventory: testing shell/condition recognition needs no SDK process.
+    // Discovery fixtures read csproj XML. Workflow-only fixtures supply a declared
+    // inventory so command/condition checks have an independent project oracle.
     private sealed class TestRepository : IDisposable
     {
         internal string Root { get; } = Path.Join(Path.GetTempPath(), "reactor-ci-coverage-" + Guid.NewGuid().ToString("N"));
@@ -400,11 +381,11 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
             File.WriteAllText(fullPath, text);
         }
 
-        internal void Project(string path, string framework, string source)
+        internal void Project(string path, string framework, bool isTestProject = true)
         {
             _declaredProjects.Add(path);
-            Write(path, $"<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include='{framework}' /></ItemGroup></Project>");
-            Write(Path.Join(Path.GetDirectoryName(path)!, "Tests.cs"), source);
+            var declaration = isTestProject ? "<IsTestProject>true</IsTestProject>" : "";
+            Write(path, $"<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net10.0</TargetFramework>{declaration}</PropertyGroup><ItemGroup><PackageReference Include='{framework}' /></ItemGroup></Project>");
         }
 
         internal void Workflow(string command, string trigger = "pull_request", string workingDirectory = ".", string stepOption = "", string jobOption = "", string? triggerDeclaration = null, string dependencies = "changes") =>

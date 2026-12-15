@@ -5,18 +5,40 @@ using YamlDotNet.RepresentationModel;
 namespace Microsoft.UI.Reactor.Tests.Tooling;
 
 /// <summary>
-/// An evaluated project inventory and a deliberately bounded CI wiring contract.
+/// An explicit project inventory and a deliberately bounded CI wiring contract.
 /// Unsupported shell/condition forms do not establish coverage; runtime results
 /// (including MTP's zero-test failure) remain the execution proof.
 /// </summary>
 internal static class CiTestProjectCoverage
 {
+    private static readonly HashSet<string> Frameworks = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "xunit", "xunit.v3", "xunit.v3.core", "xunit.v3.mtp-v1", "xunit.v3.mtp-v2", "MSTest.TestFramework", "NUnit",
+    };
+
+    /// <summary>Read explicit test-project declarations without evaluating MSBuild or parsing source files.</summary>
     internal static string[] TestProjects(string root)
     {
-        // Evaluate every project, not just XML containing a framework name: an
-        // imported props file can turn an otherwise ordinary project into a suite.
-        return CiTestProjectMetadata.TestProjects(Files(root, "*.csproj"), root)
-            .Select(path => Relative(root, path)).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        var tests = new List<string>();
+        var missingDeclarations = new List<string>();
+        foreach (var project in Files(root, "*.csproj"))
+        {
+            var elements = XDocument.Load(project).Descendants().ToArray();
+            // A conditional literal declaration still expresses test intent. This
+            // inventory does not evaluate conditions, imports or SDK defaults.
+            var isTest = elements.Any(element => element.Parent?.Name.LocalName == "PropertyGroup" && element.Name.LocalName == "IsTestProject"
+                && string.Equals(element.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+            var hasFramework = elements.Where(element => element.Parent?.Name.LocalName == "ItemGroup" && element.Name.LocalName == "PackageReference")
+                .Any(element => (string?)element.Attribute("Include") is { } name && Frameworks.Contains(name));
+            if (isTest) tests.Add(project);
+            else if (hasFramework) missingDeclarations.Add(Path.GetRelativePath(root, project).Replace('\\', '/'));
+        }
+
+        if (missingDeclarations.Count != 0)
+            throw new InvalidOperationException(
+                "Projects directly referencing xUnit, MSTest or NUnit must declare <IsTestProject>true</IsTestProject> in their csproj:\n"
+                + string.Join("\n", missingDeclarations));
+        return tests.Select(path => Relative(root, path)).Order(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     internal static string[] UnwiredProjects(string root, IEnumerable<string> projects)

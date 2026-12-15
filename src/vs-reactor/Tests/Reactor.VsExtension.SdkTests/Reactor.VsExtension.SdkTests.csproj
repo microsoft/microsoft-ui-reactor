@@ -6,6 +6,7 @@
     <TargetFramework Condition="'$(TF_BUILD)' == 'true'">net10.0</TargetFramework>
     <EnableDefaultItems Condition="'$(TF_BUILD)' == 'true'">false</EnableDefaultItems>
     <EnableDefaultCompileItems Condition="'$(TF_BUILD)' == 'true'">false</EnableDefaultCompileItems>
+    <IsTestProject Condition="'$(TF_BUILD)' != 'true'">true</IsTestProject>
     <OutputType Condition="'$(TF_BUILD)' != 'true'">Exe</OutputType>
     <OutputType Condition="'$(TF_BUILD)' == 'true'">Library</OutputType>
     <LangVersion>latest</LangVersion>
