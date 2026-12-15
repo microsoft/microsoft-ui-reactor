@@ -85,9 +85,10 @@ try {
 
     # Builds a small VSIX-shaped package, signs every part with the certificate (unless
     # -NoSign), and optionally adds an unsigned part afterwards, the way an attacker would.
+    # -CertificatePart stores the signer certificate as its own part, the other layout OPC allows.
     $builder = Join-Path $tmp 'build-package.ps1'
     Set-Content -Path $builder -Encoding utf8 -Value @'
-param([string] $Path, [string] $Pfx, [switch] $NoSign, [switch] $AddUnsignedPart)
+param([string] $Path, [string] $Pfx, [switch] $NoSign, [switch] $AddUnsignedPart, [switch] $AddFakeCertificatePart, [switch] $CertificatePart)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName WindowsBase
 function Add-Part($package, [string] $uri, [string] $type, [string] $text) {
@@ -105,7 +106,7 @@ try {
     if (-not $NoSign) {
         $certificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($Pfx, 'test')
         $manager = New-Object System.IO.Packaging.PackageDigitalSignatureManager($package)
-        $manager.CertificateOption = [System.IO.Packaging.CertificateEmbeddingOption]::InSignaturePart
+        $manager.CertificateOption = if ($CertificatePart) { [System.IO.Packaging.CertificateEmbeddingOption]::InCertificatePart } else { [System.IO.Packaging.CertificateEmbeddingOption]::InSignaturePart }
         $parts = New-Object 'System.Collections.Generic.List[Uri]'
         foreach ($part in $package.GetParts()) { $parts.Add($part.Uri) }
         [void]$manager.Sign($parts, $certificate)
@@ -115,13 +116,20 @@ if ($AddUnsignedPart) {
     $package = [System.IO.Packaging.Package]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite)
     try { [void](Add-Part $package '/extra/readme.txt' 'text/plain' 'not signed') } finally { $package.Close() }
 }
+# An unsigned payload that only claims to be a signature certificate.
+if ($AddFakeCertificatePart) {
+    $package = [System.IO.Packaging.Package]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite)
+    try { [void](Add-Part $package '/extra/payload.cer' 'application/vnd.openxmlformats-package.digital-signature-certificate' 'not a certificate') } finally { $package.Close() }
+}
 '@
 
-    function New-TestVsix([string] $Name, [string] $Pfx, [switch] $NoSign, [switch] $AddUnsignedPart) {
+    function New-TestVsix([string] $Name, [string] $Pfx, [switch] $NoSign, [switch] $AddUnsignedPart, [switch] $AddFakeCertificatePart, [switch] $CertificatePart) {
         $path = Join-Path $tmp "$Name.vsix"
         $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $builder, '-Path', $path, '-Pfx', $Pfx)
         if ($NoSign) { $arguments += '-NoSign' }
         if ($AddUnsignedPart) { $arguments += '-AddUnsignedPart' }
+        if ($AddFakeCertificatePart) { $arguments += '-AddFakeCertificatePart' }
+        if ($CertificatePart) { $arguments += '-CertificatePart' }
         $output = & powershell.exe @arguments 2>&1 | Out-String
         if ($LASTEXITCODE -ne 0) { throw "Building $Name.vsix failed: $output" }
         $path
@@ -138,6 +146,15 @@ if ($AddUnsignedPart) {
     $unsignedPart = Get-OpcCheckError (New-TestVsix 'unsigned-part' $microsoftPfx -AddUnsignedPart)
     Assert-True ($unsignedPart -match "doesn't cover /extra/readme\.txt") `
         "A part added after signing must be rejected by the coverage check. Got: [$unsignedPart]"
+
+    $fakeCertificate = Get-OpcCheckError (New-TestVsix 'fake-certificate' $microsoftPfx -AddFakeCertificatePart)
+    Assert-True ($fakeCertificate -match "doesn't cover /extra/payload\.cer") `
+        "An unsigned part must not be exempt just because it declares the certificate content type. Got: [$fakeCertificate]"
+
+    # The signer certificate in its own part is signature infrastructure, not an unsigned payload.
+    $certificatePart = Get-OpcCheckError (New-TestVsix 'certificate-part' $microsoftPfx -CertificatePart)
+    Assert-True ($certificatePart -match "doesn't chain to a trusted root") `
+        "A package that stores its signer certificate as a part must stop only at the chain. Got: [$certificatePart]"
 
     $unsigned = Get-OpcCheckError (New-TestVsix 'unsigned' $microsoftPfx -NoSign)
     Assert-True ($unsigned -match 'has no package signature') "An unsigned package must be rejected. Got: [$unsigned]"

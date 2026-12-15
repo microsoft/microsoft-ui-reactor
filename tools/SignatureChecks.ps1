@@ -49,22 +49,41 @@ try {
     if ($result -ne [System.IO.Packaging.VerifyResult]::Success) { throw "its package signature doesn't verify ($result)." }
     # VerifySignatures only checks the parts a signature lists, so a part added after signing
     # still verifies. Every part but the signature infrastructure (the origin part and its
-    # relationships, the signature parts, embedded certificates) must be signed. Relationship
-    # parts are parts here, so this covers relationships too. Extra signatures listed in the
-    # origin's relationships are verified and checked like the first one.
+    # relationships, the signature parts, and the certificate parts they link to) must be signed.
+    # Relationship parts are parts here, so this covers relationships too. Extra signatures listed
+    # in the origin's relationships are verified and checked like the first one.
     $origin = $manager.SignatureOrigin
     $exempt = @{
         $origin.OriginalString = $true
         ([System.IO.Packaging.PackUriHelper]::GetRelationshipPartUri($origin)).OriginalString = $true
     }
     $signed = @{}
+    $certificateRelationship = 'http://schemas.openxmlformats.org/package/2006/relationships/digital-signature/certificate'
     foreach ($signature in $manager.Signatures) {
-        $exempt[$signature.SignaturePart.Uri.OriginalString] = $true
+        $signaturePart = $signature.SignaturePart
+        $exempt[$signaturePart.Uri.OriginalString] = $true
         foreach ($uri in $signature.SignedParts) { $signed[$uri.OriginalString] = $true }
+        # A signer certificate can be stored as its own part instead of inside the signature.
+        # Exempt that part only when it is this signature's signer certificate, not anything
+        # that merely declares the certificate content type.
+        $relationships = @($signaturePart.GetRelationships())
+        foreach ($relationship in $relationships) {
+            if ($relationship.RelationshipType -ne $certificateRelationship) {
+                throw "its signature part $($signaturePart.Uri) has an unexpected relationship ($($relationship.RelationshipType))."
+            }
+            $target = [System.IO.Packaging.PackUriHelper]::ResolvePartUri($signaturePart.Uri, $relationship.TargetUri)
+            $stream = $package.GetPart($target).GetStream([System.IO.FileMode]::Open, [System.IO.FileAccess]::Read)
+            try { $buffer = New-Object System.IO.MemoryStream; $stream.CopyTo($buffer); $bytes = $buffer.ToArray() } finally { $stream.Dispose() }
+            if ([Convert]::ToBase64String($bytes) -ne [Convert]::ToBase64String($signature.Signer.GetRawCertData())) {
+                throw "its certificate part $target isn't the signer certificate of $($signaturePart.Uri)."
+            }
+            $exempt[$target.OriginalString] = $true
+        }
+        if ($relationships.Count -gt 0) {
+            $exempt[([System.IO.Packaging.PackUriHelper]::GetRelationshipPartUri($signaturePart.Uri)).OriginalString] = $true
+        }
     }
-    $certificateType = 'application/vnd.openxmlformats-package.digital-signature-certificate'
-    $unsigned = @($package.GetParts() | Where-Object { $_.ContentType -ne $certificateType } |
-        ForEach-Object { $_.Uri.OriginalString } |
+    $unsigned = @($package.GetParts() | ForEach-Object { $_.Uri.OriginalString } |
         Where-Object { -not $signed.ContainsKey($_) -and -not $exempt.ContainsKey($_) })
     if ($unsigned.Count -gt 0) { throw "its package signature doesn't cover $($unsigned -join ', ')." }
     foreach ($signature in $manager.Signatures) { 'SIGNER ' + [Convert]::ToBase64String($signature.Signer.GetRawCertData()) }
