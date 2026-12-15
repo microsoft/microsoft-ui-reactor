@@ -902,6 +902,13 @@ Conventions for contributors:
   stay current, including typed brush writes, without changing setter order.
   Releasing foreground overrides avoids restoring removed or replaced brushes (#1728).
 
+- **Old docs links to moved sections land on the section again (issue #1731).** Links to the
+  old guide index, like `/latest/#minimal-project-setup`, now go to the page the section moved
+  to (`/get-started/install#minimal-project-setup`) instead of the top of `/get-started`.
+  Renamed sections go to their new anchor, and the old Documentation section goes to
+  `/get-started`. An old capitalized reference URL such as `/reference/hooks/Pending` now
+  retries in lowercase instead of showing a 404.
+
 - Changing `.Opacity()` preserves playback progress when the current keyframe entry
   animates opacity and its trigger stays the same. Removing the looping entry or
   finishing a one-shot applies the latest declared opacity (#1651, #1660).
