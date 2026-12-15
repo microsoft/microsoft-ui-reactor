@@ -25,10 +25,10 @@ public static class ReactorStringKeys
 {
     // ── Render errors ────────────────────────────────────────────────
 
-    /// <summary>"Something went wrong." Shown in place of a render error when the app's render-error handler itself fails.</summary>
+    /// <summary>"Something went wrong." Shown in place of a render error when exception details are hidden (a Release build without a debugger) or the app's render-error handler itself fails.</summary>
     public const string ErrorFallbackSafeMessage = "ErrorFallback.SafeMessage";
 
-    /// <summary>"Render error: {type}: {message}". Heads the detailed fallback Reactor shows for a render error when the app installs no render-error handler.</summary>
+    /// <summary>"Render error: {type}: {message}". Heads the detailed fallback Reactor shows for a render error when the app installs no render-error handler and details are shown (a Debug build or an attached debugger).</summary>
     public const string ErrorFallbackDetailHeader = "ErrorFallback.DetailHeader";
 
     // ── ContentDialog ────────────────────────────────────────────────

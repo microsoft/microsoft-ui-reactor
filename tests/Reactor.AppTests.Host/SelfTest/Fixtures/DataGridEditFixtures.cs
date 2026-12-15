@@ -1319,6 +1319,22 @@ internal static class DataGridEditFixtures
                 && rowEditingCell is Element
                 && placeholder is Element
                 && error is Element);
+
+            // The default load-error placeholder follows the render-error detail rule (issue
+            // #1291): the exception message only when details are on. Mounted, so the probe reads
+            // the realized text; the details-on half is the positive control for that probe.
+            var hiddenHost = H.CreateHost();
+            using (ErrorFallback.OverrideDetails(false))
+                hiddenHost.Mount(_ => (Element)Invoke("RenderDefaultError", new InvalidOperationException("grid load secret"))!);
+            await Harness.Render();
+            bool hiddenHeading = H.FindText("Failed to load data") is not null;
+            bool hiddenLeak = H.FindTextContaining("grid load secret") is not null;
+            var shownHost = H.CreateHost();
+            using (ErrorFallback.OverrideDetails(true))
+                shownHost.Mount(_ => (Element)Invoke("RenderDefaultError", new InvalidOperationException("grid load secret"))!);
+            await Harness.Render();
+            H.Check($"DataGrid_DefaultError_FollowsDetailRule (hiddenHeading={hiddenHeading}, hiddenLeak={hiddenLeak})",
+                hiddenHeading && !hiddenLeak && H.FindTextContaining("grid load secret") is not null);
         }
     }
 
