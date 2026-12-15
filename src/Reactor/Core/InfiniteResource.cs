@@ -200,7 +200,7 @@ public sealed class InfiniteResource<TItem>
         if (firstIndex < 0) firstIndex = 0;
         if (lastIndex < firstIndex) return;
 
-        var toFetch = new List<int>();
+        List<int>? toFetch = null;
         lock (_lock)
         {
             if (_totalCount is { } total) lastIndex = Math.Min(lastIndex, total - 1);
@@ -225,11 +225,12 @@ public sealed class InfiniteResource<TItem>
                 {
                     // Claim the slot inside the lock so concurrent callers dedup.
                     MarkPageInFlightLocked(p);
-                    toFetch.Add(p);
+                    (toFetch ??= new List<int>()).Add(p);
                 }
             }
         }
 
+        if (toFetch is null) return;
         foreach (var p in toFetch) _pageRequestedCallback?.Invoke(p);
     }
 
@@ -307,7 +308,7 @@ public sealed class InfiniteResource<TItem>
         {
             _totalCount = totalCount;
             _totalSeeded = true;
-            RebuildItemsLocked();
+            RebuildItemsLocked(loadedPagesChanged: false);
         }
     }
 
@@ -343,7 +344,7 @@ public sealed class InfiniteResource<TItem>
         int endExclusive = (pageIndex + 1) * _options.PageSize;
         if (endExclusive > _highestInflightEnd) _highestInflightEnd = endExclusive;
         _loadState = LoadState.Loading.Instance;
-        RebuildItemsLocked();
+        RebuildItemsLocked(loadedPagesChanged: false);
     }
 
     internal bool ApplyPageResult<TCursor>(int pageIndex, Page<TItem, TCursor> page)
@@ -448,7 +449,7 @@ public sealed class InfiniteResource<TItem>
             _pages.Remove(pageIndex);
             RemoveLruLocked(pageIndex);
             RecomputeHighestInflightEndLocked();
-            RebuildItemsLocked();
+            RebuildItemsLocked(loadedPagesChanged: false);
         }
     }
 
@@ -562,15 +563,30 @@ public sealed class InfiniteResource<TItem>
         return evicted;
     }
 
-    private void RebuildItemsLocked()
+    // The loaded-page snapshot the current Items view reads. Never mutated once built, so views
+    // can share it; rebuilt only when the set of loaded pages changes.
+    private Dictionary<int, IReadOnlyList<TItem>>? _loadedSnapshot;
+    private List<(int Start, IReadOnlyList<TItem> Items)>? _oversizedSnapshot;
+
+    // Swaps in a new Items view. A page going in flight (or a claim being dropped) changes at
+    // most the row count, not which pages are loaded, so it reuses the snapshot; when the count
+    // is unchanged too, the current view stays.
+    private void RebuildItemsLocked(bool loadedPagesChanged = true)
     {
         int desiredLength;
         if (_totalCount is { } total) desiredLength = total;
         else if (_loadState is LoadState.EndOfList) desiredLength = _highestLoadedEnd;
         else desiredLength = Math.Max(_highestLoadedEnd, _highestInflightEnd);
 
+        if (!loadedPagesChanged && _loadedSnapshot is not null)
+        {
+            if (Items.Count != desiredLength)
+                Items = new ItemsView<TItem>(desiredLength, _options.PageSize, _loadedSnapshot, _oversizedSnapshot);
+            return;
+        }
+
         // A snapshot of the loaded pages, not a row array: a source can report millions of rows
-        // while only a few pages are loaded, and this runs on every page transition.
+        // while only a few pages are loaded.
         var loaded = new Dictionary<int, IReadOnlyList<TItem>>(_pages.Count);
         List<(int Start, IReadOnlyList<TItem> Items)>? oversized = null;
         foreach (var (pageIdx, slot) in _pages)
@@ -583,6 +599,8 @@ public sealed class InfiniteResource<TItem>
             if (items.Count > _options.PageSize)
                 (oversized ??= new()).Add((pageIdx * _options.PageSize, items));
         }
+        _loadedSnapshot = loaded;
+        _oversizedSnapshot = oversized;
         Items = new ItemsView<TItem>(desiredLength, _options.PageSize, loaded, oversized);
     }
 
