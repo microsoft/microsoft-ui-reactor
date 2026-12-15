@@ -27,7 +27,7 @@ your app passes to Reactor.
 | Area | What to do |
 |---|---|
 | [Devtools](#keep-devtools-out-of-shipped-builds) | Reference `Microsoft.UI.Reactor.Devtools` in Debug builds only. Don't distribute a Debug build, or a build made with `-p:ReactorDiagnostics=true`. |
-| [Render errors](#decide-what-users-see-when-a-render-fails) | Set a `RenderErrorHandler` that always returns an element, and keep exception details out of it. |
+| [Render errors](#decide-what-users-see-when-a-render-fails) | Ship a Release build, never one with `ReactorRenderErrorDetails=true`, and keep exception details out of any `RenderErrorHandler` you set. |
 | [Markdown](#treat-markdown-from-outside-the-app-as-untrusted) | Keep the default HTML handling, and decide whether remote images may load. |
 | [Localized strings](#localized-strings-are-trusted-content) | Review `.resw` files like code. Pass user data as message arguments. |
 | [Packages](#get-signed-packages) | Install Reactor from nuget.org, or from a GitHub release created by the signed pipeline. |
@@ -65,9 +65,8 @@ Devtools turn on only when all three of these are true:
    package turns it on in Debug builds and off in every other configuration.
    With the switch off, devtools can't start, and a trimmed or Native AOT
    build removes their code.
-3. The app is started with a `--devtools` argument, or the older `--preview`
-   argument it replaces. Without the package or the switch, that argument
-   prints an error and the app exits with code 2.
+3. The app is started with a `--devtools` argument. Without the package or
+   the switch, that argument prints an error and the app exits with code 2.
 
 Keep the package in a Debug-only `ItemGroup`:
 
@@ -123,19 +122,29 @@ email address, so don't inspect such an app on a shared machine.
 ## Decide what users see when a render fails
 
 When a component throws while rendering and no `ErrorBoundary` catches it,
-Reactor replaces the failed content with a fallback. Set a `RenderErrorHandler`
-to decide what that fallback shows in your app. You can set one app-wide with
-`ReactorApp.DefaultRenderErrorHandler`, per window, or per host. The handler
-receives the exception, the failing component's name and where the failure
-happened, and returns the element to show.
+Reactor replaces the failed content with a fallback. Without a
+`RenderErrorHandler`, or when the handler returns `null`, that is Reactor's
+built-in fallback. It shows the exception text, stack trace included, in a
+Debug build of your app or whenever a debugger is attached. In a Release build
+without a debugger, which is how a shipped app runs, it shows a neutral
+"Something went wrong." message instead. The DataGrid's default load-error
+placeholder follows the same rule. The `--devtools run` preview always shows
+the details, which is another reason to keep devtools out of shipped builds.
 
-In a build you ship, log the exception from the handler and show users a
-generic message. Return an element in every case: a handler that returns
-`null` keeps Reactor's built-in fallback, which is meant for developers and
-can include exception details. Don't put the exception message or stack trace
-in the element you return either. They can contain file paths, data the app
-was working on, or details about your code. If the handler itself throws,
-Reactor shows a short message with no exception details.
+The `ReactorRenderErrorDetails` MSBuild property overrides that default. Never
+ship a build made with `ReactorRenderErrorDetails=true`, because it shows the
+exception text to your users even in Release.
+
+To show your own message, set a `RenderErrorHandler`. You can set one
+app-wide with `ReactorApp.DefaultRenderErrorHandler`, per window, or per host.
+The handler receives the exception, the failing component's name and where
+the failure happened, and returns the element to show. Log the exception
+from the handler and show users a generic message. Reactor only logs it for
+you when you set `ReactorApp.AppLogger` or the host's own logger, and none is
+set by default. Don't put the exception message or stack trace in the element
+you return. They can contain file paths, data the app was working on, or
+details about your code. If the handler itself throws, Reactor shows the
+neutral message.
 
 [Advanced patterns](advanced.md#app-wide-render-error-handling) shows how to
 set the handler, and the
@@ -172,10 +181,12 @@ itself.
 ## Localized strings are trusted content
 
 `ReswResourceProvider` reads `.resw` files at run time from the `Strings`
-folder next to the app, as `Strings/<locale>/<namespace>.resw`. Whoever can
-change those files controls the text your app shows, so review translations
-the way you review code, and protect the install folder the way you protect
-your binaries.
+folder next to the app, as `Strings/<locale>/<namespace>.resw`. That includes
+`Reactor.resw`, which overrides the text Reactor itself shows, such as dialog
+buttons, validation messages, the "Something went wrong." message and what
+screen readers announce. Whoever can change those files controls the text
+your app shows, so review translations the way you review code, and protect
+the install folder the way you protect your binaries.
 
 With `RichMessage`, the message pattern also decides which of your tag
 factories run and what text each one receives. Treat that text as text to

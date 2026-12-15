@@ -212,7 +212,7 @@ Same shape as Boundary A: loopback-only HTTP (`http://127.0.0.1:<port>/mcp`) wit
 - **No network activity.** No download, no fetch, no upgrade probe. Everything operates on already-extracted local files.
 - **No elevation.** Modifies user-scope PATH; no `Start-Process -Verb RunAs`, no scheduled task install, no Start menu / Taskbar / Recommended-Pinned modification.
 
-**Residual risk:** standard PowerShell-script-from-the-internet risk applies — the developer must trust the source they downloaded the kit from. In kits attached by the OneBranch pipeline, `install-skill-kit.ps1` and the `mur` `.exe`/`.dll` files are Authenticode-signed, so changes to them show up in `Get-AuthenticodeSignature`. The skill markdown, `mur`'s `.deps.json`/`.runtimeconfig.json`, any added file, and the zip itself are unsigned, so tampering with those isn't detectable. Kits attached to releases up to and including `0.1.0-preview.18` are entirely unsigned.
+**Residual risk:** standard PowerShell-script-from-the-internet risk applies — the developer must trust the source they downloaded the kit from. In kits attached by the OneBranch pipeline, `install-skill-kit.ps1` and the `mur` `.exe`/`.dll` files are Authenticode-signed, so changes to them show up in `Get-AuthenticodeSignature`. The skill markdown, `mur`'s `.deps.json`/`.runtimeconfig.json`, any added file, and the zip itself are unsigned, so tampering with those isn't detectable. Kits attached to releases made before that change are entirely unsigned.
 
 ### 7.4 Markdown rendering
 
