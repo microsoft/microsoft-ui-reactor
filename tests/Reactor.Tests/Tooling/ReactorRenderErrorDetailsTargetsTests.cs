@@ -45,11 +45,14 @@ public sealed class ReactorRenderErrorDetailsTargetsTests : IDisposable
 
     // Returns every Reactor.RenderErrorDetails item as (Value, Trim).
     private List<(string Value, string Trim)> Evaluate(
-        string configuration, string? bodyValue = null, bool bodyAfterImport = false, string? globalValue = null)
+        string configuration, string? bodyValue = null, bool bodyAfterImport = false, string? globalValue = null,
+        string? bodyItemValue = null)
     {
         var body = bodyValue is null
             ? string.Empty
             : $"<PropertyGroup><ReactorRenderErrorDetails>{bodyValue}</ReactorRenderErrorDetails></PropertyGroup>";
+        if (bodyItemValue is not null)
+            body += $"""<ItemGroup><RuntimeHostConfigurationOption Include="Reactor.RenderErrorDetails" Value="{bodyItemValue}" Trim="true" /></ItemGroup>""";
         var project = $"""
             <Project>
               {(bodyAfterImport ? string.Empty : body)}
@@ -109,5 +112,16 @@ public sealed class ReactorRenderErrorDetailsTargetsTests : IDisposable
     {
         Assert.Equal([("true", "true")], Evaluate("Release", bodyValue: "true", bodyAfterImport: bodyAfterImport));
         Assert.Equal([("false", "true")], Evaluate("Debug", bodyValue: "false", bodyAfterImport: bodyAfterImport));
+    }
+
+    // The SDK keeps the LAST item with a given identity, so the project's own item must be the
+    // last one (imported first) or the only one (imported last).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProjectDeclaredItem_Wins_In_Either_Import_Order(bool bodyAfterImport)
+    {
+        Assert.Equal("true", Evaluate("Release", bodyAfterImport: bodyAfterImport, bodyItemValue: "true")[^1].Value);
+        Assert.Equal("false", Evaluate("Debug", bodyAfterImport: bodyAfterImport, bodyItemValue: "false")[^1].Value);
     }
 }

@@ -173,7 +173,9 @@ Conventions for contributors:
   `ReactorRenderErrorDetails` MSBuild property overrides the configuration default: `false`
   hides the details in Debug too (an attached debugger still shows them), and `true` restores
   the old behaviour in Release (don't ship that). The exception is logged through `ReactorApp.AppLogger` (or the host's own logger)
-  when one is configured; none is by default, so set one to keep a record.
+  when one is configured; none is by default, so set one to keep a record. The DataGrid's
+  default load-error placeholder follows the same rule: its exception type and message show
+  only when details are on.
 
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
@@ -1007,6 +1009,12 @@ Conventions for contributors:
   [spec 041 §10.3](docs/specs/041-docs-comprehensive-uplift.md#103-image-and-diagram-pipeline-changes)).
 
 ### Security
+
+- **Release builds no longer show render-error details to end users (issue #1291).** Without a
+  `RenderErrorHandler`, the built-in render-error fallback and the DataGrid's default
+  load-error placeholder showed exception text (the fallback included the stack trace) in every
+  build. They now show it only in a Debug build or under a debugger. See the Changed entry
+  above and [threat model §7.8](docs/security/threat-model.md#78-built-in-render-error-fallback).
 
 - **`PathIcon(...)` data is no longer interpolated into XAML.** It used to be spliced
   unescaped into a `<Geometry>` document passed to `XamlReader.Load`, so icon data could

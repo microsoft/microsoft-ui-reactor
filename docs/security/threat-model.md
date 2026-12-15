@@ -282,15 +282,15 @@ Same shape as Boundary A: loopback-only HTTP (`http://127.0.0.1:<port>/mcp`) wit
 
 ### 7.8 Built-in render-error fallback
 
-**Files:** `src/Reactor/Core/ErrorFallback.cs`, `RenderErrorDispatch.cs`; `src/Reactor/Hosting/ReactorFeatures.cs`; `build/Reactor.targets` (`$(ReactorRenderErrorDetails)`).
-**Behavior:** when a render throws outside an `ErrorBoundary` and the app has no `RenderErrorHandler` (or the handler returns `null`), Reactor draws its own fallback. The detailed form shows `Exception.ToString()`: type, message, stack trace and inner exceptions, which can carry paths, server or account names and data.
+**Files:** `src/Reactor/Core/ErrorFallback.cs`, `RenderErrorDispatch.cs`; `src/Reactor/Hosting/ReactorFeatures.cs`; `build/Reactor.targets` (`$(ReactorRenderErrorDetails)`); `src/Reactor.Advanced/Controls/DataGrid/DataGridComponent.cs` (`RenderDefaultError`).
+**Behavior:** when a render throws outside an `ErrorBoundary` and the app has no `RenderErrorHandler` (or the handler returns `null`), Reactor draws its own fallback. The detailed form shows `Exception.ToString()`: type, message, stack trace and inner exceptions, which can carry paths, server or account names and data. The DataGrid's default load-error placeholder (it has no app-supplied template) follows the same rule for the exception type and message.
 **Activation of the detailed form:** the `Reactor.RenderErrorDetails` feature switch, which `$(ReactorRenderErrorDetails)` defaults on in the app's Debug configuration and off otherwise (an explicit value wins), or an attached debugger. Otherwise the fallback is the neutral "Something went wrong." The `--devtools run` preview forces the detailed form on.
 
 **Mitigations:**
 
 - A Release build shows no exception text unless a debugger is attached. With `Trim="true"` a trimmed / Native AOT Release publish folds the switch to off.
 - A configured `RenderErrorHandler` replaces the fallback; if it throws, the result is the neutral message, never the detailed form.
-- `RenderErrorFallbackCallSiteTests` pins, from IL, that only the two gated dispatch methods build the detailed form and that only the devtools preview can force it on.
+- `RenderErrorFallbackCallSiteTests` pins, from IL, that only the two gated dispatch methods build the detailed form and that only the devtools preview calls the override seam.
 
 **Residual risk:**
 
@@ -362,4 +362,4 @@ Microsoft's internal Security Assessment policy lists six trust-boundary trigger
 | 2026-05-21 | Chris Anderson | Initial draft for internal security-review intake. Captures runtime baseline at commit `2335e75f`. |
 | 2026-10-02 | Copilot (for the WinUI DevTools effort) | §7.7: inspector diagnostics published on controls (`ReactorSource`); XAML source-info parity (gating, relative paths). |
 | 2026-11-19 | Copilot | §2, §7.5, §11, §12: `PathDataParser` removed; path markup goes to WinUI's native converter instead of `XamlReader`/Reactor parsing; its fuzz target is gone. |
-| 2026-12-14 | Copilot | §7.8: built-in render-error fallback shows exception details only in Debug builds (`$(ReactorRenderErrorDetails)`) or under a debugger (issue #1291). |
+| 2026-12-14 | Copilot | §7.8: built-in render-error fallback and the DataGrid's default load-error placeholder show exception details only in Debug builds (`$(ReactorRenderErrorDetails)`) or under a debugger (issue #1291). |

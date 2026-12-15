@@ -227,12 +227,14 @@
     Item metadata, not a property default: items are evaluated after every property, so this
     sees the final $(ReactorRenderErrorDetails) and $(Configuration) whether this file is
     imported before the project body (in-repo, from Directory.Build.props) or after it (NuGet).
-    Set the property, not your own Reactor.RenderErrorDetails item: the SDK keeps the last item,
-    so a hand-written one would win or lose depending on import order. Trim="true" lets a
-    trimmed / Native AOT publish fold the check.
+    A Reactor.RenderErrorDetails item the project declares itself also wins in both orders:
+    imported after the body, the guard below skips this item; imported before it, the
+    project's item comes later and the SDK keeps the last one. Trim="true" lets a trimmed /
+    Native AOT publish fold the check.
   -->
   <ItemGroup>
-    <RuntimeHostConfigurationOption Include="Reactor.RenderErrorDetails" Trim="true">
+    <RuntimeHostConfigurationOption Include="Reactor.RenderErrorDetails" Trim="true"
+                                    Condition="'@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'Reactor.RenderErrorDetails'))' == ''">
       <Value>false</Value>
       <Value Condition="'$(ReactorRenderErrorDetails)' == 'true' or ('$(ReactorRenderErrorDetails)' == '' and ('$(Configuration)' == 'Debug' or '$(Configuration)' == ''))">true</Value>
     </RuntimeHostConfigurationOption>

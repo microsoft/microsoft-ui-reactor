@@ -61,8 +61,8 @@ public class RenderErrorFallbackCallSiteTests
 
         // Positive control: each allowed call is found. If the scan finds none, it is
         // misconfigured (wrong assembly, renamed method, broken decoder) and an empty
-        // violation list below would prove nothing. It also pins the devtools preview's
-        // documented "always shows details" behaviour.
+        // violation list below would prove nothing. This pins where OverrideDetails is
+        // called, not the value it is called with.
         foreach (var allowed in AllowedCalls)
             Assert.Contains(callers, c => c.Caller == allowed.Caller && c.Builder == allowed.Builder);
 
