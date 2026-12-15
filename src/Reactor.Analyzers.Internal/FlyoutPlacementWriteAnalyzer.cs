@@ -21,6 +21,7 @@ namespace Microsoft.UI.Reactor.Analyzers;
 public sealed class FlyoutPlacementWriteAnalyzer : DiagnosticAnalyzer
 {
     public const string DiagnosticId = "REACTOR_FLYOUT_001";
+    public const string InitializationDiagnosticId = "REACTOR_FLYOUT_002";
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
@@ -31,7 +32,17 @@ public sealed class FlyoutPlacementWriteAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true,
         description: "Native placement writes and all PlacementProperty references belong inside FlyoutPlacement.Apply. Writing Auto directly can terminate the process when the flyout is shown.");
 
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
+    private static readonly DiagnosticDescriptor InitializationRule = new(
+        InitializationDiagnosticId,
+        "Resolve native flyout placement symbols",
+        "Cannot initialize the flyout placement guard because native symbol '{0}' could not be resolved",
+        "Reactor.Internal",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "A Reactor compilation must resolve the native symbols required by the flyout placement guard.",
+        customTags: new[] { WellKnownDiagnosticTags.CompilationEnd });
+
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule, InitializationRule);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -39,13 +50,25 @@ public sealed class FlyoutPlacementWriteAnalyzer : DiagnosticAnalyzer
         context.EnableConcurrentExecution();
         context.RegisterCompilationStartAction(start =>
         {
-            var flyout = start.Compilation.GetTypeByMetadataName("Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase");
+            var helper = start.Compilation.Assembly.GetTypeByMetadataName("Microsoft.UI.Reactor.Core.FlyoutPlacement");
+            const string nativeName = "Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase";
+            var flyout = start.Compilation.GetTypeByMetadataName(nativeName);
             var placement = flyout?.GetMembers("Placement").OfType<IPropertySymbol>().SingleOrDefault();
             var dp = flyout?.GetMembers("PlacementProperty").SingleOrDefault();
-            if (placement is null || dp is null) return;
+            if (placement is null || dp is null)
+            {
+                if (helper is not null)
+                {
+                    var missing = flyout is null ? nativeName
+                        : nativeName + (placement is null ? ".Placement" : ".PlacementProperty");
+                    var location = helper.Locations.FirstOrDefault(l => l.IsInSource) ?? Location.None;
+                    start.RegisterCompilationEndAction(end => end.ReportDiagnostic(
+                        Diagnostic.Create(InitializationRule, location, missing)));
+                }
+                return;
+            }
 
-            var apply = start.Compilation.Assembly.GetTypeByMetadataName("Microsoft.UI.Reactor.Core.FlyoutPlacement")?
-                .GetMembers("Apply").OfType<IMethodSymbol>().SingleOrDefault(m =>
+            var apply = helper?.GetMembers("Apply").OfType<IMethodSymbol>().SingleOrDefault(m =>
                     m.IsStatic && m.Arity == 0 && m.ReturnsVoid && m.Parameters.Length == 2
                     && m.Parameters.All(p => p.RefKind == RefKind.None)
                     && Equal(m.Parameters[0].Type, flyout) && Equal(m.Parameters[1].Type, placement.Type));

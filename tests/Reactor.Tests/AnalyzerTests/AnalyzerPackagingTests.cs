@@ -48,7 +48,7 @@ public class AnalyzerPackagingTests
             .SelectMany(a => a.SupportedDiagnostics)
             .Select(d => d.Id)
             .Where(id => id.StartsWith("REACTOR_DOC_", StringComparison.Ordinal)
-                || id == FlyoutPlacementWriteAnalyzer.DiagnosticId)
+                || id.StartsWith("REACTOR_FLYOUT_", StringComparison.Ordinal))
             .OrderBy(id => id)
             .ToArray();
 
@@ -81,5 +81,7 @@ public class AnalyzerPackagingTests
 
         Assert.Contains("REACTOR_DOC_001", docIds);
         Assert.Equal(@internal, typeof(FlyoutPlacementWriteAnalyzer).Assembly);
+        Assert.Equal(new[] { "REACTOR_FLYOUT_001", "REACTOR_FLYOUT_002" },
+            new FlyoutPlacementWriteAnalyzer().SupportedDiagnostics.Select(d => d.Id).OrderBy(id => id));
     }
 }

@@ -112,11 +112,12 @@ resource lookup, a variable) is a text button and needs no extra name.
 These are the rules shipping out of
 [`src/Reactor.Analyzers/`](https://github.com/microsoft/reactor) today.
 Severity is the default; consumers can promote or suppress per project
-via `.editorconfig`. Two entries listed here for contributors —
-`REACTOR_DOC_001` and `REACTOR_FLYOUT_001` — live in the sibling
+via `.editorconfig`. Contributor-only entries listed here —
+`REACTOR_DOC_001`, `REACTOR_FLYOUT_001` and `REACTOR_FLYOUT_002` — live in the sibling
 `src/Reactor.Analyzers.Internal/` project and are not shipped to consumers.
 See [The doc-system analyzer](#the-doc-system-analyzer) for the documentation rule.
-The flyout rule guards native placement writes in `src/Reactor`.
+The flyout rules guard native placement writes and DP references in `src/Reactor`,
+and report missing native guard symbols.
 
 | Id | Severity | Title | Source |
 |---|---|---|---|
@@ -144,6 +145,7 @@ The flyout rule guards native placement writes in `src/Reactor`.
 | `REACTOR_DOCK_001` | Warning | OnLiveLayoutChanged feeds the live layout back into state | `OnLiveLayoutRoundTripAnalyzer.cs` |
 | `REACTOR_DOC_001` | Warning | Public API missing XML doc summary | `XmlDocSummaryAnalyzer.cs` |
 | `REACTOR_FLYOUT_001` | Error | Route native flyout placement writes through FlyoutPlacement.Apply (repo-only) | `FlyoutPlacementWriteAnalyzer.cs` |
+| `REACTOR_FLYOUT_002` | Error | Resolve native flyout placement symbols | `FlyoutPlacementWriteAnalyzer.cs` |
 | `REACTOR_EVENT_001` | Warning | Event wired via .Set(+=/-=) re-subscribes every render; use a declarative On* modifier or .OnMountAdd/.OnUnmountAdd | `SetEventSubscriptionAnalyzer.cs` |
 | `REACTOR_ITEMS_001` | Warning | .Set(ItemsSource=...) on a Reactor-owned collection | `SetOwnedItemsSourceAnalyzer.cs` |
 | `REACTOR_ITEMS_002` | Warning | ItemsView viewBuilder returns a statically non-ItemContainer root (mount-time InvalidOperationException); wrap it with ItemContainer(...) | `ItemsViewContainerRootAnalyzer.cs` |
@@ -429,7 +431,12 @@ method. Even reads of the native DP must stay in that method, so aliases are
 rejected at their source without control-flow analysis. This covers tuples,
 heap storage, captured locals, parameters and helper returns as well as ordinary
 local aliases. Reads of the native `Placement` property and unrelated DP symbols
-remain allowed.
+remain allowed. If the current assembly defines `FlyoutPlacement` but a required
+native type or member cannot be resolved, `REACTOR_FLYOUT_002` reports an Error
+at the helper declaration and identifies the missing symbol. Unrelated
+compilations without that helper are not diagnosed for missing WinUI symbols.
+A missing matching `Apply` method still leaves native writes guarded by
+`REACTOR_FLYOUT_001`; it is not an initialization failure.
 It cannot detect a deleted call, so the positive routing test and per-branch
 live fixtures remain necessary. Choose syntax, symbol or operation callbacks
 according to the information the rule needs.
