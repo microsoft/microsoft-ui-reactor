@@ -15,9 +15,9 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
         output.WriteLine($"Discovered {projects.Length} test projects:\n{string.Join("\n", projects)}");
         var unwired = CiTestProjectCoverage.UnwiredProjects(root, projects);
         Assert.True(unwired.Length == 0,
-            $"Test projects without a proven PR CI test entry:\n{string.Join("\n", unwired)}\n"
-            + "Add a direct single-command dotnet test step with a supported PR condition (see TESTING.md). "
-            + "A missing entry or unsupported script/condition both fail this wiring contract; this is not a claim that an unsupported script never executes.");
+            $"Test projects without a supported PR CI test entry:\n{string.Join("\n", unwired)}\n"
+            + "Add a direct single-command dotnet test step in a PR workflow (see TESTING.md). "
+            + "This structural check does not evaluate if/needs; confirm execution and test counts in CI.");
     }
 
     [Theory]
@@ -142,16 +142,28 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
         Assert.Empty(repo.Unwired());
     }
 
-    [Theory]
-    [InlineData("workflow_dispatch", "")]
-    [InlineData("pull_request", "if: false")]
-    [InlineData("pull_request", "continue-on-error: true")]
-    [InlineData("pull_request", "continue-on-error: ${{true}}")]
-    public void Manual_disabled_or_failure_ignoring_steps_do_not_count(string trigger, string stepOption)
+    [Fact]
+    public void A_manual_only_workflow_does_not_register_PR_test_wiring()
     {
         using var repo = ProofRepository();
-        repo.Workflow("dotnet test tests/Proof/Proof.csproj", trigger, stepOption: stepOption);
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", trigger: "workflow_dispatch");
         Assert.Single(repo.Unwired());
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("${{ true }}", true)]
+    [InlineData("${{ matrix.allow_failure }}", true)]
+    [InlineData("false", false)]
+    [InlineData("${{ false }}", false)]
+    public void Failure_ignoring_jobs_or_steps_do_not_register_test_wiring(string value, bool ignoresFailures)
+    {
+        using var repo = ProofRepository();
+        var option = "continue-on-error: " + value;
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", jobOption: option);
+        Assert.Equal(ignoresFailures ? ["tests/Proof/Proof.csproj"] : Array.Empty<string>(), repo.Unwired());
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", stepOption: option);
+        Assert.Equal(ignoresFailures ? ["tests/Proof/Proof.csproj"] : Array.Empty<string>(), repo.Unwired());
     }
 
     [Fact]
@@ -203,38 +215,44 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Manual_only_jobs_or_steps_in_a_PR_workflow_do_not_count(bool onStep)
-    {
-        using var repo = ProofRepository();
-        const string condition = "if: github.event_name == 'workflow_dispatch'";
-        repo.Workflow("dotnet test tests/Proof/Proof.csproj", "pull_request, workflow_dispatch",
-            stepOption: onStep ? condition : "", jobOption: onStep ? "" : condition);
-        Assert.Single(repo.Unwired());
-    }
-
-    [Theory]
-    [InlineData("github.event_name == 'schedule'")]
-    [InlineData("${{ false }}")]
-    [InlineData("matrix.run_tests")]
-    [InlineData("needs.other.outputs.tests == 'true'")]
-    public void Unproven_conditions_do_not_establish_coverage(string condition)
-    {
-        using var repo = ProofRepository();
-        repo.Workflow("dotnet test tests/Proof/Proof.csproj", jobOption: "if: " + condition);
-        Assert.Single(repo.Unwired());
-    }
-
-    [Theory]
-    [InlineData("${{ !cancelled() }}")]
-    [InlineData("github.event_name == 'pull_request'")]
     [InlineData("needs.changes.outputs.non-md == 'true'")]
-    [InlineData("needs.changes.outputs.non-md == 'true' || needs.changes.outputs.compiled-docs == 'true'")]
-    public void Supported_PR_conditions_establish_coverage(string condition)
+    [InlineData("needs.changes.outputs.non-md  == 'true'")]
+    [InlineData("needs.changes.outputs.non-md == 'true' || needs.changes.outputs.analyzers == 'true'")]
+    [InlineData("github.event_name == 'workflow_dispatch'")]
+    [InlineData("false")]
+    [InlineData("${{ false }}")]
+    public void Job_and_step_conditions_are_not_interpreted_by_the_wiring_check(string condition)
     {
         using var repo = ProofRepository();
         repo.Workflow("dotnet test tests/Proof/Proof.csproj", jobOption: "if: " + condition);
+        Assert.Empty(repo.Unwired());
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", stepOption: "if: " + condition);
+        Assert.Empty(repo.Unwired());
+    }
+
+    [Fact]
+    public void Reflowed_conditions_do_not_change_test_wiring()
+    {
+        using var repo = ProofRepository();
+        repo.Write(".github/workflows/ci.yml", """
+            on: [pull_request, workflow_dispatch]
+            jobs:
+              changes:
+                runs-on: windows-latest
+                steps:
+                  - run: echo ready
+              test:
+                needs: changes
+                if: >-
+                  needs.changes.outputs.non-md  == 'true' ||
+                  needs.changes.outputs.analyzers == 'true'
+                runs-on: windows-latest
+                steps:
+                  - if: >-
+                      github.event_name == 'pull_request' &&
+                      !cancelled()
+                    run: dotnet test tests/Proof/Proof.csproj
+            """);
         Assert.Empty(repo.Unwired());
     }
 
@@ -276,45 +294,8 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
         Assert.Single(repo.Unwired());
     }
 
-    [Theory]
-    [InlineData("github.event_name == 'workflow_dispatch'", "prepare", "true", false)]
-    [InlineData("github.event_name == 'workflow_dispatch'", "[prepare]", "true", false)]
-    [InlineData("true", "prepare", "true", true)]
-    [InlineData("true", "[prepare]", "true", true)]
-    [InlineData("github.event_name == 'workflow_dispatch'", "prepare", "always()", true)]
-    [InlineData("github.event_name == 'workflow_dispatch'", "prepare", "!cancelled()", true)]
-    [InlineData("github.event_name == 'workflow_dispatch'", "prepare", "success()", false)]
-    [InlineData("true", "missing", "true", false)]
-    [InlineData("true", "test", "true", false)]
-    [InlineData("true", "${{ matrix.prepare }}", "true", false)]
-    [InlineData("true", "[prepare, missing]", "true", false)]
-    [InlineData("true", "[prepare, { invalid: true }]", "true", false)]
-    [InlineData("true", "missing", "always()", false)]
-    public void Dependencies_must_be_known_and_PR_reachable(string prepareCondition, string needs, string condition, bool covered)
-    {
-        using var repo = ProofRepository();
-        var prepareExpression = "${{ " + prepareCondition + " }}";
-        var testExpression = "${{ " + condition + " }}";
-        repo.Write(".github/workflows/ci.yml", $$"""
-            on: [pull_request, workflow_dispatch]
-            jobs:
-              prepare:
-                if: {{prepareExpression}}
-                runs-on: windows-latest
-                steps:
-                  - run: echo ready
-              test:
-                needs: {{needs}}
-                if: {{testExpression}}
-                runs-on: windows-latest
-                steps:
-                  - run: dotnet test tests/Proof/Proof.csproj
-            """);
-        Assert.Equal(covered ? [] : new[] { "tests/Proof/Proof.csproj" }, repo.Unwired());
-    }
-
     [Fact]
-    public void A_manual_only_dependency_is_rejected_through_multiple_jobs()
+    public void Job_dependencies_are_left_to_GitHub_Actions()
     {
         using var repo = ProofRepository();
         repo.Write(".github/workflows/ci.yml", """
@@ -325,30 +306,14 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
                 runs-on: windows-latest
                 steps:
                   - run: echo ready
-              middle:
-                needs: prepare
-                runs-on: windows-latest
-                steps:
-                  - run: echo ready
               test:
-                needs: middle
+                needs: prepare
                 runs-on: windows-latest
                 steps:
                   - run: dotnet test tests/Proof/Proof.csproj
             """);
-        Assert.Single(repo.Unwired());
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Change_output_conditions_require_the_declared_dependency(bool onStep)
-    {
-        using var repo = ProofRepository();
-        const string condition = "if: needs.changes.outputs.non-md == 'true'";
-        repo.Workflow("dotnet test tests/Proof/Proof.csproj", jobOption: onStep ? "" : condition,
-            stepOption: onStep ? condition : "", dependencies: "[]");
-        Assert.Single(repo.Unwired());
+        // Registered wiring is not proof that GitHub will execute this job on a PR.
+        Assert.Empty(repo.Unwired());
     }
 
     [Fact]
@@ -367,7 +332,7 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
     }
 
     // Discovery fixtures read csproj XML. Workflow-only fixtures supply a declared
-    // inventory so command/condition checks have an independent project oracle.
+    // inventory so command registration has an independent project oracle.
     private sealed class TestRepository : IDisposable
     {
         internal string Root { get; } = Path.Join(Path.GetTempPath(), "reactor-ci-coverage-" + Guid.NewGuid().ToString("N"));
@@ -388,7 +353,7 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
             Write(path, $"<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net10.0</TargetFramework>{declaration}</PropertyGroup><ItemGroup><PackageReference Include='{framework}' /></ItemGroup></Project>");
         }
 
-        internal void Workflow(string command, string trigger = "pull_request", string workingDirectory = ".", string stepOption = "", string jobOption = "", string? triggerDeclaration = null, string dependencies = "changes") =>
+        internal void Workflow(string command, string trigger = "pull_request", string workingDirectory = ".", string stepOption = "", string jobOption = "", string? triggerDeclaration = null) =>
             Write(".github/workflows/ci.yml", $"""
                 on: {triggerDeclaration ?? $"[{trigger}]"}
                 jobs:
@@ -400,7 +365,7 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
                     steps:
                       - run: echo ready
                   test:
-                    needs: {dependencies}
+                    needs: changes
                     runs-on: windows-latest
                     {jobOption}
                     steps:

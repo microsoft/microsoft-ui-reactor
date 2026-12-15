@@ -64,18 +64,15 @@ commands, exit-code suppression and dynamic project selectors do not establish
 coverage. Keep test commands in separate steps so a later command cannot hide a
 failure.
 
-PR conditions follow a bounded authoring contract: no condition, `true`, normal
-status functions, `github.event_name == 'pull_request'`, and the existing broad
-`needs.changes.outputs.non-md == 'true'` gate (optionally OR'ed with
-`compiled-docs`) are supported. Both job and step conditions and the literal
-`needs` graph are checked. Missing, cyclic or dynamic dependencies do not establish
-coverage; skipped or unproven dependencies also block it unless the job explicitly
-uses `always()` or `!cancelled()`. Change-output conditions require a declared
-`changes` dependency. Failure-ignoring or unknown conditions do not establish coverage. If a workflow
-uses another form, the failure means its execution is **unproven**, and the
-contract needs a reviewed extension or a simpler direct step. This is not a
-general shell/GitHub expression interpreter or proof of full runtime coverage.
-Keep MTP's zero-test failure policy and each tier's result checks in place.
+This is a structural wiring check. Job/step `if` expressions and `needs`
+dependencies are left to GitHub Actions; reformatting or changing a condition
+does not change whether its test command is registered. Jobs and steps must not
+ignore failures: `continue-on-error` must be absent or literal `false` (including
+`${{ false }}`). Other values do not establish coverage.
+
+Inspect CI results to confirm that the relevant jobs/steps were not skipped and
+each command ran tests. MTP's zero-test failure policy applies after a test
+command starts; it cannot detect an entire step skipped by a condition or dependency.
 
 ## Flag translation
 

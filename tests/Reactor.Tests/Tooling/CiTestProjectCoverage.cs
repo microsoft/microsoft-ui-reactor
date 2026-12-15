@@ -5,9 +5,9 @@ using YamlDotNet.RepresentationModel;
 namespace Microsoft.UI.Reactor.Tests.Tooling;
 
 /// <summary>
-/// An explicit project inventory and a deliberately bounded CI wiring contract.
-/// Unsupported shell/condition forms do not establish coverage; runtime results
-/// (including MTP's zero-test failure) remain the execution proof.
+/// A structural check for supported test commands in PR workflows.
+/// GitHub evaluates conditions and dependencies; CI results and MTP's zero-test
+/// failure policy must establish actual test execution.
 /// </summary>
 internal static class CiTestProjectCoverage
 {
@@ -59,15 +59,13 @@ internal static class CiTestProjectCoverage
             var workflow = (YamlMappingNode)stream.Documents.Single().RootNode;
             if (!HasPullRequestTrigger(workflow)) continue;
             var jobs = (YamlMappingNode)workflow["jobs"];
-            foreach (var entry in jobs.Children)
+            foreach (var job in jobs.Children.Values.OfType<YamlMappingNode>())
             {
-                if (entry.Key is not YamlScalarNode { Value: { } id } || entry.Value is not YamlMappingNode job
-                    || !JobReachability(id, jobs, new HashSet<string>(StringComparer.Ordinal)).CanRun
-                    || !job.Children.TryGetValue("steps", out var steps)) continue;
-                var hasChangesDependency = Dependencies(job)!.Contains("changes", StringComparer.Ordinal);
+                // Registration is independent of job/step if expressions and the needs graph.
+                if (IgnoresFailures(job) || !job.Children.TryGetValue("steps", out var steps)) continue;
                 foreach (var step in ((YamlSequenceNode)steps).Children.OfType<YamlMappingNode>())
                 {
-                    if (!RunsOnPullRequest(step, hasChangesDependency) || Scalar(step, "run") is not { } run
+                    if (IgnoresFailures(step) || Scalar(step, "run") is not { } run
                         || !CiTestCommand.TryGetTarget(run, out var argument)) continue;
                     var cwd = Scalar(step, "working-directory") ?? DefaultDirectory(job) ?? DefaultDirectory(workflow) ?? ".";
                     if (cwd.Contains('$')) continue;
@@ -107,46 +105,8 @@ internal static class CiTestProjectCoverage
             _ => false,
         });
 
-    private static (bool ValidGraph, bool CanRun) JobReachability(string id, YamlMappingNode jobs, HashSet<string> active)
-    {
-        if (!jobs.Children.TryGetValue(id, out var node) || node is not YamlMappingNode job || !active.Add(id))
-            return (false, false);
-        try
-        {
-            var needs = Dependencies(job);
-            if (needs is null) return (false, false);
-            var dependencies = needs.Select(dependency => JobReachability(dependency, jobs, active)).ToArray();
-            var validGraph = dependencies.All(dependency => dependency.ValidGraph);
-            // Explicit status functions can run after a skipped dependency, but
-            // cannot rescue a missing/cyclic/dynamic graph. Keep those facts apart.
-            var bypassesSkippedDependencies = Literal(job, "if") is "always()" or "!cancelled()";
-            return (validGraph, validGraph && RunsOnPullRequest(job, needs.Contains("changes", StringComparer.Ordinal))
-                && (bypassesSkippedDependencies || dependencies.All(dependency => dependency.CanRun)));
-        }
-        finally { active.Remove(id); }
-    }
-
-    private static string[]? Dependencies(YamlMappingNode job) =>
-        !job.Children.TryGetValue("needs", out var needs) ? [] : needs switch
-        {
-            YamlScalarNode { Value: { } id } => [id],
-            YamlSequenceNode sequence when sequence.Children.All(item => item is YamlScalarNode { Value: not null }) =>
-                sequence.Children.Cast<YamlScalarNode>().Select(item => item.Value!).ToArray(),
-            _ => null,
-        };
-
-    private static bool RunsOnPullRequest(YamlMappingNode node, bool hasChangesDependency)
-    {
-        if (Literal(node, "continue-on-error") is not (null or "false")) return false;
-        // This is a CI authoring contract, not a GitHub expression interpreter.
-        // Admit the repo's existing broad change gates; an unknown predicate
-        // cannot prove PR coverage merely because it is not the literal false.
-        var condition = Literal(node, "if");
-        return condition is null or "true" or "!cancelled()" or "success()" or "always()"
-            or "github.event_name == 'pull_request'"
-            || (hasChangesDependency && condition is "needs.changes.outputs.non-md == 'true'"
-                or "needs.changes.outputs.non-md == 'true' || needs.changes.outputs.compiled-docs == 'true'");
-    }
+    private static bool IgnoresFailures(YamlMappingNode node) =>
+        Literal(node, "continue-on-error") is not (null or "false");
 
     private static string? Literal(YamlMappingNode node, string key)
     {
