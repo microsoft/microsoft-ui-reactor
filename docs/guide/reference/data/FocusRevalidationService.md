@@ -1,6 +1,6 @@
 # FocusRevalidationService
 
-Central service that invalidates stale [`QueryCache`](query-cache.md#querycache) entries when the app window is reactivated or resumed, so consumers that opted in via `ResourceOptions.RefetchOnWindowFocus = true` see fresh data after an Alt-Tab or resume. Disabled by default — see [`ReactorFeatureFlags.FocusRevalidation`](../extensibility/ReactorFeatureFlags.md#focusrevalidation).
+Central service that invalidates stale [`QueryCache`](query-cache.md#querycache) entries when the app window is reactivated, so consumers that opted in via `ResourceOptions.RefetchOnWindowFocus = true` see fresh data after an Alt-Tab. Resources that don't opt in are never touched.
 
 ```csharp
 public sealed class FocusRevalidationService
@@ -13,6 +13,8 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 ## Remarks
 
 **Per-resource enrollment.** Hooks that opt in call [`FocusRevalidationService.Enroll`](#enroll) with their cache key; the service tracks enrolled keys as a set and invalidates only those whose entry is past `StaleTime` at activation time. Non-enrolled keys are untouched.
+
+**Activation.** Every [`ReactorHost`](../hosting/ReactorHost.md) calls [`FocusRevalidationService.RevalidateNow`](#revalidatenow) on the default service ([`AppContexts.FocusRevalidation`](../components/AppContexts.md#focusrevalidation)) when its window is activated. A [`ReactorHostControl`](../hosting/ReactorHostControl.md) embedded in a XAML app doesn't own a window, so call [`FocusRevalidationService.RevalidateNow`](#revalidatenow) from that window's `Activated` handler when the new state isn't `Deactivated`. A service you provide yourself through [`AppContexts.FocusRevalidation`](../components/AppContexts.md#focusrevalidation) is never swept by a host, so you decide when it runs.
 
 **Throttling.** A default 30-second window between activation-driven revalidation sweeps prevents Alt-Tab thrashing from refetching on every transient focus event. Adjustable via [`FocusRevalidationService.ThrottleWindow`](#throttlewindow).
 
