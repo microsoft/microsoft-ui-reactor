@@ -137,6 +137,7 @@ internal static class SelfTestFixtureRegistry
         ("Markdown_InlineFormatting", static harness => new MarkdownFixtures.InlineFormatting(harness)),
         ("Markdown_Links", static harness => new MarkdownFixtures.Links(harness)),
         ("Markdown_BlockQuotes", static harness => new MarkdownFixtures.BlockQuotes(harness)),
+        ("Markdown_Admonitions", static harness => new MarkdownFixtures.Admonitions(harness)),
         ("Markdown_UnorderedList", static harness => new MarkdownFixtures.UnorderedList(harness)),
         ("Markdown_ListLayout_Plain", static harness => new MarkdownListLayoutFixtures.Plain(harness)),
         ("Markdown_ListLayout_Bold", static harness => new MarkdownListLayoutFixtures.Bold(harness)),
@@ -823,6 +824,13 @@ internal static class SelfTestFixtureRegistry
         ("WrapElementSlot_TextOrElementSlot", static harness => new WrapElementSlotFixtures.TextOrElementSlot(harness)),
         ("TabViewFill_ToggleFillContentArea", static harness => new TabViewFillContentAreaFixtures.ToggleFillContentArea(harness)),
         ("TabViewFill_ExplicitAlignmentWins", static harness => new TabViewFillContentAreaFixtures.ExplicitAlignmentWins(harness)),
+        // Issue #1505 — the wct-controls sample's Toolkit SettingsCard / SettingsExpander wrappers.
+        ("ToolkitSettings_CardMount", static harness => new ToolkitSettingsCardMountFixture(harness)),
+        ("ToolkitSettings_CardHeaderOwnership", static harness => new ToolkitSettingsCardHeaderOwnershipFixture(harness)),
+        ("ToolkitSettings_CardClickable", static harness => new ToolkitSettingsCardClickableFixture(harness)),
+        ("ToolkitSettings_CardCommand", static harness => new ToolkitSettingsCardCommandFixture(harness)),
+        ("ToolkitSettings_CardLayout", static harness => new ToolkitSettingsCardLayoutFixture(harness)),
+        ("ToolkitSettings_Expander", static harness => new ToolkitSettingsExpanderFixture(harness)),
         // Modifier and event handler tests
         ("ModifierEvent_EventHandlers", static harness => new ModifierEventFixtures.EventHandlerModifiers(harness)),
         ("ModifierEvent_Brushes", static harness => new ModifierEventFixtures.BrushModifiers(harness)),
@@ -2507,6 +2515,7 @@ internal static class SelfTestFixtureRegistry
         ("InitialOnly", static harness => new InitialOnlyFixture.Execution(harness)),
         ("BrushHelperParse", static harness => new BrushHelperParseFixture.Execution(harness)),
         ("LayeredModifierPrecedence", static harness => new LayeredModifierPrecedenceFixture.Execution(harness)),
+        ("EquivalentBrushWrite", static harness => new EquivalentBrushWriteFixture.Execution(harness)),
         ("LatentBrushRepro", static harness => new LatentBrushReproFixture.Execution(harness)),
         ("CrossAxisMeasureStaleness", static harness => new CrossAxisMeasureStalenessFixture(harness)),
         // Issue #845 — LV/GV Update clears Header/ItemContainerStyle to null

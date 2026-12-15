@@ -6681,9 +6681,10 @@ DockSides { None, Left, Top, Right, Bottom, All }
 DockTarget { Center, SplitLeft, SplitTop, SplitRight, SplitBottom, DockLeft, DockTop, DockRight, DockBottom }
 TabChrome { Win11, Flat, TitleBar }
 TabPosition { Top, Bottom }
+MarkdownAdmonitionType { Note, Tip, Important, Warning, Caution }
 MarkdownAlign { Default, Left, Center, Right }
-MarkdownBlockType { Doc, Quote, Ul, Ol, Li, Hr, H, Code, Html, P, Table, Thead, Tbody, Tr, Th, Td }
-MarkdownParserFlags { None, DialectCommonMark, CollapseWhitespace, PermissiveAtxHeaders, PermissiveUrlAutolinks, PermissiveEmailAutolinks, NoIndentedCodeBlocks, NoHtmlBlocks, NoHtmlSpans, NoHtml, Tables, Strikethrough, PermissiveWwwAutolinks, PermissiveAutolinks, TaskLists, DialectGitHub, LatexMathSpans, WikiLinks, Underline, HardSoftBreaks }
+MarkdownBlockType { Doc, Quote, Ul, Ol, Li, Hr, H, Code, Html, P, Table, Thead, Tbody, Tr, Th, Td, Admonition }
+MarkdownParserFlags { None, DialectCommonMark, CollapseWhitespace, PermissiveAtxHeaders, PermissiveUrlAutolinks, PermissiveEmailAutolinks, NoIndentedCodeBlocks, NoHtmlBlocks, NoHtmlSpans, NoHtml, Tables, Strikethrough, PermissiveWwwAutolinks, PermissiveAutolinks, TaskLists, LatexMathSpans, WikiLinks, Underline, HardSoftBreaks, Admonitions, DialectGitHub }
 MarkdownSpanType { Em, Strong, A, Img, Code, Del, LatexMath, LatexMathDisplay, WikiLink, U }
 MarkdownTextType { Normal, NullChar, Br, SoftBr, Entity, Code, Html, LatexMath }
 
@@ -7931,6 +7932,16 @@ SetDomain(double[] domain) → LogScale
 SetRange(double[] range) → LogScale
 Ticks(int count = 10) → double[]
 
+### record MarkdownAdmonition
+Element Content { get; init; }
+Element DefaultElement { get; init; }
+MarkdownAdmonitionType Type { get; init; }
+string Title { get; init; }
+Equals(MarkdownAdmonition other) → bool
+Equals(object obj) → bool
+GetHashCode() → int
+ToString() → string
+
 ### struct MarkdownAttribute
 new(string text, MarkdownTextType[] substrTypes, int[] substrOffsets)
 Simple(string text) → MarkdownAttribute
@@ -7952,6 +7963,7 @@ Func<Element, Element> Paragraph { get; init; }
 Func<Element> ThematicBreak { get; init; }
 Func<Element[], Element> UnorderedList { get; init; }
 Func<Element[], MarkdownAlign[], Element> Table { get; init; }
+Func<MarkdownAdmonition, Element> Admonition { get; init; }
 Func<MarkdownLink, Element> LinkBuilder { get; init; }
 Func<int, Element, Element> Heading { get; init; }
 Func<int, Element[], Element> OrderedList { get; init; }

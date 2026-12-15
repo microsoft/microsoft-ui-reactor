@@ -20,9 +20,17 @@ public MarkdownOptions()
 
 ## Properties
 
+### `Admonition`
+
+Override GitHub-style alert rendering (`> [!NOTE]` and friends, enabled by [`MarkdownParserFlags.Admonitions`](enums.md#values_3)). Receives the alert's type, title, rendered body, and the default element, and returns the element to show.
+
+```csharp
+public Func<MarkdownAdmonition, Element>? Admonition  // get, init
+```
+
 ### `BlockQuote`
 
-Override block quote rendering. (defaultElement)
+Override block quote rendering. (defaultElement) While [`MarkdownParserFlags.Admonitions`](enums.md#values_3) is set, GitHub alerts (`> [!NOTE]` and friends) go to [`MarkdownOptions.Admonition`](#admonition) instead.
 
 ```csharp
 public Func<Element, Element>? BlockQuote  // get, init
@@ -110,7 +118,7 @@ public Func<Element, Element>? Paragraph  // get, init
 
 ### `ParserFlags`
 
-Parser flags. Default: DialectGitHub (tables, strikethrough, task lists).
+Parser flags. Default: DialectGitHub (tables, strikethrough, task lists, alerts).
 
 ```csharp
 public MarkdownParserFlags ParserFlags  // get, init
