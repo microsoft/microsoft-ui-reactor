@@ -76,7 +76,6 @@ public sealed class RenderContext
         _uiThreadId = Environment.CurrentManagedThreadId;
         _owner = owner;
         _ownerReleased = false;
-        Localization.ReactorStrings.SetRenderScope(_contextScope);
     }
 
     internal void BeginRender(Action requestRerender, ContextScope contextScope)

@@ -77,6 +77,13 @@ public static class ReactorStrings
         => Resolve(null, key, args);
 
     /// <summary>
+    /// Resolves <paramref name="key"/> against <paramref name="intl"/>'s locale and resources and
+    /// replaces each <c>{name}</c> placeholder with its value.
+    /// </summary>
+    public static string Format(string key, IntlAccessor intl, params ReadOnlySpan<(string Name, string Value)> args)
+        => Resolve(intl, key, args);
+
+    /// <summary>
     /// Resolves a key that isn't one of Reactor's, in the same order as a built-in key, with
     /// <paramref name="englishDefault"/> as the last resort. Lets a control library give its own
     /// end-user strings the same <c>Reactor.resw</c> and <see cref="Resolver"/> route; the
@@ -85,7 +92,7 @@ public static class ReactorStrings
     public static string Get(string key, string englishDefault)
     {
         var intl = CurrentAccessor;
-        var text = TryGetOverride(intl, key) ?? englishDefault;
+        var text = IntlAccessor.SanitizeBidi(TryGetOverride(intl, key) ?? englishDefault);
         return intl.ApplyPseudoLocalization(text);
     }
 
@@ -96,7 +103,9 @@ public static class ReactorStrings
 
         intl ??= CurrentAccessor;
         var template = TryGetOverride(intl, key) ?? english;
-        var text = args.IsEmpty ? template : Substitute(template, args);
+        // Scrubbed after substitution so an argument (an exception message, a series name)
+        // can't smuggle in bidi overrides either, as IntlAccessor.Message guards (TASK-052).
+        var text = IntlAccessor.SanitizeBidi(args.IsEmpty ? template : Substitute(template, args));
         return intl.ApplyPseudoLocalization(text);
     }
 
@@ -108,7 +117,7 @@ public static class ReactorStrings
             {
                 var value = resolver(key, intl.Locale);
                 if (!string.IsNullOrEmpty(value))
-                    return IntlAccessor.SanitizeBidi(value);
+                    return value;
             }
             catch (Exception ex)
             {
@@ -117,7 +126,7 @@ public static class ReactorStrings
         }
 
         var fromResources = intl.TryGetBuiltInString(ResourceNamespace, key);
-        return string.IsNullOrEmpty(fromResources) ? null : IntlAccessor.SanitizeBidi(fromResources);
+        return string.IsNullOrEmpty(fromResources) ? null : fromResources;
     }
 
     /// <summary>
@@ -155,14 +164,23 @@ public static class ReactorStrings
     // ── Active accessor ──────────────────────────────────────────────
 
     /// <summary>
-    /// The context scope of the component this thread is rendering (or rendered last), recorded
-    /// by <see cref="RenderContext"/> at every <c>BeginRender</c>. Reading it during a render sees
-    /// exactly what <c>UseContext</c> sees. Outside a render the scope has unwound, so it reads no
-    /// <c>LocaleProvider</c> and resolution falls back to the OS-locale accessor.
+    /// The context scope of the reconciler working on this thread. Each reconciler entry and
+    /// row realization swaps in its own scope and restores the previous one on exit, and a
+    /// component's <c>BeginRender</c> records the scope it renders under, so a read during a
+    /// render sees exactly what <c>UseContext</c> sees. Outside a render the scope has unwound,
+    /// so it reads no <c>LocaleProvider</c> and resolution falls back to the OS-locale accessor.
     /// </summary>
     [ThreadStatic] private static ContextScope? t_renderScope;
 
     internal static void SetRenderScope(ContextScope? scope) => t_renderScope = scope;
+
+    /// <summary>Sets the render scope and returns the one it replaced, for the caller to restore.</summary>
+    internal static ContextScope? SwapRenderScope(ContextScope? scope)
+    {
+        var previous = t_renderScope;
+        t_renderScope = scope;
+        return previous;
+    }
 
     internal static IntlAccessor CurrentAccessor
         => t_renderScope?.Read(IntlContexts.Locale) ?? RenderContext.DefaultIntlAccessor;

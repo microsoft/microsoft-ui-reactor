@@ -5775,6 +5775,9 @@ public partial record FlipViewElement(
 /// does not fire when the dialog is torn down because its owner unmounted or
 /// its host/reconciler was disposed. Disposal also cancels deferred opens without
 /// OnOpened. State reset needed during teardown belongs in effect cleanup, not OnClosed.
+/// Constructed directly, PrimaryButtonText defaults to the English "OK"; the
+/// <c>ContentDialog(...)</c> factory defaults it to "OK" translated through
+/// <see cref="Localization.ReactorStrings"/>.
 /// </summary>
 public record ContentDialogElement(
     string Title,

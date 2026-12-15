@@ -14,7 +14,7 @@ Namespace: `Microsoft.UI.Reactor.Localization`.
 
 Override a key per locale by adding it to `Strings/<locale>/Reactor.resw` (the [`ReactorStrings.ResourceNamespace`](ReactorStrings.md#resourcenamespace) namespace of the active [`IStringResourceProvider`](IStringResourceProvider.md)), or for every locale through [`ReactorStrings.Resolver`](ReactorStrings.md#resolver). [`ReactorStrings.Defaults`](ReactorStrings.md#defaults) lists every key with its English default.
 
-A `{name}` token in a default is a placeholder Reactor fills in. Keep the same tokens in a translation; you can move them. Docking strings have their own keys on `Microsoft.UI.Reactor.Docking.DockingStringKeys` and resolve the same way.
+A `{name}` token in a default is a placeholder Reactor fills in. Keep the same tokens in a translation; you can move them. A key that takes `{chartType}` (a resolved `Chart.Type.*` string) also takes `{chartTypeLower}`, the same text lowercased. Docking strings have their own keys on `Microsoft.UI.Reactor.Docking.DockingStringKeys` and resolve the same way.
 
 ## Fields
 
@@ -263,7 +263,7 @@ public const string ChartPlotArea = "Chart.PlotArea"
 "Point \{index\}"
 
 ```csharp
-public const string ChartPointFallbackName = "Chart.PointFallbackName"
+public const string ChartPointFallbackName = "Chart.Point.FallbackName"
 ```
 
 ### `ChartPointName`

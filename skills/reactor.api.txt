@@ -4726,6 +4726,7 @@ new()
 ### static class ReactorStrings
 Func<string, string, string> Resolver { get; set; }
 IReadOnlyDictionary<string, string> Defaults { get; }
+Format(string key, IntlAccessor intl, ReadOnlySpan<ValueTuple<string, string>> args) → string
 Format(string key, ReadOnlySpan<ValueTuple<string, string>> args) → string
 Get(string key) → string
 Get(string key, IntlAccessor intl) → string

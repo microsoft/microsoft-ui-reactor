@@ -15,7 +15,9 @@ namespace Microsoft.UI.Reactor.Localization;
 /// </para>
 /// <para>
 /// A <c>{name}</c> token in a default is a placeholder Reactor fills in. Keep the same tokens
-/// in a translation; you can move them. Docking strings have their own keys on
+/// in a translation; you can move them. A key that takes <c>{chartType}</c> (a resolved
+/// <c>Chart.Type.*</c> string) also takes <c>{chartTypeLower}</c>, the same text lowercased.
+/// Docking strings have their own keys on
 /// <c>Microsoft.UI.Reactor.Docking.DockingStringKeys</c> and resolve the same way.
 /// </para>
 /// </remarks>
@@ -151,8 +153,6 @@ public static class ReactorStringKeys
     public const string DataGridDismiss = "DataGrid.Dismiss";
 
     // ── Charts (Microsoft.UI.Reactor.Advanced) ───────────────────────
-    // A key that takes {chartType} (a resolved Chart.Type.* string) also takes {chartTypeLower},
-    // the same text lowercased, for languages that lowercase it mid-sentence as English does.
 
     /// <summary>"Chart". The type name of a chart that reports none.</summary>
     public const string ChartTypeChart = "Chart.Type.Chart";
@@ -197,7 +197,7 @@ public static class ReactorStringKeys
     /// <summary>"{chartType} chart with {seriesCount} series"</summary>
     public const string ChartNameManySeries = "Chart.Name.ManySeries";
     /// <summary>"Point {index}"</summary>
-    public const string ChartPointFallbackName = "Chart.PointFallbackName";
+    public const string ChartPointFallbackName = "Chart.Point.FallbackName";
     /// <summary>"X axis"</summary>
     public const string ChartAxisX = "Chart.Axis.X";
     /// <summary>"Y axis"</summary>

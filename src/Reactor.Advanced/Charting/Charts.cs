@@ -71,6 +71,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
     // Accessibility fields
     private string? _title;
     private string? _description;
+    private string? _structuralName;
     private string[]? _seriesNames;
     private Func<T, int, string>? _dataLabel;
     private string? _xUnits, _yUnits;
@@ -331,6 +332,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
     private Element BuildElement(IReadOnlyList<T> data)
     {
         var chartName = _title ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
+        _structuralName = _title is null ? chartName : null;
         if (data.Count == 0)
             return AttachChartData(D3Canvas(_width, _height))
                 .AutomationName(chartName);
@@ -468,6 +470,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
 
     string? IChartAccessibilityData.Name => _title;
     string? IChartAccessibilityData.Description => _description;
+    string? IChartAccessibilityData.StructuralName => _structuralName;
     string IChartAccessibilityData.ChartTypeName => Localization.ReactorStrings.Get(ChartType switch
     {
         ChartType.Bar => Localization.ReactorStringKeys.ChartTypeBar,
@@ -546,6 +549,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
     // Accessibility fields
     private string? _title;
     private string? _description;
+    private string? _structuralName;
     private string[]? _seriesNames;
     private Func<T, int, string>? _dataLabel;
 
@@ -741,6 +745,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
     private Element BuildElement(IReadOnlyList<T> data)
     {
         var chartName = _title ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
+        _structuralName = _title is null ? chartName : null;
 
         // Clamp width/height to a safe finite, non-negative range up front. Canvas
         // rejects NaN/negative dimensions and ArcGenerator must never see negative
@@ -905,6 +910,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
 
     string? IChartAccessibilityData.Name => _title;
     string? IChartAccessibilityData.Description => _description;
+    string? IChartAccessibilityData.StructuralName => _structuralName;
     string IChartAccessibilityData.ChartTypeName => Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartTypePie);
 
     IReadOnlyList<ChartSeriesDescriptor> IChartAccessibilityData.Series

@@ -139,6 +139,58 @@ public class ReactorStringsTests
         }, pseudoLocalize: true);
     }
 
+    [Fact]
+    public void BidiOverrides_AreStrippedFromArguments()
+        => Assert.Equal("Expand evil.exe",
+            ReactorStrings.Format(ReactorStringKeys.PropertyGridExpandEditorName, ("name", "evil\u202E.exe")));
+
+    // ── Render scope binding ─────────────────────────────────────────
+
+    [Fact]
+    public void RootRender_KeepsTheEnclosingScope()
+    {
+        // A window opened synchronously from a component's render renders its root with no
+        // scope of its own; that must not blank out the parent's LocaleProvider.
+        var scope = FrenchScope();
+        ReactorStrings.SetRenderScope(scope);
+        try
+        {
+            new RenderContext().BeginRender(() => { }, (IContentOwner?)null);
+            Assert.Equal(Fr, ReactorStrings.CurrentAccessor.Locale);
+        }
+        finally { ReactorStrings.SetRenderScope(null); }
+    }
+
+    [Fact]
+    public void ReconcilerFrames_UseTheirOwnScope_AndRestoreTheCallers()
+    {
+        // A row realized during layout runs between other hosts' renders, and a reconcile pass
+        // can run inside another host's render: each must read its own reconciler's providers
+        // and hand the caller's back afterwards.
+        var scope = FrenchScope();
+        ReactorStrings.SetRenderScope(scope);
+        try
+        {
+            var reconciler = new Reconciler();
+            using (reconciler.EnterRealization(null, null))
+                Assert.Same(RenderContext.DefaultIntlAccessor, ReactorStrings.CurrentAccessor);
+            Assert.Equal(Fr, ReactorStrings.CurrentAccessor.Locale);
+
+            reconciler.Reconcile(null, null, null, () => { });
+            Assert.Equal(Fr, ReactorStrings.CurrentAccessor.Locale);
+        }
+        finally { ReactorStrings.SetRenderScope(null); }
+    }
+
+    private static ContextScope FrenchScope()
+    {
+        var scope = new ContextScope();
+        scope.Push(new Dictionary<ContextBase, object?>
+        {
+            [IntlContexts.Locale] = new IntlAccessor(Fr, new InMemoryResourceProvider(), new MessageCache(), "en-US"),
+        });
+        return scope;
+    }
     private static void InRender(IStringResourceProvider provider, Action body, bool pseudoLocalize = false)
     {
         var scope = new ContextScope();
@@ -336,6 +388,96 @@ public class ReactorStringsResolverTests
         }
     }
 
+    /// <summary>
+    /// Behavioural sweep: with a resolver that returns a marker naming the key it was asked for,
+    /// every headless-reachable site must show its own key's marker. Catches a site that swaps
+    /// two keys or reads <see cref="ReactorStrings.Defaults"/> directly, which the source gate
+    /// can't see.
+    /// </summary>
+    [Fact]
+    public void EveryHeadlessSite_AsksForItsOwnKey()
+    {
+        static string M(string key) => "«" + key + "»";
+        try
+        {
+            ReactorStrings.Resolver = (key, _) => M(key);
+
+            Action a = () => { };
+            (Func<Command> Make, string Key)[] commands =
+            [
+                (() => StandardCommand.Cut(a), ReactorStringKeys.CommandCut),
+                (() => StandardCommand.Copy(a), ReactorStringKeys.CommandCopy),
+                (() => StandardCommand.Paste(a), ReactorStringKeys.CommandPaste),
+                (() => StandardCommand.Undo(a), ReactorStringKeys.CommandUndo),
+                (() => StandardCommand.Redo(a), ReactorStringKeys.CommandRedo),
+                (() => StandardCommand.Delete(a), ReactorStringKeys.CommandDelete),
+                (() => StandardCommand.SelectAll(a), ReactorStringKeys.CommandSelectAll),
+                (() => StandardCommand.Save(a), ReactorStringKeys.CommandSave),
+                (() => StandardCommand.Open(a), ReactorStringKeys.CommandOpen),
+                (() => StandardCommand.Close(a), ReactorStringKeys.CommandClose),
+                (() => StandardCommand.Share(a), ReactorStringKeys.CommandShare),
+                (() => StandardCommand.Play(a), ReactorStringKeys.CommandPlay),
+                (() => StandardCommand.Pause(a), ReactorStringKeys.CommandPause),
+                (() => StandardCommand.Stop(a), ReactorStringKeys.CommandStop),
+                (() => StandardCommand.Forward(a), ReactorStringKeys.CommandForward),
+                (() => StandardCommand.Backward(a), ReactorStringKeys.CommandBackward),
+            ];
+            foreach (var (make, key) in commands)
+                Assert.Equal(M(key), make().Label);
+
+            Assert.Equal(M(ReactorStringKeys.ValidationRequired), Validate.Required().Validate(null, "f")!.Text);
+            Assert.Equal(M(ReactorStringKeys.ValidationMinLength), Validate.MinLength(3).Validate("a", "f")!.Text);
+            Assert.Equal(M(ReactorStringKeys.ValidationMaxLength), Validate.MaxLength(1).Validate("ab", "f")!.Text);
+            Assert.Equal(M(ReactorStringKeys.ValidationRange), Validate.Range(1, 2).Validate(5, "f")!.Text);
+            Assert.Equal(M(ReactorStringKeys.ValidationInvalidFormat), Validate.Match("^a$").Validate("b", "f")!.Text);
+            Assert.Equal(M(ReactorStringKeys.ValidationEmail), Validate.Email().Validate("x", "f")!.Text);
+            Assert.Equal(M(ReactorStringKeys.ValidationUrl), Validate.Url().Validate("x", "f")!.Text);
+            Assert.Equal(M(ReactorStringKeys.ValidationMustBeChecked), Validate.MustBeTrue().Validate(false, "f")!.Text);
+            Assert.Equal(M(ReactorStringKeys.ValidationValuesMustMatch), Validate.EqualTo(1).Validate(2, "f")!.Text);
+
+            Assert.Equal(M(ReactorStringKeys.ContentDialogPrimaryButton), ContentDialog("t", TextBlock("x")).PrimaryButtonText);
+            var suggest = new AutoSuggestElement<string>(null);
+            Assert.Equal(M(ReactorStringKeys.AutoSuggestError), suggest.ErrorMessage);
+            Assert.Equal(M(ReactorStringKeys.AutoSuggestEmpty), suggest.EmptyMessage);
+            Assert.Equal(M(ReactorStringKeys.ErrorFallbackSafeMessage),
+                ((TextBlockElement)ErrorFallback.BuildSafeElement(new InvalidOperationException())).Content);
+
+            var field = new FieldDescriptor { Name = "x", FieldType = typeof(string), GetValue = _ => null };
+            Assert.Equal(M(ReactorStringKeys.PropertyGridLabelName),
+                PropertyGridDefaults.PropertyLabelTemplate(field, 0).Modifiers?.AutomationName);
+            var array = Flatten(PropertyGridDefaults.ArrayItemTemplate(0, "s", false, _ => { }, a, a, a));
+            Assert.Contains(M(ReactorStringKeys.PropertyGridMoveItemUp), array);
+            Assert.Contains(M(ReactorStringKeys.PropertyGridMoveItemDown), array);
+            Assert.Contains(M(ReactorStringKeys.PropertyGridRemoveItem), array);
+            var toolbar = Flatten(PropertyGridDefaults.ArrayToolbarTemplate("Items", 2, () => Task.CompletedTask));
+            Assert.Contains(M(ReactorStringKeys.PropertyGridArrayHeader), toolbar);
+            Assert.Contains(M(ReactorStringKeys.PropertyGridAddItem), toolbar);
+
+            Assert.Equal(M(ReactorStringKeys.ChartAnnounceZoom), ChartLiveAnnouncer.ZoomMessage(2));
+            Assert.Equal(M(ReactorStringKeys.ChartAnnouncePan), ChartLiveAnnouncer.PanMessage(0, 1));
+            Assert.Equal(M(ReactorStringKeys.ChartAnnounceBrush), ChartLiveAnnouncer.BrushMessage(0, 1, 2));
+            Assert.Equal(M(ReactorStringKeys.ChartAnnounceFilter), ChartLiveAnnouncer.FilterMessage(1, 2));
+            Assert.Equal(M(ReactorStringKeys.ChartAnnounceDataUpdate), ChartLiveAnnouncer.DataUpdateMessage(1, 2));
+            Assert.Equal(M(ReactorStringKeys.ChartAnnounceSeriesShown), ChartLiveAnnouncer.SeriesToggleMessage("s", true));
+            Assert.Equal(M(ReactorStringKeys.ChartAnnounceSeriesHidden), ChartLiveAnnouncer.SeriesToggleMessage("s", false));
+            Assert.Equal(M(ReactorStringKeys.ChartAnnounceNoDataInRange), ChartLiveAnnouncer.NoDataInRangeMessage());
+
+            var series = new ChartSeriesDescriptor("s", [new ChartPointDescriptor("x", 1)]);
+            Assert.Equal(M(ReactorStringKeys.ChartPointName), ChartPointProvider.FormatDefaultLabel(series, series.Points[0]));
+            Assert.Equal(M(ReactorStringKeys.ChartPointNameWithPosition), ChartPointProvider.FormatDefaultLabel(series, series.Points[0], 0));
+        }
+        finally
+        {
+            ReactorStrings.Resolver = null;
+        }
+    }
+
+    private static string Flatten(Element element) => element switch
+    {
+        TextBlockElement t => (t.Content ?? "") + "|" + t.Modifiers?.AutomationName,
+        FlexElement f => string.Join("|", f.Children.Select(Flatten)),
+        _ => element.Modifiers?.AutomationName ?? "",
+    };
     [Fact]
     public void ThrowingResolver_FallsBackToResources()
     {

@@ -17,6 +17,13 @@ internal interface IChartAccessibilityData
     /// Human-readable chart type name for auto-generated accessible names
     /// (e.g., "Line", "Bar", "Pie", "Tree", "Force graph").
     /// </summary>
+    /// <summary>
+    /// The placeholder accessible name the chart gave its untitled canvas ("Plot area", or its
+    /// translation in the locale it rendered under), or null. The peer and the accessibility
+    /// scanner treat that name as unset rather than as an author-chosen name.
+    /// </summary>
+    string? StructuralName => null;
+
     string ChartTypeName => Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartTypeChart);
 }
 

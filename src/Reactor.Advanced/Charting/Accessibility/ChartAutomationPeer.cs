@@ -39,7 +39,7 @@ internal sealed partial class ChartAutomationPeer : FrameworkElementAutomationPe
         // Ignore "Plot area" — that's an auto-set structural label from D3,
         // not an intentional chart name.
         var explicitName = base.GetNameCore();
-        if (!string.IsNullOrWhiteSpace(explicitName) && !IsDefaultPlotAreaName(explicitName))
+        if (!string.IsNullOrWhiteSpace(explicitName) && !IsDefaultPlotAreaName(explicitName, _data))
             return explicitName;
 
         if (!string.IsNullOrWhiteSpace(_data.Name))
@@ -58,12 +58,15 @@ internal sealed partial class ChartAutomationPeer : FrameworkElementAutomationPe
 
     /// <summary>
     /// True for the structural name a chart without a title gives its plot area ("Plot area", or
-    /// its translation), which the peer replaces with a derived name. The English form is always
-    /// matched because the canvas may have been named under a different locale than the one
-    /// active when a screen reader asks.
+    /// its translation), which the peer replaces with a derived name. Compared with the name the
+    /// chart recorded when it rendered (<see cref="IChartAccessibilityData.StructuralName"/>), so a
+    /// name translated under an in-app locale is still recognized when a screen reader asks later,
+    /// outside that render. The English form is matched too, for charts that record none.
     /// </summary>
-    internal static bool IsDefaultPlotAreaName(string? name)
-        => name == Localization.ReactorStrings.Defaults[Localization.ReactorStringKeys.ChartPlotArea] || name == Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
+    internal static bool IsDefaultPlotAreaName(string? name, IChartAccessibilityData data)
+        => name is not null
+            && (name == data.StructuralName
+                || name == Localization.ReactorStrings.Defaults[Localization.ReactorStringKeys.ChartPlotArea]);
 
     protected override string GetFullDescriptionCore()
     {

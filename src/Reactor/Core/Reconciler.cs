@@ -229,7 +229,7 @@ public sealed partial class Reconciler : IDisposable
             }
         }
         _entryDepth++;
-        return new EntryFrame(this, scope, perfSpan);
+        return new EntryFrame(this, scope, perfSpan, Localization.ReactorStrings.SwapRenderScope(_contextScope));
     }
 
     // The panel child edits made during the open perf Reconcile span (all containers, every
@@ -303,10 +303,14 @@ public sealed partial class Reconciler : IDisposable
     // so the host's ActualTheme still shows the previous theme at that point.
     private long _passId;
 
-    private readonly struct EntryFrame(Reconciler owner, RenderErrorDispatch.PropagationScope scope, bool perfSpan) : IDisposable
+    // previousStringScope: the built-in-string scope of whatever was running before this entry
+    // (another host's pass that opened this window synchronously, say), put back on exit.
+    private readonly struct EntryFrame(Reconciler owner, RenderErrorDispatch.PropagationScope scope, bool perfSpan,
+        ContextScope? previousStringScope) : IDisposable
     {
         public void Dispose()
         {
+            Localization.ReactorStrings.SwapRenderScope(previousStringScope);
             scope.Dispose();
             owner._entryDepth--;
             if (perfSpan)

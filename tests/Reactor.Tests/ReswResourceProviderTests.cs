@@ -90,6 +90,19 @@ public class ReswResourceProviderTests : IDisposable
         Assert.Equal("", provider.GetString("en-US", "Resources", "Empty"));
     }
 
+    [Fact]
+    public void GetString_Remembers_A_Missing_File()
+    {
+        // ReactorStrings asks for Reactor.resw on every built-in string, so a missing file must
+        // not be probed on disk again; a new provider sees a file added later.
+        var provider = new ReswResourceProvider("en-US", _tempDir);
+        Assert.Null(provider.GetString("en-US", "Reactor", "Greeting"));
+
+        WriteReswFile("en-US", "Reactor", ValidResw);
+
+        Assert.Null(provider.GetString("en-US", "Reactor", "Greeting"));
+        Assert.Equal("Hello", new ReswResourceProvider("en-US", _tempDir).GetString("en-US", "Reactor", "Greeting"));
+    }
     // ════════════════════════════════════════════════════════════════
     //  Locale handling
     // ════════════════════════════════════════════════════════════════

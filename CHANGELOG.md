@@ -32,11 +32,12 @@ Conventions for contributors:
   renders into an app, such as the DataGrid's "Loading..." and "No data to display", the
   `ContentDialog` "OK" default, `StandardCommand` labels, `Validate.*` messages, the neutral
   render-error text, and the screen-reader names and announcements of charts, PropertyGrid and
-  docking, now resolves through `ReactorStrings`. An app that ships `Strings/<locale>/Reactor.resw`
-  gets them translated with no extra wiring, and `ReactorStrings.Resolver` overrides them in code.
-  `ReactorStringKeys` and `DockingStringKeys` list the keys and `ReactorStrings.Defaults` the English
-  text, which is unchanged. Docking strings now fall back to `Reactor.resw` after
-  `DockingStrings.Resolver`. See the Localization guide.
+  docking, now resolves through `ReactorStrings`. An app that copies its `.resw` files to the output
+  for `ReswResourceProvider` gets them translated by adding `Strings/<locale>/Reactor.resw`, and
+  `ReactorStrings.Resolver` overrides them in code. `ReactorStringKeys` and `DockingStringKeys` list
+  the keys and `ReactorStrings.Defaults` the English text, which is unchanged. Docking strings now
+  fall back to `Reactor.resw` after `DockingStrings.Resolver`. The `Loc` generator and
+  `mur loc prune` leave `Reactor.resw` alone. See the Localization guide.
 
 - **Generated wrappers of `ButtonBase`-derived controls take a Reactor `Command` (spec 058 §8.5,
   issue #1793).** `[GenerateReactorWrapper]` on a control such as the Toolkit `SettingsCard` now
@@ -174,7 +175,8 @@ Conventions for contributors:
 ### Changed
 
 - **`ContentDialog(...)`'s `primaryButtonText` defaults to `null`, meaning "OK" or its translation
-  (Global Readiness review).** Passing text works as before. `ReswResourceProvider` now also
+  (Global Readiness review).** Passing text works as before, and an explicit `null` now also gives
+  "OK". `ReswResourceProvider` now also
   remembers a missing `.resw`, so a file added after the first lookup is picked up only by a new
   provider.
 

@@ -48,6 +48,8 @@ Called on the UI thread from render and accessibility paths, so keep it fast and
 
 ### `Format`
 
+#### `Format(string, ReadOnlySpan<(string Name, string Value)>)`
+
 Resolves `key` against the active locale and replaces each `{name}` placeholder with its value, as Reactor does for its own strings. Returns `key` itself for an unknown key.
 
 ```csharp
@@ -66,6 +68,22 @@ public static string Format(string key, params ReadOnlySpan<(string Name, string
 ```csharp
 ReactorStrings.Format(ReactorStringKeys.ValidationMinLength, ("n", "3"))
 ```
+
+#### `Format(string, IntlAccessor, ReadOnlySpan<(string Name, string Value)>)`
+
+Resolves `key` against `intl`'s locale and resources and replaces each `{name}` placeholder with its value.
+
+```csharp
+public static string Format(string key, IntlAccessor intl, params ReadOnlySpan<(string Name, string Value)> args)
+```
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `key` | `string` |  |
+| `intl` | [`IntlAccessor`](IntlAccessor.md) |  |
+| `args` | `ReadOnlySpan<(string Name, string Value)>` |  |
 
 ### `Get`
 

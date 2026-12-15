@@ -76,6 +76,7 @@ public class ChartScannerRuleTests
         public IReadOnlyList<ChartAxisDescriptor> Axes { get; init; } = [];
         public ChartViewport? Viewport { get; init; }
         public string ChartTypeName { get; init; } = "Line";
+        public string? StructuralName { get; init; }
     }
 
     private static MockChartData DataWithSeries(string? name = null, string? description = null, int pointCount = 5)
@@ -107,6 +108,26 @@ public class ChartScannerRuleTests
         Assert.Contains(findings, f => f.Id == "A11Y_CHART_001");
     }
 
+    [Fact]
+    public void A11Y_CHART_001_TranslatedPlaceholderName_StillFlagged()
+    {
+        // An untitled chart rendered under a LocaleProvider names its canvas with the translated
+        // "Plot area". The scan runs later, outside that render, so it must recognise the name
+        // from what the chart recorded, not by re-resolving the string in the scan's locale.
+        var canvas = MakeChartCanvas(
+            chartData: new MockChartData { Series = DataWithSeries().Series, StructuralName = "Zone de tracé" },
+            automationName: "Zone de tracé");
+
+        Assert.Contains(AccessibilityScanner.Scan(VStack(canvas)), f => f.Id == "A11Y_CHART_001");
+    }
+
+    [Fact]
+    public void A11Y_CHART_001_AuthorNameMatchingNoPlaceholder_Passes()
+    {
+        var canvas = MakeChartCanvas(chartData: DataWithSeries(), automationName: "Zone de tracé");
+
+        Assert.DoesNotContain(AccessibilityScanner.Scan(VStack(canvas)), f => f.Id == "A11Y_CHART_001");
+    }
     [Fact]
     public void A11Y_CHART_001_ChartWithTitle_Passes()
     {

@@ -224,7 +224,7 @@ Required: `using Microsoft.UI.Reactor.Layout;`
 
 | Factory | Signature |
 |---------|-----------|
-| `ContentDialog(title, content, primaryButtonText?)` | `(string, Element, string)` |
+| `ContentDialog(title, content, primaryButtonText?)` | `(string, Element, string?)` |
 | `Flyout(target, flyoutContent)` | `(Element, Element)` |
 | `TeachingTip(title, subtitle?)` | `(string, string?)` |
 | `ContentFlyout(content, placement?)` | `(Element, FlyoutPlacementMode)` |
