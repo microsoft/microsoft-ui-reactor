@@ -263,12 +263,11 @@ internal static class InteractionStateApplier
     /// After the outermost layer of an update has set the final config: a showing state whose
     /// Background or BorderBrush changed or was withdrawn shows the new brush (or the normal one) now,
     /// not at its next transition. A modifier used to rewrite a fresh but equal normal brush on every
-    /// update, which hid this until brushes compared by value (spec 067 Q5). A changed Foreground keeps
-    /// its instance compare on a tracked control, so its normal write still takes over until the next
-    /// transition. A withdrawn one is released before the control's handler runs its setters
-    /// (Reconciler.Update), and is put back here when nothing on the control released it, as when the
-    /// element under a component or decorator skips its update (issue #1821). Layers on one control share
-    /// the tracker, so only the final config counts.
+    /// update, which hid this until brushes compared by value (spec 067 Q5). Foreground keeps its
+    /// instance compare on a tracked control, so its normal write still takes over until the next
+    /// transition, and a withdrawn one is released before the update's setters and callbacks run
+    /// (Reconciler.Update, issue #1821). Layers on one control share the tracker, so only the final
+    /// config counts.
     /// </summary>
     internal static void RefreshShowingStateBrushes(UIElement uie)
     {
@@ -284,14 +283,13 @@ internal static class InteractionStateApplier
         // Only the brush whose state value changed: the other may hold a normal brush this update wrote.
         bool background = !BrushHelper.BrushesEqual(shownValues?.Background, values?.Background);
         bool borderBrush = !BrushHelper.BrushesEqual(shownValues?.BorderBrush, values?.BorderBrush);
-        bool foreground = shownValues?.Foreground is not null && values?.Foreground is null;
         // A changed or withdrawn BorderBrush takes as the normal brush whatever replaced the state's this update: a
         // setter may have written a new one (Background checks that itself). A modifier's prepared restore value
         // applies after setters, so it stands.
         bool preserved = tracker.PreserveUpdatedBorderBrush;
         if (borderBrush && !restorePrepared) tracker.PreserveUpdatedBorderBrush = true;
-        if (background || borderBrush || foreground)
-            ApplyInteractionBrushes(fe, tracker, values, background, applyForeground: foreground, applyBorderBrush: borderBrush);
+        if (background || borderBrush)
+            ApplyInteractionBrushes(fe, tracker, values, background, applyForeground: false, applyBorderBrush: borderBrush);
         // A state brush still shows, so only the recapture above needed the flag.
         if (borderBrush && values?.BorderBrush is not null) tracker.PreserveUpdatedBorderBrush = preserved;
     }
