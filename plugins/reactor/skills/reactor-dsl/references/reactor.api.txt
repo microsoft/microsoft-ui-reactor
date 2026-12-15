@@ -2715,6 +2715,7 @@ Func<DateTime> UtcNow { get; set; }
 TimeSpan ThrottleWindow { get; set; }
 int EnrolledCount { get; }
 Enroll(string key) → void
+OnWindowActivated(WindowActivationState state) → IReadOnlyList<string>
 RevalidateNow() → IReadOnlyList<string>
 RevalidateNowForce() → IReadOnlyList<string>
 Unenroll(string key) → void

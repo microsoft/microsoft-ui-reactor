@@ -287,7 +287,7 @@ public ResourceOptions(TimeSpan? StaleTime = null, TimeSpan? CacheTime = null, i
 | `RetryCount` | `int` | `0` | Number of retries after a failed fetch. |
 | `RefetchOnMount` | `bool` | `true` | Whether to fetch on a cache miss. |
 | `CacheKey` | `string?` | `null` | Overrides the generated cache key; null uses a key derived from deps. When set, the key identifies the query; deps changes alone do not cancel an in-flight request or start a new fetch. Include values that select different data in the key, for example `$"user:{userId}"`. |
-| `RefetchOnWindowFocus` | `bool` | `false` | Whether to opt into window-focus revalidation. |
+| `RefetchOnWindowFocus` | `bool` | `false` | Whether to opt into window-focus revalidation: once the entry is past `StaleTime`, activating a `ReactorHost` window refetches it, at most once per [`FocusRevalidationService.ThrottleWindow`](../data/FocusRevalidationService.md#throttlewindow). Covers resources on the default `AppContexts.QueryCache`. An app that hosts Reactor in a `ReactorHostControl` forwards its window's `Activated` event to [`FocusRevalidationService.OnWindowActivated`](../data/FocusRevalidationService.md#onwindowactivated). |
 
 ### Properties
 
@@ -317,7 +317,7 @@ public bool RefetchOnMount  // get, init
 
 #### `RefetchOnWindowFocus`
 
-Whether to opt into window-focus revalidation.
+Whether to opt into window-focus revalidation: once the entry is past `StaleTime`, activating a `ReactorHost` window refetches it, at most once per [`FocusRevalidationService.ThrottleWindow`](../data/FocusRevalidationService.md#throttlewindow). Covers resources on the default `AppContexts.QueryCache`. An app that hosts Reactor in a `ReactorHostControl` forwards its window's `Activated` event to [`FocusRevalidationService.OnWindowActivated`](../data/FocusRevalidationService.md#onwindowactivated).
 
 ```csharp
 public bool RefetchOnWindowFocus  // get, init

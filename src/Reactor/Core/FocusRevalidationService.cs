@@ -24,7 +24,7 @@ namespace Microsoft.UI.Reactor.Core;
 /// <para><b>Sweeping on your own schedule.</b> A host only ever sweeps the default
 /// service. To decide when enrolled resources refetch, provide your own service
 /// through <see cref="AppContexts.FocusRevalidation"/> at the root of every host
-/// whose resources should use it (each <see cref="Hosting.ReactorWindow"/> and
+/// whose resources should use it (each <see cref="ReactorWindow"/> and
 /// <see cref="Hosting.ReactorHostControl"/>), and call <see cref="RevalidateNow"/>
 /// when you want.</para>
 /// <para><b>Throttling.</b> A default 30-second window between activation-driven

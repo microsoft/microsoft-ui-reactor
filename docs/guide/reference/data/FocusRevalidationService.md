@@ -12,9 +12,11 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 
 ## Remarks
 
-**Per-resource enrollment.** Hooks that opt in call [`FocusRevalidationService.Enroll`](#enroll) with their cache key; the service tracks enrolled keys as a set and invalidates only those whose entry is past `StaleTime` at activation time. Non-enrolled keys are untouched.
+**Per-resource enrollment.** Hooks that opt in call [`FocusRevalidationService.Enroll`](#enroll) with their cache key; the service tracks enrolled keys as a set and invalidates only those whose entry is past `StaleTime` at activation time. Non-enrolled keys are untouched. The service only sees entries in the [`QueryCache`](query-cache.md#querycache) it was built with, so the default service covers resources on the default [`AppContexts.QueryCache`](../components/AppContexts.md#querycache). A subtree that provides its own cache also needs to provide a service built with that cache.
 
-**Activation.** Every [`ReactorHost`](../hosting/ReactorHost.md) calls [`FocusRevalidationService.RevalidateNow`](#revalidatenow) on the default service ([`AppContexts.FocusRevalidation`](../components/AppContexts.md#focusrevalidation)) when its window is activated. A [`ReactorHostControl`](../hosting/ReactorHostControl.md) embedded in a XAML app doesn't own a window, so call [`FocusRevalidationService.RevalidateNow`](#revalidatenow) from that window's `Activated` handler when the new state isn't `Deactivated`. A service you provide yourself through [`AppContexts.FocusRevalidation`](../components/AppContexts.md#focusrevalidation) is never swept by a host, so you decide when it runs.
+**Activation.** Every [`ReactorHost`](../hosting/ReactorHost.md) calls [`FocusRevalidationService.OnWindowActivated`](#onwindowactivated) on the default service ([`AppContexts.FocusRevalidation`](../components/AppContexts.md#focusrevalidation)) when its window's activation changes. The service and its throttle are shared, so activating any host's window sweeps every enrolled resource. A [`ReactorHostControl`](../hosting/ReactorHostControl.md) embedded in a XAML app doesn't own a window, so wire that window yourself: `window.Activated += (_, a) => AppContexts.FocusRevalidation.DefaultValue?.OnWindowActivated(a.WindowActivationState);`
+
+**Sweeping on your own schedule.** A host only ever sweeps the default service. To decide when enrolled resources refetch, provide your own service through [`AppContexts.FocusRevalidation`](../components/AppContexts.md#focusrevalidation) at the root of every host whose resources should use it (each [`ReactorWindow`](../hosting/ReactorWindow.md) and [`ReactorHostControl`](../hosting/ReactorHostControl.md)), and call [`FocusRevalidationService.RevalidateNow`](#revalidatenow) when you want.
 
 **Throttling.** A default 30-second window between activation-driven revalidation sweeps prevents Alt-Tab thrashing from refetching on every transient focus event. Adjustable via [`FocusRevalidationService.ThrottleWindow`](#throttlewindow).
 
@@ -75,6 +77,20 @@ public void Enroll(string key)
 | Name | Type | Description |
 | --- | --- | --- |
 | `key` | `string` |  |
+
+### `OnWindowActivated`
+
+Runs the sweep for a window activation change: [`FocusRevalidationService.RevalidateNow`](#revalidatenow) for any activation, nothing for `Deactivated`, so leaving the window doesn't use up the throttle window. [`ReactorHost`](../hosting/ReactorHost.md) calls this from its window's `Activated` event; call it from your own handler for a window Reactor doesn't host. Returns the keys that were invalidated.
+
+```csharp
+public IReadOnlyList<string> OnWindowActivated(WindowActivationState state)
+```
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `state` | `WindowActivationState` |  |
 
 ### `RevalidateNow`
 
