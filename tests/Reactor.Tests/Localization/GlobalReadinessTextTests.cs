@@ -622,7 +622,7 @@ public class GlobalReadinessLocExtractTests : IDisposable
         {
             Console.SetOut(TextWriter.Null);
             Console.SetError(err);
-            code = ExtractCommand.Run(["--source", src, "--output", Path.Join(_dir, "Strings", "en-US")]);
+            code = ExtractCommand.Run(["--source", src, "--output", Path.Join(_dir, "Strings", "en-US"), "--rewrite"]);
         }
         finally
         {
@@ -632,6 +632,8 @@ public class GlobalReadinessLocExtractTests : IDisposable
 
         Assert.Equal(1, code);
         Assert.Contains("not valid UTF-8", err.ToString(), StringComparison.Ordinal);
+        // The rewrite ran (the UTF-8 file now reads its string from Loc) but skipped the GBK file.
+        Assert.Contains("Loc.", File.ReadAllText(Path.Join(src, "Ok.cs")), StringComparison.Ordinal);
         Assert.Equal(gbkBytes, File.ReadAllBytes(gbkPath));
         Assert.Equal("欢迎", ReswWriter.LoadExisting(Path.Join(_dir, "Strings", "en-US")).Values.Single());
     }
