@@ -298,6 +298,89 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData("-e TESTINGPLATFORM_EXITCODE_IGNORE=2")]
+    [InlineData("--environment TESTINGPLATFORM_EXITCODE_IGNORE=8")]
+    [InlineData("--environment=TESTINGPLATFORM_EXITCODE_IGNORE=8")]
+    [InlineData("-e=TESTINGPLATFORM_EXITCODE_IGNORE=8")]
+    [InlineData("-e \"TESTINGPLATFORM_EXITCODE_IGNORE=2;8\"")]
+    [InlineData("-e testingplatform_exitcode_ignore=8")]
+    [InlineData("-e TESTINGPLATFORM_EXITCODE_IGNORE= -e TESTINGPLATFORM_EXITCODE_IGNORE=8")]
+    [InlineData("-e 'TESTINGPLATFORM_EXITCODE_IGNORE=${{ matrix.ignore }}'")]
+    [InlineData("-e '${{ matrix.assignment }}'")]
+    public void Environment_options_cannot_hide_test_exit_codes(string options)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow($"dotnet test tests/Proof/Proof.csproj {options}");
+        var rejected = new List<string>();
+        Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
+        var diagnostic = Assert.Single(rejected);
+        Assert.Contains("environment", diagnostic, StringComparison.Ordinal);
+        Assert.Contains("tests/Proof/Proof.csproj", diagnostic, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '2;8' }", "", "", "", false)]
+    [InlineData("", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '2' }", "", "", false)]
+    [InlineData("", "", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "", false)]
+    [InlineData("", "", "{ testingplatform_exitcode_ignore: '8' }", "", false)]
+    [InlineData("", "", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '${{ matrix.ignore }}' }", "", false)]
+    [InlineData("${{ matrix.environment }}", "", "", "", false)]
+    [InlineData("", "${{ matrix.environment }}", "", "", false)]
+    [InlineData("", "", "${{ matrix.environment }}", "", false)]
+    [InlineData("", "", "{ '${{ matrix.variable }}': '8' }", "", false)]
+    [InlineData("", "", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '', testingplatform_exitcode_ignore: '8' }", "", false)]
+    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "", "", false)]
+    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "", false)]
+    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "{ OTHER: 'ok' }", "{ OTHER: 'ok' }", "", false)]
+    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "", "", "", true)]
+    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "", "", true)]
+    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "{ OTHER: 'ok' }", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "", true)]
+    [InlineData("${{ matrix.environment }}", "", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "", true)]
+    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "", "", "-e TESTINGPLATFORM_EXITCODE_IGNORE=", true)]
+    [InlineData("", "", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "--environment=TESTINGPLATFORM_EXITCODE_IGNORE=", true)]
+    [InlineData("", "", "", "-e TESTINGPLATFORM_EXITCODE_IGNORE=8 -e TESTINGPLATFORM_EXITCODE_IGNORE=", true)]
+    [InlineData("", "", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "-e TESTINGPLATFORM_EXITCODE_IGNORE=8", false)]
+    public void Effective_environment_respects_scope_and_command_line_overrides(string workflow, string job, string step, string options, bool safe)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow($"dotnet test {options} tests/Proof/Proof.csproj",
+            workflowOption: workflow.Length == 0 ? "" : "env: " + workflow,
+            jobOption: job.Length == 0 ? "" : "env: " + job,
+            stepOption: step.Length == 0 ? "" : "env: " + step);
+        var rejected = new List<string>();
+        Assert.Equal(safe ? Array.Empty<string>() : ["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
+        if (safe) Assert.Empty(rejected);
+        else Assert.Contains("TESTINGPLATFORM_EXITCODE_IGNORE", Assert.Single(rejected), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("-e OTHER=8")]
+    [InlineData("--environment OTHER=8")]
+    [InlineData("--environment=OTHER=8")]
+    [InlineData("-e TESTINGPLATFORM_EXITCODE_IGNORE_EXTRA=8")]
+    public void Unrelated_environment_variables_do_not_reject_test_wiring(string options)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow($"dotnet test tests/Proof/Proof.csproj {options}",
+            workflowOption: "env: { OTHER: '8' }",
+            jobOption: "env: { TESTINGPLATFORM_EXITCODE_IGNORE_EXTRA: '8' }",
+            stepOption: "env: { OTHER: '${{ matrix.value }}' }");
+        Assert.Empty(repo.Unwired());
+    }
+
+    [Fact]
+    public void An_environment_rejection_does_not_hide_another_supported_entry()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", stepOption: "env: { TESTINGPLATFORM_EXITCODE_IGNORE: '8' }");
+        var workflow = File.ReadAllText(Path.Join(repo.Root, ".github/workflows/ci.yml"));
+        repo.Write(".github/workflows/valid.yml", workflow.Replace("TESTINGPLATFORM_EXITCODE_IGNORE: '8'", "TESTINGPLATFORM_EXITCODE_IGNORE: ''", StringComparison.Ordinal));
+        var rejected = new List<string>();
+        Assert.Empty(repo.Unwired(rejected));
+        Assert.Contains("step env", Assert.Single(rejected), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("missing.csproj", "does not exist")]
     [InlineData("empty", "contains 0 project/solution files")]
     [InlineData("ambiguous", "contains 2 project/solution files")]
@@ -616,9 +699,10 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
             Write(path, $"<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net10.0</TargetFramework>{declaration}</PropertyGroup><ItemGroup><PackageReference Include='{framework}' /></ItemGroup></Project>");
         }
 
-        internal void Workflow(string command, string trigger = "pull_request", string workingDirectory = ".", string stepOption = "", string jobOption = "", string? triggerDeclaration = null) =>
+        internal void Workflow(string command, string trigger = "pull_request", string workingDirectory = ".", string stepOption = "", string jobOption = "", string? triggerDeclaration = null, string workflowOption = "") =>
             Write(".github/workflows/ci.yml", $"""
                 on: {triggerDeclaration ?? $"[{trigger}]"}
+                {workflowOption}
                 jobs:
                   changes:
                     runs-on: windows-latest

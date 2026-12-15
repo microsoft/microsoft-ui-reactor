@@ -87,7 +87,7 @@ internal static class CiTestProjectCoverage
                 {
                     stepNumber++;
                     if (Scalar(step, "run") is not { } run) continue;
-                    var parsed = CiTestCommand.TryGetTarget(run, out var argument, out var reason);
+                    var parsed = CiTestCommand.TryGetTarget(run, out var argument, out var reason, out var exitCodeIgnore);
                     // Mentions only select diagnostic candidates; they never establish coverage.
                     if (!parsed)
                     {
@@ -103,6 +103,8 @@ internal static class CiTestProjectCoverage
                     // Registration remains independent of job/step if expressions and needs.
                     if (IgnoresFailures(job)) { Reject("job continue-on-error must be absent or false"); continue; }
                     if (IgnoresFailures(step)) { Reject("step continue-on-error must be absent or false"); continue; }
+                    var environmentRejection = ExitCodeSuppression(exitCodeIgnore, ("step", step), ("job", job), ("workflow", workflow));
+                    if (environmentRejection is not null) { Reject(environmentRejection); continue; }
                     var cwd = Scalar(step, "working-directory") ?? DefaultDirectory(job) ?? DefaultDirectory(workflow) ?? ".";
                     if (cwd.Contains('$')) { Reject($"working-directory is dynamic: {cwd}"); continue; }
                     var directory = FullPath(root, cwd);
@@ -145,6 +147,33 @@ internal static class CiTestProjectCoverage
                     or YamlMappingNode { Children.Count: 0 }),
             _ => false,
         });
+
+    private static string? ExitCodeSuppression(string? commandOverride, params (string Name, YamlMappingNode Node)[] scopes)
+    {
+        const string variable = CiTestCommand.ExitCodeIgnoreVariable;
+        if (commandOverride is not null)
+            return commandOverride.Length == 0 ? null : $"command environment {variable} must be a literal empty value";
+
+        // The first declaration wins: step > job > workflow. Do not reject an
+        // inherited setting that a more specific scope explicitly clears.
+        foreach (var (name, node) in scopes)
+        {
+            if (!node.Children.TryGetValue("env", out var env)) continue;
+            if (env is YamlScalarNode { Style: ScalarStyle.Plain, Value: null or "" or "~" or "null" or "Null" or "NULL" }) continue;
+            if (env is not YamlMappingNode mapping)
+                return $"{name} env is unresolved; cannot exclude {variable}";
+            if (mapping.Children.Keys.Any(key => key is not YamlScalarNode { Value: { } value } || value.Contains('$') || value == "<<"))
+                return $"{name} env has an unresolved variable name; cannot exclude {variable}";
+            var declarations = mapping.Children.Where(pair =>
+                string.Equals(((YamlScalarNode)pair.Key).Value, variable, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (declarations.Length == 0) continue;
+            if (declarations.Length != 1)
+                return $"{name} env has ambiguous case variants of {variable}";
+            return declarations[0].Value is YamlScalarNode { Value: null or "" }
+                ? null : $"{name} env {variable} must be a literal empty value";
+        }
+        return null;
+    }
 
     private static bool IgnoresFailures(YamlMappingNode node) =>
         Literal(node, "continue-on-error") is not (null or "false");

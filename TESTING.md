@@ -76,6 +76,15 @@ commands, exit-code suppression and dynamic project selectors do not establish
 coverage. Keep test commands in separate steps so a later command cannot hide a
 failure.
 
+`TESTINGPLATFORM_EXITCODE_IGNORE` can also suppress MTP failures and zero-test
+errors. The check follows its effective value: `-e` / `--environment` literal
+`NAME=VALUE` assignments override step, job and workflow `env` maps, in that order;
+repeated CLI assignments use the last value. Variable names are matched
+case-insensitively for the Windows runners. An absent or literal empty value is allowed, so a
+more specific scope can explicitly clear an inherited setting. Non-empty values,
+expressions and unresolved environment maps/names do not establish coverage.
+Unrelated environment variables are allowed.
+
 Projects intentionally excluded from PR testing belong in `PrTestExemptions`
 in `CiTestProjectCoverageTests.cs`: repository-relative csproj path -> non-empty
 reason. The list is initially empty. Exempt projects keep their `IsTestProject`
