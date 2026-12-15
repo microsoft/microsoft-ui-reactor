@@ -428,7 +428,7 @@ internal static partial class WindowModelFixtures
                 () => new StubComponent());
             try
             {
-                var progress = win.Progress;
+                var progress = win.TaskbarItem.Progress;
                 progress.State = TaskbarProgressState.Indeterminate;
                 H.Check("Progress_State_Indeterminate", progress.State == TaskbarProgressState.Indeterminate);
 
@@ -475,23 +475,23 @@ internal static partial class WindowModelFixtures
                     Tooltip: "Action B",
                     OnClick: () => { });
 
-                win.SetThumbnailToolbar(new[] { btnA, btnB });
+                win.TaskbarItem.SetThumbnailToolbar(new[] { btnA, btnB });
                 await Task.Delay(20);
                 H.Check("ThumbnailToolbar_Add_NoThrow", true);
 
                 // Update path: replace with one button, then clear.
-                win.SetThumbnailToolbar(new[] { btnA });
+                win.TaskbarItem.SetThumbnailToolbar(new[] { btnA });
                 await Task.Delay(20);
                 H.Check("ThumbnailToolbar_Update_NoThrow", true);
 
-                win.ClearThumbnailToolbar();
+                win.TaskbarItem.ClearThumbnailToolbar();
                 H.Check("ThumbnailToolbar_Clear_NoThrow", true);
 
                 // Validation invariants — > 7 buttons rejected, duplicate id rejected.
                 bool tooMany = false;
                 try
                 {
-                    win.SetThumbnailToolbar(Enumerable.Range(0, 8)
+                    win.TaskbarItem.SetThumbnailToolbar(Enumerable.Range(0, 8)
                         .Select(i => new ThumbnailToolbarButton(
                             Id: $"x{i}",
                             Icon: WindowIcon.FromPath("x.ico"),
@@ -505,7 +505,7 @@ internal static partial class WindowModelFixtures
                 bool duplicate = false;
                 try
                 {
-                    win.SetThumbnailToolbar(new[] { btnA, btnA });
+                    win.TaskbarItem.SetThumbnailToolbar(new[] { btnA, btnA });
                 }
                 catch (ArgumentException) { duplicate = true; }
                 H.Check("ThumbnailToolbar_Rejects_Duplicate_Id", duplicate);

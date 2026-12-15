@@ -200,13 +200,13 @@ pass your state with `onIsExpandedChanged` to control it.
 ## Commands
 
 `SettingsCard(Command)` builds a clickable card from a
-[`Command`](commanding.md): the label, description and icon fill the
-header, description and icon, a click runs the command, and the card is
-disabled while the command cannot run (`CanExecute` is false, or an async
-command is still running), even under `.IsEnabled(true)`. A command without an action makes a plain,
-non-clickable card. The command's `Accelerator` and `AccessKey` are not
-applied to the card; bind the command to a button, a menu item or the
-window for its shortcut.
+[`Command`](commanding.md), the same way `Button(Command)` does: the label,
+description and icon fill the header, description and icon, a click runs the
+command, the card is disabled while the command cannot run (`CanExecute` is
+false, or an async command is still running), and the command's
+`Accelerator` and `AccessKey` apply to the card. As on a button, an
+`.IsEnabled(...)` you set on the card wins, so put extra conditions in
+`CanExecute`. A command without an action makes a plain, non-clickable card.
 
 ```csharp
 class CommandCardDemo : Component

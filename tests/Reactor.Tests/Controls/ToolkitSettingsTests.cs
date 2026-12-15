@@ -8,8 +8,8 @@ namespace Microsoft.UI.Reactor.Tests.Controls;
 
 /// <summary>
 /// Issue #1505 — the pure parts of the Toolkit SettingsCard and SettingsExpander wrappers in
-/// Microsoft.UI.Reactor.Advanced: the factory overloads, the text-or-element split, command
-/// mapping and the modifiers. Mounting, the Toolkit template and UI Automation run against live
+/// Microsoft.UI.Reactor.Advanced: the factory overloads over the generated records, the
+/// text-or-element split, and the hand-written modifiers. Mounting, the Toolkit template and UI Automation run against live
 /// controls in the <c>ToolkitSettings_*</c> selftests. Adapted from the tests in PR #1531.
 /// </summary>
 public sealed class ToolkitSettingsTests
@@ -23,13 +23,13 @@ public sealed class ToolkitSettingsTests
 
         Assert.Equal("Notifications", card.Header);
         Assert.Equal("Alerts", card.Description);
-        Assert.Same(icon, card.Icon);
+        Assert.Same(icon, card.HeaderIcon);
         Assert.Same(open, card.OnClick);
-        Assert.True(card.IsClickable);
         Assert.Null(card.HeaderContent);
-        Assert.Equal(SettingsCardContentAlignment.Right, card.ContentAlignment);
-        Assert.True(card.IsActionIconVisible);
-        Assert.False(SettingsCard("Plain").IsClickable);
+        // Unset values leave the Toolkit's defaults in place; onClick turns on IsClickEnabled at mount.
+        Assert.False(card.ContentAlignment.HasValue);
+        Assert.False(card.IsActionIconVisible.HasValue);
+        Assert.False(card.IsClickEnabled.HasValue);
     }
 
     [Fact]
@@ -94,23 +94,18 @@ public sealed class ToolkitSettingsTests
     }
 
     [Fact]
-    public void CommandOverload_MapsLabelDescriptionIconActionAndEnabledState()
+    public void CommandOverload_BindsTheCommandAndLeavesItsTextToTheCommand()
     {
-        var runs = 0;
-        var icon = FontIcon("\uE895");
-        var command = new Command { Label = "Sync", Description = "Last synced now", Icon = icon, Execute = () => runs++ };
+        var command = new Command { Label = "Sync", Description = "Last synced now", Icon = FontIcon("\uE895"), Execute = () => { } };
         var card = SettingsCard(command);
 
-        Assert.Equal("Sync", card.Header);
-        Assert.Equal("Last synced now", card.Description);
-        Assert.Same(icon, card.Icon);
+        // [WrapCommand] fills the header, description and icon from the command at mount while the
+        // element leaves them unset (checked against live controls in the AdvancedSettings selftests).
         Assert.Same(command, card.Command);
+        Assert.Null(card.Header);
+        Assert.Null(card.Description);
+        Assert.Null(card.HeaderIcon);
         Assert.Null(card.OnClick);
-        Assert.True(card.IsClickable);
-        Assert.True(card.HasCallbacks);
-
-        Assert.False(SettingsCard(command with { Execute = null }).IsClickable);
-        Assert.True(SettingsCard(new Command { Label = "Async", ExecuteAsync = () => Task.CompletedTask }).IsClickable);
         Assert.Throws<ArgumentNullException>(() => SettingsCard((Command)null!));
     }
 
@@ -127,8 +122,8 @@ public sealed class ToolkitSettingsTests
         Assert.True(expander.IsExpanded is { HasValue: true, Value: true });
         Assert.Same(changed, expander.OnIsExpandedChanged);
         Assert.Same(items, expander.Items);
-        Assert.True(expander.HasCallbacks);
         Assert.False(SettingsExpander("Uncontrolled").IsExpanded.HasValue);
+        Assert.Empty(SettingsExpander("No items").Items);
 
         var rich = SettingsExpander(HyperlinkButton("Display"), description: TextBlock("Plain"));
         Assert.Null(rich.Header);
@@ -147,10 +142,12 @@ public sealed class ToolkitSettingsTests
             .ActionIconToolTip("Open")
             .ActionIconVisible(false);
         Assert.Same(click, card.OnClick);
-        Assert.Equal(SettingsCardContentAlignment.Vertical, card.ContentAlignment);
+        Assert.Equal(global::CommunityToolkit.WinUI.Controls.ContentAlignment.Vertical, card.ContentAlignment.Value);
+        Assert.Equal(global::CommunityToolkit.WinUI.Controls.ContentAlignment.Left,
+            card.ContentAlignment(SettingsCardContentAlignment.Left).ContentAlignment.Value);
         Assert.Equal(FontIcon("\uE8A7"), card.ActionIcon);
-        Assert.Equal("Open", card.ActionIconToolTip);
-        Assert.False(card.IsActionIconVisible);
+        Assert.Equal("Open", card.ActionIconToolTip.Value);
+        Assert.True(card.IsActionIconVisible is { HasValue: true, Value: false });
         Assert.Null(card.ActionIcon(null).ActionIcon);
         Assert.Null(card.Click(null).OnClick);
 

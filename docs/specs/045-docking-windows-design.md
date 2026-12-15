@@ -312,7 +312,7 @@ public sealed record ToolWindow(string Title, ...) : DockableContent(...);
 - Drag-pin gesture only offered for `ToolWindow`.
 - Layout serialization distinguishes the two so a `LoadLayout` cross-version migration knows which side-pin defaults to apply.
 
-This is a non-breaking addition: `DockableContent` becomes the abstract base; phase-1 instantiations using the closed-shape `DockableContent` constructor are obsoleted (warning, not error) in favor of `Document(...)` and `ToolWindow(...)`.
+This is a non-breaking addition: `DockableContent` becomes the abstract base; phase-1 instantiations using the closed-shape `DockableContent` constructor are obsoleted (warning, not error) in favor of `Document(...)` and `ToolWindow(...)`. (#1819 completed this before the stable release by removing the constructor outright; saved `"dockableContent"` panes load as documents.)
 
 **See also: [spec 046](046-docking-content-types-and-reserved-area.md)** — extends this category split with a `DockGroupRole` tag on `DockTabGroup` (`General` / `DocumentArea` / `ToolWindowStrip`) and a `DockSides` `AllowedSides` mask on `ToolWindow`, so role-aware routing can prefer the document well over the leftmost descendant for `Dock(Center)` and the drop-target overlay can grey incompatible drops.
 
@@ -366,7 +366,7 @@ public sealed record DockHost(...) : Element
 }
 ```
 
-Reactor-idiomatic delivery: events are `Action<TArgs>?` props on the record. Apps can compose them with their own state hooks. The `IDockBehavior` interface from phase 1 collapses into these (its three methods map to `OnContentDocked`, `OnContentFloating`, and the per-group docked variant).
+Reactor-idiomatic delivery: events are `Action<TArgs>?` props on the record. Apps can compose them with their own state hooks. The `IDockBehavior` interface from phase 1 collapses into these (its three methods map to `OnContentDocked`, `OnContentFloating`, and the per-group docked variant). Phase 2 kept `IDockBehavior` and `DockManager.Behavior` as `[Obsolete]` for one release; both were removed before stable (issue #1819).
 
 **`OnFloatingWindowClosed` close-reason discriminator (issue #417).** A floating window's `Window.Closed` fires for *both* a genuine user close (X / Alt+F4 / app-driven `Close()` / host-unmount / last tab closed) and the *synthetic* close that Reactor itself triggers right after a cross-window dock-back — where the pane is alive in its new dock position and the app must **not** release per-document resources. `DockFloatingWindowClosedEventArgs` carries a `required DockFloatingCloseReason Reason` to tell them apart:
 
@@ -769,7 +769,6 @@ public sealed record DockHost(
     string Id,                          // global identity, used by DefaultHostId
     DockNode? Layout = null,
     IDockAdapter? Adapter = null,
-    IDockBehavior? Behavior = null,
     string? PersistenceId = null,
     int LayoutSchemaVersion = 2) : Element;
 ```

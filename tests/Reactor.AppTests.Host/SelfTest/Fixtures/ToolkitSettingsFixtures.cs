@@ -1,22 +1,27 @@
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Reactor.Advanced;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Media;
 using static Microsoft.UI.Reactor.Factories;
-using static Microsoft.UI.Reactor.Advanced.Factories;
+using static WctControls.SettingsCardElement;
+using static WctControls.SettingsExpanderElement;
+using static WctControls.SettingsCardElementExtensions;
+using static WctControls.SettingsExpanderElementExtensions;
+using SettingsCardElement = WctControls.SettingsCardElement;
+using SettingsExpanderElement = WctControls.SettingsExpanderElement;
 using Wct = CommunityToolkit.WinUI.Controls;
 using WinUI = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 
-// Issue #1505 — the Toolkit SettingsCard and SettingsExpander wrappers in
-// Microsoft.UI.Reactor.Advanced against live controls: the Toolkit template and its parts, the
-// text-or-element header and description, the icon slots, the clickable card and its UI Automation
-// Invoke, Command cards, content alignment and the expander. Adapted from PR #1531's fixtures
-// (co-authored by Niels Laute) to the Toolkit's own template.
+// Issue #1505 — the wct-controls sample's Toolkit SettingsCard and SettingsExpander wrappers
+// (bare [GenerateReactorWrapper] records in samples/apps/wct-controls/WctControls.cs, linked through
+// ToolkitInputSamples.props) against live controls: the Toolkit template and its parts, the text-or-element header and description,
+// the icon slots, the clickable card and its UI Automation Invoke, Command cards, content alignment
+// and the expander. Adapted from PR #1531's fixtures (co-authored by Niels Laute) to the Toolkit's
+// own template.
 
 internal static class ToolkitSettingsTestKit
 {
@@ -46,7 +51,7 @@ internal static class ToolkitSettingsTestKit
 
     internal static IInvokeProvider? Invoker(UIElement element) => Peer(element).GetPattern(PatternInterface.Invoke) as IInvokeProvider;
 
-    // The Toolkit's default chevron, the FontIcon its constructor sets (8.3.261208).
+    // The Toolkit's default chevron, the FontIcon its constructor sets locally.
     internal static bool IsChevron(Wct.SettingsCard card) => card.ActionIcon is WinUI.FontIcon { Glyph: "\uE974" };
 
     internal static void Noop() { }
@@ -70,8 +75,8 @@ internal sealed class ToolkitSettingsCardMountFixture(Harness h) : SelfTestFixtu
         var reconciler = new Reconciler();
         int toggleCleanups = 0, linkCleanups = 0;
         var toggleElement = ToggleSwitch(true).OnUnmount(_ => toggleCleanups++);
-        var current = SettingsCard("Notifications", description: "Alerts from apps and the system",
-            icon: FontIcon("\uE7E7"), content: toggleElement);
+        var current = SettingsCard(header: "Notifications", description: "Alerts from apps and the system",
+            headerIcon: FontIcon("\uE7E7"), content: toggleElement);
         var card = (Wct.SettingsCard)reconciler.Mount(current, ToolkitSettingsTestKit.Noop)!;
         var host = new WinUI.Grid { Width = 640 };
         host.Children.Add(card);
@@ -118,7 +123,7 @@ internal sealed class ToolkitSettingsCardMountFixture(Harness h) : SelfTestFixtu
             H.Check("ToolkitSettings_Card_RichHeaderUnmountsForText",
                 card.Header as string == "Back to text" && linkCleanups == 1, $"cleanups={linkCleanups}");
 
-            await Update(current with { Description = null, Icon = null });
+            await Update(current with { Description = null, HeaderIcon = null });
             H.Check("ToolkitSettings_Card_DescriptionAndIconClear",
                 card.Description is null && description?.Visibility == Visibility.Collapsed
                 && card.HeaderIcon is null && iconHolder?.Visibility == Visibility.Collapsed);
@@ -136,7 +141,7 @@ internal sealed class ToolkitSettingsCardMountFixture(Harness h) : SelfTestFixtu
         // An element without callbacks is still torn down: its rich header lives in a template part
         // the generic unmount walk cannot see.
         int headerCleanups = 0;
-        var bare = new SettingsCardElement(null) { HeaderContent = TextBlock("Rich header").Bold().OnUnmount(_ => headerCleanups++) };
+        var bare = SettingsCard(headerContent: TextBlock("Rich header").Bold().OnUnmount(_ => headerCleanups++));
         var bareCard = (Wct.SettingsCard)reconciler.Mount(bare, ToolkitSettingsTestKit.Noop)!;
         H.SetContent(bareCard);
         await Harness.Render();
@@ -165,7 +170,7 @@ internal sealed class ToolkitSettingsCardHeaderOwnershipFixture(Harness h) : Sel
         var reconciler = new Reconciler();
         int ownedCleanups = 0, foreignCleanups = 0;
         Element Rich(string text) => TextBlock(text).Bold().OnUnmount(_ => ownedCleanups++);
-        var current = new SettingsCardElement(null) { HeaderContent = Rich("Owned") };
+        var current = SettingsCard(headerContent: Rich("Owned"));
         var card = (Wct.SettingsCard)reconciler.Mount(current, ToolkitSettingsTestKit.Noop)!;
         H.SetContent(card);
         var foreignOwner = new Reconciler();
@@ -191,18 +196,14 @@ internal sealed class ToolkitSettingsCardHeaderOwnershipFixture(Harness h) : Sel
                 card.Header as string == "Text" && ownedCleanups == 1 && foreignCleanups == 0,
                 $"owned={ownedCleanups} foreign={foreignCleanups}");
 
-            // Text to unset puts back the value the slot wrote over, here the foreign header.
+            // Text to unset releases the native value. The slot wrote its text over the foreign
+            // header, so releasing it gives that value back (#1796) rather than clearing it.
             await Update(current with { HeaderContent = null, Header = null });
-            H.Check("ToolkitSettings_Ownership_TextToUnsetRestoresTheOverwrittenValue",
+            H.Check("ToolkitSettings_Ownership_TextToUnsetRestoresWhatItReplaced",
                 ReferenceEquals(card.Header, foreign) && foreignCleanups == 0,
                 $"header={card.Header?.GetType().Name} foreign={foreignCleanups}");
-
-            // With nothing written over, text to unset releases the native value.
+            // The foreign owner takes its header back; the slot holds nothing.
             card.ClearValue(Wct.SettingsCard.HeaderProperty);
-            await Update(current with { HeaderContent = null, Header = "Text" });
-            await Update(current with { HeaderContent = null, Header = null });
-            H.Check("ToolkitSettings_Ownership_TextToUnsetClearsTheValue",
-                card.ReadLocalValue(Wct.SettingsCard.HeaderProperty) == DependencyProperty.UnsetValue);
 
             // An empty element mounts nothing; removing it brings the unchanged text back.
             await Update(current with { HeaderContent = Empty(), Header = "Kept" });
@@ -221,6 +222,16 @@ internal sealed class ToolkitSettingsCardHeaderOwnershipFixture(Harness h) : Sel
             await Update(current with { HeaderContent = null, Header = null });
             H.Check("ToolkitSettings_Ownership_EmptyToUnsetReleasesTheStyle",
                 emptyHidesStyle && card.Header as string == "Styled", $"empty={emptyHidesStyle} header={card.Header}");
+
+            // Removing a mounted rich header releases the property the same way, rather than
+            // leaving a local null that hides the styled header.
+            await Update(current with { HeaderContent = Rich("Owned 3"), Header = null });
+            var richHidesStyle = card.Header is WinUI.TextBlock { Text: "Owned 3" };
+            await Update(current with { HeaderContent = null, Header = null });
+            H.Check("ToolkitSettings_Ownership_RichToUnsetReleasesTheStyle",
+                richHidesStyle && card.Header as string == "Styled"
+                && card.ReadLocalValue(Wct.SettingsCard.HeaderProperty) == DependencyProperty.UnsetValue,
+                $"rich={richHidesStyle} header={card.Header}");
             card.ClearValue(FrameworkElement.StyleProperty);
 
             // The action icon follows the same rule: a foreign icon is neither reconciled nor
@@ -231,7 +242,8 @@ internal sealed class ToolkitSettingsCardHeaderOwnershipFixture(Harness h) : Sel
             var ownedIcon = card.ActionIcon;
             card.ActionIcon = foreignIcon;
             await Update(current.ActionIcon(FontIcon("\uE72A")));
-            var reconciledOwned = ReferenceEquals(card.ActionIcon, ownedIcon) && foreignIcon.Glyph == "\uE713";
+            var reconciledOwned = ReferenceEquals(card.ActionIcon, ownedIcon) && (ownedIcon as WinUI.FontIcon)?.Glyph == "\uE72A"
+                && foreignIcon.Glyph == "\uE713";
             card.ActionIcon = foreignIcon;
             await Update(current with { ActionIcon = null });
             H.Check("ToolkitSettings_Ownership_ForeignActionIconUntouched",
@@ -248,7 +260,7 @@ internal sealed class ToolkitSettingsCardHeaderOwnershipFixture(Harness h) : Sel
         // An OnUnmount callback that clears the header runs before the slot's teardown; the
         // owned child must still be unmounted exactly once.
         ownedCleanups = 0;
-        var cleared = new SettingsCardElement(null) { HeaderContent = Rich("Owned") }
+        var cleared = SettingsCard(headerContent: Rich("Owned"))
             .OnUnmountAdd(control => control.ClearValue(Wct.SettingsCard.HeaderProperty));
         var clearedCard = (Wct.SettingsCard)reconciler.Mount(cleared, ToolkitSettingsTestKit.Noop)!;
         H.SetContent(clearedCard);
@@ -258,6 +270,43 @@ internal sealed class ToolkitSettingsCardHeaderOwnershipFixture(Harness h) : Sel
         foreignOwner.UnmountChild(foreign);
         H.Check("ToolkitSettings_Ownership_OwnedChildTornDownAfterOnUnmountClear",
             ownedCleanups == 1 && foreignCleanups == 1, $"owned={ownedCleanups} foreign={foreignCleanups}");
+
+        // Unmount releases the header with ClearValue too, so the styled value comes back.
+        var unmountStyle = new Style(typeof(Wct.SettingsCard));
+        unmountStyle.Setters.Add(new Setter(Wct.SettingsCard.HeaderProperty, "Styled"));
+        var unmountCard = (Wct.SettingsCard)reconciler.Mount(
+            SettingsCard(headerContent: Rich("Unmounted")), ToolkitSettingsTestKit.Noop)!;
+        unmountCard.Style = unmountStyle;
+        H.SetContent(unmountCard);
+        await Harness.Render();
+        var richMounted = unmountCard.Header is WinUI.TextBlock { Text: "Unmounted" };
+        reconciler.UnmountChild(unmountCard);
+        H.SetContent(null);
+        H.Check("ToolkitSettings_Ownership_UnmountReleasesTheStyle",
+            richMounted && unmountCard.Header as string == "Styled"
+            && unmountCard.ReadLocalValue(Wct.SettingsCard.HeaderProperty) == DependencyProperty.UnsetValue,
+            $"rich={richMounted} header={unmountCard.Header}");
+
+        // With no mounted child, unmount still releases the text the slot wrote, and the local
+        // null an empty element wrote.
+        foreach (var (label, element) in new (string, SettingsCardElement)[]
+        {
+            ("Text", SettingsCard(header: "Own text")),
+            ("Empty", SettingsCard(headerContent: Empty())),
+        })
+        {
+            var releasedCard = (Wct.SettingsCard)reconciler.Mount(element, ToolkitSettingsTestKit.Noop)!;
+            releasedCard.Style = unmountStyle;
+            H.SetContent(releasedCard);
+            await Harness.Render();
+            var masked = label == "Text" ? releasedCard.Header as string == "Own text" : releasedCard.Header is null;
+            reconciler.UnmountChild(releasedCard);
+            H.SetContent(null);
+            H.Check($"ToolkitSettings_Ownership_Unmount{label}ReleasesTheStyle",
+                masked && releasedCard.Header as string == "Styled"
+                && releasedCard.ReadLocalValue(Wct.SettingsCard.HeaderProperty) == DependencyProperty.UnsetValue,
+                $"masked={masked} header={releasedCard.Header}");
+        }
 
         async Task Update(SettingsCardElement next)
         {
@@ -289,8 +338,9 @@ internal sealed class ToolkitSettingsCardClickableFixture(Harness h) : SelfTestF
 
         var reconciler = new Reconciler();
         int clicks = 0, laterClicks = 0;
-        var current = SettingsCard("Storage", description: "Free up space and manage drives",
-            icon: FontIcon("\uEDA2"), onClick: () => clicks++);
+        var unmounted = false;
+        var current = SettingsCard(header: "Storage", description: "Free up space and manage drives",
+            headerIcon: FontIcon("\uEDA2"), onClick: () => clicks++);
         var card = (Wct.SettingsCard)reconciler.Mount(current, ToolkitSettingsTestKit.Noop)!;
         var host = new WinUI.Grid { Width = 640 };
         host.Children.Add(card);
@@ -304,7 +354,6 @@ internal sealed class ToolkitSettingsCardClickableFixture(Harness h) : SelfTestF
                 card.IsClickEnabled && card.IsTabStop && actionHolder is { Visibility: Visibility.Visible }
                 && ToolkitSettingsTestKit.IsChevron(card));
 
-            var defaultIcon = card.ActionIcon;
             var peer = ToolkitSettingsTestKit.Peer(card);
             var invoke = peer.GetPattern(PatternInterface.Invoke) as IInvokeProvider;
             H.Check("ToolkitSettings_Clickable_PeerIsInvokableButtonNamedFromHeader",
@@ -322,10 +371,10 @@ internal sealed class ToolkitSettingsCardClickableFixture(Harness h) : SelfTestF
                 card.GetValue(Wct.SettingsCard.ActionIconProperty) is WinUI.FontIcon { Glyph: "\uE8A7" } custom && ReferenceEquals(actionPresenter?.Content, custom)
                 && card.ActionIconToolTip == "Open");
 
-            await Update(current with { ActionIcon = null, ActionIconToolTip = null, IsActionIconVisible = false });
+            await Update(current with { ActionIcon = null, ActionIconToolTip = default, IsActionIconVisible = false });
             H.Check("ToolkitSettings_Clickable_ActionIconRestoredAndHidden",
                 actionHolder?.Visibility == Visibility.Collapsed && card.IsTabStop
-                && ToolkitSettingsTestKit.IsChevron(card) && ReferenceEquals(card.ActionIcon, defaultIcon)
+                && ToolkitSettingsTestKit.IsChevron(card)
                 && card.ReadLocalValue(Wct.SettingsCard.ActionIconToolTipProperty) == DependencyProperty.UnsetValue);
 
             await Update((current with { IsActionIconVisible = true }).IsEnabled(false));
@@ -349,10 +398,22 @@ internal sealed class ToolkitSettingsCardClickableFixture(Harness h) : SelfTestF
             ToolkitSettingsTestKit.Invoker(card)?.Invoke();
             H.Check("ToolkitSettings_Clickable_InvokeRunsNativeCommand", finalClicks == 1 && nativeRuns == 1,
                 $"clicks={finalClicks} native={nativeRuns}");
+
+            // A UI Automation client can keep the provider after the card unmounts. Invoking it
+            // then must run neither the Reactor callback nor the native command.
+            var retained = ToolkitSettingsTestKit.Invoker(card);
+            reconciler.UnmountChild(card);
+            unmounted = true;
+            host.Children.Remove(card);
+            await Harness.Render();
+            retained?.Invoke();
+            H.Check("ToolkitSettings_Clickable_InvokeAfterUnmountIsInert",
+                retained is not null && finalClicks == 1 && nativeRuns == 1,
+                $"retained={retained is not null} clicks={finalClicks} native={nativeRuns}");
         }
         finally
         {
-            reconciler.UnmountChild(card);
+            if (!unmounted) reconciler.UnmountChild(card);
             H.SetContent(null);
         }
 
@@ -380,7 +441,7 @@ internal sealed class ToolkitSettingsCardCommandFixture(Harness h) : SelfTestFix
             Icon = FontIcon("\uE895"),
             Execute = () => runs++,
         };
-        var current = SettingsCard(command);
+        var current = SettingsCard(command: command);
         var card = (Wct.SettingsCard)reconciler.Mount(current, ToolkitSettingsTestKit.Noop)!;
         var host = new WinUI.Grid { Width = 640 };
         host.Children.Add(card);
@@ -394,47 +455,59 @@ internal sealed class ToolkitSettingsCardCommandFixture(Harness h) : SelfTestFix
             ToolkitSettingsTestKit.Invoker(card)?.Invoke();
             H.Check("ToolkitSettings_Command_InvokeRunsCommand", runs == 1, $"runs={runs}");
 
-            await Update(SettingsCard(command with { CanExecute = false }));
-            H.Check("ToolkitSettings_Command_CannotRunDisables", !card.IsEnabled);
-            await Update(SettingsCard(command));
-            H.Check("ToolkitSettings_Command_CanRunAgainEnables",
-                card.IsEnabled && card.ReadLocalValue(WinUI.Control.IsEnabledProperty) == DependencyProperty.UnsetValue);
+            // The enabled state follows Button(Command): a built-in Button runs through the same
+            // transitions beside the card, and the two must agree.
+            Element buttonCurrent = Button(command);
+            var button = (WinUI.Button)reconciler.Mount(buttonCurrent, ToolkitSettingsTestKit.Noop)!;
+            host.Children.Add(button);
+            async Task Both(SettingsCardElement cardNext, Element buttonNext)
+            {
+                reconciler.Reconcile(buttonCurrent, buttonNext, button, ToolkitSettingsTestKit.Noop);
+                buttonCurrent = buttonNext;
+                await Update(cardNext);
+            }
 
-            await Update(SettingsCard(command with { CanExecute = false }).IsEnabled(false));
-            await Update(SettingsCard(command).IsEnabled(false));
-            H.Check("ToolkitSettings_Command_CanRunHandsBackToModifier", !card.IsEnabled);
+            await Both(SettingsCard(command: command with { CanExecute = false }), Button(command with { CanExecute = false }));
+            H.Check("ToolkitSettings_Command_CannotRunDisables", !card.IsEnabled && !button.IsEnabled);
+            await Both(SettingsCard(command: command), Button(command));
+            H.Check("ToolkitSettings_Command_CanRunAgainEnables", card.IsEnabled && button.IsEnabled);
 
-            // Modifiers are written after the descriptor: a command that cannot run still wins.
-            await Update(SettingsCard(command with { CanExecute = false }).IsEnabled(false));
-            await Update(SettingsCard(command with { CanExecute = false }).IsEnabled(true));
-            H.Check("ToolkitSettings_Command_CannotRunWinsOverIsEnabledTrue", !card.IsEnabled);
-            await Update(SettingsCard(command).IsEnabled(true));
+            await Both(SettingsCard(command: command with { CanExecute = false }).IsEnabled(false),
+                Button(command with { CanExecute = false }).IsEnabled(false));
+            await Both(SettingsCard(command: command).IsEnabled(false), Button(command).IsEnabled(false));
+            H.Check("ToolkitSettings_Command_EnabledStateMatchesButton", card.IsEnabled == button.IsEnabled,
+                $"card={card.IsEnabled} button={button.IsEnabled}");
+            reconciler.UnmountChild(button);
+            host.Children.Remove(button);
+
+            // As with Button(Command), a later .IsEnabled(true) modifier wins for the enabled state,
+            // but the card still never runs a command that cannot run.
+            await Update(SettingsCard(command: command with { CanExecute = false }).IsEnabled(false));
+            await Update(SettingsCard(command: command with { CanExecute = false }).IsEnabled(true));
+            var runsBefore = runs;
+            ToolkitSettingsTestKit.Invoker(card)?.Invoke();
+            H.Check("ToolkitSettings_Command_IsEnabledTrueNeverRunsABlockedCommand",
+                card.IsEnabled && runs == runsBefore, $"enabled={card.IsEnabled} runs={runs - runsBefore}");
+            await Update(SettingsCard(command: command).IsEnabled(true));
             H.Check("ToolkitSettings_Command_CanRunAgainWithIsEnabledTrue", card.IsEnabled);
-            var blockedCard = (Wct.SettingsCard)reconciler.Mount(
-                SettingsCard(command with { CanExecute = false }).IsEnabled(true), ToolkitSettingsTestKit.Noop)!;
-            host.Children.Add(blockedCard);
-            await Harness.Render();
-            H.Check("ToolkitSettings_Command_CannotRunWinsAtMount", !blockedCard.IsEnabled);
-            reconciler.UnmountChild(blockedCard);
-            host.Children.Remove(blockedCard);
-            await Update(SettingsCard(command));
+            await Update(SettingsCard(command: command));
 
             var onClicks = 0;
-            await Update(SettingsCard(command) with { OnClick = () => onClicks++ });
+            await Update(SettingsCard(command: command) with { OnClick = () => onClicks++ });
             ToolkitSettingsTestKit.Invoker(card)?.Invoke();
             H.Check("ToolkitSettings_Command_OnClickWinsOverCommand", onClicks == 1 && runs == 1);
 
-            await Update(SettingsCard(command with { Execute = null }));
+            await Update(SettingsCard(command: command with { Execute = null }));
             H.Check("ToolkitSettings_Command_NoActionIsNotClickable", !card.IsClickEnabled && !card.IsTabStop);
 
-            await Update(SettingsCard(TextBlock("Plain text header"),
-                description: HyperlinkButton("Learn more", new Uri("https://learn.microsoft.com/windows/apps/")),
+            await Update(SettingsCard(header: "Plain text header",
+                descriptionContent: HyperlinkButton("Learn more", new Uri("https://learn.microsoft.com/windows/apps/")),
                 content: ToggleSwitch(false)));
-            H.Check("ToolkitSettings_Element_PlainTextHeaderRendersAsText",
+            H.Check("ToolkitSettings_Element_TextHeaderWithRichDescription",
                 card.Header as string == "Plain text header" && card.Description is WinUI.HyperlinkButton { ActualWidth: > 0 },
                 $"header={card.Header} description={card.Description?.GetType().Name}");
-            await Update(SettingsCard(TextBlock("Bold header").Bold(), content: ToggleSwitch(false)));
-            H.Check("ToolkitSettings_Element_StyledHeaderMountsAsElement",
+            await Update(SettingsCard(headerContent: TextBlock("Bold header").Bold(), content: ToggleSwitch(false)));
+            H.Check("ToolkitSettings_Element_RichHeaderMountsAsElement",
                 card.Header is WinUI.TextBlock { Text: "Bold header" } && card.Description is null);
         }
         finally
@@ -459,8 +532,8 @@ internal sealed class ToolkitSettingsCardLayoutFixture(Harness h) : SelfTestFixt
     public override async Task RunAsync()
     {
         var reconciler = new Reconciler();
-        var current = SettingsCard("Theme", description: "Select which app theme to display",
-            icon: FontIcon("\uE790"), content: ComboBox(["Light", "Dark", "Use system setting"], 2));
+        var current = SettingsCard(header: "Theme", description: "Select which app theme to display",
+            headerIcon: FontIcon("\uE790"), content: ComboBox(["Light", "Dark", "Use system setting"], 2));
         var card = (Wct.SettingsCard)reconciler.Mount(current, ToolkitSettingsTestKit.Noop)!;
         var host = new WinUI.Grid { Width = 640, HorizontalAlignment = HorizontalAlignment.Left };
         host.Children.Add(card);
@@ -474,13 +547,13 @@ internal sealed class ToolkitSettingsCardLayoutFixture(Harness h) : SelfTestFixt
                 && ToolkitSettingsTestKit.CurrentState(card, "ContentAlignmentStates") is null or "Right",
                 $"state={ToolkitSettingsTestKit.CurrentState(card, "ContentAlignmentStates")}");
 
-            await Update(current.ContentAlignment(SettingsCardContentAlignment.Vertical));
+            await Update(current.ContentAlignment(Wct.ContentAlignment.Vertical));
             H.Check("ToolkitSettings_Layout_Vertical",
                 card.ContentAlignment == Wct.ContentAlignment.Vertical
                 && ToolkitSettingsTestKit.CurrentState(card, "ContentAlignmentStates") == "Vertical",
                 $"state={ToolkitSettingsTestKit.CurrentState(card, "ContentAlignmentStates")}");
 
-            await Update(current.ContentAlignment(SettingsCardContentAlignment.Left));
+            await Update(current.ContentAlignment(Wct.ContentAlignment.Left));
             H.Check("ToolkitSettings_Layout_LeftHidesHeader",
                 card.ContentAlignment == Wct.ContentAlignment.Left
                 && ToolkitSettingsTestKit.CurrentState(card, "ContentAlignmentStates") == "Left"
@@ -488,7 +561,7 @@ internal sealed class ToolkitSettingsCardLayoutFixture(Harness h) : SelfTestFixt
                 $"state={ToolkitSettingsTestKit.CurrentState(card, "ContentAlignmentStates")}");
 
             host.Width = 400;
-            await Update(current.ContentAlignment(SettingsCardContentAlignment.Right));
+            await Update(current.ContentAlignment(Wct.ContentAlignment.Right));
             H.Check("ToolkitSettings_Layout_NarrowWraps",
                 card.ContentAlignment == Wct.ContentAlignment.Right
                 && ToolkitSettingsTestKit.CurrentState(card, "ContentAlignmentStates") == "RightWrapped",
@@ -520,9 +593,9 @@ internal sealed class ToolkitSettingsExpanderFixture(Harness h) : SelfTestFixtur
         var changes = new List<bool>();
         int headerContentCleanups = 0, itemCleanups = 0;
         Element[] Items(params string[] keys) => [.. keys.Select(k =>
-            SettingsCard(k, content: ToggleSwitch(false)).WithKey(k).OnUnmount(_ => itemCleanups++))];
-        var current = SettingsExpander("Display", description: "Brightness, night light and scale",
-            icon: FontIcon("\uE7F4"),
+            SettingsCard(header: k, content: ToggleSwitch(false)).WithKey(k).OnUnmount(_ => itemCleanups++))];
+        var current = SettingsExpander(header: "Display", description: "Brightness, night light and scale",
+            headerIcon: FontIcon("\uE7F4"),
             content: ComboBox(["100%", "125%", "150%"], 1).OnUnmount(_ => headerContentCleanups++),
             isExpanded: false, onIsExpandedChanged: changes.Add,
             items: Items("Brightness", "Night light"));
@@ -540,6 +613,12 @@ internal sealed class ToolkitSettingsExpanderFixture(Harness h) : SelfTestFixtur
                 $"header={expander.Header?.GetType().Name} items={expander.Items.Count}");
             H.Check("ToolkitSettings_Expander_NamedFromHeader",
                 AutomationProperties.GetName(expander) == "Display", $"name='{AutomationProperties.GetName(expander)}'");
+            // The header row is a Toolkit SettingsCard, so a string header names the header-row
+            // content as it does a card's (REACTOR_A11Y_003 relies on this).
+            var headerCombo = expander.Content as WinUI.ComboBox;
+            H.Check("ToolkitSettings_Expander_ContentNamedFromHeader",
+                headerCombo is not null && AutomationProperties.GetName(headerCombo) == "Display",
+                $"name='{(headerCombo is null ? null : AutomationProperties.GetName(headerCombo))}'");
 
             await Update(current with { IsExpanded = true });
             var items = H.FindAllControls<Wct.SettingsCard>(c => c.Header is "Brightness" or "Night light");
@@ -559,7 +638,7 @@ internal sealed class ToolkitSettingsExpanderFixture(Harness h) : SelfTestFixtur
             {
                 IsExpanded = true,
                 Items = [.. Items("Night light", "Brightness"),
-                    SettingsCard("Advanced display", onClick: () => { }).WithKey("Advanced")],
+                    SettingsCard(header: "Advanced display", onClick: () => { }).WithKey("Advanced")],
             });
             var reordered = H.FindAllControls<Wct.SettingsCard>(c => c.Header is "Brightness" or "Night light" or "Advanced display");
             var advanced = reordered.FirstOrDefault(c => c.Header as string == "Advanced display");
@@ -587,9 +666,22 @@ internal sealed class ToolkitSettingsExpanderFixture(Harness h) : SelfTestFixtur
                 expander.Header as string == "Screen" && expander.ItemsHeader is null && expander.ItemsFooter is null
                 && H.FindText("Items header") is null);
 
+            // A rich header mounts into the header row, reconciles in place, and is unmounted once
+            // when the header goes back to text.
+            int richCleanups = 0;
+            await Update(current with { Header = null, HeaderContent = TextBlock("Rich display").OnUnmount(_ => richCleanups++) });
+            var rich = expander.Header as WinUI.TextBlock;
+            var richShown = H.FindText("Rich display") is { ActualHeight: > 0 };
+            await Update(current with { HeaderContent = TextBlock("Rich display 2").OnUnmount(_ => richCleanups++) });
+            var richKept = rich is not null && ReferenceEquals(expander.Header, rich) && rich.Text == "Rich display 2" && richCleanups == 0;
+            await Update(current with { Header = "Screen", HeaderContent = null });
+            H.Check("ToolkitSettings_Expander_RichHeaderSlot",
+                richShown && richKept && richCleanups == 1 && expander.Header as string == "Screen",
+                $"shown={richShown} kept={richKept} cleanups={richCleanups} header={expander.Header}");
+
             // No items (the factory default) is an empty list, and back.
             var cleanupsBefore = itemCleanups;
-            await Update(current with { Items = null });
+            await Update(current with { Items = [] });
             var emptied = expander.Items.Count == 0 && itemCleanups == cleanupsBefore + 1;
             await Update(current with { Items = Items("Brightness", "Night light") });
             H.Check("ToolkitSettings_Expander_NullItemsIsEmpty",

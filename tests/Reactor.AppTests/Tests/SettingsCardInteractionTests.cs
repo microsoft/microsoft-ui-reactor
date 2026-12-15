@@ -4,8 +4,8 @@ using Microsoft.UI.Reactor.AppTests.Infrastructure;
 namespace Microsoft.UI.Reactor.AppTests.Tests;
 
 /// <summary>
-/// E2E coverage for issue #1505 — the Toolkit SettingsCard and SettingsExpander
-/// wrappers in Microsoft.UI.Reactor.Advanced under real input and an out-of-process UI
+/// E2E coverage for issue #1505 — the wct-controls sample's Toolkit SettingsCard and
+/// SettingsExpander wrappers under real input and an out-of-process UI
 /// Automation client. Adapted from PR #1531.
 ///
 /// The <c>SettingsCard_E2E</c> host fixture renders a clickable card, a card with a toggle

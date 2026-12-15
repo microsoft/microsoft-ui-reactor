@@ -9,9 +9,7 @@ using Xunit;
 
 namespace Microsoft.UI.Reactor.Tests.Tooling;
 
-// Drives the api-index generator IN-PROCESS (the test host loads Microsoft.UI.Reactor.dll fine
-// on ARM64, where the SignaturesGen apphost crashes). The UPDATE_API_INDEX=1 arm is
-// the ARM64-safe way to regenerate the two committed reactor.api.txt copies.
+// Drives the api-index generator in-process to verify both committed reactor.api.txt copies.
 [Collection("ConsoleTests")]
 public sealed class ApiIndexGeneratorTests
 {
@@ -370,43 +368,17 @@ public sealed class ApiIndexGeneratorTests
     {
         var generated = Generate();
 
-        if (Environment.GetEnvironmentVariable("UPDATE_API_INDEX") == "1")
-        {
-            foreach (var path in OutputPaths())
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllText(path, generated);
-            }
-            return;
-        }
-
-        var committed = File.ReadAllText(CommittedIndexPath());
-        if (committed != generated)
-        {
-            throw new Xunit.Sdk.XunitException(
-                "skills/reactor.api.txt is stale. Regenerate by running:\n" +
-                "  $env:UPDATE_API_INDEX=1; dotnet test tests/Reactor.Tests --filter \"FullyQualifiedName~Tooling.ApiIndexGeneratorTests.Index_IsUpToDate\" -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true -r win-arm64\n" +
-                "First diff: " + FirstDiffPreview(committed, generated));
-        }
-    }
-
-    [Fact]
-    public void Every_Committed_Copy_Matches_The_Generator()
-    {
-        // The index is committed TWICE — `skills/` for `mur --api` / the agentkit NuGet
-        // layout, and `plugins/.../references/` for the reactor-dsl skill. Both are packed
-        // independently, and Index_IsUpToDate only ever compared the first, so the mirror
-        // could drift silently and still ship.
-        var generated = Generate();
-
+        // Both the primary index and the plugin copy must match the generator,
+        // including when this method is selected on its own.
         foreach (var path in OutputPaths())
         {
             Assert.True(File.Exists(path), $"Committed API index copy is missing: {path}");
-            if (File.ReadAllText(path) != generated)
+            var committed = File.ReadAllText(path);
+            if (committed != generated)
             {
                 throw new Xunit.Sdk.XunitException(
-                    $"{path} is stale. Regenerate with the UPDATE_API_INDEX=1 command in Index_IsUpToDate.\n" +
-                    "First diff: " + FirstDiffPreview(File.ReadAllText(path), generated));
+                    $"{path} is stale. Regenerate both copies with `mur --regen-api`.\n" +
+                    "First diff: " + FirstDiffPreview(committed, generated));
             }
         }
     }

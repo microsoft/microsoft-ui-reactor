@@ -1938,7 +1938,9 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             sb.AppendLine($"    public {CommandFqn}? Command {{ get; init; }}");
         }
         sb.AppendLine("    /// <summary>Imperative escape hatch run after every Mount/Update.</summary>");
-        sb.AppendLine($"    public {Action}<{controlFqn}>[] Setters {{ get; init; }}");
+        // A library may wrap its own non-public subclass of a public control: the members typed with
+        // that control (Setters, Set, and the factory named after it) follow its accessibility.
+        sb.AppendLine($"    {(controlIsPublic ? "public" : "internal")} {Action}<{controlFqn}>[] Setters {{ get; init; }}");
         sb.AppendLine($"        = global::System.Array.Empty<{Action}<{controlFqn}>>();");
         sb.AppendLine();
         }
@@ -2639,14 +2641,14 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         {
             // Explicitly-typed ctor when wrapped, so OnMountAdd<T> can infer T.
             var ctor = lifecycleMount is not null ? $"new {elementName}()" : "new()";
-            sb.AppendLine($"    public static {elementName} {controlName}() => {WithLifecycle(ctor)};");
+            sb.AppendLine($"    {(controlIsPublic ? "public" : "internal")} static {elementName} {controlName}() => {WithLifecycle(ctor)};");
         }
         else
         {
             var ctor = lifecycleMount is not null
                 ? $"new {elementName}() {{ {string.Join(", ", assigns)} }}"
                 : $"new() {{ {string.Join(", ", assigns)} }}";
-            sb.AppendLine($"    public static {elementName} {controlName}(");
+            sb.AppendLine($"    {(controlIsPublic ? "public" : "internal")} static {elementName} {controlName}(");
             sb.AppendLine("        " + string.Join(",\n        ", factoryParams));
             sb.AppendLine($"    ) => {WithLifecycle(ctor)};");
         }
@@ -2660,7 +2662,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             // instead of `with { Setters = new Action<TControl>[] { … } }`. Chainable.
             sb.AppendLine();
             sb.AppendLine($"    /// <summary>Appends an action run against the live <see cref=\"{controlName}\"/> after every Mount/Update (imperative escape hatch). Chainable.</summary>");
-            sb.AppendLine($"    public {elementName} Set({Action}<{controlFqn}> configure) => this with {{ Setters = [.. Setters, configure] }};");
+            sb.AppendLine($"    {(controlIsPublic ? "public" : "internal")} {elementName} Set({Action}<{controlFqn}> configure) => this with {{ Setters = [.. Setters, configure] }};");
         }
 
         sb.AppendLine("}");

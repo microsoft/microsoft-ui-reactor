@@ -1,10 +1,12 @@
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Wrappers;
 
 namespace Microsoft.UI.Reactor.Advanced;
 
 // Issue #1505 — the Windows Community Toolkit's SettingsCard and SettingsExpander.
-// The elements live in Microsoft.UI.Reactor.Advanced (Toolkit/Settings) and register their generated
-// handlers, and the Toolkit's XAML metadata, from their own static constructors.
+// The elements are generated wrappers (Toolkit/Settings) that register their handlers, and the
+// Toolkit's XAML metadata, from their own static constructors. These factories keep the call
+// shape of the settings card design in #1531 on top of the generated records.
 public static partial class Factories
 {
     /// <summary>
@@ -31,13 +33,14 @@ public static partial class Factories
     ///     icon: FontIcon("\uE7E7"), content: ToggleSwitch(notify, setNotify));
     /// </code>
     /// </example>
+    [NamesContentFrom("header")]
     public static SettingsCardElement SettingsCard(
         string header,
         string? description = null,
         IconData? icon = null,
         Element? content = null,
         Action? onClick = null)
-        => new(header, description, icon, content, onClick);
+        => new() { Header = header, Description = description, HeaderIcon = icon, Content = content, OnClick = onClick };
 
     /// <summary>
     /// Creates a settings card whose header and description are elements, for rich content
@@ -46,6 +49,7 @@ public static partial class Factories
     /// clickable card, and the content, <c>.AutomationName(...)</c>.
     /// See <see cref="SettingsCard(string, string?, IconData?, Element?, Action?)"/>.
     /// </summary>
+    [NamesContentFrom("header")]
     public static SettingsCardElement SettingsCard(
         Element header,
         Element? description = null,
@@ -55,8 +59,13 @@ public static partial class Factories
     {
         var (headerText, headerContent) = SplitSettingsText(header);
         var (descriptionText, descriptionContent) = SplitSettingsText(description);
-        return new(headerText, descriptionText, icon, content, onClick)
+        return new()
         {
+            Header = headerText,
+            Description = descriptionText,
+            HeaderIcon = icon,
+            Content = content,
+            OnClick = onClick,
             HeaderContent = headerContent,
             DescriptionContent = descriptionContent,
         };
@@ -65,14 +74,15 @@ public static partial class Factories
     /// <summary>
     /// Creates a clickable settings card driven by a <see cref="Command"/>: the command's
     /// label, description and icon fill the header, description and icon, a click runs the
-    /// command, and the card is disabled while the command cannot run. The command's
-    /// accelerator and access key are not applied to the card; bind the command to a button,
-    /// a menu item or the window for its shortcut.
+    /// command (a later <c>.Click(...)</c> takes precedence), the card is disabled while the
+    /// command cannot run, and its accelerator and access key are applied, as with
+    /// <c>Button(Command)</c>. An <c>.IsEnabled(...)</c> set on the card wins over the command, as
+    /// on a button, so put extra conditions in the command's <c>CanExecute</c>.
     /// </summary>
     public static SettingsCardElement SettingsCard(Command command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        return new(command.Label, command.Description, command.Icon) { Command = command };
+        return new() { Command = command };
     }
 
     /// <summary>
@@ -103,6 +113,7 @@ public static partial class Factories
     ///     ]);
     /// </code>
     /// </example>
+    [NamesContentFrom("header")]
     public static SettingsExpanderElement SettingsExpander(
         string header,
         string? description = null,
@@ -111,7 +122,16 @@ public static partial class Factories
         Optional<bool> isExpanded = default,
         Action<bool>? onIsExpandedChanged = null,
         Element[]? items = null)
-        => new(header, description, icon, content, isExpanded, onIsExpandedChanged, items);
+        => new()
+        {
+            Header = header,
+            Description = description,
+            HeaderIcon = icon,
+            Content = content,
+            IsExpanded = isExpanded,
+            OnIsExpandedChanged = onIsExpandedChanged,
+            Items = items ?? [],
+        };
 
     /// <summary>
     /// Creates a settings expander whose header and description are elements, for rich content
@@ -120,6 +140,7 @@ public static partial class Factories
     /// Automation: give them <c>.AutomationName(...)</c>.
     /// See <see cref="SettingsExpander(string, string, IconData, Element, Optional{bool}, Action{bool}, Element[])"/>.
     /// </summary>
+    [NamesContentFrom("header")]
     public static SettingsExpanderElement SettingsExpander(
         Element header,
         Element? description = null,
@@ -131,8 +152,15 @@ public static partial class Factories
     {
         var (headerText, headerContent) = SplitSettingsText(header);
         var (descriptionText, descriptionContent) = SplitSettingsText(description);
-        return new(headerText, descriptionText, icon, content, isExpanded, onIsExpandedChanged, items)
+        return new()
         {
+            Header = headerText,
+            Description = descriptionText,
+            HeaderIcon = icon,
+            Content = content,
+            IsExpanded = isExpanded,
+            OnIsExpandedChanged = onIsExpandedChanged,
+            Items = items ?? [],
             HeaderContent = headerContent,
             DescriptionContent = descriptionContent,
         };

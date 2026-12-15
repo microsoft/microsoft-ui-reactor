@@ -32,7 +32,7 @@ internal static class ReferenceLinkInjector
     /// the generator gives an unresolvable cref — and reports
     /// <c>REACTOR_DOC_REFMARKER_001</c>. It must never be left in place: the
     /// marker is an HTML comment, so passing it through deletes the
-    /// cross-reference from the rendered page and leaves a hole mid-sentence
+    /// cross-reference from the rendered page and leaves a gap mid-sentence
     /// with nothing on screen to show something is missing.
     /// </summary>
     public static string ExpandMarkers(

@@ -398,10 +398,22 @@ using static F;
 
 namespace System.Runtime.CompilerServices { public static class IsExternalInit { } }
 namespace CommunityToolkit.WinUI.Controls { public class SettingsCard { } }
+public class Tile { }
+namespace Microsoft.UI.Reactor.Wrappers
+{
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Method)]
+    public sealed class NamesContentFromAttribute : Attribute
+    {
+        public NamesContentFromAttribute(string label) { }
+        public string Content { get; set; }
+        public string ElementLabel { get; set; }
+    }
+}
 namespace Microsoft.UI.Reactor.Controls.Validation
 {
     public static class FormFieldDsl
     {
+        [Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""label"")]
         public static Element FormField(Element content, string label = null, bool required = false) => content;
     }
 }
@@ -419,18 +431,70 @@ public sealed class GenerateReactorWrapperAttribute : Attribute
     public GenerateReactorWrapperAttribute(Type wrapped) { }
 }
 
+// Same name, wrong namespace: not the declaration the analyzer trusts.
+public sealed class NamesContentFromAttribute : Attribute
+{
+    public NamesContentFromAttribute(string label) { }
+}
+
 [GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
+[Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""Header"")]
 public partial record SettingsCardElement : Element
 {
-    public static SettingsCardElement SettingsCard(object header = null, string description = null, Element content = null) => null;
+    public Element HeaderContent { get; init; }
+    public static SettingsCardElement SettingsCard(string description = null, string header = null, Element content = null, Element headerContent = null) => null;
+    public static Element Row(string header, Element content) => content;
+}
+
+public static class SettingsCardElementExtensions
+{
+    public static SettingsCardElement HeaderContent(this SettingsCardElement e, Element value) => e;
+    public static SettingsCardElement Header(this SettingsCardElement e, string value) => e;
+    public static SettingsCardElement Margin(this SettingsCardElement e, double value) => e;
+}
+
+[GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
+public partial record UndeclaredCardElement : Element
+{
+    public static UndeclaredCardElement SettingsCard(string header = null, Element content = null) => null;
+}
+
+[GenerateReactorWrapper(typeof(CommunityToolkit.WinUI.Controls.SettingsCard))]
+[NamesContentFrom(""Header"")]
+public partial record LookalikeCardElement : Element
+{
+    public static LookalikeCardElement SettingsCard(string header = null, Element content = null) => null;
+}
+
+[Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""Title"", Content = ""Body"")]
+public partial record TileElement : Element
+{
+    public object Title { get; init; }
+    public static TileElement Tile(string title = null, Element body = null, Element titleContent = null, Element content = null) => null;
+    public static TileElement Tile(Element title, Element body = null) => null;
+}
+
+public static class TileElementExtensions
+{
+    public static TileElement Title(this TileElement e, object value) => e;
+}
+
+[Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""Label"", ElementLabel = ""Badge"")]
+public partial record PillElement : Element
+{
+    public Element Badge { get; init; }
+    public static PillElement Pill(string label = null, Element badge = null, Element labelContent = null, Element content = null) => null;
 }
 
 namespace Microsoft.UI.Reactor.Advanced
 {
     public static class Factories
     {
+        [Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""header"")]
         public static Element SettingsCard(string header, string description = null, object icon = null, Element content = null) => null;
+        [Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""header"")]
         public static Element SettingsCard(Element header, Element description = null, object icon = null, Element content = null) => null;
+        [Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""header"")]
         public static Element SettingsExpander(string header, string description = null, object icon = null, Element content = null) => null;
     }
 }
@@ -551,14 +615,78 @@ class C
         Microsoft.UI.Reactor.Controls.Validation.FormFieldDsl.FormField({|REACTOR_A11Y_003:ComboBox(items)|}, label: null));
 }");
 
+    /// <summary>
+    /// A wrapper record declaring <c>[NamesContentFrom("Header")]</c> names the content passed to its
+    /// own factories from a string header. A static method on the record that returns something else
+    /// isn't one of its factories.
+    /// </summary>
     [Fact]
-    public Task Toolkit_SettingsCard_Header_Names_Its_Content() => VerifyAsync(@"
+    public Task NamesContentFrom_Record_Header_Names_Its_Content() => VerifyAsync(@"
 class C
 {
     Element M() => VStack(
         SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()),
         SettingsCardElement.SettingsCard(description: ""No header"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
-        SettingsCardElement.SettingsCard(header: TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}));
+        SettingsCardElement.SettingsCard(headerContent: TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", headerContent: null, content: ToggleSwitch()),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", headerContent: TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        SettingsCardElement.Row(""Wi-Fi"", {|REACTOR_A11Y_003:ToggleSwitch()|}));
+}");
+
+    /// <summary>
+    /// Nothing about the wrapped control is special: a Toolkit card wrapper without the declaration
+    /// (or with a same-named attribute from another namespace) is reported, and any control's
+    /// record can declare its own label and content names.
+    /// </summary>
+    [Fact]
+    public Task NamesContentFrom_Is_The_Only_Thing_That_Counts() => VerifyAsync(@"
+class C
+{
+    Element M() => VStack(
+        UndeclaredCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        LookalikeCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        TileElement.Tile(title: ""Wi-Fi"", body: ToggleSwitch()),
+        TileElement.Tile(""Wi-Fi"", ToggleSwitch()),
+        TileElement.Tile(title: ""Wi-Fi"", titleContent: TextBlock(""Rich""), body: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        TileElement.Tile(title: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        TileElement.Tile(TextBlock(""Wi-Fi""), {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        TileElement.Tile(title: ""Wi-Fi"", body: {|REACTOR_A11Y_003:ToggleSwitch()|}) with { Title = TextBlock(""Rich"") },
+        TileElement.Tile(title: ""Wi-Fi"", body: {|REACTOR_A11Y_003:ToggleSwitch()|}).Title(TextBlock(""Rich"")),
+        TileElement.Tile(title: ""Wi-Fi"", body: ToggleSwitch()).Title(""Renamed""),
+        TileElement.Tile(body: ToggleSwitch()) with { Title = ""Wi-Fi"" },
+        PillElement.Pill(label: ""Wi-Fi"", content: ToggleSwitch()),
+        PillElement.Pill(label: ""Wi-Fi"", labelContent: TextBlock(""Not the element form""), content: ToggleSwitch()),
+        PillElement.Pill(label: ""Wi-Fi"", badge: TextBlock(""Rich""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}),
+        PillElement.Pill(label: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}) with { Badge = TextBlock(""Rich"") });
+}");
+
+    /// <summary>
+    /// The label the content ends up with decides: a later element form or cleared label stops
+    /// naming it, and a later call can restore the string.
+    /// </summary>
+    [Fact]
+    public Task NamesContentFrom_Label_Changed_After_The_Factory() => VerifyAsync(@"
+class C
+{
+    Element M() => VStack(
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).Margin(4),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()) with { HeaderContent = null },
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}) with { HeaderContent = TextBlock(""Rich"") },
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}) with { Header = null },
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}).Margin(4).HeaderContent(TextBlock(""Rich"")),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).HeaderContent(null),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).Header(""Renamed""),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}).Header(null),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).Header(null).Header(""Wi-Fi""),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).HeaderContent(TextBlock(""Rich"")).HeaderContent(null),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).Header(null) with { Header = ""Wi-Fi"" },
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}).HeaderContent(null) with { HeaderContent = TextBlock(""Rich"") },
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: {|REACTOR_A11Y_003:ToggleSwitch()|}).Header((null)),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", content: ToggleSwitch()).HeaderContent((Element)(null)),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", headerContent: TextBlock(""Rich""), content: ToggleSwitch()).HeaderContent(null),
+        SettingsCardElement.SettingsCard(header: ""Wi-Fi"", headerContent: TextBlock(""Rich""), content: ToggleSwitch()) with { HeaderContent = null },
+        SettingsCardElement.SettingsCard(headerContent: TextBlock(""Rich""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}).HeaderContent(null),
+        SettingsCardElement.SettingsCard(description: ""No header"", content: ToggleSwitch()).Header(""Wi-Fi""));
 }");
 
     [Fact]

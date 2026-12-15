@@ -11,54 +11,66 @@ Element records are immutable descriptions of a control. You usually create them
 A Windows 11 settings row (issue #1505): an optional icon, a header, an optional description and a control. It renders the Windows Community Toolkit's `SettingsCard`, so it has the Toolkit's look, states, narrow layout, keyboard and UI Automation behavior. Create it with [`SettingsCard`](../factories/settings.md#settingscard).
 
 ```csharp
-public sealed record SettingsCardElement(string? Header, string? Description = null, IconData? Icon = null, Element? Content = null, Action? OnClick = null) : Element
+public sealed record SettingsCardElement : Element
 ```
 
 Namespace: `Microsoft.UI.Reactor.Advanced`. Package: `Microsoft.UI.Reactor.Advanced`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`SettingsCard`](../factories/settings.md#settingscard)
 
-**Modifiers:** [`ActionIcon`](../modifiers/settings.md#actionicon), [`ActionIconToolTip`](../modifiers/settings.md#actionicontooltip), [`ActionIconVisible`](../modifiers/settings.md#actioniconvisible), [`Click`](../modifiers/shared-controls.md#click), [`ContentAlignment`](../modifiers/settings.md#contentalignment), [`Set`](../modifiers/native-properties.md#set)
+**Modifiers:** [`ActionIcon`](../modifiers/settings.md#actionicon), [`ActionIconToolTip`](../modifiers/settings.md#actionicontooltip), [`ActionIconVisible`](../modifiers/settings.md#actioniconvisible), [`Click`](../modifiers/shared-controls.md#click), [`ClickMode`](../modifiers/settings.md#clickmode), [`Command`](../modifiers/shared-controls.md#command), [`Content`](../modifiers/shared-controls.md#content), [`ContentAlignment`](../modifiers/settings.md#contentalignment), [`ContentTransitions`](../modifiers/animation.md#contenttransitions), [`Description`](../modifiers/shared-controls.md#description), [`DescriptionContent`](../modifiers/settings.md#descriptioncontent), [`Header`](../modifiers/shared-controls.md#header), [`HeaderContent`](../modifiers/shared-controls.md#headercontent), [`HeaderIcon`](../modifiers/settings.md#headericon), [`IsActionIconVisible`](../modifiers/settings.md#isactioniconvisible), [`IsClickEnabled`](../modifiers/settings.md#isclickenabled), [`Set`](../modifiers/native-properties.md#set)
 
-| Property | Type | Default | Description |
-| --- | --- | --- | --- |
-| `ActionIcon` | [`IconData?`](../controls/icons.md#icondata) |  | The icon a clickable card shows on its right. `null` keeps the default chevron. |
-| `ActionIconToolTip` | `string?` |  | The tooltip of the action icon. |
-| `Command` | [`Command?`](../input/Command.md) |  | The command that drives a card made with [`SettingsCard`](../factories/settings.md#settingscard). Its label, description and icon fill the header, description and icon; a click runs its action (an [`SettingsCardElement.OnClick`](#settingscardelement) callback takes precedence); and its [`Command.IsEnabled`](../input/Command.md#isenabled) sets the card's enabled state. A command without an action does not make the card clickable. |
-| `Content` | [`Element?`](Element.md) | `null` | The control on the right of the card, or below the header in a narrow card and with `SettingsCardContentAlignment.Vertical`. Content without its own UI Automation name gets the header text as its name, as in the Toolkit: that includes a check box or radio button that shows its own text, so give those `.AutomationName(...)` when the header is not the right name. |
-| `ContentAlignment` | `SettingsCardContentAlignment` |  | Where the content sits. See `SettingsCardContentAlignment`. |
-| `Description` | `string?` | `null` | The description below the header. [`SettingsCardElement.DescriptionContent`](#settingscardelement), when set, is shown instead. |
-| `DescriptionContent` | [`Element?`](Element.md) |  | Rich description content, such as text with a link. Shown instead of [`SettingsCardElement.Description`](#settingscardelement). |
-| `Header` | `string?` |  | The header text. [`SettingsCardElement.HeaderContent`](#settingscardelement), when set, is shown instead. |
-| `HeaderContent` | [`Element?`](Element.md) |  | Rich header content, such as text with a link. Shown instead of [`SettingsCardElement.Header`](#settingscardelement). |
-| `Icon` | [`IconData?`](../controls/icons.md#icondata) | `null` | The icon on the left of the header. |
-| `IsActionIconVisible` | `bool` |  | Whether a clickable card shows its action icon. Defaults to `true`. |
-| `OnClick` | `Action?` | `null` | Makes the card clickable. A clickable card is a button: it shows a chevron and hover and pressed states, takes keyboard focus, and runs this callback on a click, on Enter or Space, and on a UI Automation Invoke. |
+| Property | Type | Description |
+| --- | --- | --- |
+| `ActionIcon` | [`IconData?`](../controls/icons.md#icondata) | Icon slot (mounts `Icon(data)` to `ReactorSettingsCard.ActionIcon`). |
+| `ActionIconToolTip` | [`Optional<string>`](../components/Optional.md) | Maps `ReactorSettingsCard.ActionIconToolTip`. |
+| `ClickMode` | `ClickMode?` | Maps `ReactorSettingsCard.ClickMode`. |
+| `Command` | [`Command?`](../input/Command.md) | The Reactor command bound to this control, as with `Button(Command)`: a click runs it (an `OnClick` callback takes precedence), the control is disabled while it can't run, and its accelerator and access key are applied. |
+| `Content` | [`Element?`](Element.md) | Single content child (maps `ReactorSettingsCard.Content`). |
+| `ContentAlignment` | [`Optional<ContentAlignment>`](../components/Optional.md) | Maps `ReactorSettingsCard.ContentAlignment`. |
+| `ContentTransitions` | `TransitionCollection?` | Maps `ReactorSettingsCard.ContentTransitions`. |
+| `Description` | `string?` | Written to `ReactorSettingsCard.Description` by its element slot. |
+| `DescriptionContent` | [`Element?`](Element.md) | Secondary element slot (mounts to `ReactorSettingsCard.Description`). |
+| `Header` | `string?` | Written to `ReactorSettingsCard.Header` by its element slot. |
+| `HeaderContent` | [`Element?`](Element.md) | Secondary element slot (mounts to `ReactorSettingsCard.Header`). |
+| `HeaderIcon` | [`IconData?`](../controls/icons.md#icondata) | Icon slot (mounts `Icon(data)` to `ReactorSettingsCard.HeaderIcon`). |
+| `IsActionIconVisible` | [`Optional<bool>`](../components/Optional.md) | Maps `ReactorSettingsCard.IsActionIconVisible`. |
+| `IsClickEnabled` | [`Optional<bool>`](../components/Optional.md) | Maps `ReactorSettingsCard.IsClickEnabled`. When unset, `true` is written while `OnClick` or a `Command` with an action is set. |
+| `OnClick` | `Action?` | Invoked on `ReactorSettingsCard.Click`. |
 
 ## `SettingsExpanderElement`
 
 A settings card that expands to show more settings (issue #1505). It renders the Windows Community Toolkit's `SettingsExpander`. Create it with [`SettingsExpander`](../factories/settings.md#settingsexpander).
 
 ```csharp
-public sealed record SettingsExpanderElement(string? Header, string? Description = null, IconData? Icon = null, Element? Content = null, Optional<bool> IsExpanded = default, Action<bool>? OnIsExpandedChanged = null, Element[]? Items = null) : Element
+public sealed record SettingsExpanderElement : Element
 ```
 
 Namespace: `Microsoft.UI.Reactor.Advanced`. Package: `Microsoft.UI.Reactor.Advanced`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`SettingsExpander`](../factories/settings.md#settingsexpander)
 
-**Modifiers:** [`IsExpandedChanged`](../modifiers/shared-controls.md#isexpandedchanged), [`ItemsFooter`](../modifiers/settings.md#itemsfooter), [`ItemsHeader`](../modifiers/settings.md#itemsheader), [`Set`](../modifiers/native-properties.md#set)
+**Modifiers:** [`Content`](../modifiers/shared-controls.md#content), [`Description`](../modifiers/shared-controls.md#description), [`DescriptionContent`](../modifiers/settings.md#descriptioncontent), [`Header`](../modifiers/shared-controls.md#header), [`HeaderContent`](../modifiers/shared-controls.md#headercontent), [`HeaderIcon`](../modifiers/settings.md#headericon), [`IsExpanded`](../modifiers/settings.md#isexpanded), [`IsExpandedChanged`](../modifiers/shared-controls.md#isexpandedchanged), [`ItemContainerStyleSelector`](../modifiers/settings.md#itemcontainerstyleselector), [`ItemTemplate`](../modifiers/settings.md#itemtemplate), [`ItemsFooter`](../modifiers/settings.md#itemsfooter), [`ItemsHeader`](../modifiers/settings.md#itemsheader), [`ItemsSource`](../modifiers/settings.md#itemssource)
 
-| Property | Type | Default | Description |
-| --- | --- | --- | --- |
-| `Content` | [`Element?`](Element.md) | `null` | The control in the header row, next to the expand button, for example a combo box. It is always visible; the expanding body is `Items`. |
-| `Description` | `string?` | `null` | The description below the header. [`SettingsExpanderElement.DescriptionContent`](#settingsexpanderelement), when set, is shown instead. |
-| `DescriptionContent` | [`Element?`](Element.md) |  | Rich description content, such as text with a link. Shown instead of [`SettingsExpanderElement.Description`](#settingsexpanderelement). |
-| `Header` | `string?` |  | The header text. [`SettingsExpanderElement.HeaderContent`](#settingsexpanderelement), when set, is shown instead. |
-| `HeaderContent` | [`Element?`](Element.md) |  | Rich header content, such as text with a link. Shown instead of [`SettingsExpanderElement.Header`](#settingsexpanderelement). |
-| `Icon` | [`IconData?`](../controls/icons.md#icondata) | `null` | The icon on the left of the header. |
-| `IsExpanded` | [`Optional<bool>`](../components/Optional.md) | `default` | The expanded state. Leave it unset to let the expander keep its own state; set it (with `OnIsExpandedChanged`) to control it from your state. |
-| `Items` | [`Element[]?`](Element.md) | `null` | The body that shows when the expander is expanded, one row per item. Items that are settings cards take the expander-item look, as in the Toolkit. Use `.WithKey(...)` for items that move. |
-| `ItemsFooter` | [`Element?`](Element.md) |  | Content below the items, inside the expanding body. |
-| `ItemsHeader` | [`Element?`](Element.md) |  | Content above the items, inside the expanding body. |
-| `OnIsExpandedChanged` | `Action<bool>?` | `null` | Called when the user expands (`true`) or collapses (`false`) the expander. |
+| Property | Type | Description |
+| --- | --- | --- |
+| `Content` | [`Element?`](Element.md) | Written to `SettingsExpander.Content` by its element slot. |
+| `Description` | `string?` | Written to `SettingsExpander.Description` by its element slot. |
+| `DescriptionContent` | [`Element?`](Element.md) | Secondary element slot (mounts to `SettingsExpander.Description`). |
+| `Header` | `string?` | Written to `SettingsExpander.Header` by its element slot. |
+| `HeaderContent` | [`Element?`](Element.md) | Secondary element slot (mounts to `SettingsExpander.Header`). |
+| `HeaderIcon` | [`IconData?`](../controls/icons.md#icondata) | Icon slot (mounts `Icon(data)` to `SettingsExpander.HeaderIcon`). |
+| `IsExpanded` | [`Optional<bool>`](../components/Optional.md) | Controlled `SettingsExpander.IsExpanded` (Unset ⇒ control owns it; a value force-asserts). |
+| `ItemContainerStyleSelector` | [`Optional<StyleSelector>`](../components/Optional.md) | Maps `SettingsExpander.ItemContainerStyleSelector`. |
+| `ItemTemplate` | [`Optional<object>`](../components/Optional.md) | Maps `SettingsExpander.ItemTemplate`. |
+| `Items` | `IReadOnlyList<object>` | Items populated into `SettingsExpander.Items` (strings pass through; `Element` items mount through the reconciler). |
+| `ItemsFooter` | [`Element?`](Element.md) | Secondary element slot (mounts to `SettingsExpander.ItemsFooter`). |
+| `ItemsHeader` | [`Element?`](Element.md) | Secondary element slot (mounts to `SettingsExpander.ItemsHeader`). |
+| `ItemsSource` | [`Optional<object>`](../components/Optional.md) | Maps `SettingsExpander.ItemsSource`. |
+| `OnIsExpandedChanged` | `Action<bool>?` | Invoked when the user changes `SettingsExpander.IsExpanded`. |
+| `Setters` | `Action<SettingsExpander>[]` | Imperative escape hatch run after every Mount/Update. |
+
+| Member | Description |
+| --- | --- |
+| `Set(Action<SettingsExpander>)` | Appends an action run against the live [`SettingsExpanderElement.SettingsExpander`](#settingsexpanderelement) after every Mount/Update (imperative escape hatch). Chainable. |
+| `SettingsExpander(Element?, string?, string?, Optional<bool>, Action<bool>?, Optional<StyleSelector>, Optional<object>, Optional<object>, Element?, Element?, IconData?, Element?, Element?, object[])` | Creates a [`SettingsExpanderElement`](#settingsexpanderelement) (and guarantees the handler is registered). |

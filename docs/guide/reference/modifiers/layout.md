@@ -55,24 +55,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `dir` | `ExpandDirection` |  |
 
-## `HeaderContent`
-
-Sets an Element header (overrides the string `Header` from the factory). The mounted child is assigned to WinUI's `Header` property, not its `HeaderTemplate` DataTemplate property.
-
-```csharp
-ExpanderElement HeaderContent(this ExpanderElement el, Element header)
-```
-
-Declared in `ElementExtensions`.
-
-**Applies to:** [`ExpanderElement`](../elements/layout.md#expanderelement).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `header` | [`Element`](../elements/Element.md) |  |
-
 ## `HorizontalScrollMode`
 
 ```csharp

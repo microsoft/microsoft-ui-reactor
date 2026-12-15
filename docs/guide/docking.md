@@ -86,9 +86,10 @@ class TwoPaneDemo : Component
 
 ![Two-pane docking layout with a Solution tool on the left and an App.cs editor on the right](images/docking/two-pane.png)
 
-The leaves of the tree are pane records. Prefer `Document` for closable
+The leaves of the tree are pane records. Use `Document` for closable
 editor-like panes and `ToolWindow` for hideable, side-pinnable tools; both
-derive from the source-compatible `DockableContent` base. Each pane carries
+derive from the abstract `DockableContent` base, and every pane is one of
+the two. Each pane carries
 a `Title` (shown on the tab / floating window), an optional `Content`
 element subtree, and — importantly — a stable `Key`.
 
@@ -107,7 +108,7 @@ records), plus the document/tool leaf specializations:
 | `DockTabGroup(Documents, TabPosition, CompactTabs, …)` | Presents children as tabs |
 | `Document` | Closable leaf pane for editor/document surfaces; cannot pin by default |
 | `ToolWindow` | Hideable leaf pane for tool surfaces; can auto-hide/pin by default |
-| `DockableContent` | Base leaf pane kept for older positional-constructor code |
+| `DockableContent` | Abstract base of `Document` and `ToolWindow`; the type of a tab group's `Documents` |
 
 `DockManager` itself accepts these props:
 
@@ -125,7 +126,7 @@ records), plus the document/tool leaf specializations:
 
 ## Tab Groups
 
-`DockTabGroup` holds N `DockableContent` leaves and presents them as
+`DockTabGroup` holds N `Document` / `ToolWindow` leaves and presents them as
 tabs. Users reorder by drag; `SelectedIndex` reports the active tab:
 
 ```csharp
@@ -179,8 +180,8 @@ from the native layout.
 Set `Role` on a `DockTabGroup` to declare the IDE-class document-vs-tool
 distinction. Three values:
 
-- `DockGroupRole.General` — the default; accepts every category and
-  culls when emptied. Pre-spec-046 behavior.
+- `DockGroupRole.General` — the default; accepts both documents and tool
+  windows and culls when emptied. Pre-spec-046 behavior.
 - `DockGroupRole.DocumentArea` — the document well. Preferred target
   for `Dock(Center)` on `Document` panes; rejects `ToolWindow` drops by
   default. Survives empty (no per-group `ShowWhenEmpty` needed) so the
@@ -396,7 +397,7 @@ moment a user drags the tab — the reconciler can't tell it's the
 enums, or any equatable domain identifier.
 
 **Build the tree from data, not branches.** Mapping a
-`List<DocumentVm>` through `.Select(d => new DockableContent(…))` is
+`List<DocumentVm>` through `.Select(d => new Document { Title = … })` is
 the idiomatic way to drive open documents. There is no
 `DocumentsSource` binding API; the closure does the work.
 

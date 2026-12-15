@@ -1,13 +1,14 @@
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using static Microsoft.UI.Reactor.Factories;
-using static Microsoft.UI.Reactor.Advanced.Factories;
+using static WctControls.SettingsCardElement;
+using static WctControls.SettingsExpanderElement;
 
 namespace Microsoft.UI.Reactor.AppTests.Host.Fixtures;
 
 /// <summary>
-/// E2E fixture for issue #1505 — the Toolkit SettingsCard and SettingsExpander
-/// wrappers (Microsoft.UI.Reactor.Advanced) under real input and a cross-process UI Automation
+/// E2E fixture for issue #1505 — the wct-controls sample's Toolkit SettingsCard and
+/// SettingsExpander wrappers under real input and a cross-process UI Automation
 /// client. Adapted from PR #1531.
 ///
 /// <para>Selftests drive the cards through their automation peers in-process. This scene is
@@ -32,24 +33,24 @@ internal static class SettingsCardE2EFixtures
 
             return VStack(4,
                 Button("Before", () => { }).AutomationId("ScBefore"),
-                SettingsCard("Storage",
+                SettingsCard(header: "Storage",
                     description: "Free up space",
-                    icon: FontIcon("\uEDA2"),
+                    headerIcon: FontIcon("\uEDA2"),
                     onClick: () =>
                     {
                         count.Current++;
                         setClicks(count.Current);
                     }).AutomationId("ScClickable"),
-                SettingsCard("Notifications",
+                SettingsCard(header: "Notifications",
                     content: ToggleSwitch(notify, setNotify).AutomationId("ScToggle"))
                     .AutomationId("ScGroup"),
-                SettingsExpander("Display",
+                SettingsExpander(header: "Display",
                     description: "Brightness and scale",
                     isExpanded: expanded,
                     onIsExpandedChanged: setExpanded,
                     items:
                     [
-                        SettingsCard("Brightness", content: Slider(50, 0, 100, _ => { }).AutomationId("ScSlider")),
+                        SettingsCard(header: "Brightness", content: Slider(50, 0, 100, _ => { }).AutomationId("ScSlider")),
                     ]).AutomationId("ScExpander"),
                 TextBlock($"Clicks: {clicks}").AutomationId("ScClicks"),
                 TextBlock($"Expanded: {expanded}").AutomationId("ScExpandedState")

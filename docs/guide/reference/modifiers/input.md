@@ -270,30 +270,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `format` | `string` |  |
 
-## `Description`
-
-```csharp
-ComboBoxElement Description(this ComboBoxElement el, string description)
-NumberBoxElement Description(this NumberBoxElement el, string description)
-TextBoxElement Description(this TextBoxElement el, string description)
-```
-
-Declared in `ElementExtensions`.
-
-| Overload | Description |
-| --- | --- |
-| `Description(ComboBoxElement, string)` | Help text rendered below the box. |
-| `Description(NumberBoxElement, string)` | Sets the help/description text rendered below the box. |
-| `Description(TextBoxElement, string)` | Sets the help/description text rendered below the box. |
-
-**Applies to:** [`ComboBoxElement`](../elements/input.md#comboboxelement), [`NumberBoxElement`](../elements/input.md#numberboxelement), [`TextBoxElement`](../elements/input.md#textboxelement).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `description` | `string` |  |
-
 ## `DisplayMode`
 
 Initial display mode (Month / Year / Decade).
@@ -348,26 +324,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `handler` | `Action?` |  |
 
-## `Editable`
-
-Sets whether the ComboBox is editable.
-
-```csharp
-ComboBoxElement Editable(this ComboBoxElement el, bool editable = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsEditable() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`ComboBoxElement`](../elements/input.md#comboboxelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `editable` | `bool` | `true` |  |
-
 ## `EmailInput`
 
 Sets `InputScope = EmailSmtpAddress`.
@@ -421,36 +377,6 @@ Declared in `FocusExtensions`.
 | `fm` | [`FocusManager`](../hooks/focus-helpers.md#focusmanager) |  |  |
 | `fieldName` | `string` |  |  |
 | `autoFocus` | `bool` | `false` |  |
-
-## `Header`
-
-```csharp
-AutoSuggestBoxElement Header(this AutoSuggestBoxElement el, string header)
-ComboBoxElement Header(this ComboBoxElement el, string header)
-PasswordBoxElement Header(this PasswordBoxElement el, string header)
-SliderElement Header(this SliderElement el, string header)
-TextBoxElement Header(this TextBoxElement el, string header)
-ToggleSwitchElement Header(this ToggleSwitchElement el, string header)
-```
-
-Declared in `ElementExtensions`.
-
-| Overload | Description |
-| --- | --- |
-| `Header(AutoSuggestBoxElement, string)` | Optional label rendered above the box. |
-| `Header(ComboBoxElement, string)` |  |
-| `Header(PasswordBoxElement, string)` | Optional label rendered above the box. |
-| `Header(SliderElement, string)` |  |
-| `Header(TextBoxElement, string)` |  |
-| `Header(ToggleSwitchElement, string)` |  |
-
-**Applies to:** [`AutoSuggestBoxElement`](../elements/input.md#autosuggestboxelement), [`ComboBoxElement`](../elements/input.md#comboboxelement), [`PasswordBoxElement`](../elements/input.md#passwordboxelement), [`SliderElement`](../elements/input.md#sliderelement), [`TextBoxElement`](../elements/input.md#textboxelement), [`ToggleSwitchElement`](../elements/input.md#toggleswitchelement).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `header` | `string` |  |
 
 ## `HexInputVisible`
 
@@ -1033,30 +959,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `min` | `double` |  |
 | `max` | `double` |  |
-
-## `ReadOnly`
-
-```csharp
-RatingControlElement ReadOnly(this RatingControlElement el, bool readOnly = true)
-TextBoxElement ReadOnly(this TextBoxElement el, bool readOnly = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsReadOnly() — aligns with WinUI naming (see #268).
-
-| Overload | Description |
-| --- | --- |
-| `ReadOnly(RatingControlElement, bool)` | Sets whether the RatingControl is read-only. |
-| `ReadOnly(TextBoxElement, bool)` | Sets whether the text field is read-only. |
-
-**Applies to:** [`RatingControlElement`](../elements/input.md#ratingcontrolelement), [`TextBoxElement`](../elements/input.md#textboxelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `readOnly` | `bool` | `true` |  |
 
 ## `SaturationRange`
 
