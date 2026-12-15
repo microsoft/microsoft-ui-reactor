@@ -248,9 +248,12 @@ extends:
           #
           # PORTAL PREREQUISITE (configured once, outside YAML): a GitHub service connection named
           # `github-service-connection`, authorized for this pipeline only. Authenticate it with a
-          # fine-grained personal access token limited to microsoft/microsoft-ui-reactor with
-          # Contents: Read and write and nothing else. GitHubRelease@1 only accepts PAT, OAuth or
-          # Token connections, so a GitHub App (InstallationToken) connection fails at runtime.
+          # classic personal access token that has only the `public_repo` scope, SSO-authorized for
+          # the microsoft org, and rotate it every 90 days. The org caps fine-grained PATs at 8 days,
+          # which is too short for a release credential. `public_repo` grants write access to every
+          # public repo the token owner can push to, which is why the connection is authorized for
+          # this pipeline only. GitHubRelease@1 only accepts PAT, OAuth or Token connections, so a
+          # GitHub App (InstallationToken) connection fails at runtime.
           #
           # Re-runs: `create` fails when the release already exists. After a partial failure, delete
           # the partial release and re-run this job (the NuGet push above skips packages already on
