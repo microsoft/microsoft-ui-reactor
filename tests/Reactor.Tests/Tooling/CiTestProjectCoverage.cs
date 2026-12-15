@@ -24,7 +24,11 @@ internal static class CiTestProjectCoverage
         var missingDeclarations = new List<string>();
         foreach (var project in Files(root, "*.csproj"))
         {
-            var elements = XDocument.Load(project).Descendants().ToArray();
+            // MSBuild ignores ProjectExtensions, including nested project-shaped data.
+            var elements = XDocument.Load(project).Descendants()
+                .Where(element => !element.Ancestors()
+                    .Any(parent => parent.Name.LocalName == "ProjectExtensions"))
+                .ToArray();
             // A conditional literal declaration still expresses test intent. This
             // inventory does not evaluate conditions, imports or SDK defaults.
             var isTest = elements.Any(element => element.Parent?.Name.LocalName == "PropertyGroup" && element.Name.LocalName == "IsTestProject"

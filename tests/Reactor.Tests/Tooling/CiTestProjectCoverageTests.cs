@@ -205,11 +205,46 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
     [Theory]
     [InlineData("<ItemGroup><ProjectReference Include='Library.csproj'><IsTestProject>true</IsTestProject></ProjectReference></ItemGroup>")]
     [InlineData("<ProjectExtensions><IsTestProject>true</IsTestProject><PackageReference Include='xunit.v3' /></ProjectExtensions>")]
+    [InlineData("<ProjectExtensions><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></ProjectExtensions>")]
+    [InlineData("<ProjectExtensions><VSIDE><ItemGroup><PackageReference Include='xunit.v3' /></ItemGroup></VSIDE></ProjectExtensions>")]
     public void Item_metadata_and_extension_data_are_not_project_declarations(string contents)
     {
         using var repo = new TestRepository();
         repo.Write("Library.csproj", $"<Project>{contents}</Project>");
         Assert.Empty(CiTestProjectCoverage.TestProjects(repo.Root));
+    }
+
+    [Fact]
+    public void A_framework_reference_cannot_be_hidden_by_an_extension_data_marker()
+    {
+        using var repo = new TestRepository();
+        repo.Write("Proof.csproj", """
+            <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+              <ItemGroup><PackageReference Include="xunit.v3" /></ItemGroup>
+              <ProjectExtensions>
+                <VSIDE><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></VSIDE>
+              </ProjectExtensions>
+            </Project>
+            """);
+        var error = Assert.Throws<InvalidOperationException>(() => CiTestProjectCoverage.TestProjects(repo.Root));
+        Assert.Contains("Proof.csproj", error.Message, StringComparison.Ordinal);
+        Assert.Contains("must declare <IsTestProject>true</IsTestProject>", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_real_declaration_is_preserved_alongside_extension_data()
+    {
+        using var repo = new TestRepository();
+        repo.Write("Proof.csproj", """
+            <Project>
+              <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
+              <ProjectExtensions>
+                <PropertyGroup><IsTestProject>false</IsTestProject></PropertyGroup>
+                <ItemGroup><PackageReference Include="xunit.v3" /></ItemGroup>
+              </ProjectExtensions>
+            </Project>
+            """);
+        Assert.Equal(["Proof.csproj"], CiTestProjectCoverage.TestProjects(repo.Root));
     }
 
     [Fact]
