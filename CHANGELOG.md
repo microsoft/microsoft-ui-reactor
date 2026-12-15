@@ -163,6 +163,12 @@ Conventions for contributors:
 
 ### Changed
 
+- **`mur loc translate` leaves regional conventions to the target locale tag (spec 005 §10.2).**
+  The Spanish and Portuguese prompt hints now ask for the spelling, vocabulary and forms of
+  address conventional for the target locale instead of prescribing a variant, and the Chinese
+  hint picks the script only from a `Hans`/`Hant` script subtag. A `zh-Hant`/`zh-HK` target no
+  longer gets a Simplified Chinese hint.
+
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
   **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`

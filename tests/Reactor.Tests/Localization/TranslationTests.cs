@@ -79,6 +79,38 @@ public class TranslationPromptTests
         Assert.DoesNotContain("LOCALE-SPECIFIC", prompt);
     }
 
+    // Regional variants are left to the target locale tag: the hint is the same for
+    // every region of a language, and only a script subtag picks the Chinese script.
+    [Theory]
+    [InlineData("es-ES", ConventionalHint)]
+    [InlineData("es-419", ConventionalHint)]
+    [InlineData("pt-BR", ConventionalHint)]
+    [InlineData("pt-PT", ConventionalHint)]
+    [InlineData("zh-CN", ChineseDefaultHint)]
+    [InlineData("zh-TW", ChineseDefaultHint)]
+    [InlineData("zh-HK", ChineseDefaultHint)]
+    [InlineData("zh-CN-x-hant", ChineseDefaultHint)]
+    [InlineData("zh-u-hans", ChineseDefaultHint)]
+    [InlineData("zh-Hans", "- Use Simplified Chinese characters.")]
+    [InlineData("zh-hans-SG", "- Use Simplified Chinese characters.")]
+    [InlineData("zh-Hant", "- Use Traditional Chinese characters.")]
+    [InlineData("zh-Hant-HK", "- Use Traditional Chinese characters.")]
+    public void BuildSystemPrompt_RegionalVariantHint_DependsOnlyOnLanguageAndScript(string targetLocale, string expectedHint)
+    {
+        var prompt = TranslationPrompt.BuildSystemPrompt("en-US", targetLocale);
+
+        const string header = "LOCALE-SPECIFIC INSTRUCTIONS:";
+        var start = prompt.IndexOf(header, StringComparison.Ordinal) + header.Length;
+        var end = prompt.IndexOf("RESPONSE FORMAT:", start, StringComparison.Ordinal);
+        Assert.Equal(expectedHint, prompt[start..end].Trim());
+    }
+
+    private const string ConventionalHint =
+        "- Use the spelling, vocabulary and forms of address conventional for the target locale.";
+
+    private const string ChineseDefaultHint =
+        "- Use the Chinese script (Simplified or Traditional) and terminology conventional for the target locale.";
+
     [Fact]
     public void BuildUserMessage_ContainsEntries()
     {
