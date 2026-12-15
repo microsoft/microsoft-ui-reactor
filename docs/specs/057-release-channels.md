@@ -348,9 +348,11 @@ minutes or hours later still publishes the exact bits signed at tag time.
 > `publishFeedCredentials` — the key is _not_ passed as a YAML/secret env var.
 > The same job then creates the GitHub release with `GitHubRelease@1`, which needs a GitHub
 > service connection named `github-service-connection`, authorized for this pipeline only and
-> authenticated with a fine-grained personal access token limited to Contents: Read and write on
-> this repository. `GitHubRelease@1` only accepts PAT, OAuth or Token connections, so a GitHub App
-> connection won't work.
+> authenticated with a classic personal access token that has only the `public_repo` scope,
+> SSO-authorized for the microsoft org and rotated every 90 days. The org caps fine-grained PATs
+> at 8 days. `public_repo` grants write access to every public repo the token owner can push to,
+> so the connection is authorized for the Official pipeline only. `GitHubRelease@1` only accepts
+> PAT, OAuth or Token connections, so a GitHub App connection won't work.
 > Surface the resolved version in the stage/run display name so the approver can
 > eyeball it before clicking.
 
