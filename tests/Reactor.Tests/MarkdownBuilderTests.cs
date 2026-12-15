@@ -1893,26 +1893,6 @@ public class MarkdownBuilderTests
     }
 
     [Fact]
-    public void Admonition_TitleProvider_LocalizesDefaultAndOverrideTitle()
-    {
-        MarkdownAdmonition? captured = null;
-        var options = new MarkdownOptions
-        {
-            AdmonitionTitle = type => type == MarkdownAdmonitionType.Tip ? "Astuce" : null,
-        };
-        var tip = Assert.IsType<BorderElement>(Assert.Single(AsVStack(Md("> [!TIP]\n> x", options)).Children));
-        var tipHeader = Assert.IsType<StackElement>(AsVStack(tip.Child!).Children[0]);
-        Assert.Equal("Astuce", Assert.IsType<TextBlockElement>(tipHeader.Children[1]).Content);
-
-        Md("> [!TIP]\n> x", options with { Admonition = a => { captured = a; return a.DefaultElement; } });
-        Assert.Equal("Astuce", captured!.Title);
-
-        var note = Assert.IsType<BorderElement>(Assert.Single(AsVStack(Md("> [!NOTE]\n> x", options)).Children));
-        var noteHeader = Assert.IsType<StackElement>(AsVStack(note.Child!).Children[0]);
-        Assert.Equal("Note", Assert.IsType<TextBlockElement>(noteHeader.Children[1]).Content);
-    }
-
-    [Fact]
     public void Admonition_FlagCleared_RendersPlainBlockQuote()
     {
         int admonitions = 0, quotes = 0;

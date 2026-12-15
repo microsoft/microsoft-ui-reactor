@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Localization;
 using Microsoft.UI.Xaml;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -44,13 +45,6 @@ public record MarkdownOptions
     /// title, rendered body, and the default element, and returns the element to show.
     /// </summary>
     public Func<MarkdownAdmonition, Element>? Admonition { get; init; }
-    /// <summary>
-    /// Supplies the title for each alert type, for example to localize it. Return
-    /// <see langword="null"/> to keep the default English title ("Note", "Tip",
-    /// "Important", "Warning", "Caution"). The default rendering keeps its icon and
-    /// colors, and <see cref="MarkdownAdmonition.Title"/> carries the resolved title.
-    /// </summary>
-    public Func<MarkdownAdmonitionType, string?>? AdmonitionTitle { get; init; }
     /// <summary>Override unordered list rendering. (items)</summary>
     public Func<Element[], Element>? UnorderedList { get; init; }
     /// <summary>Override ordered list rendering. (startNumber, items)</summary>
@@ -517,8 +511,8 @@ internal sealed class MarkdownBuilder
     {
         var frame = _blockStack.Pop();
         var type = detail is MarkdownBlockAdmonitionDetail d ? d.Type : MarkdownAdmonitionType.Note;
-        var (defaultTitle, glyph, color) = AdmonitionStyle(type);
-        var title = _options.AdmonitionTitle?.Invoke(type) ?? defaultTitle;
+        var (titleKey, glyph, color) = AdmonitionStyle(type);
+        var title = ReactorStrings.Get(titleKey);
         var content = VStack(4, frame.Children.ToArray());
 
         // The title TextBlock is what UI Automation reads: Border has no automation peer.
@@ -544,13 +538,13 @@ internal sealed class MarkdownBuilder
         AddToParent(element);
     }
 
-    internal static (string Title, string Glyph, ThemeRef Color) AdmonitionStyle(MarkdownAdmonitionType type) => type switch
+    internal static (string TitleKey, string Glyph, ThemeRef Color) AdmonitionStyle(MarkdownAdmonitionType type) => type switch
     {
-        MarkdownAdmonitionType.Tip => ("Tip", "\uEA80", Theme.SystemSuccess),
-        MarkdownAdmonitionType.Important => ("Important", "\uE8C9", Theme.Accent),
-        MarkdownAdmonitionType.Warning => ("Warning", "\uE7BA", Theme.SystemCaution),
-        MarkdownAdmonitionType.Caution => ("Caution", "\uEA39", Theme.SystemCritical),
-        _ => ("Note", "\uE946", Theme.SystemAttention),
+        MarkdownAdmonitionType.Tip => (ReactorStringKeys.MarkdownAlertTip, "\uEA80", Theme.SystemSuccess),
+        MarkdownAdmonitionType.Important => (ReactorStringKeys.MarkdownAlertImportant, "\uE8C9", Theme.Accent),
+        MarkdownAdmonitionType.Warning => (ReactorStringKeys.MarkdownAlertWarning, "\uE7BA", Theme.SystemCaution),
+        MarkdownAdmonitionType.Caution => (ReactorStringKeys.MarkdownAlertCaution, "\uEA39", Theme.SystemCritical),
+        _ => (ReactorStringKeys.MarkdownAlertNote, "\uE946", Theme.SystemAttention),
     };
 
     private void LeaveUnorderedList()

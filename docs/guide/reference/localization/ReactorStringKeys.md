@@ -666,6 +666,46 @@ public const string ErrorFallbackDetailHeader = "ErrorFallback.DetailHeader"
 public const string ErrorFallbackSafeMessage = "ErrorFallback.SafeMessage"
 ```
 
+### `MarkdownAlertCaution`
+
+"Caution". The title of a `> [!CAUTION]` alert in `Markdown(...)`.
+
+```csharp
+public const string MarkdownAlertCaution = "Markdown.Alert.Caution"
+```
+
+### `MarkdownAlertImportant`
+
+"Important". The title of a `> [!IMPORTANT]` alert in `Markdown(...)`.
+
+```csharp
+public const string MarkdownAlertImportant = "Markdown.Alert.Important"
+```
+
+### `MarkdownAlertNote`
+
+"Note". The title of a `> [!NOTE]` alert in `Markdown(...)`.
+
+```csharp
+public const string MarkdownAlertNote = "Markdown.Alert.Note"
+```
+
+### `MarkdownAlertTip`
+
+"Tip". The title of a `> [!TIP]` alert in `Markdown(...)`.
+
+```csharp
+public const string MarkdownAlertTip = "Markdown.Alert.Tip"
+```
+
+### `MarkdownAlertWarning`
+
+"Warning". The title of a `> [!WARNING]` alert in `Markdown(...)`.
+
+```csharp
+public const string MarkdownAlertWarning = "Markdown.Alert.Warning"
+```
+
 ### `PropertyGridAddItem`
 
 "Add \{name\} item"

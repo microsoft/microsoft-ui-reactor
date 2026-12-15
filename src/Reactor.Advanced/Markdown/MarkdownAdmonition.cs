@@ -12,8 +12,10 @@ public sealed record MarkdownAdmonition
     public required MarkdownAdmonitionType Type { get; init; }
 
     /// <summary>
-    /// The title shown in the header: the default English title (for example
-    /// <c>"Warning"</c>) or the one <see cref="MarkdownOptions.AdmonitionTitle"/> supplied.
+    /// The title shown in the header, resolved through
+    /// <see cref="Microsoft.UI.Reactor.Localization.ReactorStrings"/> from the
+    /// <c>Markdown.Alert.*</c> keys, so it follows the app's translations
+    /// (English default, for example <c>"Warning"</c>).
     /// </summary>
     public required string Title { get; init; }
 

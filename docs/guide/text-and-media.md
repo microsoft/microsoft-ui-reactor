@@ -522,9 +522,10 @@ class MarkdownAlertsDemo : Component
 The default element doesn't add an accessible name of its own: screen readers
 read the visible title text, and the icon is hidden from UI Automation. With
 `TextSelection` on, the title is a selection surface, so copied text keeps it
-ahead of the body. Titles are English by default. Set
-`MarkdownOptions.AdmonitionTitle` to localize them while keeping the default
-icon and colors.
+ahead of the body. Titles are built-in strings with English defaults
+(`ReactorStringKeys.MarkdownAlertNote` and siblings), so they translate the
+same way as Reactor's other strings, through `Reactor.resw` or
+`ReactorStrings.Resolver` (see the Localization guide).
 
 The trade-off vs. [WebView2](#webview2) is fidelity: `Markdown` does not
 support arbitrary HTML, embedded `<script>`, or CSS. It supports paragraphs,

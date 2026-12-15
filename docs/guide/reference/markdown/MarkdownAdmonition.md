@@ -38,7 +38,7 @@ public required Element DefaultElement  // get, init
 
 ### `Title`
 
-The title shown in the header: the default English title (for example `"Warning"`) or the one [`MarkdownOptions.AdmonitionTitle`](MarkdownOptions.md#admonitiontitle) supplied.
+The title shown in the header, resolved through [`ReactorStrings`](../localization/ReactorStrings.md) from the `Markdown.Alert.*` keys, so it follows the app's translations (English default, for example `"Warning"`).
 
 ```csharp
 public required string Title  // get, init

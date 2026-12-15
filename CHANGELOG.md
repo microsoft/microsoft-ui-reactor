@@ -37,8 +37,9 @@ Conventions for contributors:
   reach a `MarkdownOptions.BlockQuote` override. The parser reports these blocks as
   `MarkdownBlockType.Admonition` with a `MarkdownBlockAdmonitionDetail`,
   `MarkdownOptions.Admonition` overrides the rendering with a `MarkdownAdmonition` carrying the
-  type, title, parsed body and default element, and `MarkdownOptions.AdmonitionTitle` localizes
-  the titles.
+    type, title, parsed body and default element. The titles are built-in strings
+    (`ReactorStringKeys.MarkdownAlert*`), so `Reactor.resw` or `ReactorStrings.Resolver` translates
+    them.
 
 - **Reactor's built-in end-user strings can be translated (Global Readiness review).** Text Reactor
   renders into an app, such as the DataGrid's "Loading..." and "No data to display", the

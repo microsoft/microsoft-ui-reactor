@@ -7963,7 +7963,6 @@ Func<Element> ThematicBreak { get; init; }
 Func<Element[], Element> UnorderedList { get; init; }
 Func<Element[], MarkdownAlign[], Element> Table { get; init; }
 Func<MarkdownAdmonition, Element> Admonition { get; init; }
-Func<MarkdownAdmonitionType, string> AdmonitionTitle { get; init; }
 Func<MarkdownLink, Element> LinkBuilder { get; init; }
 Func<int, Element, Element> Heading { get; init; }
 Func<int, Element[], Element> OrderedList { get; init; }
