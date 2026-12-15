@@ -10,7 +10,9 @@ namespace Microsoft.UI.Reactor.Controls;
 /// queries that end before a vowel sign with no precomposed form ("कित" in "किताब", "ก" in
 /// "ก่า") still match: both strings are composed (NFC) and culture-uppercased, and each
 /// ordinal hit counts only if the culture also calls that span equal to the query, so a
-/// precomposed letter such as Turkish "İ" stays whole and casing stays the culture's.
+/// precomposed letter such as Turkish "İ" stays whole and casing stays the culture's. The
+/// fallback only runs when the source holds a combining mark, a format character such as ZWJ,
+/// or an emoji skin-tone modifier, so plain cell text costs one culture <c>IndexOf</c>.
 /// Mirrors core's internal <c>CultureTextComparison</c>, which Reactor.Advanced does not
 /// reach into.
 /// </summary>
@@ -23,8 +25,41 @@ internal static class DataGridText
             || PartialMatch(culture, source, value);
     }
 
+    // True when the source holds a code point that joins the character before it, the only
+    // way a culture match can stop short of a match the partial fallback finds.
+    private static bool HasJoiningCodePoint(string s)
+    {
+        // Nothing in ASCII joins, and nothing below U+0300 does except the soft hyphen.
+        if (global::System.Text.Ascii.IsValid(s)) return false;
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (c < '\u0300')
+            {
+                if (c == '\u00AD') return true;
+                continue;
+            }
+            UnicodeCategory category;
+            if (char.IsHighSurrogate(c) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
+            {
+                int codePoint = char.ConvertToUtf32(c, s[++i]);
+                if (codePoint is >= 0x1F3FB and <= 0x1F3FF) return true; // emoji skin tones
+                category = CharUnicodeInfo.GetUnicodeCategory(codePoint);
+            }
+            else
+            {
+                category = CharUnicodeInfo.GetUnicodeCategory(c);
+            }
+            if (category is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark
+                or UnicodeCategory.EnclosingMark or UnicodeCategory.Format)
+                return true;
+        }
+        return false;
+    }
+
     private static bool PartialMatch(CultureInfo culture, string source, string value)
     {
+        if (!HasJoiningCodePoint(source)) return false;
         var s = Compose(source);
         var v = Compose(value);
         if (v.Length == 0) return true;

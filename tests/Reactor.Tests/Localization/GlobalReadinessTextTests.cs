@@ -241,6 +241,41 @@ public class GlobalReadinessTextTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("किताब", true)]          // Devanagari vowel signs (Mc/Mn)
+    [InlineData("ก่า", true)]             // Thai tone mark (Mn)
+    [InlineData("Cafe\u0301", true)]      // combining acute (Mn)
+    [InlineData("👩‍💻", true)]             // ZWJ sequence (Cf)
+    [InlineData("👍🏽", true)]              // skin-tone modifier
+    [InlineData("co\u00ADop", true)]      // soft hyphen (Cf, below U+0300)
+    [InlineData("Department 7", false)]
+    [InlineData("中文 \U00020000 İzmir", false)]
+    [InlineData("مرحبا", false)]
+    public void Partial_Fallback_Runs_Only_For_Text_With_Joining_Code_Points(string source, bool joining) =>
+        Assert.Equal(joining, CultureTextComparison.HasJoiningCodePoint(source));
+
+    [Fact]
+    public void Search_Over_Plain_Text_Does_Not_Allocate()
+    {
+        var en = CultureInfo.GetCultureInfo("en-US");
+        string[] cells = ["Department 7", "Emp-000123", "中文 汉字", "İzmir", "مرحبا"];
+        foreach (var cell in cells) CultureTextComparison.Contains(cell, "zzz", en);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+            foreach (var cell in cells)
+                Assert.False(CultureTextComparison.Contains(cell, "zzz", en));
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
+    public void Partial_Query_Inside_An_Emoji_Sequence_Still_Matches()
+    {
+        var en = CultureInfo.GetCultureInfo("en-US");
+        Assert.True(CultureTextComparison.Contains("dev 👩‍💻", "👩", en));
+        Assert.True(CultureTextComparison.Contains("ok 👍🏽", "👍", en));
+    }
+
     [Fact]
     public void Turkish_Dotted_And_Dotless_I_Stay_Distinct()
     {

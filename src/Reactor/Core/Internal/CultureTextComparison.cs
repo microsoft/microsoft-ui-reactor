@@ -20,7 +20,10 @@ namespace Microsoft.UI.Reactor.Core.Internal;
 /// finds those partial queries, since Devanagari and Thai vowel signs have no precomposed
 /// form, while a precomposed letter stays one letter ("Café" and "Cafe" + U+0301 give the
 /// same result) and casing stays the culture's (Turkish "İ" doesn't match "ı", and outside
-/// Turkish "ı" doesn't match "I"). Reactor.Advanced keeps a copy in <c>DataGridText</c>;
+/// Turkish "ı" doesn't match "I"). The fallback only runs when the source holds something a
+/// culture match can stop inside of (a combining mark, a format character such as ZWJ, or an
+/// emoji skin-tone modifier), so search over plain Latin, CJK or Arabic text costs one culture
+/// <c>IndexOf</c> and allocates nothing. Reactor.Advanced keeps a copy in <c>DataGridText</c>;
 /// change both together.
 /// </remarks>
 internal static class CultureTextComparison
@@ -50,8 +53,43 @@ internal static class CultureTextComparison
             || PartialMatch(culture, source, value, Anchor.End);
     }
 
+    /// <summary>
+    /// True when <paramref name="s"/> holds a code point that joins the character before it,
+    /// the only way a culture match can stop short of a match the partial fallback finds.
+    /// </summary>
+    internal static bool HasJoiningCodePoint(string s)
+    {
+        // Nothing in ASCII joins, and nothing below U+0300 does except the soft hyphen.
+        if (Ascii.IsValid(s)) return false;
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (c < '\u0300')
+            {
+                if (c == '\u00AD') return true;
+                continue;
+            }
+            UnicodeCategory category;
+            if (char.IsHighSurrogate(c) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
+            {
+                int codePoint = char.ConvertToUtf32(c, s[++i]);
+                if (codePoint is >= 0x1F3FB and <= 0x1F3FF) return true; // emoji skin tones
+                category = CharUnicodeInfo.GetUnicodeCategory(codePoint);
+            }
+            else
+            {
+                category = CharUnicodeInfo.GetUnicodeCategory(c);
+            }
+            if (category is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark
+                or UnicodeCategory.EnclosingMark or UnicodeCategory.Format)
+                return true;
+        }
+        return false;
+    }
+
     private static bool PartialMatch(CultureInfo culture, string source, string value, Anchor anchor)
     {
+        if (!HasJoiningCodePoint(source)) return false;
         var s = Compose(source);
         var v = Compose(value);
         if (v.Length == 0) return true;
