@@ -269,7 +269,7 @@ internal static class MarkdownFixtures
 
                 var themeColor = ThemeColor(brushKey);
                 H.Check($"Md_Admonition_{title}_InlineStartBorder",
-                    border.BorderThickness.Left == 3 && border.BorderThickness.Right == 0,
+                    Near(border.BorderThickness.Left, 3) && Near(border.BorderThickness.Right, 0),
                     $"thickness={border.BorderThickness}");
                 H.Check($"Md_Admonition_{title}_ThemeBorderColor",
                     border.BorderBrush is Microsoft.UI.Xaml.Media.SolidColorBrush b && b.Color == themeColor,
@@ -306,7 +306,7 @@ internal static class MarkdownFixtures
             await Harness.Render();
             H.Check("Md_Admonition_Update_BackToPlainQuote",
                 AlertBorder(H, "Caution") is null && H.FindAllControls<FontIcon>(_ => true).Count == 0
-                && H.FindControl<Border>(b => b.BorderThickness.Left == 3) is not null);
+                && H.FindControl<Border>(b => Near(b.BorderThickness.Left, 3)) is not null);
         }
 
         private sealed class SwitchingMarkdown : Component<Action<Action<string>>>
@@ -318,6 +318,8 @@ internal static class MarkdownFixtures
                 return Microsoft.UI.Reactor.Advanced.Factories.Markdown(source);
             }
         }
+
+        private static bool Near(double actual, double expected) => global::System.Math.Abs(actual - expected) < 0.001;
 
         private static global::Windows.UI.Color ThemeColor(string brushKey) =>
             ((Microsoft.UI.Xaml.Media.SolidColorBrush)Application.Current.Resources[brushKey]).Color;
