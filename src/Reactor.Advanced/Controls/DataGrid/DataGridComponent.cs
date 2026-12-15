@@ -2101,10 +2101,16 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         => TextBlock("No data to display").Opacity(0.5).Padding(16)
             .HAlign(HorizontalAlignment.Center);
 
+    // The heading always shows; the exception's type and message only when Reactor's built-in
+    // render-error fallback would show details (a Debug build, or a debugger attached), so a
+    // shipped app doesn't put load-failure details (server names, paths, query text) on screen.
     private static Element RenderDefaultError(Exception ex)
     {
+        var heading = TextBlock("Failed to load data").FontSize(14).Bold().Foreground(SystemCritical);
+        if (!ErrorFallback.ShowsDetails)
+            return FlexColumn(heading).Padding(16);
         return FlexColumn(
-            TextBlock("Failed to load data").FontSize(14).Bold().Foreground(SystemCritical),
+            heading,
             TextBlock(ex.GetType().Name).FontSize(11).Opacity(0.6),
             TextBlock(ex.Message).FontSize(12).Opacity(0.8)
         ).Padding(16);

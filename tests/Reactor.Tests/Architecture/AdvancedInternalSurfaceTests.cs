@@ -108,6 +108,12 @@ public class AdvancedInternalSurfaceTests
         // helper and DEBUG mirror; there is no public warning-emission API.
         "type: Microsoft.UI.Reactor.Core.Diagnostics.DiagnosticLog",
         "type: Microsoft.UI.Reactor.Core.Diagnostics.LogCategory",
+        // The DataGrid's default load-error placeholder reads ErrorFallback.ShowsDetails so it
+        // shows exception text under the same Debug-or-debugger rule as the built-in render-error
+        // fallback (issue #1291); there is no public "show error details" query. Only that read:
+        // RenderErrorFallbackCallSiteTests fails if Advanced calls a detailed builder or
+        // OverrideDetails.
+        "type: Microsoft.UI.Reactor.Core.ErrorFallback",
         "member: Microsoft.UI.Reactor.Controls.ReflectionTypeMetadataProvider::BuildInitOnlySetter",
         "member: Microsoft.UI.Reactor.Controls.Validation.ValidationContext::ClearInternal",
         "member: Microsoft.UI.Reactor.Core.Component::get_Context",
