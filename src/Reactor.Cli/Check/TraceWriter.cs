@@ -131,8 +131,7 @@ internal sealed class TraceWriter : IDisposable
         string file,
         int line)
     {
-        var ev = evidence;
-        if (ev.Length > MaxMessageChars) ev = ev[..MaxMessageChars];
+        var ev = CutMessage(evidence);
         var row = new RuleFiredRow(
             ts: DateTime.UtcNow.ToString("o"),
             kind: "rule_fired",
@@ -149,8 +148,7 @@ internal sealed class TraceWriter : IDisposable
 
     internal static TraceRow ToRow(CheckCommand.Diag d, string projectRoot, string mode = DefaultMode)
     {
-        var msg = d.Message;
-        if (msg.Length > MaxMessageChars) msg = msg[..MaxMessageChars];
+        var msg = CutMessage(d.Message);
         return new TraceRow(
             ts: DateTime.UtcNow.ToString("o"),
             code: d.Code,
@@ -176,6 +174,15 @@ internal sealed class TraceWriter : IDisposable
     {
         try { return Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
         catch { return root; }
+    }
+
+    // Messages and evidence quote user source, so the cut must not split a surrogate
+    // pair (an emoji or a CJK Extension B-G character) into invalid UTF-16.
+    internal static string CutMessage(string s)
+    {
+        if (s.Length <= MaxMessageChars) return s;
+        var end = char.IsHighSurrogate(s[MaxMessageChars - 1]) ? MaxMessageChars - 1 : MaxMessageChars;
+        return s[..end];
     }
 
     internal static string SanitizePath(string raw, string projectRoot)

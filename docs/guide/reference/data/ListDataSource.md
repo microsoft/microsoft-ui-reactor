@@ -1,6 +1,6 @@
 # ListDataSource\<T\>
 
-In-memory data source backed by a list. Supports client-side sorting, filtering, text search, paging, and CRUD mutations.
+In-memory data source backed by a list. Supports client-side sorting, filtering, text search, paging, and CRUD mutations. Text search, the string filters and string sorts follow [`CultureInfo.CurrentCulture`](https://learn.microsoft.com/dotnet/api/system.globalization.cultureinfo.currentculture): matching is case-insensitive by the culture's casing rules and treats canonically equivalent text as equal, and strings sort in the culture's collation order.
 
 ```csharp
 public class ListDataSource<T> : IDataSource<T>, IMutableDataSource<T>

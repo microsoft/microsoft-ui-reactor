@@ -478,6 +478,26 @@ Conventions for contributors:
 
 ### Fixed
 
+- **User text in any script survives Reactor's text paths, and search and sort follow the user's
+  culture (Global Readiness, GB18030).** `InputFormatter.MaxLength` no longer cuts a surrogate pair
+  (emoji, CJK Extension B-G and other GB18030 4-byte characters) or a character from its combining
+  marks, and `AllowOnly`/`DenyOnly` keep or drop a pair as a whole and keep the caret where it was.
+  `UpperCase`, `LowerCase` and `TitleCase` use `CultureInfo.CurrentCulture` casing instead of the
+  invariant culture, so Turkish `i` uppercases to `İ`. `ListDataSource` search and its
+  `Contains`/`StartsWith`/`EndsWith` filters, the DataGrid client-side `Contains` filter and search
+  highlight, and the `PropertyGrid` search now match with the current culture (case-insensitive by
+  its rules, canonically equivalent text such as `é` and `e` + U+0301 matches), and string sorts in
+  `ListDataSource` and the DataGrid use the current culture's collation (pinyin for `zh-CN`) instead
+  of the culture that was current when `Comparer.Default` was first used. `RtlHelper.IsRtlLocale`
+  honours script subtags (`pa-Arab-PK`, `ku-Arab-IQ` and `uz-Arab-AF` are RTL, `ha-Latn-NG` and
+    `sd-Deva-IN` are LTR), knows `ckb`, `iw`, `ji`, `prs`, `pnb`, `mzn`, `nqo` and `arc`, and treats bare
+    `ku` and `ha` as LTR, matching CLDR's default Latin script for Kurmanji and Hausa. The default UIA
+    name from a
+  caption, the tray icon tooltip, the thumbnail toolbar tooltip, the accessibility-scanner message,
+  and `mur check` trace and telemetry fields no longer end in half a surrogate pair. `mur loc extract`
+  keeps a source file's byte order mark and encoding when it rewrites it, and refuses a file saved in a
+  legacy code page such as GBK instead of decoding it to U+FFFD and writing that back.
+
 - **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
   (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the
   control of the element it wraps, and both can declare the same property. The wrapper applies last

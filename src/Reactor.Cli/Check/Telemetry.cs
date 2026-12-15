@@ -55,7 +55,7 @@ internal static class Telemetry
         sw.WriteLine(json);
     }
 
-    static string Truncate(string s)
+    internal static string Truncate(string s)
     {
         if (string.IsNullOrEmpty(s)) return s;
         // Bound is byte-count, not char-count: non-ASCII content can push past
@@ -68,6 +68,9 @@ internal static class Telemetry
         // char until the byte budget is satisfied.
         int chars = Math.Min(s.Length, MaxFieldBytes);
         while (chars > 0 && Encoding.UTF8.GetByteCount(s.AsSpan(0, chars)) > MaxFieldBytes)
+            chars--;
+        // Don't keep half of a surrogate pair (an emoji or CJK Extension B-G character).
+        if (chars > 0 && char.IsHighSurrogate(s[chars - 1]))
             chars--;
         return s[..chars];
     }

@@ -2321,6 +2321,7 @@ public class DataGridState<T>
     {
         if (sorts.Count == 0 || items.Count == 0) return items;
 
+        var comparer = DataGridText.SortComparer();
         IOrderedEnumerable<T>? ordered = null;
         foreach (var sort in sorts)
         {
@@ -2330,14 +2331,14 @@ public class DataGridState<T>
             if (ordered is null)
             {
                 ordered = sort.Direction == SortDirection.Ascending
-                    ? items.OrderBy(x => prop.GetValue(x))
-                    : items.OrderByDescending(x => prop.GetValue(x));
+                    ? items.OrderBy(x => prop.GetValue(x), comparer)
+                    : items.OrderByDescending(x => prop.GetValue(x), comparer);
             }
             else
             {
                 ordered = sort.Direction == SortDirection.Ascending
-                    ? ordered.ThenBy(x => prop.GetValue(x))
-                    : ordered.ThenByDescending(x => prop.GetValue(x));
+                    ? ordered.ThenBy(x => prop.GetValue(x), comparer)
+                    : ordered.ThenByDescending(x => prop.GetValue(x), comparer);
             }
         }
 
@@ -2361,7 +2362,8 @@ public class DataGridState<T>
             {
                 FilterOperator.Equals => query.Where(x => Equals(prop.GetValue(x), filter.Value)),
                 FilterOperator.NotEquals => query.Where(x => !Equals(prop.GetValue(x), filter.Value)),
-                FilterOperator.Contains => query.Where(x => prop.GetValue(x)?.ToString()?.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) == true),
+                FilterOperator.Contains => query.Where(x => prop.GetValue(x)?.ToString() is { } s
+                    && DataGridText.Contains(s, filter.Value?.ToString() ?? "")),
                 FilterOperator.GreaterThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value) > 0),
                 FilterOperator.LessThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value) < 0),
                 FilterOperator.IsNull => query.Where(x => prop.GetValue(x) is null),

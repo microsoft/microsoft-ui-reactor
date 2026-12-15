@@ -72,7 +72,7 @@ internal static class ExtractCommand
         {
             try
             {
-                var source = File.ReadAllText(file);
+                var source = SourceFileText.Read(file);
                 var extractions = LocalizableStringScanner.Scan(source, file);
                 allExtractions.AddRange(extractions);
             }

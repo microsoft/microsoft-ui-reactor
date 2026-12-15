@@ -14,7 +14,7 @@ Namespace: `Microsoft.UI.Reactor.Localization`.
 
 ### `IsRtlLocale`
 
-Returns true if the given locale uses right-to-left script. Handles both bare language codes ("ar") and full BCP 47 tags ("ar-SA").
+Returns true if the given locale uses right-to-left script. Handles bare language codes ("ar"), full BCP 47 tags ("ar-SA"), and tags with an explicit script subtag ("pa-Arab-PK" is RTL, "ha-Latn-NG" and "sd-Deva-IN" are LTR).
 
 ```csharp
 public static bool IsRtlLocale(string locale)

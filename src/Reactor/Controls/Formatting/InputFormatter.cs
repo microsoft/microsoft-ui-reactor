@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Microsoft.UI.Reactor.Core.Internal;
 
 namespace Microsoft.UI.Reactor.Controls;
 
@@ -40,25 +41,42 @@ public abstract class InputFormatter
     /// <summary>Currency format: $1,234.56</summary>
     public static InputFormatter Currency(string symbol = "$") => new CurrencyFormatter(symbol);
 
-    /// <summary>Force uppercase.</summary>
+    /// <summary>Force uppercase, using the casing rules of <see cref="CultureInfo.CurrentCulture"/>.</summary>
     public static InputFormatter UpperCase => new UpperCaseFormatter();
 
-    /// <summary>Force lowercase.</summary>
+    /// <summary>Force lowercase, using the casing rules of <see cref="CultureInfo.CurrentCulture"/>.</summary>
     public static InputFormatter LowerCase => new LowerCaseFormatter();
 
-    /// <summary>Title case (first letter of each word uppercase).</summary>
+    /// <summary>
+    /// Title case (first letter of each word uppercase), using the casing rules of
+    /// <see cref="CultureInfo.CurrentCulture"/>.
+    /// </summary>
     public static InputFormatter TitleCase => new TitleCaseFormatter();
 
     /// <summary>Trim leading and trailing whitespace.</summary>
     public static InputFormatter TrimWhitespace => new TrimWhitespaceFormatter();
 
-    /// <summary>Truncate at n characters.</summary>
+    /// <summary>
+    /// Truncate to at most <paramref name="n"/> UTF-16 code units (the unit
+    /// <c>TextBox.MaxLength</c> counts). The cut never splits a surrogate pair (an emoji
+    /// or a CJK Extension B-G character) or a character from its combining marks, so the
+    /// result can be shorter than <paramref name="n"/>.
+    /// </summary>
     public static InputFormatter MaxLength(int n) => new MaxLengthFormatter(n);
 
-    /// <summary>Only allow characters matching the regex.</summary>
+    /// <summary>
+    /// Only allow characters matching the regex. The regex is tested against one code
+    /// point at a time, so a surrogate pair is kept or removed as a whole. .NET regex
+    /// classes such as <c>\p{L}</c> match UTF-16 code units, so they do not match
+    /// supplementary-plane characters (CJK Extension B-G, emoji); use
+    /// <see cref="Custom"/> with <see cref="global::System.Text.Rune"/> when those must pass.
+    /// </summary>
     public static InputFormatter AllowOnly(string regex) => new AllowOnlyFormatter(regex);
 
-    /// <summary>Remove characters matching the regex.</summary>
+    /// <summary>
+    /// Remove characters matching the regex. The regex is tested against one code point
+    /// at a time, so a surrogate pair is kept or removed as a whole.
+    /// </summary>
     public static InputFormatter DenyOnly(string regex) => new DenyOnlyFormatter(regex);
 
     /// <summary>Custom formatter with format and parse functions.</summary>
@@ -182,18 +200,27 @@ internal sealed class CurrencyFormatter(string symbol) : InputFormatter
     }
 }
 
+// The casing formatters use the user's culture, so Turkish and Azerbaijani map
+// "i" to "İ" and "I" to "ı". Culture casing maps UTF-16 code unit for code unit,
+// so the caret stays where it was.
 internal sealed class UpperCaseFormatter : InputFormatter
 {
-    public override FormatResult Format(string input, int cursorPos) =>
-        new(input.ToUpperInvariant(), cursorPos);
+    public override FormatResult Format(string input, int cursorPos)
+    {
+        var output = CultureInfo.CurrentCulture.TextInfo.ToUpper(input);
+        return new(output, TextElements.SnapCaret(output, cursorPos));
+    }
 
     public override string Parse(string formatted) => formatted;
 }
 
 internal sealed class LowerCaseFormatter : InputFormatter
 {
-    public override FormatResult Format(string input, int cursorPos) =>
-        new(input.ToLowerInvariant(), cursorPos);
+    public override FormatResult Format(string input, int cursorPos)
+    {
+        var output = CultureInfo.CurrentCulture.TextInfo.ToLower(input);
+        return new(output, TextElements.SnapCaret(output, cursorPos));
+    }
 
     public override string Parse(string formatted) => formatted;
 }
@@ -202,8 +229,9 @@ internal sealed class TitleCaseFormatter : InputFormatter
 {
     public override FormatResult Format(string input, int cursorPos)
     {
-        var ti = CultureInfo.InvariantCulture.TextInfo;
-        return new(ti.ToTitleCase(input.ToLowerInvariant()), cursorPos);
+        var ti = CultureInfo.CurrentCulture.TextInfo;
+        var output = ti.ToTitleCase(ti.ToLower(input));
+        return new(output, TextElements.SnapCaret(output, cursorPos));
     }
 
     public override string Parse(string formatted) => formatted;
@@ -214,51 +242,63 @@ internal sealed class TrimWhitespaceFormatter : InputFormatter
     public override FormatResult Format(string input, int cursorPos)
     {
         var trimmed = input.Trim();
-        var newCursor = Math.Min(cursorPos, trimmed.Length);
-        return new(trimmed, newCursor);
+        return new(trimmed, TextElements.SnapCaret(trimmed, cursorPos));
     }
 
     public override string Parse(string formatted) => formatted.Trim();
 }
 
+// The limit counts UTF-16 code units, like TextBox.MaxLength, but the cut never
+// splits a surrogate pair or a base character from its combining marks.
 internal sealed class MaxLengthFormatter(int max) : InputFormatter
 {
     public override FormatResult Format(string input, int cursorPos)
     {
         if (input.Length <= max) return new(input, cursorPos);
-        var truncated = input[..max];
-        return new(truncated, Math.Min(cursorPos, max));
+        var truncated = TextElements.Truncate(input, max);
+        return new(truncated, TextElements.SnapCaret(truncated, cursorPos));
     }
 
     public override string Parse(string formatted) => formatted;
 }
 
-internal sealed class AllowOnlyFormatter(string pattern) : InputFormatter
+// Tests each code point (a surrogate pair as one unit) against the pattern, so a
+// filter keeps or drops both halves of a pair together.
+internal abstract class CodePointFilterFormatter(string pattern) : InputFormatter
 {
     private readonly Regex _regex = new(pattern, RegexOptions.Compiled);
 
+    protected abstract bool Keep(bool matches);
+
     public override FormatResult Format(string input, int cursorPos)
     {
-        var filtered = new string(input.Where(c => _regex.IsMatch(c.ToString())).ToArray());
-        var newCursor = Math.Min(cursorPos, filtered.Length);
-        return new(filtered, newCursor);
+        var sb = new global::System.Text.StringBuilder(input.Length);
+        int newCursor = 0;
+        for (int i = 0; i < input.Length;)
+        {
+            int len = char.IsHighSurrogate(input[i]) && i + 1 < input.Length && char.IsLowSurrogate(input[i + 1]) ? 2 : 1;
+            if (Keep(_regex.IsMatch(input.AsSpan(i, len))))
+            {
+                sb.Append(input, i, len);
+                if (i + len <= cursorPos) newCursor += len;
+            }
+            i += len;
+        }
+        var filtered = sb.ToString();
+        return new(filtered, TextElements.SnapCaret(filtered, newCursor));
     }
 
     public override string Parse(string formatted) => formatted;
 }
 
-internal sealed class DenyOnlyFormatter(string pattern) : InputFormatter
+internal sealed class AllowOnlyFormatter(string pattern) : CodePointFilterFormatter(pattern)
 {
-    private readonly Regex _regex = new(pattern, RegexOptions.Compiled);
+    protected override bool Keep(bool matches) => matches;
+}
 
-    public override FormatResult Format(string input, int cursorPos)
-    {
-        var filtered = new string(input.Where(c => !_regex.IsMatch(c.ToString())).ToArray());
-        var newCursor = Math.Min(cursorPos, filtered.Length);
-        return new(filtered, newCursor);
-    }
-
-    public override string Parse(string formatted) => formatted;
+internal sealed class DenyOnlyFormatter(string pattern) : CodePointFilterFormatter(pattern)
+{
+    protected override bool Keep(bool matches) => !matches;
 }
 
 internal sealed class CustomFormatter(Func<string, string> format, Func<string, string> parse) : InputFormatter
@@ -266,7 +306,7 @@ internal sealed class CustomFormatter(Func<string, string> format, Func<string, 
     public override FormatResult Format(string input, int cursorPos)
     {
         var formatted = format(input);
-        return new(formatted, Math.Min(cursorPos, formatted.Length));
+        return new(formatted, TextElements.SnapCaret(formatted, cursorPos));
     }
 
     public override string Parse(string formatted) => parse(formatted);

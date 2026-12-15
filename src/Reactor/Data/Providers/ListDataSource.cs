@@ -1,12 +1,16 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using Microsoft.UI.Reactor.Core.Internal;
 
 namespace Microsoft.UI.Reactor.Data.Providers;
 
 /// <summary>
 /// In-memory data source backed by a list. Supports client-side sorting,
-/// filtering, text search, paging, and CRUD mutations.
+/// filtering, text search, paging, and CRUD mutations. Text search, the string
+/// filters and string sorts follow <see cref="global::System.Globalization.CultureInfo.CurrentCulture"/>:
+/// matching is case-insensitive by the culture's casing rules and treats canonically
+/// equivalent text as equal, and strings sort in the culture's collation order.
 /// </summary>
 public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IDataSource<T>, IMutableDataSource<T>
 {
@@ -152,14 +156,17 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
         };
     }
 
+    // Search, filter and sort follow the user's culture (CultureTextComparison):
+    // canonically equivalent text matches, casing follows the culture, and strings
+    // sort in the culture's collation order.
     private static bool StringContains(object? value, object? search)
-        => value?.ToString()?.Contains(search?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) == true;
+        => value?.ToString() is { } s && CultureTextComparison.Contains(s, search?.ToString() ?? "");
 
     private static bool StringStartsWith(object? value, object? search)
-        => value?.ToString()?.StartsWith(search?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) == true;
+        => value?.ToString() is { } s && CultureTextComparison.StartsWith(s, search?.ToString() ?? "");
 
     private static bool StringEndsWith(object? value, object? search)
-        => value?.ToString()?.EndsWith(search?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) == true;
+        => value?.ToString() is { } s && CultureTextComparison.EndsWith(s, search?.ToString() ?? "");
 
     private static int Compare(object? a, object? b)
     {
@@ -190,7 +197,7 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
         return items.Where(item =>
             stringProps.Any(p =>
-                p.GetValue(item)?.ToString()?.Contains(query, StringComparison.OrdinalIgnoreCase) == true));
+                p.GetValue(item)?.ToString() is { } s && CultureTextComparison.Contains(s, query)));
     }
 
     // ── Sort ────────────────────────────────────────────────────
@@ -199,6 +206,7 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
     {
         if (sorts.Count == 0) return items;
 
+        var comparer = CultureTextComparison.SortComparer();
         IOrderedEnumerable<T>? ordered = null;
         foreach (var sort in sorts)
         {
@@ -208,14 +216,14 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
             if (ordered is null)
             {
                 ordered = sort.Direction == SortDirection.Ascending
-                    ? items.OrderBy(x => prop.GetValue(x))
-                    : items.OrderByDescending(x => prop.GetValue(x));
+                    ? items.OrderBy(x => prop.GetValue(x), comparer)
+                    : items.OrderByDescending(x => prop.GetValue(x), comparer);
             }
             else
             {
                 ordered = sort.Direction == SortDirection.Ascending
-                    ? ordered.ThenBy(x => prop.GetValue(x))
-                    : ordered.ThenByDescending(x => prop.GetValue(x));
+                    ? ordered.ThenBy(x => prop.GetValue(x), comparer)
+                    : ordered.ThenByDescending(x => prop.GetValue(x), comparer);
             }
         }
 

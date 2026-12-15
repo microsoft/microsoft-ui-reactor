@@ -835,7 +835,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 if (state.SearchQuery is not null && value is not null)
                 {
                     var valueStr = value.ToString() ?? "";
-                    if (valueStr.Contains(state.SearchQuery, StringComparison.OrdinalIgnoreCase))
+                    if (DataGridText.Contains(valueStr, state.SearchQuery))
                         cellContent = cellContent.Background(SystemAttentionBackground);
                 }
             }
