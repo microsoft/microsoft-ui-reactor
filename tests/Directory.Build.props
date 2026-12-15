@@ -10,4 +10,14 @@
                                     Trim="true" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)..\src\Reactor.Devtools\Reactor.Devtools.csproj" />
   </ItemGroup>
+
+  <!-- Issue #1291 — the selftest / E2E hosts always show the detailed render-error fallback,
+       whatever configuration CI builds them in: many fixtures locate it by its "Render error"
+       text, and their "no built-in fallback" checks are only meaningful when it carries that
+       text. Set through the public property, so those fixtures also exercise the
+       Reactor.targets → runtimeconfig → ReactorFeatures.RenderErrorDetails path. The
+       RenderErrorHandler_DetailsHidden_* fixtures force it back off with the runtime seam. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Reactor.AppTests.Host' Or '$(MSBuildProjectName)' == 'Reactor.PackagedTests.Host'">
+    <ReactorRenderErrorDetails>true</ReactorRenderErrorDetails>
+  </PropertyGroup>
 </Project>

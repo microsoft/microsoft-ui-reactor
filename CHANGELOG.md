@@ -167,6 +167,20 @@ Conventions for contributors:
 
 ### Changed
 
+- **The built-in render-error fallback shows exception details only in Debug builds or under a
+  debugger (issue #1291).** With no `RenderErrorHandler` configured (or one that returns
+  `null`), a render failure used to show the full exception text, stack trace included, in
+  every build, so a shipped app could disclose it to end users. It now does so only when the
+  app was built in Debug or a debugger is attached (checked when the error happens). A Release
+  build without a debugger shows a neutral "Something went wrong." message. App-configured
+  handlers work as before, and the `--devtools run` preview always shows the details. The new
+  `ReactorRenderErrorDetails` MSBuild property overrides the configuration default: `false`
+  hides the details in Debug too (an attached debugger still shows them), and `true` restores
+  the old behaviour in Release (don't ship that). The exception is logged through `ReactorApp.AppLogger` (or the host's own logger)
+  when one is configured; none is by default, so set one to keep a record. The DataGrid's
+  default load-error placeholder follows the same rule: its exception type and message show
+  only when details are on.
+
 - **`TreeView<T>` keeps the nodes a user expanded or collapsed across re-renders (issue #1819).**
   The `IsExpanded` selector is written to a node when the node is created, and again only when
   the value it declares for that item changes. Before, every update wrote it back, so any
@@ -1092,6 +1106,12 @@ Conventions for contributors:
   [spec 041 §10.3](docs/specs/041-docs-comprehensive-uplift.md#103-image-and-diagram-pipeline-changes)).
 
 ### Security
+
+- **Release builds no longer show render-error details to end users (issue #1291).** Without a
+  `RenderErrorHandler`, the built-in render-error fallback and the DataGrid's default
+  load-error placeholder showed exception text (the fallback included the stack trace) in every
+  build. They now show it only in a Debug build or under a debugger. See the Changed entry
+  above and [threat model §7.8](docs/security/threat-model.md#78-built-in-render-error-fallback).
 
 - **`PathIcon(...)` data is no longer interpolated into XAML.** It used to be spliced
   unescaped into a `<Geometry>` document passed to `XamlReader.Load`, so icon data could
