@@ -11,5 +11,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Reactor\Reactor.csproj" />
     <ProjectReference Include="..\..\..\..\src\Reactor.Advanced\Reactor.Advanced.csproj" />
+    <!-- The NuGet packages bundle the wrapper attributes, so a package consumer sees the
+         [NamesContentFrom] on SettingsCard and REACTOR_A11Y_003 accepts a string header. Project
+         references don't pass them on (PrivateAssets), so reference them here. -->
+    <ProjectReference Include="..\..\..\..\src\Reactor.Wrappers.Abstractions\Reactor.Wrappers.Abstractions.csproj" />
   </ItemGroup>
 </Project>

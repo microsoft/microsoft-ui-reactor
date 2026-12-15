@@ -4,6 +4,26 @@ The enumerations in this category.
 
 **Learn more:** [Text and Media](../../text-and-media.md)
 
+## `MarkdownAdmonitionType`
+
+Kind of a GitHub-style alert block ([`MarkdownBlockType.Admonition`](#values_2)).
+
+```csharp
+public enum MarkdownAdmonitionType
+```
+
+Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
+
+### Values
+
+| Name | Value | Description |
+| --- | --- | --- |
+| `Note` | `0` | `[!NOTE]` |
+| `Tip` | `1` | `[!TIP]` |
+| `Important` | `2` | `[!IMPORTANT]` |
+| `Warning` | `3` | `[!WARNING]` |
+| `Caution` | `4` | `[!CAUTION]` |
+
 ## `MarkdownAlign`
 
 Table cell alignment.
@@ -53,6 +73,7 @@ Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advan
 | `Tr` | `13` | \<tr\>...\</tr\> |
 | `Th` | `14` | \<th\>...\</th\>. Detail: [`MarkdownBlockTdDetail`](parser-details.md#markdownblocktddetail). |
 | `Td` | `15` | \<td\>...\</td\>. Detail: [`MarkdownBlockTdDetail`](parser-details.md#markdownblocktddetail). |
+| `Admonition` | `16` | GitHub-style alert (`> [!NOTE]`), emitted instead of [`MarkdownBlockType.Quote`](#values_2) when [`MarkdownParserFlags.Admonitions`](#values_3) is enabled. Detail: [`MarkdownBlockAdmonitionDetail`](parser-details.md#markdownblockadmonitiondetail). |
 
 ## `MarkdownParserFlags`
 
@@ -84,10 +105,11 @@ Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advan
 | `WikiLinks` | `8192` | Enable wiki links extension. |
 | `Underline` | `16384` | Enable underline extension (disables '_' for normal emphasis). |
 | `HardSoftBreaks` | `32768` | Force all soft breaks to act as hard breaks. |
+| `Admonitions` | `524288` | Enable GitHub-style alerts: a block quote whose first line is exactly `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` (case-insensitive) becomes a [`MarkdownBlockType.Admonition`](#values_2). |
 | `PermissiveAutolinks` | `1036` | All permissive autolinks. |
 | `NoHtml` | `96` | Disable all raw HTML. |
 | `DialectCommonMark` | `0` | CommonMark dialect (no extensions). |
-| `DialectGitHub` | `3852` | GitHub-flavored Markdown dialect. |
+| `DialectGitHub` | `528140` | GitHub-flavored Markdown dialect. |
 
 ## `MarkdownSpanType`
 
@@ -108,11 +130,11 @@ Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advan
 | `A` | `2` | \<a href="xxx"\>...\</a\>. Detail: [`MarkdownSpanADetail`](parser-details.md#markdownspanadetail). |
 | `Img` | `3` | \<img src="xxx"\>...\</img\>. Detail: [`MarkdownSpanImgDetail`](parser-details.md#markdownspanimgdetail). |
 | `Code` | `4` | \<code\>...\</code\> |
-| `Del` | `5` | \<del\>...\</del\> (requires [`MarkdownParserFlags.Strikethrough`](#values_2)). |
-| `LatexMath` | `6` | Inline LaTeX math (requires [`MarkdownParserFlags.LatexMathSpans`](#values_2)). |
-| `LatexMathDisplay` | `7` | Display LaTeX math (requires [`MarkdownParserFlags.LatexMathSpans`](#values_2)). |
-| `WikiLink` | `8` | Wiki link (requires [`MarkdownParserFlags.WikiLinks`](#values_2)). |
-| `U` | `9` | \<u\>...\</u\> (requires [`MarkdownParserFlags.Underline`](#values_2)). |
+| `Del` | `5` | \<del\>...\</del\> (requires [`MarkdownParserFlags.Strikethrough`](#values_3)). |
+| `LatexMath` | `6` | Inline LaTeX math (requires [`MarkdownParserFlags.LatexMathSpans`](#values_3)). |
+| `LatexMathDisplay` | `7` | Display LaTeX math (requires [`MarkdownParserFlags.LatexMathSpans`](#values_3)). |
+| `WikiLink` | `8` | Wiki link (requires [`MarkdownParserFlags.WikiLinks`](#values_3)). |
+| `U` | `9` | \<u\>...\</u\> (requires [`MarkdownParserFlags.Underline`](#values_3)). |
 
 ## `MarkdownTextType`
 
