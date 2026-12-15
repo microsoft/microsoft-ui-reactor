@@ -284,9 +284,10 @@ extends:
           # to nuget.org with the push.
           #
           # PORTAL PREREQUISITE (configured once, outside YAML): a GitHub service connection named
-          # `github-service-connection`, authorized for this pipeline only. Back it with a GitHub App
-          # or a fine-grained token scoped to microsoft/microsoft-ui-reactor with Contents: write and
-          # nothing else, so it can't be reused for anything broader than releases on this repo.
+          # `github-service-connection`, authorized for this pipeline only. Authenticate it with a
+          # fine-grained personal access token limited to microsoft/microsoft-ui-reactor with
+          # Contents: Read and write and nothing else. GitHubRelease@1 only accepts PAT, OAuth or
+          # Token connections, so a GitHub App (InstallationToken) connection fails at runtime.
           #
           # Re-runs: `create` fails when the release already exists. After a partial failure, delete
           # the partial release and re-run this job (the NuGet push above skips packages already on

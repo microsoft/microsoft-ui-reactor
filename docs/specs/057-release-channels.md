@@ -348,7 +348,9 @@ minutes or hours later still publishes the exact bits signed at tag time.
 > `publishFeedCredentials` — the key is _not_ passed as a YAML/secret env var.
 > The same job then creates the GitHub release with `GitHubRelease@1`, which needs a GitHub
 > service connection named `github-service-connection`, authorized for this pipeline only and
-> backed by a GitHub App or fine-grained token limited to Contents: write on this repository.
+> authenticated with a fine-grained personal access token limited to Contents: Read and write on
+> this repository. `GitHubRelease@1` only accepts PAT, OAuth or Token connections, so a GitHub App
+> connection won't work.
 > Surface the resolved version in the stage/run display name so the approver can
 > eyeball it before clicking.
 
