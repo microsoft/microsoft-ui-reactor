@@ -15,7 +15,7 @@ namespace Microsoft.UI.Reactor.Tests.Docking.Native;
 public class DockHostKeyboardTests
 {
     private static DockableContent Pane(string key, string title = "T") =>
-        new(title, Content: null, Key: key);
+        new Document { Title = title, Content = null, Key = key };
 
     [Fact]
     public void FindGroupContainingKey_FlatTabGroup_FindsPane()

@@ -138,25 +138,6 @@ public class LayoutStrategyTests
     }
 
     [Fact]
-    public void ModelDock_BarePaneType_BypassesStrategy()
-    {
-        // The typed §2.8 contract is Document / ToolWindow. The P1
-        // source-compat bare DockableContent has no clear dispatch and
-        // skips the strategy entirely — the default DockOp queues.
-        var strategy = new TrackingStrategy();
-        var m = new DockHostModel { LayoutStrategy = strategy };
-        var pane = new DockableContent("Legacy", null, Key: "legacy");
-
-        m.Dock(pane, DockTarget.Center);
-
-        Assert.Equal(0, strategy.BeforeDocCount);
-        Assert.Equal(0, strategy.BeforeToolCount);
-        Assert.Equal(0, strategy.AfterDocCount);
-        Assert.Equal(0, strategy.AfterToolCount);
-        Assert.IsType<PendingMutation.DockOp>(Assert.Single(m.Pending));
-    }
-
-    [Fact]
     public void ModelDock_StrategyShortCircuitsForToolWindow_DoesNotFireAfter()
     {
         var strategy = new ShortCircuitToolWindowStrategy();

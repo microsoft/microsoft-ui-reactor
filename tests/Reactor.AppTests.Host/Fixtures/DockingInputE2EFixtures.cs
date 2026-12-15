@@ -100,24 +100,24 @@ internal static class DockingInputE2EFixtures
             var (left, setLeft) = UseState(string.Empty);
             var (right, setRight) = UseState(string.Empty);
 
-            var leftPane = new DockableContent(
-                Title: "Left",
-                Key: "dock-input-nopin:left",
-                CanClose: true,
-                Content: VStack(6,
+            var leftPane = new Document {
+                Title = "Left",
+                Key = "dock-input-nopin:left",
+                CanClose = true,
+                Content = VStack(6,
                     TextBox(left, setLeft, placeholderText: "left input")
                         .AutomationId("DockEditorNoPin_Left"),
                     TextBlock($"Left state: {left}").AutomationId("DockEditorNoPin_Left_State")
-                ).Padding(12));
-            var rightPane = new DockableContent(
-                Title: "Right",
-                Key: "dock-input-nopin:right",
-                CanClose: true,
-                Content: VStack(6,
+                ).Padding(12) };
+            var rightPane = new Document {
+                Title = "Right",
+                Key = "dock-input-nopin:right",
+                CanClose = true,
+                Content = VStack(6,
                     TextBox(right, setRight, placeholderText: "right input")
                         .AutomationId("DockEditorNoPin_Right"),
                     TextBlock($"Right state: {right}").AutomationId("DockEditorNoPin_Right_State")
-                ).Padding(12));
+                ).Padding(12) };
 
             var initialLayout = new DockSplit(
                 Microsoft.UI.Xaml.Controls.Orientation.Horizontal,
