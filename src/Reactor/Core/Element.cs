@@ -983,7 +983,6 @@ public abstract record Element
             (ComponentElement, ComponentElement) => true,
             (FuncElement, FuncElement) => true,
             (MemoElement, MemoElement) => true,
-            (ModifiedElement, ModifiedElement) => true,
             (GroupElement, GroupElement) => true,
             (ErrorBoundaryElement, ErrorBoundaryElement) => true,
 
@@ -1417,12 +1416,6 @@ public record GroupElement(Element[] Children) : Element;
 /// When the ErrorBoundary re-renders, it retries the child (error recovery).
 /// </summary>
 public record ErrorBoundaryElement(Element Child, Func<Exception, Element> Fallback) : Element;
-
-/// <summary>
-/// Wraps any element with layout modifiers (margin, alignment, size, etc.).
-/// Kept for backward compatibility. New code stores modifiers inline on Element.Modifiers.
-/// </summary>
-public record ModifiedElement(Element Inner, ElementModifiers WrappedModifiers) : Element;
 
 /// <summary>
 /// Wraps a Component class so it can participate in the element tree.
@@ -2628,37 +2621,23 @@ public record PivotItemData(string Header, Element Content);
 
 public record BreadcrumbBarItemData(string Label, object? Tag = null);
 
-// The legacy node-mode TreeView renders node text through a classic {Binding}
+// The node-mode TreeView renders node text through a classic {Binding}
 // (Reconciler.TreeViewTextItemTemplate resolves "Content.Content"). That path
 // goes through CsWinRT's ICustomPropertyProvider, which is reflection-based and
 // gets trimmed under NativeAOT — the TextBlock then silently renders empty, with
 // no build-time warning. This attribute makes the CsWinRT source generator emit
 // strongly-typed binding metadata for this type so the hop survives trimming.
 //
-// Scoped to just "Content": that is the only member the template binds, and the
-// parameterless overload would also emit an accessor for the [Obsolete]
-// ContentElement, which fails the warnings-as-errors Release build (CS0618).
+// Scoped to just "Content": that is the only member the template binds.
+/// <summary>
+/// One node of a node-mode <c>TreeView(params TreeViewNodeData[])</c>. The node shows
+/// <c>Content</c> as text. For rich per-node visuals, use the typed
+/// <c>TreeView&lt;T&gt;(items, keySelector, childrenSelector, viewBuilder)</c> overload.
+/// </summary>
 [WinRT.GeneratedBindableCustomProperty(["Content"], [])]
 public partial record TreeViewNodeData(string Content, TreeViewNodeData[]? Children = null)
 {
     public bool IsExpanded { get; init; }
-
-    /// <summary>
-    /// Optional Reactor element to render as the node's visual content.
-    /// When null, a TextBlock showing Content is rendered.
-    /// </summary>
-    /// <remarks>
-    /// Deprecated. WinUI's node-mode <c>TreeView</c> stringifies node content
-    /// and cannot host a pre-built <c>UIElement</c>, so rich per-node visuals
-    /// must come from a template (a <c>data → Element</c> function), never an
-    /// element instance. Use the typed, data-driven
-    /// <c>UI.TreeView&lt;T&gt;(items, keySelector, childrenSelector, viewBuilder)</c>
-    /// — the hierarchical peer of <c>ListView&lt;T&gt;</c> — instead. The legacy
-    /// path stays functional for back-compat but renders blank under
-    /// virtualization recycling.
-    /// </remarks>
-    [Obsolete("Use the typed UI.TreeView<T>(items, keySelector, childrenSelector, viewBuilder) overload (the hierarchical peer of ListView<T>); a pre-built Element cannot be hosted in a node-mode TreeViewNode. See issue #447.")]
-    public Element? ContentElement { get; init; }
 }
 
 public record MenuBarItemData(string Title, MenuFlyoutItemBase[] Items);
@@ -4632,11 +4611,13 @@ public partial record ScrollViewElement(Element Child) : Element
 /// <summary>Border element — a single-child container with brush/corner/thickness chrome.</summary>
 // Spec 058 §15 (P5.18) — Child is the single-content slot ([WrapContent]); CornerRadius and
 // BorderThickness are ergonomic double scalars converted to the WinUI structs ([WrapConvert]);
-// BorderBrush auto-maps; unset Background restores a concrete modifier or releases local
-// precedence to theme styles. No events. Replaces BorderHandler + BorderDescriptor.
+// Background and BorderBrush pair the record with a concrete modifier, which wins (issues #1780,
+// #1781); unset releases local precedence to theme styles. No events. Replaces BorderHandler +
+// BorderDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.Border))]
 [global::Microsoft.UI.Reactor.Wrappers.WrapContent("Child")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Background")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("BorderBrush")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapConvert("CornerRadius")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapConvert("BorderThickness")]
 public partial record BorderElement(Element? Child) : Element
@@ -4660,15 +4641,53 @@ public partial record BorderElement(Element? Child) : Element
                 : (e.Background, e.Modifiers?.Background),
             static (border, brushes) => border.Background = brushes.Modifier ?? brushes.Record,
             WinUI.Border.BackgroundProperty)
-        // Tell the reconciler the removed modifier was handled here, so ApplyModifiers keeps the
-        // brush this entry restored. A custom handler for BorderElement never marks it.
+        // BorderBrush (issue #1781): the record is written only while no concrete modifier is
+        // declared, so the modifier wins and its arm (with its interaction-state handling) owns
+        // every write it makes. Tell the reconciler a removed modifier was handled here, so
+        // ApplyModifiers keeps the brush this entry restored. A custom handler for BorderElement
+        // never marks it.
         .ImperativeBridged(
-            static (_, _, _) => { },
+            static (_, border, e) => RecordModifierBrush.Mount(border, WinUI.Border.BorderBrushProperty, e.BorderBrush, e.Modifiers?.BorderBrush),
             static (ctx, border, oldEl, newEl) =>
-            {
-                if (oldEl.Modifiers?.Background is not null && newEl.Modifiers?.Background is null)
-                    ctx.Reconciler.MarkBackgroundRemovalHandled(border);
-            });
+                ctx.Reconciler.MarkModifierRemovalHandled(border,
+                    (oldEl.Modifiers?.Background is not null && newEl.Modifiers?.Background is null
+                        ? Reconciler.ModifierRemovalHandled.Background : Reconciler.ModifierRemovalHandled.None)
+                    | (RecordModifierBrush.Update(border, WinUI.Border.BorderBrushProperty,
+                            oldEl.BorderBrush, oldEl.Modifiers?.BorderBrush, newEl.BorderBrush, newEl.Modifiers?.BorderBrush,
+                            InteractionStateApplier.ShowsInteractionBorderBrush(border))
+                        ? Reconciler.ModifierRemovalHandled.BorderBrush : Reconciler.ModifierRemovalHandled.None)));
+}
+
+/// <summary>
+/// A record brush paired with a concrete modifier brush on the same property, where the modifier wins
+/// (issue #1781). The record is written only while no modifier is declared; the modifier's apply arm
+/// owns every write it makes, including its interaction-state handling.
+/// </summary>
+internal static class RecordModifierBrush
+{
+    internal static void Mount(FrameworkElement control, DependencyProperty property, Brush? record, Brush? modifier)
+    {
+        if (modifier is null && record is not null) control.SetValue(property, record);
+    }
+
+    /// <summary>Writes the record when it should show, and returns whether it took over a removed modifier.</summary>
+    internal static bool Update(FrameworkElement control, DependencyProperty property, Brush? oldRecord, Brush? oldModifier,
+        Brush? record, Brush? modifier, bool showsInteractionBrush)
+    {
+        if (modifier is not null) return false;
+        if (oldModifier is not null)
+        {
+            // With no record the modifier arm releases the property, through its hover handling.
+            if (record is null) return false;
+            // A state's brush on screen stays; the reconciler makes the record its restore value.
+            if (!showsInteractionBrush) control.SetValue(property, record);
+            return true;
+        }
+        if (Equals(oldRecord, record)) return false;
+        if (record is not null) control.SetValue(property, record);
+        else if (!showsInteractionBrush) control.ClearValue(property);
+        return false;
+    }
 }
 
 /// <summary>Expander element. <c>IsExpanded</c> defaults to <see cref="Optional{T}.Unset"/> so the control owns its expansion state until explicitly set.</summary>
@@ -4879,6 +4898,7 @@ public partial record ViewboxElement;
 
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.Canvas))]  // spec 058 §15 (P5.4)
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Children")]  // bespoke per-child Canvas.Left/Top + anchor recompute strategy
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Background")]  // paired with the modifier in Customize (issue #1781)
 public partial record CanvasElement(Element[] Children) : Element
 {
     public double? Width { get; init; }
@@ -4888,12 +4908,20 @@ public partial record CanvasElement(Element[] Children) : Element
 
     // Children carries bespoke per-child attached-position machinery (Canvas.Left/Top
     // + AnchorX/AnchorY post-layout recompute); the auto panel strategy can't express
-    // it, so we swap in the hand-written strategy holder. Value props auto-map.
+    // it, so we swap in the hand-written strategy holder. Background pairs the record with a
+    // concrete modifier, which wins, as on Border (issue #1781). Other value props auto-map.
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<CanvasElement, WinUI.Canvas> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<CanvasElement, WinUI.Canvas> d)
     {
         d.Children = global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.CanvasChildrenStrategy.Strategy;
-        return d;
+        return d.ImperativeBridged(
+            static (_, canvas, e) => RecordModifierBrush.Mount(canvas, WinUI.Panel.BackgroundProperty, e.Background, e.Modifiers?.Background),
+            static (ctx, canvas, oldEl, newEl) =>
+            {
+                if (RecordModifierBrush.Update(canvas, WinUI.Panel.BackgroundProperty, oldEl.Background, oldEl.Modifiers?.Background,
+                        newEl.Background, newEl.Modifiers?.Background, InteractionStateApplier.ShowsInteractionBackground(canvas)))
+                    ctx.Reconciler.MarkModifierRemovalHandled(canvas, Reconciler.ModifierRemovalHandled.Background);
+            });
     }
 }
 
@@ -6503,7 +6531,11 @@ public record TemplatedTreeViewElement<T>(
     public Action<T>? OnItemInvoked { get; init; }
     /// <summary>Invoked with the developer's <c>T</c> just before a node expands.</summary>
     public Action<T>? OnExpanding { get; init; }
-    /// <summary>Per-item initial-expansion selector. Defaults to collapsed.</summary>
+    /// <summary>
+    /// Per-item expansion selector. Defaults to collapsed. A node takes the declared value when
+    /// it is created, and again whenever the declared value for its item changes. Otherwise
+    /// the user's own expansion is kept across re-renders.
+    /// </summary>
     public Func<T, bool>? IsExpanded { get; init; }
     public TreeViewSelectionMode SelectionMode { get; init; } = TreeViewSelectionMode.Single;
     public bool CanDragItems { get; init; }

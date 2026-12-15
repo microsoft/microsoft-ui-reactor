@@ -96,10 +96,11 @@ public class WrapperEventEnablesTests
             """, "CardElement.Wrapper.g.cs");
 
         Assert.Contains(
-            $".OneWay<bool>(static e => e.IsClickEnabled.HasValue ? e.IsClickEnabled : (e.OnClick is not null) ? {Opt}.Of(true) : {Opt}.Unset, " +
+            $".OneWay<bool>(static e => e.IsClickEnabled.HasValue ? e.IsClickEnabled : (global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(e.OnClick, e.Command) is not null) ? {Opt}.Of(true) : {Opt}.Unset, " +
             "static (c, v) => c.IsClickEnabled = v, global::Lib.Card.IsClickEnabledProperty)", src);
         Assert.Contains($"public {Opt} IsClickEnabled {{ get; init; }}", src);
-        Assert.Contains("When unset, <c>true</c> is written while <c>OnClick</c> is set.", src);
+        // Lib.Card is a ButtonBase, so a Reactor Command with an action enables the click too (issue #1793).
+        Assert.Contains("When unset, <c>true</c> is written while <c>OnClick</c> or a <c>Command</c> with an action is set.", src);
         Assert.Contains("public global::System.Action? OnClick { get; init; }", src);
     }
 

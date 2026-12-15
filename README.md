@@ -119,7 +119,7 @@ Reactor spans a core framework and a set of higher-level features. Each area bel
 | **Shell integration** | Taskbar progress and overlays, jump lists, tray icons, thumbnail toolbars, layered-window hosting (opacity, no-activate, click-through) | Early |
 | **Win2D canvas** | Optional `Reactor.Advanced` package — immediate-mode GPU drawing via `Win2DCanvas` / `Win2DAnimatedCanvas` / `Win2DVirtualCanvas` and draw-state hooks | Early |
 | **Control wrapper generator** | Source generator that turns WinUI controls into Reactor elements via `[GenerateReactorWrapper]` — auto factory methods, descriptors, two-way props | Early |
-| **Preview / hot reload** | `MetadataUpdateHandler` hot reload, CLI `--preview` flag, VS Code live preview | Early |
+| **Preview / hot reload** | `MetadataUpdateHandler` hot reload, CLI `--devtools` flag, VS Code live preview | Early |
 | **Visual Studio embedded preview** | Experimental VSIX that reparents a live WinUI app into a Visual Studio tool window | Experimental / roughest |
 
 > Maturity labels reflect the breadth of testing and the likelihood of API churn, not feature completeness. *Preview* areas have the broadest unit and selftest coverage (plus end-to-end tests where applicable) and are the most stable — pure-managed subsystems (Flex, Markdown, Commanding) lean on exhaustive unit and selftest suites where end-to-end input isn't applicable. *Draft* areas work on the golden path but may have rough edges or partial AOT support. *Early* areas are usable but expect bigger shape changes as we iterate. The Visual Studio embedded preview is intentionally called out separately: in a repository of experiments, it is currently the roughest and most experimental surface.
@@ -168,21 +168,17 @@ Reactor includes a built-in preview mode — mount a single component in isolati
 
 ### CLI preview
 
-Any Reactor app that passes `preview: true` to `ReactorApp.Run` supports the `--preview` flag:
-
-```csharp
-ReactorApp.Run<App>("My App", preview: true);
-```
+Any Reactor app with devtools set up (see [Devtools](docs/guide/devtools.md)) supports the `--devtools` flag:
 
 ```bash
 # Preview a specific component with hot reload
-dotnet watch run --project MyApp -p:Platform=x64 -- --preview CounterDemo
+dotnet watch run --project MyApp -p:Platform=x64 -- --devtools run CounterDemo
 
 # Preview the first component in the project
-dotnet watch run --project MyApp -p:Platform=x64 -- --preview
+dotnet watch run --project MyApp -p:Platform=x64 -- --devtools run
 
 # List available components
-dotnet run --project MyApp -p:Platform=x64 -- --preview-list
+dotnet run --project MyApp -p:Platform=x64 -- --devtools list
 ```
 
 ### VS Code extension

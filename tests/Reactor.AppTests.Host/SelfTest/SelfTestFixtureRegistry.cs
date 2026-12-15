@@ -259,10 +259,14 @@ internal static class SelfTestFixtureRegistry
         ("TTV_ControlPropsMountAndUpdate", static harness => new TemplatedTreeViewFixtures.ControlPropsMountAndUpdate(harness)),
         ("TTV_EmptyThenPopulate", static harness => new TemplatedTreeViewFixtures.EmptyThenPopulate(harness)),
         ("TTV_DeepNestingRenders", static harness => new TemplatedTreeViewFixtures.DeepNestingRenders(harness)),
-        // Legacy text-node TreeView — the only Reactor item template that
+        // Node-mode text TreeView — the only Reactor item template that
         // renders through a classic {Binding} (see TextTreeBindingAotFixtures).
         ("TXB_TextTreeNodeTextRendersUnderAot", static harness => new TextTreeBindingAotFixtures.TextTree_NodeTextRendersUnderAot(harness)),
         ("TTV_TwoIndependentTrees", static harness => new TemplatedTreeViewFixtures.TwoIndependentTrees(harness)),
+        ("TTV_SetAppliesOnMountAndUpdate", static harness => new TemplatedTreeViewFixtures.SetAppliesOnMountAndUpdate(harness)),
+        ("TTV_UserExpansionSurvivesRerender", static harness => new TemplatedTreeViewFixtures.UserExpansionSurvivesRerender(harness)),
+        ("TTV_UserExpansionSurvivesResourceRefresh", static harness => new TemplatedTreeViewFixtures.UserExpansionSurvivesResourceRefresh(harness)),
+        ("TTV_SelectorReadingMutableStateApplies", static harness => new TemplatedTreeViewFixtures.SelectorReadingMutableStateApplies(harness)),
         // ItemsView reconciler arm — mount / update / layout-kind / selection.
         ("ItemsView_Mount", static harness => new ItemsViewFixtures.ItemsView_BasicMount(harness)),
         ("ItemsView_Layout_UniformGrid", static harness => new ItemsViewFixtures.ItemsView_LayoutKind_AppliesUniformGrid(harness)),
@@ -330,6 +334,8 @@ internal static class SelfTestFixtureRegistry
         ("Toolkit_HeaderedItemsControl_KeyedChildren", static harness => new ToolkitHeaderedItemsControlFixture(harness)),
         ("Toolkit_MetadataControl_CommandParameter", static harness => new ToolkitMetadataCommandFixture(harness)),
         ("Toolkit_SettingsCard_ClickEnablesCard", static harness => new ToolkitSettingsCardClickEnabledFixture(harness)),
+        // Issue #1793: ButtonBase-derived generated wrappers bind a Reactor Command like Button(Command).
+        ("WrapperCommand_ButtonBase", static harness => new WrapperCommandFixture(harness)),
         // A child whose update returns a new control is unmounted when it leaves a
         // single-child slot, as it is when it leaves a panel (SlotReplacementFixtures).
         ("SlotReplace_Border", static harness => new SlotReplacementFixtures.InBorder(harness)),
@@ -731,6 +737,7 @@ internal static class SelfTestFixtureRegistry
         ("PropertyGrid_Array_CustomMetadata_EnumerableAdapter", static harness => new PropertyGridFixtures.Array_CustomMetadata_EnumerableAdapter(harness)),
         // Localization
         ("Localization_LocaleSwitching", static harness => new LocalizationFixtures.LocaleSwitching(harness)),
+        ("Localization_LocaleProviderSwitching", static harness => new LocalizationFixtures.LocaleProviderSwitching(harness)),
         // TypeRegistration mismatch regression
         ("Reconciler_TypeMismatch_UpdateFallback", static harness => new TypeRegistrationMismatchFixtures.UpdateControlTypeMismatch(harness)),
         ("Reconciler_TypeMismatch_UnmountSkip", static harness => new TypeRegistrationMismatchFixtures.UnmountControlTypeMismatch(harness)),
@@ -780,14 +787,13 @@ internal static class SelfTestFixtureRegistry
         ("ControlUpdate_Shapes", static harness => new ControlUpdateFixtures.ShapeUpdate(harness)),
         ("ControlUpdate_StatusControls", static harness => new ControlUpdateFixtures.StatusControlUpdate(harness)),
         ("ControlUpdate_Grid", static harness => new ControlUpdateFixtures.GridUpdate(harness)),
-        ("ControlUpdate_ModifiedElementUnwrap", static harness => new ControlUpdateFixtures.ModifiedElementUnwrap(harness)),
+        ("ControlUpdate_InlineModifierUpdate", static harness => new ControlUpdateFixtures.InlineModifierUpdate(harness)),
         ("ControlUpdate_HyperlinkButton", static harness => new ControlUpdateFixtures.HyperlinkButtonUpdate(harness)),
         // Control update tests — wave 2 (remaining UpdateXxx + Mount paths)
         ("ControlUpdate2_NavigationView", static harness => new ControlUpdateFixtures2.NavigationViewUpdate(harness)),
         ("ControlUpdate2_Image", static harness => new ControlUpdateFixtures2.ImageUpdate(harness)),
         ("ControlUpdate2_AdditionalControls", static harness => new ControlUpdateFixtures2.AdditionalControlsMountUpdate(harness)),
         ("ControlUpdate2_TextBitmaskDiff", static harness => new ControlUpdateFixtures2.TextBitmaskDiffUpdate(harness)),
-        ("ControlUpdate2_LegacyModifiedElement", static harness => new ControlUpdateFixtures2.LegacyModifiedElementUpdate(harness)),
         ("ControlUpdate2_ButtonVariants", static harness => new ControlUpdateFixtures2.ButtonVariantsUpdate(harness)),
         ("ControlUpdate2_ExpanderContent", static harness => new ControlUpdateFixtures2.ExpanderContentUpdate(harness)),
         ("ControlUpdate2_VisibilityModifier", static harness => new ControlUpdateFixtures2.VisibilityModifier(harness)),
@@ -797,6 +803,7 @@ internal static class SelfTestFixtureRegistry
         ("WrapElementSlot_TabStripHeaderLeavesForeignValue", static harness => new WrapElementSlotFixtures.TabStripHeaderLeavesForeignValue(harness)),
         ("WrapElementSlot_TabStripHeaderRestoresStyleValue", static harness => new WrapElementSlotFixtures.TabStripHeaderRestoresStyleValue(harness)),
         ("InferredSlots_BareSettingsCard", static harness => new InferredSlotFixtures.BareSettingsCard(harness)),
+        ("InferredSlots_StringDefaultIcon", static harness => new InferredSlotFixtures.StringDefaultIconSlot(harness)),
         ("WrapElementSlot_CtorDefaultRestored", static harness => new WrapElementSlotCtorDefaultFixtures.RestoresConstructorDefault(harness)),
         ("WrapElementSlot_CtorDefaultLeavesForeignValue", static harness => new WrapElementSlotCtorDefaultFixtures.LeavesForeignValue(harness)),
         ("WrapElementSlot_CtorDefaultRestoresSetterValue", static harness => new WrapElementSlotCtorDefaultFixtures.RestoresSetterValue(harness)),
@@ -1101,7 +1108,6 @@ internal static class SelfTestFixtureRegistry
         ("Transition_KeyedExitProbeLimitBoundary", static harness => new TransitionTests.KeyedExitProbeLimitBoundary(harness)),
         ("Transition_KeyedMapSkipArmsUseOwnControls", static harness => new TransitionTests.KeyedMapSkipArmsUseOwnControls(harness)),
         ("Transition_WrapperExit_Direct", static harness => new TransitionTests.WrapperExitTransition(harness, TransitionTests.ExitWrapper.Direct)),
-        ("Transition_WrapperExit_Modified", static harness => new TransitionTests.WrapperExitTransition(harness, TransitionTests.ExitWrapper.Modified)),
         ("Transition_WrapperExit_Memo", static harness => new TransitionTests.WrapperExitTransition(harness, TransitionTests.ExitWrapper.Memo)),
         ("Transition_WrapperExit_MemoReplaced", static harness => new TransitionTests.WrapperExitTransition(harness, TransitionTests.ExitWrapper.MemoReplaced)),
         ("Transition_WrapperExit_MemoExitAdded", static harness => new TransitionTests.WrapperExitTransition(harness, TransitionTests.ExitWrapper.MemoExitAdded)),
@@ -1969,6 +1975,7 @@ internal static class SelfTestFixtureRegistry
         // Spec 054 Phase 6 — TaskbarItem facade.
         ("TaskbarItem_Description_RoundTrip", static harness => new Phase6WindowingFixtures.TaskbarItemDescriptionRoundTrip(harness)),
         ("TaskbarItem_ProgressRegression", static harness => new Phase6WindowingFixtures.TaskbarItemProgressRegression(harness)),
+        ("TaskbarItem_ThumbnailToolbarLifetime", static harness => new Phase6WindowingFixtures.TaskbarItemThumbnailToolbarLifetime(harness)),
         // Spec 054 Phase 7 — title-bar inference, transparent backdrop, picker hooks.
         ("TitleBar_ImplicitExtends", static harness => new Phase7WindowingFixtures.TitleBarImplicitExtends(harness)),
         // Spec 059 — TitleBar drag-region APIs (AutoRefreshDragRegions + IsDragRegion).
@@ -2112,9 +2119,11 @@ internal static class SelfTestFixtureRegistry
         ("NativeDockingTearOff_T04_PressAboveThreshold_TearsOff", static harness => new NativeDockingTearOffFixtures.T04_PressAboveThreshold_TearsOff(harness)),
         ("NativeDockingTearOff_T05_CanMoveFalse_RefusedAtBeginTearOff", static harness => new NativeDockingTearOffFixtures.T05_CanMoveFalse_RefusedAtBeginTearOff(harness)),
         ("NativeDockingTearOff_T06_CanFloatFalse_RefusedAtBeginTearOff", static harness => new NativeDockingTearOffFixtures.T06_CanFloatFalse_RefusedAtBeginTearOff(harness)),
+        ("NativeDockingTearOff_T06b_ContentFloatingCancel_RefusesTearOff", static harness => new NativeDockingTearOffFixtures.T06b_ContentFloatingCancel_RefusesTearOff(harness)),
         ("NativeDockingTearOff_T07_StaleTrackerForceCleaned_NextDragSucceeds", static harness => new NativeDockingTearOffFixtures.T07_StaleTrackerForceCleaned_NextDragSucceeds(harness)),
         ("NativeDockingTearOff_T08_DropOutside_RetainsFloating_EndsSession", static harness => new NativeDockingTearOffFixtures.T08_DropOutside_RetainsFloating_EndsSession(harness)),
         ("NativeDockingTearOff_T08b_ImmediateTearOff_DropOnHostTarget_ReportsMigratedToHost", static harness => new NativeDockingTearOffFixtures.T08b_ImmediateTearOff_DropOnHostTarget_ReportsMigratedToHost(harness)),
+        ("NativeDockingTearOff_T08c_TearOff_FiresFloatingThenFloated", static harness => new NativeDockingTearOffFixtures.T08c_TearOff_FiresFloatingThenFloated(harness)),
         ("NativeDockingTearOff_T09_EscCancel_BehavesLikeDropOutside", static harness => new NativeDockingTearOffFixtures.T09_EscCancel_BehavesLikeDropOutside(harness)),
         ("NativeDockingTearOff_T10_HostUnmount_StopsTracker", static harness => new NativeDockingTearOffFixtures.T10_HostUnmount_StopsTracker(harness)),
         ("NativeDockingTearOff_T11_FloatingTabPress_HidesSource_AndStartsTracker", static harness => new NativeDockingTearOffFixtures.T11_FloatingTabPress_HidesSource_AndStartsTracker(harness)),
@@ -2489,6 +2498,7 @@ internal static class SelfTestFixtureRegistry
         ("OptionalSetterCollision", static harness => new OptionalSetterCollisionFixture.Execution(harness)),
         ("InitialOnly", static harness => new InitialOnlyFixture.Execution(harness)),
         ("BrushHelperParse", static harness => new BrushHelperParseFixture.Execution(harness)),
+        ("LayeredModifierPrecedence", static harness => new LayeredModifierPrecedenceFixture.Execution(harness)),
         ("LatentBrushRepro", static harness => new LatentBrushReproFixture.Execution(harness)),
         ("CrossAxisMeasureStaleness", static harness => new CrossAxisMeasureStalenessFixture(harness)),
         // Issue #845 — LV/GV Update clears Header/ItemContainerStyle to null

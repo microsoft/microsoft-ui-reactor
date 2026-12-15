@@ -632,7 +632,7 @@ modifier-areas:
     summary: "Size, margin, padding, alignment and the attached layout properties."
     match: ["Margin*", "Padding*", "FlexPadding", "Width", "Height", "MinWidth", "MinHeight", "MaxWidth", "MaxHeight", "Size",
             "HAlign", "VAlign", "HorizontalAlignment", "VerticalAlignment", "HorizontalContentAlignment", "VerticalContentAlignment",
-            "Center", "CenterAt", "Grid", "Canvas", "Flex", "RelativePanel", "WrapGrid*", "Visible", "IsVisible"]
+            "Center", "CenterAt", "Grid", "Canvas", "Flex", "RelativePanel", "WrapGrid*", "IsVisible"]
     guide-pages: [layout, flex-layout]
   - id: appearance
     title: Appearance
@@ -646,7 +646,7 @@ modifier-areas:
     match: ["Font*", "CharacterSpacing", "LineHeight", "LineStackingStrategy", "TextDecorations", "TextAlignment",
             "HorizontalTextAlignment", "TextWrapping", "TextTrimming", "TextIndent", "TextLineBounds", "TextReadingOrder",
             "OpticalMarginAlignment", "Bold", "SemiBold", "MaxLines", "IsTextScaleFactorEnabled", "IsColorFontEnabled",
-            "UnderlineStyle", "Selectable", "IsTextSelectionEnabled", "SelectionHighlightColor", "FlowDirection", "Language"]
+            "UnderlineStyle", "IsTextSelectionEnabled", "SelectionHighlightColor", "FlowDirection", "Language"]
     guide-pages: [text-and-media, styling]
   - id: accessibility
     title: Accessibility
@@ -666,7 +666,7 @@ modifier-areas:
     summary: "Pointer, keyboard, gesture and drag and drop events, and whether an element takes input."
     match: ["OnPointer*", "OnKey*", "OnPreviewKey*", "OnCharacterReceived", "OnTapped", "OnDoubleTap*", "OnRightTapped",
             "OnHolding", "OnLongPress", "OnPan", "OnPinch", "OnRotate", "OnDrag*", "OnDrop", "OnGotFocus", "OnLostFocus",
-            "Drag", "DraggableWhen", "IsDragRegion", "IsEnabled", "Disabled", "IsHitTestVisible"]
+            "Drag", "DraggableWhen", "IsDragRegion", "IsEnabled", "IsHitTestVisible"]
     guide-pages: [input-and-gestures]
   - id: lifecycle
     title: Lifecycle and identity

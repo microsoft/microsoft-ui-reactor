@@ -456,8 +456,8 @@ public class ModifierSchemaTests
             && first.Modifiers.Any(SyntaxKind.ThisKeyword)
             && !(m.TypeParameterList?.Parameters.Any(tp => tp.Identifier.Text == first.Type?.ToString()) ?? false);
 
-        // Direct assignment, or through a forwarder (`.Visible` → `.IsVisible`, `.Backdrop` → its
-        // helper), followed by name a few calls deep.
+        // Direct assignment, or through a forwarder (`.Margin(double)` → `.Margin(Thickness)`,
+        // `.Backdrop` → its helper), followed by name a few calls deep.
         bool Writes(MethodDeclarationSyntax method, string slot, int depth = 3) =>
             method.DescendantNodes().OfType<AssignmentExpressionSyntax>()
                 .Any(a => a.Left is IdentifierNameSyntax { Identifier.Text: var name } && name == slot)
@@ -466,7 +466,9 @@ public class ModifierSchemaTests
                 .Any(called => all[called].Any(callee => callee != method && Writes(callee, slot, depth - 1))));
 
         Assert.Contains(methods["Width"], m => Writes(m, "Width"));        // positive controls: direct,
-        Assert.Contains(methods["Visible"], m => Writes(m, "IsVisible"));  // and through a forwarder
+        var marginForwarder = methods["Margin"].Single(m => m.ParameterList.Parameters is [_, { Identifier.Text: "uniform" }]);
+        Assert.Empty(marginForwarder.DescendantNodes().OfType<AssignmentExpressionSyntax>());
+        Assert.True(Writes(marginForwarder, "Margin"));                     // and through a forwarder
         Assert.DoesNotContain(methods["Drag"], m => Writes(m, "DragSource"));
         Assert.DoesNotContain(methods["FontSize"], m => m.TypeParameterList is null);   // the typed overload is excluded
 
@@ -493,6 +495,44 @@ public class ModifierSchemaTests
             .ToList();
         Assert.Equal(9, wired.Count);
         Assert.Equal(wired, edges);
+    }
+
+    /// <summary>
+    /// Spec 067 §6.3, issue #1784: on a shared target a layer skips the property fields a layer
+    /// above declares. These non-behaviour slots still apply per layer: element content mounted
+    /// per layer and the reference edges wired once their target resolves.
+    /// </summary>
+    internal static readonly string[] PerLayerSlots =
+    [
+        "RichToolTip", "AttachedFlyout", "ContextFlyout",
+        "XYFocusUpRef", "XYFocusDownRef", "XYFocusLeftRef", "XYFocusRightRef", "ToolTipPlacementTargetRef",
+        "LabeledByRef", "DescribedByRefs", "FlowsToRefs", "FlowsFromRefs",
+    ];
+
+    [Fact]
+    public void Shared_Target_Layering_Covers_Every_Property_Slot_But_The_Frozen_Per_Layer_Set()
+    {
+        var perLayer = PerLayerSlots;
+        var root = Microsoft.UI.Reactor.Cli.Pack.RepoRootFinder.FindRepoRoot()!;
+        var generated = global::System.IO.File.ReadAllText(
+            global::System.IO.Path.Join(root, "src", "Reactor", "Core", "Element.Modifiers.Generated.cs"));
+        var start = generated.IndexOf("internal ElementModifiers WithoutPropertiesOf(", StringComparison.Ordinal);
+        Assert.True(start > 0, "WithoutPropertiesOf not found in Element.Modifiers.Generated.cs");
+        var end = generated.IndexOf("internal bool DeclaresPropertiesNotIn(", start, StringComparison.Ordinal);
+        var layered = global::System.Text.RegularExpressions.Regex
+            .Matches(generated[start..end], @"^\s+(\w+) = declared\.", global::System.Text.RegularExpressions.RegexOptions.Multiline)
+            .Select(m => m.Groups[1].Value)
+            .ToHashSet(StringComparer.Ordinal);
+        var expected = ModifierSchema.Slots
+            .Where(s => s.Shape != ApplyShape.Behavior && !perLayer.Contains(s.Name))
+            .Select(s => s.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("Width", layered);        // positive controls: a bucket field and a root field
+        Assert.Contains("IsEnabled", layered);
+        Assert.DoesNotContain(perLayer, name => ModifierSchema.Find(name) is null);
+        Assert.True(expected.SetEquals(layered),
+            $"Layered by the generator but not expected: [{string.Join(", ", layered.Except(expected))}]; "
+            + $"expected but not layered: [{string.Join(", ", expected.Except(layered))}].");
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────

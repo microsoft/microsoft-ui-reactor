@@ -45,22 +45,6 @@ internal class KeyedListDiagnostics_RowsKeysAndWarnings(Harness h) : SelfTestFix
             H.Check("KeyedListDiagnostics_LazyVStackRowCarriesKey", KeyOf("lazy-b") == "key-b");
             // An author's own row key still wins.
             H.Check("KeyedListDiagnostics_AuthorRowKeyWins", KeyOf("lv-own") == "own");
-            // A row built as a legacy ModifiedElement: Mount tags (and publishes) its inner Button,
-            // which must carry the key from the first mount, keep its ButtonElement tag, and leave
-            // an author's own inner key alone.
-            void CheckWrappedRow(string name, string label, string key)
-            {
-                var button = H.FindButton(label);
-                var tag = button is null ? null : Reconciler.GetElementTag(button);
-                var value = button is null ? null : ReactorDiagnostics.GetSource(button);
-                Console.WriteLine($"# wrapped row {label}: tag={tag?.GetType().Name} key={tag?.Key} value={value}");
-                H.Check(name, tag is ButtonElement && tag.Key == key, $"{tag?.GetType().Name} key={tag?.Key}");
-                if (publish)
-                    H.Check(name + "_Published", value?.Contains("|key=" + key, StringComparison.Ordinal) == true, value ?? "<none>");
-            }
-            CheckWrappedRow("KeyedListDiagnostics_WrappedListViewRowCarriesKeyAtMount", "lv-wrapped-b", "key-b");
-            CheckWrappedRow("KeyedListDiagnostics_WrappedFlipViewPageCarriesKeyAtMount", "fv-wrapped-a", "key-a");
-            CheckWrappedRow("KeyedListDiagnostics_WrappedRowInnerAuthorKeyWins", "lv-wrapped-own", "inner-own");
             H.SetContent(null);
 
             // ── LazyVStack null key ──────────────────────────────────────
@@ -274,7 +258,6 @@ internal class KeyedListDiagnostics_RowsKeysAndWarnings(Harness h) : SelfTestFix
             {
                 ReactorSourcePublisher.IsEnabled = publishPass;
                 await CheckForwardedFlipPage(publishPass);
-                await CheckWrappedFlipPage(publishPass);
             }
             ReactorSourcePublisher.IsEnabled = publish;
             if (publish) await CheckTagSkipForwardedRows();
@@ -355,57 +338,6 @@ internal class KeyedListDiagnostics_RowsKeysAndWarnings(Harness h) : SelfTestFix
         H.ClickButton("fwd page");
         bool clicked = await Harness.WaitFor(() => clicks == 1);
         Console.WriteLine($"# forwarded flip page (publish={publishPass}): tag={tag?.GetType().Name} key={tag?.Key} clicks={clicks} value={value}");
-        H.Check(name + "_KeepsButtonTag", tag is ButtonElement && tag.Key == "only", tag?.GetType().Name ?? "<none>");
-        H.Check(name + "_StillClicks", clicked, $"clicks: {clicks}");
-        if (publishPass)
-            H.Check(name + "_SourceDescribesButton",
-                value?.Contains("|element=Button", StringComparison.Ordinal) == true
-                && value.Contains("|key=only", StringComparison.Ordinal), value ?? "<none>");
-        host.Dispose();
-        H.SetContent(null);
-    }
-
-    // A page built as a legacy ModifiedElement around a Button: the control is tagged with the
-    // inner ButtonElement (whose click trampoline requires one), never with the wrapper.
-    private async Task CheckWrappedFlipPage(bool publishPass)
-    {
-        var name = "KeyedListDiagnostics_FlipViewWrappedPage" + (publishPass ? "_Published" : "");
-        int clicks = 0;
-        var host = H.CreateHost();
-        host.Mount(ctx =>
-        {
-            var (n, setN) = ctx.UseState(0);
-            return VStack(4,
-                Button("flip-wrapped-rerender", () => setN(n + 1)),
-                TextBlock("flip-wrapped renders " + n),
-                FlipView(FlipForwardItems, static s => s,
-                    (_, _) => new ModifiedElement(Button("wrapped page", () => clicks++), new ElementModifiers { Margin = new Thickness(2) }))
-                    .Height(60),
-                FlipView(FlipForwardItems, static s => s,
-                    static (_, _) => new ModifiedElement(Button("wrapped own page", static () => { }).WithKey("inner-own"), new ElementModifiers { Margin = new Thickness(2) }))
-                    .Height(60));
-        });
-        await Harness.Render();
-        await Harness.Render(100);
-        H.ClickButton("flip-wrapped-rerender");
-        await Harness.Render();
-        H.ClickButton("flip-wrapped-rerender");
-        await Harness.Render();
-        await Harness.Render(100);
-        var page = H.FindButton("wrapped page");
-        var tag = page is null ? null : Reconciler.GetElementTag(page);
-        var value = page is null ? null : ReactorDiagnostics.GetSource(page);
-        H.ClickButton("wrapped page");
-        bool clicked = await Harness.WaitFor(() => clicks == 1);
-        Console.WriteLine($"# wrapped flip page (publish={publishPass}): tag={tag?.GetType().Name} key={tag?.Key} clicks={clicks} value={value}");
-        // An author's own key on the wrapped inner element survives the re-renders.
-        var ownPage = H.FindButton("wrapped own page");
-        var ownTag = ownPage is null ? null : Reconciler.GetElementTag(ownPage);
-        var ownValue = ownPage is null ? null : ReactorDiagnostics.GetSource(ownPage);
-        Console.WriteLine($"# wrapped own-key flip page (publish={publishPass}): tag={ownTag?.GetType().Name} key={ownTag?.Key} value={ownValue}");
-        H.Check(name + "_InnerAuthorKeyKept", ownTag is ButtonElement && ownTag.Key == "inner-own", $"{ownTag?.GetType().Name} key={ownTag?.Key}");
-        if (publishPass)
-            H.Check(name + "_InnerAuthorKeyPublished", ownValue?.Contains("|key=inner-own", StringComparison.Ordinal) == true, ownValue ?? "<none>");
         H.Check(name + "_KeepsButtonTag", tag is ButtonElement && tag.Key == "only", tag?.GetType().Name ?? "<none>");
         H.Check(name + "_StillClicks", clicked, $"clicks: {clicks}");
         if (publishPass)
@@ -514,13 +446,7 @@ internal sealed class KeyedRowsProbe : Component
             static (r, _) => TextBlock("lv-own").WithKey("own")).Height(60),
         GridView(Rows, static r => r.Key, static (r, _) => TextBlock("gv-" + r.Label)).Height(120),
         FlipView(Rows, static r => r.Key, static (r, _) => TextBlock("fv-" + r.Label)).Height(60),
-        LazyVStack(Rows, static r => r.Key, static (r, _) => TextBlock("lazy-" + r.Label)).Height(120),
-        ListView(Rows, static r => r.Key, static (r, _) => Wrapped(Button("lv-wrapped-" + r.Label, static () => { }))).Height(120),
-        FlipView(Rows, static r => r.Key, static (r, _) => Wrapped(Button("fv-wrapped-" + r.Label, static () => { }))).Height(60),
-        ListView(new[] { new KeyedRow("key-wrapped-own", "own") }, static r => r.Key,
-            static (_, _) => Wrapped(Button("lv-wrapped-own", static () => { }).WithKey("inner-own"))).Height(60));
-
-    private static Element Wrapped(Element inner) => new ModifiedElement(inner, new ElementModifiers { Margin = new Thickness(1) });
+        LazyVStack(Rows, static r => r.Key, static (r, _) => TextBlock("lazy-" + r.Label)).Height(120));
 }
 
 internal sealed record MaybeKeyed(string? Key, string Text);

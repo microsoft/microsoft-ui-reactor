@@ -94,18 +94,6 @@ public sealed class ReactorSourcePublisherTests
         Assert.True(ReactorSourcePublisher.IdentityChanged(unstamped, stamped));
     }
 
-    [Fact]
-    public void ModifiedElement_ComparesTheInnerElement()
-    {
-        var modifiers = new ElementModifiers();
-        Assert.False(ReactorSourcePublisher.IdentityChanged(
-            new ModifiedElement(TextBlock("1") with { CallSite = SiteA }, modifiers),
-            new ModifiedElement(TextBlock("2") with { CallSite = SiteA }, modifiers)));
-        Assert.True(ReactorSourcePublisher.IdentityChanged(
-            new ModifiedElement(TextBlock("1") with { CallSite = SiteA }, modifiers),
-            new ModifiedElement(TextBlock("1") with { CallSite = SiteB }, modifiers)));
-    }
-
     // ── Format (cached per shape) is the v1 grammar, byte for byte ──────────
 
     /// <summary>The uncached formula the cache replaced.</summary>

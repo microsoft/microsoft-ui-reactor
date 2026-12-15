@@ -2264,6 +2264,336 @@ public partial record SlotControlElement;
         Assert.Empty(result.Diagnostics);
     }
 
+    // A ButtonBase-derived card (issue #1793): native ICommand Command + CommandParameter and Click on
+    // ButtonBase, an object Content, a DP-backed object Header, a plain object Description and an
+    // IconElement HeaderIcon. SlotStubs supplies IconElement.
+    private const string ButtonBaseStubs = @"
+namespace Microsoft.UI.Xaml
+{
+    public class DependencyProperty {}
+}
+namespace Microsoft.UI.Xaml.Controls
+{
+    public class TextBlock : Microsoft.UI.Xaml.FrameworkElement {}
+}
+namespace Microsoft.UI.Xaml.Controls.Primitives
+{
+    public class ButtonBase : Microsoft.UI.Xaml.Controls.Control
+    {
+        public object Content { get; set; }
+        public global::System.Windows.Input.ICommand Command { get; set; }
+        public object CommandParameter { get; set; }
+#pragma warning disable CS0067
+        public event Microsoft.UI.Xaml.RoutedEventHandler Click;
+#pragma warning restore CS0067
+    }
+}
+namespace App
+{
+    public class Card : Microsoft.UI.Xaml.Controls.Primitives.ButtonBase
+    {
+        public static readonly Microsoft.UI.Xaml.DependencyProperty HeaderProperty = new();
+        public object Header { get; set; }
+        public object Description { get; set; }
+        public Microsoft.UI.Xaml.Controls.IconElement HeaderIcon { get; set; }
+        public bool IsClickEnabled { get; set; }
+        public Microsoft.UI.Xaml.Controls.TextBlock Caption { get; set; }
+    }
+}
+";
+
+    private const string CommandFqn = "global::Microsoft.UI.Reactor.Core.Command";
+    private const string CommandBindingsFqn = "global::Microsoft.UI.Reactor.Core.CommandBindings";
+
+    [Fact]
+    public void ButtonBase_Wrapper_Surfaces_Reactor_Command_With_Button_Dispatch()
+    {
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card))]
+public partial record CardElement;
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.FakeControl))]
+public partial record FakeControlElement;
+");
+        var src = WrapperFor(result, "CardElement");
+
+        // The Reactor command replaces the native ICommand under the Command name.
+        Assert.Contains($"public {CommandFqn}? Command {{ get; init; }}", src);
+        Assert.DoesNotContain("System.Windows.Input.ICommand", src);
+        Assert.Contains("public object? CommandParameter { get; init; }", src);
+        Assert.Contains($"{CommandFqn}? command = null", src);
+        Assert.Contains("Command = command", src);
+
+        // Click runs OnClick when present, else the command; the subscription gate agrees.
+        Assert.Contains("if (__target.OnClick is not null) __target.OnClick();", src);
+        Assert.Contains($"else if (__target.Command is {{ IsEnabled: true }} __command) {CommandBindingsFqn}.Invoke(__command);", src);
+        Assert.Contains($"callbackPresent: static el => {CommandBindingsFqn}.EffectiveCallback(el.OnClick, el.Command),", src);
+
+        // Enabled state + metadata through the public entry, description applied as a tooltip.
+        Assert.Contains($"{CommandBindingsFqn}.BindCommand(", src);
+        // A command with an action turns on IsClickEnabled like OnClick does (issue #1794 pairing).
+        Assert.Contains($"{CommandBindingsFqn}.EffectiveCallback(e.OnClick, e.Command) is not null)", src);
+        Assert.Contains("            static e => e.Command);", src);
+        Assert.DoesNotContain("applyDescription", src);
+        Assert.DoesNotContain("OrCommand", src);
+        // A fluent modifier sets it, like the built-in Button(...).Command(cmd).
+        Assert.Contains($"static CardElement Command(this CardElement element, {CommandFqn}? value)", src);
+        Assert.Contains("=> element with { Command = value };", src);
+
+        // A control that doesn't derive from ButtonBase gets no Reactor command.
+        var other = WrapperFor(result, "FakeControlElement");
+        Assert.DoesNotContain("CommandBindings", other);
+        Assert.DoesNotContain($"{CommandFqn}?", other);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Theory]
+    [InlineData(@"[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card), Exclude = new[] { ""Command"" })]")]
+    [InlineData(@"[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card), Exclude = new[] { ""Click"" })]")]
+    [InlineData(@"[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card), AutoDiscover = false, Include = new[] { ""Header"" })]")]
+    public void ButtonBase_Wrapper_Without_Command_Or_Click_Emits_No_Reactor_Command(string attribute)
+    {
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + attribute + @"
+public partial record CardElement;
+");
+        var src = WrapperFor(result, "CardElement");
+
+        Assert.DoesNotContain("CommandBindings", src);
+        Assert.DoesNotContain($"{CommandFqn}?", src);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void ButtonBase_Wrapper_Aliased_Native_Command_Keeps_Both()
+    {
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card))]
+[Microsoft.UI.Reactor.Wrappers.WrapAlias(""NativeCommand"", ""Command"")]
+public partial record CardElement;
+");
+        var src = WrapperFor(result, "CardElement");
+
+        Assert.Contains($"public {CommandFqn}? Command {{ get; init; }}", src);
+        Assert.Contains("public global::System.Windows.Input.ICommand? NativeCommand { get; init; }", src);
+        Assert.Contains("c.Command = v", src);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void ButtonBase_Wrapper_Include_Command_Brings_Click()
+    {
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card), AutoDiscover = false, Include = new[] { ""Command"" })]
+public partial record CardElement;
+");
+        var src = WrapperFor(result, "CardElement");
+
+        Assert.Contains($"public {CommandFqn}? Command {{ get; init; }}", src);
+        Assert.Contains("public global::System.Action? OnClick { get; init; }", src);
+        Assert.Contains($"{CommandBindingsFqn}.Invoke(__command)", src);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapCommand_Maps_Metadata_Onto_Props_And_Slots()
+    {
+        // ObjectPropertyMode.Value keeps Header and Description as object value props.
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card), ObjectProperties = Microsoft.UI.Reactor.Wrappers.ObjectPropertyMode.Value)]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""HeaderIcon"")]
+[Microsoft.UI.Reactor.Wrappers.WrapCommand(Label = ""Header"", Description = ""Description"", Icon = ""HeaderIcon"")]
+public partial record CardElement;
+");
+        var src = WrapperFor(result, "CardElement");
+
+        // DP-backed Header: the element's Optional wins, else the label, else Unset (ClearValue).
+        Assert.Contains("private static global::Microsoft.UI.Reactor.Optional<object> __HeaderOrCommand(CardElement e) =>", src);
+        Assert.Contains("e.Header.HasValue ? e.Header : e.Command?.Label is { } __v ? global::Microsoft.UI.Reactor.Optional<object>.Of(__v) : global::Microsoft.UI.Reactor.Optional<object>.Unset;", src);
+        Assert.Contains(".OneWay<object>(static e => __HeaderOrCommand(e), static (c, v) => c.Header = v, global::App.Card.HeaderProperty)", src);
+
+        // Plain object Description: written when either is non-null.
+        Assert.Contains("private static object? __DescriptionOrCommand(CardElement e) => e.Description ?? e.Command?.Description;", src);
+        // ...and reset to null when it disappears (the command is removed).
+        Assert.Contains("mount: static (c, e) => { if (__DescriptionOrCommand(e) is { } __v) c.Description = __v; },", src);
+        Assert.Contains("if (__v is not null ? !global::System.Object.Equals(__v, __DescriptionOrCommand(__o)) : __DescriptionOrCommand(__o) is not null)", src);
+
+        // The icon mounts through the slot as an Icon(...) element when the slot is unset.
+        Assert.Contains("private static global::Microsoft.UI.Reactor.Core.IconData? __HeaderIconOrCommand(CardElement e) =>", src);
+        Assert.Contains("e.HeaderIcon ?? e.Command?.Icon;", src);
+        Assert.Contains("if (__HeaderIconOrCommand(e) is not null)", src);
+        Assert.Contains("var __child = ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(__HeaderIconOrCommand(e)!));", src);
+        Assert.Contains("var __next = ctx.ReconcileChild(__owned is null || __HeaderIconOrCommand(__o) is null ? null : global::Microsoft.UI.Reactor.Factories.Icon(__HeaderIconOrCommand(__o)!), global::Microsoft.UI.Reactor.Factories.Icon(__HeaderIconOrCommand(__n)!), __owned);", src);
+        Assert.Contains("if (__HeaderIconOrCommand(__e) is not null && c.HeaderIcon is null)", src);
+
+        // The description is shown on the card, so it isn't also a tooltip.
+        Assert.Contains("static e => e.Command, applyDescription: false);", src);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapCommand_Maps_Onto_Inferred_Slots_Of_A_Bare_Card()
+    {
+        // With slot inference (issue #1797) Header and Description are text-or-element slots and
+        // HeaderIcon an IconData slot, so the SettingsCard mapping needs no [WrapElementSlot].
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card))]
+[Microsoft.UI.Reactor.Wrappers.WrapCommand(Label = ""Header"", Description = ""Description"", Icon = ""HeaderIcon"")]
+public partial record CardElement;
+");
+        var src = WrapperFor(result, "CardElement");
+
+        // Label and description are written as the native string of each text-or-element slot.
+        Assert.Contains("private static string? __HeaderContentTextOrCommand(CardElement e) => e.Header ?? e.Command?.Label;", src);
+        Assert.Contains("private static string? __DescriptionContentTextOrCommand(CardElement e) => e.Description ?? e.Command?.Description;", src);
+        Assert.Contains("c.Header = __HeaderContentTextOrCommand(e)!;", src);
+        Assert.Contains("c.Description = __DescriptionContentTextOrCommand(e)!;", src);
+        // The icon fills the inferred icon slot.
+        Assert.Contains("e.HeaderIcon ?? e.Command?.Icon;", src);
+        Assert.Contains("ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(__HeaderIconOrCommand(e)!));", src);
+        // The description shows on the card, so it isn't also a tooltip.
+        Assert.Contains("static e => e.Command, applyDescription: false);", src);
+        Assert.DoesNotContain("__HeaderOrCommand", src);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapCommand_Label_To_Text_Slot_Writes_Native_String()
+    {
+        // A text-or-element slot takes the label as its string, not as a TextBlock element.
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""HeaderContent"", ControlProperty = ""Header"", TextProperty = ""Header"")]
+[Microsoft.UI.Reactor.Wrappers.WrapCommand(Label = ""Header"")]
+public partial record CardElement;
+");
+        var src = WrapperFor(result, "CardElement");
+
+        Assert.Contains("private static string? __HeaderContentTextOrCommand(CardElement e) => e.Header ?? e.Command?.Label;", src);
+        Assert.Contains("else if (__HeaderContentTextOrCommand(e) is not null) { __HeaderContentSlot.Take(c); c.Header = __HeaderContentTextOrCommand(e)!; }", src);
+        Assert.Contains("if (__HeaderContentTextOrCommand(__o) == __HeaderContentTextOrCommand(__n)) return;", src);
+        // The element side is untouched: no TextBlock fallback.
+        Assert.DoesNotContain("__HeaderContentOrCommand", src);
+        Assert.DoesNotContain("Factories.TextBlock", src);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapCommand_Icon_To_Text_Slot_Yields_To_Explicit_Text()
+    {
+        // The command's icon fills a text-or-element slot only when neither its element nor its
+        // text is set, so `header: "Custom"` still shows the text.
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""HeaderContent"", ControlProperty = ""Header"", TextProperty = ""Header"")]
+[Microsoft.UI.Reactor.Wrappers.WrapCommand(Icon = ""Header"")]
+public partial record CardElement;
+");
+        var src = WrapperFor(result, "CardElement");
+
+        Assert.Contains("e.HeaderContent ?? (e.Header is null && e.Command?.Icon is { } __v ? global::Microsoft.UI.Reactor.Factories.Icon(__v) : null);", src);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapCommand_Label_To_TextBlock_Slot_Is_Accepted()
+    {
+        // A TextBlock-typed slot holds the label's TextBlock fallback.
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""Caption"")]
+[Microsoft.UI.Reactor.Wrappers.WrapCommand(Label = ""Caption"")]
+public partial record CardElement;
+");
+        var src = WrapperFor(result, "CardElement");
+
+        Assert.Contains("e.Caption ?? (e.Command?.Label is { } __v ? global::Microsoft.UI.Reactor.Factories.TextBlock(__v) : null);", src);
+        Assert.Empty(result.Diagnostics);
+    }
+    [Fact]
+    public void WrapCommand_Label_To_Content_Slot_Renders_TextBlock()
+    {
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card))]
+[Microsoft.UI.Reactor.Wrappers.WrapCommand(Label = ""Content"")]
+public partial record CardElement;
+");
+        var src = WrapperFor(result, "CardElement");
+
+        Assert.Contains("GetChild: static e => __ContentOrCommand(e),", src);
+        Assert.Contains("e.Content ?? (e.Command?.Label is { } __v ? global::Microsoft.UI.Reactor.Factories.TextBlock(__v) : null);", src);
+        Assert.Contains("            static e => e.Command);", src);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapCommand_Text_Into_Icon_Slot_Reports_REACTORGEN024()
+    {
+        // The label would mount as a TextBlock, which an IconElement property can't hold.
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""HeaderIcon"")]
+[Microsoft.UI.Reactor.Wrappers.WrapCommand(Label = ""HeaderIcon"", Icon = ""HeaderIcon"")]
+public partial record CardElement;
+");
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("REACTORGEN024", diagnostic.Id);
+        Assert.Contains("Label target 'HeaderIcon' is an icon slot, which can't hold text",
+            diagnostic.GetMessage(), StringComparison.Ordinal);
+        // The icon mapping onto the same slot is still valid and emitted.
+        var src = WrapperFor(result, "CardElement");
+        Assert.Contains("private static global::Microsoft.UI.Reactor.Core.IconData? __HeaderIconOrCommand(CardElement e) =>", src);
+        Assert.Contains("e.HeaderIcon ?? e.Command?.Icon;", src);
+    }
+
+    [Theory]
+    // The author declares Command themselves.
+    [InlineData("", @"
+{
+    public Microsoft.UI.Reactor.Core.Command? Command { get; init; }
+}", "the element declares its own Command member")]
+    // Click is projected into a typed callback, so it can't dispatch the command.
+    [InlineData(@"[Microsoft.UI.Reactor.Wrappers.WrapEvent(""Click"")]", ";", "projected with [WrapEvent]")]
+    public void ButtonBase_Wrapper_OptOuts_Emit_No_Reactor_Command(string extraAttribute, string body, string reason)
+    {
+        var declaration = extraAttribute + @"
+public partial record CardElement" + body + @"
+";
+        var plain = Run(Stubs + SlotStubs + ButtonBaseStubs + "#nullable enable\n[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card))]\n" + declaration);
+        var src = WrapperFor(plain, "CardElement");
+        Assert.DoesNotContain("CommandBindings", src);
+        Assert.DoesNotContain($"public {CommandFqn}? Command", src);
+        Assert.Empty(plain.Diagnostics);
+
+        var mapped = Run(Stubs + SlotStubs + ButtonBaseStubs
+            + "#nullable enable\n[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.Card))]\n[Microsoft.UI.Reactor.Wrappers.WrapCommand(Label = \"Header\")]\n"
+            + declaration);
+        var diagnostic = Assert.Single(mapped.Diagnostics);
+        Assert.Equal("REACTORGEN024", diagnostic.Id);
+        Assert.Contains(reason, diagnostic.GetMessage(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    // An icon can't be written to an object value property.
+    [InlineData("typeof(App.Card), ObjectProperties = Microsoft.UI.Reactor.Wrappers.ObjectPropertyMode.Value", @"Icon = ""Header""", "Icon target 'Header'")]
+    // A bool property can't show text, and an unknown name maps nothing.
+    [InlineData("typeof(App.Card)", @"Label = ""IsClickEnabled""", "Label target 'IsClickEnabled'")]
+    [InlineData("typeof(App.Card)", @"Description = ""Nope""", "Description target 'Nope'")]
+    // A control without ButtonBase has no Reactor command to map.
+    [InlineData("typeof(App.FakeControl)", @"Label = ""Header""", "doesn't derive from ButtonBase")]
+    public void WrapCommand_Unmappable_Target_Reports_REACTORGEN024(string control, string mapping, string reason)
+    {
+        var result = Run(Stubs + SlotStubs + ButtonBaseStubs + $@"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper({control})]
+[Microsoft.UI.Reactor.Wrappers.WrapCommand({mapping})]
+public partial record CardElement;
+");
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("REACTORGEN024", diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Contains(reason, diagnostic.GetMessage(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void WrapElementSlot_TextProperty_FullWrapper_Declares_Text_And_Writes_It_While_Slot_Is_Null()
     {
@@ -2447,7 +2777,7 @@ public partial record SettingsCardElement;
         Assert.True(At("onClick = null") < At("? actionIcon = null"));
         Assert.Contains("GetChild: static e => e.Content,", src);
         // With #1803, a bare card's onClick also turns on IsClickEnabled.
-        Assert.Contains("When unset, <c>true</c> is written while <c>OnClick</c> is set", src);
+        Assert.Contains("When unset, <c>true</c> is written while <c>OnClick</c> or a <c>Command</c> with an action is set", src);
 
         // None of them is also an object? value prop.
         Assert.DoesNotContain("object? Header", src);

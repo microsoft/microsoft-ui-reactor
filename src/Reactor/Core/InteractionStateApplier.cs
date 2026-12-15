@@ -30,6 +30,16 @@ internal static class InteractionStateApplier
     private static InteractionStateTracker? InteractionTrackerOf(object sender)
         => sender is UIElement uie ? Reconciler.GetCompositionState(uie)?.InteractionTracker : null;
 
+    /// <summary>Whether a state's BorderBrush is still the local value, so a normal write would replace it.</summary>
+    internal static bool ShowsInteractionBorderBrush(FrameworkElement element)
+        => AnyTrackers && InteractionTrackerOf(element) is { BorderBrushOverrideApplied: true } tracker
+            && OwnsInteractionBorderBrush(element, tracker.ActiveBorderBrush);
+
+    /// <summary>Whether a state's Background is still the local value, so a normal write would replace it.</summary>
+    internal static bool ShowsInteractionBackground(FrameworkElement element)
+        => AnyTrackers && InteractionTrackerOf(element) is { BackgroundOverrideApplied: true } tracker
+            && GetBackgroundProperty(element) is { } property && ReferenceEquals(element.ReadLocalValue(property), tracker.ActiveBackground);
+
     // Test-only: drives a hover-in / hover-out transition without synthesizing pointer input.
     internal static void SimulatePointerOverForTests(UIElement uie, bool isOver)
     {
@@ -140,12 +150,46 @@ internal static class InteractionStateApplier
             tracker.NormalBackground = restoreValue;
     }
 
-    internal static void UpdateInteractionBorderBrushRestoreValue(UIElement element, Brush restoreValue)
+    /// <summary>
+    /// Writes a Border's normal background, or, while a state's background still shows on it, makes it the brush
+    /// the state's exit restores (issue #1784). Once another write displaced the state's brush, there is nothing
+    /// to defer to, so the brush is written and still becomes the restore value.
+    /// </summary>
+    internal static void WriteNormalBackground(WinUI.Border border, Brush background)
+    {
+        bool deferred = ShowsInteractionBackground(border);
+        UpdateInteractionBackgroundRestoreValue(border, background);
+        if (!deferred)
+            border.Background = background;
+    }
+
+    /// <summary>
+    /// Issue #1784: a layer above a shared target writes its Background again after a Border's descriptor
+    /// wrote one underneath. While a state's background shows, that write becomes the brush leaving the
+    /// state restores, and the state's brush goes back on.
+    /// </summary>
+    internal static void KeepActiveBackground(FrameworkElement fe, Brush? normal)
+    {
+        if (InteractionTrackerOf(fe) is not { BackgroundOverrideApplied: true, ActiveBackground: { } active } tracker) return;
+        DependencyProperty? property = fe switch
+        {
+            WinUI.Panel => WinUI.Panel.BackgroundProperty,
+            WinUI.Control => WinUI.Control.BackgroundProperty,
+            WinUI.Border => WinUI.Border.BackgroundProperty,
+            _ => null,
+        };
+        if (property is null) return;
+        tracker.NormalBackground = (object?)normal ?? DependencyProperty.UnsetValue;
+        fe.SetValue(property, active);
+    }
+
+    // A null restore value releases the local value on exit, as removing the brush did.
+    internal static void UpdateInteractionBorderBrushRestoreValue(UIElement element, Brush? restoreValue)
     {
         if (InteractionTrackerOf(element) is { BorderBrushOverrideApplied: true } tracker)
         {
             tracker.NormalBorderBrush = restoreValue;
-            tracker.NormalBorderBrushHasLocalValue = true;
+            tracker.NormalBorderBrushHasLocalValue = restoreValue is not null;
         }
     }
 

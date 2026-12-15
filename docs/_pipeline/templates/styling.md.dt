@@ -107,6 +107,7 @@ that should stay constant regardless of mode.
 
 On `Border`, a concrete `.Background(brush)` modifier wins over the record
 `with { Background = brush }`, which in turn overrides `.Background(Theme.X)`.
+`Border`'s `BorderBrush` and `Canvas`'s `Background` follow the same order.
 That order holds on mount and on every update. Removing the modifier restores a
 record brush that is still set, and changing the record value back to `null`
 restores the themed brush, including on reused controls.

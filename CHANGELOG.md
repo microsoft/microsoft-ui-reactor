@@ -28,6 +28,24 @@ Conventions for contributors:
 
 ### Added
 
+- **`TreeView<T>` takes `.Set(...)` (issue #1819).** `TreeView<T>(...).Set(tv => ...)` configures
+  the native `TreeView` on mount and on every update, as `ListView<T>`, `GridView<T>` and the
+  node-mode `TreeView` already do.
+
+- **Generated wrappers of `ButtonBase`-derived controls take a Reactor `Command` (spec 058 §8.5,
+  issue #1793).** `[GenerateReactorWrapper]` on a control such as the Toolkit `SettingsCard` now
+  surfaces `Command? Command`, a `command:` factory parameter and a `.Command(cmd)` modifier. A click runs the command (an
+  `OnClick` callback takes precedence, and a command that can't run never runs), the control is
+  disabled while `Command.IsEnabled` is false, and the description, accelerator and access key are
+  applied, as with `Button(Command)`. A command with an action also turns on the click's gating
+  bool, so `SettingsCard(command: save)` is clickable as with `onClick`. The label shows only where
+  `[WrapCommand]` maps it:
+  `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` fills those
+  control properties from the command when the element leaves them unset, and `REACTORGEN024`
+  reports a target it can't map. The building blocks are public on `CommandBindings`
+  (`Invoke`, `EffectiveCallback` and the `BindCommand` descriptor entry), so hand-written
+  descriptors get the same behaviour.
+
 - **A generated wrapper's event turns on the bool that gates it (spec 058 §8, issue #1794).** When
   a wrapped control has a surfaced `{Event}` and a settable `bool Is{Event}Enabled`, setting
   `On{Event}` writes `Is{Event}Enabled = true` while the element leaves it unset, so the Toolkit
@@ -149,6 +167,25 @@ Conventions for contributors:
 
 ### Changed
 
+- **`TreeView<T>` keeps the nodes a user expanded or collapsed across re-renders (issue #1819).**
+  The `IsExpanded` selector is written to a node when the node is created, and again only when
+  the value it declares for that item changes. Before, every update wrote it back, so any
+  re-render or `Theme.NotifyResourcesChanged` collapsed what the user had expanded. To drive
+  expansion from state, change what the selector returns for that item.
+
+- **`mur loc translate` leaves regional conventions to the target locale tag (spec 005 §10.2).**
+  The Spanish and Portuguese prompt hints now ask for the spelling, vocabulary and forms of
+  address conventional for the target locale instead of prescribing a variant, and the Chinese
+  hint picks the script only from a `Hans`/`Hant` script subtag. A `zh-Hant`/`zh-HK` target no
+  longer gets a Simplified Chinese hint.
+
+- **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
+  `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
+  **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`
+  to keep the new behaviour. To keep the native `ICommand`, set it with `.Set(c => c.Command = myCommand)`,
+  or keep it as a property under another name with `[WrapAlias("NativeCommand", "Command")]`.
+  `Exclude = new[] { "Command" }` opts out of the Reactor command.
+
 - **Breaking: wrapper generator full wrappers infer element and text-or-element slots (spec 058
   §8.4, issue #1797).** A `UIElement`-typed property other than the content slot
   (`SettingsCard.HeaderIcon` and `ActionIcon`, `SettingsExpander.ItemsHeader`) becomes an `Element?`
@@ -164,10 +201,13 @@ Conventions for contributors:
   reads its property through `GetValue`, so a style value of another type (the Toolkit's glyph
   `ActionIcon`) can't throw.
 
-- **A `Border`'s concrete `.Background(brush)` modifier now wins over its record `Background` on
-  every update, as it already did at mount (spec 047 §6.2, issue #1780).** Before, whichever of
-  the two had changed last won. `.Background(Theme.X)` still yields to the record, and `BorderBrush`
-  and `Canvas` keep their old rule for now (issue #1781).
+- **A concrete brush modifier now wins over the record brush on every update, as it already did at
+  mount (spec 047 §6.2, issues #1780, #1781).** This covers a `Border`'s `.Background(brush)`
+  and `.BorderBrush(brush)` against its record `Background` and `BorderBrush`, and a `Canvas`'s
+  `.Background(brush)` against its record `Background`. Before, whichever of the two had changed
+  last won. Removing the modifier shows the record brush, and setting the record to `null` with no
+  modifier releases the property, so a `.Background(Theme.X)` or `.BorderBrush(Theme.X)` brush,
+  which still yields to the record, shows again.
 - **Wrapper generator: element slots track the child they mounted (spec 058).** A
   `[WrapElementSlot]` now reconciles, unmounts and clears only the child it put in the control
   property. A value written there by a `.Set(...)` setter or an `OnUnmount` callback is left alone,
@@ -352,9 +392,65 @@ Conventions for contributors:
   now reads `Microsoft.UI.Reactor.Advanced.xml` and its DLL beside the core ones, and a
   `--ci` compile fails if either build is missing (issue #1721).
 
+- **The Windows Community Toolkit sample and test pin moves to the stable `8.3.261208`
+  (issue #1599).** It replaces `8.3.260402-preview2` for the wct-controls sample, the selftest
+  hosts and the Toolkit compatibility harness. `8.3.261203` is skipped because it ships Windows
+  assets only for `windows10.0.26100`, which `net10.0-windows10.0.22621.0` apps can't use. The
+  sample's `Segmented` now exposes the UIA Selection and SelectionItem patterns, and
+  `SettingsCard`'s chevron is a `FontIcon` set in its constructor, which an `actionIcon:` slot
+  restores when removed. The shipped Reactor packages don't reference the Toolkit and are unchanged.
+
 ### Deprecated
 
 ### Removed
+
+- **`ModifiedElement` is removed (issue #1819).** It was a wrapper record kept for code written
+  before modifiers were stored on the element, and nothing in Reactor has produced it since
+  before the first preview. The fluent modifiers (`.Margin()`, `.Background()`, `.OnMount()` and
+  the rest) already store modifiers on `Element.Modifiers`, so only code that built one by hand
+  breaks. Replace `new ModifiedElement(inner, mods)` with the fluent modifiers, or with
+  `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
+  source publishing and keyed-list diagnostics no longer look through the wrapper.
+
+- **`TreeViewNodeData.ContentElement` is removed (issue #1819).** It was obsolete since #453
+  (the fix for #447), and nodes that used it rendered blank once WinUI recycled their
+  containers. For rich node content, use the typed
+  `TreeView<T>(items, keySelector, childrenSelector, viewBuilder)`, where `viewBuilder` returns
+  each node's element and can `switch` on the item for different node shapes. `OnItemInvoked`,
+  `OnExpanding`, `SelectionMode`, `CanDragItems`, `AllowDrop`, `CanReorderItems` and `.Set(...)`
+  match the node-mode ones, and the callbacks hand back your own item. A node's `IsExpanded`
+  becomes a selector on the tree, `with { IsExpanded = item => ... }`. Node views mount when
+  WinUI realizes their rows and unmount when the rows are recycled, as in `ListView<T>`, so an
+  effect that has to run for collapsed nodes belongs in the component that owns the tree. Text
+  trees built with `TreeView(TreeNode(...))` work as before.
+
+- **`ReactorApp.ActiveHost` is removed (spec 036 §12.4, issue #1819).** It had been
+  `[Obsolete]` since the window model landed (#215). Use `ReactorApp.PrimaryWindow?.Host` for the
+  main window's host, pick a window from `ReactorApp.Windows`, keep the `ReactorWindow` returned
+  by `OpenWindow`, or call `UseWindow()` inside a component to reach the window it renders in.
+  `UseWindow()` returns null for content rendered by a host you build with `new ReactorHost(window)`.
+  If components there need that host or its `Window`, provide it with a `Context<T>` and
+  `.Provide(...)` where you construct the host, and read it with `UseContext`. Tray-flyout content
+  also gets null from `UseWindow()`, and its host and window are internal. Content there can get its
+  window id from one of its own controls once it is loaded, by subscribing to `Loaded` in
+  `.OnMount(...)` and reading `XamlRoot.ContentIslandEnvironment.AppWindowId` there. `ActiveHost`
+  was never reliable in either case, since constructing any
+  other host repointed it and disposing any host cleared it. `PickFileAsync` already finds the
+  right window for both. Hot reload, charting activation and devtools keep using the internal host
+  tracking they used before.
+
+- **`IDockBehavior` and `DockManager.Behavior` are removed (spec 045 §5.3.5, issue #1819).** Both
+  were `[Obsolete]` since docking Phase 2, and the docking host never called the interface, so
+  setting `Behavior` had no effect. Move the handlers to the per-event props on `DockManager`.
+  `OnDocked(src, target)` becomes `OnContentDocked = e => …` with `e.Content` and `e.Target`, and
+  `OnFloating(content)` becomes `OnContentFloated` (or `OnContentFloating`, which can cancel the
+  tear-out) with `e.Content`.
+
+- **`Redraw` is removed from `ChartHandle<T>`, `PieChartHandle<T>` and `TreeChartHandle`
+  (issue #1819).** It has been `[Obsolete]` and empty since charts became native element
+  trees, so calling it already did nothing. Delete the call and update the chart through
+  state instead, for example `setData(newData)` or `setRoot(newRoot)`. The handles and
+  `OnReady` stay, and still expose the chart's `Canvas`.
 
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
@@ -383,7 +479,73 @@ Conventions for contributors:
   Visual Studio 2022. The build's fallback to the `Microsoft.VSSDK.BuildTools`
   package targets now follows the restored package instead of a hardcoded version.
 
+- **The obsolete fluent modifier aliases are removed (issues #268, #260 and #1819).** They were
+  one-line forwarders, marked `[Obsolete]` before `v0.1.0-preview.1`. Each replacement takes the
+  same receiver, and all but `.Disabled` take the same argument. `.Disabled` inverts it, so don't
+  rename `.Disabled(x)` to `.IsEnabled(x)` by search and replace: that compiles with the opposite
+  meaning.
+
+  | Removed | Use instead |
+  | --- | --- |
+  | `.Visible(x)` | `.IsVisible(x)` |
+  | `.Disabled()` / `.Disabled(x)` | `.IsEnabled(false)` / `.IsEnabled(!x)` |
+  | `.DisabledFocusable(x)` (Button) | `.IsDisabledFocusable(x)` |
+  | `.Selectable(x)` (TextBlock) | `.IsTextSelectionEnabled(x)` |
+  | `.ReadOnly(x)` (TextBox, RatingControl) | `.IsReadOnly(x)` |
+  | `.Editable(x)` (ComboBox) | `.IsEditable(x)` |
+  | `.Closable(x)` (InfoBar) | `.IsClosable(x)` |
+  | `.Active(x)` (ProgressRing) | `.IsActive(x)` |
+  | `.IsAddButtonVisible(x)`, `.ShowAddButton(x)` (TabView) | `.IsAddTabButtonVisible(x)` |
+  | `.LightDismiss(x)` (Popup) | `.IsLightDismissEnabled(x)` |
+  | `.AccessKeyDisplayRequested(h)` | `.OnAccessKeyDisplayRequested(h)` |
+
+- **The `--preview` and `--preview-list` devtools flags are removed (issue #1819).** They were
+  renamed before the first public preview, and every published package already accepts the new
+  names. Use `--devtools run [Component]` for `--preview [Component]` and `--devtools list
+  [file]` for `--preview-list [file]`. The other switches (`--vscode`, `--fps`, `--width`,
+  `--height`, `--x`, `--y`) work the same after `--devtools run`. An app started with
+  `--preview` now runs as a normal launch with no devtools. The
+  `DevtoolsCliOptions.UsedDeprecatedPreview` and `PreviewAndDevtoolsConflict` positional
+  parameters go with them, so update `Microsoft.UI.Reactor.Devtools` to the same version as
+  `Microsoft.UI.Reactor`. The VS Code extension no longer falls back to `--preview --vscode`
+  for pre-rename Reactor packages and no longer logs the `reactor_preview_launch` telemetry
+  event, and the docs screenshot pipeline launches doc apps with `--devtools run --vscode`.
+
+- **The taskbar shortcuts on `ReactorWindow` are removed, and `TaskbarItem` is the only taskbar
+  surface (issue #1819).** `window.Progress`, `window.Overlay`, `window.SetThumbnailToolbar(...)`
+  and `window.ClearThumbnailToolbar()` move to `window.TaskbarItem.Progress`,
+  `window.TaskbarItem.Overlay`, `window.TaskbarItem.SetThumbnailToolbar(...)` and
+  `window.TaskbarItem.ClearThumbnailToolbar()`. From a component, that's
+  `UseWindow()!.TaskbarItem`. Behavior is unchanged. Each feature is still allocated on first use,
+  thumbnail-toolbar clicks still reach `OnClick` on the UI thread, and the toolbar's icons and
+  click handlers are still released when the window is disposed.
+
+- **`ItemsHostOptions` is removed (spec 047, issue #1819).** The empty record was left over
+  from an experimental `ItemsHost` shape that was replaced before any preview shipped, and no
+  API accepts it. Code that only names the type should delete the reference.
+
 ### Fixed
+
+- **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
+  (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the
+  control of the element it wraps, and both can declare the same property. The wrapper applies last
+  at mount, so its value showed. But an update that changed only the inner value wrote it over the
+  wrapper's unchanged one: `Flyout(TextBlock(t).Width(100 → 200), …).Width(50)` went from 50 to
+  200. Removing the wrapper's value cleared the property instead of bringing back the inner one.
+  This applied to every property modifier, including brushes on a `Border`, whose descriptor writes
+  the modifier background itself. Now each layer skips the property fields a wrapper declares, a
+  wrapper never clears a field the inner element declares, and a field the wrapper drops is
+  written from the element underneath. An active interaction-state brush on the wrapper survives
+  an update that changes only the inner element. Inside a composite family such as `.Margin()`
+  with its inline edges, a wrapper's inline edge still lays over the target's margin, as at mount.
+  Handlers, callbacks, `.Ref()`, reference edges and
+  `.WithToolTip()` / `.WithFlyout()` / `.WithContextFlyout()` content still apply per layer.
+- **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
+  update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an
+  unrelated update switched to the record brush. Removing the modifier cleared the property even
+  while the record still declared a brush, and setting the record to `null` left the old brush in
+  place. A hover state now exits to whichever brush wins, and keeps showing while a removed
+  modifier hands the property to the record.
 
 - **Reusing a brush instance no longer leaves a hover brush on screen, or lets a `Border`'s record
   `Background` replace its `.Background(brush)` modifier (issue #1780).** The modifier apply arms
@@ -530,8 +692,8 @@ Conventions for contributors:
 - `.LayoutAnimation()` uses linear easing for position and optional size changes in
   non-spring mode (#1652).
 
-- **Unmount clears a `.Ref` declared on a keyed `Memo` or a `ModifiedElement` (issue #1659).** Those
-  layers mount no control of their own, so the ref points at the control their child mounted, and
+- **Unmount clears a `.Ref` declared on a keyed `Memo` (issue #1659).** A keyed Memo
+  mounts no control of its own, so the ref points at the control its child mounted, and
   unmount only cleared refs declared on that control's own element and its decorators. The ref kept
   pointing at the control after it left the tree, and after an unrelated element rented it from the
   pool. Unmount now clears every ref the reconciler pointed at the control, whichever layer declared
@@ -539,7 +701,7 @@ Conventions for contributors:
 
 - **An exit `.Transition()` declared on a keyed `Memo(key, …)` now plays when the Memo is removed or
   its key changes (issues #1663 and #1665).** The control used to leave the tree at once, while the
-  same exit declared on the element itself, or on the element a `ModifiedElement` wraps, kept it
+  same exit declared on the element itself kept it
   until the exit finished. A Memo that adds or drops its exit on a render that keeps its key is
   honoured too.
 

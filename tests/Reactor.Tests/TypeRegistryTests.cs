@@ -132,25 +132,6 @@ public class TypeRegistryTests
         Assert.Equal("item-1", el.Key);
     }
 
-    // ── ModifiedElement wrapping custom elements ───────────────────
-
-    [Fact]
-    public void ModifiedElement_Can_Wrap_Custom_Element()
-    {
-        var inner = new TestCustomElement("Wrapped");
-        var modified = new ModifiedElement(inner, new ElementModifiers { Margin = new Thickness(10) });
-        Assert.Equal(inner, modified.Inner);
-        Assert.Equal(new Thickness(10), modified.WrappedModifiers.Margin);
-    }
-
-    [Fact]
-    public void CanUpdate_Modified_Custom_Elements_Returns_True()
-    {
-        var reconciler = new Reconciler();
-        var a = new ModifiedElement(new TestCustomElement("A"), new ElementModifiers());
-        var b = new ModifiedElement(new TestCustomElement("B"), new ElementModifiers());
-        Assert.True(reconciler.CanUpdate(a, b));
-    }
 
     // ── UpdateChild / UnmountChild are public (compile-time) ──────
 
