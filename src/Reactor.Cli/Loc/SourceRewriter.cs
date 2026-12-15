@@ -25,7 +25,7 @@ internal static class SourceRewriter
         foreach (var fileGroup in byFile)
         {
             var filePath = fileGroup.Key;
-            var source = File.ReadAllText(filePath);
+            var source = SourceFileText.Read(filePath, out var encoding);
             var tree = CSharpSyntaxTree.ParseText(source, path: filePath);
             var root = tree.GetRoot();
 
@@ -52,7 +52,7 @@ internal static class SourceRewriter
             var updatedSource = sb.ToString();
             updatedSource = InsertUseIntlDeclarations(updatedSource, classesNeedingUseIntl);
 
-            File.WriteAllText(filePath, updatedSource);
+            SourceFileText.Write(filePath, updatedSource, encoding);
         }
 
         return totalRewritten;

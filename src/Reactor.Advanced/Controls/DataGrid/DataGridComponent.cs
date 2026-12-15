@@ -319,7 +319,11 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             Sort = state.Sorts.Count > 0 ? state.Sorts.ToList() : null,
             Filters = state.Filters.Count > 0 ? state.Filters.ToList() : null,
             SearchQuery = state.SearchQuery,
-        }, state.SortVersion, state.FilterVersion, state.SearchQuery ?? string.Empty);
+            // One culture for the whole query, so every page shares one order. Keyed on the
+            // source and the culture too, so swapping either re-captures it.
+            Culture = global::System.Globalization.CultureInfo.CurrentCulture,
+        }, state.SortVersion, state.FilterVersion, state.SearchQuery ?? string.Empty, source,
+           global::System.Globalization.CultureInfo.CurrentCulture);
 
         // Every sort, filter or search change fetches its rows again, so returning to an earlier
         // query never shows that query's pages from before a data change. The grid's pages share
@@ -911,7 +915,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 if (state.SearchQuery is not null && value is not null)
                 {
                     var valueStr = value.ToString() ?? "";
-                    if (valueStr.Contains(state.SearchQuery, StringComparison.OrdinalIgnoreCase))
+                    if (DataGridText.Contains(valueStr, state.SearchQuery))
                         cellContent = cellContent.Background(SystemAttentionBackground);
                 }
             }

@@ -682,6 +682,41 @@ Conventions for contributors:
 
 ### Fixed
 
+- **User text in any script survives Reactor's text paths, and search and sort follow the user's
+  culture (Global Readiness, GB18030).**
+  - `InputFormatter.MaxLength` no longer cuts a surrogate pair (emoji, CJK Extension B-G and other
+    GB18030 4-byte characters) or separates a character from its combining marks; a character whose
+    marks don't fit is dropped whole. `AllowOnly`/`DenyOnly` keep or drop a pair as a whole, and the
+    caret stays after the text it followed.
+  - `UpperCase`, `LowerCase` and `TitleCase` use `CultureInfo.CurrentCulture` casing instead of the
+    invariant culture, so Turkish `i` uppercases to `İ`. For codes that must stay ASCII, use
+    `InputFormatter.Custom(s => s.ToUpperInvariant(), s => s)`.
+  - `ListDataSource` search and its `Contains`/`StartsWith`/`EndsWith` filters, the DataGrid
+    client-side `Contains` filter and search highlight, and the `PropertyGrid` search match with the
+    current culture instead of `OrdinalIgnoreCase`: case-insensitive by its rules (Turkish `izm`
+    finds `İzmir`), and canonically equivalent text such as `é` and `e` + U+0301 matches. A query that
+    ends before a vowel sign or tone mark (`कित` in `किताब`) still matches. String sorts in
+    `ListDataSource` and the DataGrid use the current culture's collation (pinyin for `zh-CN`)
+    instead of the culture that was current when `Comparer.Default` was first used. A new
+    `DataRequest.Culture` carries the culture with a query, and the DataGrid sets it, so every
+    page of a sorted or searched grid (including pages a cache refetches) uses one culture even if
+    the app switches language mid-paging; `ListDataSource` uses it, falling back to the current
+    culture.
+    `LocaleProvider` doesn't change `CultureInfo.CurrentCulture`, and under `InvariantGlobalization`
+    all of this falls back to ordinal and invariant rules.
+  - `RtlHelper.IsRtlLocale` honours script subtags (`pa-Arab-PK`, `ku-Arab-IQ`, `ur-Aran-PK` and
+    `uz-Arab-AF` are RTL, `ha-Latn-NG` and `sd-Deva-IN` are LTR) and regions whose usual script
+    differs from the language's (`pa-PK`, `uz-AF`, `az-IR`, `ha-CM` and `ku-LB` are RTL, `sd-IN` is
+    LTR), knows `ckb`, `iw`, `ji`, `prs`, `pnb`, `mzn`, `nqo` and `arc`, and treats bare `ku` and `ha`
+    as LTR, matching CLDR's default Latin script for Kurmanji and Hausa.
+  - The default UIA name taken from a caption, the tray icon and thumbnail toolbar tooltips, the
+    accessibility-scanner and diagnostics value text, and `mur check` trace and telemetry fields no
+    longer end in half a surrogate pair or separate a letter from its combining marks.
+  - `mur loc extract` keeps a source file's byte order mark and encoding when it rewrites it. A file
+    with no byte order mark that isn't valid UTF-8 (saved in a legacy code page such as GBK) is
+    reported as an error, left untouched, and makes the command exit 1, instead of being decoded to
+    U+FFFD and written back.
+
 - **`DataGrid` fills in rows that scroll into view after a click or another state change, and shows
   its error template when the first page fails (issue #1819).** On the `UseDataSource` path, a page
   arriving after a scroll was skipped by the realized-row refresh once any earlier state change had

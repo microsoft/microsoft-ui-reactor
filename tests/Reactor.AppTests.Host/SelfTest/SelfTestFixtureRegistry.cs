@@ -2509,6 +2509,7 @@ internal static class SelfTestFixtureRegistry
         ("ControlledOptionalNumericFamily", static harness => new ControlledOptionalNumericFamilyFixture.Execution(harness)),
         ("ControlledOptionalDateTimeFamily", static harness => new ControlledOptionalDateTimeFamilyFixture.Execution(harness)),
         ("ControlledOptionalTextInputFamily", static harness => new ControlledOptionalTextInputFamilyFixture.Execution(harness)),
+        ("GlobalReadinessText", static harness => new GlobalReadinessTextFixture.Execution(harness)),
         ("OneWayClearValue", static harness => new OneWayClearValueFixture.Execution(harness)),
         ("ModifierFieldContract_BrushAndFont", static harness => new ModifierFieldContractFixture.Execution(harness)),
         ("ModifierMatrix_Layout", static harness => new ModifierMatrixFixtures.Execution(harness, "Layout")),

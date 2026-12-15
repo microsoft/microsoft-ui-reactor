@@ -86,7 +86,7 @@ public static class DataSourceResourceExtensions
     /// request's sort, filter and search.
     /// </summary>
     internal static object[] CreateDeps<T>(IDataSource<T> source, DataRequest request)
-        => new object[] { source, request.Sort ?? (object)"", request.Filters ?? (object)"", request.SearchQuery ?? "" };
+        => new object[] { source, request.Sort ?? (object)"", request.Filters ?? (object)"", request.SearchQuery ?? "", request.Culture ?? (object)"" };
 
     /// <summary>
     /// The continuation token for <paramref name="pageIndex"/> under the offset-as-string

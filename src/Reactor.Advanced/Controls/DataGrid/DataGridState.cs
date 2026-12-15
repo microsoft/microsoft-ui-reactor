@@ -2153,6 +2153,8 @@ public class DataGridState<T>
             Sort = _sorts.Count > 0 ? _sorts.ToList() : null,
             Filters = _filters.Count > 0 ? _filters.ToList() : null,
             SearchQuery = _searchQuery,
+            // One culture for the whole query, so every page shares one order.
+            Culture = global::System.Globalization.CultureInfo.CurrentCulture,
         };
 
         var firstPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

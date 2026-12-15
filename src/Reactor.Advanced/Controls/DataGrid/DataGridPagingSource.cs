@@ -29,6 +29,7 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
         IReadOnlyList<SortDescriptor>? Sort,
         IReadOnlyList<FilterDescriptor>? Filters,
         string? SearchQuery,
+        global::System.Globalization.CultureInfo? Culture,
         Task<T[]> Rows);
 
     public DataGridPagingSource(IDataSource<T> inner) => _inner = inner;
@@ -68,12 +69,12 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
             // for first. Later pages reuse that load, unless it failed or was cancelled.
             if (request.ContinuationToken is null
                 || _current is null
-                || !IsSameQuery(_current, request.Sort, request.Filters, request.SearchQuery)
+                || !IsSameQuery(_current, request.Sort, request.Filters, request.SearchQuery, request.Culture)
                 || _current.Rows.IsFaulted
                 || _current.Rows.IsCanceled)
             {
                 _current = new Materialized(
-                    request.Sort, request.Filters, request.SearchQuery,
+                    request.Sort, request.Filters, request.SearchQuery, request.Culture,
                     LoadAllAsync(request, cancellationToken));
             }
             materialized = _current;
@@ -112,13 +113,16 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
             Filters = serverFilter && request.Filters is { Count: > 0 } ? request.Filters : null,
             SearchQuery = serverSearch ? request.SearchQuery : null,
             Select = request.Select,
+            Culture = request.Culture,
         }, cancellationToken).ConfigureAwait(false);
 
+        // Filter and sort in the query's culture, not whatever is current after the await, so
+        // a language switch mid-fetch can't split the query.
         IReadOnlyList<T> rows = page.Items;
         if (!serverFilter && request.Filters is { Count: > 0 } filters)
-            rows = ApplyClientFilters(rows, filters);
+            rows = ApplyClientFilters(rows, filters, request.Culture);
         if (!serverSort && request.Sort is { Count: > 0 } sorts)
-            rows = ApplyClientSort(rows, sorts);
+            rows = ApplyClientSort(rows, sorts, request.Culture);
         return rows as T[] ?? rows.ToArray();
     }
 
@@ -126,10 +130,12 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
         Materialized m,
         IReadOnlyList<SortDescriptor>? sort,
         IReadOnlyList<FilterDescriptor>? filters,
-        string? searchQuery)
+        string? searchQuery,
+        global::System.Globalization.CultureInfo? culture)
         => SameList(m.Sort, sort)
             && SameList(m.Filters, filters)
-            && string.Equals(m.SearchQuery, searchQuery, StringComparison.Ordinal);
+            && string.Equals(m.SearchQuery, searchQuery, StringComparison.Ordinal)
+            && Equals(m.Culture, culture);
 
     private static bool SameList<TItem>(IReadOnlyList<TItem>? a, IReadOnlyList<TItem>? b)
     {
@@ -148,10 +154,11 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
 #pragma warning disable IL2090 // Generic type parameter flows through without DynamicallyAccessedMembers annotation
     [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2090",
         Justification = "DataGrid client-side sort reflects over T's public properties by name. Reflection over T (AutoColumns / client sort+filter) is AOT-broken and skip-listed (docs/aot-support.md, issue #70); explicit Column<T,V>() definitions are the AOT path. UnconditionalSuppressMessage (not just #pragma) so ILC honors it at consumer publish.")]
-    internal static IReadOnlyList<T> ApplyClientSort(IReadOnlyList<T> items, IReadOnlyList<SortDescriptor> sorts)
+    internal static IReadOnlyList<T> ApplyClientSort(IReadOnlyList<T> items, IReadOnlyList<SortDescriptor> sorts, global::System.Globalization.CultureInfo? culture = null)
     {
         if (sorts.Count == 0 || items.Count == 0) return items;
 
+        var comparer = DataGridText.SortComparer(culture);
         IOrderedEnumerable<T>? ordered = null;
         foreach (var sort in sorts)
         {
@@ -161,14 +168,14 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
             if (ordered is null)
             {
                 ordered = sort.Direction == SortDirection.Ascending
-                    ? items.OrderBy(x => prop.GetValue(x))
-                    : items.OrderByDescending(x => prop.GetValue(x));
+                    ? items.OrderBy(x => prop.GetValue(x), comparer)
+                    : items.OrderByDescending(x => prop.GetValue(x), comparer);
             }
             else
             {
                 ordered = sort.Direction == SortDirection.Ascending
-                    ? ordered.ThenBy(x => prop.GetValue(x))
-                    : ordered.ThenByDescending(x => prop.GetValue(x));
+                    ? ordered.ThenBy(x => prop.GetValue(x), comparer)
+                    : ordered.ThenByDescending(x => prop.GetValue(x), comparer);
             }
         }
 
@@ -177,7 +184,7 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
 
     [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2090",
         Justification = "DataGrid client-side filter reflects over T's public properties by name. Reflection over T (AutoColumns / client sort+filter) is AOT-broken and skip-listed (docs/aot-support.md, issue #70); explicit Column<T,V>() definitions are the AOT path. UnconditionalSuppressMessage (not just #pragma) so ILC honors it at consumer publish.")]
-    internal static IReadOnlyList<T> ApplyClientFilters(IReadOnlyList<T> items, IReadOnlyList<FilterDescriptor> filters)
+    internal static IReadOnlyList<T> ApplyClientFilters(IReadOnlyList<T> items, IReadOnlyList<FilterDescriptor> filters, global::System.Globalization.CultureInfo? culture = null)
     {
         if (filters.Count == 0 || items.Count == 0) return items;
 
@@ -191,9 +198,10 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
             {
                 FilterOperator.Equals => query.Where(x => Equals(prop.GetValue(x), filter.Value)),
                 FilterOperator.NotEquals => query.Where(x => !Equals(prop.GetValue(x), filter.Value)),
-                FilterOperator.Contains => query.Where(x => prop.GetValue(x)?.ToString()?.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) == true),
-                FilterOperator.GreaterThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value) > 0),
-                FilterOperator.LessThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value) < 0),
+                FilterOperator.Contains => query.Where(x => prop.GetValue(x)?.ToString() is { } s
+                    && DataGridText.Contains(s, filter.Value?.ToString() ?? "", culture)),
+                FilterOperator.GreaterThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value, culture) > 0),
+                FilterOperator.LessThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value, culture) < 0),
                 FilterOperator.IsNull => query.Where(x => prop.GetValue(x) is null),
                 FilterOperator.IsNotNull => query.Where(x => prop.GetValue(x) is not null),
                 _ => query,
@@ -204,8 +212,10 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
     }
 #pragma warning restore IL2090
 
-    private static int SafeCompare(object? a, object? b)
+    private static int SafeCompare(object? a, object? b, global::System.Globalization.CultureInfo? culture)
     {
+        if (a is string sa && b is string sb)
+            return (culture ?? global::System.Globalization.CultureInfo.CurrentCulture).CompareInfo.Compare(sa, sb);
         if (a is IComparable ca && b is not null)
         {
             try { return ca.CompareTo(Convert.ChangeType(b, a.GetType())); }
