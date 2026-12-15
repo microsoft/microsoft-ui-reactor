@@ -1,6 +1,7 @@
 using System.Diagnostics;
-using System.Xml;
-using System.Xml.Linq;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Windows.Data.Xml.Dom;
 
 namespace Microsoft.UI.Reactor.Localization;
 
@@ -108,25 +109,46 @@ public sealed class ReswResourceProvider : IStringResourceProvider
     /// unified or if the .resw format handling needs to diverge (e.g., supporting
     /// comments or metadata at runtime).
     /// </summary>
+    /// <remarks>
+    /// Uses the OS XML parser rather than System.Xml: any <c>XmlReaderSettings</c> use roots
+    /// <c>XmlUrlResolver</c> and with it HttpClient and SslStream, which would land in every
+    /// trimmed app because the built-in strings read <c>Reactor.resw</c>. The parser gets the
+    /// raw bytes, so it honours a BOM or the declared encoding. DTDs are refused and nothing
+    /// external is resolved.
+    /// </remarks>
     private static Dictionary<string, string>? ParseReswFile(string path)
     {
         try
         {
-            var doc = XDocument.Load(path);
+            var doc = new XmlDocument();
+            doc.LoadXmlFromBuffer(File.ReadAllBytes(path).AsBuffer(), new XmlLoadSettings
+            {
+                ProhibitDtd = true,
+                ResolveExternals = false,
+                ValidateOnParse = false,
+                ElementContentWhiteSpace = true,
+            });
             var entries = new Dictionary<string, string>(StringComparer.Ordinal);
 
-            foreach (var data in doc.Descendants("data"))
+            foreach (var node in doc.GetElementsByTagName("data"))
             {
-                var name = data.Attribute("name")?.Value;
-                if (name is null) continue;
+                if (node is not XmlElement data || data.GetAttributeNode("name") is not { } nameAttr) continue;
 
-                var value = data.Element("value")?.Value ?? "";
-                entries[name] = value;
+                var value = "";
+                foreach (var child in data.ChildNodes)
+                {
+                    if (child is XmlElement { TagName: "value" } valueElement)
+                    {
+                        value = valueElement.InnerText;
+                        break;
+                    }
+                }
+                entries[nameAttr.Value] = value;
             }
 
             return entries;
         }
-        catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is COMException or ArgumentException or IOException or UnauthorizedAccessException)
         {
             Debug.WriteLine($"[Reactor.Intl] Failed to parse .resw file '{path}': {ex.Message}");
             return null;
