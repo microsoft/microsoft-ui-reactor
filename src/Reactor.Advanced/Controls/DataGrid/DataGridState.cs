@@ -1,5 +1,6 @@
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Data;
+using Microsoft.UI.Reactor.Hooks;
 using Microsoft.UI.Reactor.Controls.Validation;
 
 namespace Microsoft.UI.Reactor.Controls;
@@ -13,9 +14,11 @@ public class DataGridState<T>
 {
     /// <summary>
     /// Hard cap on the page size used for the client-fallback "load all
-    /// rows" path. Apps mounting against a non-server-capable source that
-    /// expect more rows should configure their backing store accordingly.
-    /// TASK-097.
+    /// rows" path: a source without <see cref="DataSourceCapabilities.ServerSort"/> or
+    /// <see cref="DataSourceCapabilities.ServerFilter"/> has its rows loaded in one request
+    /// of at most this many rows while a sort or filter it can't run is active, and sorted or
+    /// filtered in memory. Apps mounting against such a source that expect more rows should
+    /// configure their backing store accordingly. TASK-097.
     /// </summary>
     public static int MaxClientFallbackPageSize { get; set; } = 100_000;
 
@@ -26,10 +29,9 @@ public class DataGridState<T>
     //                 state ⇒ effectively reactive via remount. (Two distinct sources that hash to
     //                 the same value would not remount, but that is the general WithKey contract.)
     //  • _selectionMode — reactive: reconciled from the prop each render via SetSelectionMode.
-    //  • _blockSize — captured once by design: it only sizes the initial DataPageCache; re-deriving
-    //                 it (from RowHeight) would rebuild the cache and discard already-loaded rows.
-    //                 The hook-paging path (UseHookBasedPaging) reads the same value via BlockSize
-    //                 for its UseDataSource page size, which UseDataSource latches for its lifetime.
+    //  • _blockSize — captured once by design: it is the page size of the grid's UseDataSource
+    //                 hook, which UseDataSource latches for its lifetime, so re-deriving it (from
+    //                 RowHeight) could never take effect.
     //  • _columns   — the visible grid (header/layout/cells) consumes the component's fresh columns
     //                 arg each render, so what is on screen reacts to prop column changes. The
     //                 internal _columns list below (and _columnIndexByName) additionally backs
@@ -42,9 +44,9 @@ public class DataGridState<T>
     private readonly int _blockSize;
 
     /// <summary>
-    /// Effective mount-time page/block size: the constructor's <c>blockSize</c>, or the
-    /// <see cref="DataPageCache{T}"/> default (50) when it was 0. Shared by the legacy cache
-    /// and the hook-paging path so both use the same size.
+    /// Effective mount-time page size: the constructor's <c>blockSize</c>, or 50 when it was 0.
+    /// The page size of both the rendered grid's <c>UseDataSource</c> hook and
+    /// <see cref="LoadDataAsync"/>, and the prefetch margin of <see cref="EnsureRangeLoaded"/>.
     /// </summary>
     internal int BlockSize => _blockSize > 0 ? _blockSize : 50;
 
@@ -380,47 +382,78 @@ public class DataGridState<T>
     public IReadOnlySet<string> HiddenColumns => _hiddenColumns;
 
     // ── Data state ───────────────────────────────────────────────
+    //
+    // Rows come from one InfiniteResource<T>. A rendered DataGrid attaches the resource its
+    // UseDataSource hook owns (SetHookResource); a state driven without a renderer gets one from
+    // LoadDataAsync, which drives it with the same hook state UseDataSource uses. Either way
+    // pages are fetched through _pagingSource, which adds the client-side sort/filter fallback.
 
-    private List<T> _loadedItems = new();
-    private string[] _rowKeyCache = Array.Empty<string>();
-    private int? _totalCount;
-    private bool _isLoading;
+    private readonly DataGridPagingSource<T> _pagingSource;
 
-    // ── Incremental paging (Phase 4) ─────────────────────────────
-    private DataPageCache<T>? _cache;
+    // Committed edits, by row index, laid over the resource's rows until the next reload.
     private readonly Dictionary<int, T> _mutations = new();
     private readonly Dictionary<int, string> _keyOverrides = new();
 
-    // ── Hook-based paging (Phase 3 migration, feature-flagged) ───
-    // When set, data accessors read from this resource instead of the legacy _cache /
-    // _loadedItems fields. Populated by DataGridComponent under ReactorFeatureFlags.UseHookBasedPaging.
-    // The resource is owned by the UseInfiniteResource hook slot — DataGridState neither
-    // disposes it nor drives its fetches directly.
     private InfiniteResource<T>? _hookResource;
 
-    /// <summary>The hook-owned <see cref="InfiniteResource{T}"/> when running under
-    /// <c>ReactorFeatureFlags.UseHookBasedPaging</c>, or null in legacy mode.</summary>
-    public InfiniteResource<T>? HookResource => _hookResource;
+    /// <summary>
+    /// The most pages the grid keeps loaded, rendered or not; scrolling further drops the least
+    /// recently used, and they load again when scrolled back into view. A rendered grid's page
+    /// covers a 2160px-tall viewport, so this holds far more than the visible rows and their
+    /// prefetch. The removed DataPageCache kept the same 20 blocks.
+    /// </summary>
+    internal const int MaxLoadedPages = 20;
+
+    // Non-null while LoadDataAsync, rather than a renderer, drives _hookResource, with the
+    // task that LoadDataAsync call is waiting on.
+    private DetachedDataSourceResource<T>? _headlessLoader;
+    private TaskCompletionSource? _headlessFirstPage;
 
     /// <summary>
-    /// Attach (or replace) the hook-owned <see cref="InfiniteResource{T}"/> backing this
-    /// grid's data. When attached, the legacy <see cref="DataPageCache{T}"/> path is
-    /// bypassed — <see cref="ItemCount"/>, <see cref="GetItemAt"/>, <see cref="GetRowKeyAt"/>,
-    /// and <see cref="EnsureRangeLoaded"/> read from the resource.
+    /// The source the grid pages through: the constructor's source, plus the client-side sort and
+    /// filter fallback for what it can't do server-side. <see cref="DataGridComponent{T}"/> hands
+    /// it to <c>UseDataSource</c>.
     /// </summary>
-    /// <remarks>
-    /// Pass <c>null</c> to detach. Deps-change in the hook creates a new resource; call
-    /// this each render so the latest reference is used. Re-attaching the same reference
-    /// is a no-op.
-    /// </remarks>
-    public void SetHookResource(InfiniteResource<T>? resource)
+    internal IDataSource<T> PagingSource => _pagingSource;
+
+    /// <summary>
+    /// The <see cref="InfiniteResource{T}"/> the rows come from, loaded by
+    /// <see cref="LoadDataAsync"/>: its load state, total count and pages. Null until a load has
+    /// started.
+    /// </summary>
+    public InfiniteResource<T>? RowsResource => _hookResource;
+
+    /// <summary>
+    /// Attach (or replace) the resource a rendered DataGrid's <c>UseDataSource</c> hook owns.
+    /// <see cref="DataGridComponent{T}"/> calls this every render; a deps change in the hook
+    /// creates a new resource. Re-attaching the same reference is a no-op, and attaching a
+    /// different one stops a load <see cref="LoadDataAsync"/> started. Pass <c>null</c> to detach.
+    /// </summary>
+    internal void SetHookResource(InfiniteResource<T>? resource)
+    {
+        if (ReferenceEquals(_hookResource, resource)) return;
+        StopHeadlessLoader();
+        AttachResource(resource);
+    }
+
+    private void AttachResource(InfiniteResource<T>? resource)
     {
         if (ReferenceEquals(_hookResource, resource)) return;
         _hookResource = resource;
-        // Deps change invalidated the old resource and reset the mutation overlay — any
-        // carried-over row edits would now point at rows that no longer exist.
+        // A new resource is a reload: any carried-over row edits would now point at rows that
+        // no longer exist.
         _mutations.Clear();
         _keyOverrides.Clear();
+    }
+
+    private void StopHeadlessLoader()
+    {
+        _headlessLoader?.Dispose();
+        _headlessLoader = null;
+        // A load that something else replaced completes rather than waiting forever: the
+        // state has moved on, which is what its caller was waiting for.
+        _headlessFirstPage?.TrySetResult();
+        _headlessFirstPage = null;
     }
 
     /// <summary>
@@ -452,154 +485,101 @@ public class DataGridState<T>
     public Action<RowKey, T, T?>? CommitDispatcher { get; set; }
 
     /// <summary>
-    /// Currently loaded items. In paged mode, returns items from all loaded cache blocks
-    /// plus any mutations overlay. Prefer GetItemAt for index-based access.
+    /// Currently loaded items, with committed edits applied. Rows whose page hasn't loaded are
+    /// skipped. Prefer GetItemAt for index-based access.
     /// </summary>
     public IReadOnlyList<T> LoadedItems
     {
         get
         {
-            if (_hookResource is not null)
-            {
-                // Hook-based paging: flatten the resource's sparse Items into loaded rows.
-                var items = _hookResource.Items;
-                var result = new List<T>();
-                for (int i = 0; i < items.Count; i++)
-                {
-                    if (_mutations.TryGetValue(i, out var mutated))
-                    {
-                        result.Add(mutated);
-                        continue;
-                    }
-                    var it = items[i];
-                    if (it is not null) result.Add(it);
-                }
-                return result;
-            }
-
-            if (_cache is null) return _loadedItems;
-
-            // Materialize items from loaded cache blocks + mutations.
-            var total = _cache.TotalCount ?? 0;
-            var blockSize = _cache.BlockSize;
-            var cacheResult = new List<T>();
-            var blockCount = (total + blockSize - 1) / blockSize;
-            for (int b = 0; b < blockCount; b++)
-            {
-                if (!_cache.IsLoaded(b * blockSize)) continue;
-                var block = _cache.GetBlock(b);
-                if (block.Status != BlockStatus.Loaded) continue;
-                for (int i = 0; i < block.Items.Count; i++)
-                {
-                    var rowIndex = b * blockSize + i;
-                    if (_mutations.TryGetValue(rowIndex, out var mutated))
-                        cacheResult.Add(mutated);
-                    else
-                        cacheResult.Add(block.Items[i]);
-                }
-            }
-            return cacheResult;
+            if (_hookResource is null) return Array.Empty<T>();
+            var result = new List<T>();
+            foreach (var (index, item) in _hookResource.LoadedRows())
+                result.Add(_mutations.TryGetValue(index, out var mutated) ? mutated : item);
+            return result;
         }
     }
 
-    /// <summary>Pre-computed row key strings (legacy — prefer GetRowKeyAt for paginated access).</summary>
-    public string[] RowKeyCache => _rowKeyCache;
+    /// <summary>Total item count reported by the data source, or null until it reports one.</summary>
+    public int? TotalCount => _hookResource?.TotalCount;
 
-    /// <summary>Total item count from the data source.</summary>
-    public int? TotalCount => _hookResource is not null
-        ? _hookResource.TotalCount
-        : _totalCount;
-
-    /// <summary>Whether data is currently being fetched.</summary>
-    public bool IsLoading => _hookResource is not null
-        ? _hookResource.LoadState is LoadState.Loading && _hookResource.TotalCount is null
-        : _isLoading;
+    /// <summary>Whether the first page of data is being fetched.</summary>
+    public bool IsLoading => _hookResource is { } resource
+        && resource.LoadState is LoadState.Loading
+        && resource.TotalCount is null;
 
     /// <summary>
-    /// Total number of items in the data set. In paged mode, this is the total count
-    /// from the data source (even if not all pages are loaded yet). The VirtualList
-    /// uses this for the full scrollbar extent. Unloaded items render as placeholders.
+    /// Total number of items in the data set: the total count from the data source, even if not
+    /// all pages are loaded yet. The VirtualList uses this for the full scrollbar extent. Unloaded
+    /// items render as placeholders.
     /// </summary>
     public int ItemCount
     {
         get
         {
-            if (_hookResource is not null)
-            {
-                // Stable count across load transitions. Before the first page completes,
-                // TotalCount is null — report 0 so the grid shows the loading template
-                // instead of a placeholder-only list whose count will jump on completion.
-                // ItemsRepeater doesn't reliably re-realize across a big expansion like
-                // 60 → 250 000, which otherwise leaves the data area blank.
-                if (_hookResource.TotalCount is { } total) return total;
-                if (_hookResource.LoadState is LoadState.Loading) return 0;
-                return _hookResource.Items.Count;
-            }
-            return _cache?.TotalCount ?? _loadedItems.Count;
+            var resource = _hookResource;
+            if (resource is null) return 0;
+            // Stable count across load transitions. Before the first page completes,
+            // TotalCount is null — report 0 so the grid shows the loading template
+            // instead of a placeholder-only list whose count will jump on completion.
+            // ItemsRepeater doesn't reliably re-realize across a big expansion like
+            // 60 → 250 000, which otherwise leaves the data area blank.
+            if (resource.TotalCount is { } total) return total;
+            if (resource.LoadState is LoadState.Loading) return 0;
+            // No total: count up to the last loaded row. The resource's view also spans pages
+            // still in flight, which the grid would otherwise show as placeholder rows it never
+            // fills, since without a total it doesn't request past the rows it has.
+            var count = resource.Items.Count;
+            while (count > 0 && !resource.IsRowLoaded(count - 1) && !_mutations.ContainsKey(count - 1))
+                count--;
+            return count;
         }
     }
 
-    /// <summary>The underlying page cache, or null if using legacy eager loading.</summary>
-    public DataPageCache<T>? PageCache => _cache;
-
     /// <summary>
-    /// Request that blocks covering the given row range be loaded.
-    /// Prefetches one block before and one block after the visible range
-    /// so that small scrolls don't hit loading placeholders.
+    /// Request that the pages covering the given row range be loaded. Prefetches one page
+    /// (the constructor's <c>blockSize</c> rows, or 50) before and after the range so that
+    /// small scrolls don't hit loading placeholders. Pages load in the background; watch
+    /// <see cref="StateChanged"/> for them to land.
     /// </summary>
     public void EnsureRangeLoaded(int firstRow, int lastRow)
     {
-        if (_hookResource is not null)
+        var resource = _hookResource;
+        if (resource is null) return;
+        var total = resource.TotalCount ?? resource.Items.Count;
+        if (total == 0) return;
+
+        var blockSize = BlockSize;
+        var startRow = Math.Max(0, firstRow - blockSize);
+        var endRow = Math.Min(lastRow + blockSize, total - 1);
+        if (endRow < startRow) return;
+
+        // Always ask, even for loaded rows: the resource skips loaded and in-flight pages, and
+        // marks the ones in view as recently used so MaxLoadedPages evicts others first.
+        resource.EnsureRange(startRow, endRow);
+    }
+
+    private static bool AreRowsLoaded(InfiniteResource<T> resource, int firstRow, int lastRow)
+    {
+        if (lastRow >= resource.Items.Count) return false;
+        for (int i = firstRow; i <= lastRow; i++)
         {
-            // Resource tracks page size internally; it dedups already-loaded / in-flight pages.
-            // Mirror the legacy prefetch-one-block-each-direction behaviour by widening the range.
-            var total = _hookResource.TotalCount ?? _hookResource.Items.Count;
-            if (total == 0) return;
-            const int prefetch = 50; // conservative prefetch; resource coalesces per-page.
-            var startRow = Math.Max(0, firstRow - prefetch);
-            var endRow = Math.Min(lastRow + prefetch, total - 1);
-            _hookResource.EnsureRange(startRow, endRow);
-            return;
+            if (!resource.IsRowLoaded(i)) return false;
         }
-
-        if (_cache is null) return;
-        var blockSize = _cache.BlockSize;
-        var total2 = _cache.TotalCount ?? 0;
-        if (total2 == 0) return;
-
-        // Expand range by one block in each direction for smooth scrolling
-        var startRow2 = Math.Max(0, firstRow - blockSize);
-        var endRow2 = Math.Min(lastRow + blockSize, total2 - 1);
-
-        for (int b = startRow2 / blockSize; b <= endRow2 / blockSize; b++)
-        {
-            if (!_cache.IsLoaded(b * blockSize))
-                _cache.RequestBlock(b);
-        }
+        return true;
     }
 
     /// <summary>
-    /// Get the item at a specific row index. Returns default(T) if the item's
-    /// block hasn't been loaded yet. Does not trigger fetches — ItemCount is
-    /// bounded to loaded items, so indices within range are always available.
+    /// Get the item at a specific row index, with committed edits applied. Returns default(T)
+    /// if the item's page hasn't been loaded yet. Does not trigger fetches.
     /// </summary>
     public T? GetItemAt(int index)
     {
-        if (_hookResource is not null)
-        {
-            if (_mutations.TryGetValue(index, out var mutated))
-                return mutated;
-            if (index < 0 || index >= _hookResource.Items.Count) return default;
-            return _hookResource.Items[index];
-        }
-        if (_cache is not null)
-        {
-            if (_mutations.TryGetValue(index, out var mutated))
-                return mutated;
-            return _cache.PeekItem(index);
-        }
-        if ((uint)index >= (uint)_loadedItems.Count) return default;
-        return _loadedItems[index];
+        if (_mutations.TryGetValue(index, out var mutated))
+            return mutated;
+        var resource = _hookResource;
+        if (resource is null || !resource.IsRowLoaded(index)) return default;
+        return resource.Items[index];
     }
 
     /// <summary>
@@ -608,39 +588,32 @@ public class DataGridState<T>
     /// </summary>
     public string? GetRowKeyAt(int index)
     {
-        if (_hookResource is not null)
+        if (_keyOverrides.TryGetValue(index, out var overridden))
+            return overridden;
+        var resource = _hookResource;
+        if (resource is null || !resource.IsRowLoaded(index)) return null;
+        var item = resource.Items[index];
+        if (item is null) return null;
+        return _source.GetRowKey(item).Value;
+    }
+
+    /// <summary>Whether any row is loaded or edited.</summary>
+    internal bool HasLoadedRows
+    {
+        get
         {
-            if (_keyOverrides.TryGetValue(index, out var overridden))
-                return overridden;
-            if (index < 0 || index >= _hookResource.Items.Count) return null;
-            var item = _hookResource.Items[index];
-            if (item is null) return null;
-            return _source.GetRowKey(item).Value;
+            if (_mutations.Count > 0) return true;
+            if (_hookResource is null) return false;
+            using var rows = _hookResource.LoadedRows().GetEnumerator();
+            return rows.MoveNext();
         }
-        if (_cache is not null)
-        {
-            if (_keyOverrides.TryGetValue(index, out var overridden))
-                return overridden;
-            var item = _cache.PeekItem(index);
-            if (item is null) return null;
-            return _source.GetRowKey(item).Value;
-        }
-        if ((uint)index >= (uint)_rowKeyCache.Length) return null;
-        return _rowKeyCache[index];
     }
 
     /// <summary>Whether the item at a specific row index is loaded.</summary>
     public bool IsItemLoaded(int index)
     {
-        if (_hookResource is not null)
-        {
-            if (_mutations.ContainsKey(index)) return true;
-            if (index < 0 || index >= _hookResource.Items.Count) return false;
-            return _hookResource.Items[index] is not null;
-        }
-        if (_cache is not null)
-            return _mutations.ContainsKey(index) || _cache.IsLoaded(index);
-        return (uint)index < (uint)_loadedItems.Count;
+        if (_mutations.ContainsKey(index)) return true;
+        return _hookResource?.IsRowLoaded(index) == true;
     }
 
     /// <summary>Fires when state changes requiring a re-render.</summary>
@@ -672,12 +645,13 @@ public class DataGridState<T>
     /// <param name="columns">Column descriptors defining accessor + editor + renderer per column.</param>
     /// <param name="selectionMode">Single-row, multi-row, or no selection.</param>
     /// <param name="blockSize">
-    /// Page cache block size. When 0 (default), the cache uses its built-in default (50).
-    /// Pass a viewport-derived value to ensure the first block fills the screen.
+    /// Page size for loading rows. When 0 (default), 50 rows per page.
+    /// Pass a viewport-derived value to ensure the first page fills the screen.
     /// </param>
     public DataGridState(IDataSource<T> source, IReadOnlyList<FieldDescriptor> columns, SelectionMode selectionMode, int blockSize = 0)
     {
         _source = source;
+        _pagingSource = new DataGridPagingSource<T>(source);
         _columns = new List<FieldDescriptor>(columns);
         _selectionMode = selectionMode;
         _blockSize = blockSize;
@@ -885,16 +859,17 @@ public class DataGridState<T>
         }
 
         // Multiple selection mode. For range (shift) selection we need an ordering: prefer the
-        // explicit visibleOrder, otherwise fall back to the internal row-key cache. The cache
-        // fallback scans by index (SelectRangeByKeyCache) instead of materializing the entire
-        // _rowKeyCache into a List<RowKey> — that materialization boxed/allocated one RowKey per
-        // row (100k+ on large client-fallback loads) on every click, not just shift-clicks.
-        if (shiftKey && AnchorKey is not null && (visibleOrder is not null || _rowKeyCache.Length > 0))
+        // explicit visibleOrder, otherwise the grid's own row order — known once every row is
+        // loaded, as it always is for a source served through the client sort/filter fallback,
+        // whose rows load all at once. While rows are still to load, a shift-click acts as a
+        // plain click.
+        if (shiftKey && AnchorKey is not null && visibleOrder is not null)
         {
-            if (visibleOrder is not null)
-                SelectRange(AnchorKey.Value, key, visibleOrder);
-            else
-                SelectRangeByKeyCache(AnchorKey.Value, key);
+            SelectRange(AnchorKey.Value, key, visibleOrder);
+        }
+        else if (shiftKey && AnchorKey is not null && AreAllRowsLoaded())
+        {
+            SelectRangeByRowOrder(AnchorKey.Value, key);
         }
         else if (ctrlKey)
         {
@@ -938,24 +913,22 @@ public class DataGridState<T>
         StateChanged?.Invoke();
     }
 
-    // Range-select against the internal _rowKeyCache (string[]) without materializing a
-    // List<RowKey>. Behaviourally identical to SelectRange(from, to, _rowKeyCache.Select(k =>
-    // new RowKey(k)).ToList()): RowKey is a record struct whose equality is its ordinal Value
-    // string, so comparing cache strings is the same as comparing the constructed RowKeys, and
-    // last-occurrence-wins matches SelectRange's loop. No-ops (no version bump) when either key
-    // is absent, exactly as SelectRange does.
-    private void SelectRangeByKeyCache(RowKey from, RowKey to)
+    // Whether every row of the data set is loaded, so the grid knows its full row order.
+    private bool AreAllRowsLoaded()
     {
-        var fromValue = from.Value;
-        var toValue = to.Value;
-        var fromIndex = -1;
-        var toIndex = -1;
-        for (int i = 0; i < _rowKeyCache.Length; i++)
-        {
-            if (_rowKeyCache[i] == fromValue) fromIndex = i;
-            if (_rowKeyCache[i] == toValue) toIndex = i;
-        }
+        var resource = _hookResource;
+        var count = ItemCount;
+        return resource is not null && count > 0 && AreRowsLoaded(resource, 0, count - 1);
+    }
 
+    // Range-select in the grid's row order, reading keys by index (GetRowKeyAt) rather than
+    // materializing a List<RowKey>, which would box one RowKey per row on every shift-click.
+    // Behaviourally identical to SelectRange over that order: no-ops (no version bump) when
+    // either key is absent.
+    private void SelectRangeByRowOrder(RowKey from, RowKey to)
+    {
+        var fromIndex = GetRowIndex(from);
+        var toIndex = GetRowIndex(to);
         if (fromIndex < 0 || toIndex < 0) return;
 
         var start = Math.Min(fromIndex, toIndex);
@@ -963,7 +936,7 @@ public class DataGridState<T>
 
         _selectedKeys.Clear();
         for (int i = start; i <= end; i++)
-            _selectedKeys.Add(new RowKey(_rowKeyCache[i]));
+            _selectedKeys.Add(new RowKey(GetRowKeyAt(i)!));
 
         _selectionVersion++;
         StateChanged?.Invoke();
@@ -1669,66 +1642,30 @@ public class DataGridState<T>
 
     /// <summary>
     /// Get the row index for a given row key, or -1 if not found.
-    /// Searches the key cache (legacy mode) or scans loaded cache blocks (paged mode).
+    /// Searches committed edits, then the loaded rows.
     /// </summary>
     public int GetRowIndex(RowKey key)
     {
         var keyStr = key.Value;
 
-        if (_hookResource is not null)
+        // Mutation overlay first.
+        foreach (var (idx, item) in _mutations)
         {
-            // Mutation overlay first.
-            foreach (var (idx, item) in _mutations)
-            {
-                if (_source.GetRowKey(item).Value == keyStr) return idx;
-            }
-            foreach (var (idx, k) in _keyOverrides)
-            {
-                if (k == keyStr) return idx;
-            }
-            var items = _hookResource.Items;
-            for (int i = 0; i < items.Count; i++)
-            {
-                if (_mutations.ContainsKey(i)) continue;
-                var it = items[i];
-                if (it is null) continue;
-                if (_source.GetRowKey(it).Value == keyStr) return i;
-            }
-            return -1;
+            if (_source.GetRowKey(item).Value == keyStr) return idx;
+        }
+        foreach (var (idx, k) in _keyOverrides)
+        {
+            if (k == keyStr) return idx;
         }
 
-        if (_cache is not null)
+        var resource = _hookResource;
+        if (resource is null) return -1;
+        foreach (var (index, item) in resource.LoadedRows())
         {
-            // Check mutation overlay first
-            foreach (var (idx, item) in _mutations)
-            {
-                if (_source.GetRowKey(item).Value == keyStr) return idx;
-            }
-            // Check key overrides
-            foreach (var (idx, k) in _keyOverrides)
-            {
-                if (k == keyStr) return idx;
-            }
-            // Scan loaded cache blocks
-            var total = _cache.TotalCount ?? 0;
-            var blockSize = _cache.BlockSize;
-            for (int b = 0; b * blockSize < total; b++)
-            {
-                if (!_cache.IsLoaded(b * blockSize)) continue;
-                var block = _cache.GetBlock(b);
-                if (block.Status != BlockStatus.Loaded) continue;
-                for (int i = 0; i < block.Items.Count; i++)
-                {
-                    var rowIndex = b * blockSize + i;
-                    if (_mutations.ContainsKey(rowIndex)) continue; // already checked
-                    if (_source.GetRowKey(block.Items[i]).Value == keyStr) return rowIndex;
-                }
-            }
-            return -1;
+            if (_mutations.ContainsKey(index)) continue;
+            if (item is null) continue;
+            if (_source.GetRowKey(item).Value == keyStr) return index;
         }
-
-        for (int i = 0; i < _rowKeyCache.Length; i++)
-            if (_rowKeyCache[i] == keyStr) return i;
         return -1;
     }
 
@@ -1841,16 +1778,8 @@ public class DataGridState<T>
         var newItem = (T)newOwner;
 
         // Update in-memory state
-        if (_cache is not null || _hookResource is not null)
-        {
-            _mutations[rowIndex] = newItem;
-            _keyOverrides[rowIndex] = _source.GetRowKey(newItem).Value;
-        }
-        else
-        {
-            _loadedItems[rowIndex] = newItem;
-            _rowKeyCache[rowIndex] = _source.GetRowKey(newItem).Value;
-        }
+        _mutations[rowIndex] = newItem;
+        _keyOverrides[rowIndex] = _source.GetRowKey(newItem).Value;
 
         // Clear editing state
         var savedKey = rowKey;
@@ -2039,16 +1968,8 @@ public class DataGridState<T>
         }
 
         // Update in-memory state
-        if (_cache is not null || _hookResource is not null)
-        {
-            _mutations[rowIndex] = current;
-            _keyOverrides[rowIndex] = _source.GetRowKey(current).Value;
-        }
-        else
-        {
-            _loadedItems[rowIndex] = current;
-            _rowKeyCache[rowIndex] = _source.GetRowKey(current).Value;
-        }
+        _mutations[rowIndex] = current;
+        _keyOverrides[rowIndex] = _source.GetRowKey(current).Value;
 
         // Clear row editing state
         var savedKey = rowKey;
@@ -2125,16 +2046,8 @@ public class DataGridState<T>
             var rowIndex = GetRowIndex(key);
             if (rowIndex >= 0)
             {
-                if (_cache is not null || _hookResource is not null)
-                {
-                    _mutations[rowIndex] = original;
-                    _keyOverrides[rowIndex] = _source.GetRowKey(original).Value;
-                }
-                else
-                {
-                    _loadedItems[rowIndex] = original;
-                    _rowKeyCache[rowIndex] = _source.GetRowKey(original).Value;
-                }
+                _mutations[rowIndex] = original;
+                _keyOverrides[rowIndex] = _source.GetRowKey(original).Value;
             }
             _pendingCommitOriginals.Remove(key);
         }
@@ -2204,183 +2117,95 @@ public class DataGridState<T>
 
     // ── Data loading ─────────────────────────────────────────────
 
-    /// <summary>Load data from the source using current sort/filter state.</summary>
-    public async Task LoadDataAsync(CancellationToken cancellationToken = default)
+    /// <summary>Load the rows for the current sort, filter and search state.</summary>
+    /// <remarks>
+    /// <para>Fetches the first page and completes once it has loaded. If it fails, the task
+    /// faults with the source's exception, and <see cref="RowsResource"/> shows it as a
+    /// <see cref="LoadState.Error"/>. Later pages load through <see cref="EnsureRangeLoaded"/>.
+    /// Call it again after changing the sort, filter or search; a load that a newer one replaces
+    /// completes without waiting for its rows.</para>
+    /// <para>Rows come through the same <see cref="InfiniteResource{T}"/> machinery a rendered
+    /// DataGrid uses, including the client-side sort and filter for a source that can't run them.
+    /// Page completions run on the <see cref="SynchronizationContext"/> this is called on, or
+    /// inline when there is none.</para>
+    /// </remarks>
+    public Task LoadDataAsync(CancellationToken cancellationToken = default)
     {
-        // Hook-based paging owns loading through UseInfiniteResource — the grid just
-        // passes sort/filter state into the hook's deps. This method becomes a no-op.
-        if (_hookResource is not null) return;
+        // A rendered grid reloads through its hook whenever the query changes, so for the state
+        // it owns this is a refetch, as an IObservableDataSource.DataChanged event triggers.
+        if (_hookResource is not null && _headlessLoader is null)
+        {
+            _hookResource.Refresh();
+            return Task.CompletedTask;
+        }
+        return LoadWithoutRendererAsync(cancellationToken);
+    }
 
-        _isLoading = true;
-        StateChanged?.Invoke();
+    private async Task LoadWithoutRendererAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        StopHeadlessLoader();
+
+        var pageSize = BlockSize;
+        var request = new DataRequest
+        {
+            PageSize = pageSize,
+            Sort = _sorts.Count > 0 ? _sorts.ToList() : null,
+            Filters = _filters.Count > 0 ? _filters.ToList() : null,
+            SearchQuery = _searchQuery,
+        };
+
+        var firstPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        DetachedDataSourceResource<T>? loader = null;
+        loader = new DetachedDataSourceResource<T>(
+            _pagingSource, request, pageSize, MaxLoadedPages,
+            changed: () => OnLoaderChanged(loader!, firstPage),
+            dispatcher: SynchronizationContextDispatcher.CaptureCurrent());
+
+        _headlessLoader = loader;
+        _headlessFirstPage = firstPage;
+        AttachResource(loader.Resource);
+        loader.Start();
 
         try
         {
-            var caps = _source.Capabilities;
-            var serverSort = caps.HasFlag(DataSourceCapabilities.ServerSort);
-            var serverFilter = caps.HasFlag(DataSourceCapabilities.ServerFilter);
-            var serverSearch = caps.HasFlag(DataSourceCapabilities.ServerSearch);
-
-            var needsClientSort = !serverSort && _sorts.Count > 0;
-            var needsClientFilter = !serverFilter && _filters.Count > 0;
-
-            if (needsClientSort || needsClientFilter)
-            {
-                // Client-side fallback: source can't sort/filter server-side,
-                // so we must load all rows and apply locally.
-                _cache = null;
-                _mutations.Clear();
-                _keyOverrides.Clear();
-
-                // SECURITY (TASK-097): cap the unbounded "load all rows"
-                // request. Without this, mounting against a source that
-                // doesn't support server sort/filter triggers a SELECT * with
-                // no LIMIT — OOM territory. Apps that need more rows can
-                // bump MaxClientFallbackPageSize.
-                var request = new DataRequest
-                {
-                    PageSize = MaxClientFallbackPageSize,
-                    Sort = serverSort && _sorts.Count > 0 ? _sorts : null,
-                    Filters = serverFilter && _filters.Count > 0 ? _filters : null,
-                    SearchQuery = serverSearch ? _searchQuery : null,
-                };
-
-                var page = await _source.GetPageAsync(request, cancellationToken);
-                _loadedItems = new List<T>(page.Items);
-                _totalCount = page.TotalCount;
-
-                if (needsClientFilter)
-                {
-                    _loadedItems = ApplyClientFilters(_loadedItems, _filters);
-                    _totalCount = _loadedItems.Count;
-                }
-
-                if (needsClientSort)
-                {
-                    _loadedItems = ApplyClientSort(_loadedItems, _sorts);
-                }
-
-                // Pre-cache row key strings so getItemKey during scroll is a simple array lookup.
-                var keys = new string[_loadedItems.Count];
-                for (int i = 0; i < _loadedItems.Count; i++)
-                    keys[i] = _source.GetRowKey(_loadedItems[i]).Value;
-                _rowKeyCache = keys;
-            }
-            else
-            {
-                // Incremental paging: use DataPageCache for block-based fetching.
-                // Only the pages needed for the visible viewport are loaded.
-                if (_cache is null)
-                {
-                    _cache = _blockSize > 0
-                        ? new DataPageCache<T>(_source, blockSize: _blockSize)
-                        : new DataPageCache<T>(_source);
-                    _cache.BlockLoaded += OnBlockLoaded;
-                }
-
-                var state = new DataRequest
-                {
-                    Sort = _sorts.Count > 0 ? _sorts : null,
-                    Filters = _filters.Count > 0 ? _filters : null,
-                    SearchQuery = _searchQuery,
-                };
-                _cache.SetState(state);
-                _mutations.Clear();
-                _keyOverrides.Clear();
-
-                // Clear legacy collections — paged mode uses cache accessors.
-                _loadedItems = new List<T>();
-                _rowKeyCache = Array.Empty<string>();
-
-                // Pre-fetch block 0 to get initial data + total count.
-                await _cache.GetBlockAsync(0, cancellationToken);
-                _totalCount = _cache.TotalCount;
-            }
+            using (cancellationToken.Register(() => firstPage.TrySetCanceled(cancellationToken)))
+                await firstPage.Task;
         }
-        finally
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && ReferenceEquals(_headlessLoader, loader))
         {
-            _isLoading = false;
+            StopHeadlessLoader();
+            AttachResource(null);
             StateChanged?.Invoke();
+            throw;
         }
     }
 
-    private void OnBlockLoaded(int blockIndex)
+    // The loader's re-render callback: fires as pages go in flight, land or fail. A refresh
+    // swaps in a new resource, so re-attach on every call.
+    private void OnLoaderChanged(DetachedDataSourceResource<T> loader, TaskCompletionSource firstPage)
     {
-        // Update total count from the latest response.
-        if (_cache?.TotalCount is int tc)
-            _totalCount = tc;
+        if (!ReferenceEquals(_headlessLoader, loader)) return;
+        AttachResource(loader.Resource);
+        if (loader.IsFirstPageSettled)
+        {
+            if (loader.Resource.LoadState is LoadState.Error error)
+                firstPage.TrySetException(error.Exception);
+            else
+                firstPage.TrySetResult();
+        }
         StateChanged?.Invoke();
     }
 
-    // ── Client-side sort/filter fallback ─────────────────────────
-
-#pragma warning disable IL2090 // Generic type parameter flows through without DynamicallyAccessedMembers annotation
-    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2090",
-        Justification = "DataGrid client-side sort reflects over T's public properties by name. Reflection over T (AutoColumns / client sort+filter) is AOT-broken and skip-listed (docs/aot-support.md, issue #70); explicit Column<T,V>() definitions are the AOT path. UnconditionalSuppressMessage (not just #pragma) so ILC honors it at consumer publish.")]
-    private static List<T> ApplyClientSort(List<T> items, List<SortDescriptor> sorts)
+    /// <summary>
+    /// Runs page completions on the synchronization context <see cref="LoadDataAsync"/> was
+    /// called on, as its <c>await</c> did before; inline when there is none.
+    /// </summary>
+    private sealed class SynchronizationContextDispatcher(SynchronizationContext context) : IHookDispatcher
     {
-        if (sorts.Count == 0 || items.Count == 0) return items;
+        public static IHookDispatcher? CaptureCurrent()
+            => SynchronizationContext.Current is { } context ? new SynchronizationContextDispatcher(context) : null;
 
-        IOrderedEnumerable<T>? ordered = null;
-        foreach (var sort in sorts)
-        {
-            var prop = typeof(T).GetProperty(sort.Field, global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Instance);
-            if (prop is null) continue;
-
-            if (ordered is null)
-            {
-                ordered = sort.Direction == SortDirection.Ascending
-                    ? items.OrderBy(x => prop.GetValue(x))
-                    : items.OrderByDescending(x => prop.GetValue(x));
-            }
-            else
-            {
-                ordered = sort.Direction == SortDirection.Ascending
-                    ? ordered.ThenBy(x => prop.GetValue(x))
-                    : ordered.ThenByDescending(x => prop.GetValue(x));
-            }
-        }
-
-        return ordered?.ToList() ?? items;
-    }
-
-#pragma warning disable IL2090 // Generic type parameter flows through without DynamicallyAccessedMembers annotation
-    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2090",
-        Justification = "DataGrid client-side filter reflects over T's public properties by name. Reflection over T (AutoColumns / client sort+filter) is AOT-broken and skip-listed (docs/aot-support.md, issue #70); explicit Column<T,V>() definitions are the AOT path. UnconditionalSuppressMessage (not just #pragma) so ILC honors it at consumer publish.")]
-    private static List<T> ApplyClientFilters(List<T> items, List<FilterDescriptor> filters)
-    {
-        if (filters.Count == 0 || items.Count == 0) return items;
-
-        IEnumerable<T> query = items;
-        foreach (var filter in filters)
-        {
-            var prop = typeof(T).GetProperty(filter.Field, global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Instance);
-            if (prop is null) continue;
-
-            query = filter.Operator switch
-            {
-                FilterOperator.Equals => query.Where(x => Equals(prop.GetValue(x), filter.Value)),
-                FilterOperator.NotEquals => query.Where(x => !Equals(prop.GetValue(x), filter.Value)),
-                FilterOperator.Contains => query.Where(x => prop.GetValue(x)?.ToString()?.Contains(filter.Value?.ToString() ?? "", StringComparison.OrdinalIgnoreCase) == true),
-                FilterOperator.GreaterThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value) > 0),
-                FilterOperator.LessThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value) < 0),
-                FilterOperator.IsNull => query.Where(x => prop.GetValue(x) is null),
-                FilterOperator.IsNotNull => query.Where(x => prop.GetValue(x) is not null),
-                _ => query,
-            };
-        }
-
-        return query.ToList();
-    }
-#pragma warning restore IL2090
-
-    private static int SafeCompare(object? a, object? b)
-    {
-        if (a is IComparable ca && b is not null)
-        {
-            try { return ca.CompareTo(Convert.ChangeType(b, a.GetType())); }
-            catch { return 0; }
-        }
-        return 0;
+        public void Post(Action action) => context.Post(static a => ((Action)a!)(), action);
     }
 }

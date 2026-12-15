@@ -255,7 +255,7 @@ categories:
       - id: paging
         title: Paging
         summary: "Types for infinite and paged resources."
-        match: ["InfiniteResource*", "Page", "DataPage*", "CacheBlock", "BlockStatus"]
+        match: ["InfiniteResource*", "Page", "DataPage*"]
       - id: descriptors
         title: Sort and filter descriptors
         summary: "Requests, sort, filter and field descriptors that data sources receive."
