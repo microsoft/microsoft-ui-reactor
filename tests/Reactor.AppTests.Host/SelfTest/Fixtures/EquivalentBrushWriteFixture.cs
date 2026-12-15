@@ -302,6 +302,124 @@ internal static class EquivalentBrushWriteFixture
                 finally { reconciler.UnmountChild(rich); }
             }
 
+            // The same-key Memo keeps its states, but the showing one no longer declares a foreground (issue
+            // #1821): the record shows at once, and stays after the pointer leaves. When the state still
+            // declares a foreground, its brush stays until the pointer leaves.
+            void DropsForegroundWhileHovered(string name, Func<Element, Element> wrap,
+                Func<Microsoft.UI.Reactor.Animation.InteractionStatesBuilder, Microsoft.UI.Reactor.Animation.InteractionStatesBuilder> next,
+                global::Windows.UI.Color expectedDuring)
+            {
+                using var reconciler = new Reconciler();
+                var initial = wrap(RichTextBlock("rich") with { Foreground = blue }).Foreground(Solid(Microsoft.UI.Colors.Red))
+                    .InteractionStates(s => s.PointerOver(foreground: Solid(Microsoft.UI.Colors.Green)));
+                var rich = (WinUI.RichTextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(rich, true);
+                    var hovered = ColorOf(rich.Foreground);
+                    reconciler.Update(initial, wrap(RichTextBlock("rich") with { Foreground = blue }).InteractionStates(next), rich, static () => { });
+                    var during = ColorOf(rich.Foreground);
+                    InteractionStateApplier.SimulatePointerOverForTests(rich, false);
+                    H.Check($"EquivalentBrushWrite_{name}",
+                        hovered == Microsoft.UI.Colors.Green && during == expectedDuring && ColorOf(rich.Foreground) == Microsoft.UI.Colors.Blue,
+                        $"hovered={hovered} during={during} exit={ColorOf(rich.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(rich); }
+            }
+            Element SameKeyMemo(Element target) => Memo("k", () => target);
+            DropsForegroundWhileHovered("MemoDropsModifierAndStateForegroundWhileHovered_RichText", SameKeyMemo,
+                static s => s.PointerOver(opacity: 0.9f), Microsoft.UI.Colors.Blue);
+            DropsForegroundWhileHovered("MemoDropsModifierWhileHovered_RichText", SameKeyMemo,
+                static s => s.PointerOver(foreground: Solid(Microsoft.UI.Colors.Green)), Microsoft.UI.Colors.Green);
+            // The RichTextBlock's own modifier, with no layer above.
+            DropsForegroundWhileHovered("DropsModifierAndStateForegroundWhileHovered_RichText", static e => e,
+                static s => s.PointerOver(opacity: 0.9f), Microsoft.UI.Colors.Blue);
+            // A TextBlock keeps the same foreground modifier instance, so no normal write happens: the
+            // withdrawn state brush still goes away at once.
+            using (var reconciler = new Reconciler())
+            {
+                var redBrush = Solid(Microsoft.UI.Colors.Red);
+                var initial = TextBlock("t").Foreground(redBrush).InteractionStates(s => s.PointerOver(foreground: Solid(Microsoft.UI.Colors.Green)));
+                var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(text, true);
+                    var hovered = ColorOf(text.Foreground);
+                    reconciler.Update(initial, TextBlock("t").Foreground(redBrush).InteractionStates(s => s.PointerOver(opacity: 0.9f)), text, static () => { });
+                    var during = ColorOf(text.Foreground);
+                    InteractionStateApplier.SimulatePointerOverForTests(text, false);
+                    H.Check("EquivalentBrushWrite_StateForegroundWithdrawnWhileHovered_TextBlock",
+                        hovered == Microsoft.UI.Colors.Green && during == Microsoft.UI.Colors.Red && ColorOf(text.Foreground) == Microsoft.UI.Colors.Red,
+                        $"hovered={hovered} during={during} exit={ColorOf(text.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(text); }
+            }
+            // A setter in that update sees the normal brush and keeps what it writes, even the state's own
+            // brush instance.
+            var hoverBrush = Solid(Microsoft.UI.Colors.Green);
+            foreach (var (name, setterBrush) in new[] { ("HoverInstance", hoverBrush), ("Other", Solid(Microsoft.UI.Colors.Purple)) })
+            {
+                using var reconciler = new Reconciler();
+                var redBrush = Solid(Microsoft.UI.Colors.Red);
+                var initial = TextBlock("t").Foreground(redBrush).InteractionStates(s => s.PointerOver(foreground: hoverBrush));
+                var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(text, true);
+                    var hovered = ColorOf(text.Foreground);
+                    Brush? beforeSetter = null;
+                    reconciler.Update(initial, TextBlock("t").Foreground(redBrush).Set(t =>
+                    {
+                        beforeSetter = t.Foreground;
+                        t.Foreground = setterBrush;
+                    }).InteractionStates(s => s.PointerOver(opacity: 0.9f)), text, static () => { });
+                    bool during = ReferenceEquals(text.Foreground, setterBrush);
+                    InteractionStateApplier.SimulatePointerOverForTests(text, false);
+                    H.Check($"EquivalentBrushWrite_StateForegroundWithdrawnWhileHovered_SetterWins_{name}",
+                        hovered == Microsoft.UI.Colors.Green && ReferenceEquals(beforeSetter, redBrush) && during
+                            && ReferenceEquals(text.Foreground, setterBrush),
+                        $"hovered={hovered} beforeSetter={ColorOf(beforeSetter)} during={during} exit={ColorOf(text.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(text); }
+            }
+            // With no foreground declared, the style's shows again: the state's local value goes away.
+            using (var reconciler = new Reconciler())
+            {
+                var initial = TextBlock("t").InteractionStates(s => s.PointerOver(foreground: Solid(Microsoft.UI.Colors.Green)));
+                var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(text, true);
+                    var hovered = ColorOf(text.Foreground);
+                    reconciler.Update(initial, TextBlock("t").InteractionStates(s => s.PointerOver(opacity: 0.9f)), text, static () => { });
+                    H.Check("EquivalentBrushWrite_StateForegroundWithdrawnWhileHovered_StyleForeground",
+                        hovered == Microsoft.UI.Colors.Green
+                            && ReferenceEquals(text.ReadLocalValue(WinUI.TextBlock.ForegroundProperty), DependencyProperty.UnsetValue),
+                        $"hovered={hovered} updated={ColorOf(text.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(text); }
+            }
+            // A same-key Memo that only changes its states leaves its target alone, so no handler runs: the
+            // record still comes back at once.
+            using (var reconciler = new Reconciler())
+            {
+                Element Target() => RichTextBlock("rich") with { Foreground = blue };
+                var initial = Memo("k", Target).InteractionStates(s => s.PointerOver(foreground: Solid(Microsoft.UI.Colors.Green)));
+                var rich = (WinUI.RichTextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(rich, true);
+                    var hovered = ColorOf(rich.Foreground);
+                    reconciler.Update(initial, Memo("k", Target).InteractionStates(s => s.PointerOver(opacity: 0.9f)), rich, static () => { });
+                    var during = ColorOf(rich.Foreground);
+                    InteractionStateApplier.SimulatePointerOverForTests(rich, false);
+                    H.Check("EquivalentBrushWrite_MemoStateForegroundWithdrawnWhileHovered_RichText",
+                        hovered == Microsoft.UI.Colors.Green && during == Microsoft.UI.Colors.Blue && ColorOf(rich.Foreground) == Microsoft.UI.Colors.Blue,
+                        $"hovered={hovered} during={during} exit={ColorOf(rich.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(rich); }
+            }
+
             // A TextBlock's own FontFamily modifier goes away while its record stays: the record takes over.
             using (var reconciler = new Reconciler())
             {

@@ -416,6 +416,14 @@ public sealed partial class Reconciler
         void ReleaseDeferredTargetForeground() => ReleaseDeferredFlyoutForeground(control, WritesCommonForegroundAfterSetters(),
             restoresExplicitForeground: foregroundUpdate == ForegroundModifier.UpdateAction.RemovalRestorePrepared);
 
+        // A showing state whose foreground the final config withdraws puts the normal brush back before the
+        // handler's setters run, as a removed state's does, so a setter's brush stands (issue #1821).
+        void ReleaseWithdrawnForeground()
+        {
+            if (!clearsInteractionStates && _updatingInteractionStates is { } finalStates && InteractionStateApplier.AnyTrackers)
+                InteractionStateApplier.ReleaseRemovedInteractionForeground(control, finalStates, WritesCommonForegroundAfterSetters());
+        }
+
         UIElement UpdateFlyoutWithDeferredForegroundRelease(IV1HandlerEntry entry)
         {
             var previousRelease = _pendingFlyoutForegroundRelease;
@@ -515,6 +523,8 @@ public sealed partial class Reconciler
                         || (modifierParent is null && foreground is not null
                             && ForegroundModifier.Unchanged(control, oldForeground, foreground) && entry.OwnsControl(newEl))))
                     InteractionStateApplier.ReleaseRemovedInteractionForeground(control, config: null);
+                else if (!entry.PreservesTargetTag && entry.OwnsControl(newEl))
+                    ReleaseWithdrawnForeground();
                 v1Result = entry.Update(oldEl, newEl, control, requestRerender, this);
             }
             ownsControl = entry.OwnsControl(newEl);
@@ -536,6 +546,7 @@ public sealed partial class Reconciler
         else if (_typeRegistry.TryGetValue(newEl.GetType(), out var reg))
         {
             ReleaseDeferredTargetForeground();
+            ReleaseWithdrawnForeground();
             result = reg.Update(oldEl, newEl, control, requestRerender, this);
             registeredType = true;
         }
