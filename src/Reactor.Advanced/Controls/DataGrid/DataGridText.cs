@@ -7,8 +7,8 @@ namespace Microsoft.UI.Reactor.Controls;
 /// (<see cref="CultureInfo.CurrentCulture"/>): canonically equivalent text matches,
 /// casing follows the culture (Turkish dotted and dotless i), and strings sort in the
 /// culture's collation order (pinyin for zh-CN). A match falls back to an ordinal match
-/// of the culture-uppercased strings so partial queries that end before a combining
-/// mark ("कित" in "किताब", "ก" in "ก่า") still match. Mirrors core's internal
+/// of the canonically decomposed, culture-uppercased strings so partial queries that end
+/// before a combining mark ("कित" in "किताब", "ก" in "ก่า") still match. Mirrors core's internal
 /// <c>CultureTextComparison</c>, which Reactor.Advanced does not reach into.
 /// </summary>
 internal static class DataGridText
@@ -17,7 +17,16 @@ internal static class DataGridText
     {
         var culture = CultureInfo.CurrentCulture;
         return culture.CompareInfo.IndexOf(source, value, CompareOptions.IgnoreCase) >= 0
-            || culture.TextInfo.ToUpper(source).Contains(culture.TextInfo.ToUpper(value), StringComparison.Ordinal);
+            || Upper(culture, source).Contains(Upper(culture, value), StringComparison.Ordinal);
+    }
+
+    // Decomposed (NFD) so "Café" and "Cafe" + U+0301 both contain "CAFE"; text with a lone
+    // surrogate can't be normalized and is cased as is.
+    private static string Upper(CultureInfo culture, string s)
+    {
+        try { s = s.Normalize(global::System.Text.NormalizationForm.FormD); }
+        catch (Exception e) when (e is ArgumentException or PlatformNotSupportedException) { }
+        return culture.TextInfo.ToUpper(s);
     }
 
     /// <summary>

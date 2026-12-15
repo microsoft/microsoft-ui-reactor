@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace Microsoft.UI.Reactor.Core.Internal;
 
@@ -13,8 +14,8 @@ namespace Microsoft.UI.Reactor.Core.Internal;
 /// <remarks>
 /// A culture match only ends on a character boundary, so a query typed up to a base
 /// letter would not find "किताब" from "कित" or "ก่า" from "ก" while the user is still
-/// typing. Each match therefore falls back to an ordinal match of the two strings cased
-/// by the culture, which finds those partial queries and keeps the culture's casing
+/// typing. Each match therefore falls back to an ordinal match of the two strings,
+/// canonically decomposed and cased by the culture, which finds those partial queries and keeps the culture's casing
 /// (Turkish "i" still doesn't match "I"). Reactor.Advanced keeps a copy in
 /// <c>DataGridText</c>; change both together.
 /// </remarks>
@@ -43,7 +44,15 @@ internal static class CultureTextComparison
             || Upper(culture, source).EndsWith(Upper(culture, value), StringComparison.Ordinal);
     }
 
-    private static string Upper(CultureInfo culture, string s) => culture.TextInfo.ToUpper(s);
+    // Decomposed (NFD) so "Café" and "Cafe" + U+0301 both contain "CAFE"; the culture's
+    // casing keeps Turkish "i" apart from "I". Text with a lone surrogate can't be
+    // normalized and is cased as is.
+    private static string Upper(CultureInfo culture, string s)
+    {
+        try { s = s.Normalize(NormalizationForm.FormD); }
+        catch (Exception e) when (e is ArgumentException or PlatformNotSupportedException) { }
+        return culture.TextInfo.ToUpper(s);
+    }
 
     /// <summary>
     /// A comparer for sort keys of any type: strings compare in

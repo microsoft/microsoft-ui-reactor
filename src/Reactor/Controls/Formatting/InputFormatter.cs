@@ -76,17 +76,17 @@ public abstract class InputFormatter
 
     /// <summary>
     /// Only allow characters matching the regex. A surrogate pair is kept or removed as a
-    /// whole: it is kept when the regex matches the pair or both of its halves, so
-    /// negated ASCII classes such as <c>[^&lt;&gt;]</c> keep CJK Extension B-G characters and
-    /// emoji. .NET regex categories such as <c>\p{L}</c> match UTF-16 code units, so they
-    /// do not match supplementary-plane characters; use <see cref="Custom"/> with
-    /// <see cref="global::System.Text.Rune"/> when those must pass.
+    /// whole: it is kept when one match covers the whole pair or when each half matches on
+    /// its own, so negated ASCII classes such as <c>[^&lt;&gt;]</c> keep CJK Extension B-G
+    /// characters and emoji. .NET regex categories such as <c>\p{L}</c> match UTF-16 code
+    /// units, so they do not match supplementary-plane characters; use <see cref="Custom"/>
+    /// with <see cref="global::System.Text.Rune"/> when those must pass.
     /// </summary>
     public static InputFormatter AllowOnly(string regex) => new AllowOnlyFormatter(regex);
 
     /// <summary>
-    /// Remove characters matching the regex. A surrogate pair is removed as a whole when
-    /// the regex matches the pair or either of its halves.
+    /// Remove characters matching the regex. A surrogate pair is removed as a whole when one
+    /// match covers the whole pair or when each half matches on its own.
     /// </summary>
     public static InputFormatter DenyOnly(string regex) => new DenyOnlyFormatter(regex);
 
@@ -273,14 +273,15 @@ internal sealed class MaxLengthFormatter(int max) : InputFormatter
     public override string Parse(string formatted) => formatted;
 }
 
-// Keeps or drops a surrogate pair as a whole. A pair is tested both as one span and as
-// its two halves, so patterns written against single UTF-16 code units (the old
-// per-char behaviour, e.g. AllowOnly("^[^<>]$")) give the same verdict as before.
+// Keeps or drops a surrogate pair as a whole. A pair matches when one regex match covers
+// both units, or when each half matches on its own (how the old per-char filter tested
+// patterns written against single UTF-16 code units, e.g. "^[^<>]$" or "[😀]"). One half
+// matching is not enough: "[😀]" must not let "😃", which shares its high surrogate, through.
 internal abstract class CodePointFilterFormatter(string pattern) : InputFormatter
 {
     private readonly Regex _regex = new(pattern, RegexOptions.Compiled);
 
-    protected abstract bool Keep(bool pairMatches, bool highMatches, bool lowMatches);
+    protected abstract bool Keep(bool matches);
 
     public override FormatResult Format(string input, int cursorPos)
     {
@@ -288,20 +289,20 @@ internal abstract class CodePointFilterFormatter(string pattern) : InputFormatte
         int newCursor = 0;
         for (int i = 0; i < input.Length;)
         {
-            bool keep;
+            bool matches;
             int len;
             if (char.IsHighSurrogate(input[i]) && i + 1 < input.Length && char.IsLowSurrogate(input[i + 1]))
             {
                 len = 2;
-                keep = Keep(_regex.IsMatch(input.AsSpan(i, 2)), _regex.IsMatch(input.AsSpan(i, 1)), _regex.IsMatch(input.AsSpan(i + 1, 1)));
+                matches = MatchesWholeSpan(input.AsSpan(i, 2))
+                    || (_regex.IsMatch(input.AsSpan(i, 1)) && _regex.IsMatch(input.AsSpan(i + 1, 1)));
             }
             else
             {
                 len = 1;
-                var m = _regex.IsMatch(input.AsSpan(i, 1));
-                keep = Keep(m, m, m);
+                matches = _regex.IsMatch(input.AsSpan(i, 1));
             }
-            if (keep)
+            if (Keep(matches))
             {
                 sb.Append(input, i, len);
                 if (i + len <= cursorPos) newCursor += len;
@@ -312,19 +313,24 @@ internal abstract class CodePointFilterFormatter(string pattern) : InputFormatte
         return new(filtered, TextElements.SnapCaret(filtered, newCursor));
     }
 
+    private bool MatchesWholeSpan(ReadOnlySpan<char> span)
+    {
+        foreach (var m in _regex.EnumerateMatches(span))
+            if (m.Index == 0 && m.Length == span.Length) return true;
+        return false;
+    }
+
     public override string Parse(string formatted) => formatted;
 }
 
 internal sealed class AllowOnlyFormatter(string pattern) : CodePointFilterFormatter(pattern)
 {
-    protected override bool Keep(bool pairMatches, bool highMatches, bool lowMatches) =>
-        pairMatches || (highMatches && lowMatches);
+    protected override bool Keep(bool matches) => matches;
 }
 
 internal sealed class DenyOnlyFormatter(string pattern) : CodePointFilterFormatter(pattern)
 {
-    protected override bool Keep(bool pairMatches, bool highMatches, bool lowMatches) =>
-        !(pairMatches || highMatches || lowMatches);
+    protected override bool Keep(bool matches) => !matches;
 }
 
 internal sealed class CustomFormatter(Func<string, string> format, Func<string, string> parse) : InputFormatter

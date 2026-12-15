@@ -135,7 +135,17 @@ public class GlobalReadinessTextTests : IDisposable
     {
         // Each half matches ^[^<>]$ on its own, as the old per-char filter tested it.
         Assert.Equal("a" + ExtB, InputFormatter.AllowOnly("^[^<>]$").Format("a<" + ExtB, 0).Output);
-        Assert.Equal("a", InputFormatter.DenyOnly(@"^[\uD800-\uDBFF]$").Format("a" + ExtB, 0).Output);
+        Assert.Equal("a", InputFormatter.DenyOnly(@"^[\uD800-\uDFFF]$").Format("a" + ExtB, 0).Output);
+    }
+
+    [Fact]
+    public void A_Pair_Matches_Only_When_Both_Halves_Do()
+    {
+        // 😀 and 😃 share a high surrogate; a class written with 😀 must not admit 😃.
+        Assert.Equal("😀", InputFormatter.AllowOnly("[😀]").Format("😀😃", 0).Output);
+        Assert.Equal("😃", InputFormatter.DenyOnly("[😀]").Format("😀😃", 0).Output);
+        // A pattern that matches the whole pair as one span keeps it too.
+        Assert.Equal(ExtB[..2], InputFormatter.AllowOnly(@"\uD840\uDC00").Format("x" + ExtB, 0).Output);
     }
 
     [Fact]
@@ -207,6 +217,8 @@ public class GlobalReadinessTextTests : IDisposable
     [InlineData("hi-IN", "किताब", "क")]
     [InlineData("th-TH", "ก่า", "ก")]
     [InlineData("en-US", "Cafe\u0301", "CAFE")]
+    [InlineData("en-US", "Café", "CAFE")]
+    [InlineData("en-US", "Café", "caf")]
     public void Contains_Finds_Partial_Queries_That_End_Before_A_Combining_Mark(string culture, string source, string query)
     {
         var ci = CultureInfo.GetCultureInfo(culture);
@@ -335,6 +347,15 @@ public class GlobalReadinessTextTests : IDisposable
             filtered.SetFilter(new FilterDescriptor("Name", FilterOperator.Contains, "कित"));
             await filtered.LoadDataAsync(TestContext.Current.CancellationToken);
             Assert.Equal(new[] { 3 }, filtered.LoadedItems.Select(c => c.Id));
+
+            // Composed and decomposed spellings give the same result.
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            var cafes = new DataGridState<City>(
+                new ClientOnlySource(new City(1, "Café"), new City(2, "Cafe\u0301"), new City(3, "Cab")),
+                CityColumns, SelectionMode.None);
+            cafes.SetFilter(new FilterDescriptor("Name", FilterOperator.Contains, "CAFE"));
+            await cafes.LoadDataAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(new[] { 1, 2 }, cafes.LoadedItems.Select(c => c.Id));
         }
         finally { CultureInfo.CurrentCulture = previous; }
     }
