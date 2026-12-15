@@ -34,6 +34,7 @@ single-file, see [Packaging](packaging.md).
 | `OptimizationPreference`, `StackTraceSupport`, `DebugType` | Project file | Make the `.exe` smaller. | Optional, for size |
 | `IlcGenerateMstatFile` | Project file | Writes a `.mstat` file that records what the compiler kept. | Optional, for size checks |
 | `Reactor.DevtoolsSupport` | `RuntimeHostConfigurationOption` | Keeps or removes the devtools code. Off by default in Release. | Only for devtools in AOT |
+| `ReactorRenderErrorDetails` | Project file / `-p:` | Shows the exception text in the built-in [render-error fallback](advanced.md#app-wide-render-error-handling) without a debugger. Off by default in Release. | Only to diagnose a Release / AOT-only render failure. Don't ship it |
 | `ReactorApp.RegisterAllBuiltIns()` | Startup code | Registers every built-in control handler. | Only for element records built with `new` |
 | `EventSourceSupport` | Project file | Turns `EventSource` tracing back on. Native AOT turns it off by default. | Only for ETW tracing |
 

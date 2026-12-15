@@ -344,7 +344,7 @@ Grid(columns: [GridSize.Star(), GridSize.Px(200)],
     ListView(items, ...).Grid(row: 1, column: 0),
     Sidebar().Grid(row: 1, column: 1))
 TitleBar("App") with { Subtitle = "Home", Content = ..., RightHeader = ... }
-ContentDialog(string title, Element content, string primaryButtonText = "OK")
+ContentDialog(string title, Element content, string? primaryButtonText = null)  // null = "OK", translatable via Reactor.resw
 Flyout(Element target, Element content)
 NavigationView(items, content) with { SelectedTag = "home", IsPaneOpen = true }
 

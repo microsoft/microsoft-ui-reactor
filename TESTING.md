@@ -196,6 +196,23 @@ including the CI solution build, fail on malformed XML (`CS1570`) or unresolved
 remaining documentation diagnostics. Missing member documentation (`CS1591`)
 is permitted. See [issue #1053](https://github.com/microsoft/microsoft-ui-reactor/issues/1053).
 
+### Committed index generation and verification
+
+Run generation and verification separately. `ApiIndexGeneratorTests.Index_IsUpToDate`
+compares both the primary API index and the plugin copy.
+The API and Search index tests only compare the committed files and never rewrite them.
+
+From the repo root, generate with `mur --regen-api` (both API copies) or
+`dotnet run --project tools/Reactor.SearchIndex` (the Gallery search index), then verify:
+
+```powershell
+dotnet test tests/Reactor.Tests -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true --filter-class "*Tooling.ApiIndexGeneratorTests" --filter-method "*Index_IsUpToDate"
+dotnet run --project tools/Reactor.SearchIndex -- --check
+```
+
+Use `-p:Platform=ARM64` for the API test on ARM64. Keep both `Skip*` build properties:
+without them, the build can regenerate an API index before the test gets to compare it.
+
 ### Console-mutating tests need collection isolation
 
 Tests that write to `Console.Out`/`Console.Error` must be grouped with `[Collection("ConsoleTests")]` to prevent cross-test interference.

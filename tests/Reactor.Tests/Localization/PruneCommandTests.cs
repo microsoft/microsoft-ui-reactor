@@ -98,6 +98,39 @@ public class PruneCommandTests : IDisposable
         Assert.DoesNotContain("Common.Save", output);
     }
 
+    // --- Prune: Reactor.resw belongs to the framework ---
+
+    [Fact]
+    public void Prune_ReactorBuiltInStrings_AreNeverUnused()
+    {
+        // Reactor reads Reactor.resw itself (ReactorStrings), so its keys have no Loc.* reference.
+        WriteSource("Page.cs", "t.Message(Loc.Common.Save);");
+        WriteResw("en-US", "Common", Resw(("Save", "Save"), ("OldFeature", "Old Feature")));
+        WriteResw("en-US", "Reactor", Resw(("DataGrid.Loading", "Fetching...")));
+        WriteResw("fr-FR", "Reactor", Resw(("DataGrid.Loading", "Chargement...")));
+
+        var output = CaptureStdout(() =>
+            PruneCommand.Run(["--source", _sourceDir, "--resources", _enUsDir]));
+
+        Assert.Contains("UNUSED: Common.OldFeature", output);
+        Assert.DoesNotContain("Reactor.", output);
+        var fr = XDocument.Load(Path.Combine(_stringsDir, "fr-FR", "Reactor.resw"));
+        Assert.Single(fr.Root!.Elements("data"));
+    }
+    [Fact]
+    public void Prune_OnlyReactorResw_SucceedsWithNoUnusedKeys()
+    {
+        WriteSource("Page.cs", "var x = 1;");
+        WriteResw("en-US", "Reactor", Resw(("DataGrid.Loading", "Fetching...")));
+
+        int exitCode = 1;
+        var output = CaptureStdout(() =>
+            exitCode = PruneCommand.Run(["--source", _sourceDir, "--resources", _enUsDir, "--dry-run"]));
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("No unused keys", output);
+    }
+
     // --- Prune: referenced key preserved ---
 
     [Fact]

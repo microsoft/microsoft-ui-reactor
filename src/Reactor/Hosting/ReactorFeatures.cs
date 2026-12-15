@@ -37,4 +37,16 @@ internal static class ReactorFeatures
     [FeatureSwitchDefinition("Reactor.DevtoolsSupport")]
     internal static bool DevtoolsSupported { get; } =
         AppContext.TryGetSwitch("Reactor.DevtoolsSupport", out var on) && on;
+
+    /// <summary>
+    /// The <c>Reactor.RenderErrorDetails</c> switch, written by <c>build/Reactor.targets</c>
+    /// from <c>$(ReactorRenderErrorDetails)</c>: on by default in the app's Debug
+    /// configuration, off otherwise. When on, the built-in render-error fallback shows the
+    /// exception text even without a debugger attached (issue #1291). Absent (an app that
+    /// does not import Reactor's build targets) means off. Read when an error happens, not
+    /// cached, so it costs nothing on the render path.
+    /// </summary>
+    [FeatureSwitchDefinition("Reactor.RenderErrorDetails")]
+    internal static bool RenderErrorDetails =>
+        AppContext.TryGetSwitch("Reactor.RenderErrorDetails", out var on) && on;
 }

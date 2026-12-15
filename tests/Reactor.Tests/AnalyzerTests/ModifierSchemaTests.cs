@@ -106,8 +106,9 @@ public class ModifierSchemaTests
     [Fact]
     public void Write_Equality_Matches_The_Apply_Arm_Guards()
     {
-        // Brush and FontFamily arms guard with ReferenceEquals (spec 067 §6.6); everything else
-        // with value comparison. Read the guards out of the apply family, the accessibility arms
+        // Reference-written slots guard with ReferenceEquals (spec 067 §6.6); value-written slots
+        // with `!=`, or with the skip gate's BrushesEqual / FontFamiliesEqual for brushes and font
+        // families. Read the guards out of the apply family, the accessibility arms
         // and ForegroundModifier.Apply (#1687), following locals seeded from `m.X`.
         var root = Microsoft.UI.Reactor.Cli.Pack.RepoRootFinder.FindRepoRoot()!;
         var foreground = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree
@@ -168,6 +169,15 @@ public class ModifierSchemaTests
                              .OfType<string>()
                              .Where(n => Protects(guard.Statement, n)))
                     byReference.Add(name);
+                // Structural value guards: `!BrushesEqual(m.X, oldM?.X)`, `!Element.FontFamiliesEqual(…)`,
+                // and ForegroundModifier.Unchanged, which value-compares unless an interaction tracker is attached.
+                foreach (var name in condition.OfType<InvocationExpressionSyntax>()
+                             .Where(i => ReconcilerSource.InvokedName(i) is "BrushesEqual" or "FontFamiliesEqual" or "Unchanged")
+                             .SelectMany(i => i.ArgumentList.Arguments)
+                             .Select(argument => Seeded(argument.Expression))
+                             .OfType<string>()
+                             .Where(n => Protects(guard.Statement, n)))
+                    byValue.Add(name);
             }
         }
 
@@ -187,9 +197,10 @@ public class ModifierSchemaTests
                 _ => false,
             });
         }
-        Assert.Contains("Background", byReference);   // positive controls: direct, and through a local
-        Assert.Contains("Foreground", byReference);
-        Assert.Contains("BorderBrush", byReference);  // the write branch's guard, not the interaction-state branch
+        Assert.Contains("Background", byValue);       // positive controls: direct, and through a local
+        Assert.Contains("Foreground", byValue);
+        Assert.Contains("BorderBrush", byValue);      // the write branch's guard, not the interaction-state branch
+        Assert.Contains("FontFamily", byValue);
         Assert.Contains("Width", byValue);            // positive controls: both bags, and a resolved local
         Assert.Contains("HelpText", byValue);
         Assert.Contains("Margin", byValue);

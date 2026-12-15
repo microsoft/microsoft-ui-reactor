@@ -33,11 +33,9 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 internal static class NativeDockingTearOffFixtures
 {
     private static DockableContent MakePane(string key, string body, bool canMove = true, bool canFloat = true) =>
-        new(Title: key, Key: key, Content: TextBlock(body), CanClose: true)
-        {
+        new Document { Title = key, Key = key, Content = TextBlock(body), CanClose = true,
             CanMove = canMove,
-            CanFloat = canFloat,
-        };
+            CanFloat = canFloat };
 
     /// <summary>Restore every process-wide static the tear-off pipeline
     /// touches. Symmetric: every fixture body opens with these resets in

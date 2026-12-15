@@ -21,8 +21,11 @@ internal sealed record FallbackGuardElement(Element Child, Func<Exception, Eleme
 /// <see cref="ErrorFallback"/> goes through here instead.
 /// </summary>
 /// <remarks>
-/// Outcome table — the detailed built-in fallback appears only when no handler is set or
-/// the handler explicitly returned <c>null</c>. Once an app configured a handler it asked
+/// Outcome table — the built-in fallback appears only when no handler is set or the handler
+/// explicitly returned <c>null</c>, and it shows the exception text only when
+/// <see cref="ErrorFallback.ShowsDetails"/> (a Debug build of the app, or a debugger attached);
+/// otherwise it is the neutral
+/// <see cref="ErrorFallback.SafeMessage"/>. Once an app configured a handler it asked
 /// for the exception text to stay off screen, so every failure of the handler path (the
 /// handler throws, or its element throws while rendering) fails closed to the neutral
 /// <see cref="ErrorFallback.SafeMessage"/>.
@@ -56,7 +59,7 @@ internal static class RenderErrorDispatch
     /// <summary>What the handler decided.</summary>
     internal enum Outcome
     {
-        /// <summary>No handler, or it returned null: detailed built-in fallback.</summary>
+        /// <summary>No handler, or it returned null: built-in fallback (detailed only when <see cref="ErrorFallback.ShowsDetails"/>).</summary>
         BuiltIn,
         /// <summary>The handler returned an element.</summary>
         AppElement,
@@ -207,7 +210,8 @@ internal static class RenderErrorDispatch
 
     /// <summary>
     /// Builds the in-tree placeholder for a component whose render (or effect flush) threw.
-    /// With no handler this is exactly the built-in <see cref="ErrorFallback.BuildElement"/>.
+    /// With no handler this is the built-in <see cref="ErrorFallback.BuildElement"/> when
+    /// <see cref="ErrorFallback.ShowsDetails"/>, else <see cref="ErrorFallback.BuildSafeElement"/>.
     /// </summary>
     internal static Element BuildInTreeFallback(RenderErrorHandler? handler, RenderError error, ILogger? logger)
     {
@@ -222,7 +226,9 @@ internal static class RenderErrorDispatch
                 RaiseUnhandled(error.Exception);
                 return EmptyElement.Instance;
             default:
-                return ErrorFallback.BuildElement(error.Exception);
+                return ErrorFallback.ShowsDetails
+                    ? ErrorFallback.BuildElement(error.Exception)
+                    : ErrorFallback.BuildSafeElement(error.Exception);
         }
     }
 
@@ -250,7 +256,8 @@ internal static class RenderErrorDispatch
     /// before calling <see cref="RaiseUnhandled"/>.
     /// </summary>
     /// <remarks>
-    /// With no handler (or one returning <c>null</c>) the built-in panel replaces the content
+    /// With no handler (or one returning <c>null</c>) the built-in panel (detailed only when
+    /// <see cref="ErrorFallback.ShowsDetails"/>) replaces the content
     /// exactly as before #1291, current tree and theme listener included, unless the current
     /// tree is itself an earlier app fallback: that one is released like any replaced
     /// fallback. Every outcome that replaces the tree (<c>ReplacesTree</c>) has the host move
@@ -287,13 +294,17 @@ internal static class RenderErrorDispatch
                 return (null, null, true, true);
             default:
                 if (!currentIsAppFallback)
-                    return (ErrorFallback.BuildPanel(error.Exception), null, false, false);
+                    return (BuildBuiltInPanel(error.Exception), null, false, false);
                 // The handler was removed or now returns null after an earlier failure showed
                 // an app fallback: release that fallback rather than abandon it.
                 Release(releaseCurrent, logger);
-                return (ErrorFallback.BuildPanel(error.Exception), null, false, true);
+                return (BuildBuiltInPanel(error.Exception), null, false, true);
         }
     }
+
+    // The no-handler host panel: detailed only when ErrorFallback.ShowsDetails.
+    private static UIElement BuildBuiltInPanel(Exception ex) =>
+        ErrorFallback.ShowsDetails ? ErrorFallback.BuildPanel(ex) : ErrorFallback.BuildSafePanel();
 
     private static void Release(Action releaseCurrent, ILogger? logger)
     {

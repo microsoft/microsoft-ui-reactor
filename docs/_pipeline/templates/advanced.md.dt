@@ -88,10 +88,32 @@ invalidation and by list-item-identity recovery in
 ### App-wide render error handling
 
 Outside any `ErrorBoundary`, Reactor catches render-time exceptions itself
-and shows a built-in fallback containing the full exception text — type,
-message, stack trace and inner exceptions. That is useful while developing,
-but in a shipped app the text reaches the end user. A `RenderErrorHandler`
-replaces it. Set one app-wide, per window, or per host:
+and shows a built-in fallback. In a Debug build of your app, or whenever a
+debugger is attached, that fallback contains the full exception text — type,
+message, stack trace and inner exceptions — which is what you want while
+developing. In a Release build without a debugger, which is how a shipped app
+runs, it shows a neutral "Something went wrong." message instead, so exception
+details never reach the end user. The exception is also logged through
+`ReactorApp.AppLogger` (or the host's own logger) when one is configured. None
+is by default, so set `ReactorApp.AppLogger` before creating hosts if you want a
+record of failures. The `--devtools run` preview is the exception: it always
+shows the details, whatever the build, since only a developer sees it.
+
+The `ReactorRenderErrorDetails` MSBuild property overrides the build
+configuration's default. An attached debugger always shows the details, so run
+without debugging (Ctrl+F5) to preview the shipped fallback:
+
+```xml
+<PropertyGroup>
+  <!-- Hide the details in Debug too (unless a debugger is attached). -->
+  <ReactorRenderErrorDetails>false</ReactorRenderErrorDetails>
+  <!-- Or show them in a Release build you are not distributing. Don't ship this. -->
+  <!-- <ReactorRenderErrorDetails>true</ReactorRenderErrorDetails> -->
+</PropertyGroup>
+```
+
+A `RenderErrorHandler` replaces the built-in fallback. Set one app-wide, per
+window, or per host:
 
 ```csharp snippet="advanced/render-error-handler"
 ```
@@ -115,8 +137,9 @@ built-in fallback: the root render, child renders, the reconcile pass, and
 effect bodies and cleanups. Exceptions an `ErrorBoundary` catches stay with
 that boundary.
 
-Failure is closed, not open: once a handler is configured, the detailed
-fallback appears only when the handler returns `null`. If the handler throws,
+Failure is closed, not open: once a handler is configured, the built-in
+fallback (detailed only in a Debug build or under a debugger) appears only
+when the handler returns `null`. If the handler throws,
 or the element it returns throws while rendering, Reactor shows a neutral
 "Something went wrong." message without exception details, and does not call
 the handler again for that failure.

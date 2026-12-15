@@ -34,7 +34,7 @@ public sealed class DockLayoutMutatorTests
     [Fact]
     public void StripContent_LeafWithoutKey_Throws()
     {
-        var bareLeaf = new DockableContent(string.Empty);
+        var bareLeaf = new Document { Title = string.Empty };
         var ex = Assert.Throws<InvalidOperationException>(
             () => DockLayoutMutator.StripContent(bareLeaf));
         Assert.Contains("Key", ex.Message);
@@ -74,7 +74,7 @@ public sealed class DockLayoutMutatorTests
         });
         var stripped = (DockSplit)DockLayoutMutator.StripContent(split)!;
         Assert.Equal(2, stripped.Children.Count);
-        Assert.IsType<DockableContent>(stripped.Children[0]);
+        Assert.IsType<Document>(stripped.Children[0]);
         Assert.IsType<DockTabGroup>(stripped.Children[1]);
     }
 
@@ -97,7 +97,7 @@ public sealed class DockLayoutMutatorTests
     public void ResolveContents_LeafMatch_SubstitutesFromSource()
     {
         var freshContent = new Document { Title = "Fresh", Key = "k", Content = null! };
-        var shape = new DockableContent(string.Empty, Key: "k");
+        var shape = new Document { Title = string.Empty, Key = "k" };
         var resolved = (DockableContent)DockLayoutMutator.ResolveContents(shape, freshContent)!;
         Assert.Same(freshContent, resolved);
         Assert.Equal("Fresh", resolved.Title);
@@ -106,7 +106,7 @@ public sealed class DockLayoutMutatorTests
     [Fact]
     public void ResolveContents_LeafMiss_KeepsShapeLeaf()
     {
-        var shape = new DockableContent(string.Empty, Key: "orphan");
+        var shape = new Document { Title = string.Empty, Key = "orphan" };
         var source = Doc("different");
         var resolved = (DockableContent)DockLayoutMutator.ResolveContents(shape, source)!;
         Assert.Equal("orphan", resolved.Key);
@@ -124,8 +124,8 @@ public sealed class DockLayoutMutatorTests
         });
         var shape = new DockSplit(Orientation.Vertical, new DockNode[]
         {
-            new DockableContent(string.Empty, Key: "a"),
-            new DockableContent(string.Empty, Key: "b"),
+            new Document { Title = string.Empty, Key = "a" },
+            new Document { Title = string.Empty, Key = "b" },
         });
         var resolved = (DockSplit)DockLayoutMutator.ResolveContents(shape, sourceTree)!;
         // Shape's orientation wins (the user's drag is a structural override).
@@ -140,7 +140,7 @@ public sealed class DockLayoutMutatorTests
     {
         var freshA = new Document { Title = "A!", Key = "a" };
         var index = new Dictionary<object, DockableContent> { ["a"] = freshA };
-        var shape = new DockableContent(string.Empty, Key: "a");
+        var shape = new Document { Title = string.Empty, Key = "a" };
         var resolved = (DockableContent)DockLayoutMutator.ResolveContents(shape, index)!;
         Assert.Same(freshA, resolved);
     }
@@ -161,7 +161,7 @@ public sealed class DockLayoutMutatorTests
         var idx = new Dictionary<object, DockableContent>();
         var grp = new DockTabGroup(new DockableContent[]
         {
-            new DockableContent("A"), // no Key
+            new Document { Title = "A" }, // no Key
             Doc("b"),
         });
         DockLayoutMutator.IndexLeavesInto(grp, idx);

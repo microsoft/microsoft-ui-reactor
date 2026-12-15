@@ -229,7 +229,7 @@ public sealed partial class Reconciler : IDisposable
             }
         }
         _entryDepth++;
-        return new EntryFrame(this, scope, perfSpan);
+        return new EntryFrame(this, scope, perfSpan, Localization.ReactorStrings.SwapRenderScope(_contextScope));
     }
 
     // The panel child edits made during the open perf Reconcile span (all containers, every
@@ -303,10 +303,14 @@ public sealed partial class Reconciler : IDisposable
     // so the host's ActualTheme still shows the previous theme at that point.
     private long _passId;
 
-    private readonly struct EntryFrame(Reconciler owner, RenderErrorDispatch.PropagationScope scope, bool perfSpan) : IDisposable
+    // previousStringScope: the built-in-string scope of whatever was running before this entry
+    // (another host's pass that opened this window synchronously, say), put back on exit.
+    private readonly struct EntryFrame(Reconciler owner, RenderErrorDispatch.PropagationScope scope, bool perfSpan,
+        ContextScope? previousStringScope) : IDisposable
     {
         public void Dispose()
         {
+            Localization.ReactorStrings.SwapRenderScope(previousStringScope);
             scope.Dispose();
             owner._entryDepth--;
             if (perfSpan)
@@ -754,9 +758,8 @@ public sealed partial class Reconciler : IDisposable
             "</DataTemplate>"));
 
     /// <summary>
-    /// Spec 047 §14 Phase 3 finish — text-bound TreeView item template
-    /// shared between the legacy <c>MountTreeView</c> arm and the
-    /// <see cref="V1Protocol.TreeChildren{TElement,TControl}"/> strategy.
+    /// Spec 047 §14 Phase 3 finish — text-bound item template for the
+    /// node-mode TreeView's <see cref="V1Protocol.TreeChildren{TElement,TControl}"/> strategy.
     /// In node mode the template's DataContext is <c>TreeViewNode</c>, so
     /// <c>{Binding Content.Content}</c> resolves <c>TreeViewNode.Content</c>
     /// (a <c>TreeViewNodeData</c>) → its <c>Content</c> (the display string).

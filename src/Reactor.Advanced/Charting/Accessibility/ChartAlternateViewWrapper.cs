@@ -58,8 +58,8 @@ internal static class ChartAlternateViewWrapper
 
             // Live region announcement of current state
             string announcement = isShowingAlternate
-                ? "Showing data table"
-                : "Showing chart";
+                ? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartAnnounceShowingDataTable)
+                : Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartAnnounceShowingChart);
 
             return Factories.VStack(
                 chart.IsVisible(!isShowingAlternate),

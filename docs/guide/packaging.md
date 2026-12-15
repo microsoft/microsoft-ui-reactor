@@ -259,6 +259,11 @@ in the optional, same-version `Microsoft.UI.Reactor.Devtools` package;
 only add that package to app projects that intentionally expose
 `--devtools`.
 
+**Don't ship `ReactorRenderErrorDetails=true`.** It makes the built-in
+[render-error fallback](advanced.md#app-wide-render-error-handling) show
+the exception text and stack trace to end users, which a Release build
+otherwise hides.
+
 **Only reference `Microsoft.UI.Reactor.Advanced` when you actually use
 it.** The optional, same-version
 [`Microsoft.UI.Reactor.Advanced`](win2d-canvas.md) package hosts the

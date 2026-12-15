@@ -4,6 +4,7 @@ using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Data;
 using Microsoft.UI.Reactor.Hooks;
 using Microsoft.UI.Reactor.Layout;
+using Microsoft.UI.Reactor.Localization;
 using Microsoft.UI.Reactor.Controls;
 using Advanced = global::Microsoft.UI.Reactor.Advanced;
 using Microsoft.UI.Xaml;
@@ -110,6 +111,8 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 
     public override Element Render()
     {
+        // Subscribes to the LocaleProvider so the grid's built-in strings follow a locale switch.
+        UseIntl();
         var el = Props;
         var source = el.Source;
         var registry = el.Registry ?? UseMemo(() => new TypeRegistry());
@@ -385,7 +388,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         if (state.TotalCount is not null)
         {
             gridChildren.Add(
-                TextBlock($"{state.TotalCount:N0} items").Opacity(0.5).FontSize(12)
+                TextBlock(ReactorStrings.Format(ReactorStringKeys.DataGridItemCount, ("count", state.TotalCount.Value.ToString("N0")))).Opacity(0.5).FontSize(12)
                     .Padding(8, 2, 8, 2).Grid(row: gridRow, column: 0)
             );
             gridRow++;
@@ -878,7 +881,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             {
                 var capturedIdx = index;
                 cells[actionsCol] = FlexRow(
-                    Button("Save", () =>
+                    Button(ReactorStrings.Get(ReactorStringKeys.DataGridSave), () =>
                     {
                         Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                         {
@@ -889,7 +892,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                                 HandleAsyncCommit(state, el, result.Value.Key, result.Value.NewItem, origItem!);
                         });
                     }).Padding(2),
-                    Button("Cancel", () =>
+                    Button(ReactorStrings.Get(ReactorStringKeys.DataGridCancel), () =>
                     {
                         Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                         {
@@ -901,7 +904,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             else
             {
                 var capturedIdx = index;
-                cells[actionsCol] = Button("Edit", () =>
+                cells[actionsCol] = Button(ReactorStrings.Get(ReactorStringKeys.DataGridEdit), () =>
                 {
                     Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                     {
@@ -966,7 +969,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             var capturedKey = rowKey;
             commitErrorBar = FlexRow(
                 TextBlock(commitError).Foreground(SystemCritical).FontSize(11).Flex(grow: 1),
-                Button("Dismiss", () =>
+                Button(ReactorStrings.Get(ReactorStringKeys.DataGridDismiss), () =>
                 {
                     Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                     {
@@ -2021,17 +2024,23 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     }
 
     private static Element RenderDefaultLoading()
-        => TextBlock("Loading...").Opacity(0.5).Padding(16)
+        => TextBlock(ReactorStrings.Get(ReactorStringKeys.DataGridLoading)).Opacity(0.5).Padding(16)
             .HAlign(HorizontalAlignment.Center);
 
     private static Element RenderDefaultEmpty()
-        => TextBlock("No data to display").Opacity(0.5).Padding(16)
+        => TextBlock(ReactorStrings.Get(ReactorStringKeys.DataGridEmpty)).Opacity(0.5).Padding(16)
             .HAlign(HorizontalAlignment.Center);
 
+    // The heading always shows; the exception's type and message only when Reactor's built-in
+    // render-error fallback would show details (a Debug build, or a debugger attached), so a
+    // shipped app doesn't put load-failure details (server names, paths, query text) on screen.
     private static Element RenderDefaultError(Exception ex)
     {
+        var heading = TextBlock(ReactorStrings.Get(ReactorStringKeys.DataGridLoadFailed)).FontSize(14).Bold().Foreground(SystemCritical);
+        if (!ErrorFallback.ShowsDetails)
+            return FlexColumn(heading).Padding(16);
         return FlexColumn(
-            TextBlock("Failed to load data").FontSize(14).Bold().Foreground(SystemCritical),
+            heading,
             TextBlock(ex.GetType().Name).FontSize(11).Opacity(0.6),
             TextBlock(ex.Message).FontSize(12).Opacity(0.8)
         ).Padding(16);

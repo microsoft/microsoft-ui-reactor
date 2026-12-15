@@ -41,17 +41,17 @@ internal static class NativeDockingRtlFixtures
                 {
                     new DockTabGroup(new[]
                     {
-                        new DockableContent(
-                            Title: "Leading",
-                            Content: TextBlock("rtl-leading"),
-                            Key: "rtl:leading"),
+                        new Document {
+                            Title = "Leading",
+                            Content = TextBlock("rtl-leading"),
+                            Key = "rtl:leading" },
                     }),
                     new DockTabGroup(new[]
                     {
-                        new DockableContent(
-                            Title: "Trailing",
-                            Content: TextBlock("rtl-trailing"),
-                            Key: "rtl:trailing"),
+                        new Document {
+                            Title = "Trailing",
+                            Content = TextBlock("rtl-trailing"),
+                            Key = "rtl:trailing" },
                     }),
                 }),
             };

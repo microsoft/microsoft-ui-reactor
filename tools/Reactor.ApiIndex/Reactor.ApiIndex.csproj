@@ -27,8 +27,8 @@
   </PropertyGroup>
 
   <!-- Reflects over the built Reactor surface to build reactor.api.txt. This is a
-       plain class library with NO AfterBuild target, so referencing it never fires
-       the crashing apphost in tools/Reactor.SignaturesGen on ARM64. -->
+       plain class library with no AfterBuild target, so referencing it never
+       regenerates the committed index copies. -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\Reactor\Reactor.csproj" />
   </ItemGroup>
