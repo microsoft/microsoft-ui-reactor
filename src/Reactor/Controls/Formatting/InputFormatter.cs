@@ -280,6 +280,16 @@ internal sealed class MaxLengthFormatter(int max) : InputFormatter
 internal abstract class CodePointFilterFormatter(string pattern) : InputFormatter
 {
     private readonly Regex _regex = new(pattern, RegexOptions.Compiled);
+    private readonly Regex? _whole = TryAnchored(pattern);
+
+    // An anchored copy finds a match covering the whole pair even when an earlier
+    // alternative would match only its first half ("\uD83D|😀"). A pattern that can't be
+    // wrapped (e.g. a trailing comment under (?x)) falls back to scanning the matches.
+    private static Regex? TryAnchored(string pattern)
+    {
+        try { return new Regex(@"\A(?:" + pattern + @")\z", RegexOptions.Compiled); }
+        catch (ArgumentException) { return null; }
+    }
 
     protected abstract bool Keep(bool matches);
 
@@ -315,6 +325,7 @@ internal abstract class CodePointFilterFormatter(string pattern) : InputFormatte
 
     private bool MatchesWholeSpan(ReadOnlySpan<char> span)
     {
+        if (_whole is not null) return _whole.IsMatch(span);
         foreach (var m in _regex.EnumerateMatches(span))
             if (m.Index == 0 && m.Length == span.Length) return true;
         return false;

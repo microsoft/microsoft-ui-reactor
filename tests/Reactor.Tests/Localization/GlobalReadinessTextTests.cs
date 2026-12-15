@@ -146,6 +146,9 @@ public class GlobalReadinessTextTests : IDisposable
         Assert.Equal("😃", InputFormatter.DenyOnly("[😀]").Format("😀😃", 0).Output);
         // A pattern that matches the whole pair as one span keeps it too.
         Assert.Equal(ExtB[..2], InputFormatter.AllowOnly(@"\uD840\uDC00").Format("x" + ExtB, 0).Output);
+        // ...even when an earlier alternative matches only the first half.
+        Assert.Equal("😀", InputFormatter.AllowOnly(@"\uD83D|😀").Format("😀😃", 0).Output);
+        Assert.Equal("😃", InputFormatter.DenyOnly(@"\uD83D|😀").Format("😀😃", 0).Output);
     }
 
     [Fact]
