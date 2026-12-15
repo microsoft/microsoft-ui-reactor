@@ -553,7 +553,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`TemplatedTreeViewElement
 
 **Created by:** [`TreeView`](/microsoft-ui-reactor/main/reference/factories/collections#treeview)
 
-**Modifiers:** [`Expanding`](/microsoft-ui-reactor/main/reference/modifiers/collections#expanding), [`ItemInvoked`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#iteminvoked)
+**Modifiers:** [`Expanding`](/microsoft-ui-reactor/main/reference/modifiers/collections#expanding), [`ItemInvoked`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#iteminvoked), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set)
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -561,7 +561,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`TemplatedTreeViewElement
 | `CanDragItems` | `bool` |  |
 | `CanReorderItems` | `bool` |  |
 | `ChildrenSelector` | `Func<T, IReadOnlyList<T>?>` |  |
-| `IsExpanded` | `Func<T, bool>?` | Per-item initial-expansion selector. Defaults to collapsed. |
+| `IsExpanded` | `Func<T, bool>?` | Per-item expansion selector. Defaults to collapsed. A node takes the declared value when it is created, and again whenever the declared value for its item changes. Otherwise the user's own expansion is kept across re-renders. |
 | `Items` | `IReadOnlyList<T>` |  |
 | `KeySelector` | `Func<T, string>` |  |
 | `OnExpanding` | `Action<T>?` | Invoked with the developer's `T` just before a node expands. |
