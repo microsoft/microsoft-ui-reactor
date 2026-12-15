@@ -31237,6 +31237,7 @@ sibling `src/Reactor.Analyzers.Internal/` project instead; see
 | `REACTOR_MOD_001` | Info | Same atomic-replace placement modifier (.Grid/.Canvas/.RelativePanel/.Flex) applied twice in one chain; last-wins overwrite drops earlier args (ships a merge fix) | `DuplicateAtomicModifierAnalyzer.cs` |
 | `REACTOR_MOD_002` | Info | `.Set(...)` assigns a property with a first-class fluent modifier — either `fe.PROP = v` or `Owner.SetPROP(fe, v)`. Callbacks run during mount and update. Reusing an element or its setter array can still allow structural skipping. Removing the callback alone leaves its write in place, while a declarative modifier can overwrite or clear the property (ships a chain-rewrite fix). | `PoolResetSetAnalyzer.cs` |
 | `REACTOR_MOD_003` | Warning | The selected generic modifier overload compiles, but the reconciler discards its value on the mounted control. For example, `.Background(...)` on a `Rectangle` has no effect. The rule offers a fix to `.Fill(...)` or `.Stroke(...)` for shapes. | `NoOpModifierAnalyzer.cs` |
+| `REACTOR_MOD_004` | Info | A later declaration of a property modifier replaces this one, in the same chain (`.Width(100).Width(50)`) or on a flyout or keyed `Memo` wrapper that shares the control (`Flyout(TextBlock(t).Width(100), menu).Width(50)`). The layered slots and the modifier-to-slot map (each slot's `FluentNames`, inverted) come from `ModifierSchema`, and a test checks that map against the `ElementExtensions` source. Ships a removal fix. | `OverlappingModifierAnalyzer.cs` |
 | `REACTOR_MEDIA_001` | Info | WebView2 is a direct child of an auto-layout stack (HStack/VStack/FlexRow/FlexColumn) without explicit .Width/.Height | `UnsizedWebViewInStackAnalyzer.cs` |
 | `REACTOR_ANIM_003` | Warning | async lambda to WithAnimation loses the ThreadStatic scope after await | `AnimationScopeAsyncAnalyzer.cs` |
 | `REACTOR_ANIM_004` | Warning | `.Set` writes a `UIElement` transform facade (`Rotation`, `Scale`, `CenterPoint`, `RotationAxis`, `TransformMatrix`, the `*Transition` properties) or calls `StartAnimation` on an element whose chain uses a modifier that takes the composition visual (`ModifierTable.VisualOwningModifiers`), so WinUI rejects the write. Since spec 066 layer 4 that includes a non-identity `.Scale`/`.Rotation`/`.Translation`/`.CenterPoint`, and since layer 5 a `.TransformOrigin` other than `(0, 0)` (a constant identity value doesn't take the visual, unless the `.Set` writes the same facade); also flags a `.Set` `Translation` write that conflicts with `.Translation(...)` (#1642). Ships a fix to `.Rotation`/`.Scale`/`.CenterPoint` and to the `.XxxTransition()` modifiers, which run on the visual since spec 066 layer 2 (spec 066 §9.1) | `FacadeTransformSetAnalyzer.cs` |
@@ -103988,6 +103989,7 @@ which rules have a code fix. Select an ID to read more about it.
 | [REACTOR_MOD_001](#reactor_mod_001) | Reactor.Modifier | Info | Yes | The same placement modifier is applied twice. Only the last one counts. |
 | [REACTOR_MOD_002](#reactor_mod_002) | Reactor.Modifier | Info | Yes | `.Set(...)` writes a property that has its own modifier. |
 | [REACTOR_MOD_003](#reactor_mod_003) | Reactor.Modifier | Warning | Yes | A modifier has no effect on this control type. |
+| [REACTOR_MOD_004](#reactor_mod_004) | Reactor.Modifier | Info | Yes | A later modifier replaces this one, so its value has no effect. |
 | [REACTOR_NAV_001](#reactor_nav_001) | Reactor.Navigation | Warning | | A `UseNavigation` handle is stored in a static field or property. |
 | [REACTOR_OPT_001](#reactor_opt_001) | Reactor.Controlled | Info | Yes | A sentinel value such as `-1` is used instead of `Optional<T>.Unset`. |
 | [REACTOR_PERF_001](#reactor_perf_001) | Reactor.Performance | Info | Yes | `.Width(...)` and `.Height(...)` are chained where one `.Size(...)` call would do. |
@@ -104134,8 +104136,11 @@ rules. It changes how the results are shown:
 - For compiler errors such as `CS0103` and `CS1061`, it suggests the Reactor
   name you probably meant (`→ try: ...`). These suggestions cover mistakes
   that the analyzers can't see, because the code does not compile.
-- It has seven rules of its own for common mistakes. One of them mirrors
-  `REACTOR_DYM_006` and prints the hex value for an unknown color name.
+- It has eight rules of its own for common mistakes. Two of them mirror
+  analyzers: one turns `REACTOR_DYM_006` into the hex value for an unknown
+  color name, and one turns `REACTOR_MOD_004` into the call to remove. That
+  rule is Info, which the build doesn't print, so it shows only when a project
+  raises it to a warning in `.editorconfig`.
 
 The
 [`mur check` design notes](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/reference/mur-check-did-you-mean.md)
@@ -104318,6 +104323,34 @@ callback again.
 The modifier does nothing on this control type. For example, `.Background`
 has no effect on a `Rectangle`, because shapes use `.Fill`. Use the
 modifier that the control supports.
+
+#### REACTOR_MOD_004 [#reactor_mod_004]
+
+A later declaration replaces this modifier's value, so the earlier one
+never takes effect. In `TextBlock("t").Width(100).Width(50)` the width is
+50. A flyout or a keyed `Memo(key, factory)` puts its modifiers on the
+control of the element it wraps, and the wrapper's value wins, so
+`Flyout(TextBlock("t").Width(100), menu).Width(50)` is 50 too. The code fix
+removes the earlier call. On a keyed `Memo`, also move the wrapper's call
+into the factory, as `REACTOR_MEMO_001` says.
+
+A call is reported only when every value it sets is replaced, so
+`.Center().HAlign(...)` is fine. A later `null` doesn't replace anything,
+so `.ToolTip("a").ToolTip(null)` keeps `"a"`. Under a wrapper, a target
+with `.OnMount(...)`, `.Set(...)`, `.Ref(...)` or a transition or animation
+isn't reported, because those see the target's value before the wrapper's
+lands. The same goes for a target built by a helper rather than a factory
+call, a wrapper that animates, `.RequestedTheme()`, and composition
+modifiers such as `.Rotation()`, whose target value can take the
+composition visual on its own. `.Margin()`, `.Padding()` and
+`.BorderThickness()` combine with their inline edges. In one chain a
+`.MarginInlineStart()` lays its edge over the `.Margin()` in either order.
+On a wrapper, a `.Margin()` replaces the target's inline edge, while an
+inline edge still lays over the target's `.Margin()`. Handlers, `.Ref()`,
+reference modifiers such as `.XYFocusUp()`, and `.WithToolTip()` or
+`.WithFlyout()` content aren't property values, so they're never reported.
+The rule sees only one expression, so a helper that returns
+`Card().Padding(8)` and a caller that adds `.Padding(16)` aren't caught.
 
 #### REACTOR_PERF_001 [#reactor_perf_001]
 
