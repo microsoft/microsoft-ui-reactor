@@ -50,9 +50,13 @@ public static class RtlHelper
     {
         if (string.IsNullOrEmpty(locale)) return false;
         var subtags = locale.Split('-', '_');
-        if (subtags.Length > 1 && subtags[1].Length == 4 && IsAsciiLetters(subtags[1]))
-            return RtlScripts.Contains(subtags[1]);
-        if (subtags.Length > 1 && RegionDirection.TryGetValue($"{subtags[0]}-{subtags[1]}", out var rtl))
+        // Skip extlang subtags (three letters right after the language, e.g. "ms-zmi-Arab").
+        int next = 1;
+        while (next < subtags.Length && next <= 3 && subtags[next].Length == 3 && IsAsciiLetters(subtags[next]))
+            next++;
+        if (next < subtags.Length && subtags[next].Length == 4 && IsAsciiLetters(subtags[next]))
+            return RtlScripts.Contains(subtags[next]);
+        if (next < subtags.Length && RegionDirection.TryGetValue($"{subtags[0]}-{subtags[next]}", out var rtl))
             return rtl;
         return RtlLanguages.Contains(subtags[0]);
     }
