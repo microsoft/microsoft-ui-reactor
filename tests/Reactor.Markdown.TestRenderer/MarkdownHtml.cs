@@ -422,6 +422,10 @@ public static class MarkdownHtml
                     };
                     Verbatim(alignAttr);
                     break;
+                case MarkdownBlockType.Admonition:
+                    var tag = ((MarkdownBlockAdmonitionDetail)detail!).Type.ToString().ToLowerInvariant();
+                    Verbatim($"<div class=\"admonition-{tag}\"><p class=\"admonition-title\">{tag}</p>");
+                    break;
             }
             return 0;
         }
@@ -449,6 +453,7 @@ public static class MarkdownHtml
                 case MarkdownBlockType.Tr: Verbatim("</tr>\n"); break;
                 case MarkdownBlockType.Th: Verbatim("</th>\n"); break;
                 case MarkdownBlockType.Td: Verbatim("</td>\n"); break;
+                case MarkdownBlockType.Admonition: Verbatim("</div>\n"); break;
             }
             return 0;
         }

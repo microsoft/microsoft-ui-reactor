@@ -40,6 +40,29 @@ public enum MarkdownBlockType
     Th,
     /// <summary>&lt;td&gt;...&lt;/td&gt;. Detail: <see cref="MarkdownBlockTdDetail"/>.</summary>
     Td,
+    /// <summary>
+    /// GitHub-style alert (<c>&gt; [!NOTE]</c>), emitted instead of <see cref="Quote"/>
+    /// when <see cref="MarkdownParserFlags.Admonitions"/> is enabled.
+    /// Detail: <see cref="MarkdownBlockAdmonitionDetail"/>.
+    /// </summary>
+    Admonition,
+}
+
+/// <summary>
+/// Kind of a GitHub-style alert block (<see cref="MarkdownBlockType.Admonition"/>).
+/// </summary>
+public enum MarkdownAdmonitionType
+{
+    /// <summary><c>[!NOTE]</c></summary>
+    Note = 0,
+    /// <summary><c>[!TIP]</c></summary>
+    Tip,
+    /// <summary><c>[!IMPORTANT]</c></summary>
+    Important,
+    /// <summary><c>[!WARNING]</c></summary>
+    Warning,
+    /// <summary><c>[!CAUTION]</c></summary>
+    Caution,
 }
 
 /// <summary>
@@ -141,6 +164,12 @@ public enum MarkdownParserFlags : uint
     Underline = 0x4000,
     /// <summary>Force all soft breaks to act as hard breaks.</summary>
     HardSoftBreaks = 0x8000,
+    /// <summary>
+    /// Enable GitHub-style alerts: a block quote whose first line is exactly
+    /// <c>[!NOTE]</c>, <c>[!TIP]</c>, <c>[!IMPORTANT]</c>, <c>[!WARNING]</c> or
+    /// <c>[!CAUTION]</c> (case-insensitive) becomes a <see cref="MarkdownBlockType.Admonition"/>.
+    /// </summary>
+    Admonitions = 0x80000,
 
     /// <summary>All permissive autolinks.</summary>
     PermissiveAutolinks = PermissiveEmailAutolinks | PermissiveUrlAutolinks | PermissiveWwwAutolinks,
@@ -150,5 +179,5 @@ public enum MarkdownParserFlags : uint
     /// <summary>CommonMark dialect (no extensions).</summary>
     DialectCommonMark = 0,
     /// <summary>GitHub-flavored Markdown dialect.</summary>
-    DialectGitHub = PermissiveAutolinks | Tables | Strikethrough | TaskLists,
+    DialectGitHub = PermissiveAutolinks | Tables | Strikethrough | TaskLists | Admonitions,
 }
