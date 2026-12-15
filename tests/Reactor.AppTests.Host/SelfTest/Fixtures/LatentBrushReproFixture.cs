@@ -29,6 +29,7 @@ internal static class LatentBrushReproFixture
                 CheckFlyoutTargetDropsStates(kind, shared);
                 CheckLayeredFlyoutForegrounds(kind, shared);
                 CheckRecordTakesHoverInstance(kind, shared);
+                CheckWrapperModifierOverTargetHover(kind, shared);
                 if (shared) CheckUndeclaredPanelBrushes();
                 if (shared) CheckNormalAliasesHoverThenStatesDropped();
             }
@@ -157,6 +158,79 @@ internal static class LatentBrushReproFixture
                     $"background={ColorOf(border.Background)}");
             }
             finally { reconciler.UnmountChild(border); }
+        }
+
+        // Issue #1814: a flyout declares the brush over its target, and the hover states belong to the target (or,
+        // "Retained", to the flyout). While hovered, the target's record brush is cleared or changed. The flyout's
+        // brush is what shows, and it didn't change, so the hover brush stays until the pointer leaves, and then the
+        // flyout's brush shows. A flyout brush that changes replaces the hover brush right away, and states dropped
+        // in the same update put the flyout's brush back right away.
+        private void CheckWrapperModifierOverTargetHover(string kind, bool shared)
+        {
+            var red = Solid(Microsoft.UI.Colors.Red);
+            var green = Microsoft.UI.Colors.Green;
+            var purple = Microsoft.UI.Colors.Purple;
+            Brush? Record(int i, bool cleared) => i == 0 ? Solid(Microsoft.UI.Colors.Blue) : cleared ? null : Solid(Microsoft.UI.Colors.Yellow);
+
+            // How the update changes things besides the record, and what shows during the update and after exit.
+            var variants = new (string Name, bool WrapperChanges, bool TargetStatesAfter, bool Retained, bool RetainedAfter,
+                global::Windows.UI.Color During, global::Windows.UI.Color Exit)[]
+            {
+                ("Kept", false, true, false, false, green, Microsoft.UI.Colors.Red),
+                ("WrapperChanged", true, true, false, false, purple, purple),
+                ("TargetStatesDropped", false, false, false, false, Microsoft.UI.Colors.Red, Microsoft.UI.Colors.Red),
+                ("RetainedKept", false, false, true, true, green, Microsoft.UI.Colors.Red),
+                ("RetainedStatesDropped", false, false, true, false, Microsoft.UI.Colors.Red, Microsoft.UI.Colors.Red),
+            };
+
+            foreach (var variant in variants)
+            foreach (var pair in new[] { "CanvasBackground", "BorderBrush", "BorderBackground" })
+            {
+                var property = pair switch
+                {
+                    "CanvasBackground" => WinUI.Panel.BackgroundProperty,
+                    "BorderBackground" => WinUI.Border.BackgroundProperty,
+                    _ => WinUI.Border.BorderBrushProperty,
+                };
+                Microsoft.UI.Reactor.Animation.InteractionStatesBuilder Hover(Microsoft.UI.Reactor.Animation.InteractionStatesBuilder s)
+                    => pair == "BorderBrush" ? s.PointerOver(borderBrush: Solid(green)) : s.PointerOver(background: Solid(green));
+                Element Make(int i, bool cleared)
+                {
+                    bool targetStates = !variant.Retained && (i == 0 || variant.TargetStatesAfter);
+                    bool flyoutStates = variant.Retained && (i == 0 || variant.RetainedAfter);
+                    Brush wrapper = i == 1 && variant.WrapperChanges ? Solid(purple) : shared ? red : Solid(Microsoft.UI.Colors.Red);
+                    Element target = pair switch
+                    {
+                        "CanvasBackground" => Canvas() with { Background = Record(i, cleared) },
+                        "BorderBackground" => Border(TextBlock("c")) with { Background = Record(i, cleared) },
+                        _ => Border(TextBlock("c")) with { BorderBrush = Record(i, cleared) },
+                    };
+                    if (targetStates) target = target.InteractionStates(Hover);
+                    var flyout = Flyout(target, TextBlock("f"));
+                    if (flyoutStates) flyout = flyout.InteractionStates(Hover);
+                    return pair == "BorderBrush" ? flyout.BorderBrush(wrapper) : flyout.Background(wrapper);
+                }
+                foreach (var cleared in new[] { true, false })
+                {
+                    using var reconciler = new Reconciler();
+                    var initial = Make(0, cleared);
+                    var control = (FrameworkElement)reconciler.Mount(initial, static () => { })!;
+                    global::Windows.UI.Color Read() => ColorOf(control.GetValue(property) as Brush);
+                    try
+                    {
+                        var mounted = Read();
+                        InteractionStateApplier.SimulatePointerOverForTests(control, true);
+                        var hovered = Read();
+                        reconciler.Update(initial, Make(1, cleared), control, static () => { });
+                        var during = Read();
+                        InteractionStateApplier.SimulatePointerOverForTests(control, false);
+                        H.Check($"LatentBrush_{kind}_WrapperOverHover_{variant.Name}_{pair}_Record{(cleared ? "Cleared" : "Changed")}",
+                            mounted == Microsoft.UI.Colors.Red && hovered == green && during == variant.During && Read() == variant.Exit,
+                            $"mounted={mounted} hovered={hovered} during={during} exit={Read()}");
+                    }
+                    finally { reconciler.UnmountChild(control); }
+                }
+            }
         }
 
         // Nothing declared a brush, so dropping the states while hovered must leave no local value.

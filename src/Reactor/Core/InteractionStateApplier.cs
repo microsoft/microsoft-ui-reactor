@@ -201,6 +201,22 @@ internal static class InteractionStateApplier
         fe.SetValue(property, active);
     }
 
+    /// <summary>
+    /// <see cref="KeepActiveBackground"/> for BorderBrush (issue #1814): a layer above writes its BorderBrush
+    /// again after a descriptor underneath wrote one. While a state's border brush shows, that write becomes
+    /// the brush leaving the state restores, and the state's brush goes back on.
+    /// </summary>
+    internal static void KeepActiveBorderBrush(FrameworkElement fe, Brush normal)
+    {
+        if (InteractionTrackerOf(fe) is not { BorderBrushOverrideApplied: true, ActiveBorderBrush: { } active } tracker
+            || GetBorderBrushProperty(fe) is not { } property) return;
+        tracker.NormalBorderBrush = normal;
+        tracker.NormalBorderBrushHasLocalValue = true;
+        // The BorderBrush arm may have kept the state's brush on screen itself.
+        if (!ReferenceEquals(fe.ReadLocalValue(property), active))
+            fe.SetValue(property, active);
+    }
+
     // A null restore value releases the local value on exit, as removing the brush did.
     internal static void UpdateInteractionBorderBrushRestoreValue(UIElement element, Brush? restoreValue)
     {

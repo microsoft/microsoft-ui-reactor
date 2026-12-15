@@ -106,6 +106,7 @@ public class ReactorStringsTests
         .Add(Fr, Ns, ReactorStringKeys.ChartAnnounceShowingChart, "Affichage du graphique")
         .Add(Fr, Ns, ReactorStringKeys.ChartSummaryEmpty, "Graphique {chartTypeLower} vide.")
         .Add(Fr, Ns, ReactorStringKeys.ChartTypeLine, "Courbe")
+        .Add(Fr, Ns, ReactorStringKeys.MarkdownAlertWarning, "Avertissement")
         .Add(Fr, Ns, DockingStringKeys.SplitterName, "Redimensionner")
         .Add(Fr, Ns, DockingStringKeys.DropTargetNotAllowed, "{target} (interdit)");
 
@@ -128,9 +129,11 @@ public class ReactorStringsTests
             Assert.Equal("Aucun résultat.", new AutoSuggestElement<string>(null).EmptyMessage);
             Assert.Equal("Graphique courbe vide.", ChartSummarizer.Summarize(new EmptyChart(), "Courbe").Overview);
             Assert.Equal("Redimensionner", DockingStrings.Get(DockingStringKeys.SplitterName));
+            Assert.Equal("Avertissement", MarkdownAlertTitle("> [!WARNING]\n> x"));
         });
 
         // The provider's scope has unwound: back to the English defaults.
+        Assert.Equal("Warning", MarkdownAlertTitle("> [!WARNING]\n> x"));
         Assert.Equal("Cut", StandardCommand.Cut(() => { }).Label);
         Assert.Equal("Must be at least 3 characters.", validator.Validate("a", "f")!.Text);
         Assert.Equal("OK", ContentDialog("t", TextBlock("x")).PrimaryButtonText);
@@ -276,6 +279,11 @@ public class ReactorStringsTests
             ["ChartAnnounceMovedToPoint"] = a11y + "ChartFocusContext.cs",
             ["ChartAnnounceShowingDataTable"] = a11y + "ChartAlternateViewWrapper.cs",
             ["ChartAnnounceShowingChart"] = a11y + "ChartAlternateViewWrapper.cs",
+            ["MarkdownAlertNote"] = adv + "Markdown/MarkdownBuilder.cs",
+            ["MarkdownAlertTip"] = adv + "Markdown/MarkdownBuilder.cs",
+            ["MarkdownAlertImportant"] = adv + "Markdown/MarkdownBuilder.cs",
+            ["MarkdownAlertWarning"] = adv + "Markdown/MarkdownBuilder.cs",
+            ["MarkdownAlertCaution"] = adv + "Markdown/MarkdownBuilder.cs",
         };
         foreach (var f in KeyFields().Select(f => f.Name).Where(name => !map.ContainsKey(name)))
         {
@@ -362,6 +370,15 @@ public class ReactorStringsTests
 
     private static IntlAccessor Accessor(IStringResourceProvider provider)
         => new(Fr, provider, new MessageCache(), "en-US");
+
+    // The default alert's header: Border → VStack(header, body) → HStack(icon, title).
+    private static string MarkdownAlertTitle(string markdown)
+    {
+        var doc = (StackElement)Microsoft.UI.Reactor.Advanced.Factories.Markdown(markdown);
+        var alert = (BorderElement)doc.Children[0]!;
+        var header = (StackElement)((StackElement)alert.Child!).Children[0]!;
+        return ((TextBlockElement)header.Children[1]!).Content;
+    }
 
     private static FieldDescriptor Field(string name, string displayName) => new()
     {

@@ -258,4 +258,17 @@ public static class ReactorStringKeys
     public const string ChartAnnounceShowingDataTable = "Chart.Announce.ShowingDataTable";
     /// <summary>"Showing chart"</summary>
     public const string ChartAnnounceShowingChart = "Chart.Announce.ShowingChart";
+
+    // ── Markdown alerts (Microsoft.UI.Reactor.Advanced) ──────────────
+
+    /// <summary>"Note". The title of a <c>&gt; [!NOTE]</c> alert in <c>Markdown(...)</c>.</summary>
+    public const string MarkdownAlertNote = "Markdown.Alert.Note";
+    /// <summary>"Tip". The title of a <c>&gt; [!TIP]</c> alert in <c>Markdown(...)</c>.</summary>
+    public const string MarkdownAlertTip = "Markdown.Alert.Tip";
+    /// <summary>"Important". The title of a <c>&gt; [!IMPORTANT]</c> alert in <c>Markdown(...)</c>.</summary>
+    public const string MarkdownAlertImportant = "Markdown.Alert.Important";
+    /// <summary>"Warning". The title of a <c>&gt; [!WARNING]</c> alert in <c>Markdown(...)</c>.</summary>
+    public const string MarkdownAlertWarning = "Markdown.Alert.Warning";
+    /// <summary>"Caution". The title of a <c>&gt; [!CAUTION]</c> alert in <c>Markdown(...)</c>.</summary>
+    public const string MarkdownAlertCaution = "Markdown.Alert.Caution";
 }

@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Localization;
 using Microsoft.UI.Xaml;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -32,8 +33,18 @@ public record MarkdownOptions
     public Func<int, Element, Element>? Heading { get; init; }
     /// <summary>Override paragraph rendering. (defaultElement)</summary>
     public Func<Element, Element>? Paragraph { get; init; }
-    /// <summary>Override block quote rendering. (defaultElement)</summary>
+    /// <summary>
+    /// Override block quote rendering. (defaultElement) While
+    /// <see cref="MarkdownParserFlags.Admonitions"/> is set, GitHub alerts
+    /// (<c>&gt; [!NOTE]</c> and friends) go to <see cref="Admonition"/> instead.
+    /// </summary>
     public Func<Element, Element>? BlockQuote { get; init; }
+    /// <summary>
+    /// Override GitHub-style alert rendering (<c>&gt; [!NOTE]</c> and friends, enabled
+    /// by <see cref="MarkdownParserFlags.Admonitions"/>). Receives the alert's type,
+    /// title, rendered body, and the default element, and returns the element to show.
+    /// </summary>
+    public Func<MarkdownAdmonition, Element>? Admonition { get; init; }
     /// <summary>Override unordered list rendering. (items)</summary>
     public Func<Element[], Element>? UnorderedList { get; init; }
     /// <summary>Override ordered list rendering. (startNumber, items)</summary>
@@ -77,7 +88,7 @@ public record MarkdownOptions
 
     /// <summary>Font family for inline code and code blocks. Default: "Consolas".</summary>
     public string CodeFontFamily { get; init; } = "Consolas";
-    /// <summary>Parser flags. Default: DialectGitHub (tables, strikethrough, task lists).</summary>
+    /// <summary>Parser flags. Default: DialectGitHub (tables, strikethrough, task lists, alerts).</summary>
     public MarkdownParserFlags ParserFlags { get; init; } = MarkdownParserFlags.DialectGitHub;
     /// <summary>
     /// Override link rendering. Receives a <see cref="MarkdownLink"/> with the
@@ -239,6 +250,7 @@ internal sealed class MarkdownBuilder
         {
             case MarkdownBlockType.Doc:
             case MarkdownBlockType.Quote:
+            case MarkdownBlockType.Admonition:
             case MarkdownBlockType.Ul:
             case MarkdownBlockType.Ol:
             case MarkdownBlockType.Li:
@@ -308,6 +320,9 @@ internal sealed class MarkdownBuilder
                 break;
             case MarkdownBlockType.Quote:
                 LeaveBlockQuote();
+                break;
+            case MarkdownBlockType.Admonition:
+                LeaveAdmonition(detail);
                 break;
             case MarkdownBlockType.Ul:
                 LeaveUnorderedList();
@@ -477,17 +492,60 @@ internal sealed class MarkdownBuilder
         var frame = _blockStack.Pop();
         var content = VStack(4, frame.Children.ToArray());
 
-        Element element = Border(content)
-            .Padding(0, 8, 16, 8)
-            .Background(Theme.SubtleFill)
-            .WithBorder(Theme.DividerStroke, 0)
-            .BorderInlineStart(new Thickness(3));
+        Element element = QuoteChrome(content, Theme.DividerStroke, paddingStart: 0);
 
         if (_options.BlockQuote is not null)
             element = _options.BlockQuote(element);
 
         AddToParent(element);
     }
+
+    private static BorderElement QuoteChrome(Element child, ThemeRef stroke, double paddingStart) =>
+        Border(child)
+            .Padding(paddingStart, 8, 16, 8)
+            .Background(Theme.SubtleFill)
+            .WithBorder(stroke, 0)
+            .BorderInlineStart(new Thickness(3));
+
+    private void LeaveAdmonition(object? detail)
+    {
+        var frame = _blockStack.Pop();
+        var type = detail is MarkdownBlockAdmonitionDetail d ? d.Type : MarkdownAdmonitionType.Note;
+        var (titleKey, glyph, color) = AdmonitionStyle(type);
+        var title = ReactorStrings.Get(titleKey);
+        var content = VStack(4, frame.Children.ToArray());
+
+        // The title TextBlock is what UI Automation reads: Border has no automation peer.
+        var header = HStack(8,
+            Icon(FontIcon(glyph, fontSize: 16))
+                .Foreground(color)
+                .AccessibilityView(Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw),
+            Selectable(title, TextBlock(title).Bold().Foreground(color)));
+
+        Element element = QuoteChrome(VStack(6, header, content), color, paddingStart: 12);
+
+        if (_options.Admonition is not null)
+        {
+            element = _options.Admonition(new MarkdownAdmonition
+            {
+                Type = type,
+                Title = title,
+                Content = content,
+                DefaultElement = element,
+            });
+        }
+
+        AddToParent(element);
+    }
+
+    internal static (string TitleKey, string Glyph, ThemeRef Color) AdmonitionStyle(MarkdownAdmonitionType type) => type switch
+    {
+        MarkdownAdmonitionType.Tip => (ReactorStringKeys.MarkdownAlertTip, "\uEA80", Theme.SystemSuccess),
+        MarkdownAdmonitionType.Important => (ReactorStringKeys.MarkdownAlertImportant, "\uE8C9", Theme.Accent),
+        MarkdownAdmonitionType.Warning => (ReactorStringKeys.MarkdownAlertWarning, "\uE7BA", Theme.SystemCaution),
+        MarkdownAdmonitionType.Caution => (ReactorStringKeys.MarkdownAlertCaution, "\uEA39", Theme.SystemCritical),
+        _ => (ReactorStringKeys.MarkdownAlertNote, "\uE946", Theme.SystemAttention),
+    };
 
     private void LeaveUnorderedList()
     {

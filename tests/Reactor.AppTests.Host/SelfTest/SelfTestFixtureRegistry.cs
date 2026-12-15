@@ -137,6 +137,7 @@ internal static class SelfTestFixtureRegistry
         ("Markdown_InlineFormatting", static harness => new MarkdownFixtures.InlineFormatting(harness)),
         ("Markdown_Links", static harness => new MarkdownFixtures.Links(harness)),
         ("Markdown_BlockQuotes", static harness => new MarkdownFixtures.BlockQuotes(harness)),
+        ("Markdown_Admonitions", static harness => new MarkdownFixtures.Admonitions(harness)),
         ("Markdown_UnorderedList", static harness => new MarkdownFixtures.UnorderedList(harness)),
         ("Markdown_ListLayout_Plain", static harness => new MarkdownListLayoutFixtures.Plain(harness)),
         ("Markdown_ListLayout_Bold", static harness => new MarkdownListLayoutFixtures.Bold(harness)),
