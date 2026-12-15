@@ -39,9 +39,6 @@ dotnet run -- --devtools app
 | `--devtools list [file]` | Prints the names of the app's components and exits. With a file name, it also writes the list to that file. |
 | `--devtools screenshot [Component] --out shot.png` | Opens one component, saves a PNG of the window, and exits. `--out` is required. |
 
-`--preview` is an old name for `--devtools run`. It still works, but prints a
-warning.
-
 ## Set up devtools
 
 Devtools need two things at build time: the package and a build switch.

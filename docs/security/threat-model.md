@@ -25,7 +25,7 @@ This document is the high-level threat model for the Microsoft.UI.Reactor framew
 
 Reactor is a managed-only C# framework for building WinUI 3 desktop apps. **It has no production network surface, no privilege boundary, no cross-machine reach, no kernel surface, and no secret handling.** It runs inside the consuming app's process at the consuming app's trust level.
 
-The only sockets the framework ever opens are two **opt-in, loopback-only, bearer-token-gated dev-time HTTP servers** (`PreviewCaptureServer`, `DevtoolsMcpServer`) plus a stdio MCP variant. These are off by default in production builds; a consuming app must explicitly pass `--preview` or `--devtools` to expose them, they bind to `127.0.0.1` only, and every request is authenticated by a 256-bit per-launch random token. The dev CLI (`mur`) is developer-invoked.
+The only sockets the framework ever opens are two **opt-in, loopback-only, bearer-token-gated dev-time HTTP servers** (`PreviewCaptureServer`, `DevtoolsMcpServer`) plus a stdio MCP variant. These are off by default in production builds; a consuming app must explicitly pass `--devtools` to expose them, they bind to `127.0.0.1` only, and every request is authenticated by a 256-bit per-launch random token. The dev CLI (`mur`) is developer-invoked.
 
 There is no auto-updater, no telemetry endpoint, no license check, no crypto stored at rest, no key management, and no PKI implementation. `System.Security.Cryptography.RandomNumberGenerator` is used exclusively to generate the per-launch bearer tokens above.
 
@@ -53,7 +53,7 @@ Developer machine
 |  |  |   .Generator    |   | - font/glyph rendering        | |  |
 |  |  +-----------------+   +-------------------------------+ |  |
 |  |          |                                               |  |
-|  |          |  (--preview / --devtools, opt-in)             |  |
+|  |          |  (--devtools, opt-in)                         |  |
 |  |          v                                                |  |
 |  |  +----------------------------------------------------+  |  |
 |  |  | PreviewCaptureServer  |  DevtoolsMcpServer         |  |  |
@@ -75,7 +75,7 @@ Developer machine
 Three things to notice:
 
 1. **Microsoft.UI.Reactor.dll runs inside the consuming app's process.** It has no separate process, no service, no daemon.
-2. The dev-time HTTP servers and the `mur` CLI are *not* shipped to end users. They are developer-loop tooling; in a production app build the developer simply doesn't pass `--preview` / `--devtools` and the servers never instantiate.
+2. The dev-time HTTP servers and the `mur` CLI are *not* shipped to end users. They are developer-loop tooling; in a production app build the developer simply doesn't pass `--devtools` and the servers never instantiate.
 3. There is no arrow leaving the box. **There is no Reactor process that talks to the network or to another machine.**
 
 ### 4.1 Artifacts produced
@@ -144,8 +144,8 @@ Same shape as Boundary A: loopback-only HTTP (`http://127.0.0.1:<port>/mcp`) wit
 
 ### 7.1 Preview capture server
 
-**File:** `src/Reactor/Hosting/PreviewCaptureServer.cs`
-**Activation:** opt-in via `--preview` flag on the consuming app or via `mur preview`.
+**File:** `src/Reactor.Devtools/PreviewCaptureServer.cs`
+**Activation:** opt-in via `--devtools run` with `--vscode` (how the VS Code extension and the docs screenshot pipeline launch it) or with `--embed`, which turns `--vscode` on (how the Visual Studio embedded preview launches it).
 **Surface:** loopback HTTP listener at `http://127.0.0.1:<random port>`.
 
 **Endpoints:**
@@ -330,8 +330,8 @@ Microsoft's internal Security Assessment policy lists six trust-boundary trigger
 - [`AGENTS.md`](../../AGENTS.md) — repo conventions, test tiers, AOT posture
 - [`SECURITY.md`](../../SECURITY.md) — Microsoft vulnerability reporting policy
 - [`ThirdPartyNoticeText.txt`](../../ThirdPartyNoticeText.txt) — OSS attributions for Yoga / md4c / D3 / WinUIEx and NuGet deps
-- [`src/Reactor/Hosting/PreviewCaptureServer.cs`](../../src/Reactor/Hosting/PreviewCaptureServer.cs) — dev preview server
-- [`src/Reactor/Hosting/Devtools/DevtoolsMcpServer.cs`](../../src/Reactor/Hosting/Devtools/DevtoolsMcpServer.cs) — devtools MCP server
+- [`src/Reactor.Devtools/PreviewCaptureServer.cs`](../../src/Reactor.Devtools/PreviewCaptureServer.cs) — dev preview server
+- [`src/Reactor.Devtools/DevtoolsMcpServer.cs`](../../src/Reactor.Devtools/DevtoolsMcpServer.cs) — devtools MCP server
 - [`src/Reactor.Advanced/Markdown/MarkdownBuilder.cs`](../../src/Reactor.Advanced/Markdown/MarkdownBuilder.cs) — native `Markdown()` renderer + URL allow-list (`IsSafeUri`)
 - [`tests/Reactor.Markdown.TestRenderer/MarkdownHtml.cs`](../../tests/Reactor.Markdown.TestRenderer/MarkdownHtml.cs) — test-only CommonMark/spec HTML renderer + URL sanitizer
 - [`tools/install-skill-kit.ps1`](../../tools/install-skill-kit.ps1) — installer with guard-rails

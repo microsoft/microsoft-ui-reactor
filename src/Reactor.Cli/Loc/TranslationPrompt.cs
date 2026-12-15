@@ -158,8 +158,8 @@ internal static class TranslationPrompt
 
     private static string? GetLocaleHint(string targetLocale)
     {
-        // Extract base language
-        var lang = targetLocale.Split('-')[0].ToLowerInvariant();
+        var subtags = targetLocale.Split('-');
+        var lang = subtags[0].ToLowerInvariant();
 
         return lang switch
         {
@@ -167,22 +167,37 @@ internal static class TranslationPrompt
             "fr" => "- Use formal register (vous, not tu) for UI text.\n- Use proper French punctuation (space before : ; ! ?).",
             "ja" => "- Use polite form (desu/masu style).\n- Avoid katakana for words that have common kanji equivalents.\n- Keep translations concise — Japanese UI text should be shorter than English when possible.",
             "ko" => "- Use formal polite speech level (합쇼체/해요체).\n- Keep translations concise.",
-            "zh" => targetLocale.Contains("TW", StringComparison.OrdinalIgnoreCase)
-                ? "- Use Traditional Chinese characters.\n- Use Taiwan-standard terminology."
-                : "- Use Simplified Chinese characters.\n- Use PRC-standard terminology.",
+            "zh" => GetChineseHint(subtags),
             "ar" => "- Use Modern Standard Arabic (MSA) for UI text.\n- Note: the UI supports RTL layout.",
             "he" => "- Note: the UI supports RTL layout.",
-            "es" => targetLocale.Contains("419", StringComparison.OrdinalIgnoreCase)
-                ? "- Use Latin American Spanish conventions."
-                : "- Use Castilian Spanish conventions (vosotros form is acceptable).",
-            "pt" => targetLocale.Contains("BR", StringComparison.OrdinalIgnoreCase)
-                ? "- Use Brazilian Portuguese conventions.\n- Use formal register (você)."
-                : "- Use European Portuguese conventions.",
+            "es" or "pt" => RegionalConventionsHint,
             "ru" => "- Use formal register for UI text.",
             "tr" => "- Use formal register (siz, not sen) for UI text.",
             "hi" => "- Use formal Hindi (आप, not तुम/तू).\n- Use Devanagari script.",
             "th" => "- Use polite particles (ครับ/ค่ะ) where appropriate.\n- Use formal register.",
             _ => null,
         };
+    }
+
+    // Global Readiness: regional variants are left to the target locale tag, so
+    // these hints never name or match a country or region.
+    private const string RegionalConventionsHint =
+        "- Use the spelling, vocabulary and forms of address conventional for the target locale.";
+
+    // Only the BCP-47 script subtag picks the script; anything else defers to the tag.
+    private static string GetChineseHint(string[] subtags)
+    {
+        foreach (var subtag in subtags.AsSpan(1))
+        {
+            // A singleton (x, u, t, ...) starts extension or private-use data, never a script.
+            if (subtag.Length == 1)
+                break;
+            if (subtag.Equals("Hans", StringComparison.OrdinalIgnoreCase))
+                return "- Use Simplified Chinese characters.";
+            if (subtag.Equals("Hant", StringComparison.OrdinalIgnoreCase))
+                return "- Use Traditional Chinese characters.";
+        }
+
+        return "- Use the Chinese script (Simplified or Traditional) and terminology conventional for the target locale.";
     }
 }

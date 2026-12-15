@@ -209,7 +209,7 @@ class RtlDemo : Component
 
 ![RTL detection](images/localization/rtl-detection.png)
 
-Arabic, Hebrew, Farsi, Urdu, and several other languages are detected as RTL.
+Arabic, Hebrew, Persian, Urdu, and several other languages are detected as RTL.
 Use `intl.Direction` to set `FlowDirection` on your [layout](layout.md)
 containers so text and UI elements flow correctly.
 

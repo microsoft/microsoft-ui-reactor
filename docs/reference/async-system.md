@@ -877,7 +877,7 @@ could be replaced with a running counter, but that's premature today.
 3. `UseEffect` to subscribe/unsubscribe `scope.Changed`. Re-arms the handler
    on every render so a stale handler from a previous mount can't fire.
 4. Emits a 1×1 `Grid` with both child and fallback mounted, with
-   `Visible(!showFallback)` / `Visible(showFallback)` on the two branches,
+   `IsVisible(!showFallback)` / `IsVisible(showFallback)` on the two branches,
    and `.Provide(AppContexts.PendingScope, scope)` to expose the scope to the
    subtree.
 

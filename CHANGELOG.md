@@ -186,6 +186,12 @@ Conventions for contributors:
   by `MaxLoadedPages` also releases its `QueryCache` entry, which the cache then evicts after
   `CacheTime` instead of holding every page the resource loaded.
 
+- **`mur loc translate` leaves regional conventions to the target locale tag (spec 005 §10.2).**
+  The Spanish and Portuguese prompt hints now ask for the spelling, vocabulary and forms of
+  address conventional for the target locale instead of prescribing a variant, and the Chinese
+  hint picks the script only from a `Hans`/`Hant` script subtag. A `zh-Hant`/`zh-HK` target no
+  longer gets a Simplified Chinese hint.
+
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
   **Migration:** wrap an MVVM command with `command: CommandInterop.FromCommand(vm.SaveCommand, "Save")`
@@ -489,6 +495,38 @@ Conventions for contributors:
   Studio 2026 instances, and `bootstrap.ps1` skips the extension when the newest instance is
   Visual Studio 2022. The build's fallback to the `Microsoft.VSSDK.BuildTools`
   package targets now follows the restored package instead of a hardcoded version.
+
+- **The obsolete fluent modifier aliases are removed (issues #268, #260 and #1819).** They were
+  one-line forwarders, marked `[Obsolete]` before `v0.1.0-preview.1`. Each replacement takes the
+  same receiver, and all but `.Disabled` take the same argument. `.Disabled` inverts it, so don't
+  rename `.Disabled(x)` to `.IsEnabled(x)` by search and replace: that compiles with the opposite
+  meaning.
+
+  | Removed | Use instead |
+  | --- | --- |
+  | `.Visible(x)` | `.IsVisible(x)` |
+  | `.Disabled()` / `.Disabled(x)` | `.IsEnabled(false)` / `.IsEnabled(!x)` |
+  | `.DisabledFocusable(x)` (Button) | `.IsDisabledFocusable(x)` |
+  | `.Selectable(x)` (TextBlock) | `.IsTextSelectionEnabled(x)` |
+  | `.ReadOnly(x)` (TextBox, RatingControl) | `.IsReadOnly(x)` |
+  | `.Editable(x)` (ComboBox) | `.IsEditable(x)` |
+  | `.Closable(x)` (InfoBar) | `.IsClosable(x)` |
+  | `.Active(x)` (ProgressRing) | `.IsActive(x)` |
+  | `.IsAddButtonVisible(x)`, `.ShowAddButton(x)` (TabView) | `.IsAddTabButtonVisible(x)` |
+  | `.LightDismiss(x)` (Popup) | `.IsLightDismissEnabled(x)` |
+  | `.AccessKeyDisplayRequested(h)` | `.OnAccessKeyDisplayRequested(h)` |
+
+- **The `--preview` and `--preview-list` devtools flags are removed (issue #1819).** They were
+  renamed before the first public preview, and every published package already accepts the new
+  names. Use `--devtools run [Component]` for `--preview [Component]` and `--devtools list
+  [file]` for `--preview-list [file]`. The other switches (`--vscode`, `--fps`, `--width`,
+  `--height`, `--x`, `--y`) work the same after `--devtools run`. An app started with
+  `--preview` now runs as a normal launch with no devtools. The
+  `DevtoolsCliOptions.UsedDeprecatedPreview` and `PreviewAndDevtoolsConflict` positional
+  parameters go with them, so update `Microsoft.UI.Reactor.Devtools` to the same version as
+  `Microsoft.UI.Reactor`. The VS Code extension no longer falls back to `--preview --vscode`
+  for pre-rename Reactor packages and no longer logs the `reactor_preview_launch` telemetry
+  event, and the docs screenshot pipeline launches doc apps with `--devtools run --vscode`.
 
 - **The taskbar shortcuts on `ReactorWindow` are removed, and `TaskbarItem` is the only taskbar
   surface (issue #1819).** `window.Progress`, `window.Overlay`, `window.SetThumbnailToolbar(...)`
