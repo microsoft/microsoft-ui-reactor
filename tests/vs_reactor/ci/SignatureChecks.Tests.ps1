@@ -168,3 +168,6 @@ if ($script:Fail -gt 0) {
     $script:Failures | ForEach-Object { Write-Host "FAIL: $_" -ForegroundColor Red }
     exit 1
 }
+# The negative cases leave $LASTEXITCODE at 1 from the Windows PowerShell reader, and the
+# Actions pwsh wrapper exits with $LASTEXITCODE when the script doesn't set one.
+exit 0
