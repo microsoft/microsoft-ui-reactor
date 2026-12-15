@@ -42,10 +42,29 @@ internal static class CiTestProjectCoverage
         return tests.Select(path => Relative(root, path)).Order(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    internal static string[] UnwiredProjects(string root, IEnumerable<string> projects, ICollection<string>? rejectedSteps = null)
+    internal static string[] UnwiredProjects(string root, IEnumerable<string> projects, ICollection<string>? rejectedSteps = null, IReadOnlyDictionary<string, string>? exemptions = null)
     {
+        var inventory = projects.ToArray();
         var covered = CoveredProjects(root, rejectedSteps);
-        return projects.Where(project => !covered.Contains(project)).ToArray();
+        var unwired = inventory.Where(project => !covered.Contains(project)).ToArray();
+        if (exemptions is null) return unwired;
+
+        var discovered = inventory.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var exemptPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var invalid = new List<string>();
+        foreach (var (key, reason) in exemptions)
+        {
+            var project = key.Replace('\\', '/');
+            if (!exemptPaths.Add(project)) invalid.Add($"{project}: duplicate exemption.");
+            if (string.IsNullOrWhiteSpace(reason)) invalid.Add($"{project}: exemption requires a non-empty reason.");
+            if (!discovered.Contains(project)) invalid.Add($"{project}: not a discovered test project; remove the exemption.");
+            else if (covered.Contains(project)) invalid.Add($"{project}: already has a supported PR CI test entry; remove the exemption.");
+        }
+        if (invalid.Count != 0)
+            throw new InvalidOperationException("Invalid PR test exemptions:\n" + string.Join("\n", invalid));
+        // Apply only after validating the full inventory and wiring. A stale or
+        // misspelled entry must fail even when no other projects are unwired.
+        return unwired.Where(project => !exemptPaths.Contains(project)).ToArray();
     }
 
     private static HashSet<string> CoveredProjects(string root, ICollection<string>? rejectedSteps)

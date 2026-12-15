@@ -64,6 +64,15 @@ commands, exit-code suppression and dynamic project selectors do not establish
 coverage. Keep test commands in separate steps so a later command cannot hide a
 failure.
 
+Projects intentionally excluded from PR testing belong in `PrTestExemptions`
+in `CiTestProjectCoverageTests.cs`: repository-relative csproj path -> non-empty
+reason. The list is initially empty. Exempt projects keep their `IsTestProject`
+declaration and stay in the discovered inventory. Unknown/non-test paths, blank
+reasons, duplicate path aliases and entries that already have supported PR wiring
+fail the gate. Remove the exemption when adding a PR test entry, including a
+solution-level entry. Wiring follows the structural definition below; `if` and
+`needs` are not evaluated to decide whether an exemption is stale.
+
 On failure, the gate also lists rejected test-like steps with workflow/job/step,
 the target when parsed, the rejection reason and the original command. Unparsed
 targets are marked unresolved. A command mention is diagnostic context only and

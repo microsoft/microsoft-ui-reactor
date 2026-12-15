@@ -5,6 +5,12 @@ namespace Microsoft.UI.Reactor.Tests.Tooling;
 
 public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
 {
+    // Repository-relative csproj path -> why the suite intentionally has no PR CI entry.
+    // Keep IsTestProject declared; an entry becomes invalid once PR wiring is added.
+    private static readonly Dictionary<string, string> PrTestExemptions = new(StringComparer.OrdinalIgnoreCase)
+    {
+    };
+
     [Fact]
     public void Every_test_project_has_a_pull_request_CI_test_command()
     {
@@ -13,14 +19,128 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
         var projects = CiTestProjectCoverage.TestProjects(root);
         Assert.NotEmpty(projects);
         output.WriteLine($"Discovered {projects.Length} test projects:\n{string.Join("\n", projects)}");
+        output.WriteLine($"PR test exemptions: {PrTestExemptions.Count}");
         var rejected = new List<string>();
-        var unwired = CiTestProjectCoverage.UnwiredProjects(root, projects, rejected);
+        var unwired = CiTestProjectCoverage.UnwiredProjects(root, projects, rejected, PrTestExemptions);
         Assert.True(unwired.Length == 0,
             $"Test projects without a supported PR CI test entry:\n{string.Join("\n", unwired)}\n"
-            + "Add a direct single-command dotnet test step in a PR workflow (see TESTING.md). "
+            + "Add a direct single-command dotnet test step in a PR workflow, or document an intentional exception in PrTestExemptions (see TESTING.md). "
             + "This structural check does not evaluate if/needs; confirm execution and test counts in CI.\n"
             + (rejected.Count == 0 ? "No rejected test entries were found."
                 : "Rejected test entries:\n" + string.Join("\n", rejected)));
+    }
+
+    [Fact]
+    public void An_intentional_exemption_keeps_the_project_in_the_inventory()
+    {
+        using var repo = new TestRepository();
+        const string project = "tests/Proof/Proof.csproj";
+        repo.Project(project, "xunit.v3");
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string> { [project] = "Requires a manually provisioned test environment." };
+        Assert.Equal([project], CiTestProjectCoverage.TestProjects(repo.Root));
+        Assert.Equal([project], repo.Unwired());
+        Assert.Empty(repo.Unwired(exemptions: exemptions));
+        Assert.Equal([project], CiTestProjectCoverage.TestProjects(repo.Root));
+    }
+
+    [Fact]
+    public void An_empty_exemption_list_does_not_allow_unwired_projects()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet build Reactor.slnx");
+        Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired(exemptions: new Dictionary<string, string>()));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("\t\r\n")]
+    public void Exemptions_require_a_nonempty_reason(string? reason)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string> { ["tests/Proof/Proof.csproj"] = reason! };
+        var error = Assert.Throws<InvalidOperationException>(() => repo.Unwired(exemptions: exemptions));
+        Assert.Contains("tests/Proof/Proof.csproj", error.Message, StringComparison.Ordinal);
+        Assert.Contains("non-empty reason", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("dotnet test tests/Proof/Proof.csproj", "")]
+    [InlineData("dotnet test Reactor.slnx", "")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj", "if: false")]
+    public void Exemptions_must_be_removed_when_PR_test_wiring_is_added(string command, string condition)
+    {
+        using var repo = ProofRepository();
+        repo.Write("Reactor.slnx", "<Solution><Project Path='tests/Proof/Proof.csproj' /></Solution>");
+        repo.Workflow(command, jobOption: condition);
+        var exemptions = new Dictionary<string, string> { ["tests/Proof/Proof.csproj"] = "Previously manual-only." };
+        var error = Assert.Throws<InvalidOperationException>(() => repo.Unwired(exemptions: exemptions));
+        Assert.Contains("tests/Proof/Proof.csproj", error.Message, StringComparison.Ordinal);
+        Assert.Contains("already has a supported PR CI test entry", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Exemptions_must_name_a_discovered_test_project()
+    {
+        using var repo = new TestRepository();
+        repo.Project("Library.csproj", "BenchmarkDotNet", isTestProject: false);
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string>
+        {
+            ["Missing.csproj"] = "Removed project.",
+            ["Library.csproj"] = "This is not a test suite.",
+        };
+        var error = Assert.Throws<InvalidOperationException>(() => repo.Unwired(exemptions: exemptions));
+        Assert.Contains("Missing.csproj", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Library.csproj", error.Message, StringComparison.Ordinal);
+        Assert.Contains("not a discovered test project", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_exemption_does_not_hide_another_unwired_project()
+    {
+        using var repo = ProofRepository();
+        repo.Project("tests/Other/Other.csproj", "xunit.v3");
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string> { ["tests/Proof/Proof.csproj"] = "Runs manually." };
+        Assert.Equal(["tests/Other/Other.csproj"], repo.Unwired(exemptions: exemptions));
+    }
+
+    [Fact]
+    public void Exemptions_match_project_path_case_and_directory_separators()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string> { ["TESTS\\PROOF\\PROOF.CSPROJ"] = "Runs manually." };
+        Assert.Empty(repo.Unwired(exemptions: exemptions));
+    }
+
+    [Fact]
+    public void Duplicate_exemption_path_aliases_are_rejected()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string>
+        {
+            ["tests/Proof/Proof.csproj"] = "Runs manually.",
+            ["TESTS\\PROOF\\PROOF.CSPROJ"] = "Duplicate spelling.",
+        };
+        var error = Assert.Throws<InvalidOperationException>(() => repo.Unwired(exemptions: exemptions));
+        Assert.Contains("duplicate exemption", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Exemptions_do_not_allow_removing_the_test_project_declaration()
+    {
+        using var repo = new TestRepository();
+        repo.Project("tests/Proof/Proof.csproj", "xunit.v3", isTestProject: false);
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string> { ["tests/Proof/Proof.csproj"] = "Runs manually." };
+        var error = Assert.Throws<InvalidOperationException>(() => repo.Unwired(exemptions: exemptions));
+        Assert.Contains("must declare <IsTestProject>true</IsTestProject>", error.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -494,8 +614,8 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
                           {command.Replace("\n", "\n          ", StringComparison.Ordinal)}
                 """);
 
-        internal string[] Unwired(ICollection<string>? rejectedSteps = null) => CiTestProjectCoverage.UnwiredProjects(Root,
-            CheckWiringOnly ? _declaredProjects : CiTestProjectCoverage.TestProjects(Root), rejectedSteps);
+        internal string[] Unwired(ICollection<string>? rejectedSteps = null, IReadOnlyDictionary<string, string>? exemptions = null) => CiTestProjectCoverage.UnwiredProjects(Root,
+            CheckWiringOnly ? _declaredProjects : CiTestProjectCoverage.TestProjects(Root), rejectedSteps, exemptions);
 
         public void Dispose()
         {
