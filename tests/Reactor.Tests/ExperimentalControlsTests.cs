@@ -315,7 +315,7 @@ public class ExperimentalControlsTests
             .SelectedIndex(2)
             .Density(TableViewDensity.Compact)
             .GridLines(TableViewGridLinesVisibility.Horizontal)
-            .ReadOnly();
+            .IsReadOnly();
 
         Assert.Equal(TableViewSelectionMode.Single, table.SelectionMode);
         Assert.Equal(2, table.SelectedIndex);

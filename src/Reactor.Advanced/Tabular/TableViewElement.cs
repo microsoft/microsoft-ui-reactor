@@ -110,7 +110,7 @@ public sealed partial record TableViewElement : Element
     /// <see cref="TableTextColumn"/> with an <see cref="TableTextColumn.OnEdit"/> callback, or a
     /// column with an <see cref="TableColumn.EditingCell"/> — is editable; otherwise the control
     /// default (read-only) applies, so a <see cref="TableBoundColumn"/> table opts in with
-    /// <c>.ReadOnly(false)</c>.
+    /// <c>.IsReadOnly(false)</c>.
     /// </summary>
     public bool? IsReadOnly { get; init; }
 

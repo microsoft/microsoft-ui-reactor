@@ -255,6 +255,31 @@ Declared in `ElementExtensions`.
 | `isPaneOpen` | `bool` |  |
 | `onPaneOpenChanged` | `Action<bool>` |  |
 
+## `IsReadOnly`
+
+```csharp
+TableViewElement IsReadOnly(this TableViewElement el, bool isReadOnly = true)
+RatingControlElement IsReadOnly(this RatingControlElement el, bool readOnly = true)
+TextBoxElement IsReadOnly(this TextBoxElement el, bool readOnly = true)
+```
+
+Declared in `ElementExtensions`, `TableViewModifiers` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced.Tabular;`).
+
+| Overload | Description |
+| --- | --- |
+| `IsReadOnly(TableViewElement, bool)` | Makes every cell read-only (or editable again). |
+| `IsReadOnly(RatingControlElement, bool)` | Sets whether the RatingControl is read-only. |
+| `IsReadOnly(TextBoxElement, bool)` | Sets whether the text field is read-only. |
+
+**Applies to:** [`TableViewElement`](../elements/other.md#tableviewelement), [`RatingControlElement`](../elements/input.md#ratingcontrolelement), [`TextBoxElement`](../elements/input.md#textboxelement).
+
+**Parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `isReadOnly` | `bool` | `true` |  |
+| `readOnly` | `bool` | `true` |  |
+
 ## `ItemInvoked`
 
 ```csharp
@@ -339,33 +364,6 @@ Declared in `ElementExtensions`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `handler` | `Action<bool>?` |  |
-
-## `ReadOnly`
-
-```csharp
-TableViewElement ReadOnly(this TableViewElement el, bool isReadOnly = true)
-RatingControlElement ReadOnly(this RatingControlElement el, bool readOnly = true)
-TextBoxElement ReadOnly(this TextBoxElement el, bool readOnly = true)
-```
-
-Declared in `ElementExtensions`, `TableViewModifiers` (package `Microsoft.UI.Reactor.Advanced`, `using Microsoft.UI.Reactor.Advanced.Tabular;`).
-
-> **Obsolete.** Use IsReadOnly() — aligns with WinUI naming (see #268).
-
-| Overload | Description |
-| --- | --- |
-| `ReadOnly(TableViewElement, bool)` | Makes every cell read-only (or editable again). |
-| `ReadOnly(RatingControlElement, bool)` | Sets whether the RatingControl is read-only. |
-| `ReadOnly(TextBoxElement, bool)` | Sets whether the text field is read-only. |
-
-**Applies to:** [`TableViewElement`](../elements/other.md#tableviewelement), [`RatingControlElement`](../elements/input.md#ratingcontrolelement), [`TextBoxElement`](../elements/input.md#textboxelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `isReadOnly` | `bool` | `true` |  |
-| `readOnly` | `bool` | `true` |  |
 
 ## `SelectedIndex`
 

@@ -24,7 +24,7 @@ public static class TableViewModifiers
         el with { GridLinesVisibility = visibility };
 
     /// <summary>Makes every cell read-only (or editable again).</summary>
-    public static TableViewElement ReadOnly(this TableViewElement el, bool isReadOnly = true) =>
+    public static TableViewElement IsReadOnly(this TableViewElement el, bool isReadOnly = true) =>
         el with { IsReadOnly = isReadOnly };
 
     /// <summary>
@@ -70,7 +70,7 @@ public static class TableViewModifiers
         column with { Width = new GridLength(weight, GridUnitType.Star) };
 
     /// <summary>Makes the column's cells read-only (or editable again).</summary>
-    public static TableColumn ReadOnly(this TableColumn column, bool isReadOnly = true) =>
+    public static TableColumn IsReadOnly(this TableColumn column, bool isReadOnly = true) =>
         column with { IsReadOnly = isReadOnly };
 
     /// <summary>Sorts the column by the row property at <paramref name="path"/>.</summary>

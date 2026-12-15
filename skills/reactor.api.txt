@@ -6652,8 +6652,8 @@ TableViewElement.Density(TableViewDensity density) → TableViewElement
 TableViewElement.FilterRows<T>(Func<T, bool> predicate) → TableViewElement
 TableViewElement.GridLines(TableViewGridLinesVisibility visibility) → TableViewElement
 TableViewElement.GroupRows<T>(Func<T, object> keySelector) → TableViewElement
+TableViewElement.IsReadOnly(bool isReadOnly = true) → TableViewElement
 TableViewElement.KeyRows<T>(Func<T, object> key) → TableViewElement
-TableViewElement.ReadOnly(bool isReadOnly = true) → TableViewElement
 TableViewElement.SelectedIndex(int index) → TableViewElement
 TableViewElement.SelectionChanged(Action<int, object> handler) → TableViewElement
 TableViewElement.SelectionMode(TableViewSelectionMode mode) → TableViewElement
@@ -8582,7 +8582,7 @@ ToString() → string
 ### static class TableViewModifiers
 TableColumn.Editing<T>(Func<T, Element> editor) → TableColumn
 TableColumn.Frozen(TableViewFrozenEdge edge = TableViewFrozenEdge.Leading) → TableColumn
-TableColumn.ReadOnly(bool isReadOnly = true) → TableColumn
+TableColumn.IsReadOnly(bool isReadOnly = true) → TableColumn
 TableColumn.SortBy(string path) → TableColumn
 TableColumn.SortBy<T>(Comparison<T> comparison) → TableColumn
 TableColumn.Star(double weight = 1) → TableColumn
