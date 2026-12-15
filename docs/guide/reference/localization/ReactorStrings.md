@@ -20,7 +20,7 @@ A key resolves in this order, and the first non-empty result wins:
 
 The active accessor is the one the nearest `LocaleProvider` supplies while a component renders. Strings resolved outside a render (screen-reader peers on native controls, a validator running later) use the accessor `UseIntl()` falls back to, which follows the OS UI language. Install a [`ReactorStrings.Resolver`](#resolver) when those must follow an in-app locale switch instead.
 
-A `{name}` token is a placeholder Reactor replaces with its value. It is plain substitution, not ICU MessageFormat, so translations need no escaping. When the active `LocaleProvider` pseudo-localizes, built-in strings are pseudo-localized too.
+A `{name}` token is a placeholder Reactor replaces with its value. It is plain substitution, not ICU MessageFormat, so translations need no escaping. When the active `LocaleProvider` pseudo-localizes, built-in strings are pseudo-localized too: each template once, before its placeholders are filled, so composed strings don't pseudo-localize a piece twice.
 
 ## Properties
 
