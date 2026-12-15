@@ -6,14 +6,13 @@ using static Microsoft.UI.Reactor.Factories;
 namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 
 /// <summary>
-/// Isolates the <b>legacy text-node</b> TreeView path — the only place Reactor
+/// Isolates the <b>node-mode</b> TreeView path — the only place Reactor
 /// renders item content through a classic <c>{Binding}</c> rather than setting
 /// it imperatively. <c>Reconciler.TreeViewTextItemTemplate</c> resolves
 /// <c>Content.Content</c>, hopping <c>TreeViewNode.Content</c> (a native WinRT
 /// property) → <c>TreeViewNodeData.Content</c> (a <b>managed</b> record property).
 ///
-/// Nodes here carry no <c>ContentElement</c>, so <c>HasAnyContentElement</c> is
-/// false and the tree uses the text template rather than the
+/// Node-mode trees always use the text template rather than the
 /// <c>SharedContentControlTemplate</c> shell — the distinction that makes the
 /// existing TTV_* fixtures (which all pass a <c>viewBuilder</c>) unable to cover
 /// this path.
