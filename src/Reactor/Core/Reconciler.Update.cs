@@ -403,7 +403,9 @@ public sealed partial class Reconciler
             && control.GetValue(ReactorAttached.StateProperty) is ReactorState { MemoWrapsDecorator: true };
 
         var foregroundUpdate = ForegroundModifier.UpdateAction.None;
-        bool restoresOwnInteractionForeground = !outerRetainsInteractionStates && oldEl.InteractionStates is not null;
+        bool restoresOwnInteractionForeground = !outerRetainsInteractionStates && (oldEl.InteractionStates is not null
+            // A layer that takes the states over from one below can withdraw the showing foreground too (issue #1821).
+            || (newEl.InteractionStates is not null && InteractionStateApplier.HasInteractionTracker(control)));
         // Set when this layer told a deferred release it writes its foreground after setters. The
         // release then dropped the hover bookkeeping, and a nested update can remove the tracker
         // before this layer's modifiers run, which would turn the instance compare into a value
