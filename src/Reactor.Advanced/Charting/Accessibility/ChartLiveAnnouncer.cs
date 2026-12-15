@@ -149,31 +149,31 @@ internal sealed class ChartLiveAnnouncer
 
     /// <summary>Generates a zoom announcement message.</summary>
     public static string ZoomMessage(double zoomLevel) =>
-        $"Zoomed to {zoomLevel:P0}";
+        Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartAnnounceZoom, ("zoom", zoomLevel.ToString("P0")));
 
     /// <summary>Generates a pan announcement message.</summary>
     public static string PanMessage(double xMin, double xMax) =>
-        $"Viewing range {xMin:G4} to {xMax:G4}";
+        Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartAnnouncePan, ("min", xMin.ToString("G4")), ("max", xMax.ToString("G4")));
 
     /// <summary>Generates a brush selection announcement message.</summary>
     public static string BrushMessage(int startIndex, int endIndex, int totalPoints) =>
-        $"Selected points {startIndex + 1} through {endIndex + 1} of {totalPoints}";
+        Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartAnnounceBrush, ("start", (startIndex + 1).ToString()), ("end", (endIndex + 1).ToString()), ("total", totalPoints.ToString()));
 
     /// <summary>Generates a filter change announcement message.</summary>
     public static string FilterMessage(int visibleSeries, int totalSeries) =>
-        $"Showing {visibleSeries} of {totalSeries} series";
+        Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartAnnounceFilter, ("visible", visibleSeries.ToString()), ("total", totalSeries.ToString()));
 
     /// <summary>Generates a data update announcement message.</summary>
     public static string DataUpdateMessage(int seriesCount, int pointCount) =>
-        $"Data updated: {seriesCount} series, {pointCount} points";
+        Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartAnnounceDataUpdate, ("seriesCount", seriesCount.ToString()), ("pointCount", pointCount.ToString()));
 
     /// <summary>Generates a series toggle announcement message.</summary>
     public static string SeriesToggleMessage(string seriesName, bool visible) =>
-        visible ? $"Series \"{seriesName}\" shown" : $"Series \"{seriesName}\" hidden";
+        Localization.ReactorStrings.Format(visible ? Localization.ReactorStringKeys.ChartAnnounceSeriesShown : Localization.ReactorStringKeys.ChartAnnounceSeriesHidden, ("series", seriesName));
 
     /// <summary>Assertive error: no data in selected range.</summary>
     public static string NoDataInRangeMessage() =>
-        "No data in selected range.";
+        Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartAnnounceNoDataInRange);
 }
 
 /// <summary>

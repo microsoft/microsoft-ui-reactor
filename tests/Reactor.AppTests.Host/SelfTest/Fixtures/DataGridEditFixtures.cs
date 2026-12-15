@@ -57,6 +57,59 @@ internal static class DataGridEditFixtures
             .Select(c => c.Name == "Name" ? c with { Validators = [Validate.Required()] } : c)
             .ToList();
 
+    private sealed class FrenchReactorStrings : Microsoft.UI.Reactor.Localization.IStringResourceProvider
+    {
+        public string? GetString(string locale, string ns, string key)
+            => locale == "fr-FR" && ns == Microsoft.UI.Reactor.Localization.ReactorStrings.ResourceNamespace
+                && key == Microsoft.UI.Reactor.Localization.ReactorStringKeys.DataGridEdit
+                ? "Modifier"
+                : null;
+    }
+
+    /// <summary>
+    /// The row "Edit" buttons are built when the grid's rows realize, outside the grid's own
+    /// render. They must follow the LocaleProvider around the grid, and follow it again when
+    /// the locale switches (the grid subscribes to the locale even though its props are
+    /// unchanged).
+    /// </summary>
+    internal class BuiltInStringsFollowLocale(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var provider = new FrenchReactorStrings();
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (locale, setLocale) = ctx.UseState("en-US");
+                var source = ctx.UseMemo(() => CreateSource(5));
+                var columns = ctx.UseMemo(() => CreateEditableColumns());
+                return VStack(
+                    Button("Locale fr", () => setLocale("fr-FR")),
+                    Button("Locale en", () => setLocale("en-US")),
+                    LocaleProvider(locale,
+                        DataGrid(
+                            source: source,
+                            columns: columns,
+                            selectionMode: Microsoft.UI.Reactor.Controls.SelectionMode.Single,
+                            editable: true,
+                            editMode: EditMode.Row,
+                            onRowChanged: (_, _) => Task.CompletedTask,
+                            rowHeight: 36),
+                        resourceProvider: provider));
+            });
+
+            await Harness.Render(500);
+            H.Check("DataGrid_Locale_EnglishEdit", H.FindText("Edit") is not null && H.FindText("Modifier") is null);
+
+            H.ClickButton("Locale fr");
+            await Harness.Render(500);
+            H.Check("DataGrid_Locale_FrenchEditAfterSwitch", H.FindText("Modifier") is not null && H.FindText("Edit") is null);
+
+            H.ClickButton("Locale en");
+            await Harness.Render(500);
+            H.Check("DataGrid_Locale_EnglishEditAfterSwitchBack", H.FindText("Edit") is not null && H.FindText("Modifier") is null);
+        }
+    }
     /// <summary>
     /// Mount an editable DataGrid, programmatically begin editing via state,
     /// and verify a TextBox editor appears in the visual tree.

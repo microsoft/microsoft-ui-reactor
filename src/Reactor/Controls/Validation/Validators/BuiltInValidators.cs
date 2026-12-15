@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Microsoft.UI.Reactor.Localization;
 
 namespace Microsoft.UI.Reactor.Controls.Validation;
 
@@ -11,31 +12,31 @@ public static class Validate
     /// Value must be non-null, non-empty string, and non-default.
     /// </summary>
     public static IValidator Required(string? message = null) =>
-        new RequiredValidator(message ?? "This field is required.");
+        new RequiredValidator(new(message, ReactorStringKeys.ValidationRequired));
 
     /// <summary>
     /// String length must be >= n.
     /// </summary>
     public static IValidator MinLength(int n, string? message = null) =>
-        new MinLengthValidator(n, message ?? $"Must be at least {n} characters.");
+        new MinLengthValidator(n, new(message, ReactorStringKeys.ValidationMinLength, ("n", n.ToString())));
 
     /// <summary>
     /// String length must be &lt;= n.
     /// </summary>
     public static IValidator MaxLength(int n, string? message = null) =>
-        new MaxLengthValidator(n, message ?? $"Must be at most {n} characters.");
+        new MaxLengthValidator(n, new(message, ReactorStringKeys.ValidationMaxLength, ("n", n.ToString())));
 
     /// <summary>
     /// Numeric value must be within [min, max].
     /// </summary>
     public static IValidator Range(double min, double max, string? message = null) =>
-        new RangeValidator(min, max, message ?? $"Must be between {min} and {max}.");
+        new RangeValidator(min, max, new(message, ReactorStringKeys.ValidationRange, ("min", min.ToString()), ("max", max.ToString())));
 
     /// <summary>
     /// String must match the given regex pattern.
     /// </summary>
     public static IValidator Match(string regex, string? message = null) =>
-        new MatchValidator(regex, message ?? "Invalid format.");
+        new MatchValidator(regex, new(message, ReactorStringKeys.ValidationInvalidFormat));
 
     /// <summary>
     /// String must be a valid email address.
@@ -43,14 +44,14 @@ public static class Validate
     public static IValidator Email(string? message = null) =>
         new MatchValidator(
             @"^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$",
-            message ?? "Must be a valid email address.",
+            new(message, ReactorStringKeys.ValidationEmail),
             "EMAIL");
 
     /// <summary>
     /// String must be a valid URL.
     /// </summary>
     public static IValidator Url(string? message = null) =>
-        new UrlValidator(message ?? "Must be a valid URL.");
+        new UrlValidator(new(message, ReactorStringKeys.ValidationUrl));
 
     /// <summary>
     /// Custom synchronous predicate validator.
@@ -68,20 +69,20 @@ public static class Validate
     /// Boolean value must be true (e.g., for checkboxes).
     /// </summary>
     public static IValidator MustBeTrue(string? message = null) =>
-        new MustBeTrueValidator(message ?? "Must be checked.");
+        new MustBeTrueValidator(new(message, ReactorStringKeys.ValidationMustBeChecked));
 
     /// <summary>
     /// Value must equal another value (for cross-field equality like password confirmation).
     /// </summary>
     public static IValidator EqualTo<T>(T otherValue, string? message = null) =>
-        new EqualToValidator<T>(otherValue, message ?? "Values must match.");
+        new EqualToValidator<T>(otherValue, new(message, ReactorStringKeys.ValidationValuesMustMatch));
 }
 
 // ════════════════════════════════════════════════════════════════
 //  Validator implementations
 // ════════════════════════════════════════════════════════════════
 
-internal sealed class RequiredValidator(string message) : IValidator
+internal sealed class RequiredValidator(DefaultableMessage message) : IValidator
 {
     public ValidationMessage? Validate(object? value, string field)
     {
@@ -91,33 +92,33 @@ internal sealed class RequiredValidator(string message) : IValidator
             string s => string.IsNullOrWhiteSpace(s),
             _ => false,
         };
-        return invalid ? new ValidationMessage(field, message, Severity.Error, "REQUIRED") : null;
+        return invalid ? new ValidationMessage(field, message.Text, Severity.Error, "REQUIRED") : null;
     }
 }
 
-internal sealed class MinLengthValidator(int minLength, string message) : IValidator
+internal sealed class MinLengthValidator(int minLength, DefaultableMessage message) : IValidator
 {
     public ValidationMessage? Validate(object? value, string field)
     {
         if (value is not string s) return null; // non-string skips
         return s.Length < minLength
-            ? new ValidationMessage(field, message, Severity.Error, "MIN_LENGTH")
+            ? new ValidationMessage(field, message.Text, Severity.Error, "MIN_LENGTH")
             : null;
     }
 }
 
-internal sealed class MaxLengthValidator(int maxLength, string message) : IValidator
+internal sealed class MaxLengthValidator(int maxLength, DefaultableMessage message) : IValidator
 {
     public ValidationMessage? Validate(object? value, string field)
     {
         if (value is not string s) return null;
         return s.Length > maxLength
-            ? new ValidationMessage(field, message, Severity.Error, "MAX_LENGTH")
+            ? new ValidationMessage(field, message.Text, Severity.Error, "MAX_LENGTH")
             : null;
     }
 }
 
-internal sealed class RangeValidator(double min, double max, string message) : IValidator
+internal sealed class RangeValidator(double min, double max, DefaultableMessage message) : IValidator
 {
     public ValidationMessage? Validate(object? value, string field)
     {
@@ -134,7 +135,7 @@ internal sealed class RangeValidator(double min, double max, string message) : I
         };
         if (num is null) return null; // non-numeric skips
         return num < min || num > max
-            ? new ValidationMessage(field, message, Severity.Error, "RANGE")
+            ? new ValidationMessage(field, message.Text, Severity.Error, "RANGE")
             : null;
     }
 }
@@ -142,7 +143,7 @@ internal sealed class RangeValidator(double min, double max, string message) : I
 internal sealed class MatchValidator : IValidator
 {
     private readonly Regex _regex;
-    private readonly string _message;
+    private readonly DefaultableMessage _message;
     private readonly string _code;
 
     /// <summary>
@@ -152,7 +153,7 @@ internal sealed class MatchValidator : IValidator
     /// </summary>
     public const int MaxPatternLength = 4096;
 
-    public MatchValidator(string pattern, string message, string code = "MATCH")
+    public MatchValidator(string pattern, DefaultableMessage message, string code = "MATCH")
     {
         if (pattern is null) throw new ArgumentNullException(nameof(pattern));
         if (pattern.Length > MaxPatternLength)
@@ -177,19 +178,19 @@ internal sealed class MatchValidator : IValidator
         try { ok = _regex.IsMatch(s); }
         catch (RegexMatchTimeoutException) { ok = false; }
         return !ok
-            ? new ValidationMessage(field, _message, Severity.Error, _code)
+            ? new ValidationMessage(field, _message.Text, Severity.Error, _code)
             : null;
     }
 }
 
-internal sealed class UrlValidator(string message) : IValidator
+internal sealed class UrlValidator(DefaultableMessage message) : IValidator
 {
     public ValidationMessage? Validate(object? value, string field)
     {
         if (value is not string s || string.IsNullOrEmpty(s)) return null;
         return Uri.TryCreate(s, UriKind.Absolute, out var uri) && (uri.Scheme == "http" || uri.Scheme == "https")
             ? null
-            : new ValidationMessage(field, message, Severity.Error, "URL");
+            : new ValidationMessage(field, message.Text, Severity.Error, "URL");
     }
 }
 
@@ -217,22 +218,32 @@ internal sealed class MustAsyncValidator<T>(Func<T, Task<bool>> predicate, strin
     }
 }
 
-internal sealed class MustBeTrueValidator(string message) : IValidator
+internal sealed class MustBeTrueValidator(DefaultableMessage message) : IValidator
 {
     public ValidationMessage? Validate(object? value, string field)
     {
         if (value is bool b && b) return null;
-        return new ValidationMessage(field, message, Severity.Error, "MUST_BE_TRUE");
+        return new ValidationMessage(field, message.Text, Severity.Error, "MUST_BE_TRUE");
     }
 }
 
-internal sealed class EqualToValidator<T>(T otherValue, string message) : IValidator
+internal sealed class EqualToValidator<T>(T otherValue, DefaultableMessage message) : IValidator
 {
     public ValidationMessage? Validate(object? value, string field)
     {
         if (value is not T typed) return null;
         return !EqualityComparer<T>.Default.Equals(typed, otherValue)
-            ? new ValidationMessage(field, message, Severity.Error, "EQUAL_TO")
+            ? new ValidationMessage(field, message.Text, Severity.Error, "EQUAL_TO")
             : null;
     }
+}
+
+/// <summary>
+/// A built-in validator's message: the author's text when given, else the
+/// <see cref="ReactorStrings"/> default, resolved each time validation fails so it follows the
+/// locale active then rather than when the validator was created.
+/// </summary>
+internal readonly struct DefaultableMessage(string? message, string key, params (string Name, string Value)[] args)
+{
+    public string Text => message ?? ReactorStrings.Format(key, args);
 }

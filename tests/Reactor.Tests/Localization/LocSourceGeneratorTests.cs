@@ -65,6 +65,31 @@ public class LocSourceGeneratorTests
     }
 
     [Fact]
+    public void ReactorResw_IsIgnored_SoTheFlatLayoutAndDiagnosticsAreUnchanged()
+    {
+        // Reactor.resw translates Reactor's own strings; it must not turn Loc.Save into
+        // Loc.Resources.Save or demand its keys in every locale.
+        var resources = @"<?xml version=""1.0"" encoding=""utf-8""?>
+<root>
+  <data name=""Save"" xml:space=""preserve""><value>Save</value></data>
+</root>";
+        var reactor = @"<?xml version=""1.0"" encoding=""utf-8""?>
+<root>
+  <data name=""DataGrid.Loading"" xml:space=""preserve""><value>Fetching...</value></data>
+</root>";
+
+        var result = RunGenerator(
+            ("Strings/en-US/Resources.resw", resources),
+            ("Strings/en-US/Reactor.resw", reactor),
+            ("Strings/fr-FR/Resources.resw", resources));
+
+        Assert.Empty(result.Diagnostics);
+        var source = result.GeneratedTrees.Single().GetText(TestContext.Current.CancellationToken).ToString();
+        Assert.Contains("public static readonly MessageKey Save", source);
+        Assert.DoesNotContain("static class Resources", source);
+        Assert.DoesNotContain("Reactor", source.Replace("Reactor.Localization", "").Replace("Microsoft.UI.Reactor", ""));
+    }
+    [Fact]
     public void NamespacedLayout_MultipleReswFiles_EmitsNestedClasses()
     {
         var common = @"<?xml version=""1.0"" encoding=""utf-8""?>

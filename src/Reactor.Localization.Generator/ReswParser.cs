@@ -73,6 +73,12 @@ internal static class ReswParser
     /// Determines if this is a flat layout (single Resources.resw) or multi-file layout.
     /// In flat layout, we don't nest under a "Resources" class.
     /// </summary>
+    /// <summary>
+    /// The .resw file name Reactor reads its built-in strings from (<c>ReactorStrings.ResourceNamespace</c>
+    /// in Microsoft.UI.Reactor, which this netstandard2.0 generator can't reference).
+    /// </summary>
+    public const string ReactorBuiltInNamespace = "Reactor";
+
     public static bool IsFlatLayout(IReadOnlyList<string> reswFileNames)
     {
         return reswFileNames.Count == 1 &&

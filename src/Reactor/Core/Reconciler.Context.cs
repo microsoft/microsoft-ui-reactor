@@ -257,10 +257,14 @@ public sealed partial class Reconciler
         private readonly StaggerScope? _previousStagger;
         private readonly string? _previousDiagOwner;
         private readonly string? _previousDiagRootOwner;
+        private readonly ContextScope? _previousStringScope;
 
         internal RealizationFrame(Reconciler owner, ContextCapture? capture, ElementTheme ambientTheme)
         {
             _owner = owner;
+            // A row template runs here, outside any entry frame, so built-in strings must read
+            // this reconciler's (replayed) scope, not whichever host rendered last.
+            _previousStringScope = Localization.ReactorStrings.SwapRenderScope(owner._contextScope);
             _previousTheme = owner._ambientRequestedTheme;
             _previousJournal = owner._boundaryMountJournal;
             _previousRoots = owner._boundaryMountRoots;
@@ -304,6 +308,7 @@ public sealed partial class Reconciler
             owner._diagOwner = _previousDiagOwner;
             owner.DiagnosticRootOwner = _previousDiagRootOwner;
             _staggerScope = _previousStagger;
+            Localization.ReactorStrings.SwapRenderScope(_previousStringScope);
         }
     }
 

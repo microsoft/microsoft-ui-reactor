@@ -1509,6 +1509,7 @@ internal static class SelfTestFixtureRegistry
         ("HooksCov_UseFocusHookIntegration", static harness => new HooksCoverageFixtures.UseFocusHookIntegration(harness)),
         // DataGrid inline editing
         ("DataGrid_EditLifecycle", static harness => new DataGridEditFixtures.EditLifecycle(harness)),
+        ("DataGrid_BuiltInStringsFollowLocale", static harness => new DataGridEditFixtures.BuiltInStringsFollowLocale(harness)),
         ("DataGrid_EditCommitCycle", static harness => new DataGridEditFixtures.EditCommitCycle(harness)),
         ("DataGrid_EditCellColumnPlacement", static harness => new DataGridEditFixtures.EditCellColumnPlacement(harness)),
         ("DataGrid_RapidSelection", static harness => new DataGridEditFixtures.RapidSelection(harness)),

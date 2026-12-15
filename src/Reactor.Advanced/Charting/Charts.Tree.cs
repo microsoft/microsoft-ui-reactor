@@ -148,7 +148,7 @@ public sealed class TreeChartElement<T> : IChartAccessibilityData
 
     string? IChartAccessibilityData.Name => _title;
     string? IChartAccessibilityData.Description => _description;
-    string IChartAccessibilityData.ChartTypeName => "Tree";
+    string IChartAccessibilityData.ChartTypeName => Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartTypeTree);
 
     IReadOnlyList<ChartSeriesDescriptor> IChartAccessibilityData.Series
     {
@@ -162,11 +162,11 @@ public sealed class TreeChartElement<T> : IChartAccessibilityData
             // Tree charts expose nodes as a single series with label and depth
             var points = allNodes.Select((node, i) =>
             {
-                var label = LabelAccessor?.Invoke(node.Data) ?? $"Node {i + 1}";
+                var label = LabelAccessor?.Invoke(node.Data) ?? Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartNodeName, ("index", (i + 1).ToString()));
                 return new ChartPointDescriptor(label, node.Depth);
             }).ToArray();
 
-            return [new ChartSeriesDescriptor("Nodes", points)];
+            return [new ChartSeriesDescriptor(Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartTreeSeriesName), points)];
         }
     }
 
@@ -362,7 +362,7 @@ public sealed class ForceGraphElement : IChartAccessibilityData
 
     string? IChartAccessibilityData.Name => _title;
     string? IChartAccessibilityData.Description => _description;
-    string IChartAccessibilityData.ChartTypeName => "Force graph";
+    string IChartAccessibilityData.ChartTypeName => Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartTypeForceGraph);
 
     IReadOnlyList<ChartSeriesDescriptor> IChartAccessibilityData.Series
     {
@@ -373,19 +373,19 @@ public sealed class ForceGraphElement : IChartAccessibilityData
             var points = InputLinks.Select((link, i) =>
             {
                 var sourceName = link.Source >= 0 && link.Source < InputNodes.Count
-                    ? InputNodes[link.Source].Label ?? $"Node {link.Source}"
-                    : $"Node {link.Source}";
+                    ? InputNodes[link.Source].Label ?? Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartNodeName, ("index", link.Source.ToString()))
+                    : Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartNodeName, ("index", link.Source.ToString()));
                 var targetName = link.Target >= 0 && link.Target < InputNodes.Count
-                    ? InputNodes[link.Target].Label ?? $"Node {link.Target}"
-                    : $"Node {link.Target}";
+                    ? InputNodes[link.Target].Label ?? Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartNodeName, ("index", link.Target.ToString()))
+                    : Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartNodeName, ("index", link.Target.ToString()));
 
                 return new ChartPointDescriptor(
                     $"{sourceName} → {targetName}",
                     link.Strength,
-                    $"{sourceName} to {targetName}, weight {link.Strength}");
+                    Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartForceEdgeDescription, ("source", sourceName), ("target", targetName), ("weight", link.Strength.ToString())));
             }).ToArray();
 
-            return [new ChartSeriesDescriptor("Edges", points)];
+            return [new ChartSeriesDescriptor(Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartForceEdgeSeriesName), points)];
         }
     }
 
