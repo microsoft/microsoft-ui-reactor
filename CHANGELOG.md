@@ -28,6 +28,17 @@ Conventions for contributors:
 
 ### Added
 
+- **`[NamesContentFrom("Header")]` tells `REACTOR_A11Y_003` that a container names its content
+  (spec 058 §8.5, issue #1505).** Put it on an element record, or on a factory method, when the
+  control gives the element passed as its content an accessible name from a string label at
+  runtime, as the Community Toolkit's `SettingsCard` and `SettingsExpander` do from a string
+  `Header`. A form field passed as that content is then not reported while the label is a non-null
+  string, and is reported again when an element form such as `headerContent:` (passed to the
+  factory, or set later with `with { ... }` or the fluent modifier) replaces it. `FormField` now
+  declares `[NamesContentFrom("label")]`, and the analyzer no longer knows any control by name: a
+  Toolkit `SettingsCard` wrapper record without the attribute is now reported, so add
+  `[NamesContentFrom("Header")]` to it.
+
 - **Reactor's built-in end-user strings can be translated (Global Readiness review).** Text Reactor
   renders into an app, such as the DataGrid's "Loading..." and "No data to display", the
   `ContentDialog` "OK" default, `StandardCommand` labels, `Validate.*` messages, the neutral

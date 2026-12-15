@@ -132,7 +132,7 @@ internal static class Scenarios
             {
                 var card = (Wct.SettingsCard)c;
                 Equal(card.Header?.ToString(), Label(p), "Header");
-                Equal((card.Description as TextBlock)?.Text, $"description-{p}", "Description slot");
+                Equal(card.Description as string, $"description-{p}", "Description");
                 HasText(card, Label(p));
                 Program.Check(card.HeaderIcon is FontIcon, "HeaderIcon slot was not realized.");
             }),

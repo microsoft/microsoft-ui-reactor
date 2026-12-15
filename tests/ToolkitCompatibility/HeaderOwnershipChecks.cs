@@ -42,13 +42,13 @@ internal static class HeaderOwnershipChecks
         Element Build(int phase) => phase == 8 ? TextBlock("Headers removed") : VStack(
             (SettingsCardElement.SettingsCard().Width(300 + phase) with
             {
-                Header = phase is 2 or 3 ? Component<Counter, CounterProps>(new(true, phase, state)) : null,
-                HeaderText = phase == 5 ? "Card text" : null
+                HeaderContent = phase is 2 or 3 ? Component<Counter, CounterProps>(new(true, phase, state)) : null,
+                Header = phase == 5 ? "Card text" : null
             }).OnMountAdd(control => mountedCard = (Wct.SettingsCard)control),
             (SettingsExpanderElement.SettingsExpander().Width(300 + phase) with
             {
-                Header = phase is 2 or 3 ? Component<Counter, CounterProps>(new(false, phase, state)) : null,
-                HeaderText = phase == 5 ? "Expander text" : null
+                HeaderContent = phase is 2 or 3 ? Component<Counter, CounterProps>(new(false, phase, state)) : null,
+                Header = phase == 5 ? "Expander text" : null
             }).OnMountAdd(control => mountedExpander = (Wct.SettingsExpander)control));
 
         await root.ShowAsync(Build(0));
@@ -93,10 +93,15 @@ internal static class HeaderOwnershipChecks
                 Text(ownedCard) == "Card:1:3" && Text(ownedExpander) == "Expander:1:3",
                 "Parent update lost owned-header state or identity.");
             await root.ShowAsync(Build(4));
+            // The rich header took over the borrowed header, so releasing it gives that header
+            // back (issue #1796) instead of clearing the property.
             Program.Check(state.CardCleanups == 1 && state.ExpanderCleanups == 1 &&
-                card.ReadLocalValue(Wct.SettingsCard.HeaderProperty) == DependencyProperty.UnsetValue &&
-                expander.ReadLocalValue(Wct.SettingsExpander.HeaderProperty) == DependencyProperty.UnsetValue,
-                "Rich-to-unset did not release each owned header once.");
+                ReferenceEquals(card.Header, foreignCard) && ReferenceEquals(expander.Header, foreignExpander) &&
+                foreignCardCleanup == 0 && foreignExpanderCleanup == 0,
+                "Rich-to-unset did not release each owned header once and restore the borrowed one.");
+            // The other owner takes its headers back, so the text checks start from an unset property.
+            card.ClearValue(Wct.SettingsCard.HeaderProperty);
+            expander.ClearValue(Wct.SettingsExpander.HeaderProperty);
             await root.ShowAsync(Build(5));
             Program.Check(card.Header is "Card text" && expander.Header is "Expander text", "Text did not claim header slots.");
             await root.ShowAsync(Build(6));
@@ -138,11 +143,11 @@ internal static class HeaderOwnershipChecks
         {
             var cardElement = SettingsCardElement.SettingsCard().Width(300 + stage) with
             {
-                Header = stage == 7 ? null : Component<Counter, CounterProps>(new(true, stage, state))
+                HeaderContent = stage == 7 ? null : Component<Counter, CounterProps>(new(true, stage, state))
             };
             var expanderElement = SettingsExpanderElement.SettingsExpander().Width(300 + stage) with
             {
-                Header = stage == 7 ? null : Component<Counter, CounterProps>(new(false, stage, state))
+                HeaderContent = stage == 7 ? null : Component<Counter, CounterProps>(new(false, stage, state))
             };
             return VStack(12,
                 stage is 3 or 5 or 8 ? TextBlock("Card removed") : cardElement
