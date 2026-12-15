@@ -349,6 +349,8 @@
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/localization/MessageKey</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/localization/NumberFormatOptions</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/localization/PseudoLocalizer</loc></url>
+  <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/localization/ReactorStringKeys</loc></url>
+  <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/localization/ReactorStrings</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/localization/ReswResourceProvider</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/localization/RtlHelper</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/localization/enums</loc></url>

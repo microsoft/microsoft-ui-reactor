@@ -2,7 +2,7 @@
 title: "StandardCommand"
 ---
 
-Factory methods for the 16 standard application commands with pre-filled metadata (label, icon, keyboard accelerator). Each command has sync and async overloads: var cut = StandardCommand.Cut(() =\> CutSelection()); var save = StandardCommand.Save(async () =\> await SaveAsync()); Labels use plain English by default. Override with `with` for localization: var cut = StandardCommand.Cut(action) with \{ Label = intl.Message(keys.Cut) \};
+Factory methods for the 16 standard application commands with pre-filled metadata (label, icon, keyboard accelerator). Each command has sync and async overloads: var cut = StandardCommand.Cut(() =\> CutSelection()); var save = StandardCommand.Save(async () =\> await SaveAsync()); Labels default to English and resolve through [`ReactorStrings`](/microsoft-ui-reactor/main/reference/localization/ReactorStrings) when the command is created, so a `StandardCommand.*` key in `Strings/<locale>/Reactor.resw` translates them. A single command can still be relabeled with `with`: var cut = StandardCommand.Cut(action) with \{ Label = intl.Message(keys.Cut) \};
 
 ```csharp
 public static class StandardCommand

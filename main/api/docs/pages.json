@@ -1,5 +1,5 @@
 {
-  "count": 441,
+  "count": 443,
   "generator": "blume@2.2.7",
   "pages": [
     {
@@ -3802,6 +3802,27 @@
       "title": "PseudoLocalizer",
       "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/localization/PseudoLocalizer",
       "description": "Transforms strings for pseudolocalization testing: - Replaces ASCII chars with accented equivalents - Wraps in [!! ... !!] markers - Pads ~30% longer to simulate text expansion - Preserves ICU syntax ({variables}, {count, plural, ...}) untouched"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://microsoft.github.io/microsoft-ui-reactor/main/api/docs/pages/reference/localization/ReactorStringKeys.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/localization/ReactorStringKeys.md",
+      "route": "/reference/localization/ReactorStringKeys",
+      "title": "ReactorStringKeys",
+      "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/localization/ReactorStringKeys",
+      "description": "Keys for the strings Reactor itself renders into an app: placeholder and error text, default button and command labels, validation messages, and the names and announcements read by screen readers. Each constant's documentation shows its English default."
+    },
+    {
+      "contentType": "doc",
+      "json": "https://microsoft.github.io/microsoft-ui-reactor/main/api/docs/pages/reference/localization/ReactorStrings.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/localization/ReactorStrings.md",
+      "route": "/reference/localization/ReactorStrings",
+      "title": "ReactorStrings",
+      "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/localization/ReactorStrings"
     },
     {
       "contentType": "doc",

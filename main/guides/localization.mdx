@@ -10,6 +10,7 @@ description: "Microsoft.UI.Reactor (Reactor)'s localization system wraps your co
 | `IStringResourceProvider` | Pluggable string source (`.resw`, in-memory, custom) |
 | `RtlHelper.IsRtlLocale(tag)` | Static check for right-to-left locales |
 | `pseudoLocalize: true` | `LocaleProvider` flag that accents and pads strings for testing |
+| `ReactorStrings` | Translates the strings Reactor itself renders, through `Reactor.resw` or a resolver |
 
 ## String Resource Provider [#string-resource-provider]
 
@@ -252,6 +253,94 @@ class PseudoLocDemo : Component
 Run pseudo-localization during development to catch problems early: strings
 that were not routed through `intl.Message()` appear unchanged, making them
 easy to spot. The padded text reveals truncation in fixed-width layouts.
+
+## Translating Reactor's Built-in Strings [#translating-reactors-built-in-strings]
+
+Reactor renders a few strings of its own into your app: placeholder text such
+as the DataGrid's "Loading..." and "No data to display", default labels such
+as the `ContentDialog` "OK" button and the `StandardCommand` labels, the
+built-in validator messages, the neutral "Something went wrong." render-error
+text, and the names and announcements screen readers read for charts,
+PropertyGrid rows and docking. Each keeps its English text by default, and
+each has a key in `ReactorStringKeys`.
+
+To translate them, add a `Reactor.resw` to the locale folders you translate.
+`ReswResourceProvider` reads `Strings/<locale>/Reactor.resw` the same way it
+reads your other `.resw` files, so if your project already copies
+`Strings\**\*.resw` to the output folder, nothing else is needed. If it
+doesn't, add the copy rule `ReswResourceProvider` needs:
+
+```xml
+<ItemGroup>
+  <Content Include="Strings\**\*.resw" CopyToOutputDirectory="PreserveNewest" />
+</ItemGroup>
+```
+
+```xml
+<!-- Strings/fr-FR/Reactor.resw -->
+<data name="DataGrid.Loading" xml:space="preserve">
+  <value>Chargement...</value>
+</data>
+<data name="Validation.MinLength" xml:space="preserve">
+  <value>Au moins {n} caractères.</value>
+</data>
+```
+
+`Reactor.resw` holds no keys of your own, so `Reactor.Localization.Generator`
+generates no `Loc` members for it and doesn't report its keys as missing in
+other locales, and `mur loc prune` never removes them.
+
+A key resolves in this order: `ReactorStrings.Resolver` if you install one,
+then the active `LocaleProvider`'s resource provider (its locale, then its
+default locale), then the English default. A key you leave out keeps its
+English text, so you can translate as few or as many as you like.
+`ReactorStrings.Defaults` lists every `ReactorStringKeys` key with its English
+default.
+
+A `{name}` token in a default is a placeholder Reactor fills in with text it
+has already formatted. Keep the same tokens in your translation, in any order.
+These are plain substitutions, not ICU MessageFormat like your own `.resw`
+messages, so you don't need to escape anything, but there are no `plural` or
+`select` forms either. Where a number appears, choose wording that reads well
+for any count (for example "Éléments : {count}"), or return per-count text from
+a resolver. Built-in strings are pseudo-localized along with yours when
+`pseudoLocalize: true` is set.
+
+Strings resolved while a component renders follow the nearest
+`LocaleProvider`, and so do validator messages when the validation runs during
+render. DataGrid and PropertyGrid re-render when the locale changes. A
+built-in string your own component creates, such as a `StandardCommand` label
+or a `ContentDialog` button, is resolved when it's created: it follows a locale
+switch only if your component rebuilds it then, so call `UseIntl()` in that
+component and add `intl.Locale` to the dependencies of a memoized command. A
+command hoisted to a static field keeps the language it was first created in.
+
+A few strings are read outside any render: screen-reader names on native
+controls such as charts and docking, and a validator's message when validation
+runs later, on submit or on a DataGrid commit. Those use the OS UI language.
+If your app switches locale in-app, install a resolver that reads your current
+locale so those follow it too:
+
+```csharp
+static class BuiltInStringTranslations
+{
+    // Your app's own catalog, keyed by locale and ReactorStringKeys key.
+    static readonly Dictionary<(string Locale, string Key), string> Catalog = new()
+    {
+        [("fr-FR", ReactorStringKeys.DataGridLoading)] = "Chargement...",
+    };
+
+    // The locale your app switched to in-app.
+    public static string CurrentLocale { get; set; } = "en-US";
+
+    public static void Install() =>
+        ReactorStrings.Resolver = (key, _) =>
+            Catalog.TryGetValue((CurrentLocale, key), out var text) ? text : null;
+}
+```
+
+Docking strings use the keys on `DockingStringKeys` and resolve the same way,
+after `DockingStrings.Resolver`.
 
 ## Tips [#tips]
 

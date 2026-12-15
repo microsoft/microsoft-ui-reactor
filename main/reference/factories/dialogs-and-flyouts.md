@@ -11,8 +11,10 @@ Each factory method returns an element record. Most are on `Factories`, so `usin
 
 ## `ContentDialog` [#contentdialog]
 
+A declarative `ContentDialog`. `primaryButtonText` defaults to "OK", resolved through [`ReactorStrings`](/microsoft-ui-reactor/main/reference/localization/ReactorStrings) ([`ReactorStringKeys.ContentDialogPrimaryButton`](/microsoft-ui-reactor/main/reference/localization/ReactorStringKeys#contentdialogprimarybutton)) so the app can translate it.
+
 ```csharp
-ContentDialogElement ContentDialog(string title, Element content, string primaryButtonText = "OK")
+ContentDialogElement ContentDialog(string title, Element content, string? primaryButtonText = null)
 ```
 
 **Returns:** [`ContentDialogElement`](/microsoft-ui-reactor/main/reference/elements/dialogs-and-flyouts#contentdialogelement).
@@ -23,7 +25,7 @@ ContentDialogElement ContentDialog(string title, Element content, string primary
 | --- | --- | --- | --- |
 | `title` | `string` |  |  |
 | `content` | [`Element`](/microsoft-ui-reactor/main/reference/elements/Element) |  |  |
-| `primaryButtonText` | `string` | `"OK"` |  |
+| `primaryButtonText` | `string?` | `null` |  |
 
 ## `ContentFlyout` [#contentflyout]
 

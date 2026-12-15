@@ -303,4 +303,4 @@ This skill points you at the Reactor docs, at https://microsoft.github.io/micros
 - [Column attributes](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/column-attributes.md): Attributes that change how a property shows as a column.
 - [Enums](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/enums.md): The enumerations in this category.
 
-…and 234 more. [llms.txt](https://microsoft.github.io/microsoft-ui-reactor/main/llms.txt) lists every page.
+…and 236 more. [llms.txt](https://microsoft.github.io/microsoft-ui-reactor/main/llms.txt) lists every page.

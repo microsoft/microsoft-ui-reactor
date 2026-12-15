@@ -2027,6 +2027,19 @@
               "route": "/reference/localization/PseudoLocalizer"
             },
             {
+              "description": "Keys for the strings Reactor itself renders into an app: placeholder and error text, default button and command labels, validation messages, and the names and announcements read by screen readers. Each constant's documentation shows its English default.",
+              "kind": "page",
+              "label": "ReactorStringKeys",
+              "pageId": "filesystem:reference/14-localization/ReactorStringKeys.md",
+              "route": "/reference/localization/ReactorStringKeys"
+            },
+            {
+              "kind": "page",
+              "label": "ReactorStrings",
+              "pageId": "filesystem:reference/14-localization/ReactorStrings.md",
+              "route": "/reference/localization/ReactorStrings"
+            },
+            {
               "kind": "page",
               "label": "ReswResourceProvider",
               "pageId": "filesystem:reference/14-localization/ReswResourceProvider.md",

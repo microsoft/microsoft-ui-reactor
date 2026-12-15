@@ -35,7 +35,7 @@ Four primitives sit on this page. Pick by shape, not by aesthetic:
 ## ContentDialog [#contentdialog]
 
 ```csharp
-ContentDialog(string title, Element content, string primaryButtonText = "OK")
+ContentDialog(string title, Element content, string? primaryButtonText = null)
 ```
 
 ```csharp
@@ -77,7 +77,7 @@ flips it back when the user dismisses.
 | Property (via `with { ... }`) | Effect |
 |---|---|
 | `IsOpen` | The controlled visibility flag. |
-| `PrimaryButtonText` | Default-action button label. Set via the factory argument. |
+| `PrimaryButtonText` | Default-action button label. Set via the factory argument; leaving it out gives "OK", or its translation from `Reactor.resw` (see [Localization](/microsoft-ui-reactor/main/guides/localization#translating-reactors-built-in-strings)). |
 | `SecondaryButtonText` | Optional second button (left of primary). |
 | `CloseButtonText` | Optional close button. The "X" / Esc dismiss. |
 | `DefaultButton` | Which button gets the accent color and the Enter binding (`Primary` / `Secondary` / `Close`). |

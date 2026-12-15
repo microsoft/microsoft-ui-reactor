@@ -667,8 +667,13 @@ See [dialogs and flyouts](/microsoft-ui-reactor/main/controls/dialogs-and-flyout
 
 ### Localized commands [#localized-commands]
 
-`StandardCommand` presets ship with English labels. Override per render
-using the `with { ... }` expression on the returned record:
+`StandardCommand` presets ship with English labels that your app can
+translate: a `StandardCommand.*` key in `Strings/<locale>/Reactor.resw`
+relabels that preset everywhere (see
+[Translating Reactor's Built-in Strings](/microsoft-ui-reactor/main/guides/localization#translating-reactors-built-in-strings)).
+A label is resolved when the command is created, so a memoized command needs
+the locale in its dependencies to follow a locale switch. To relabel a single
+command, use the `with { ... }` expression on the returned record:
 
 ```csharp
 class LocalizedCommandExample : Component

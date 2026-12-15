@@ -7,7 +7,7 @@ description: "Resource keys and default strings for the docking UI."
 
 ## `DockingStringKeys` [#dockingstringkeys]
 
-String keys for the docking subsystem. The English defaults below are the source of truth — apps localize by wiring [`DockingStrings.Resolver`](#resolver) to consult their own catalog against these key strings.
+String keys for the docking subsystem. The English defaults below are the source of truth. Apps localize by adding these keys to `Strings/<locale>/Reactor.resw` (see [`ReactorStrings`](/microsoft-ui-reactor/main/reference/localization/ReactorStrings)) or by wiring [`DockingStrings.Resolver`](#resolver) to their own catalog.
 
 ```csharp
 public static class DockingStringKeys
@@ -53,10 +53,34 @@ public const string DropTargetDockRight = "Docking.DropTarget.DockRight"
 public const string DropTargetDockTop = "Docking.DropTarget.DockTop"
 ```
 
+#### `DropTargetGeneric` [#droptargetgeneric]
+
+"Dock target". Names a drop target with no specific label.
+
+```csharp
+public const string DropTargetGeneric = "Docking.DropTarget.Generic"
+```
+
+#### `DropTargetGroupControlType` [#droptargetgroupcontroltype]
+
+"dock target group". The control type screen readers report for the drop-target overlay.
+
+```csharp
+public const string DropTargetGroupControlType = "Docking.DropTarget.GroupControlType"
+```
+
 #### `DropTargetHostLandmark` [#droptargethostlandmark]
 
 ```csharp
 public const string DropTargetHostLandmark = "Docking.DropTarget.HostLandmark"
+```
+
+#### `DropTargetNotAllowed` [#droptargetnotallowed]
+
+"\{target\} (not allowed)". Names a drop target the dragged pane can't use.
+
+```csharp
+public const string DropTargetNotAllowed = "Docking.DropTarget.NotAllowed"
 ```
 
 #### `DropTargetSplitBottom` [#droptargetsplitbottom]
@@ -185,15 +209,39 @@ public const string NavigatorHeadingDocuments = "Docking.Navigator.Documents"
 public const string NavigatorHeadingToolWindows = "Docking.Navigator.ToolWindows"
 ```
 
+#### `NavigatorUnnamed` [#navigatorunnamed]
+
+"(unnamed)". Shown in the navigator for a pane without a title.
+
+```csharp
+public const string NavigatorUnnamed = "Docking.Navigator.Unnamed"
+```
+
 #### `SidePinTooltipPrefix` [#sidepintooltipprefix]
 
 ```csharp
 public const string SidePinTooltipPrefix = "Docking.SidePin.Tooltip"
 ```
 
+#### `SplitterControlType` [#splittercontroltype]
+
+"splitter". The control type screen readers report for a splitter.
+
+```csharp
+public const string SplitterControlType = "Docking.Splitter.ControlType"
+```
+
+#### `SplitterName` [#splittername]
+
+"Resize". The splitter's accessible name.
+
+```csharp
+public const string SplitterName = "Docking.Splitter.Name"
+```
+
 ## `DockingStrings` [#dockingstrings]
 
-Localization router for docking strings. Apps wire this once at startup (typically in their app-startup code that has access to the active `IntlAccessor` via context). When no resolver is installed, callers get the English default — adequate for development, English-only deployments, and headless test contexts.
+Localization router for docking strings. A key resolves through [`DockingStrings.Resolver`](#resolver) when installed, then like every built-in Reactor string ([`ReactorStrings`](/microsoft-ui-reactor/main/reference/localization/ReactorStrings)): the app's `Strings/<locale>/Reactor.resw`, then the English default.
 
 ```csharp
 public static class DockingStrings
@@ -205,7 +253,7 @@ Namespace: `Microsoft.UI.Reactor.Docking`. Package: `Microsoft.UI.Reactor.Advanc
 
 Spec 045 §2.21. The contract:
 
-- `Resolver` is invoked with the key alone (e.g. `Docking.DropTarget.Center`). It returns the localized string, or null to fall back to the English default, which [`DockingStrings.Get`](#get) supplies itself.
+- `Resolver` is invoked with the key alone (e.g. `Docking.DropTarget.Center`). It returns the localized string, or null to fall back to the app's `Reactor.resw` and then the English default, which [`DockingStrings.Get`](#get) supplies itself.
 - The resolver is called from the UI thread during render / hit-test paths — keep it allocation-light and side-effect-free.
 - Apps wiring a resolver supply a stable delegate (not a fresh allocation per render); a typical pattern captures the `IntlAccessor` once and calls `accessor.Message(MessageKey)` inside.
 
@@ -213,7 +261,7 @@ Spec 045 §2.21. The contract:
 
 #### `Resolver` [#resolver]
 
-Optional resolver invoked for every docking string. Returns the localized string for the given key, or null to fall back to the English default.
+Optional resolver invoked for every docking string. Returns the localized string for the given key, or null to fall back to the app's `Reactor.resw` and then the English default.
 
 ```csharp
 public static Func<string, string?>? Resolver  // get, set
@@ -223,7 +271,7 @@ public static Func<string, string?>? Resolver  // get, set
 
 #### `Get` [#get]
 
-Resolves `key` via [`DockingStrings.Resolver`](#resolver) when installed, else returns the English default associated with the key.
+Resolves `key` via [`DockingStrings.Resolver`](#resolver) when installed, else through [`ReactorStrings`](/microsoft-ui-reactor/main/reference/localization/ReactorStrings) (the app's `Reactor.resw`), else returns the English default associated with the key. An unknown key is returned unchanged.
 
 ```csharp
 public static string Get(string key)

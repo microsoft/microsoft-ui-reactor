@@ -3,7 +3,7 @@
   "skills": [
     {
       "description": "Read the Reactor docs instead of answering from memory. Declarative UI framework for native Windows desktop apps in pure C#. Use when a task involves Reactor: how it works, how to set it up or configure it, or its API.",
-      "digest": "sha256:ddc2e34073eb0f44831078b39fb4fc94d8edeabbe45eaabdf355652a8e85b8fc",
+      "digest": "sha256:401e0a288b70eb2ef95f65cb9d597a1a00227e8ca16b3869492789c7df6e1bc7",
       "name": "reactor",
       "type": "skill-md",
       "url": "/microsoft-ui-reactor/main/.well-known/agent-skills/reactor/SKILL.md"
