@@ -13973,10 +13973,33 @@ invalidation and by list-item-identity recovery in
 ### App-wide render error handling [#app-wide-render-error-handling]
 
 Outside any `ErrorBoundary`, Reactor catches render-time exceptions itself
-and shows a built-in fallback containing the full exception text — type,
-message, stack trace and inner exceptions. That is useful while developing,
-but in a shipped app the text reaches the end user. A `RenderErrorHandler`
-replaces it. Set one app-wide, per window, or per host:
+and shows a built-in fallback. In a Debug build of your app, or whenever a
+debugger is attached, that fallback contains the full exception text — type,
+message, stack trace and inner exceptions — which is what you want while
+developing. In a Release build without a debugger, which is how a shipped app
+runs, it shows a neutral "Something went wrong." message instead, so exception
+details never reach the end user. The exception is also logged through
+`ReactorApp.AppLogger` (or the host's own logger) when one is configured. None
+is by default, so set `ReactorApp.AppLogger` before creating hosts if you want a
+record of failures. The `--devtools run` preview is the exception: it always
+shows the details, whatever the build, since only a developer sees it. Other
+devtools modes (`--devtools app`) follow the build like any run.
+
+The `ReactorRenderErrorDetails` MSBuild property overrides the build
+configuration's default. An attached debugger always shows the details, so run
+without debugging (Ctrl+F5) to preview the shipped fallback:
+
+```xml
+<PropertyGroup>
+  <!-- Hide the details in Debug too (unless a debugger is attached). -->
+  <ReactorRenderErrorDetails>false</ReactorRenderErrorDetails>
+  <!-- Or show them in a Release build you are not distributing. Don't ship this. -->
+  <!-- <ReactorRenderErrorDetails>true</ReactorRenderErrorDetails> -->
+</PropertyGroup>
+```
+
+A `RenderErrorHandler` replaces the built-in fallback. Set one app-wide, per
+window, or per host:
 
 ```csharp
 static class RenderErrorHandlerSetup
@@ -14034,8 +14057,9 @@ built-in fallback: the root render, child renders, the reconcile pass, and
 effect bodies and cleanups. Exceptions an `ErrorBoundary` catches stay with
 that boundary.
 
-Failure is closed, not open: once a handler is configured, the detailed
-fallback appears only when the handler returns `null`. If the handler throws,
+Failure is closed, not open: once a handler is configured, the built-in
+fallback (detailed only in a Debug build or under a debugger) appears only
+when the handler returns `null`. If the handler throws,
 or the element it returns throws while rendering, Reactor shows a neutral
 "Something went wrong." message without exception details, and does not call
 the handler again for that failure.
@@ -23069,6 +23093,7 @@ single-file, see [Packaging](/microsoft-ui-reactor/main/guides/packaging).
 | `OptimizationPreference`, `StackTraceSupport`, `DebugType` | Project file | Make the `.exe` smaller. | Optional, for size |
 | `IlcGenerateMstatFile` | Project file | Writes a `.mstat` file that records what the compiler kept. | Optional, for size checks |
 | `Reactor.DevtoolsSupport` | `RuntimeHostConfigurationOption` | Keeps or removes the devtools code. Off by default in Release. | Only for devtools in AOT |
+| `ReactorRenderErrorDetails` | Project file / `-p:` | Shows the exception text in the built-in [render-error fallback](/microsoft-ui-reactor/main/guides/advanced#app-wide-render-error-handling) without a debugger. Off by default in Release. | Only to diagnose a Release / AOT-only render failure. Don't ship it |
 | `ReactorApp.RegisterAllBuiltIns()` | Startup code | Registers every built-in control handler. | Only for element records built with `new` |
 | `EventSourceSupport` | Project file | Turns `EventSource` tracing back on. Native AOT turns it off by default. | Only for ETW tracing |
 
@@ -25049,6 +25074,11 @@ and lets the linker remove that path. Devtools implementation types ship
 in the optional, same-version `Microsoft.UI.Reactor.Devtools` package;
 only add that package to app projects that intentionally expose
 `--devtools`.
+
+**Don't ship `ReactorRenderErrorDetails=true`.** It makes the built-in
+[render-error fallback](/microsoft-ui-reactor/main/guides/advanced#app-wide-render-error-handling) show
+the exception text and stack trace to end users, which a Release build
+otherwise hides.
 
 **Only reference `Microsoft.UI.Reactor.Advanced` when you actually use
 it.** The optional, same-version
@@ -52551,6 +52581,8 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 
 ### Remarks [#remarks]
 
+The built-in fallback shows the full exception text (type, message, stack trace) only when the app was built in Debug or a debugger is attached. In a Release build without a debugger it shows a neutral "Something went wrong." message, so a shipped app never puts its exception details in front of end users. The MSBuild property `<ReactorRenderErrorDetails>` overrides the build-configuration default (`true` shows details in any build; don't ship that. `false` hides them in Debug too, unless a debugger is attached: run without debugging to preview the shipped fallback). The exception is also logged through [`ReactorApp.AppLogger`](/microsoft-ui-reactor/main/reference/hosting/ReactorApp#applogger) (or the host's own logger) when one is configured; none is by default, so set [`ReactorApp.AppLogger`](/microsoft-ui-reactor/main/reference/hosting/ReactorApp#applogger) before creating hosts to keep a record.
+
 Set it app-wide with [`ReactorApp.DefaultRenderErrorHandler`](/microsoft-ui-reactor/main/reference/hosting/ReactorApp#defaultrendererrorhandler), per window with [`WindowSpec.RenderErrorHandler`](/microsoft-ui-reactor/main/reference/hosting/WindowSpec#rendererrorhandler), or per host with [`ReactorHost.RenderErrorHandler`](/microsoft-ui-reactor/main/reference/hosting/ReactorHost#rendererrorhandler) / [`ReactorHostControl.RenderErrorHandler`](/microsoft-ui-reactor/main/reference/hosting/ReactorHostControl#rendererrorhandler). A host's own handler wins; otherwise the app-wide default is used. Exceptions caught by an `ErrorBoundary` are handled by that boundary and never reach this handler.
 
 Failure is closed, not open: if the handler throws, or the element it returns throws while rendering, Reactor shows a neutral "Something went wrong." message without exception details, and does not call the handler again for that failure.
@@ -79890,7 +79922,7 @@ public static ILogger? AppLogger  // get, set
 
 ### `DefaultRenderErrorHandler` [#defaultrendererrorhandler]
 
-App-wide replacement for the built-in render-error fallback, which shows the full exception text (type, message, stack trace). `null` (the default) keeps the built-in fallback. (issue #1291)
+App-wide replacement for the built-in render-error fallback. `null` (the default) keeps the built-in fallback, which shows the full exception text (type, message, stack trace) only when the app was built in Debug (or `<ReactorRenderErrorDetails>` is `true`) or a debugger is attached, and a neutral "Something went wrong." message otherwise. (issue #1291)
 
 ```csharp
 public static RenderErrorHandler? DefaultRenderErrorHandler  // get, set

@@ -295,6 +295,10 @@ and lets the linker remove that path. Devtools implementation types ship
 in the optional, same-version <code>Microsoft.UI.Reactor.Devtools</code> package;
 only add that package to app projects that intentionally expose
 <code>--devtools</code>.</p>
+<p><strong>Don’t ship <code>ReactorRenderErrorDetails=true</code>.</strong> It makes the built-in
+<a href="/microsoft-ui-reactor/main/guides/advanced#app-wide-render-error-handling">render-error fallback</a> show
+the exception text and stack trace to end users, which a Release build
+otherwise hides.</p>
 <p><strong>Only reference <code>Microsoft.UI.Reactor.Advanced</code> when you actually use
 it.</strong> The optional, same-version
 <a href="/microsoft-ui-reactor/main/controls/win2d-canvas"><code>Microsoft.UI.Reactor.Advanced</code></a> package hosts the

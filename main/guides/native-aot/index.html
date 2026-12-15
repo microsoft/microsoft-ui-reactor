@@ -124,6 +124,12 @@ single-file, see <a href="/microsoft-ui-reactor/main/guides/packaging">Packaging
 <td>Only for devtools in AOT</td>
 </tr>
 <tr>
+<td><code>ReactorRenderErrorDetails</code></td>
+<td>Project file / <code>-p:</code></td>
+<td>Shows the exception text in the built-in <a href="/microsoft-ui-reactor/main/guides/advanced#app-wide-render-error-handling">render-error fallback</a> without a debugger. Off by default in Release.</td>
+<td>Only to diagnose a Release / AOT-only render failure. Don’t ship it</td>
+</tr>
+<tr>
 <td><code>ReactorApp.RegisterAllBuiltIns()</code></td>
 <td>Startup code</td>
 <td>Registers every built-in control handler.</td>

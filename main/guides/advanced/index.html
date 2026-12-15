@@ -212,10 +212,28 @@ invalidation and by list-item-identity recovery in
 <a href="/microsoft-ui-reactor/main/controls/collections">collections</a>.</p>
 <h3 id="app-wide-render-error-handling"><a class="blume-heading-anchor" href="#app-wide-render-error-handling">App-wide render error handling</a></h3>
 <p>Outside any <code>ErrorBoundary</code>, Reactor catches render-time exceptions itself
-and shows a built-in fallback containing the full exception text — type,
-message, stack trace and inner exceptions. That is useful while developing,
-but in a shipped app the text reaches the end user. A <code>RenderErrorHandler</code>
-replaces it. Set one app-wide, per window, or per host:</p>
+and shows a built-in fallback. In a Debug build of your app, or whenever a
+debugger is attached, that fallback contains the full exception text — type,
+message, stack trace and inner exceptions — which is what you want while
+developing. In a Release build without a debugger, which is how a shipped app
+runs, it shows a neutral “Something went wrong.” message instead, so exception
+details never reach the end user. The exception is also logged through
+<code>ReactorApp.AppLogger</code> (or the host’s own logger) when one is configured. None
+is by default, so set <code>ReactorApp.AppLogger</code> before creating hosts if you want a
+record of failures. The <code>--devtools run</code> preview is the exception: it always
+shows the details, whatever the build, since only a developer sees it. Other
+devtools modes (<code>--devtools app</code>) follow the build like any run.</p>
+<p>The <code>ReactorRenderErrorDetails</code> MSBuild property overrides the build
+configuration’s default. An attached debugger always shows the details, so run
+without debugging (Ctrl+F5) to preview the shipped fallback:</p>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="xml"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&lt;</span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">PropertyGroup</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  &lt;!-- Hide the details in Debug too (unless a debugger is attached). --&gt;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  &lt;</span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">ReactorRenderErrorDetails</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&gt;false&lt;/</span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">ReactorRenderErrorDetails</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  &lt;!-- Or show them in a Release build you are not distributing. Don't ship this. --&gt;</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  &lt;!-- &lt;ReactorRenderErrorDetails&gt;true&lt;/ReactorRenderErrorDetails&gt; --&gt;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&lt;/</span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">PropertyGroup</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&gt;</span></span></code></pre>
+<p>A <code>RenderErrorHandler</code> replaces the built-in fallback. Set one app-wide, per
+window, or per host:</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">static</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> class</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> RenderErrorHandlerSetup</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span></span>
 <span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> static</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> void</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Configure</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">WindowSpec</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> settingsSpec</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ReactorHost</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> host</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span>
@@ -289,8 +307,9 @@ keep the built-in one. The handler covers every place Reactor used to show the
 built-in fallback: the root render, child renders, the reconcile pass, and
 effect bodies and cleanups. Exceptions an <code>ErrorBoundary</code> catches stay with
 that boundary.</p>
-<p>Failure is closed, not open: once a handler is configured, the detailed
-fallback appears only when the handler returns <code>null</code>. If the handler throws,
+<p>Failure is closed, not open: once a handler is configured, the built-in
+fallback (detailed only in a Debug build or under a debugger) appears only
+when the handler returns <code>null</code>. If the handler throws,
 or the element it returns throws while rendering, Reactor shows a neutral
 “Something went wrong.” message without exception details, and does not call
 the handler again for that failure.</p>
