@@ -1338,15 +1338,16 @@ Conventions for contributors:
 
 ### Security
 
-- **GitHub Releases now carry the signed build (spec 022 amendment).** The OneBranch official
-  pipeline creates each GitHub Release right after the approved nuget.org publish and attaches the
-  signed `Microsoft.UI.Reactor`, `Advanced` and `Devtools` packages and
-  `reactor-skill-kit-<version>.zip`, whose `mur` binaries and installer script are signed.
-  GitHub Actions no longer creates releases: it used a third-party action to attach its own
-  unsigned builds. The Visual Studio extension VSIX is no longer attached, because the signed
-  pipeline doesn't build it yet; build it from source (see
-  [Extensions](docs/guide/vs-extension.md#install)). A tag build now also fails before publishing
-  when its package version, the tag and `<ReactorPublicVersion>` disagree.
+- **GitHub Releases now carry the signed build (spec 022 amendment).** After the OneBranch
+  official pipeline's approved nuget.org publish, `tools/Publish-GitHubRelease.ps1` creates the
+  GitHub Release from that run's signed `Microsoft.UI.Reactor`, `Advanced` and `Devtools`
+  packages and `reactor-skill-kit-<version>.zip`, whose `mur` binaries and installer script are
+  signed. It verifies every signature before attaching anything. GitHub Actions no longer
+  creates releases: it used a third-party action to attach its own unsigned builds. The Visual
+  Studio extension VSIX is no longer attached, because the signed pipeline doesn't build it yet;
+  build it from source (see [Extensions](docs/guide/vs-extension.md#install)). A tag build now
+  also fails before publishing when its package version, the tag and `<ReactorPublicVersion>`
+  disagree.
 
 - **Release builds no longer show render-error details to end users (issue #1291).** Without a
   `RenderErrorHandler`, the built-in render-error fallback and the DataGrid's default

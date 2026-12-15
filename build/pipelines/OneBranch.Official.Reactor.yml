@@ -10,9 +10,9 @@
 # auto-builds + signs (stage `build`), then the publish to nuget.org runs in a   #
 # separate approval-gated release stage (`Production_PublishNuGet`, the          #
 # OneBranch "Deploy Box Products" / NonAzure pathway). Build is automatic; the   #
-# irreversible public push waits behind a OneBranch Approver Group check. After #
-# the push, the same job creates the GitHub Release for the tag and attaches    #
-# the same signed packages and skill kit.                                       #
+# irreversible public push waits behind a OneBranch Approver Group check. A     #
+# maintainer then creates the GitHub Release from this run's signed artifacts   #
+# with tools/Publish-GitHubRelease.ps1 (no GitHub credential in the pipeline).  #
 # Documentation:  https://aka.ms/obpipelines                                    #
 # Yaml Schema:    https://aka.ms/obpipelines/yaml/schema                        #
 # Retail Tasks:   https://aka.ms/obpipelines/tasks                              #
@@ -45,10 +45,6 @@ parameters: # parameters are shown up in ADO UI in a build queue time
   default: 'auto'
 - name: 'publishNuGet'
   displayName: 'Publish packages to nuget.org. Tag pushes publish automatically (approval-gated); check this to run the gated publish on a manual run.'
-  type: boolean
-  default: false
-- name: 'gitHubReleaseAlreadyExists'
-  displayName: 'Skip creating the GitHub Release. Only for a new run on a tag that already has a complete release; delete a partial one instead.'
   type: boolean
   default: false
 
@@ -195,9 +191,6 @@ extends:
         # (portal), NOT in YAML.
         ob_release_usedeploymentjob: true
         ob_deploymentjob_environment: microsoft-ui-reactor-release
-        # The version `build` resolved and signed, for the GitHub release step below.
-        ReleaseVersion: $[ stageDependencies.build.main.outputs['resolveVersion.PackageVersion'] ]
-        ReleaseIsPrerelease: $[ stageDependencies.build.main.outputs['resolveVersion.IsPrerelease'] ]
       jobs:
       - job: push
         pool:
@@ -232,70 +225,3 @@ extends:
               nuGetFeedType: external
               publishFeedCredentials: 'nuget-org'  # ADO NuGet service connection (create in portal)
               allowPackageConflicts: true  # idempotent re-runs: a version already on the feed is skipped, not a 409
-
-          # ── GitHub Release (release tags only) ──
-          # Creates the GitHub release for the tag and attaches the SIGNED files from `build`: the
-          # three .nupkg just pushed above and reactor-skill-kit-<version>.zip (Authenticode-signed
-          # mur binaries and installer script). GitHub Actions (.github/workflows/release.yml) only
-          # validates builds and never creates releases, because nothing it builds is signed. Same
-          # pattern as microsoft/winappCli's Release_GitHub stage.
-          #
-          # It lives in this job, after the push, so the one approval above covers it (OneBranch
-          # injects an approval into every Production stage) and its NuGet links resolve when the
-          # release appears. It is compiled in only for release tags, so a manual publishNuGet run
-          # never touches the GitHub connection. .snupkg symbol packages and the VSIX are not
-          # attached: symbols go to nuget.org with the push, and this pipeline doesn't build the VSIX.
-          #
-          # PORTAL PREREQUISITE (configured once, outside YAML): a GitHub service connection named
-          # `github-service-connection`, authorized for this pipeline only. Authenticate it with a
-          # classic personal access token that has only the `public_repo` scope, SSO-authorized for
-          # the microsoft org, and rotate it every 90 days. The org caps fine-grained PATs at 8 days,
-          # which is too short for a release credential. `public_repo` grants write access to every
-          # public repo the token owner can push to, which is why the connection is authorized for
-          # this pipeline only. GitHubRelease@1 only accepts PAT, OAuth or Token connections, so a
-          # GitHub App (InstallationToken) connection fails at runtime.
-          #
-          # Re-runs: `create` fails when the release already exists. After a partial failure, delete
-          # the partial release and re-run this job (the NuGet push above skips packages already on
-          # the feed). Queue with gitHubReleaseAlreadyExists to skip this step when a complete
-          # release exists.
-          - ${{ if and(ne(parameters.gitHubReleaseAlreadyExists, true), startsWith(variables['Build.SourceBranch'], 'refs/tags/v')) }}:
-            - task: GitHubRelease@1
-              displayName: 'Create GitHub Release (signed assets)'
-              inputs:
-                gitHubConnection: 'github-service-connection'
-                repositoryName: 'microsoft/microsoft-ui-reactor'
-                action: 'create'
-                target: '$(Build.SourceVersion)'
-                tagSource: 'userSpecifiedTag'
-                tag: '$(Build.SourceBranchName)'
-                title: 'Reactor $(ReleaseVersion)'
-                isPreRelease: $(ReleaseIsPrerelease)
-                assets: |
-                  $(Pipeline.Workspace)/drop_build_main/nupkg/*.nupkg
-                  $(Pipeline.Workspace)/drop_build_main/kit/reactor-skill-kit-*.zip
-                addChangeLog: true
-                changeLogCompareToRelease: 'lastNonDraftRelease'
-                changeLogType: 'commitBased'
-                releaseNotesSource: 'inline'
-                releaseNotesInline: |
-                  **Reactor $(ReleaseVersion)**
-
-                  Microsoft's release pipeline built and signed the files below from this tag. The packages are also on NuGet.org.
-
-                  | File | What it is |
-                  |---|---|
-                  | `Microsoft.UI.Reactor.$(ReleaseVersion).nupkg` | The framework, with its analyzers and the agent kit under `agentkit/`. [NuGet.org](https://www.nuget.org/packages/Microsoft.UI.Reactor/$(ReleaseVersion)) |
-                  | `Microsoft.UI.Reactor.Advanced.$(ReleaseVersion).nupkg` | Optional Win2D and advanced controls. [NuGet.org](https://www.nuget.org/packages/Microsoft.UI.Reactor.Advanced/$(ReleaseVersion)) |
-                  | `Microsoft.UI.Reactor.Devtools.$(ReleaseVersion).nupkg` | Optional devtools host, referenced from Debug builds. [NuGet.org](https://www.nuget.org/packages/Microsoft.UI.Reactor.Devtools/$(ReleaseVersion)) |
-                  | `reactor-skill-kit-$(ReleaseVersion).zip` | The agent skills and the `mur` CLI for x64 and Arm64. Extract it and run `.\install-skill-kit.ps1` from the `reactor` folder. Needs the .NET 10 runtime. |
-
-                  Most apps reference the package from NuGet.org:
-
-                  ```xml
-                  <PackageReference Include="Microsoft.UI.Reactor" Version="$(ReleaseVersion)" />
-                  ```
-
-                  New apps start from the Windows App SDK template: `winapp new -t reactor -n MyApp`. See [Install Reactor](https://github.com/microsoft/microsoft-ui-reactor/blob/$(Build.SourceBranchName)/docs/guide/install.md) and the [changelog](https://github.com/microsoft/microsoft-ui-reactor/blob/$(Build.SourceBranchName)/CHANGELOG.md).
-
-                  The Visual Studio extension is not part of the release. Build it from source as described in the [Extensions guide](https://github.com/microsoft/microsoft-ui-reactor/blob/$(Build.SourceBranchName)/docs/guide/vs-extension.md).

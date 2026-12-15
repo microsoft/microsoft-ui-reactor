@@ -1,8 +1,9 @@
 // Guards for the SDL rules on how releases ship. Everything attached to a GitHub Release must be
 // signed, and only the OneBranch official pipeline signs. So GitHub Actions validates builds and
-// publishes nothing, and the OneBranch pipeline creates the GitHub Release from its signed build
-// output. Those release steps only run on a release tag, so these checks are the only thing that
-// catches a regression before release day.
+// publishes nothing, the OneBranch pipeline publishes the signed packages to nuget.org, and a
+// maintainer creates the GitHub Release from that run's signed artifacts with
+// tools/Publish-GitHubRelease.ps1. All of that only runs for a release tag, so these checks are
+// the only thing that catches a regression before release day.
 
 using System.Text.RegularExpressions;
 using Xunit;
@@ -14,6 +15,7 @@ public sealed class ReleaseWorkflowTests
     static readonly string WorkflowPath = Path.Join(".github", "workflows", "release.yml");
     static readonly string OfficialPipelinePath = Path.Join("build", "pipelines", "OneBranch.Official.Reactor.yml");
     static readonly string BuildStepsPath = Path.Join("build", "pipelines", "templates", "reactor-build-steps.yml");
+    static readonly string PublishScriptPath = Path.Join("tools", "Publish-GitHubRelease.ps1");
 
     static string[] CodeLines(string text) => text.Replace("\r\n", "\n").Split('\n')
         .Where(l => !l.TrimStart().StartsWith('#'))
@@ -73,57 +75,53 @@ public sealed class ReleaseWorkflowTests
     }
 
     [Fact]
-    public void Official_pipeline_creates_the_github_release_from_signed_build_output()
+    public void Official_pipeline_publishes_signed_packages_and_holds_no_github_credential()
     {
         var (path, text) = VersionSingleSourceTests.ReadRepoFile(OfficialPipelinePath);
-        var lines = CodeLines(text);
-        var trimmed = lines.Select(l => l.Trim()).ToArray();
+        var trimmed = CodeLines(text).Select(l => l.Trim()).ToArray();
 
-        // The build stage signs what it packs.
+        // The build stage signs what it packs, and the gated stage pushes that signed output.
         Assert.Contains("sign: true", trimmed);
-
-        // One release step, in the approval-gated nuget.org push job, after the push.
-        Assert.Single(trimmed, l => l == "- task: GitHubRelease@1");
         int stage = Array.IndexOf(trimmed, "- stage: Production_PublishNuGet");
         int push = Array.IndexOf(trimmed, "- task: NuGetCommand@2");
-        int release = Array.IndexOf(trimmed, "- task: GitHubRelease@1");
-        Assert.True(stage >= 0 && stage < push && push < release,
-            $"'{path}': GitHubRelease@1 must follow NuGetCommand@2 in the Production_PublishNuGet stage.");
-        Assert.DoesNotContain(trimmed[(stage + 1)..release], l => l.StartsWith("- stage:", StringComparison.Ordinal) ||
-                                                                 (l.StartsWith("- job:", StringComparison.Ordinal) && l != "- job: push"));
+        Assert.True(stage >= 0 && stage < push, $"'{path}' no longer pushes from the Production_PublishNuGet stage.");
+        Assert.Contains("packagesToPush: '$(Pipeline.Workspace)/drop_build_main/nupkg/*.nupkg'", trimmed);
 
-        // Compiled in only for release tags, and on by default.
-        Assert.Equal(
-            "- ${{ if and(ne(parameters.gitHubReleaseAlreadyExists, true), startsWith(variables['Build.SourceBranch'], 'refs/tags/v')) }}:",
-            trimmed[release - 1]);
-        int param = Array.IndexOf(trimmed, "- name: 'gitHubReleaseAlreadyExists'");
-        Assert.True(param >= 0, $"'{path}' no longer declares gitHubReleaseAlreadyExists.");
-        Assert.Contains("default: false", Block(lines, param).Select(l => l.Trim()));
-
-        // Every attached file comes from the signed build artifact.
-        int assets = Array.FindIndex(lines, release, l => l.Trim() == "assets: |");
-        Assert.True(assets >= 0, "The GitHubRelease@1 step no longer lists its assets.");
-        Assert.Equal(
-            new[]
-            {
-                "$(Pipeline.Workspace)/drop_build_main/nupkg/*.nupkg",
-                "$(Pipeline.Workspace)/drop_build_main/kit/reactor-skill-kit-*.zip",
-            },
-            Block(lines, assets).Select(l => l.Trim()).Where(l => l.Length > 0));
-
-        // The release is named after the version the build stage resolved and signed.
-        Assert.Contains("ReleaseVersion: $[ stageDependencies.build.main.outputs['resolveVersion.PackageVersion'] ]", trimmed[stage..release]);
-        Assert.Contains("ReleaseIsPrerelease: $[ stageDependencies.build.main.outputs['resolveVersion.IsPrerelease'] ]", trimmed[stage..release]);
-        Assert.Contains("dependsOn: build", trimmed[stage..release]);
+        // The microsoft org caps GitHub tokens at 8 days, so the GitHub release is created by
+        // tools/Publish-GitHubRelease.ps1 with a maintainer's own login, not by the pipeline.
+        Assert.DoesNotContain(trimmed, l => l.Contains("GitHubRelease@", StringComparison.Ordinal) ||
+                                            l.Contains("gitHubConnection", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Release_script_attaches_only_verified_files_from_a_succeeded_official_tag_run()
+    {
+        var (path, text) = VersionSingleSourceTests.ReadRepoFile(PublishScriptPath);
+        var trimmed = CodeLines(text).Select(l => l.Trim()).ToArray();
+
+        // Only the Official pipeline's succeeded run for this tag, built from the tag's commit.
+        Assert.Contains("[int] $DefinitionId = 1181,", trimmed);
+        Assert.Contains(trimmed, l => l.StartsWith("if ($build.definition.id -ne $DefinitionId) { throw", StringComparison.Ordinal));
+        Assert.Contains(trimmed, l => l.StartsWith("if ($build.sourceBranch -ne \"refs/tags/$Tag\") { throw", StringComparison.Ordinal));
+        Assert.Contains(trimmed, l => l.StartsWith("if ($build.status -ne 'completed' -or $build.result -ne 'succeeded') {", StringComparison.Ordinal));
+        Assert.Contains("if ($build.sourceVersion -ne $tagCommit) {", trimmed);
+
+        // Every asset is signature-checked before the release is created, and it starts as a draft.
+        int verify = Array.IndexOf(trimmed, "Assert-ReleaseAssetsSigned $assets");
+        int create = Array.IndexOf(trimmed, "$url = (Invoke-Native gh $arguments).Trim()");
+        Assert.True(verify >= 0 && create > verify, $"'{path}' must verify the assets before creating the release.");
+        Assert.Contains("if (-not $Publish) { $arguments += '--draft' }", trimmed);
+        Assert.Contains(trimmed, l => l.Contains("'nuget', 'verify', '--all'", StringComparison.Ordinal));
+        Assert.Contains("$signature = Get-AuthenticodeSignature -LiteralPath $path", trimmed);
+        Assert.Contains("$microsoftSigner = 'O=Microsoft Corporation'", trimmed);
+    }
     [Fact]
     public void Build_steps_check_and_sign_what_the_release_attaches()
     {
         var (path, text) = VersionSingleSourceTests.ReadRepoFile(BuildStepsPath);
         var trimmed = CodeLines(text).Select(l => l.Trim()).ToArray();
 
-        // The outputs the release step reads.
+        // The version outputs later jobs read.
         Assert.Contains("name: resolveVersion", trimmed);
         Assert.Contains(trimmed, l => l.Contains("variable=PackageVersion;isOutput=true", StringComparison.Ordinal));
         Assert.Contains(trimmed, l => l.Contains("variable=IsPrerelease;isOutput=true", StringComparison.Ordinal));

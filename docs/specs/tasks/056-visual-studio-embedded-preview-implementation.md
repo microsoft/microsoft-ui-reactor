@@ -796,8 +796,8 @@ green)
 > **Superseded (2026-12).** GitHub Releases now carry only files the
 > OneBranch official pipeline signed (spec §11.3). Don't add a
 > `release.yml` upload. Releasing the VSIX means building and signing it in
-> OneBranch, then adding it to the `GitHubRelease@1` assets in
-> `Production_PublishNuGet`.
+> OneBranch, then adding it to the assets `tools/Publish-GitHubRelease.ps1`
+> downloads, verifies and attaches.
 
 - [ ] `.github/workflows/release.yml`: add a step that picks up
       `bin/Release/Reactor.VsExtension.vsix` and uploads it as a

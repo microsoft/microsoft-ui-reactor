@@ -189,7 +189,7 @@ steps:
 
         if (-not $version) { throw 'Could not resolve version' }
 
-        # A release tag publishes to nuget.org and creates the GitHub release, so its packages,
+        # A release tag publishes to nuget.org and feeds the GitHub release, so its packages,
         # the tag, and the docs' <ReactorPublicVersion> must be one version. Fail the build
         # stage here, before either publish stage. Mirrors 'Verify docs version matches release
         # tag' in .github/workflows/release.yml, which no longer gates anything that ships.
@@ -214,8 +214,7 @@ steps:
         Write-Host "##vso[task.setvariable variable=PackageVersion]$version"
         Write-Host "##vso[task.setvariable variable=PackageChannel]$channel"
         Write-Host "##vso[task.setvariable variable=IsPrerelease]$($isPrerelease.ToString().ToLower())"
-        # Output copies for later stages. The Official pipeline's release stage reads them to
-        # name the GitHub release and its NuGet links after the version that was signed.
+        # Output copies for later jobs and stages that need the version that was signed.
         Write-Host "##vso[task.setvariable variable=PackageVersion;isOutput=true]$version"
         Write-Host "##vso[task.setvariable variable=IsPrerelease;isOutput=true]$($isPrerelease.ToString().ToLower())"
         Write-Host "Version: $version (channel=$channel isPrerelease=$isPrerelease)"
