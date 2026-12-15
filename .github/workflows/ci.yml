@@ -213,11 +213,11 @@ jobs:
 
       - name: Test (Reactor.Compile.Analyzer.Tests)
         if: ${{ !cancelled() }}
-        run: dotnet test tests/Reactor.Compile.Analyzer.Tests/Reactor.Compile.Analyzer.Tests.csproj
+        run: dotnet test tests/Reactor.Compile.Analyzer.Tests/Reactor.Compile.Analyzer.Tests.csproj --hangdump --hangdump-timeout 180s --hangdump-type None
 
       - name: Test (Reactor.External.TestControl.Tests)
         if: ${{ !cancelled() }}
-        run: dotnet test tests/external_proof/Reactor.External.TestControl.Tests/Reactor.External.TestControl.Tests.csproj -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true
+        run: dotnet test tests/external_proof/Reactor.External.TestControl.Tests/Reactor.External.TestControl.Tests.csproj -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true --hangdump --hangdump-timeout 180s --hangdump-type None
 
   md-doc-gates:
     name: Markdown-only docs gates
