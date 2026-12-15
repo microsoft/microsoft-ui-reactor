@@ -87,7 +87,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`Popup`](../factories/dialogs-and-flyouts.md#popup)
 
-**Modifiers:** [`Closed`](../modifiers/shared-controls.md#closed), [`IsLightDismissEnabled`](../modifiers/dialogs-and-flyouts.md#islightdismissenabled), [`LightDismiss`](../modifiers/dialogs-and-flyouts.md#lightdismiss), [`Offset`](../modifiers/dialogs-and-flyouts.md#offset), [`Opened`](../modifiers/dialogs-and-flyouts.md#opened), [`Set`](../modifiers/native-properties.md#set)
+**Modifiers:** [`Closed`](../modifiers/shared-controls.md#closed), [`IsLightDismissEnabled`](../modifiers/dialogs-and-flyouts.md#islightdismissenabled), [`Offset`](../modifiers/dialogs-and-flyouts.md#offset), [`Opened`](../modifiers/dialogs-and-flyouts.md#opened), [`Set`](../modifiers/native-properties.md#set)
 
 | Property | Type | Description |
 | --- | --- | --- |

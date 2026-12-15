@@ -390,26 +390,6 @@ Declared in `ElementExtensions`.
 
 Only needed to show something *other* than the app's own icon — with no explicit icon the title bar inherits the window's (`WindowSpec.Icon`, else `Assets\AppIcon.ico`). Use [`NoIcon`](#noicon) to show none at all.
 
-## `IsAddButtonVisible`
-
-Controls visibility of the "add tab" button in a TabView.
-
-```csharp
-TabViewElement IsAddButtonVisible(this TabViewElement el, bool visible = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsAddTabButtonVisible() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`TabViewElement`](../elements/navigation.md#tabviewelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `visible` | `bool` | `true` |  |
-
 ## `IsAddTabButtonVisible`
 
 Controls visibility of the "add tab" button in a TabView.
@@ -925,26 +905,6 @@ Declared in `ElementExtensions`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `mode` | `NavigationViewShoulderNavigationEnabled` |  |
-
-## `ShowAddButton`
-
-Controls visibility of the "add tab" button in a TabView.
-
-```csharp
-TabViewElement ShowAddButton(this TabViewElement el, bool visible = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsAddTabButtonVisible() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`TabViewElement`](../elements/navigation.md#tabviewelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `visible` | `bool` | `true` |  |
 
 ## `Subtitle`
 

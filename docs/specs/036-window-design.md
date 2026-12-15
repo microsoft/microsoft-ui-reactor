@@ -910,7 +910,7 @@ the array returned by `ICustomDestinationList.BeginList` before committing.
 Applications should prune their tracked destinations using both the optional
 pre-update query and the update's return value, and persist that change as
 appropriate. Querying alone leaves a race with removals made before the update.
-Reactor does not maintain a permanent blacklist: new user activity may make a
+Reactor does not maintain a permanent denylist: new user activity may make a
 destination eligible again. The result reports observed removals, not commit
 success; native HRESULT failures retain their existing diagnostic logging.
 
