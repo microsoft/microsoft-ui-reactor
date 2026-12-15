@@ -60,11 +60,18 @@
   if (globalThis.__reactorLegacyFragments) return;
   globalThis.__reactorLegacyFragments = true;
   const home = "/microsoft-ui-reactor/main";
+  const target = "/microsoft-ui-reactor/main/get-started";
+  const moved = {"minimal-project-setup":"/microsoft-ui-reactor/main/get-started/install#minimal-project-setup","why-reactor":"/microsoft-ui-reactor/main/get-started#why-pick-reactor","quick-look":"/microsoft-ui-reactor/main/get-started#a-first-look","documentation":"/microsoft-ui-reactor/main/get-started","get-started":"/microsoft-ui-reactor/main/get-started","guides":"/microsoft-ui-reactor/main/get-started","controls":"/microsoft-ui-reactor/main/get-started","recipes":"/microsoft-ui-reactor/main/get-started","api-reference":"/microsoft-ui-reactor/main/get-started","how-it-works_1":"/microsoft-ui-reactor/main/get-started"};
   const forward = () => {
     if (location.pathname.replace(/\/+$/, "") !== home) return;
     const id = decodeURIComponent(location.hash.slice(1));
     if (!id || document.getElementById(id)) return;
-    location.replace("/microsoft-ui-reactor/main/get-started" + location.search + location.hash);
+    const to = Object.prototype.hasOwnProperty.call(moved, id) ? moved[id] : null;
+    if (to === null) location.replace(target + location.search + location.hash);
+    else {
+      const at = to.indexOf("#");
+      location.replace(at < 0 ? to + location.search : to.slice(0, at) + location.search + to.slice(at));
+    }
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", forward);
   else forward();
