@@ -44,6 +44,18 @@ Conventions for contributors:
   `HeaderIcon`, `.Header(...)` and `.ClickMode(...)`. A card made from a `Command` behaves as
   `Button(Command)`, including its accelerator and access key.
 
+- **`REACTOR_MOD_004` flags a property modifier that a later declaration replaces (issue #1784).**
+  An Info hint, like `REACTOR_MOD_001`, for dead values such as the `100` in
+  `TextBlock(t).Width(100).Width(50)`. It also covers a shared target, where a flyout or keyed
+  `Memo(key, …)` wrapper applies its modifiers last on the control of the element it wraps:
+  `Flyout(TextBlock(t).Width(100), menu).Width(50)` is 50 (with the update-time precedence fix for
+  the same issue). A call is reported only when everything it sets is replaced, so a
+  `.MarginInlineStart(…)` laid over a `.Margin(…)` isn't, a later `null` replaces nothing, and
+  handlers, `.Ref()`, reference modifiers and `.WithToolTip()`/`.WithFlyout()` content never are.
+  The set of property modifiers comes from the modifier schema, whose fluent names now also list
+  `.HAlign`, `.VAlign`, `.Center`, `.Size` and `.WithBorder`. A code fix removes the dead call. `mur check` mirrors the hint with `OverlappingModifierRule`
+  when a project raises it to a warning, since builds don't print Info diagnostics.
+
 - **`Markdown(...)` renders GitHub alerts (issue #1864).** A block quote whose first line is
   exactly `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` (case-insensitive)
   now renders as a styled alert with an icon, a title and a theme-colored inline-start border,

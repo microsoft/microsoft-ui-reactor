@@ -81,6 +81,7 @@ which rules have a code fix. Select an ID to read more about it.
 | [REACTOR_MOD_001](#reactor_mod_001) | Reactor.Modifier | Info | Yes | The same placement modifier is applied twice. Only the last one counts. |
 | [REACTOR_MOD_002](#reactor_mod_002) | Reactor.Modifier | Info | Yes | `.Set(...)` writes a property that has its own modifier. |
 | [REACTOR_MOD_003](#reactor_mod_003) | Reactor.Modifier | Warning | Yes | A modifier has no effect on this control type. |
+| [REACTOR_MOD_004](#reactor_mod_004) | Reactor.Modifier | Info | Yes | A later modifier replaces this one, so its value has no effect. |
 | [REACTOR_NAV_001](#reactor_nav_001) | Reactor.Navigation | Warning | | A `UseNavigation` handle is stored in a static field or property. |
 | [REACTOR_OPT_001](#reactor_opt_001) | Reactor.Controlled | Info | Yes | A sentinel value such as `-1` is used instead of `Optional<T>.Unset`. |
 | [REACTOR_PERF_001](#reactor_perf_001) | Reactor.Performance | Info | Yes | `.Width(...)` and `.Height(...)` are chained where one `.Size(...)` call would do. |
@@ -227,8 +228,11 @@ rules. It changes how the results are shown:
 - For compiler errors such as `CS0103` and `CS1061`, it suggests the Reactor
   name you probably meant (`→ try: ...`). These suggestions cover mistakes
   that the analyzers can't see, because the code does not compile.
-- It has seven rules of its own for common mistakes. One of them mirrors
-  `REACTOR_DYM_006` and prints the hex value for an unknown color name.
+- It has eight rules of its own for common mistakes. Two of them mirror
+  analyzers: one turns `REACTOR_DYM_006` into the hex value for an unknown
+  color name, and one turns `REACTOR_MOD_004` into the call to remove. That
+  rule is Info, which the build doesn't print, so it shows only when a project
+  raises it to a warning in `.editorconfig`.
 
 The
 [`mur check` design notes](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/reference/mur-check-did-you-mean.md)
@@ -411,6 +415,34 @@ callback again.
 The modifier does nothing on this control type. For example, `.Background`
 has no effect on a `Rectangle`, because shapes use `.Fill`. Use the
 modifier that the control supports.
+
+#### REACTOR_MOD_004
+
+A later declaration replaces this modifier's value, so the earlier one
+never takes effect. In `TextBlock("t").Width(100).Width(50)` the width is
+50. A flyout or a keyed `Memo(key, factory)` puts its modifiers on the
+control of the element it wraps, and the wrapper's value wins, so
+`Flyout(TextBlock("t").Width(100), menu).Width(50)` is 50 too. The code fix
+removes the earlier call. On a keyed `Memo`, also move the wrapper's call
+into the factory, as `REACTOR_MEMO_001` says.
+
+A call is reported only when every value it sets is replaced, so
+`.Center().HAlign(...)` is fine. A later `null` doesn't replace anything,
+so `.ToolTip("a").ToolTip(null)` keeps `"a"`. Under a wrapper, a target
+with `.OnMount(...)`, `.Set(...)`, `.Ref(...)` or a transition or animation
+isn't reported, because those see the target's value before the wrapper's
+lands. The same goes for a target built by a helper rather than a factory
+call, a wrapper that animates, `.RequestedTheme()`, and composition
+modifiers such as `.Rotation()`, whose target value can take the
+composition visual on its own. `.Margin()`, `.Padding()` and
+`.BorderThickness()` combine with their inline edges. In one chain a
+`.MarginInlineStart()` lays its edge over the `.Margin()` in either order.
+On a wrapper, a `.Margin()` replaces the target's inline edge, while an
+inline edge still lays over the target's `.Margin()`. Handlers, `.Ref()`,
+reference modifiers such as `.XYFocusUp()`, and `.WithToolTip()` or
+`.WithFlyout()` content aren't property values, so they're never reported.
+The rule sees only one expression, so a helper that returns
+`Card().Padding(8)` and a caller that adds `.Padding(16)` aren't caught.
 
 #### REACTOR_PERF_001
 
