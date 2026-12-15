@@ -105,6 +105,8 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 
 ## `TreeViewNodeData`
 
+One node of a node-mode `TreeView(params TreeViewNodeData[])`. The node shows `Content` as text. For rich per-node visuals, use the typed `TreeView<T>(items, keySelector, childrenSelector, viewBuilder)` overload.
+
 ```csharp
 public record TreeViewNodeData(string Content, TreeViewNodeData[]? Children = null) : IBindableCustomPropertyImplementation
 ```
@@ -114,6 +116,8 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 ### Constructors
 
 #### `TreeViewNodeData`
+
+One node of a node-mode `TreeView(params TreeViewNodeData[])`. The node shows `Content` as text. For rich per-node visuals, use the typed `TreeView<T>(items, keySelector, childrenSelector, viewBuilder)` overload.
 
 ```csharp
 public TreeViewNodeData(string Content, TreeViewNodeData[]? Children = null)
@@ -139,20 +143,6 @@ public TreeViewNodeData[]? Children  // get, init
 ```csharp
 public string Content  // get, init
 ```
-
-#### `ContentElement`
-
-Optional Reactor element to render as the node's visual content. When null, a TextBlock showing Content is rendered.
-
-```csharp
-public Element? ContentElement  // get, init
-```
-
-> **Obsolete.** Use the typed UI.TreeView\<T\>(items, keySelector, childrenSelector, viewBuilder) overload (the hierarchical peer of ListView\<T\>); a pre-built Element cannot be hosted in a node-mode TreeViewNode. See issue #447.
-
-**Remarks**
-
-Deprecated. WinUI's node-mode `TreeView` stringifies node content and cannot host a pre-built `UIElement`, so rich per-node visuals must come from a template (a `data → Element` function), never an element instance. Use the typed, data-driven `UI.TreeView<T>(items, keySelector, childrenSelector, viewBuilder)` — the hierarchical peer of `ListView<T>` — instead. The legacy path stays functional for back-compat but renders blank under virtualization recycling.
 
 #### `IsExpanded`
 
