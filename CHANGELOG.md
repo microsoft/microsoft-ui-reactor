@@ -607,6 +607,14 @@ Conventions for contributors:
 
 ### Fixed
 
+- **A flyout's `.Background(brush)` or `.BorderBrush(brush)` no longer covers its target's own
+  hover brush while the target's record brush changes (issue #1814).** With
+  `Flyout(Canvas() with { Background = … }.InteractionStates(…), …).Background(brush)`, an update
+  that cleared or changed the target's record `Background` while the pointer was over it wrote the
+  flyout's brush over the hover brush. `Border` did the same for `Background` and `BorderBrush`.
+  The hover brush now stays until the pointer leaves, and then the flyout's brush shows. A flyout
+  brush that changes still replaces the hover brush right away, as before.
+
 - **Moving the only document out of the only document area no longer leaves an empty one behind
   (spec 046 §6.5, issue #1819).** Dragging that document to split a group, docking it there with
   `DockHostModel.Dock`, or tearing it out and dropping it back as a split kept the emptied area as

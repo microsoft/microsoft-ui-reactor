@@ -311,10 +311,12 @@ public sealed partial class Reconciler
         if (clearsInteractionStates) _statesEndingOn = control;
         if (clearsInteractionStates)
             InteractionStateApplier.ReleaseRemovedInteractionBrushes(control);
-        // Whether a state's background shows before a layer underneath writes over it: only then does a rewrite of
-        // this layer's Background put the state's brush back (KeepActiveBackground below).
+        // Whether a state's brush shows before a layer underneath writes over it: only then does a rewrite of this
+        // layer's Background or BorderBrush put the state's brush back (KeepActiveBackground below).
         bool stateShowedBackground = hostsLayers && control is FrameworkElement stateFe
             && InteractionStateApplier.ShowsInteractionBackground(stateFe);
+        bool stateShowedBorderBrush = hostsLayers && control is FrameworkElement stateBorderFe
+            && InteractionStateApplier.ShowsInteractionBorderBrush(stateBorderFe);
         // Publish the effective theme for the subtree now that we're committed to the
         // non-skip path — INSIDE the try so the finally restores it on every exit
         // (including an exception in the recursion below). Children recursed inside
@@ -663,9 +665,9 @@ public sealed partial class Reconciler
         var removalHandled = ModifierRemovalHandled.None;
         if (_modifierRemovalHandled.Count > 0 && _modifierRemovalHandled.Remove(control, out var handled) && ReferenceEquals(target, control))
             removalHandled = handled;
-        var (applyOld, applyNew, releaseFamilies, rewritesBackground) = tracksLayers
+        var (applyOld, applyNew, releaseFamilies, rewritten) = tracksLayers
             ? LayeredModifiers(oldModifiers, modifiers, layersAbove)
-            : (oldModifiers, modifiers, ModifierFamilies.None, false);
+            : (oldModifiers, modifiers, ModifierFamilies.None, DescriptorWrites.None);
         if (fontFamilyRemovalHandled && ReferenceEquals(target, control) && applyOld?.FontFamily is not null)
             applyOld = applyOld with { FontFamily = null };
         if (releaseFamilies != ModifierFamilies.None && target is FrameworkElement releaseFe)
@@ -679,13 +681,20 @@ public sealed partial class Reconciler
                     : promisedForegroundWrite ? ForegroundModifier.UpdateAction.Reapply : foregroundUpdate,
                 preserveInteractionBrushes: result is null && outerRetainsInteractionStates && newEl.InteractionStates is null);
         // Only while the states survive this update (else they are being cleared and the normal brush stays),
-        // and only when this layer still declares Background (else the restore value underneath stands) and
-        // didn't change it: a changed Background displaces the state's brush, as it does without a layer below.
-        // Compared by value, as the Background arm compares it (spec 067 Q5).
-        if (rewritesBackground && stateShowedBackground && applyNew?.Background is { } rewrittenBackground
-            && BrushHelper.BrushesEqual(oldModifiers?.Background, modifiers?.Background)
-            && (newEl.InteractionStates is not null || outerRetainsInteractionStates) && target is FrameworkElement backgroundFe)
-            InteractionStateApplier.KeepActiveBackground(backgroundFe, rewrittenBackground);
+        // whichever layer on the control owns them (issue #1814), and only when this layer still declares the
+        // brush (else the restore value underneath stands) and didn't change it: a changed brush displaces the
+        // state's, as it does without a layer below. Compared by value, as the apply arms compare it (spec 067 Q5).
+        if (rewritten != DescriptorWrites.None && !clearsInteractionStates && target is FrameworkElement keepFe)
+        {
+            if ((rewritten & DescriptorWrites.Background) != 0 && stateShowedBackground
+                && applyNew?.Background is { } rewrittenBackground
+                && BrushHelper.BrushesEqual(oldModifiers?.Background, modifiers?.Background))
+                InteractionStateApplier.KeepActiveBackground(keepFe, rewrittenBackground);
+            if ((rewritten & DescriptorWrites.BorderBrush) != 0 && stateShowedBorderBrush
+                && applyNew?.BorderBrush is { } rewrittenBorderBrush
+                && BrushHelper.BrushesEqual(oldModifiers?.BorderBrush, modifiers?.BorderBrush))
+                InteractionStateApplier.KeepActiveBorderBrush(keepFe, rewrittenBorderBrush);
+        }
         if (target is FrameworkElement dragFe)
             ApplyDragAttached(dragFe, newEl.GetAttached<DragAttached>());
         // Issue #1262 — re-bind (or withdraw) the attached verdict. The old element is

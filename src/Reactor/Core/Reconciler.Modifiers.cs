@@ -278,7 +278,7 @@ public sealed partial class Reconciler
 
     // A property a descriptor below wrote no longer holds this layer's old value, so this layer's arm
     // writes its declaration again (or leaves the record when it dropped its own).
-    private static ElementModifiers WithoutWrittenBelow(ElementModifiers old, DescriptorWrites written, ref bool rewritesBackground)
+    private static ElementModifiers WithoutWrittenBelow(ElementModifiers old, DescriptorWrites written, ref DescriptorWrites rewritten)
     {
         if (old.Visual is { } visual)
         {
@@ -286,10 +286,13 @@ public sealed partial class Reconciler
             if ((written & DescriptorWrites.Background) != 0 && updated.Background is not null)
             {
                 updated = updated with { Background = null };
-                rewritesBackground = true;
+                rewritten |= DescriptorWrites.Background;
             }
             if ((written & DescriptorWrites.BorderBrush) != 0 && updated.BorderBrush is not null)
+            {
                 updated = updated with { BorderBrush = null };
+                rewritten |= DescriptorWrites.BorderBrush;
+            }
             if ((written & DescriptorWrites.Foreground) != 0 && updated.Foreground is not null)
                 updated = updated with { Foreground = null };
             if (!ReferenceEquals(updated, visual)) old = old with { Visual = updated };
@@ -422,10 +425,11 @@ public sealed partial class Reconciler
     }
 
     /// <summary>
-    /// The old and new modifiers this layer applies on a shared target (issue #1784), and the composite
-    /// families it releases before applying them.
+    /// The old and new modifiers this layer applies on a shared target (issue #1784), the composite
+    /// families it releases before applying them, and the brushes it writes again only because a
+    /// descriptor below wrote over them.
     /// </summary>
-    private (ElementModifiers? Old, ElementModifiers? New, ModifierFamilies Release, bool RewritesBackground) LayeredModifiers(ElementModifiers? oldModifiers,
+    private (ElementModifiers? Old, ElementModifiers? New, ModifierFamilies Release, DescriptorWrites Rewritten) LayeredModifiers(ElementModifiers? oldModifiers,
         ElementModifiers? modifiers, (ElementModifiers? Old, ElementModifiers? New) layersAbove)
     {
         var above = UnionDeclared(layersAbove.Old, layersAbove.New);
@@ -433,10 +437,10 @@ public sealed partial class Reconciler
         var belowOld = _sharedLayersBelowOld;
         if (above is null && belowNew is null && belowOld is null && _sharedWrittenBelow == DescriptorWrites.None
             && _sharedFamiliesSkippedBelow == ModifierFamilies.None)
-            return (oldModifiers, modifiers, ModifierFamilies.None, false);
+            return (oldModifiers, modifiers, ModifierFamilies.None, DescriptorWrites.None);
 
         var release = ModifierFamilies.None;
-        bool rewritesBackground = false;
+        var rewritten = DescriptorWrites.None;
         // The families this layer declares before any masking: a wrapper can mask the only field this
         // layer has in a family it still has to rebuild.
         var ownFamilies = modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
@@ -480,7 +484,7 @@ public sealed partial class Reconciler
             if (belowNew is not null && (modifiers is null || !oldModifiers.Equals(modifiers)))
                 oldModifiers = oldModifiers.WithoutPropertiesOf(modifiers is null ? belowNew : belowNew.WithoutPropertiesOf(modifiers));
             if (_sharedWrittenBelow != DescriptorWrites.None)
-                oldModifiers = WithoutWrittenBelow(oldModifiers, _sharedWrittenBelow, ref rewritesBackground);
+                oldModifiers = WithoutWrittenBelow(oldModifiers, _sharedWrittenBelow, ref rewritten);
             if (belowOld is not null && modifiers is not null)
             {
                 var dropped = belowOld.DeclaredFamilies() & modifiers.DeclaredFamilies();
@@ -491,7 +495,7 @@ public sealed partial class Reconciler
             }
             oldModifiers = oldModifiers.WithoutFamilies(families);
         }
-        return (oldModifiers, modifiers, release, rewritesBackground);
+        return (oldModifiers, modifiers, release, rewritten);
     }
 
     private static readonly ElementModifiers s_noModifiers = new();

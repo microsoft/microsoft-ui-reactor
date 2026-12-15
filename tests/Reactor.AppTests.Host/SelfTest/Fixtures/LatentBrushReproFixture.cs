@@ -29,6 +29,7 @@ internal static class LatentBrushReproFixture
                 CheckFlyoutTargetDropsStates(kind, shared);
                 CheckLayeredFlyoutForegrounds(kind, shared);
                 CheckRecordTakesHoverInstance(kind, shared);
+                CheckWrapperModifierOverTargetHover(kind, shared);
                 if (shared) CheckUndeclaredPanelBrushes();
                 if (shared) CheckNormalAliasesHoverThenStatesDropped();
             }
@@ -157,6 +158,57 @@ internal static class LatentBrushReproFixture
                     $"background={ColorOf(border.Background)}");
             }
             finally { reconciler.UnmountChild(border); }
+        }
+
+        // Issue #1814: a flyout declares the brush over its target, and the target owns the hover states. While
+        // hovered, the target's record brush is cleared or changed. The flyout's brush is what shows, and it didn't
+        // change, so the target's hover brush stays until the pointer leaves, and then the flyout's brush shows.
+        private void CheckWrapperModifierOverTargetHover(string kind, bool shared)
+        {
+            var red = Solid(Microsoft.UI.Colors.Red);
+            Brush Wrapper() => shared ? red : Solid(Microsoft.UI.Colors.Red);
+            Brush? Record(int i, bool cleared) => i == 0 ? Solid(Microsoft.UI.Colors.Blue) : cleared ? null : Solid(Microsoft.UI.Colors.Yellow);
+            var green = Microsoft.UI.Colors.Green;
+
+            Element Make(string pair, int i, bool cleared) => pair switch
+            {
+                "CanvasBackground" => Flyout((Canvas() with { Background = Record(i, cleared) })
+                    .InteractionStates(s => s.PointerOver(background: Solid(green))), TextBlock("f")).Background(Wrapper()),
+                "BorderBackground" => Flyout((Border(TextBlock("c")) with { Background = Record(i, cleared) })
+                    .InteractionStates(s => s.PointerOver(background: Solid(green))), TextBlock("f")).Background(Wrapper()),
+                _ => Flyout((Border(TextBlock("c")) with { BorderBrush = Record(i, cleared) })
+                    .InteractionStates(s => s.PointerOver(borderBrush: Solid(green))), TextBlock("f")).BorderBrush(Wrapper()),
+            };
+
+            foreach (var pair in new[] { "CanvasBackground", "BorderBrush", "BorderBackground" })
+            {
+                var property = pair switch
+                {
+                    "CanvasBackground" => WinUI.Panel.BackgroundProperty,
+                    "BorderBackground" => WinUI.Border.BackgroundProperty,
+                    _ => WinUI.Border.BorderBrushProperty,
+                };
+                foreach (var cleared in new[] { true, false })
+                {
+                    using var reconciler = new Reconciler();
+                    var initial = Make(pair, 0, cleared);
+                    var control = (FrameworkElement)reconciler.Mount(initial, static () => { })!;
+                    global::Windows.UI.Color Read() => ColorOf(control.GetValue(property) as Brush);
+                    try
+                    {
+                        var mounted = Read();
+                        InteractionStateApplier.SimulatePointerOverForTests(control, true);
+                        var hovered = Read();
+                        reconciler.Update(initial, Make(pair, 1, cleared), control, static () => { });
+                        var during = Read();
+                        InteractionStateApplier.SimulatePointerOverForTests(control, false);
+                        H.Check($"LatentBrush_{kind}_WrapperOverTargetHover_{pair}_Record{(cleared ? "Cleared" : "Changed")}",
+                            mounted == Microsoft.UI.Colors.Red && hovered == green && during == green && Read() == Microsoft.UI.Colors.Red,
+                            $"mounted={mounted} hovered={hovered} during={during} exit={Read()}");
+                    }
+                    finally { reconciler.UnmountChild(control); }
+                }
+            }
         }
 
         // Nothing declared a brush, so dropping the states while hovered must leave no local value.
