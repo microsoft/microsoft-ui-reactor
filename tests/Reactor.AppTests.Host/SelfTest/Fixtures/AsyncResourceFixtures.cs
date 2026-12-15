@@ -396,7 +396,7 @@ internal static class AsyncResourceFixtures
             var savedThrottle = service.ThrottleWindow;
             var key = $"focus/activation/{Guid.NewGuid():N}";
             var rawKey = $"focus/activation-raw/{Guid.NewGuid():N}";
-            ActivationFocusChild.Reset();
+            var probe = new ActivationFocusProbe();
 
             var window = new Microsoft.UI.Xaml.Window { Title = "Focus revalidation target" };
             var other = new Microsoft.UI.Xaml.Window { Title = "Focus revalidation other" };
@@ -410,14 +410,14 @@ internal static class AsyncResourceFixtures
             {
                 if (a.WindowActivationState != Microsoft.UI.Xaml.WindowActivationState.Deactivated) otherActivations++;
             };
-            var host = new Hosting.ReactorHost(window);
+            using var host = new Hosting.ReactorHost(window);
             try
             {
                 // Zero throttle so every activation in this fixture sweeps. The harness
                 // window stays inactive throughout, so only `window`'s hosts sweep.
                 service.ThrottleWindow = TimeSpan.Zero;
                 host.Mount(_ => Factories.Component<ActivationFocusChild, ActivationFocusChildProps>(
-                    new ActivationFocusChildProps(key)));
+                    new ActivationFocusChildProps(key, probe)));
                 window.Activate();
                 if (!await Harness.WaitForWithin(() => activations > 0 && IsForeground(window), 5000))
                 {
@@ -425,36 +425,36 @@ internal static class AsyncResourceFixtures
                     H.Skip("FocusRevalidateActivation", "this process can't take the foreground here, so its windows aren't really activated");
                     return;
                 }
-                H.Check($"FocusRevalidateActivation_InitialDataRendered (text={ActivationFocusChild.Text})",
+                H.Check($"FocusRevalidateActivation_InitialDataRendered (text={probe.Text})",
                     await Harness.WaitForWithin(
-                        () => ActivationFocusChild.Text.StartsWith("data:", StringComparison.Ordinal), 5000));
+                        () => probe.Text.StartsWith("data:", StringComparison.Ordinal), 5000));
 
                 // Let any sweep from that first activation finish refetching.
                 await Settle();
 
                 // Leaving the window doesn't sweep.
-                int before = ActivationFocusChild.Fetches;
+                int before = probe.Fetches;
                 if (!await Reactivate(other, () => otherActivations, () => deactivations, "other")) return;
                 await Settle();
-                H.Check($"FocusRevalidateActivation_DeactivationDoesNotRefetch (before={before}, now={ActivationFocusChild.Fetches})",
-                    ActivationFocusChild.Fetches == before);
+                H.Check($"FocusRevalidateActivation_DeactivationDoesNotRefetch (before={before}, now={probe.Fetches})",
+                    probe.Fetches == before);
 
                 // Coming back does, and the new value renders.
                 if (!await Reactivate(window, () => activations, null, "target")) return;
                 bool cachedAfterSweep = cache.TryGet<string>(key, out _);
                 bool refetched = await Harness.WaitForWithin(
-                    () => ActivationFocusChild.Text == $"data: v{before + 1}", 5000);
-                H.Check($"FocusRevalidateActivation_ActivationRefetches (before={before}, now={ActivationFocusChild.Fetches}, text={ActivationFocusChild.Text}, cachedAfterSweep={cachedAfterSweep}, enrolled={service.EnrolledCount})",
-                    refetched && ActivationFocusChild.Fetches == before + 1);
+                    () => probe.Text == $"data: v{before + 1}", 5000);
+                H.Check($"FocusRevalidateActivation_ActivationRefetches (before={before}, now={probe.Fetches}, text={probe.Text}, cachedAfterSweep={cachedAfterSweep}, enrolled={service.EnrolledCount})",
+                    refetched && probe.Fetches == before + 1);
 
                 // The throttle still applies to the host's sweep.
                 service.ThrottleWindow = TimeSpan.FromHours(1);
-                before = ActivationFocusChild.Fetches;
+                before = probe.Fetches;
                 if (!await Reactivate(other, () => otherActivations, () => deactivations, "other")) return;
                 if (!await Reactivate(window, () => activations, null, "target")) return;
                 await Settle();
-                H.Check($"FocusRevalidateActivation_Throttled (before={before}, now={ActivationFocusChild.Fetches})",
-                    ActivationFocusChild.Fetches == before);
+                H.Check($"FocusRevalidateActivation_Throttled (before={before}, now={probe.Fetches})",
+                    probe.Fetches == before);
 
                 // A disposed host no longer sweeps on its window's activation.
                 host.Dispose();
@@ -470,7 +470,6 @@ internal static class AsyncResourceFixtures
                 service.Unenroll(rawKey);
                 cache.Invalidate(rawKey);
                 service.ThrottleWindow = savedThrottle;
-                host.Dispose();
                 window.Close();
                 other.Close();
                 H.Window.Activate();
@@ -504,29 +503,30 @@ internal static class AsyncResourceFixtures
         }
     }
 
-    internal sealed record ActivationFocusChildProps(string CacheKey);
+    internal sealed class ActivationFocusProbe
+    {
+        int _fetches;
+        string _text = "";
+        public int Fetches => Volatile.Read(ref _fetches);
+        public string Text => Volatile.Read(ref _text);
+        public int NextFetch() => Interlocked.Increment(ref _fetches);
+        public void Rendered(string text) => Volatile.Write(ref _text, text);
+    }
+
+    internal sealed record ActivationFocusChildProps(string CacheKey, ActivationFocusProbe Probe);
 
     internal sealed class ActivationFocusChild : Component<ActivationFocusChildProps>
     {
-        static int _fetches;
-        static string _text = "";
-        public static int Fetches => Volatile.Read(ref _fetches);
-        public static string Text => Volatile.Read(ref _text);
-        public static void Reset()
-        {
-            Volatile.Write(ref _fetches, 0);
-            Volatile.Write(ref _text, "");
-        }
-
         public override Element Render()
         {
+            var probe = Props.Probe;
             // The ambient default cache and focus service, the pair ReactorHost sweeps.
             var v = UseResource(
-                _ => Task.FromResult($"v{Interlocked.Increment(ref _fetches)}"),
+                _ => Task.FromResult($"v{probe.NextFetch()}"),
                 Array.Empty<object>(),
                 new ResourceOptions(CacheKey: Props.CacheKey, RefetchOnWindowFocus: true));
             var text = Describe(v);
-            Volatile.Write(ref _text, text);
+            probe.Rendered(text);
             return TextBlock(text);
         }
     }

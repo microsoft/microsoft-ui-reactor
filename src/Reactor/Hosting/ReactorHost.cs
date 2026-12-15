@@ -1682,8 +1682,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
         _window.Closed -= _closedHandler;
         if (_activatedHandler is not null)
         {
-            try { _window.Activated -= _activatedHandler; }
-            catch { /* window already torn down */ }
+            _window.Activated -= _activatedHandler;
             _activatedHandler = null;
         }
 
