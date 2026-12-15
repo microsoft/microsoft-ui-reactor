@@ -709,6 +709,16 @@ Conventions for contributors:
   brush that changes still replaces the hover brush right away, and a changed `.BorderBrush(brush)`
   no longer comes back as the old brush when the pointer leaves.
 
+- **An element whose showing interaction state stops declaring a foreground shows its normal
+  foreground at once (spec 067 §6.6, issue #1821).** When an update kept `.InteractionStates()` but
+  the state showing (under the pointer, pressed or focused) no longer declared a `foreground:`, the
+  state's brush stayed on screen until the next transition. That hit, for example, a `RichTextBlock`
+  record `Foreground` whose `.Foreground(brush)` modifier went away in the same update, on its own or
+  through a same-key `Memo`. The foreground the update leaves (the record, a modifier, or the
+  style's) now shows straight away, as a withdrawn state `background:` or `borderBrush:` already did,
+  and a `.Set(...)` writing the foreground in that update still wins. A state foreground that changes
+  to another brush still shows the old one until the next transition.
+
 - **Moving the only document out of the only document area no longer leaves an empty one behind
   (spec 046 §6.5, issue #1819).** Dragging that document to split a group, docking it there with
   `DockHostModel.Dock`, or tearing it out and dropping it back as a split kept the emptied area as

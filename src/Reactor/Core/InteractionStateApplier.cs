@@ -94,14 +94,15 @@ internal static class InteractionStateApplier
 
     internal enum InteractionState { Normal, PointerOver, Pressed, Focused }
 
-    internal static void ReleaseRemovedInteractionForeground(UIElement uie, InteractionStatesConfig? config,
+    // Returns whether a showing state's foreground was released.
+    internal static bool ReleaseRemovedInteractionForeground(UIElement uie, InteractionStatesConfig? config,
         bool writesForegroundAfterSetters = false)
     {
         if (uie is not FrameworkElement element
             || InteractionTrackerOf(element) is not { ForegroundOverrideApplied: true } tracker
             || GetStateValues(config, tracker.CurrentState)?.Foreground is not null
             || ForegroundModifier.GetProperty(element) is not { } property)
-            return;
+            return false;
 
         if (writesForegroundAfterSetters)
         {
@@ -109,11 +110,12 @@ internal static class InteractionStateApplier
             tracker.NormalForeground = null;
             tracker.ActiveForeground = null;
             tracker.ForegroundOverrideApplied = false;
-            return;
+            return true;
         }
 
         ApplyInteractionBrush(element, property, stateBrush: null,
             ref tracker.NormalForeground, ref tracker.ActiveForeground, ref tracker.ForegroundOverrideApplied);
+        return true;
     }
 
     internal static bool TryReplaceInteractionForegroundRestoreValue(FrameworkElement element, Brush replacement, Reconciler reconciler)
@@ -279,7 +281,9 @@ internal static class InteractionStateApplier
     /// not at its next transition. A modifier used to rewrite a fresh but equal normal brush on every
     /// update, which hid this until brushes compared by value (spec 067 Q5). Foreground keeps its
     /// instance compare on a tracked control, so its normal write still takes over until the next
-    /// transition. Layers on one control share the tracker, so only the final config counts.
+    /// transition, and a withdrawn one is released before the update's setters and callbacks run
+    /// (Reconciler.Update, issue #1821). Layers on one control share the tracker, so only the final
+    /// config counts.
     /// </summary>
     internal static void RefreshShowingStateBrushes(UIElement uie)
     {
