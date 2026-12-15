@@ -524,6 +524,13 @@ internal sealed partial class Md4cParser
                     };
                     break;
 
+                case MarkdownBlockType.Admonition:
+                    det = new MarkdownBlockAdmonitionDetail
+                    {
+                        Type = (MarkdownAdmonitionType)block.Data,
+                    };
+                    break;
+
                 default:
                     break;
             }
@@ -535,7 +542,8 @@ internal sealed partial class Md4cParser
                     ret = LeaveBlock(block.Type, det);
                     if (ret != 0) return ret;
 
-                    if (block.Type == MarkdownBlockType.Ul || block.Type == MarkdownBlockType.Ol || block.Type == MarkdownBlockType.Quote)
+                    if (block.Type == MarkdownBlockType.Ul || block.Type == MarkdownBlockType.Ol ||
+                        block.Type == MarkdownBlockType.Quote || block.Type == MarkdownBlockType.Admonition)
                         nContainers--;
                 }
 
@@ -549,7 +557,7 @@ internal sealed partial class Md4cParser
                         containers[nContainers].IsLoose = (block.Flags & BLOCK_LOOSE_LIST) != 0;
                         nContainers++;
                     }
-                    else if (block.Type == MarkdownBlockType.Quote)
+                    else if (block.Type == MarkdownBlockType.Quote || block.Type == MarkdownBlockType.Admonition)
                     {
                         containers[nContainers].IsLoose = true;
                         nContainers++;
@@ -1206,7 +1214,9 @@ internal sealed partial class Md4cParser
                     break;
 
                 case '>':
-                    ret = PushContainerBytes(MarkdownBlockType.Quote, 0, 0, BLOCK_CONTAINER_OPENER);
+                    ret = PushContainerBytes(
+                        c.IsAdmonition ? MarkdownBlockType.Admonition : MarkdownBlockType.Quote,
+                        0, (int)c.AdmonitionType, BLOCK_CONTAINER_OPENER);
                     if (ret != 0) return ret;
                     break;
 
@@ -1254,7 +1264,9 @@ internal sealed partial class Md4cParser
                     break;
 
                 case '>':
-                    ret = PushContainerBytes(MarkdownBlockType.Quote, 0, 0, BLOCK_CONTAINER_CLOSER);
+                    ret = PushContainerBytes(
+                        c.IsAdmonition ? MarkdownBlockType.Admonition : MarkdownBlockType.Quote,
+                        0, (int)c.AdmonitionType, BLOCK_CONTAINER_CLOSER);
                     if (ret != 0) return ret;
                     break;
 
@@ -1835,11 +1847,42 @@ internal sealed partial class Md4cParser
 
         if (nChildren > 0)
         {
+            // GitHub alert: a quote opened by a line that is exactly "[!TAG]".
+            if ((flags & MarkdownParserFlags.Admonitions) != 0 &&
+                containers[nContainers - 1].Ch == '>' && line.Type == LineType.Text &&
+                TryMatchAdmonitionTag(line.Beg, line.End, out var admonitionType))
+            {
+                containers[nContainers - 1].IsAdmonition = true;
+                containers[nContainers - 1].AdmonitionType = admonitionType;
+                line.Type = LineType.Blank;
+            }
+
             ret = EnterChildContainers(nChildren);
             if (ret != 0) return ret;
         }
 
         return ret;
+    }
+
+    private static readonly string[] AdmonitionTags = ["note", "tip", "important", "warning", "caution"];
+
+    private bool TryMatchAdmonitionTag(int beg, int end, out MarkdownAdmonitionType type)
+    {
+        type = default;
+        int len = end - beg;
+        if (len <= 3 || len >= 16 || text[beg] != '[' || text[beg + 1] != '!' || text[end - 1] != ']')
+            return false;
+
+        var tag = text.AsSpan(beg + 2, len - 3);
+        for (int i = 0; i < AdmonitionTags.Length; i++)
+        {
+            if (tag.Equals(AdmonitionTags[i], StringComparison.OrdinalIgnoreCase))
+            {
+                type = (MarkdownAdmonitionType)i;
+                return true;
+            }
+        }
+        return false;
     }
 
     // ── Process a single line ────────────────────────────────────────────
