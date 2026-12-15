@@ -282,9 +282,10 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 Sort = state.Sorts.Count > 0 ? state.Sorts.ToList() : null,
                 Filters = state.Filters.Count > 0 ? state.Filters.ToList() : null,
                 SearchQuery = state.SearchQuery,
-                // One culture for the whole query, so every page shares one order.
+                // One culture for the whole query, so every page shares one order. Keyed on
+                // the source too, so swapping the source picks up the current culture.
                 Culture = global::System.Globalization.CultureInfo.CurrentCulture,
-            }, state.SortVersion, state.FilterVersion, state.SearchQuery ?? string.Empty);
+            }, state.SortVersion, state.FilterVersion, state.SearchQuery ?? string.Empty, source);
 
             var resource = UseDataSource(
                 source,
