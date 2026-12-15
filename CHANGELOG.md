@@ -698,6 +698,17 @@ Conventions for contributors:
 
 ### Fixed
 
+- **`Microsoft.UI.Reactor` now depends on `Microsoft.Windows.SDK.BuildTools.MSIX` 1.7.261201100
+  (was 1.7.260930100).** On the .NET 11 SDK, `dotnet publish` of a NativeAOT single-project MSIX
+  app no longer fails with MSB3030 or exits without producing a `.msix`
+  ([WindowsAppSDK#6897](https://github.com/microsoft/WindowsAppSDK/issues/6897)). Visual Studio no
+  longer fails with MSB4064 (`UseSharedPriExpansionCache`) when another project in the solution
+  resolves an older version of the build tools
+  ([WindowsAppSDK#6841](https://github.com/microsoft/WindowsAppSDK/issues/6841)). If you pin the
+  build tools yourself, skip 1.7.261102100 and 1.7.261119100: their MakePri reads a path segment
+  such as `pt` as a language qualifier
+  ([WindowsAppSDK#7013](https://github.com/microsoft/WindowsAppSDK/issues/7013)).
+
 - **User text in any script survives Reactor's text paths, and search and sort follow the user's
   culture (Global Readiness, GB18030).**
   - `InputFormatter.MaxLength` no longer cuts a surrogate pair (emoji, CJK Extension B-G and other

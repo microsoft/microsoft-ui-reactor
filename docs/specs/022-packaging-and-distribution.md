@@ -184,9 +184,10 @@ item it replaced was evaluated before the build created the file, so a clean pac
 
 ### Build-tools dependency
 
-`Microsoft.UI.Reactor` depends on `Microsoft.Windows.SDK.BuildTools.MSIX` 1.7.260930100. Apps
+`Microsoft.UI.Reactor` depends on `Microsoft.Windows.SDK.BuildTools.MSIX` 1.7.261201100. Apps
 otherwise get that package only through `Microsoft.WindowsAppSDK.Base`, and every Base release
-so far (2.0.4, 2.0.5-experimental2) pins 1.7.251221100, which has two bugs that affect Reactor apps:
+so far (2.0.4, 2.0.5-experimental2) pins 1.7.251221100, which has two bugs that affect Reactor apps
+(1.7.260930100 is the first version that fixes both):
 
 - Expanding a package's `.pri` with `makepri.exe Dump` fails past `MAX_PATH` (`PRI175`), so apps
   failed to build in deeply nested folders (issue #1271,
@@ -197,8 +198,16 @@ so far (2.0.4, 2.0.5-experimental2) pins 1.7.251221100, which has two bugs that 
   ([WindowsAppSDK#6394](https://github.com/microsoft/WindowsAppSDK/issues/6394)), so the
   published app crashes at startup or cannot load its own XAML.
 
+1.7.261201100 also fixes NativeAOT publish of a single-project MSIX app on the .NET 11 SDK
+([WindowsAppSDK#6897](https://github.com/microsoft/WindowsAppSDK/issues/6897)) and strong-names
+its task assembly, so Visual Studio no longer fails with MSB4064 when projects in one solution
+resolve different versions ([WindowsAppSDK#6841](https://github.com/microsoft/WindowsAppSDK/issues/6841)).
+The two releases in between, 1.7.261102100 and 1.7.261119100, have a MakePri regression that
+reads a path segment such as `pt` as a language qualifier
+([WindowsAppSDK#7013](https://github.com/microsoft/WindowsAppSDK/issues/7013)).
+
 Remove the dependency once the Windows App SDK version Reactor depends on resolves
-1.7.260930100 or later by itself.
+1.7.261201100 or later by itself.
 
 ### Packaging configuration
 

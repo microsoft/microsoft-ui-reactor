@@ -107,11 +107,15 @@
     <PackageReference Include="MessageFormat" />
   </ItemGroup>
 
-  <!-- Dependency floor for consumers: 1.7.260930100 fixes PRI expansion past MAX_PATH
+  <!-- Dependency floor for consumers: 1.7.260930100 fixed PRI expansion past MAX_PATH
        (issue #1271, WindowsAppSDK#6795) and the app .pri missing from publish output
-       (WindowsAppSDK#6394). Apps otherwise get 1.7.251221100 through
-       Microsoft.WindowsAppSDK.Base. Delete once the pinned Windows App SDK resolves a
-       fixed version by itself. -->
+       (WindowsAppSDK#6394). 1.7.261201100 adds the NativeAOT single-project MSIX publish fix
+       for the .NET 11 SDK (WindowsAppSDK#6897) and a strong-named task assembly, so a solution
+       whose projects resolve different versions no longer fails with MSB4064
+       (WindowsAppSDK#6841). Skip 1.7.261102100 and 1.7.261119100: MakePri there reads a
+       language-like path segment as a resource qualifier (WindowsAppSDK#7013). Apps
+       otherwise get 1.7.251221100 through Microsoft.WindowsAppSDK.Base. Delete once the
+       pinned Windows App SDK resolves a fixed version by itself. -->
   <ItemGroup>
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.MSIX" />
   </ItemGroup>
