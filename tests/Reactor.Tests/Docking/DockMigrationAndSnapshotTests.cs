@@ -147,16 +147,15 @@ public sealed class DockMigrationAndSnapshotTests
     }
 
     [Fact]
-    public void FromManager_RoleDiscrimination_DocumentVsToolWindowVsContent()
+    public void FromManager_RoleDiscrimination_DocumentVsToolWindow()
     {
         var doc = new Document { Title = "Doc", Key = "d" };
         var tw = new ToolWindow { Title = "TW", Key = "t" };
-        var bare = new DockableContent("Bare", Key: "b");
         var manager = new DockManager
         {
             Layout = new DockSplit(Orientation.Horizontal, new DockNode[]
             {
-                new DockTabGroup(new DockableContent[] { doc, tw, bare }),
+                new DockTabGroup(new DockableContent[] { doc, tw }),
             }),
         };
         var snap = DockSnapshotBuilder.FromManager(manager);
@@ -165,7 +164,6 @@ public sealed class DockMigrationAndSnapshotTests
         var grp = Assert.IsType<DockSnapshotTabGroup>(split.Children[0]);
         Assert.Equal("document", grp.Documents[0].Role);
         Assert.Equal("toolwindow", grp.Documents[1].Role);
-        Assert.Equal("content", grp.Documents[2].Role);
     }
 
     [Fact]

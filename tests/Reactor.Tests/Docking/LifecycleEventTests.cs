@@ -46,7 +46,7 @@ public class LifecycleEventTests
     [Fact]
     public void DockContentDockingEventArgs_CarriesContentAndTarget()
     {
-        var pane = new DockableContent("X");
+        var pane = new Document { Title = "X" };
         var args = new DockContentDockingEventArgs { Content = pane, Target = DockTarget.SplitLeft };
         Assert.Same(pane, args.Content);
         Assert.Equal(DockTarget.SplitLeft, args.Target);
@@ -66,7 +66,7 @@ public class LifecycleEventTests
     {
         // Issue #417 — Reason discriminates a true user close from the
         // synthetic close that pairs a cross-window dock-back / re-tear-out.
-        var pane = new DockableContent("Doc");
+        var pane = new Document { Title = "Doc" };
         var user = new DockFloatingWindowClosedEventArgs { Content = pane, Reason = DockFloatingCloseReason.ContentClosed };
         Assert.Same(pane, user.Content);
         Assert.Equal(DockFloatingCloseReason.ContentClosed, user.Reason);

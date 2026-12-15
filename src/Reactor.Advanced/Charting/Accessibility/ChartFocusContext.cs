@@ -84,8 +84,8 @@ internal sealed class ChartFocusContext
             _savedPointIndex = pi;
 
             string announcement = series[si].Points.Count == 0
-                ? $"Series \"{series[si].Name}\" has no visible data points"
-                : $"Moved to point {pi + 1} of {series[si].Points.Count} in \"{series[si].Name}\"";
+                ? Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartAnnounceSeriesNoPoints, ("series", series[si].Name))
+                : Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartAnnounceMovedToPoint, ("index", (pi + 1).ToString()), ("total", series[si].Points.Count.ToString()), ("series", series[si].Name));
             return (si, pi, announcement);
         }
 

@@ -28,6 +28,17 @@ Conventions for contributors:
 
 ### Added
 
+- **Reactor's built-in end-user strings can be translated (Global Readiness review).** Text Reactor
+  renders into an app, such as the DataGrid's "Loading..." and "No data to display", the
+  `ContentDialog` "OK" default, `StandardCommand` labels, `Validate.*` messages, the neutral
+  render-error text, and the screen-reader names and announcements of charts, PropertyGrid and
+  docking, now resolves through `ReactorStrings`. An app that copies its `.resw` files to the output
+  for `ReswResourceProvider` gets them translated by adding `Strings/<locale>/Reactor.resw`, and
+  `ReactorStrings.Resolver` overrides them in code. `ReactorStringKeys` and `DockingStringKeys` list
+  the keys and `ReactorStrings.Defaults` the English text, which is unchanged. Docking strings now
+  fall back to `Reactor.resw` after `DockingStrings.Resolver`. The `Loc` generator and
+  `mur loc prune` leave `Reactor.resw` alone. See the Localization guide.
+
 - **`TreeView<T>` takes `.Set(...)` (issue #1819).** `TreeView<T>(...).Set(tv => ...)` configures
   the native `TreeView` on mount and on every update, as `ListView<T>`, `GridView<T>` and the
   node-mode `TreeView` already do.
@@ -185,6 +196,12 @@ Conventions for contributors:
   modifier the target's record shows again instead of the property being cleared. When an update
   changes or removes the `Background` or `BorderBrush` of an interaction state that is showing, the
   new brush (or the normal one) shows right away instead of at the next pointer change.
+- **`ContentDialog(...)`'s `primaryButtonText` defaults to `null`, meaning "OK" or its translation
+  (Global Readiness review).** Passing text works as before, and an explicit `null` now also gives
+  "OK". `ReswResourceProvider` now also
+  remembers a missing `.resw`, so a file added after the first lookup is picked up only by a new
+  provider.
+
 - **The built-in render-error fallback shows exception details only in Debug builds or under a
   debugger (issue #1291).** With no `RenderErrorHandler` configured (or one that returns
   `null`), a render failure used to show the full exception text, stack trace included, in
@@ -444,6 +461,38 @@ Conventions for contributors:
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
 
+- **Breaking: `DockableContent` is abstract, and its positional constructor is removed (spec 045
+  §5.3.1, issue #1819).** Every pane is now a `Document` or a `ToolWindow`, and no other type can
+  derive from `DockableContent`. Replace
+  `new DockableContent("Title", content, Key: key)` with
+  `new Document { Title = "Title", Content = content, Key = key }`, or a `ToolWindow` for a
+  tool pane. A pane in `LeftSide`, `TopSide`, `RightSide` or `BottomSide` should become a
+  `ToolWindow`, because only tool windows are pinned panes. A record that derived from
+  `DockableContent` now derives from `Document`. A `Document` is closable by default, where the
+  old pane wasn't, so add `CanClose = false` to keep a pane open. The old pane had no role, so
+  role-aware docking (spec 046) let it go anywhere. As a `Document` it follows the document
+  rules:
+  - It can't be dropped into or split beside a `DockGroupRole.ToolWindowStrip` group, and those
+    drop targets dim while it's dragged.
+  - Dragging it to a split or an edge creates a `DocumentArea` group instead of a `General` one.
+    That group rejects tool windows, and the last empty document area stays on screen instead of
+    collapsing.
+  - A floating window holding only documents uses a `DocumentArea` group, so tool windows can't
+    be dropped into it.
+  - `Dock(content, DockTarget.Center)`, and show-from-history when the remembered group is
+    gone, prefer a `DocumentArea` group, then the first `General` or `DocumentArea` group.
+    Tool-window strips are skipped. In a layout of only strips it falls back to the leftmost
+    group and reports a routing diagnostic.
+  - `IDockLayoutStrategy.BeforeInsertDocument` and `AfterInsertDocument` now run for it.
+
+  Nothing replaces a pane that docks anywhere (`Document.CanDockAsToolWindow` and
+  `ToolWindow.CanDockAsDocument` are saved with the layout but don't affect routing). To keep
+  panes free to move between groups, leave those groups at the default `DockGroupRole.General`.
+
+  Saved layouts that hold the old `"dockableContent"` role still load. Those panes come back as
+  documents that keep the old not-closable default, and saving writes them as `"document"`. The
+  devtools docking snapshot reports such a pane as `"document"` rather than `"content"`.
+
 - **`TreeViewNodeData.ContentElement` is removed (issue #1819).** It was obsolete since #453
   (the fix for #447), and nodes that used it rendered blank once WinUI recycled their
   containers. For rich node content, use the typed
@@ -558,6 +607,15 @@ Conventions for contributors:
 
 ### Fixed
 
+- **Moving the only document out of the only document area no longer leaves an empty one behind
+  (spec 046 §6.5, issue #1819).** Dragging that document to split a group, docking it there with
+  `DockHostModel.Dock`, or tearing it out and dropping it back as a split kept the emptied area as
+  the reserved well, then added a new document area next to it, so repeating the move kept adding
+  empty wells. A move, or docking a document as a split beside the empty area, now drops every
+  empty document area once another one holds a document, the same rule closing a document already
+  followed. That includes an empty area the app declared without `ShowWhenEmpty`; set
+  `ShowWhenEmpty = true` to keep one.
+
 - **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
   (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the
   control of the element it wraps, and both can declare the same property. The wrapper applies last
@@ -572,6 +630,7 @@ Conventions for contributors:
   with its inline edges, a wrapper's inline edge still lays over the target's margin, as at mount.
   Handlers, callbacks, `.Ref()`, reference edges and
   `.WithToolTip()` / `.WithFlyout()` / `.WithContextFlyout()` content still apply per layer.
+
 - **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
   update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an
   unrelated update switched to the record brush. Removing the modifier cleared the property even

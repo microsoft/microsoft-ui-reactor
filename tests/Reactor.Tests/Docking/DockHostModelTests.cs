@@ -30,9 +30,9 @@ public class DockHostModelTests
     [Fact]
     public void Descendants_WalksDepthFirst()
     {
-        var leaf1 = new DockableContent("A", Key: "a");
-        var leaf2 = new DockableContent("B", Key: "b");
-        var leaf3 = new DockableContent("C", Key: "c");
+        var leaf1 = new Document { Title = "A", Key = "a" };
+        var leaf2 = new Document { Title = "B", Key = "b" };
+        var leaf3 = new Document { Title = "C", Key = "c" };
         var grp = new DockTabGroup(new[] { leaf2, leaf3 });
         var root = new DockSplit(Orientation.Horizontal, new DockNode[] { leaf1, grp });
 
@@ -48,9 +48,9 @@ public class DockHostModelTests
     [Fact]
     public void AllContent_IncludesSideAndFloating()
     {
-        var doc = new DockableContent("D", Key: "d");
+        var doc = new Document { Title = "D", Key = "d" };
         var side = new ToolWindow { Title = "Side", Key = "side" };
-        var floating = new DockableContent("F", Key: "f");
+        var floating = new Document { Title = "F", Key = "f" };
 
         var m = new DockHostModel
         {
@@ -78,7 +78,7 @@ public class DockHostModelTests
     public void Dock_QueuesPendingMutation()
     {
         var m = new DockHostModel();
-        var pane = new DockableContent("X", Key: "x");
+        var pane = new Document { Title = "X", Key = "x" };
 
         m.Dock(pane, DockTarget.SplitRight);
 
@@ -92,7 +92,7 @@ public class DockHostModelTests
     public void Float_QueuesPendingMutation()
     {
         var m = new DockHostModel();
-        var pane = new DockableContent("X", Key: "x");
+        var pane = new Document { Title = "X", Key = "x" };
         m.Float(pane);
 
         var op = Assert.IsType<PendingMutation.FloatOp>(Assert.Single(m.Pending));
@@ -114,7 +114,7 @@ public class DockHostModelTests
     public void Show_QueuesPendingMutation()
     {
         var m = new DockHostModel();
-        var pane = new DockableContent("X", Key: "x");
+        var pane = new Document { Title = "X", Key = "x" };
         m.Show(pane);
 
         Assert.IsType<PendingMutation.ShowOp>(Assert.Single(m.Pending));
@@ -124,7 +124,7 @@ public class DockHostModelTests
     public void Close_QueuesPendingMutation()
     {
         var m = new DockHostModel();
-        var pane = new DockableContent("X", Key: "x");
+        var pane = new Document { Title = "X", Key = "x" };
         m.Close(pane);
 
         Assert.IsType<PendingMutation.CloseOp>(Assert.Single(m.Pending));
@@ -134,7 +134,7 @@ public class DockHostModelTests
     public void Activate_QueuesPendingMutation()
     {
         var m = new DockHostModel();
-        var pane = new DockableContent("X", Key: "x");
+        var pane = new Document { Title = "X", Key = "x" };
         m.Activate(pane);
 
         Assert.IsType<PendingMutation.ActivateOp>(Assert.Single(m.Pending));
@@ -171,7 +171,7 @@ public class DockHostModelTests
     public void Mutations_OffOwnerThread_Throw()
     {
         var m = new DockHostModel(); // captures current thread id
-        var pane = new DockableContent("X", Key: "x");
+        var pane = new Document { Title = "X", Key = "x" };
 
         // Force the mutation onto a guaranteed-different thread. Using
         // `Task.Run` here previously hit the test's thread-id check by
