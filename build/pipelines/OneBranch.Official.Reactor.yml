@@ -2,8 +2,8 @@
 #                               OneBranch Pipelines                             #
 # Official OneBranch pipeline for Microsoft.UI.Reactor (CrossPlat, docked).      #
 # Produces framework NuGet packages (Microsoft.UI.Reactor,                      #
-# Microsoft.UI.Reactor.Advanced, Microsoft.UI.Reactor.Devtools + Templates)     #
-# and the reactor skill kit (mur x64 + arm64).                                  #
+# Microsoft.UI.Reactor.Advanced, Microsoft.UI.Reactor.Devtools + Templates),    #
+# the reactor skill kit (mur x64 + arm64) and the Visual Studio extension VSIX. #
 # Official builds run network-restricted: NuGet restore resolves from            #
 # build/pipelines/nuget.internal.config (a pre-seeded internal package feed).     #
 # Release model (docs/specs/057-release-channels.md): a `v*` tag push            #
@@ -12,7 +12,7 @@
 # OneBranch "Deploy Box Products" / NonAzure pathway). Build is automatic; the   #
 # irreversible public push waits behind a OneBranch Approver Group check. After #
 # the push, the same job creates the GitHub Release for the tag and attaches    #
-# the same signed packages and skill kit.                                       #
+# the same signed packages, skill kit and VSIX.                                 #
 # Documentation:  https://aka.ms/obpipelines                                    #
 # Yaml Schema:    https://aka.ms/obpipelines/yaml/schema                        #
 # Retail Tasks:   https://aka.ms/obpipelines/tasks                              #
@@ -152,6 +152,39 @@ extends:
               # approval-gated NuGetCommand@2 push. Always false here so we never push twice.
               publishNuGet: false
 
+      # ── Visual Studio extension (Reactor.VsExtension.vsix) ──
+      # Its own job because the VSIX needs desktop MSBuild 18 from Visual Studio 2026, and `main`
+      # runs in the VS 2022 image (where these projects build inert, see ReactorVsixInertMode in
+      # Reactor.VsExtension.csproj). It waits for `main` only to take the version `main` resolved,
+      # so the VSIX manifest and the release name always agree.
+      - job: vsix
+        dependsOn: [main]
+        pool:
+          type: windows
+          hostVersion:  # ltsc2025 image => 2025 host, for the same process-isolation kernel match as `main`
+            Version: 2025
+        variables:
+          # Job-level override of the pipeline's VS 2022 image (microsoft/SymCrypt overrides the
+          # container image per job the same way). The same image microsoft/calculator,
+          # microsoft/terminal and microsoft/microsoft-ui-xaml build with.
+          # UNVERIFIED: that this image's MSBuild is 18.11 or later (the .NET 11 SDK's minimum)
+          # and that it has the .NET Framework 4.7.2 targeting pack. The VSSDK targets come from
+          # the Microsoft.VSSDK.BuildTools package when the extension-development workload is absent.
+          WindowsContainerImage: 'onebranch.azurecr.io/windows/ltsc2025/vse2026:latest'
+          ob_outputDirectory: '$(Build.SourcesDirectory)\out'  # uploaded as drop_build_vsix
+          ob_sdl_binskim_enabled: true
+          ob_sdl_binskim_break: true
+          VsixPackageVersion: $[ dependencies.main.outputs['resolveVersion.PackageVersion'] ]
+        steps:
+          - template: /build/pipelines/templates/reactor-vsix-steps.yml@self
+            parameters:
+              outputDirectory: '$(Build.SourcesDirectory)\out'
+              configuration: '$(BuildConfiguration)'
+              nugetConfig: '$(NuGetConfig)'
+              version: '$(VsixPackageVersion)'
+              sign: true
+              runTests: false # the CI pipeline runs the VSIX tests on every PR
+
     # ───────────────────────────────────────────────────────────────────────────────────
     # Publish stage — OneBranch "Deploy Box Products" (NonAzure) release pathway.
     # Pushes the SIGNED packages produced by `build` to nuget.org. Runs automatically on a
@@ -199,6 +232,9 @@ extends:
           inputs:
           - input: pipelineArtifact
             artifactName: drop_build_main
+          # The signed VSIX from the `vsix` job, for the GitHub release below.
+          - input: pipelineArtifact
+            artifactName: drop_build_vsix
         steps:
           # `dotnet nuget push` (a raw CLI/script) is NOT on the NonAzure allow-list; the
           # allowed publish task is NuGetCommand@2 with command: push. nuget.org credentials
@@ -224,16 +260,17 @@ extends:
 
           # ── GitHub Release (release tags only) ──
           # Creates the GitHub release for the tag and attaches the SIGNED files from `build`: the
-          # three .nupkg just pushed above and reactor-skill-kit-<version>.zip (Authenticode-signed
-          # mur binaries and installer script). GitHub Actions (.github/workflows/release.yml) only
-          # validates builds and never creates releases, because nothing it builds is signed. Same
-          # pattern as microsoft/winappCli's Release_GitHub stage.
+          # three .nupkg just pushed above, reactor-skill-kit-<version>.zip (Authenticode-signed
+          # mur binaries and installer script) and Reactor.VsExtension.vsix (signed package and
+          # extension assembly, from the `vsix` job). GitHub Actions (.github/workflows/release.yml)
+          # only validates builds and never creates releases, because nothing it builds is signed.
+          # Same pattern as microsoft/winappCli's Release_GitHub stage.
           #
           # It lives in this job, after the push, so the one approval above covers it (OneBranch
           # injects an approval into every Production stage) and its NuGet links resolve when the
           # release appears. It is compiled in only for release tags, so a manual publishNuGet run
-          # never touches the GitHub connection. .snupkg symbol packages and the VSIX are not
-          # attached: symbols go to nuget.org with the push, and this pipeline doesn't build the VSIX.
+          # never touches the GitHub connection. .snupkg symbol packages are not attached: they go
+          # to nuget.org with the push.
           #
           # PORTAL PREREQUISITE (configured once, outside YAML): a GitHub service connection named
           # `github-service-connection`, authorized for this pipeline only. Back it with a GitHub App
@@ -259,6 +296,7 @@ extends:
                 assets: |
                   $(Pipeline.Workspace)/drop_build_main/nupkg/*.nupkg
                   $(Pipeline.Workspace)/drop_build_main/kit/reactor-skill-kit-*.zip
+                  $(Pipeline.Workspace)/drop_build_vsix/vsix/Reactor.VsExtension.vsix
                 addChangeLog: true
                 changeLogCompareToRelease: 'lastNonDraftRelease'
                 changeLogType: 'commitBased'
@@ -274,6 +312,7 @@ extends:
                   | `Microsoft.UI.Reactor.Advanced.$(ReleaseVersion).nupkg` | Optional Win2D and advanced controls. [NuGet.org](https://www.nuget.org/packages/Microsoft.UI.Reactor.Advanced/$(ReleaseVersion)) |
                   | `Microsoft.UI.Reactor.Devtools.$(ReleaseVersion).nupkg` | Optional devtools host, referenced from Debug builds. [NuGet.org](https://www.nuget.org/packages/Microsoft.UI.Reactor.Devtools/$(ReleaseVersion)) |
                   | `reactor-skill-kit-$(ReleaseVersion).zip` | The agent skills and the `mur` CLI for x64 and Arm64. Extract it and run `.\install-skill-kit.ps1` from the `reactor` folder. Needs the .NET 10 runtime. |
+                  | `Reactor.VsExtension.vsix` | The Reactor Preview extension for Visual Studio 2026. Close Visual Studio and double-click the file to install it. See the [Extensions guide](https://github.com/microsoft/microsoft-ui-reactor/blob/$(Build.SourceBranchName)/docs/guide/vs-extension.md). |
 
                   Most apps reference the package from NuGet.org:
 
@@ -282,5 +321,3 @@ extends:
                   ```
 
                   New apps start from the Windows App SDK template: `winapp new -t reactor -n MyApp`. See [Install Reactor](https://github.com/microsoft/microsoft-ui-reactor/blob/$(Build.SourceBranchName)/docs/guide/install.md) and the [changelog](https://github.com/microsoft/microsoft-ui-reactor/blob/$(Build.SourceBranchName)/CHANGELOG.md).
-
-                  The Visual Studio extension is not part of the release. Build it from source as described in the [Extensions guide](https://github.com/microsoft/microsoft-ui-reactor/blob/$(Build.SourceBranchName)/docs/guide/vs-extension.md).

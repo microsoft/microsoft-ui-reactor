@@ -14,6 +14,7 @@ public sealed class ReleaseWorkflowTests
     static readonly string WorkflowPath = Path.Join(".github", "workflows", "release.yml");
     static readonly string OfficialPipelinePath = Path.Join("build", "pipelines", "OneBranch.Official.Reactor.yml");
     static readonly string BuildStepsPath = Path.Join("build", "pipelines", "templates", "reactor-build-steps.yml");
+    static readonly string VsixStepsPath = Path.Join("build", "pipelines", "templates", "reactor-vsix-steps.yml");
 
     static string[] CodeLines(string text) => text.Replace("\r\n", "\n").Split('\n')
         .Where(l => !l.TrimStart().StartsWith('#'))
@@ -100,7 +101,7 @@ public sealed class ReleaseWorkflowTests
         Assert.True(param >= 0, $"'{path}' no longer declares gitHubReleaseAlreadyExists.");
         Assert.Contains("default: false", Block(lines, param).Select(l => l.Trim()));
 
-        // Every attached file comes from the signed build artifact.
+        // Every attached file comes from the signed build artifacts.
         int assets = Array.FindIndex(lines, release, l => l.Trim() == "assets: |");
         Assert.True(assets >= 0, "The GitHubRelease@1 step no longer lists its assets.");
         Assert.Equal(
@@ -108,8 +109,11 @@ public sealed class ReleaseWorkflowTests
             {
                 "$(Pipeline.Workspace)/drop_build_main/nupkg/*.nupkg",
                 "$(Pipeline.Workspace)/drop_build_main/kit/reactor-skill-kit-*.zip",
+                "$(Pipeline.Workspace)/drop_build_vsix/vsix/Reactor.VsExtension.vsix",
             },
             Block(lines, assets).Select(l => l.Trim()).Where(l => l.Length > 0));
+        Assert.Contains("artifactName: drop_build_main", trimmed[stage..release]);
+        Assert.Contains("artifactName: drop_build_vsix", trimmed[stage..release]);
 
         // The release is named after the version the build stage resolved and signed.
         Assert.Contains("ReleaseVersion: $[ stageDependencies.build.main.outputs['resolveVersion.PackageVersion'] ]", trimmed[stage..release]);
@@ -141,5 +145,67 @@ public sealed class ReleaseWorkflowTests
         Assert.True(anyCpu >= 0 && layout >= 0, $"'{path}' no longer checks the packed assemblies and lib/ layout.");
         Assert.True(signNupkg > anyCpu && signNupkg > layout, $"'{path}' must check the packages before NuGet-signing them.");
         Assert.True(signKit >= 0 && signKit < zipKit, $"'{path}' must sign the skill-kit contents before zipping them.");
+    }
+
+    [Fact]
+    public void Official_pipeline_builds_and_signs_the_vsix_in_its_own_job()
+    {
+        var (path, text) = VersionSingleSourceTests.ReadRepoFile(OfficialPipelinePath);
+        var lines = CodeLines(text);
+        int job = Array.FindIndex(lines, l => l.Trim() == "- job: vsix");
+        int stage = Array.FindIndex(lines, l => l.Trim() == "- stage: Production_PublishNuGet");
+        Assert.True(job >= 0 && job < stage, $"'{path}' has no `vsix` job in the build stage.");
+        var block = Block(lines, job).Select(l => l.Trim()).ToArray();
+
+        // The release stage downloads this job's output as drop_build_vsix, and the VSIX is
+        // stamped with the version `main` resolved, so it waits for `main`.
+        Assert.Contains("dependsOn: [main]", block);
+        Assert.Contains("VsixPackageVersion: $[ dependencies.main.outputs['resolveVersion.PackageVersion'] ]", block);
+        Assert.Contains("version: '$(VsixPackageVersion)'", block);
+        // The VSIX needs desktop MSBuild 18, which only the VS 2026 image has.
+        Assert.Contains(block, l => l.StartsWith("WindowsContainerImage: 'onebranch.azurecr.io/windows/ltsc2025/vse2026:", StringComparison.Ordinal));
+        Assert.Contains("- template: /build/pipelines/templates/reactor-vsix-steps.yml@self", block);
+        Assert.Contains("sign: true", block);
+    }
+
+    [Fact]
+    public void Vsix_steps_build_for_real_and_sign_the_assembly_before_the_package()
+    {
+        var (path, text) = VersionSingleSourceTests.ReadRepoFile(VsixStepsPath);
+        var trimmed = CodeLines(text).Select(l => l.Trim()).ToArray();
+
+        int build = Array.IndexOf(trimmed, "displayName: 'Build VSIX (desktop MSBuild)'");
+        int check = Array.IndexOf(trimmed, "displayName: 'Check and stage VSIX'");
+        int signDll = Array.IndexOf(trimmed, "displayName: 'Sign VSIX assembly (Authenticode)'");
+        int putBack = Array.IndexOf(trimmed, "displayName: 'Put signed assembly into VSIX'");
+        int checkDlls = Array.IndexOf(trimmed, "displayName: 'Check VSIX assemblies are signed'");
+        int signVsix = Array.IndexOf(trimmed, "displayName: 'Sign VSIX package'");
+        int verify = Array.IndexOf(trimmed, "displayName: 'Verify VSIX package signature'");
+        int[] order = [build, check, signDll, putBack, checkDlls, signVsix, verify];
+        Assert.True(order.All(i => i >= 0) && order.Zip(order.Skip(1)).All(p => p.First < p.Second),
+            $"'{path}' must build, check, sign the assembly, put it back, check the assemblies, sign the VSIX and verify it, in that order. Step lines: {string.Join(", ", order)}");
+
+        // Without the opt-out, TF_BUILD makes the projects inert and no VSIX is built.
+        Assert.Contains("ReactorVsixInertMode: 'false'", trimmed[build..check]);
+        Assert.Contains("files_to_sign: 'Reactor.VsExtension.dll'", trimmed[signDll..putBack]);
+        Assert.Contains("files_to_sign: 'Reactor.VsExtension.vsix'", trimmed[signVsix..verify]);
+    }
+
+    [Theory]
+    [InlineData("src/vs-reactor/Reactor.VsExtension/Reactor.VsExtension.csproj")]
+    [InlineData("src/vs-reactor/Tests/Reactor.VsExtension.Tests/Reactor.VsExtension.Tests.csproj")]
+    [InlineData("src/vs-reactor/Tests/Reactor.VsExtension.SdkTests/Reactor.VsExtension.SdkTests.csproj")]
+    public void Vsix_projects_gate_inert_mode_on_a_property_the_vsix_job_can_override(string project)
+    {
+        var (path, text) = VersionSingleSourceTests.ReadRepoFile(project);
+
+        // TF_BUILD only supplies the default. A condition on TF_BUILD itself can't be overridden,
+        // so the OneBranch `vsix` job would build an inert project and produce no VSIX.
+        const string defaultLine = "<ReactorVsixInertMode Condition=\"'$(ReactorVsixInertMode)' == '' and '$(TF_BUILD)' == 'true'\">true</ReactorVsixInertMode>";
+        Assert.Single(Regex.Matches(text, Regex.Escape(defaultLine)));
+        Assert.Single(Regex.Matches(text, @"\$\(TF_BUILD\)"));
+        Assert.Contains("<TargetFramework Condition=\"'$(ReactorVsixInertMode)' == 'true'\">net10.0</TargetFramework>", text);
+        Assert.True(text.IndexOf(defaultLine, StringComparison.Ordinal) < text.IndexOf("<TargetFramework ", StringComparison.Ordinal),
+            $"'{path}' must set the ReactorVsixInertMode default before the conditions that read it.");
     }
 }

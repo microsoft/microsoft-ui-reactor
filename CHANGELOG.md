@@ -996,15 +996,17 @@ Conventions for contributors:
 
 ### Security
 
-- **GitHub Releases now carry the signed build (spec 022 amendment).** The OneBranch official
-  pipeline creates each GitHub Release right after the approved nuget.org publish and attaches the
-  signed `Microsoft.UI.Reactor`, `Advanced` and `Devtools` packages and
-  `reactor-skill-kit-<version>.zip`, whose `mur` binaries and installer script are signed.
-  GitHub Actions no longer creates releases: it used a third-party action to attach its own
-  unsigned builds. The Visual Studio extension VSIX is no longer attached, because the signed
-  pipeline doesn't build it yet; build it from source (see
-  [Extensions](docs/guide/vs-extension.md#install)). A tag build now also fails before publishing
-  when its package version, the tag and `<ReactorPublicVersion>` disagree.
+- **GitHub Releases now carry the signed build (spec 022 amendment, issue #1865).** The OneBranch
+  official pipeline creates each GitHub Release right after the approved nuget.org publish and
+  attaches the signed `Microsoft.UI.Reactor`, `Advanced` and `Devtools` packages,
+  `reactor-skill-kit-<version>.zip`, whose `mur` binaries and installer script are signed, and
+  `Reactor.VsExtension.vsix`, which is now built in OneBranch with Visual Studio 2026 and has a
+  signed VSIX package and extension assembly. GitHub Actions no longer creates releases: it used a
+  third-party action to attach its own unsigned builds. A tag build now also fails before
+  publishing when its package version, the tag and `<ReactorPublicVersion>` disagree. The
+  OneBranch CI pipeline builds the real VSIX and runs both VSIX test projects on every PR, and the
+  three VSIX projects build inert under Azure DevOps only through the overridable
+  `ReactorVsixInertMode` property (issue #599).
 
 - **`PathIcon(...)` data is no longer interpolated into XAML.** It used to be spliced
   unescaped into a `<Geometry>` document passed to `XamlReader.Load`, so icon data could
