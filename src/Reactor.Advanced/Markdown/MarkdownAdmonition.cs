@@ -11,7 +11,10 @@ public sealed record MarkdownAdmonition
     /// <summary>Which alert marker opened the block.</summary>
     public required MarkdownAdmonitionType Type { get; init; }
 
-    /// <summary>The default title shown in the header, for example <c>"Warning"</c>.</summary>
+    /// <summary>
+    /// The title shown in the header: the default English title (for example
+    /// <c>"Warning"</c>) or the one <see cref="MarkdownOptions.AdmonitionTitle"/> supplied.
+    /// </summary>
     public required string Title { get; init; }
 
     /// <summary>

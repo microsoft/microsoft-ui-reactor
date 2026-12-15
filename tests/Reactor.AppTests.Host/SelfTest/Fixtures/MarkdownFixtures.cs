@@ -263,12 +263,11 @@ internal static class MarkdownFixtures
 
             foreach (var (title, brushKey) in expected)
             {
-                var border = H.FindControl<Border>(b =>
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b) == title);
+                var border = AlertBorder(H, title);
                 H.Check($"Md_Admonition_{title}_Rendered", border is not null);
                 if (border is null) continue;
 
-                var themeColor = ((Microsoft.UI.Xaml.Media.SolidColorBrush)Application.Current.Resources[brushKey]).Color;
+                var themeColor = ThemeColor(brushKey);
                 H.Check($"Md_Admonition_{title}_InlineStartBorder",
                     border.BorderThickness.Left == 3 && border.BorderThickness.Right == 0,
                     $"thickness={border.BorderThickness}");
@@ -288,6 +287,48 @@ internal static class MarkdownFixtures
             var markerLeaked = H.FindAllControls<RichTextBlock>(rtb =>
                 rtb.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines).OfType<Run>().Any(r => r.Text.Contains("[!")));
             H.Check("Md_Admonition_MarkerNotRenderedAsText", markerLeaked.Count == 0);
+
+            // Update path: retype the same alert in place, then turn it into a plain quote.
+            Action<string> setSource = null!;
+            host.Mount(_ => Component<SwitchingMarkdown, Action<Action<string>>>(setter => setSource = setter));
+            await Harness.Render();
+            H.Check("Md_Admonition_Update_InitialNote", AlertBorder(H, "Note") is not null);
+
+            setSource("> [!CAUTION]\n> body");
+            await Harness.Render();
+            var caution = AlertBorder(H, "Caution");
+            H.Check("Md_Admonition_Update_RetypedToCaution",
+                caution is not null && AlertBorder(H, "Note") is null
+                && caution.BorderBrush is Microsoft.UI.Xaml.Media.SolidColorBrush cb
+                && cb.Color == ThemeColor("SystemFillColorCriticalBrush"));
+
+            setSource("> body");
+            await Harness.Render();
+            H.Check("Md_Admonition_Update_BackToPlainQuote",
+                AlertBorder(H, "Caution") is null && H.FindAllControls<FontIcon>(_ => true).Count == 0
+                && H.FindControl<Border>(b => b.BorderThickness.Left == 3) is not null);
+        }
+
+        private sealed class SwitchingMarkdown : Component<Action<Action<string>>>
+        {
+            public override Element Render()
+            {
+                var (source, setSource) = UseState("> [!NOTE]\n> body");
+                Props(value => setSource(value));
+                return Microsoft.UI.Reactor.Advanced.Factories.Markdown(source);
+            }
+        }
+
+        private static global::Windows.UI.Color ThemeColor(string brushKey) =>
+            ((Microsoft.UI.Xaml.Media.SolidColorBrush)Application.Current.Resources[brushKey]).Color;
+
+        // The alert's Border is the nearest Border above its title TextBlock.
+        private static Border? AlertBorder(Harness h, string title)
+        {
+            DependencyObject? node = h.FindControl<TextBlock>(t => t.Text == title);
+            while (node is not null && node is not Microsoft.UI.Xaml.Controls.Border)
+                node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node);
+            return node as Microsoft.UI.Xaml.Controls.Border;
         }
 
         private static IEnumerable<DependencyObject> Descendants(DependencyObject root)

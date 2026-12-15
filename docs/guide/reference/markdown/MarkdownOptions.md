@@ -28,9 +28,17 @@ Override GitHub-style alert rendering (`> [!NOTE]` and friends, enabled by [`Mar
 public Func<MarkdownAdmonition, Element>? Admonition  // get, init
 ```
 
+### `AdmonitionTitle`
+
+Supplies the title for each alert type, for example to localize it. Return `null` to keep the default English title ("Note", "Tip", "Important", "Warning", "Caution"). The default rendering keeps its icon and colors, and [`MarkdownAdmonition.Title`](MarkdownAdmonition.md#title) carries the resolved title.
+
+```csharp
+public Func<MarkdownAdmonitionType, string?>? AdmonitionTitle  // get, init
+```
+
 ### `BlockQuote`
 
-Override block quote rendering. (defaultElement)
+Override block quote rendering. (defaultElement) While [`MarkdownParserFlags.Admonitions`](enums.md#values_3) is set, GitHub alerts (`> [!NOTE]` and friends) go to [`MarkdownOptions.Admonition`](#admonition) instead.
 
 ```csharp
 public Func<Element, Element>? BlockQuote  // get, init

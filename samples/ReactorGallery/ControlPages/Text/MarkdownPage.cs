@@ -42,7 +42,8 @@ Markdown renders **bold** text, *italic* text, and `inline code`.
 > [!CAUTION]
 > Advises about risks or negative outcomes.";
 
-        return ScrollView(VStack(16,            PageHeader("Markdown", "Markdown converts formatted text into a Reactor element tree."),
+        return ScrollView(VStack(16,
+            PageHeader("Markdown", "Markdown converts formatted text into a Reactor element tree."),
 
             SampleCard("Formatted markdown",
                 Border(Markdown(introMarkdown))

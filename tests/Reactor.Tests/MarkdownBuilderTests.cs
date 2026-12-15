@@ -1857,7 +1857,6 @@ public class MarkdownBuilderTests
     public void Admonition_Default_RendersTitledBorderWithBody(string marker, string title)
     {
         var border = Assert.IsType<BorderElement>(Assert.Single(AsVStack(Md($"> [!{marker}]\n> Body text.")).Children));
-        Assert.Equal(title, border.Modifiers!.AutomationName);
 
         var layout = AsVStack(border.Child!);
         var header = Assert.IsType<StackElement>(layout.Children[0]);
@@ -1891,6 +1890,26 @@ public class MarkdownBuilderTests
         Assert.Equal("Careful.", run.Text);
         var defaultBorder = Assert.IsType<BorderElement>(captured.DefaultElement);
         Assert.Same(content, AsVStack(defaultBorder.Child!).Children[1]);
+    }
+
+    [Fact]
+    public void Admonition_TitleProvider_LocalizesDefaultAndOverrideTitle()
+    {
+        MarkdownAdmonition? captured = null;
+        var options = new MarkdownOptions
+        {
+            AdmonitionTitle = type => type == MarkdownAdmonitionType.Tip ? "Astuce" : null,
+        };
+        var tip = Assert.IsType<BorderElement>(Assert.Single(AsVStack(Md("> [!TIP]\n> x", options)).Children));
+        var tipHeader = Assert.IsType<StackElement>(AsVStack(tip.Child!).Children[0]);
+        Assert.Equal("Astuce", Assert.IsType<TextBlockElement>(tipHeader.Children[1]).Content);
+
+        Md("> [!TIP]\n> x", options with { Admonition = a => { captured = a; return a.DefaultElement; } });
+        Assert.Equal("Astuce", captured!.Title);
+
+        var note = Assert.IsType<BorderElement>(Assert.Single(AsVStack(Md("> [!NOTE]\n> x", options)).Children));
+        var noteHeader = Assert.IsType<StackElement>(AsVStack(note.Child!).Children[0]);
+        Assert.Equal("Note", Assert.IsType<TextBlockElement>(noteHeader.Children[1]).Content);
     }
 
     [Fact]

@@ -33,10 +33,12 @@ Conventions for contributors:
   now renders as a styled alert with an icon, a title and a theme-colored inline-start border,
   instead of a quote showing the marker as literal text. This ports md4c 0.6.0's admonitions
   extension as `MarkdownParserFlags.Admonitions`, which is part of `DialectGitHub` and so on by
-  default. Clear the flag to keep the old quote rendering. The parser reports these blocks as
-  `MarkdownBlockType.Admonition` with a `MarkdownBlockAdmonitionDetail`, and
+  default. Clear the flag to keep the old quote rendering. While it is set, alert quotes no longer
+  reach a `MarkdownOptions.BlockQuote` override. The parser reports these blocks as
+  `MarkdownBlockType.Admonition` with a `MarkdownBlockAdmonitionDetail`,
   `MarkdownOptions.Admonition` overrides the rendering with a `MarkdownAdmonition` carrying the
-  type, title, parsed body and default element.
+  type, title, parsed body and default element, and `MarkdownOptions.AdmonitionTitle` localizes
+  the titles.
 
 - **`TreeView<T>` takes `.Set(...)` (issue #1819).** `TreeView<T>(...).Set(tv => ...)` configures
   the native `TreeView` on mount and on every update, as `ListView<T>`, `GridView<T>` and the

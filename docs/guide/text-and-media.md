@@ -509,21 +509,22 @@ class MarkdownAlertsDemo : Component
         Markdown(Notes, new MarkdownOptions
         {
             Admonition = alert => alert.Type == MarkdownAdmonitionType.Warning
-                ? InfoBar(alert.Title) with
-                {
-                    Severity = Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning,
-                    IsClosable = false,
-                    Content = alert.Content,
-                }
+                ? InfoBar(alert.Title)
+                    .Severity(Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning)
+                    .IsClosable(false)
+                    .Content(alert.Content)
                 : alert.DefaultElement,
         })
     ).Padding(24);
 }
 ```
 
-The default element exposes the title as its accessible name, and the icon is
-hidden from UI Automation. Titles are English. Supply them through the
-override if the app localizes its chrome.
+The default element doesn't add an accessible name of its own: screen readers
+read the visible title text, and the icon is hidden from UI Automation. With
+`TextSelection` on, the title is a selection surface, so copied text keeps it
+ahead of the body. Titles are English by default. Set
+`MarkdownOptions.AdmonitionTitle` to localize them while keeping the default
+icon and colors.
 
 The trade-off vs. [WebView2](#webview2) is fidelity: `Markdown` does not
 support arbitrary HTML, embedded `<script>`, or CSS. It supports paragraphs,

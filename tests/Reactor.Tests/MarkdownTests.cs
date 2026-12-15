@@ -296,6 +296,24 @@ public class MarkdownTests
     }
 
     [Fact]
+    public void Admonition_InTightList_KeepsOwnLooseBodyAndListTight()
+    {
+        // The alert pushes its own loose entry (body gets <p>) and pops it on leave,
+        // so the sibling item of the tight list stays without <p>.
+        Assert.Equal(
+            "<ul>\n<li>item<div class=\"admonition-tip\"><p class=\"admonition-title\">tip</p><p>body</p>\n</div>\n</li>\n<li>next</li>\n</ul>",
+            ToHtml("- item\n  > [!TIP]\n  > body\n- next"));
+    }
+
+    [Fact]
+    public void Admonition_LazyLineAfterMarker_EndsEmptyAlert()
+    {
+        // Matches md4c 0.6.0: the marker line becomes blank, so an unprefixed next
+        // line can't lazily continue a paragraph and starts a new block instead.
+        Assert.Equal(NoteOpen + "</div>\n<p>body</p>", ToHtml("> [!NOTE]\nbody"));
+    }
+
+    [Fact]
     public void Admonition_BodyKeepsBlockStructure()
     {
         var html = ToHtml("> [!IMPORTANT]\n> first\n>\n> - a\n> - b");

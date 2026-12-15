@@ -175,12 +175,10 @@ class MarkdownAlertsDemo : Component
         Markdown(Notes, new MarkdownOptions
         {
             Admonition = alert => alert.Type == MarkdownAdmonitionType.Warning
-                ? InfoBar(alert.Title) with
-                {
-                    Severity = Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning,
-                    IsClosable = false,
-                    Content = alert.Content,
-                }
+                ? InfoBar(alert.Title)
+                    .Severity(Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning)
+                    .IsClosable(false)
+                    .Content(alert.Content)
                 : alert.DefaultElement,
         })
     ).Padding(24);

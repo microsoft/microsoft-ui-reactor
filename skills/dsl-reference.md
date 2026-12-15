@@ -291,6 +291,12 @@ signatures.
 | `Markdown(markdown)` | `string → Element` |
 | `Markdown(markdown, options)` | `(string, MarkdownOptions) → Element` |
 
+GitHub alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) render
+as styled callouts by default because `MarkdownParserFlags.DialectGitHub` includes
+`Admonitions`. Customize them with `MarkdownOptions.Admonition` (gets a `MarkdownAdmonition`
+with `Type`, `Title`, `Content`, `DefaultElement`), or localize titles with
+`MarkdownOptions.AdmonitionTitle`. Clear the flag to keep plain block-quote rendering.
+
 Cross-block selection (Advanced, `Microsoft.UI.Reactor.Markdown`) needs **one**
 `MarkdownTextSelection.Scope(options, content)` around the complete message.
 `MarkdownOptions.TextSelection = options` only asks the parser to emit semantic

@@ -567,6 +567,17 @@ public class MarkdownTextSelectionTests
     }
 
     [Fact]
+    public void AdmonitionTitleIsSurfaceAheadOfBody()
+    {
+        var tree = Md("> [!WARNING]\n> Careful.", new MarkdownOptions
+        {
+            TextSelection = new(),
+            AdmonitionTitle = type => type == MarkdownAdmonitionType.Warning ? "Achtung" : null,
+        });
+        Assert.Equal("Achtung\nCareful.", Join(Surfaces(tree)));
+    }
+
+    [Fact]
     public void CustomCodeBodySurface_ExcludesToolbarAndMarkdownSource()
     {
         var tree = Md("```csharp\nvar x = 1;\n```", new MarkdownOptions

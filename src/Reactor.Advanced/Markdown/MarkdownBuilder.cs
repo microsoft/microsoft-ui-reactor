@@ -32,7 +32,11 @@ public record MarkdownOptions
     public Func<int, Element, Element>? Heading { get; init; }
     /// <summary>Override paragraph rendering. (defaultElement)</summary>
     public Func<Element, Element>? Paragraph { get; init; }
-    /// <summary>Override block quote rendering. (defaultElement)</summary>
+    /// <summary>
+    /// Override block quote rendering. (defaultElement) While
+    /// <see cref="MarkdownParserFlags.Admonitions"/> is set, GitHub alerts
+    /// (<c>&gt; [!NOTE]</c> and friends) go to <see cref="Admonition"/> instead.
+    /// </summary>
     public Func<Element, Element>? BlockQuote { get; init; }
     /// <summary>
     /// Override GitHub-style alert rendering (<c>&gt; [!NOTE]</c> and friends, enabled
@@ -40,6 +44,13 @@ public record MarkdownOptions
     /// title, rendered body, and the default element, and returns the element to show.
     /// </summary>
     public Func<MarkdownAdmonition, Element>? Admonition { get; init; }
+    /// <summary>
+    /// Supplies the title for each alert type, for example to localize it. Return
+    /// <see langword="null"/> to keep the default English title ("Note", "Tip",
+    /// "Important", "Warning", "Caution"). The default rendering keeps its icon and
+    /// colors, and <see cref="MarkdownAdmonition.Title"/> carries the resolved title.
+    /// </summary>
+    public Func<MarkdownAdmonitionType, string?>? AdmonitionTitle { get; init; }
     /// <summary>Override unordered list rendering. (items)</summary>
     public Func<Element[], Element>? UnorderedList { get; init; }
     /// <summary>Override ordered list rendering. (startNumber, items)</summary>
@@ -487,11 +498,7 @@ internal sealed class MarkdownBuilder
         var frame = _blockStack.Pop();
         var content = VStack(4, frame.Children.ToArray());
 
-        Element element = Border(content)
-            .Padding(0, 8, 16, 8)
-            .Background(Theme.SubtleFill)
-            .WithBorder(Theme.DividerStroke, 0)
-            .BorderInlineStart(new Thickness(3));
+        Element element = QuoteChrome(content, Theme.DividerStroke, paddingStart: 0);
 
         if (_options.BlockQuote is not null)
             element = _options.BlockQuote(element);
@@ -499,25 +506,29 @@ internal sealed class MarkdownBuilder
         AddToParent(element);
     }
 
+    private static BorderElement QuoteChrome(Element child, ThemeRef stroke, double paddingStart) =>
+        Border(child)
+            .Padding(paddingStart, 8, 16, 8)
+            .Background(Theme.SubtleFill)
+            .WithBorder(stroke, 0)
+            .BorderInlineStart(new Thickness(3));
+
     private void LeaveAdmonition(object? detail)
     {
         var frame = _blockStack.Pop();
         var type = detail is MarkdownBlockAdmonitionDetail d ? d.Type : MarkdownAdmonitionType.Note;
-        var (title, glyph, color) = AdmonitionStyle(type);
+        var (defaultTitle, glyph, color) = AdmonitionStyle(type);
+        var title = _options.AdmonitionTitle?.Invoke(type) ?? defaultTitle;
         var content = VStack(4, frame.Children.ToArray());
 
+        // The title TextBlock is what UI Automation reads: Border has no automation peer.
         var header = HStack(8,
             Icon(FontIcon(glyph, fontSize: 16))
                 .Foreground(color)
                 .AccessibilityView(Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw),
-            TextBlock(title).Bold().Foreground(color));
+            Selectable(title, TextBlock(title).Bold().Foreground(color)));
 
-        Element element = Border(VStack(6, header, content))
-            .Padding(12, 8, 16, 8)
-            .Background(Theme.SubtleFill)
-            .WithBorder(color, 0)
-            .BorderInlineStart(new Thickness(3))
-            .AutomationName(title);
+        Element element = QuoteChrome(VStack(6, header, content), color, paddingStart: 12);
 
         if (_options.Admonition is not null)
         {
