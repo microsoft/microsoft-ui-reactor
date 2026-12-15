@@ -65,7 +65,12 @@ Each suite must have a direct, single-command `dotnet test` step in an unrestric
 PR workflow. Path, branch and event-type restrictions do not establish coverage
 under this contract; use an unrestricted entry or extend the check explicitly.
 The check supports literal project/directory/`.slnx` paths, working directories,
-quoted arguments, line continuations and standard options before the selector.
+quoted arguments and line continuations. Supported options can appear before or
+after the target, but are limited to `ValueOptions` and `Switches` in
+[`CiTestCommand`](tests/Reactor.Tests/Tooling/CiTestCommand.cs), plus the `-p:` and
+`-property:` forms. The flag table below covers a broader set of SDK/runner
+options: `--minimum-expected-tests`, `--parallel` and `-bl` currently require an
+extension to the checker's support list before such commands count as CI wiring.
 Multiple-command scripts, shell wrappers, comments, here-strings, discovery/help
 commands, exit-code suppression and dynamic project selectors do not establish
 coverage. Keep test commands in separate steps so a later command cannot hide a
