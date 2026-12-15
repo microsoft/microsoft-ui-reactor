@@ -40,12 +40,10 @@ internal static class ChartSummarizer
         {
             var min = ("min", FormatValue(stats.Min));
             var max = ("max", FormatValue(stats.Max));
-            parts.Add(stats.TrendVerdict switch
-            {
-                null => S.Format(K.ChartSummarySeriesStats, ("series", stats.SeriesName), min, max),
-                var verdict => S.Format(K.ChartSummarySeriesStatsWithTrend, ("series", stats.SeriesName), min, max,
-                    ("trend", TrendText(verdict))),
-            });
+            parts.Add(stats.TrendVerdict is null
+                ? S.Format(K.ChartSummarySeriesStats, ("series", stats.SeriesName), min, max)
+                : S.Format(K.ChartSummarySeriesStatsWithTrend, ("series", stats.SeriesName), min, max,
+                    ("trend", TrendText(stats.TrendVerdict))));
         }
 
         if (summary.Outliers.Length > 0)

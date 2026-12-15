@@ -71,7 +71,6 @@ public sealed class ChartElement<T> : IChartAccessibilityData
     // Accessibility fields
     private string? _title;
     private string? _description;
-    private string? _structuralName;
     private string[]? _seriesNames;
     private Func<T, int, string>? _dataLabel;
     private string? _xUnits, _yUnits;
@@ -332,9 +331,9 @@ public sealed class ChartElement<T> : IChartAccessibilityData
     private Element BuildElement(IReadOnlyList<T> data)
     {
         var chartName = _title ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
-        _structuralName = _title is null ? chartName : null;
+        var structuralName = _title is null ? chartName : null;
         if (data.Count == 0)
-            return AttachChartData(D3Canvas(_width, _height))
+            return AttachChartData(D3Canvas(_width, _height), structuralName)
                 .AutomationName(chartName);
 
         double plotLeft = _marginLeft, plotTop = _marginTop;
@@ -357,7 +356,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
         if (_onReady is { } cb)
             canvas = canvas.Set(c => cb(new ChartHandle<T>(c)));
 
-        canvas = AttachChartData(canvas);
+        canvas = AttachChartData(canvas, structuralName);
 
         // Viewport UIA: plot area gets accessible name, live region, and item status
         var seriesCount = ((IChartAccessibilityData)this).Series.Count;
@@ -374,9 +373,10 @@ public sealed class ChartElement<T> : IChartAccessibilityData
             .ItemStatus(itemStatus);
     }
 
-    private Core.CanvasElement AttachChartData(Core.CanvasElement canvas) =>
+    private Core.CanvasElement AttachChartData(Core.CanvasElement canvas, string? structuralName = null) =>
         (Core.CanvasElement)canvas.SetAttached(new Accessibility.ChartA11yData(this)
         {
+            StructuralName = structuralName,
             IsColorOnly = _colorOnly,
             IsRawColors = _rawColors,
             CustomPalette = _palette,
@@ -470,7 +470,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
 
     string? IChartAccessibilityData.Name => _title;
     string? IChartAccessibilityData.Description => _description;
-    string? IChartAccessibilityData.StructuralName => _structuralName;
+
     string IChartAccessibilityData.ChartTypeName => Localization.ReactorStrings.Get(ChartType switch
     {
         ChartType.Bar => Localization.ReactorStringKeys.ChartTypeBar,
@@ -549,7 +549,6 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
     // Accessibility fields
     private string? _title;
     private string? _description;
-    private string? _structuralName;
     private string[]? _seriesNames;
     private Func<T, int, string>? _dataLabel;
 
@@ -745,7 +744,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
     private Element BuildElement(IReadOnlyList<T> data)
     {
         var chartName = _title ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
-        _structuralName = _title is null ? chartName : null;
+        var structuralName = _title is null ? chartName : null;
 
         // Clamp width/height to a safe finite, non-negative range up front. Canvas
         // rejects NaN/negative dimensions and ArcGenerator must never see negative
@@ -755,7 +754,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
         double h = double.IsFinite(_height) && _height > 0 ? _height : 0;
 
         if (data.Count == 0)
-            return AttachChartData(D3Canvas(w, h))
+            return AttachChartData(D3Canvas(w, h), structuralName)
                 .AutomationName(chartName);
 
         var palette = _colorPalette ?? D3Color.Category10;
@@ -767,7 +766,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
         // caller passed bogus dimensions): emit an empty canvas rather than feeding
         // non-positive radii into ArcGenerator and tripping Path.Data validation.
         if (outerRadius <= 0 || innerRadius >= outerRadius)
-            return AttachChartData(D3Canvas(w, h))
+            return AttachChartData(D3Canvas(w, h), structuralName)
                 .AutomationName(chartName);
 
         var whiteBrush = new SolidColorBrush(Microsoft.UI.Colors.White);
@@ -787,7 +786,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
         if (_onReady is { } cb)
             canvas = canvas.Set(c => cb(new PieChartHandle<T>(c)));
 
-        canvas = AttachChartData(canvas);
+        canvas = AttachChartData(canvas, structuralName);
 
         // Viewport UIA: plot area gets accessible name, live region, and item status
         var itemStatus = Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartPieItemStatus, ("sliceCount", data.Count.ToString()));
@@ -797,9 +796,10 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
             .ItemStatus(itemStatus);
     }
 
-    private Core.CanvasElement AttachChartData(Core.CanvasElement canvas) =>
+    private Core.CanvasElement AttachChartData(Core.CanvasElement canvas, string? structuralName = null) =>
         (Core.CanvasElement)canvas.SetAttached(new Accessibility.ChartA11yData(this)
         {
+            StructuralName = structuralName,
             IsColorOnly = _colorOnly,
             CustomPalette = ScannerPalette,
             CustomPaletteModifier = ScannerPaletteModifier,
@@ -910,7 +910,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
 
     string? IChartAccessibilityData.Name => _title;
     string? IChartAccessibilityData.Description => _description;
-    string? IChartAccessibilityData.StructuralName => _structuralName;
+
     string IChartAccessibilityData.ChartTypeName => Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartTypePie);
 
     IReadOnlyList<ChartSeriesDescriptor> IChartAccessibilityData.Series

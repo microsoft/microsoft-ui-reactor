@@ -262,9 +262,8 @@ public class ReactorStringsTests
             ["ChartAnnounceShowingDataTable"] = a11y + "ChartAlternateViewWrapper.cs",
             ["ChartAnnounceShowingChart"] = a11y + "ChartAlternateViewWrapper.cs",
         };
-        foreach (var f in KeyFields().Select(f => f.Name))
+        foreach (var f in KeyFields().Select(f => f.Name).Where(name => !map.ContainsKey(name)))
         {
-            if (map.ContainsKey(f)) continue;
             var site =
                 f.StartsWith("Command", StringComparison.Ordinal) ? core + "Core/StandardCommand.cs"
                 : f.StartsWith("Validation", StringComparison.Ordinal) ? core + "Controls/Validation/Validators/BuiltInValidators.cs"
@@ -290,6 +289,8 @@ public class ReactorStringsTests
         // Also the verdict tokens DetectTrend returns; TrendText maps them to the spoken words.
         ["ChartSummaryTrendIncreasing"] = "DetectTrend verdict",
         ["ChartSummaryTrendDecreasing"] = "DetectTrend verdict",
+        // Also the stable identity of the default PropertyGrid category (grouping and expand state).
+        ["PropertyGridGeneralCategory"] = "PropertyGridComponent.DefaultCategory",
     };
 
     public static IEnumerable<object[]> SiteKeys() => KeyFields().Select(f => new object[] { f.Name });

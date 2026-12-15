@@ -19,6 +19,9 @@ namespace Microsoft.UI.Reactor.Controls;
 /// </summary>
 public class PropertyGridComponent : Component<PropertyGridElement>
 {
+    /// <summary>The group a property without a category joins; its header is translated.</summary>
+    private const string DefaultCategory = "General";
+
     static ButtonElement BlankButton(Element content, Action onClick)
         => Button(content, onClick)
             .Background("#00000000")
@@ -92,10 +95,11 @@ public class PropertyGridComponent : Component<PropertyGridElement>
                 .ToList();
         }
 
-        var general = ReactorStrings.Get(ReactorStringKeys.PropertyGridGeneralCategory);
+        // Grouped and keyed (expand state) by the stable "General" identity; only the header shown
+        // for that group is translated, so a locale switch keeps it collapsed or expanded.
         var groups = descriptors
-            .GroupBy(d => d.Category ?? general)
-            .OrderBy(g => g.Key == general ? "" : g.Key)
+            .GroupBy(d => d.Category ?? DefaultCategory)
+            .OrderBy(g => g.Key == DefaultCategory ? "" : g.Key)
             .ToList();
 
         var rowTemplate = el.PropertyRowTemplate ?? PropertyGridDefaults.PropertyRowTemplate;
@@ -118,11 +122,14 @@ public class PropertyGridComponent : Component<PropertyGridElement>
 
             // Category header — entire row is clickable
             var catName = categoryName;
+            var catHeader = categoryName == DefaultCategory
+                ? ReactorStrings.Get(ReactorStringKeys.PropertyGridGeneralCategory)
+                : categoryName;
             var catExp = isExpanded;
             rows.Add(
                 BlankButton(
                     FlexRow(
-                        TextBlock(categoryName).SemiBold().Flex(shrink: 0),
+                        TextBlock(catHeader).SemiBold().Flex(shrink: 0),
                         TextBlock(" ").Flex(grow: 1),
                         TextBlock(catExp ? "\u25BC" : "\u25B6").Flex(shrink: 0).Opacity(0.6)
                     ),

@@ -12,6 +12,7 @@ namespace Microsoft.UI.Reactor.Charting.Accessibility;
 internal sealed partial class ChartAutomationPeer : FrameworkElementAutomationPeer, IGridProvider, ITableProvider, IScrollProvider
 {
     private readonly IChartAccessibilityData _data;
+    private readonly string? _structuralName;
 
     // Scroll/viewport state — updated when pan/zoom changes
     private double _horizontalScrollPercent = ScrollPatternIdentifiers.NoScroll;
@@ -20,10 +21,11 @@ internal sealed partial class ChartAutomationPeer : FrameworkElementAutomationPe
     private double _verticalViewSize = 100;
     private bool _panEnabled;
 
-    internal ChartAutomationPeer(FrameworkElement owner, IChartAccessibilityData data)
+    internal ChartAutomationPeer(FrameworkElement owner, IChartAccessibilityData data, string? structuralName = null)
         : base(owner)
     {
         _data = data;
+        _structuralName = structuralName;
     }
 
     // ── AutomationPeer overrides ─────────────────────────────────────
@@ -39,7 +41,7 @@ internal sealed partial class ChartAutomationPeer : FrameworkElementAutomationPe
         // Ignore "Plot area" — that's an auto-set structural label from D3,
         // not an intentional chart name.
         var explicitName = base.GetNameCore();
-        if (!string.IsNullOrWhiteSpace(explicitName) && !IsDefaultPlotAreaName(explicitName, _data))
+        if (!string.IsNullOrWhiteSpace(explicitName) && !IsDefaultPlotAreaName(explicitName, _structuralName))
             return explicitName;
 
         if (!string.IsNullOrWhiteSpace(_data.Name))
@@ -59,13 +61,13 @@ internal sealed partial class ChartAutomationPeer : FrameworkElementAutomationPe
     /// <summary>
     /// True for the structural name a chart without a title gives its plot area ("Plot area", or
     /// its translation), which the peer replaces with a derived name. Compared with the name the
-    /// chart recorded when it rendered (<see cref="IChartAccessibilityData.StructuralName"/>), so a
+    /// canvas recorded when it rendered (<see cref="ChartA11yData.StructuralName"/>), so a
     /// name translated under an in-app locale is still recognized when a screen reader asks later,
     /// outside that render. The English form is matched too, for charts that record none.
     /// </summary>
-    internal static bool IsDefaultPlotAreaName(string? name, IChartAccessibilityData data)
+    internal static bool IsDefaultPlotAreaName(string? name, string? structuralName)
         => name is not null
-            && (name == data.StructuralName
+            && (name == structuralName
                 || name == Localization.ReactorStrings.Defaults[Localization.ReactorStringKeys.ChartPlotArea]);
 
     protected override string GetFullDescriptionCore()

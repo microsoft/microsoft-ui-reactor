@@ -76,10 +76,10 @@ public sealed class ReswResourceProvider : IStringResourceProvider
     {
         lock (_gate)
         {
-            if (_cache.TryGetValue(locale, out var localeMap)
-                && localeMap.TryGetValue(ns, out var cached))
+            if (_cache.TryGetValue(locale, out var localeMap) && localeMap is not null)
             {
-                return cached;
+                if (localeMap.TryGetValue(ns, out var cached))
+                    return cached;
             }
 
             // Try to load from disk: Strings/{locale}/{ns}.resw

@@ -37,7 +37,8 @@ public class ChartScannerRuleTests
         bool isTightHitTest = false,
         global::Windows.UI.Color? customFocusColor = null,
         bool isAnnounceEveryFrame = false,
-        D3Color? chartBackground = null)
+        D3Color? chartBackground = null,
+        string? structuralName = null)
     {
         var canvas = new CanvasElement([])
         {
@@ -58,6 +59,7 @@ public class ChartScannerRuleTests
                 CustomFocusColor = customFocusColor,
                 IsAnnounceEveryFrame = isAnnounceEveryFrame,
                 ChartBackground = chartBackground,
+                StructuralName = structuralName,
             });
         }
 
@@ -76,7 +78,6 @@ public class ChartScannerRuleTests
         public IReadOnlyList<ChartAxisDescriptor> Axes { get; init; } = [];
         public ChartViewport? Viewport { get; init; }
         public string ChartTypeName { get; init; } = "Line";
-        public string? StructuralName { get; init; }
     }
 
     private static MockChartData DataWithSeries(string? name = null, string? description = null, int pointCount = 5)
@@ -115,8 +116,9 @@ public class ChartScannerRuleTests
         // "Plot area". The scan runs later, outside that render, so it must recognise the name
         // from what the chart recorded, not by re-resolving the string in the scan's locale.
         var canvas = MakeChartCanvas(
-            chartData: new MockChartData { Series = DataWithSeries().Series, StructuralName = "Zone de tracé" },
-            automationName: "Zone de tracé");
+            chartData: DataWithSeries(),
+            automationName: "Zone de tracé",
+            structuralName: "Zone de tracé");
 
         Assert.Contains(AccessibilityScanner.Scan(VStack(canvas)), f => f.Id == "A11Y_CHART_001");
     }
