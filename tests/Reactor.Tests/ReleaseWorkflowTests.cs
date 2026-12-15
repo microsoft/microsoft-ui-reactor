@@ -205,6 +205,16 @@ public sealed class ReleaseWorkflowTests
         Assert.Contains("Copy-Item $vsix (Join-Path $out 'Reactor.VsExtension.vsix') -Force", trimmed[build..check]);
         Assert.Contains("search_root: '${{ parameters.outputDirectory }}\\vsix'", trimmed[signVsix..verify]);
         Assert.Contains("$vsix = \"${{ parameters.outputDirectory }}\\vsix\\Reactor.VsExtension.vsix\"", trimmed[signVsix..verify]);
+
+        // The signer must chain to a trusted root: VerifySignatures checks only the digests, so a
+        // self-signed certificate claiming O=Microsoft Corporation would otherwise pass.
+        Assert.Contains("[void]$chain.Build($certificate)", trimmed[signVsix..verify]);
+        // The stamped manifest version is compared exactly, with the conversion Build-Vsix.ps1 uses.
+        Assert.Contains(". \"$(Build.SourcesDirectory)\\src\\vs-reactor\\VsixVersion.ps1\"", trimmed[build..check]);
+        Assert.Contains("if ($stamped -ne $expected) { $problems.Add(\"The VSIX manifest version is '$stamped', expected '$expected' for package version '$version'.\") }", trimmed[build..check]);
+        var (_, buildVsix) = VersionSingleSourceTests.ReadRepoFile("src/vs-reactor/Build-Vsix.ps1");
+        Assert.Contains(". (Join-Path $PSScriptRoot 'VsixVersion.ps1')", buildVsix);
+        Assert.DoesNotContain("function Convert-ToVsixVersion", buildVsix);
     }
 
     [Theory]

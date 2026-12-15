@@ -123,8 +123,11 @@ steps:
           $reader = [System.IO.StreamReader]::new($manifestEntry.Open())
           try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
           $stamped = $manifest.PackageManifest.Metadata.Identity.Version
-          $base = $version.Split('-')[0].Split('+')[0]
-          if (-not $stamped.StartsWith("$base.")) { $problems.Add("The VSIX manifest version '$stamped' wasn't stamped from '$version'.") }
+          # The same conversion Build-Vsix.ps1 stamps with, compared exactly: a prefix check would
+          # accept a stale preview revision (0.1.0.17 for 0.1.0-preview.18).
+          . "$(Build.SourcesDirectory)\src\vs-reactor\VsixVersion.ps1"
+          $expected = Convert-ToVsixVersion $version
+          if ($stamped -ne $expected) { $problems.Add("The VSIX manifest version is '$stamped', expected '$expected' for package version '$version'.") }
           Write-Host "VSIX manifest version: $stamped (package version $version)"
         }
       } finally { $zip.Dispose() }
@@ -208,11 +211,26 @@ steps:
           if (-not $signatures.IsSigned) { throw "$vsix has no package signature." }
           $result = $signatures.VerifySignatures($false)
           if ($result -ne [System.IO.Packaging.VerifyResult]::Success) { throw "$vsix signature verification returned $result." }
-          # VerifySignatures checks the digests, not who signed. A wrong signing profile must fail here.
+          # VerifySignatures checks the digests, not who signed or whether the certificate is
+          # trusted. A wrong signing profile, or a self-signed certificate claiming Microsoft as
+          # its organization, must fail here.
           foreach ($signature in $signatures.Signatures) {
-            $subject = $signature.Signer.Subject
+            $certificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($signature.Signer)
+            $subject = $certificate.Subject
             Write-Host "Signed by: $subject"
             if ($subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') { throw "$vsix is signed by '$subject', not Microsoft Corporation." }
+            $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
+            $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::Online
+            [void]$chain.Build($certificate)
+            # The build network may not reach the revocation servers. That alone isn't a reason
+            # to reject a certificate ESRP just signed with, so only those two flags are allowed.
+            $offline = [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::RevocationStatusUnknown -bor
+              [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::OfflineRevocation
+            $chainErrors = @($chain.ChainStatus | Where-Object { ($_.Status -band -bnot $offline) -ne 0 })
+            if ($chainErrors.Count -gt 0) {
+              throw "$vsix signer certificate doesn't chain to a trusted root: $(($chainErrors | ForEach-Object { "$($_.Status): $($_.StatusInformation.Trim())" }) -join '; ')"
+            }
+            Write-Host "Chain: $(($chain.ChainElements | ForEach-Object { $_.Certificate.Subject }) -join ' <- ')"
           }
         } finally { $package.Close() }
       displayName: 'Verify VSIX package signature'
