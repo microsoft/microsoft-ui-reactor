@@ -186,16 +186,32 @@ steps:
         Write-Host "All $($dlls.Count) assemblies in $vsix have a valid Microsoft Authenticode signature."
       displayName: 'Check VSIX assemblies are signed'
 
-    # UNVERIFIED: that the external_distribution profile applies the VSIX (OPC) signature to a
-    # .vsix. microsoft/cppwinrt's OneBranch VSIX job signs its Marketplace VSIX this way. If ESRP
-    # rejects it, use the VSIX key code instead (cp_code: 'CP-233016', the VsixSHA2 certificate in
-    # dotnet/arcade's signing table) in place of signing_profile. The check below fails either way
-    # if the result isn't a signed VSIX.
+    # VSIX (OPC) package signing: ESRP key code CP-233016, OpcSign with a SHA-256 digest, then
+    # OpcVerify. The same operations microsoft/sarif-visualstudio-extension, microsoft/typespec
+    # and microsoft/cppwinrt use for their Visual Studio extensions, given here through the task's
+    # inline_operation input so no signing profile has to map .vsix for us. The check below fails
+    # if the result isn't a Microsoft-signed VSIX.
     - task: onebranch.pipeline.signing@1
       displayName: 'Sign VSIX package'
       inputs:
         command: 'sign'
-        signing_profile: external_distribution
+        inline_operation: |
+          [
+            {
+              "KeyCode": "CP-233016",
+              "OperationCode": "OpcSign",
+              "Parameters": { "FileDigest": "/fd SHA256" },
+              "ToolName": "sign",
+              "ToolVersion": "1.0"
+            },
+            {
+              "KeyCode": "CP-233016",
+              "OperationCode": "OpcVerify",
+              "Parameters": {},
+              "ToolName": "sign",
+              "ToolVersion": "1.0"
+            }
+          ]
         files_to_sign: 'Reactor.VsExtension.vsix'
         search_root: '${{ parameters.outputDirectory }}\vsix'
 

@@ -197,6 +197,9 @@ public sealed class ReleaseWorkflowTests
         Assert.Contains("ReactorVsixInertMode: 'false'", trimmed[build..check]);
         Assert.Contains("files_to_sign: 'Reactor.VsExtension.dll'", trimmed[signDll..putBack]);
         Assert.Contains("files_to_sign: 'Reactor.VsExtension.vsix'", trimmed[signVsix..verify]);
+        // VSIX packages take an OPC signature (ESRP key code CP-233016), not Authenticode.
+        Assert.Contains("\"KeyCode\": \"CP-233016\",", trimmed[signVsix..verify]);
+        Assert.Contains("\"OperationCode\": \"OpcSign\",", trimmed[signVsix..verify]);
 
         // The release attaches drop_build_vsix/vsix/Reactor.VsExtension.vsix, so the VSIX must be
         // staged, signed and verified at <outputDirectory>\vsix\Reactor.VsExtension.vsix. A pwsh
