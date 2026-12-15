@@ -248,6 +248,7 @@ public class GlobalReadinessTextTests : IDisposable
     [InlineData("👩‍💻", true)]             // ZWJ sequence (Cf)
     [InlineData("👍🏽", true)]              // skin-tone modifier
     [InlineData("co\u00ADop", true)]      // soft hyphen (Cf, below U+0300)
+    [InlineData("\u0958र", true)]          // composition exclusion, NFC decomposes it
     [InlineData("Department 7", false)]
     [InlineData("中文 \U00020000 İzmir", false)]
     [InlineData("مرحبا", false)]
@@ -274,6 +275,42 @@ public class GlobalReadinessTextTests : IDisposable
         var en = CultureInfo.GetCultureInfo("en-US");
         Assert.True(CultureTextComparison.Contains("dev 👩‍💻", "👩", en));
         Assert.True(CultureTextComparison.Contains("ok 👍🏽", "👍", en));
+    }
+
+    [Fact]
+    public void Canonically_Equivalent_Spellings_Reach_The_Same_Partial_Verdict()
+    {
+        // U+0958 is excluded from NFC composition, so it normalizes to U+0915 U+093C.
+        var hi = CultureInfo.GetCultureInfo("hi-IN");
+        var precomposed = CultureTextComparison.Contains("\u0958र", "\u0915", hi);
+        var decomposed = CultureTextComparison.Contains("\u0915\u093Cर", "\u0915", hi);
+        Assert.True(decomposed);
+        Assert.Equal(decomposed, precomposed);
+    }
+
+    [Fact]
+    public async Task ListDataSource_Pages_Of_One_Query_Keep_One_Culture()
+    {
+        var source = new ListDataSource<City>(Cities, c => (RowKey)c.Id);
+        var request = new DataRequest { Sort = [new SortDescriptor("Name")], PageSize = 2 };
+        var ct = TestContext.Current.CancellationToken;
+        var enUs = Pinyin.OrderBy(n => n, StringComparer.Create(CultureInfo.GetCultureInfo("en-US"), false)).ToArray();
+
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("zh-CN");
+            var first = await source.GetPageAsync(request, ct);
+            // The app switches culture while the sorted grid is still paging.
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            var second = await source.GetPageAsync(request with { ContinuationToken = first.ContinuationToken }, ct);
+            Assert.Equal(Pinyin, first.Items.Concat(second.Items).Select(c => c.Name));
+
+            // The next first page starts a new query in the new culture.
+            var restarted = await source.GetPageAsync(request with { PageSize = 10 }, ct);
+            Assert.Equal(enUs, restarted.Items.Select(c => c.Name));
+        }
+        finally { CultureInfo.CurrentCulture = previous; }
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Reflection;
 using Microsoft.UI.Reactor.Core.Internal;
 
@@ -9,10 +10,11 @@ namespace Microsoft.UI.Reactor.Data.Providers;
 /// In-memory data source backed by a list. Supports client-side sorting,
 /// filtering, text search, paging, and CRUD mutations. Text search, the
 /// <c>Contains</c>/<c>StartsWith</c>/<c>EndsWith</c> filters and string sorts follow
-/// <see cref="global::System.Globalization.CultureInfo.CurrentCulture"/> on the thread that
-/// calls <see cref="GetPageAsync"/>: matching is case-insensitive by the culture's casing
-/// rules and treats canonically equivalent text as equal, and strings sort in the culture's
-/// collation order. Windows sets that culture from the user's region and language settings;
+/// <see cref="CultureInfo.CurrentCulture"/>, read on the thread that requests a query's first
+/// page and kept for that query's later pages, so paging never mixes two orders: matching is
+/// case-insensitive by the culture's casing rules and treats canonically equivalent text as
+/// equal, and strings sort in the culture's collation order. A culture change applies from
+/// the next first page (a re-sort, new search or refresh). Windows sets that culture from the user's region and language settings;
 /// <c>LocaleProvider</c> does not change it, so an app that switches language in-app sets
 /// <c>CultureInfo.CurrentCulture</c> and <c>CultureInfo.DefaultThreadCurrentCulture</c>
 /// itself. <c>Equals</c>, <c>NotEquals</c> and <c>In</c> stay exact.
@@ -22,6 +24,7 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
     private readonly List<T> _items;
     private readonly Func<T, RowKey> _getRowKey;
     private readonly Lock _lock = new();
+    private CultureInfo? _queryCulture;
 
     public ListDataSource(IEnumerable<T> items, Func<T, RowKey> getRowKey)
     {
@@ -58,6 +61,20 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
             snapshot = new List<T>(_items);
         }
 
+        var offset = 0;
+        if (request.ContinuationToken is not null && int.TryParse(request.ContinuationToken, out var parsed))
+            offset = parsed;
+
+        // Every page of one query has to use the same order and the same matches, so the
+        // culture is read when the first page is requested and reused for the later pages.
+        // A culture change applies from the next first page (a re-sort, new search or refresh).
+        CultureInfo culture;
+        lock (_lock)
+        {
+            if (offset == 0 || _queryCulture is null) _queryCulture = CultureInfo.CurrentCulture;
+            culture = _queryCulture;
+        }
+
         IEnumerable<T> query = snapshot;
 
         // Apply filters
@@ -66,7 +83,7 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
             foreach (var filter in request.Filters)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                query = ApplyFilter(query, filter);
+                query = ApplyFilter(query, filter, culture);
             }
         }
 
@@ -74,7 +91,7 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
         if (!string.IsNullOrWhiteSpace(request.SearchQuery))
         {
             var searchQuery = request.SearchQuery;
-            query = ApplySearch(query, searchQuery);
+            query = ApplySearch(query, searchQuery, culture);
         }
 
         var filtered = query.ToList();
@@ -83,14 +100,10 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
         // Apply sort
         if (request.Sort is { Count: > 0 })
         {
-            filtered = ApplySort(filtered, request.Sort);
+            filtered = ApplySort(filtered, request.Sort, culture);
         }
 
         // Apply paging
-        var offset = 0;
-        if (request.ContinuationToken is not null && int.TryParse(request.ContinuationToken, out var parsed))
-            offset = parsed;
-
         var pageSize = request.PageSize;
         var pageItems = filtered.Skip(offset).Take(pageSize).ToList();
         var nextOffset = offset + pageItems.Count;
@@ -135,7 +148,7 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
     // ── Filter application ──────────────────────────────────────
 
-    private static IEnumerable<T> ApplyFilter(IEnumerable<T> items, FilterDescriptor filter)
+    private static IEnumerable<T> ApplyFilter(IEnumerable<T> items, FilterDescriptor filter, CultureInfo culture)
     {
         var prop = typeof(T).GetProperty(filter.Field, BindingFlags.Public | BindingFlags.Instance);
         if (prop is null) return items;
@@ -144,9 +157,9 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
         {
             FilterOperator.Equals => items.Where(x => Equals(prop.GetValue(x), filter.Value)),
             FilterOperator.NotEquals => items.Where(x => !Equals(prop.GetValue(x), filter.Value)),
-            FilterOperator.Contains => items.Where(x => StringContains(prop.GetValue(x), filter.Value)),
-            FilterOperator.StartsWith => items.Where(x => StringStartsWith(prop.GetValue(x), filter.Value)),
-            FilterOperator.EndsWith => items.Where(x => StringEndsWith(prop.GetValue(x), filter.Value)),
+            FilterOperator.Contains => items.Where(x => StringContains(prop.GetValue(x), filter.Value, culture)),
+            FilterOperator.StartsWith => items.Where(x => StringStartsWith(prop.GetValue(x), filter.Value, culture)),
+            FilterOperator.EndsWith => items.Where(x => StringEndsWith(prop.GetValue(x), filter.Value, culture)),
             FilterOperator.GreaterThan => items.Where(x => Compare(prop.GetValue(x), filter.Value) > 0),
             FilterOperator.GreaterThanOrEqual => items.Where(x => Compare(prop.GetValue(x), filter.Value) >= 0),
             FilterOperator.LessThan => items.Where(x => Compare(prop.GetValue(x), filter.Value) < 0),
@@ -164,14 +177,14 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
     // Search, filter and sort follow the user's culture (CultureTextComparison):
     // canonically equivalent text matches, casing follows the culture, and strings
     // sort in the culture's collation order.
-    private static bool StringContains(object? value, object? search)
-        => value?.ToString() is { } s && CultureTextComparison.Contains(s, search?.ToString() ?? "");
+    private static bool StringContains(object? value, object? search, CultureInfo culture)
+        => value?.ToString() is { } s && CultureTextComparison.Contains(s, search?.ToString() ?? "", culture);
 
-    private static bool StringStartsWith(object? value, object? search)
-        => value?.ToString() is { } s && CultureTextComparison.StartsWith(s, search?.ToString() ?? "");
+    private static bool StringStartsWith(object? value, object? search, CultureInfo culture)
+        => value?.ToString() is { } s && CultureTextComparison.StartsWith(s, search?.ToString() ?? "", culture);
 
-    private static bool StringEndsWith(object? value, object? search)
-        => value?.ToString() is { } s && CultureTextComparison.EndsWith(s, search?.ToString() ?? "");
+    private static bool StringEndsWith(object? value, object? search, CultureInfo culture)
+        => value?.ToString() is { } s && CultureTextComparison.EndsWith(s, search?.ToString() ?? "", culture);
 
     private static int Compare(object? a, object? b)
     {
@@ -192,7 +205,7 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
     // ── Search ──────────────────────────────────────────────────
 
-    private static IEnumerable<T> ApplySearch(IEnumerable<T> items, string query)
+    private static IEnumerable<T> ApplySearch(IEnumerable<T> items, string query, CultureInfo culture)
     {
         var stringProps = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.PropertyType == typeof(string) && p.CanRead)
@@ -202,16 +215,16 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
         return items.Where(item =>
             stringProps.Any(p =>
-                p.GetValue(item)?.ToString() is { } s && CultureTextComparison.Contains(s, query)));
+                p.GetValue(item)?.ToString() is { } s && CultureTextComparison.Contains(s, query, culture)));
     }
 
     // ── Sort ────────────────────────────────────────────────────
 
-    private static List<T> ApplySort(List<T> items, IReadOnlyList<SortDescriptor> sorts)
+    private static List<T> ApplySort(List<T> items, IReadOnlyList<SortDescriptor> sorts, CultureInfo culture)
     {
         if (sorts.Count == 0) return items;
 
-        var comparer = CultureTextComparison.SortComparer();
+        var comparer = CultureTextComparison.SortComparer(culture);
         IOrderedEnumerable<T>? ordered = null;
         foreach (var sort in sorts)
         {
