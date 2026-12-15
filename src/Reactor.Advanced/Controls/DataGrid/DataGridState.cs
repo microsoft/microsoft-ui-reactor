@@ -2243,6 +2243,8 @@ public class DataGridState<T>
                     Sort = serverSort && _sorts.Count > 0 ? _sorts : null,
                     Filters = serverFilter && _filters.Count > 0 ? _filters : null,
                     SearchQuery = serverSearch ? _searchQuery : null,
+                    // One culture for the whole query, so every page shares one order.
+                    Culture = global::System.Globalization.CultureInfo.CurrentCulture,
                 };
 
                 var page = await _source.GetPageAsync(request, cancellationToken);
@@ -2283,6 +2285,9 @@ public class DataGridState<T>
                     Sort = _sorts.Count > 0 ? _sorts : null,
                     Filters = _filters.Count > 0 ? _filters : null,
                     SearchQuery = _searchQuery,
+                    // One culture for the whole query: every block the cache fetches, including
+                    // a reloaded first block, sorts and matches the same way.
+                    Culture = global::System.Globalization.CultureInfo.CurrentCulture,
                 };
                 _cache.SetState(state);
                 _mutations.Clear();

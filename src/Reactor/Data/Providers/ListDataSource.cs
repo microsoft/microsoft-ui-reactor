@@ -10,11 +10,11 @@ namespace Microsoft.UI.Reactor.Data.Providers;
 /// In-memory data source backed by a list. Supports client-side sorting,
 /// filtering, text search, paging, and CRUD mutations. Text search, the
 /// <c>Contains</c>/<c>StartsWith</c>/<c>EndsWith</c> filters and string sorts follow
-/// <see cref="CultureInfo.CurrentCulture"/>, read on the thread that requests a query's first
-/// page and kept for that query's later pages, so paging never mixes two orders: matching is
+/// <see cref="DataRequest.Culture"/>, or <see cref="CultureInfo.CurrentCulture"/> on the thread
+/// that calls <see cref="GetPageAsync"/> when the request doesn't set one: matching is
 /// case-insensitive by the culture's casing rules and treats canonically equivalent text as
-/// equal, and strings sort in the culture's collation order. A culture change applies from
-/// the next first page (a re-sort, new search or refresh). Windows sets that culture from the user's region and language settings;
+/// equal, and strings sort in the culture's collation order. Set <see cref="DataRequest.Culture"/>
+/// when paging so every page of a query shares one order (the DataGrid does). Windows sets that culture from the user's region and language settings;
 /// <c>LocaleProvider</c> does not change it, so an app that switches language in-app sets
 /// <c>CultureInfo.CurrentCulture</c> and <c>CultureInfo.DefaultThreadCurrentCulture</c>
 /// itself. <c>Equals</c>, <c>NotEquals</c> and <c>In</c> stay exact.
@@ -24,7 +24,6 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
     private readonly List<T> _items;
     private readonly Func<T, RowKey> _getRowKey;
     private readonly Lock _lock = new();
-    private CultureInfo? _queryCulture;
 
     public ListDataSource(IEnumerable<T> items, Func<T, RowKey> getRowKey)
     {
@@ -65,15 +64,9 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
         if (request.ContinuationToken is not null && int.TryParse(request.ContinuationToken, out var parsed))
             offset = parsed;
 
-        // Every page of one query has to use the same order and the same matches, so the
-        // culture is read when the first page is requested and reused for the later pages.
-        // A culture change applies from the next first page (a re-sort, new search or refresh).
-        CultureInfo culture;
-        lock (_lock)
-        {
-            if (offset == 0 || _queryCulture is null) _queryCulture = CultureInfo.CurrentCulture;
-            culture = _queryCulture;
-        }
+        // A query that sets its culture keeps one order across all its pages; otherwise the
+        // culture is read now, for this page.
+        var culture = request.Culture ?? CultureInfo.CurrentCulture;
 
         IEnumerable<T> query = snapshot;
 

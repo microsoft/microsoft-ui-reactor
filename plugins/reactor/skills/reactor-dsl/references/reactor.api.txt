@@ -1910,6 +1910,7 @@ event Action<int> BlockLoaded
 
 ### record DataRequest
 new()
+CultureInfo Culture { get; init; }
 IReadOnlyList<FilterDescriptor> Filters { get; init; }
 IReadOnlyList<SortDescriptor> Sort { get; init; }
 IReadOnlyList<string> Select { get; init; }

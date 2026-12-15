@@ -493,7 +493,11 @@ Conventions for contributors:
     finds `İzmir`), and canonically equivalent text such as `é` and `e` + U+0301 matches. A query that
     ends before a vowel sign or tone mark (`कित` in `किताब`) still matches. String sorts in
     `ListDataSource` and the DataGrid use the current culture's collation (pinyin for `zh-CN`)
-    instead of the culture that was current when `Comparer.Default` was first used.
+    instead of the culture that was current when `Comparer.Default` was first used. A new
+    `DataRequest.Culture` carries the culture with a query, and the DataGrid sets it, so every
+    page of a sorted or searched grid (including pages a cache refetches) uses one culture even if
+    the app switches language mid-paging; `ListDataSource` uses it, falling back to the current
+    culture.
     `LocaleProvider` doesn't change `CultureInfo.CurrentCulture`, and under `InvariantGlobalization`
     all of this falls back to ordinal and invariant rules.
   - `RtlHelper.IsRtlLocale` honours script subtags (`pa-Arab-PK`, `ku-Arab-IQ`, `ur-Aran-PK` and

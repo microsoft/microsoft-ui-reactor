@@ -292,23 +292,47 @@ public class GlobalReadinessTextTests : IDisposable
     public async Task ListDataSource_Pages_Of_One_Query_Keep_One_Culture()
     {
         var source = new ListDataSource<City>(Cities, c => (RowKey)c.Id);
-        var request = new DataRequest { Sort = [new SortDescriptor("Name")], PageSize = 2 };
+        var zh = CultureInfo.GetCultureInfo("zh-CN");
+        var request = new DataRequest { Sort = [new SortDescriptor("Name")], PageSize = 2, Culture = zh };
         var ct = TestContext.Current.CancellationToken;
         var enUs = Pinyin.OrderBy(n => n, StringComparer.Create(CultureInfo.GetCultureInfo("en-US"), false)).ToArray();
 
         var previous = CultureInfo.CurrentCulture;
         try
         {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("zh-CN");
+            CultureInfo.CurrentCulture = zh;
             var first = await source.GetPageAsync(request, ct);
-            // The app switches culture while the sorted grid is still paging.
+            // The app switches culture, and another consumer of the same source starts its own
+            // query, while the first query is still paging.
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            var other = await source.GetPageAsync(request with { Culture = null, PageSize = 10 }, ct);
             var second = await source.GetPageAsync(request with { ContinuationToken = first.ContinuationToken }, ct);
-            Assert.Equal(Pinyin, first.Items.Concat(second.Items).Select(c => c.Name));
 
-            // The next first page starts a new query in the new culture.
-            var restarted = await source.GetPageAsync(request with { PageSize = 10 }, ct);
-            Assert.Equal(enUs, restarted.Items.Select(c => c.Name));
+            Assert.Equal(Pinyin, first.Items.Concat(second.Items).Select(c => c.Name));
+            Assert.Equal(enUs, other.Items.Select(c => c.Name));
+        }
+        finally { CultureInfo.CurrentCulture = previous; }
+    }
+
+    [Fact]
+    public async Task Page_Cache_Reloads_An_Evicted_First_Block_In_The_Query_Culture()
+    {
+        var source = new ListDataSource<City>(Cities, c => (RowKey)c.Id);
+        var cache = new DataPageCache<City>(source, blockSize: 2, maxBlocks: 1);
+        var ct = TestContext.Current.CancellationToken;
+
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("zh-CN");
+            cache.SetState(new DataRequest { Sort = [new SortDescriptor("Name")], Culture = CultureInfo.CurrentCulture });
+            await cache.GetBlockAsync(0, ct);
+            var block1 = await cache.GetBlockAsync(1, ct); // evicts block 0
+
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            var block0 = await cache.GetBlockAsync(0, ct); // refetched after the switch
+
+            Assert.Equal(Pinyin, block0.Items.Concat(block1.Items).Select(c => c.Name));
         }
         finally { CultureInfo.CurrentCulture = previous; }
     }
@@ -415,6 +439,36 @@ public class GlobalReadinessTextTests : IDisposable
         public RowKey GetRowKey(City item) => (RowKey)item.Id;
         public Task<DataPage<City>> GetPageAsync(DataRequest request, CancellationToken ct = default) =>
             Task.FromResult(new DataPage<City>(items, TotalCount: items.Length));
+    }
+
+    private sealed class RecordingSource(IDataSource<City> inner) : IDataSource<City>
+    {
+        public List<DataRequest> Requests { get; } = [];
+        public DataSourceCapabilities Capabilities => inner.Capabilities;
+        public RowKey GetRowKey(City item) => inner.GetRowKey(item);
+        public Task<DataPage<City>> GetPageAsync(DataRequest request, CancellationToken ct = default)
+        {
+            Requests.Add(request);
+            return inner.GetPageAsync(request, ct);
+        }
+    }
+
+    [Fact]
+    public async Task DataGrid_Stamps_Its_Query_With_The_Current_Culture()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("zh-CN");
+            var source = new RecordingSource(new ListDataSource<City>(Cities, c => (RowKey)c.Id));
+            var state = new DataGridState<City>(source, CityColumns, SelectionMode.None);
+            state.ToggleSort("Name");
+            await state.LoadDataAsync(TestContext.Current.CancellationToken);
+
+            Assert.NotEmpty(source.Requests);
+            Assert.All(source.Requests, r => Assert.Equal("zh-CN", r.Culture?.Name));
+        }
+        finally { CultureInfo.CurrentCulture = previous; }
     }
 
     private static readonly FieldDescriptor[] CityColumns =
