@@ -184,7 +184,7 @@ and report missing native guard symbols.
 | `REACTOR_DSL_004` | Info | Redundant .WithKey inside a ForEach over IReactorKeyed items; the factory already supplies that exact key | `MissingWithKeyAnalyzer.cs` |
 | `REACTOR_DOCK_001` | Warning | OnLiveLayoutChanged feeds the live layout back into state | `OnLiveLayoutRoundTripAnalyzer.cs` |
 | `REACTOR_DOC_001` | Warning | Public API missing XML doc summary | `XmlDocSummaryAnalyzer.cs` |
-| `REACTOR_FLYOUT_001` | Error | Route native flyout placement writes through FlyoutPlacement.Apply (repo-only) | `FlyoutPlacementWriteAnalyzer.cs` |
+| `REACTOR_FLYOUT_001` | Error | Route native flyout placement writes through FlyoutPlacement.Apply | `FlyoutPlacementWriteAnalyzer.cs` |
 | `REACTOR_FLYOUT_002` | Error | Resolve native flyout placement symbols | `FlyoutPlacementWriteAnalyzer.cs` |
 | `REACTOR_EVENT_001` | Warning | Event wired via .Set(+=/-=) re-subscribes every render; use a declarative On* modifier or .OnMountAdd/.OnUnmountAdd | `SetEventSubscriptionAnalyzer.cs` |
 | `REACTOR_ITEMS_001` | Warning | .Set(ItemsSource=...) on a Reactor-owned collection | `SetOwnedItemsSourceAnalyzer.cs` |
