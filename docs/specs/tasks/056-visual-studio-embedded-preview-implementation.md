@@ -797,9 +797,10 @@ green)
 > OneBranch official pipeline signed (spec §11.3). The VSIX ships that
 > way: the `vsix` job in `OneBranch.Official.Reactor.yml` builds it with
 > `build/pipelines/templates/reactor-vsix-steps.yml`, Authenticode-signs
-> the extension assembly and signs the VSIX package, and `GitHubRelease@1`
-> in `Production_PublishNuGet` attaches it with a row in the release
-> notes. The `release.yml` items below are replaced by that.
+> the extension assembly and signs the VSIX package, and
+> `tools/Publish-GitHubRelease.ps1` downloads, verifies and attaches it,
+> with a row in the release notes. The `release.yml` items below are
+> replaced by that.
 
 - [x] ~~`.github/workflows/release.yml`: add a step that picks up
       `bin/Release/Reactor.VsExtension.vsix` and uploads it as a
@@ -808,7 +809,7 @@ green)
 - [x] Sign the VSIX. The OneBranch `vsix` job signs both the extension
       assembly and the VSIX package.
 - [x] Update the release notes template to mention the VSIX. The
-      `GitHubRelease@1` notes list it with a link to the Extensions guide,
+      notes in `tools/release-notes.template.md` list it with a link to the Extensions guide,
       which covers the WinAppSDK 1.6+ / Windows 11 23H2+ requirements.
 
 ### 1.16 Phase 1 exit gate

@@ -11,8 +11,8 @@ name: Package
 # This workflow validates builds in public; it publishes nothing. Its outputs are
 # unsigned and stay workflow artifacts for reviewers. The OneBranch official
 # pipeline (build/pipelines/OneBranch.Official.Reactor.yml) builds and signs the
-# shipped packages, publishes them to nuget.org, and creates the GitHub Release
-# with the signed files attached.
+# shipped packages and publishes them to nuget.org. The GitHub Release gets that run's
+# signed files through tools/Publish-GitHubRelease.ps1.
 #
 # Both x64 and arm64 mur binaries are produced on every run so reviewers can
 # install either against a feature branch.

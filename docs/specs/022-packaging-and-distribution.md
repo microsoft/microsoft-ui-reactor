@@ -10,12 +10,15 @@
 > were unsigned, against the SDL requirements that shipped code is signed and that release builds
 > use only approved actions. GitHub Actions now only validates builds, with a read-only token, and
 > keeps its output as workflow artifacts. The OneBranch official pipeline
-> (`build/pipelines/OneBranch.Official.Reactor.yml`) creates the GitHub Release in its
-> `Production_PublishNuGet` job, right after the approval-gated nuget.org push, and attaches the
-> signed `.nupkg` files, `reactor-skill-kit-<version>.zip` and `Reactor.VsExtension.vsix`. The
-> VSIX is built in a separate `vsix` job in the Visual Studio 2026 image, because it needs desktop
-> MSBuild. This follows the pattern `microsoft/winappCli` uses. The sections
-> below are kept as the original design record.
+> (`build/pipelines/OneBranch.Official.Reactor.yml`) signs the packages and pushes them to
+> nuget.org behind an approval gate. After that run succeeds, a maintainer runs
+> `tools/Publish-GitHubRelease.ps1`, which downloads the run's signed `.nupkg` files,
+> `reactor-skill-kit-<version>.zip` and `Reactor.VsExtension.vsix`, verifies their signatures,
+> and creates the GitHub Release with them. The VSIX is built in a separate `vsix` job in the
+> Visual Studio 2026 image, because it needs desktop MSBuild. The pipeline can't create the
+> release itself, because the microsoft org caps the GitHub tokens a service connection would
+> need at 8 days. Like `microsoft/winappCli`, only signed pipeline output is attached. The
+> sections below are kept as the original design record.
 
 ---
 

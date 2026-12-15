@@ -1227,8 +1227,8 @@ of the Reactor packages (handled by the existing release pipeline in
 `.github/workflows/release.yml`; the VSIX is added as a fourth asset
 alongside the existing three NuGet/zip outputs).
 
-> **Update (2026-12):** GitHub Releases are now created by the OneBranch
-> official pipeline and carry only files it signed (see
+> **Update (2026-12):** GitHub Releases now carry only files the OneBranch
+> official pipeline signed, attached by `tools/Publish-GitHubRelease.ps1` (see
 > [022's amendment](022-packaging-and-distribution.md)). `release.yml` no
 > longer attaches anything. The VSIX is the fourth asset again: the
 > pipeline's `vsix` job builds it with Visual Studio 2026 desktop MSBuild

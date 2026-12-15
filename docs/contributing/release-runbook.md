@@ -6,12 +6,13 @@ This runbook describes how to prepare and trigger a public Microsoft.UI.Reactor 
 
 Releases are **tag-driven**, but pushing a tag only *starts* the pipelines — it does **not** publish to NuGet.org. The two steps people most often miss (the approval gate and the two-person rule) are called out below.
 
-1. **Pre-flight** — pick the next `v0.1.0-preview.N` and confirm the tag, GitHub release, and the four NuGet packages don't already exist (`git tag --list`, `gh release view`, NuGet.org). The OneBranch official pipeline needs its `github-service-connection` GitHub service connection to create the release (see the comment above its `GitHubRelease@1` step).
+1. **Pre-flight** — pick the next `v0.1.0-preview.N` and confirm the tag, GitHub release, and the four NuGet packages don't already exist (`git tag --list`, `gh release view`, NuGet.org). Make sure whoever will run step 5 has the [GitHub release prerequisites](#create-the-github-release).
 2. **Prep PR (bump one property + recompile docs)** — bump `<ReactorPublicVersion>` in the root `Directory.Build.props` to the version you're about to tag, run `dotnet run --project tools/Reactor.DocPipeline -- compile --skip-screenshots --skip-diagrams`, and commit the regenerated `docs/guide` pages. That single property is the source of truth: the guide's `{{reactorVersion}}` token and the template's `MicrosoftUIReactorVersion` fallback both derive from it, and `README.md` is version-agnostic (no sweep needed). CI's docs freshness gate fails the PR if you bump the property without recompiling. Run the [VSIX manual checklist](../../src/vs-reactor/TESTING.md) on the VSIX from that PR's `Package` workflow artifact and attach the results to the PR. Land a PR, merge to `main`.
 3. **Tag `main`** — `git checkout main && git pull`, then `git tag -a v<version> -m "Release <version>"` and `git push origin v<version>`. This starts the GitHub `Package` workflow and the OneBranch official pipeline, and publishes the versioned docs site (see [Versioned documentation site](#versioned-documentation-site)).
-4. **Publish (gated)** — the tag push does **not** publish to NuGet.org. Approve the OneBranch `Production_PublishNuGet` stage, then verify the packages appear on NuGet.org. The same job then creates the GitHub release with the signed packages, skill kit and VSIX attached.
-5. **Two-person rule** — the publish approver **must be a different person than whoever pushed the tag** (a self-approval is rejected by the compliance gate). Line up a second approver *before* you tag.
-6. **Smoke-test** — scaffold from the published template and restore against NuGet.org.
+4. **Publish to NuGet.org (gated)** — the tag push does **not** publish to NuGet.org. Approve the OneBranch `Production_PublishNuGet` stage, wait for the run to succeed, then verify the packages appear on NuGet.org.
+5. **Create the GitHub release** — nothing creates it automatically. Once the OneBranch run has succeeded, run `pwsh tools/Publish-GitHubRelease.ps1 -Tag v<version>`. It creates a **draft** release from that run's signed files. Check the draft, then publish it (see [Create the GitHub release](#create-the-github-release)).
+6. **Two-person rule** — the publish approver in step 4 **must be a different person than whoever pushed the tag** (a self-approval is rejected by the compliance gate). Line up a second approver *before* you tag.
+7. **Smoke-test** — scaffold from the published template and restore against NuGet.org.
 
 Each step is expanded in the sections below.
 
@@ -37,7 +38,7 @@ the public NuGet.org approval gate below.
 
 ## Release model
 
-Reactor versions are tag-driven. A tag named `v0.1.0-preview.3` makes MinVer resolve package version `0.1.0-preview.3` for that exact commit. The tag push starts the GitHub packaging workflow and the OneBranch official pipeline; the OneBranch NuGet publish stage is approval-gated. The GitHub `Package` workflow only validates the build: its output is unsigned, so it never creates the GitHub release. The OneBranch pipeline creates it after the NuGet publish and attaches the files it signed.
+Reactor versions are tag-driven. A tag named `v0.1.0-preview.3` makes MinVer resolve package version `0.1.0-preview.3` for that exact commit. The tag push starts the GitHub packaging workflow and the OneBranch official pipeline; the OneBranch NuGet publish stage is approval-gated. The GitHub `Package` workflow only validates the build: its output is unsigned, so it never creates the GitHub release. The OneBranch pipeline doesn't create it either, because the microsoft org caps the GitHub tokens it would need at 8 days. A maintainer creates it with `tools/Publish-GitHubRelease.ps1`, which takes only the files the OneBranch run signed.
 
 Prepare release content in a PR before tagging. Do not create the release tag first if docs need to point at the new version; otherwise the release assets are built from a commit whose docs still name the previous version. (The template's framework reference is auto-stamped at pack time, so it no longer needs a pre-tag bump — see [Prepare the release PR](#prepare-the-release-pr).)
 
@@ -167,18 +168,55 @@ Tagging the merge commit ensures the generated packages, template defaults, docs
 
 After pushing the tag:
 
-1. Confirm the GitHub `Package` workflow runs for the tag. It validates the tagged build and does not create the GitHub release.
-2. Confirm the OneBranch official pipeline starts for the tag.
+1. Confirm the GitHub `Package` workflow runs for the tag. It validates the tagged build and does **not** create the GitHub release. Don't wait for a release to appear on its own; step 6 creates it.
+2. Confirm the OneBranch official pipeline starts for the tag. Find its run: pipeline 1181 in `github-private/microsoft`, branch `refs/tags/v<version>`, for example with `az pipelines runs list --org https://dev.azure.com/github-private --project microsoft --pipeline-ids 1181 --branch refs/tags/v<version>`.
 3. Confirm the `Publish docs` workflow runs for the tag and that the new version is selectable at <https://microsoft.github.io/microsoft-ui-reactor/> (see [Versioned documentation site](#versioned-documentation-site)). The tag run publishes the version to `gh-pages` but does not deploy it: its `handoff` job dispatches `Publish docs` on `main`, and that run deploys and verifies (see [Why a release tag hands its deployment to main](#why-a-release-tag-hands-its-deployment-to-main)). Follow the link in the tag run's `handoff` summary and check the dispatched run's jobs:
    - a red `handoff` on the tag run means the dispatch was refused, or the dispatched run ended before it could deploy (the annotation says which). `gh-pages` is already correct, so dispatch `Publish docs` on `main` by hand with **handoff_versions** set to the release version, so `verify` also probes its directory;
    - a green `publish` beside a red `deploy` means the environment refused the ref, and the site stays stale even though `gh-pages` is already correct — see [Which refs may deploy](#which-refs-may-deploy);
    - a green `deploy` beside a red `verify` means the deployment reported success but the live site did not confirm it. Read the annotation before concluding anything: `…is not serving the artifact this run published` means the deployment was stranded, while `Could not read … at all` means no probe reached known-good content and the run says nothing either way. The two call for different responses — see [Why a release tag hands its deployment to main](#why-a-release-tag-hands-its-deployment-to-main).
-4. Approve the `Production_PublishNuGet` stage when ready to publish to NuGet.org.
-5. Verify the packages appear on NuGet.org.
-6. Confirm the `Create GitHub Release (signed assets)` step in that job created the GitHub release for the tag, with the three signed `.nupkg` files, `reactor-skill-kit-<version>.zip` and `Reactor.VsExtension.vsix` attached. If it failed partway, delete the partial release and re-run the job; the NuGet push skips packages already on the feed. A new pipeline run on a tag whose release is already complete needs **gitHubReleaseAlreadyExists** checked, or that step fails.
+4. When the run reaches `Production_PublishNuGet`, it waits for approval. Report that it's waiting and who can approve it (not the person who pushed the tag, see the two-person rule below), then approve it when ready to publish to NuGet.org.
+5. Wait for the OneBranch run to finish with result `succeeded`, then verify the packages appear on NuGet.org. If the run fails, stop and report the failing stage. Don't create the GitHub release from a failed or partial run.
+6. Create the GitHub release as described in [Create the GitHub release](#create-the-github-release).
 7. Install the released template package or a locally packed template and create a smoke app that restores against NuGet.org.
 
 > **Two-person rule (submitter ≠ approver).** Publishing passes through two distinct gates, not one: the ADO Environment approval *and* the OneBranch ApprovalService / ServiceTree compliance check. The OneBranch approver **must be a different person than whoever pushed the release tag** — a self-approval by the tag pusher will be rejected by the compliance gate (and has bitten past release cycles). Line up a second approver before tagging so the publish is not blocked.
+
+## Create the GitHub release
+
+GitHub releases carry only files the OneBranch official pipeline built and signed. Neither the GitHub `Package` workflow nor the OneBranch pipeline creates the release, so a maintainer, or an agent working for one, runs `tools/Publish-GitHubRelease.ps1` after the tag's OneBranch run has **succeeded**.
+
+Prerequisites, on Windows:
+
+- PowerShell 7 (`pwsh`) and the .NET SDK from `global.json` (for `dotnet nuget verify`).
+- Windows PowerShell (`powershell.exe`, built into Windows), which checks the VSIX package signature.
+- `az login` with an account that can read builds in `github-private/microsoft`.
+- `gh auth login` as someone with write access to `microsoft/microsoft-ui-reactor`.
+
+Steps:
+
+1. Optionally check everything first without creating anything:
+
+   ```powershell
+   pwsh tools/Publish-GitHubRelease.ps1 -Tag v<version> -WhatIf
+   ```
+
+2. Create the draft release:
+
+   ```powershell
+   pwsh tools/Publish-GitHubRelease.ps1 -Tag v<version>
+   ```
+
+   The script finds the latest succeeded run of pipeline 1181 for the tag (pass `-BuildId` to pick one) and refuses a run that didn't build the tag's commit. It downloads `drop_build_main` and `drop_build_vsix` and stops if any file isn't Microsoft-signed: the NuGet signature on each `.nupkg`, the package signature on the `.vsix` (its certificate must chain to a trusted root), and Authenticode on every `.dll`/`.exe` in the packages, the skill kit and the VSIX and on the kit's PowerShell scripts. It then creates a draft prerelease with the notes from `tools/release-notes.template.md` plus GitHub's generated list of changes.
+
+3. Check the draft on GitHub. It should have `Microsoft.UI.Reactor`, `Microsoft.UI.Reactor.Advanced` and `Microsoft.UI.Reactor.Devtools` `.nupkg` files, `reactor-skill-kit-<version>.zip` and `Reactor.VsExtension.vsix`, no `.snupkg` files, and notes that render.
+
+4. **Ask the release owner before publishing it.** Once they confirm, publish it:
+
+   ```powershell
+   gh release edit v<version> --repo microsoft/microsoft-ui-reactor --draft=false
+   ```
+
+If the script fails after creating the draft, delete the draft (`gh release delete v<version> --repo microsoft/microsoft-ui-reactor --yes`, which keeps the tag) and run it again.
 
 ## Versioned documentation site
 

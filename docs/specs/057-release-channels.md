@@ -346,13 +346,10 @@ minutes or hours later still publishes the exact bits signed at tag time.
 > _not_ the fixed release-ring set (`ob_release_environment: Production` carries that).
 > Provision a nuget.org NuGet **service connection** holding the API key and reference it as
 > `publishFeedCredentials` — the key is _not_ passed as a YAML/secret env var.
-> The same job then creates the GitHub release with `GitHubRelease@1`, which needs a GitHub
-> service connection named `github-service-connection`, authorized for this pipeline only and
-> authenticated with a classic personal access token that has only the `public_repo` scope,
-> SSO-authorized for the microsoft org and rotated every 90 days. The org caps fine-grained PATs
-> at 8 days. `public_repo` grants write access to every public repo the token owner can push to,
-> so the connection is authorized for the Official pipeline only. `GitHubRelease@1` only accepts
-> PAT, OAuth or Token connections, so a GitHub App connection won't work.
+> The pipeline doesn't create the GitHub release: a GitHub service connection would need a
+> personal access token, and the microsoft org caps those at 8 days. After the run succeeds, a
+> maintainer runs `tools/Publish-GitHubRelease.ps1` with their own `az` and `gh` logins. It
+> attaches only that run's signed, verified files (see the release runbook).
 > Surface the resolved version in the stage/run display name so the approver can
 > eyeball it before clicking.
 
@@ -492,9 +489,8 @@ materializes.
    `ob_release_environment: Production`) that consumes the artifact via
    `templateContext.inputs` and pushes with `NuGetCommand@2` (§8.3).
 3. Provision the portal-side prerequisites: the `microsoft-ui-reactor-release` ADO
-   Environment with a OneBranch Approver Group check, a nuget.org NuGet
-   **service connection** referenced as `publishFeedCredentials`, and the
-   `github-service-connection` GitHub service connection the release step uses.
+   Environment with a OneBranch Approver Group check, and a nuget.org NuGet
+   **service connection** referenced as `publishFeedCredentials`.
 
 After this, cutting a public release is: push a `vX.Y.Z` (stable) or
 `vX.Y.Z-preview.N` (preview) tag, then approve the pending publish. The

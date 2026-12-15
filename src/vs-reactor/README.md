@@ -74,7 +74,8 @@ reviewers, and `ci.yml` runs both test projects. The internal **OneBranch** pipe
 VSIX in a dedicated `vsix` job
 ([`build/pipelines/templates/reactor-vsix-steps.yml`](../../build/pipelines/templates/reactor-vsix-steps.yml))
 in the Visual Studio 2026 container, because the real VSIX needs desktop MSBuild 18. The
-Official pipeline signs it there and attaches it to the GitHub release. The CI pipeline builds it
+Official pipeline signs it there, and `tools/Publish-GitHubRelease.ps1` verifies that signed copy
+and attaches it to the GitHub release. The CI pipeline builds it
 and runs both test projects on every PR.
 
 OneBranch's main job builds the slnx with the dotnet CLI in a VS 2022 container instead, so the

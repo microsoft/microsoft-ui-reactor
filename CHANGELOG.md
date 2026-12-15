@@ -1338,17 +1338,17 @@ Conventions for contributors:
 
 ### Security
 
-- **GitHub Releases now carry the signed build (spec 022 amendment, issue #1865).** The OneBranch
-  official pipeline creates each GitHub Release right after the approved nuget.org publish and
-  attaches the signed `Microsoft.UI.Reactor`, `Advanced` and `Devtools` packages,
-  `reactor-skill-kit-<version>.zip`, whose `mur` binaries and installer script are signed, and
-  `Reactor.VsExtension.vsix`, which is now built in OneBranch with Visual Studio 2026 and has a
-  signed VSIX package and extension assembly. GitHub Actions no longer creates releases: it used a
-  third-party action to attach its own unsigned builds. A tag build now also fails before
-  publishing when its package version, the tag and `<ReactorPublicVersion>` disagree. The
-  OneBranch CI pipeline builds the real VSIX and runs both VSIX test projects on every PR, and the
-  three VSIX projects build inert under Azure DevOps only through the overridable
-  `ReactorVsixInertMode` property (issue #599).
+- **GitHub Releases now carry the signed build (spec 022 amendment, issue #1865).** After the OneBranch
+  official pipeline's approved nuget.org publish, `tools/Publish-GitHubRelease.ps1` creates the
+  GitHub Release from that run's signed `Microsoft.UI.Reactor`, `Advanced` and `Devtools`
+  packages, `reactor-skill-kit-<version>.zip`, whose `mur` binaries and installer script are
+  signed, and `Reactor.VsExtension.vsix`, which is now built in OneBranch with Visual Studio 2026
+  and has a signed VSIX package and extension assembly. The script verifies every signature
+  before attaching anything. GitHub Actions no longer creates releases: it used a third-party
+  action to attach its own unsigned builds. A tag build now also fails before publishing when its
+  package version, the tag and `<ReactorPublicVersion>` disagree. `OneBranch.CI.Reactor.yml`
+  builds the real VSIX and runs both VSIX test projects, and the three VSIX projects build inert
+  under Azure DevOps only through the overridable `ReactorVsixInertMode` property (issue #599).
 
 - **Release builds no longer show render-error details to end users (issue #1291).** Without a
   `RenderErrorHandler`, the built-in render-error fallback and the DataGrid's default
