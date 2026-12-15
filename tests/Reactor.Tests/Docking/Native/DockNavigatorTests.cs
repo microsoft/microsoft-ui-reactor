@@ -24,7 +24,7 @@ public class DockNavigatorTests
     [Fact]
     public void EnumerateLeaves_BareLeaf_ReturnsSelf()
     {
-        var pane = new DockableContent("A", Key: "a");
+        var pane = new Document { Title = "A", Key = "a" };
         var leaves = DockHostKeyboard.EnumerateLeaves(pane);
         Assert.Single(leaves);
         Assert.Same(pane, leaves[0]);
@@ -33,9 +33,9 @@ public class DockNavigatorTests
     [Fact]
     public void EnumerateLeaves_TabGroup_ReturnsAllDocuments()
     {
-        var a = new DockableContent("A", Key: "a");
-        var b = new DockableContent("B", Key: "b");
-        var c = new DockableContent("C", Key: "c");
+        var a = new Document { Title = "A", Key = "a" };
+        var b = new Document { Title = "B", Key = "b" };
+        var c = new Document { Title = "C", Key = "c" };
         var grp = new DockTabGroup(new DockableContent[] { a, b, c });
         var leaves = DockHostKeyboard.EnumerateLeaves(grp);
         Assert.Equal(3, leaves.Count);
@@ -47,10 +47,10 @@ public class DockNavigatorTests
     [Fact]
     public void EnumerateLeaves_Split_DepthFirstLeftToRight()
     {
-        var a = new DockableContent("A", Key: "a");
-        var b = new DockableContent("B", Key: "b");
-        var c = new DockableContent("C", Key: "c");
-        var d = new DockableContent("D", Key: "d");
+        var a = new Document { Title = "A", Key = "a" };
+        var b = new Document { Title = "B", Key = "b" };
+        var c = new Document { Title = "C", Key = "c" };
+        var d = new Document { Title = "D", Key = "d" };
         var layout = new DockSplit(Orientation.Vertical, new DockNode[]
         {
             new DockSplit(Orientation.Horizontal, new DockNode[]
@@ -67,8 +67,8 @@ public class DockNavigatorTests
     [Fact]
     public void IndexOfKey_FoundKey_ReturnsIndex()
     {
-        var a = new DockableContent("A", Key: "a");
-        var b = new DockableContent("B", Key: "b");
+        var a = new Document { Title = "A", Key = "a" };
+        var b = new Document { Title = "B", Key = "b" };
         var leaves = new[] { a, b };
         Assert.Equal(1, DockHostKeyboard.IndexOfKey(leaves, "b"));
     }
@@ -76,7 +76,7 @@ public class DockNavigatorTests
     [Fact]
     public void IndexOfKey_NullKey_ReturnsMinusOne()
     {
-        var a = new DockableContent("A", Key: "a");
+        var a = new Document { Title = "A", Key = "a" };
         var leaves = new[] { a };
         Assert.Equal(-1, DockHostKeyboard.IndexOfKey(leaves, null));
     }
@@ -84,7 +84,7 @@ public class DockNavigatorTests
     [Fact]
     public void IndexOfKey_MissingKey_ReturnsMinusOne()
     {
-        var a = new DockableContent("A", Key: "a");
+        var a = new Document { Title = "A", Key = "a" };
         var leaves = new[] { a };
         Assert.Equal(-1, DockHostKeyboard.IndexOfKey(leaves, "missing"));
     }

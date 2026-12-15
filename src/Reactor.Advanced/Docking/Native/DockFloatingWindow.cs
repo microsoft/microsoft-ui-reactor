@@ -269,7 +269,7 @@ public static class DockFloatingWindow
         // payload categories. A floating window whose panes are all
         // Document → DocumentArea (so the cross-window drop-back into a
         // host's DocumentArea is symmetric on both sides of the drag).
-        // A floating window with ANY ToolWindow / Untyped pane → General;
+        // A floating window with ANY ToolWindow pane → General;
         // strips imply edge attachment which floating windows lack, so
         // we never promote to ToolWindowStrip here. The cull-pass
         // reserved-empty rule (spec §6.5) doesn't apply to floating

@@ -244,7 +244,7 @@ perception was a battery-specific artifact.
   zero-cell variant of the data source) to measure RN's fixed cost;
   delta from the 1,156 MB loaded number is per-content cost. Until
   we have that baseline, the RN row in the memory table is
-  apples-to-bowling-balls vs the C# variants.
+  apples-to-oranges vs the C# variants.
 - True JS-to-pixel mount time. `Avg Mount` is currently a pure-JS
   rAF-after-commit proxy and excludes Fabric work that lands after
   the first rAF. Hook the native side per

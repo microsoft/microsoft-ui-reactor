@@ -145,7 +145,7 @@ public sealed class WindowIconSurfaceAnalyzer : DiagnosticAnalyzer
             SyntaxKind.ImplicitObjectCreationExpression,
             SyntaxKind.WithExpression);
 
-        // `window.Overlay.Icon = …` — the overlay has no constructor an app can call. The
+        // `window.TaskbarItem.Overlay.Icon = …` — the overlay has no constructor an app can call. The
         // coalescing form is registered too: `Icon` is `WindowIcon?`, so `??=` is legal C# and
         // reaches the same setter.
         context.RegisterSyntaxNodeAction(

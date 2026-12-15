@@ -31,7 +31,7 @@ public class OverlappingModifierAnalyzerTests
     [InlineData(@"TextBlock(""t"").Margin(4).Margin(8, 2)", ".Margin(4)", "'.Margin(8, 2)'")]
     [InlineData(@"TextBlock(""t"").Size(1, 2).Width(3).Height(4)", ".Size(1, 2)", "'.Width(3)' and '.Height(4)'")]
     [InlineData(@"TextBlock(""t"").HAlign(HorizontalAlignment.Left).Center()", ".HAlign(HorizontalAlignment.Left)", "'.Center()'")]
-    [InlineData(@"Button(""b"").IsEnabled(false).Disabled()", ".IsEnabled(false)", "'.Disabled()'")]
+    [InlineData(@"Button(""b"").IsEnabled(false).IsEnabled(true)", ".IsEnabled(false)", "'.IsEnabled(true)'")]
     [InlineData(@"Button(""b"").ToolTipPlacement(PlacementMode.Top).WithToolTip(TextBlock(""x""), PlacementMode.Bottom)", ".ToolTipPlacement(PlacementMode.Top)", "'.WithToolTip(..., PlacementMode.Bottom)'")]
     [InlineData(@"Button(""b"").ToolTip(""a"").ToolTip(""b"", PlacementMode.Top)", ".ToolTip(\"a\")", "'.ToolTip(\"b\", PlacementMode.Top)'")]
     [InlineData(@"Button(""b"").Opacity(0.5).OnTapped((s, e) => { }).Opacity(1)", ".Opacity(0.5)", "'.Opacity(1)'")]
@@ -230,7 +230,7 @@ public class OverlappingModifierAnalyzerTests
     {
         var overloads = ElementExtensionsOverloads();
         Assert.Contains(overloads, o => o.Name == "Width" && o.Writes.SetEquals(new[] { "Width" }));    // positive controls:
-        Assert.Contains(overloads, o => o.Name == "Visible" && o.Writes.SetEquals(new[] { "IsVisible" })); // forwarded,
+        Assert.Contains(overloads, o => o.Name == "HorizontalAlignment" && o.Writes.SetEquals(new[] { "HorizontalAlignment" })); // forwarded,
         Assert.Contains(overloads, o => o.Name == "OpacityTransition" && o.Foreign);                       // and foreign
 
         var problems = new List<string>();
@@ -447,7 +447,7 @@ namespace Other
 
     /// <summary>
     /// Every generic <c>X&lt;T&gt;(this T el, …)</c> in the <c>ElementExtensions</c> partials, with the
-    /// modifier fields its body assigns, following forwarders such as <c>.Visible</c> → <c>.IsVisible</c>.
+    /// modifier fields its body assigns, following forwarders such as <c>.HorizontalAlignment</c> → <c>.HAlign</c>.
     /// A write anywhere else on the element (<c>el with { ImplicitTransitions = … }</c>, a theme
     /// binding, an attached value) is foreign.
     /// </summary>

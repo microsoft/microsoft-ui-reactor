@@ -264,6 +264,8 @@ Acceptance table:
 
 Untyped `DockableContent` accepts everywhere for back-compat (P1 callers).
 
+> **Update (#1819):** `DockableContent` is now abstract, so the untyped row no longer exists. Every pane is a `Document` or a `ToolWindow`; panes that used the old positional constructor migrate to `Document`, and saved `"dockableContent"` panes load as documents.
+
 If no group accepts (e.g., document insert into a layout with only `ToolWindowStrip` groups), fall back to today's behavior: append to the leftmost group. Emit a `DockOperationLog` diagnostic noting the fallback.
 
 ### 6.4 Group-targeted `Dock` overload

@@ -75,6 +75,10 @@ public sealed class LocSourceGenerator : IIncrementalGenerator
 
             var (locale, fileName) = ParseFilePath(text.Path);
             if (locale == null || fileName == null) continue;
+            // Reactor.resw translates Reactor's own built-in strings (ReactorStrings), which the
+            // framework reads at runtime. It holds no app keys: no Loc members, no layout vote,
+            // and no missing-key diagnostics, since an app translates as few of them as it likes.
+            if (string.Equals(fileName, ReswParser.ReactorBuiltInNamespace, StringComparison.OrdinalIgnoreCase)) continue;
 
             if (!filesByLocale.TryGetValue(locale, out var localeFiles))
             {

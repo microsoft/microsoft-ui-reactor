@@ -1,8 +1,8 @@
 // Reactor.SignaturesGen — apphost that writes skills/reactor.api.txt by reflecting
 // over the built Microsoft.UI.Reactor.dll and Microsoft.UI.Reactor.Advanced.dll. The index text itself is built by
 // Microsoft.UI.Reactor.ApiIndex.ApiIndexGenerator (in the sibling classlib), so the
-// same generation logic can be driven in-process from xUnit on ARM64 where this
-// apphost crashes. This shell just parses the repo root and writes the two copies.
+// same generation logic can be verified in-process from xUnit. This shell just
+// parses the repo root and writes the two copies.
 //
 // Usage:
 //   dotnet run --project tools/Reactor.SignaturesGen -- <repo-root>

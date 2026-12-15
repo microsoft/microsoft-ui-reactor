@@ -4,30 +4,31 @@ namespace Microsoft.UI.Reactor.Docking;
 //  Spec 045 §2.21 / §8.6 — docking string surface.
 //
 //  Every user-facing string the docking subsystem renders flows through
-//  `DockingStrings.Get(key)`. The default implementation returns the
-//  English string from `DefaultEnglish` below; apps wire up localization
-//  by assigning `DockingStrings.Resolver` to a delegate that consults
-//  their `IntlAccessor` (typically obtained via `UseIntl()` and
-//  captured into a static at app startup).
+//  `DockingStrings.Get(key)`. It consults `DockingStrings.Resolver`, then
+//  resolves the key like any built-in Reactor string (`ReactorStrings`):
+//  the app's `ReactorStrings.Resolver`, then the `Reactor` namespace of the
+//  active `IStringResourceProvider` (`Strings/<locale>/Reactor.resw`), and
+//  finally the English string from `DefaultEnglish` below.
 //
-//  Why a delegate rather than direct `IntlAccessor` use?
+//  Why also a delegate rather than direct `IntlAccessor` use?
 //   • The drop-target overlay + side-strip controls are realized
 //     WinUI `UIElement`s, not Reactor `Component`s. They don't have
 //     `UseIntl()` in scope.
 //   • The same docking subsystem is consumed by tests + tooling
-//     contexts where no `LocaleContext` exists.
-//   • The native docking host has no built-in `.resw` resource — the
+//     contexts where no `LocaleProvider` is mounted.
+//   • The native docking host ships no `.resw` of its own — the
 //     Phase-1 `src/Reactor.Docking.Xaml/Resources/Reactor.Docking.resw`
 //     file was retired with the wrapper assembly at the §2.29 review
-//     gate. The delegate is the only localization route today; apps
-//     plug their `.resw` / catalog into the resolver.
+//     gate. Apps translate through their own `Reactor.resw` or the
+//     resolver.
 // ════════════════════════════════════════════════════════════════════════
 
 /// <summary>
 /// String keys for the docking subsystem. The English defaults below
-/// are the source of truth — apps localize by wiring
-/// <see cref="DockingStrings.Resolver"/> to consult their own catalog
-/// against these key strings.
+/// are the source of truth. Apps localize by adding these keys to
+/// <c>Strings/&lt;locale&gt;/Reactor.resw</c> (see
+/// <see cref="Localization.ReactorStrings"/>) or by wiring
+/// <see cref="DockingStrings.Resolver"/> to their own catalog.
 /// </summary>
 public static class DockingStringKeys
 {
@@ -45,6 +46,18 @@ public static class DockingStringKeys
     public const string DropTargetDockRight = "Docking.DropTarget.DockRight";
     public const string DropTargetDockBottom = "Docking.DropTarget.DockBottom";
     public const string DropTargetHostLandmark = "Docking.DropTarget.HostLandmark";
+    /// <summary>"Dock target". Names a drop target with no specific label.</summary>
+    public const string DropTargetGeneric = "Docking.DropTarget.Generic";
+    /// <summary>"{target} (not allowed)". Names a drop target the dragged pane can't use.</summary>
+    public const string DropTargetNotAllowed = "Docking.DropTarget.NotAllowed";
+    /// <summary>"dock target group". The control type screen readers report for the drop-target overlay.</summary>
+    public const string DropTargetGroupControlType = "Docking.DropTarget.GroupControlType";
+
+    // Splitter between panes.
+    /// <summary>"Resize". The splitter's accessible name.</summary>
+    public const string SplitterName = "Docking.Splitter.Name";
+    /// <summary>"splitter". The control type screen readers report for a splitter.</summary>
+    public const string SplitterControlType = "Docking.Splitter.ControlType";
 
     // Floating window (§2.6).
     public const string FloatingWindowDefaultTitle = "Docking.FloatingWindow.DefaultTitle";
@@ -56,6 +69,8 @@ public static class DockingStringKeys
     public const string NavigatorHeadingDocuments = "Docking.Navigator.Documents";
     public const string NavigatorHeadingToolWindows = "Docking.Navigator.ToolWindows";
     public const string NavigatorHeadingActive = "Docking.Navigator.Active";
+    /// <summary>"(unnamed)". Shown in the navigator for a pane without a title.</summary>
+    public const string NavigatorUnnamed = "Docking.Navigator.Unnamed";
 
     // Per-pane context menu (§2.21).
     public const string MenuClose = "Docking.Menu.Close";
@@ -79,19 +94,19 @@ public static class DockingStringKeys
 }
 
 /// <summary>
-/// Localization router for docking strings. Apps wire this once at
-/// startup (typically in their app-startup code that has access to
-/// the active <c>IntlAccessor</c> via context). When no resolver is
-/// installed, callers get the English default — adequate for
-/// development, English-only deployments, and headless test contexts.
+/// Localization router for docking strings. A key resolves through
+/// <see cref="Resolver"/> when installed, then like every built-in
+/// Reactor string (<see cref="Localization.ReactorStrings"/>): the app's
+/// <c>Strings/&lt;locale&gt;/Reactor.resw</c>, then the English default.
 /// </summary>
 /// <remarks>
 /// Spec 045 §2.21. The contract:
 /// <list type="bullet">
 ///   <item><description><c>Resolver</c> is invoked with the key alone
 ///   (e.g. <c>Docking.DropTarget.Center</c>). It returns the localized
-///   string, or null to fall back to the English default, which
-///   <see cref="Get"/> supplies itself.</description></item>
+///   string, or null to fall back to the app's <c>Reactor.resw</c> and
+///   then the English default, which <see cref="Get"/> supplies
+///   itself.</description></item>
 ///   <item><description>The resolver is called from the UI thread
 ///   during render / hit-test paths — keep it allocation-light and
 ///   side-effect-free.</description></item>
@@ -106,14 +121,15 @@ public static class DockingStrings
     /// <summary>
     /// Optional resolver invoked for every docking string. Returns the
     /// localized string for the given key, or null to fall back to the
-    /// English default.
+    /// app's <c>Reactor.resw</c> and then the English default.
     /// </summary>
     public static Func<string, string?>? Resolver { get; set; }
 
     /// <summary>
     /// Resolves <paramref name="key"/> via <see cref="Resolver"/> when
-    /// installed, else returns the English default associated with
-    /// the key.
+    /// installed, else through <see cref="Localization.ReactorStrings"/>
+    /// (the app's <c>Reactor.resw</c>), else returns the English default
+    /// associated with the key. An unknown key is returned unchanged.
     /// </summary>
     /// <param name="key">A constant from <see cref="DockingStringKeys"/>.</param>
     /// <remarks>
@@ -134,7 +150,9 @@ public static class DockingStrings
             catch { /* see remarks — never propagate a buggy resolver into the host. */ }
         }
         if (!string.IsNullOrEmpty(resolved)) return resolved;
-        return DefaultEnglish(key);
+        var english = DefaultEnglish(key);
+        if (ReferenceEquals(english, key)) return key;
+        return Localization.ReactorStrings.Get(key, english);
     }
 
     /// <summary>
@@ -193,11 +211,17 @@ public static class DockingStrings
         DockingStringKeys.DropTargetDockRight   => "Dock right",
         DockingStringKeys.DropTargetDockBottom  => "Dock bottom",
         DockingStringKeys.DropTargetHostLandmark => "Dock targets",
+        DockingStringKeys.DropTargetGeneric     => "Dock target",
+        DockingStringKeys.DropTargetNotAllowed  => "{target} (not allowed)",
+        DockingStringKeys.DropTargetGroupControlType => "dock target group",
+        DockingStringKeys.SplitterName          => "Resize",
+        DockingStringKeys.SplitterControlType   => "splitter",
         DockingStringKeys.FloatingWindowDefaultTitle => "Floating Window",
         DockingStringKeys.SidePinTooltipPrefix  => "Show {paneTitle}",
         DockingStringKeys.NavigatorHeadingDocuments => "Documents",
         DockingStringKeys.NavigatorHeadingToolWindows => "Tool Windows",
         DockingStringKeys.NavigatorHeadingActive => "Active",
+        DockingStringKeys.NavigatorUnnamed      => "(unnamed)",
         DockingStringKeys.MenuClose             => "Close",
         DockingStringKeys.MenuHide              => "Hide",
         DockingStringKeys.MenuFloat             => "Float",

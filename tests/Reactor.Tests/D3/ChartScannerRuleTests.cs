@@ -37,7 +37,8 @@ public class ChartScannerRuleTests
         bool isTightHitTest = false,
         global::Windows.UI.Color? customFocusColor = null,
         bool isAnnounceEveryFrame = false,
-        D3Color? chartBackground = null)
+        D3Color? chartBackground = null,
+        string? structuralName = null)
     {
         var canvas = new CanvasElement([])
         {
@@ -58,6 +59,7 @@ public class ChartScannerRuleTests
                 CustomFocusColor = customFocusColor,
                 IsAnnounceEveryFrame = isAnnounceEveryFrame,
                 ChartBackground = chartBackground,
+                StructuralName = structuralName,
             });
         }
 
@@ -107,6 +109,27 @@ public class ChartScannerRuleTests
         Assert.Contains(findings, f => f.Id == "A11Y_CHART_001");
     }
 
+    [Fact]
+    public void A11Y_CHART_001_TranslatedPlaceholderName_StillFlagged()
+    {
+        // An untitled chart rendered under a LocaleProvider names its canvas with the translated
+        // "Plot area". The scan runs later, outside that render, so it must recognise the name
+        // from what the chart recorded, not by re-resolving the string in the scan's locale.
+        var canvas = MakeChartCanvas(
+            chartData: DataWithSeries(),
+            automationName: "Zone de tracé",
+            structuralName: "Zone de tracé");
+
+        Assert.Contains(AccessibilityScanner.Scan(VStack(canvas)), f => f.Id == "A11Y_CHART_001");
+    }
+
+    [Fact]
+    public void A11Y_CHART_001_AuthorNameMatchingNoPlaceholder_Passes()
+    {
+        var canvas = MakeChartCanvas(chartData: DataWithSeries(), automationName: "Zone de tracé");
+
+        Assert.DoesNotContain(AccessibilityScanner.Scan(VStack(canvas)), f => f.Id == "A11Y_CHART_001");
+    }
     [Fact]
     public void A11Y_CHART_001_ChartWithTitle_Passes()
     {

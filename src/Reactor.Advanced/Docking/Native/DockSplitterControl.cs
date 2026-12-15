@@ -136,7 +136,7 @@ internal sealed partial class DockSplitterControl : Grid
         // (which moves focus away from us before regular KeyDown runs).
         AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), handledEventsToo: true);
 
-        AutomationProperties.SetName(this, "Resize");
+        AutomationProperties.SetName(this, DockingStrings.Get(DockingStringKeys.SplitterName));
         AutomationProperties.SetAccessibilityView(this, AccessibilityView.Control);
     }
 
@@ -832,6 +832,6 @@ internal sealed partial class DockSplitterControl : Grid
         public DockSplitterAutomationPeer(DockSplitterControl owner) : base(owner) { }
         protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Thumb;
         protected override string GetClassNameCore() => "DockSplitter";
-        protected override string GetLocalizedControlTypeCore() => "splitter";
+        protected override string GetLocalizedControlTypeCore() => DockingStrings.Get(DockingStringKeys.SplitterControlType);
     }
 }

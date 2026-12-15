@@ -204,9 +204,7 @@ public sealed class DockHostModel
 
         // §2.13 — Before* dispatch. The strategy may pin to a side, dock
         // elsewhere, or skip the operation entirely. Subtype-dispatch
-        // routes Document vs ToolWindow to the right interface method;
-        // bare DockableContent (the P1 source-compat shape) bypasses the
-        // strategy (the contract is typed against the §2.8 subclasses).
+        // routes Document vs ToolWindow to the right interface method.
         if (LayoutStrategy is { } strategy)
         {
             bool handled = content switch
