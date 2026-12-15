@@ -336,29 +336,6 @@ public class GlobalReadinessTextTests : IDisposable
     }
 
     [Fact]
-    public async Task Page_Cache_Reloads_An_Evicted_First_Block_In_The_Query_Culture()
-    {
-        var source = new ListDataSource<City>(Cities, c => (RowKey)c.Id);
-        var cache = new DataPageCache<City>(source, blockSize: 2, maxBlocks: 1);
-        var ct = TestContext.Current.CancellationToken;
-
-        var previous = CultureInfo.CurrentCulture;
-        try
-        {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("zh-CN");
-            cache.SetState(new DataRequest { Sort = [new SortDescriptor("Name")], Culture = CultureInfo.CurrentCulture });
-            await cache.GetBlockAsync(0, ct);
-            var block1 = await cache.GetBlockAsync(1, ct); // evicts block 0
-
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
-            var block0 = await cache.GetBlockAsync(0, ct); // refetched after the switch
-
-            Assert.Equal(Pinyin, block0.Items.Concat(block1.Items).Select(c => c.Name));
-        }
-        finally { CultureInfo.CurrentCulture = previous; }
-    }
-
-    [Fact]
     public void Turkish_Dotted_And_Dotless_I_Stay_Distinct()
     {
         var tr = CultureInfo.GetCultureInfo("tr-TR");

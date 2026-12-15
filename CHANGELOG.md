@@ -28,6 +28,18 @@ Conventions for contributors:
 
 ### Added
 
+- **`REACTOR_MOD_004` flags a property modifier that a later declaration replaces (issue #1784).**
+  An Info hint, like `REACTOR_MOD_001`, for dead values such as the `100` in
+  `TextBlock(t).Width(100).Width(50)`. It also covers a shared target, where a flyout or keyed
+  `Memo(key, …)` wrapper applies its modifiers last on the control of the element it wraps:
+  `Flyout(TextBlock(t).Width(100), menu).Width(50)` is 50 (with the update-time precedence fix for
+  the same issue). A call is reported only when everything it sets is replaced, so a
+  `.MarginInlineStart(…)` laid over a `.Margin(…)` isn't, a later `null` replaces nothing, and
+  handlers, `.Ref()`, reference modifiers and `.WithToolTip()`/`.WithFlyout()` content never are.
+  The set of property modifiers comes from the modifier schema, whose fluent names now also list
+  `.HAlign`, `.VAlign`, `.Center`, `.Size` and `.WithBorder`. A code fix removes the dead call. `mur check` mirrors the hint with `OverlappingModifierRule`
+  when a project raises it to a warning, since builds don't print Info diagnostics.
+
 - **`Markdown(...)` renders GitHub alerts (issue #1864).** A block quote whose first line is
   exactly `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` (case-insensitive)
   now renders as a styled alert with an icon, a title and a theme-colored inline-start border,
@@ -201,6 +213,29 @@ Conventions for contributors:
   described in `docs/_pipeline/ai-author-skill.md` (PR #1692).
 
 ### Changed
+
+- **`DataGrid` always pages through `UseDataSource` / `UseInfiniteResource` (spec 020 §11.3,
+  issue #1819).** The hook path that `ReactorFeatureFlags.UseHookBasedPaging` turned on is now the
+  only one, and it does what the old default did: a sort or filter the source can't run
+  server-side (no `ServerSort` or `ServerFilter`) loads the rows in one request, capped by
+  `DataGridState<T>.MaxClientFallbackPageSize`, and sorts or filters them in the grid. Differences
+  you can see:
+  - In that client-side mode, `TotalCount` is the number of rows the grid shows, also when only a
+    sort runs client-side (it was the source's count).
+  - `DataGridState<T>.LoadDataAsync` loads through the same `InfiniteResource<T>`, now exposed as
+    `RowsResource`, and completes once the first page is in. A failed first page throws and shows
+    as `LoadState.Error` on `RowsResource`. It used to throw only while the grid sorted or filtered
+    on its side; a source that pages on the server failed silently into the page cache. A load that
+    a newer one replaces completes instead of waiting for its rows.
+  - Shift-click selects the range without a `visibleOrder` whenever every row is loaded, for example
+    a `ListDataSource` that fits in one page. It used to only for client-side sorted or filtered
+    rows.
+
+- **`UseInfiniteResource` no longer allocates a row array the size of `TotalCount` on every page
+  change (issue #1819).** `InfiniteResource<T>.Items` is now a view over the loaded pages, so a
+  source that reports millions of rows costs no more than the pages it has loaded. A page dropped
+  by `MaxLoadedPages` also releases its `QueryCache` entry, which the cache then evicts after
+  `CacheTime` instead of holding every page the resource loaded.
 
 - **Modifier brushes and font families are compared by value before they're written (spec 067 §6.6,
   §13 Q5).** `.Background()`, `.BorderBrush()`, `.Foreground()` and `.FontFamily()` used to write a
@@ -485,6 +520,22 @@ Conventions for contributors:
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
 
+- **`DataPageCache<T>`, `CacheBlock<T>`, `BlockStatus`, `ReactorFeatureFlags.UseHookBasedPaging`, and
+  `DataGridState<T>.PageCache` and `RowKeyCache` are removed (spec 020 §11.3, issue #1819).** They
+  belonged to the DataGrid paging path that `UseDataSource` replaced. `DataGridState<T>.HookResource`
+  is renamed `RowsResource`, and `SetHookResource` is now internal: only the rendered grid attaches
+  its hook's resource. **Migration:** drop any assignment to `UseHookBasedPaging`. Replace a
+  `DataPageCache<T>` with `UseDataSource(source, request)`, as the "Migrating from a
+  DataPageCache-Style Cache" section of the async resources guide walks through. On a
+  `DataGridState<T>`:
+  - `PageCache.TotalCount` → `TotalCount`, `PageCache.IsLoaded(row)` → `IsItemLoaded(row)`,
+    `PageCache.PeekItem(row)` → `GetItemAt(row)`.
+  - `PageCache.RequestBlock` and `GetBlockAsync` → `EnsureRangeLoaded(first, last)`, with
+    `StateChanged` (or `RowsResource`) to see the rows land. `BlockLoaded` → `StateChanged`.
+  - `PageCache.Invalidate` and `SetState` → `LoadDataAsync()`, which reloads with the current sort,
+    filter and search.
+  - `RowKeyCache[row]` → `GetRowKeyAt(row)`, and `HookResource` → `RowsResource`.
+
 - **Breaking: `DockableContent` is abstract, and its positional constructor is removed (spec 045
   §5.3.1, issue #1819).** Every pane is now a `Document` or a `ToolWindow`, and no other type can
   derive from `DockableContent`. Replace
@@ -665,6 +716,24 @@ Conventions for contributors:
     with no byte order mark that isn't valid UTF-8 (saved in a legacy code page such as GBK) is
     reported as an error, left untouched, and makes the command exit 1, instead of being decoded to
     U+FFFD and written back.
+
+- **`DataGrid` fills in rows that scroll into view after a click or another state change, and shows
+  its error template when the first page fails (issue #1819).** On the `UseDataSource` path, a page
+  arriving after a scroll was skipped by the realized-row refresh once any earlier state change had
+  rendered, leaving placeholders, and a failed first page left a page of placeholder rows instead
+  of the error. An observable source's `DataChanged` raised off the UI thread now reloads on the UI
+  thread.
+
+- **A page whose fetch the source cancels on its own, such as an HTTP timeout, fails instead of
+  staying in flight (issue #1819).** `UseInfiniteResource` treated any cancelled fetch as its own,
+  so the page never loaded, never errored and was never requested again. It now shows as
+  `LoadState.Error`, and `Retry()` or scrolling back to it requests it again. A failed first page
+  also no longer leaves a page of placeholder rows in `InfiniteResource<T>.Items`.
+
+- **`InfiniteResource<T>.Refresh()` keeps the known `TotalCount` while the first page reloads, as
+  documented (issue #1819).** It used to start from an empty list, so a `DataGrid` over an
+  asynchronous observable source showed the loading template on every `DataChanged` and lost its
+  scroll position. The grid now also reloads the rows in view after a refresh.
 
 - **A flyout's `.Background(brush)` or `.BorderBrush(brush)` no longer covers its target's own
   hover brush while the target's record brush changes (issue #1814).** With
