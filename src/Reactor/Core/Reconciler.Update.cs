@@ -512,8 +512,11 @@ public sealed partial class Reconciler
                 foregroundUpdate = ForegroundModifier.PrepareUpdate(entry, control, oldEl, newEl, oldForeground, foreground,
                     refreshesRestoreValues);
             bool hasDeferredRelease = ReferenceEquals(_pendingFlyoutForegroundRelease.Control, control);
+            // Another forwarding decorator that keeps the states defers the release to its target the same way, so
+            // the target releases before its setters, or in its skip, before the decorator's own code continues.
+            bool defersRelease = sharedFlyout || (newEl.InteractionStates is not null && !entry.OwnsControl(newEl));
             UIElement v1Result;
-            if (sharedFlyout && restoresOwnInteractionForeground && !hasDeferredRelease)
+            if (defersRelease && restoresOwnInteractionForeground && !hasDeferredRelease)
                 v1Result = UpdateFlyoutWithDeferredForegroundRelease(entry);
             else
             {

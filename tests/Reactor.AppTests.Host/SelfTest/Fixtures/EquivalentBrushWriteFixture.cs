@@ -16,6 +16,28 @@ internal static class EquivalentBrushWriteFixture
 {
     private sealed record ProbeTextElement(int Version) : Element;
     private sealed record ForwardProbeElement(Element Inner) : Element;
+    private sealed record ForwardDecorator(Element Target, Action? AfterUpdate = null) : Element;
+
+    // A third-party forwarding decorator: it reconciles its target on the same control, then runs its own code.
+    private sealed class ForwardDecoratorHandler : Microsoft.UI.Reactor.Core.V1Protocol.IDecoratorElementHandler<ForwardDecorator>
+    {
+        public UIElement Mount(Microsoft.UI.Reactor.Core.V1Protocol.MountContext ctx, ForwardDecorator element) => ctx.MountChild(element.Target)!;
+        public UIElement Update(Microsoft.UI.Reactor.Core.V1Protocol.UpdateContext ctx, ForwardDecorator oldEl, ForwardDecorator newEl, UIElement control)
+        {
+            var next = ctx.ReconcileChild(oldEl.Target, newEl.Target, control)!;
+            newEl.AfterUpdate?.Invoke();
+            return next;
+        }
+        public Microsoft.UI.Reactor.Core.V1Protocol.V1UnmountDisposition Unmount(Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext ctx,
+            ForwardDecorator? element, UIElement control)
+        {
+            if (element is not null && control is FrameworkElement target)
+                Reconciler.SetElementTag(target, element.Target);
+            ctx.Reconciler.UnmountChild(control);
+            return Microsoft.UI.Reactor.Core.V1Protocol.V1UnmountDisposition.SkipPool;
+        }
+        public Element? GetSourceTarget(ForwardDecorator element) => element.Target;
+    }
     internal sealed class Execution(Harness h) : SelfTestFixtureBase(h)
     {
         public override Task RunAsync()
@@ -411,6 +433,10 @@ internal static class EquivalentBrushWriteFixture
                     red => Flyout(TextBlock("t").Foreground(red).InteractionStates(s => s.PointerOver(foreground: hoverBrush)), TextBlock("f")),
                     (red, setter) => Flyout(TextBlock("t").Foreground(red).InteractionStates(s => s.PointerOver(foreground: hoverBrush)), TextBlock("f"))
                         .InteractionStates(s => s.PointerOver(opacity: 0.9f)).Set(_ => setter()));
+                CheckSetterWins("ForwardingDecorator_",
+                    red => new ForwardDecorator(TextBlock("t").Foreground(red)).InteractionStates(s => s.PointerOver(foreground: hoverBrush)),
+                    (red, setter) => new ForwardDecorator(TextBlock("t").Foreground(red), setter).InteractionStates(s => s.PointerOver(opacity: 0.9f)),
+                    static (reconciler, _) => reconciler.RegisterDecoratorHandler(new ForwardDecoratorHandler()));
             }
             // A forwarding registered type writes an equal but new foreground and withdraws the state's, while the
             // element it forwards to drops its own states and so removes the tracker first: the normal brush
