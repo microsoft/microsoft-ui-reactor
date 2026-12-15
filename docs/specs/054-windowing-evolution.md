@@ -329,10 +329,10 @@ that genuinely want to forbid maximize should set
 `ResizeMode = CanMinimize` (disables the maximize button outright).
 The lock re-engages on the next interactive drag-resize after restore.
 
-**Edge handling.** The algorithm picks the master dimension from the
+**Edge handling.** The algorithm picks the driving dimension from the
 `wParam` of `WM_SIZING`:
 
-| Drag handle | Master | Slave |
+| Drag handle | Driving | Dependent |
 | --- | --- | --- |
 | `WMSZ_LEFT` / `WMSZ_RIGHT` | width | height |
 | `WMSZ_TOP` / `WMSZ_BOTTOM` | height | width |

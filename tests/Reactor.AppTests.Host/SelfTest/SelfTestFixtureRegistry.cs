@@ -733,6 +733,7 @@ internal static class SelfTestFixtureRegistry
         ("PropertyGrid_Array_CustomMetadata_EnumerableAdapter", static harness => new PropertyGridFixtures.Array_CustomMetadata_EnumerableAdapter(harness)),
         // Localization
         ("Localization_LocaleSwitching", static harness => new LocalizationFixtures.LocaleSwitching(harness)),
+        ("Localization_LocaleProviderSwitching", static harness => new LocalizationFixtures.LocaleProviderSwitching(harness)),
         // TypeRegistration mismatch regression
         ("Reconciler_TypeMismatch_UpdateFallback", static harness => new TypeRegistrationMismatchFixtures.UpdateControlTypeMismatch(harness)),
         ("Reconciler_TypeMismatch_UnmountSkip", static harness => new TypeRegistrationMismatchFixtures.UnmountControlTypeMismatch(harness)),
@@ -798,6 +799,7 @@ internal static class SelfTestFixtureRegistry
         ("WrapElementSlot_TabStripHeaderLeavesForeignValue", static harness => new WrapElementSlotFixtures.TabStripHeaderLeavesForeignValue(harness)),
         ("WrapElementSlot_TabStripHeaderRestoresStyleValue", static harness => new WrapElementSlotFixtures.TabStripHeaderRestoresStyleValue(harness)),
         ("InferredSlots_BareSettingsCard", static harness => new InferredSlotFixtures.BareSettingsCard(harness)),
+        ("InferredSlots_StringDefaultIcon", static harness => new InferredSlotFixtures.StringDefaultIconSlot(harness)),
         ("WrapElementSlot_CtorDefaultRestored", static harness => new WrapElementSlotCtorDefaultFixtures.RestoresConstructorDefault(harness)),
         ("WrapElementSlot_CtorDefaultLeavesForeignValue", static harness => new WrapElementSlotCtorDefaultFixtures.LeavesForeignValue(harness)),
         ("WrapElementSlot_CtorDefaultRestoresSetterValue", static harness => new WrapElementSlotCtorDefaultFixtures.RestoresSetterValue(harness)),
@@ -1969,6 +1971,7 @@ internal static class SelfTestFixtureRegistry
         // Spec 054 Phase 6 — TaskbarItem facade.
         ("TaskbarItem_Description_RoundTrip", static harness => new Phase6WindowingFixtures.TaskbarItemDescriptionRoundTrip(harness)),
         ("TaskbarItem_ProgressRegression", static harness => new Phase6WindowingFixtures.TaskbarItemProgressRegression(harness)),
+        ("TaskbarItem_ThumbnailToolbarLifetime", static harness => new Phase6WindowingFixtures.TaskbarItemThumbnailToolbarLifetime(harness)),
         // Spec 054 Phase 7 — title-bar inference, transparent backdrop, picker hooks.
         ("TitleBar_ImplicitExtends", static harness => new Phase7WindowingFixtures.TitleBarImplicitExtends(harness)),
         // Spec 059 — TitleBar drag-region APIs (AutoRefreshDragRegions + IsDragRegion).
@@ -2112,9 +2115,11 @@ internal static class SelfTestFixtureRegistry
         ("NativeDockingTearOff_T04_PressAboveThreshold_TearsOff", static harness => new NativeDockingTearOffFixtures.T04_PressAboveThreshold_TearsOff(harness)),
         ("NativeDockingTearOff_T05_CanMoveFalse_RefusedAtBeginTearOff", static harness => new NativeDockingTearOffFixtures.T05_CanMoveFalse_RefusedAtBeginTearOff(harness)),
         ("NativeDockingTearOff_T06_CanFloatFalse_RefusedAtBeginTearOff", static harness => new NativeDockingTearOffFixtures.T06_CanFloatFalse_RefusedAtBeginTearOff(harness)),
+        ("NativeDockingTearOff_T06b_ContentFloatingCancel_RefusesTearOff", static harness => new NativeDockingTearOffFixtures.T06b_ContentFloatingCancel_RefusesTearOff(harness)),
         ("NativeDockingTearOff_T07_StaleTrackerForceCleaned_NextDragSucceeds", static harness => new NativeDockingTearOffFixtures.T07_StaleTrackerForceCleaned_NextDragSucceeds(harness)),
         ("NativeDockingTearOff_T08_DropOutside_RetainsFloating_EndsSession", static harness => new NativeDockingTearOffFixtures.T08_DropOutside_RetainsFloating_EndsSession(harness)),
         ("NativeDockingTearOff_T08b_ImmediateTearOff_DropOnHostTarget_ReportsMigratedToHost", static harness => new NativeDockingTearOffFixtures.T08b_ImmediateTearOff_DropOnHostTarget_ReportsMigratedToHost(harness)),
+        ("NativeDockingTearOff_T08c_TearOff_FiresFloatingThenFloated", static harness => new NativeDockingTearOffFixtures.T08c_TearOff_FiresFloatingThenFloated(harness)),
         ("NativeDockingTearOff_T09_EscCancel_BehavesLikeDropOutside", static harness => new NativeDockingTearOffFixtures.T09_EscCancel_BehavesLikeDropOutside(harness)),
         ("NativeDockingTearOff_T10_HostUnmount_StopsTracker", static harness => new NativeDockingTearOffFixtures.T10_HostUnmount_StopsTracker(harness)),
         ("NativeDockingTearOff_T11_FloatingTabPress_HidesSource_AndStartsTracker", static harness => new NativeDockingTearOffFixtures.T11_FloatingTabPress_HidesSource_AndStartsTracker(harness)),

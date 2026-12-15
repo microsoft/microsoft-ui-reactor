@@ -105,7 +105,7 @@ internal class ReactorSource_NullRenderDropsStaleFacts(Harness h) : SelfTestFixt
                     control = new Microsoft.UI.Reactor.Hosting.ReactorHostControl();
                     control.Mount(ctx => Root(ctx)!);
                     H.SetContent(new WinUI.Border { Child = control });
-                    // A standalone ReactorHostControl is not ReactorApp.ActiveHost: poll its loop.
+                    // A standalone ReactorHostControl isn't a host Harness.Render() drains: poll its loop.
                     await Harness.WaitFor(() => Title() is not null, maxPasses: 32, perPassMs: 10);
                 },
                 render: async () =>

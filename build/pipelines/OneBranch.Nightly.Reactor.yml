@@ -72,6 +72,7 @@ extends:
           ob_sdl_binskim_break: true
           ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
             ob_symbolsPublishing_enabled: true
+            ob_symbolsPublishing_indexSources: false # portable PDBs use SourceLink; see OneBranch.Official.Reactor.yml
 
         steps:
           - template: /build/pipelines/templates/reactor-build-steps.yml@self

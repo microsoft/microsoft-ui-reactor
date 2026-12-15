@@ -181,24 +181,6 @@ Optional setter for an interface-typed Items property. On mount the engine repla
 public Action<TControl, IList<object>>? SetCollection  // get, init
 ```
 
-## `ItemsHostOptions`
-
-Placeholder for future ItemsHost options (virtualization mode, container template etc.). Phase 1 carries no fields — Phase 3 may add when more handler authors arrive. Retained for source compat with the Phase 1 ItemsHost shape.
-
-```csharp
-public sealed record ItemsHostOptions
-```
-
-Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`.
-
-### Constructors
-
-#### `ItemsHostOptions`
-
-```csharp
-public ItemsHostOptions()
-```
-
 ## `NamedSlot<TElement, TControl>`
 
 One named slot on a [`NamedSlots<TElement, TControl>`](#namedslotstelement-tcontrol) host. [`NamedSlot.Name`](#name_1) is informational; binding is by lambda.
