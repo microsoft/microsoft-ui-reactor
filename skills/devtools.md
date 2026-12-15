@@ -40,7 +40,7 @@ and `winapp ui`: `"<Counter>"`, `"<Counter>/Button"`, `key=t1`, `App.cs:67`.
 | `screenshot`, `windows`, `windows.list`, `windows.activate` | `winapp ui screenshot -a <app>`, `winapp ui list-windows`, `winapp ui focus -w <hwnd>` |
 | `logs` | `winapp devtools logs [--follow]` |
 | `reload` | `winapp run . --devtools on --watch` |
-| `--component`, `components`, `switch`, `windows.open` | `winapp run . --devtools on -- --preview <Name>` — the preview host is in the app, so for now the app must reference `Microsoft.UI.Reactor.Devtools` |
+| `--component`, `components`, `switch`, `windows.open` | `winapp run . --devtools on -- --devtools run <Name>` — the preview host is in the app, so for now the app must reference `Microsoft.UI.Reactor.Devtools` |
 | `--print-config`, `call <tool>` | not carried over: the matching winapp command with `--json` |
 | `windows.close`, `shutdown`, `call docking.*` | no tool equivalent: app behavior — drive the app's UI with `winapp ui` |
 | `DevtoolsMenu(...)`, `UseDevtools()` (removed APIs) | the DevTools overlay toolbar; for app-specific switches, an ordinary menu inside `#if DEBUG` |

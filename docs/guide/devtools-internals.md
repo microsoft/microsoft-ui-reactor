@@ -35,7 +35,7 @@ view.
 | Subsystem | Owner type | Source | Gate |
 |---|---|---|---|
 | Host registration | `ModuleInit` → `ReactorDevtoolsBootstrap.Register` | `src/Reactor.Devtools/ModuleInit.cs` | Package referenced |
-| Launch parsing | `DevtoolsCliParser` | `src/Reactor/Hosting/Devtools/DevtoolsCliParser.cs` | `--devtools run`/`list`, `--preview`, `--preview-list` |
+| Launch parsing | `DevtoolsCliParser` | `src/Reactor/Hosting/Devtools/DevtoolsCliParser.cs` | `--devtools run`/`list` |
 | Preview host | `DevtoolsHost` | `src/Reactor.Devtools/DevtoolsHost.cs` | Build-time `Reactor.DevtoolsSupport` switch |
 | Capture server | `PreviewCaptureServer` | `src/Reactor.Devtools/PreviewCaptureServer.cs` | `--vscode` (implied by `--embed`) + per-launch bearer token |
 | Reference graph | `ReferenceOverlay` | `src/Reactor.Devtools/ReferenceOverlay.cs` | `GET /references` |
@@ -47,7 +47,6 @@ view.
 var options = DevtoolsCliParser.Parse(args);
 
 var error = DevtoolsCliParser.RemovedSubverbMessage(args)
-    ?? (options.PreviewAndDevtoolsConflict ? "pass either --devtools or --preview, not both." : null)
     ?? options.EmbedValidationError;
 if (!string.IsNullOrEmpty(error))
 {
@@ -101,9 +100,8 @@ return true;
 Two signals combine. The build-time signal is the `Reactor.DevtoolsSupport`
 runtime host configuration switch in the app project (`ReactorFeatures.IsDevtoolsSupported`);
 ship a Release binary without it and the package's code is trimmed away. The
-launch-time signal is the command line: `--devtools run [<Component>]` or
-`--preview <Component>` runs the preview host, `--devtools list` /
-`--preview-list` writes the component list and exits. `ReactorApp.Run` parses the
+launch-time signal is the command line: `--devtools run [<Component>]` runs the
+preview host, and `--devtools list` writes the component list and exits. `ReactorApp.Run` parses the
 arguments with `DevtoolsCliParser` before it creates a window. With no devtools
 argument it returns at once and the app starts normally; with one but without the
 switch or the package, it prints how to enable them and exits `2`.
@@ -223,8 +221,8 @@ does not allocate per frame when its flag is off.
 
 ### Previewing a component from a script
 
-Launch the app the way the doc screenshot pipeline does — `--preview <Component>
---vscode` — and read `CAPTURE_PORT` and `CAPTURE_TOKEN` from stdout. Then use
+Launch the app the way the doc screenshot pipeline does — `--devtools run
+<Component> --vscode` — and read `CAPTURE_PORT` and `CAPTURE_TOKEN` from stdout. Then use
 `GET /frame` with the bearer token for a JPEG of the window (the doc pipeline itself
 takes its pixels with winapp's screen capture instead), and
 `POST /preview` with `{"component":"<Name>"}` to switch components without a

@@ -193,7 +193,7 @@ internal static class ModifierSchema
         // ── Visibility (row C) ──
         S("IsVisible", ModifierBucket.Layout, "bool", ModifierFamily.Visibility, ApplyShape.Converted)
             .Converted("ToVisibility")
-            .On(ReceiverRole.Apply, FrameworkElement, "Visibility", UIElement).Fluent("IsVisible", "Visible"),
+            .On(ReceiverRole.Apply, FrameworkElement, "Visibility", UIElement).Fluent("IsVisible"),
 
         // ── Tooltips and flyouts (row F: they mount child elements) ──
         S("RichToolTip", ModifierBucket.Root, ElementType, ModifierFamily.ToolTip, ApplyShape.HandCoded)
@@ -214,7 +214,7 @@ internal static class ModifierSchema
 
         // ── Control state ──
         S("IsEnabled", ModifierBucket.Root, "bool", ModifierFamily.ControlState).On(ReceiverRole.Apply, Control)
-            .Fluent("IsEnabled", "Disabled")
+            .Fluent("IsEnabled")
             .Analyzer(
                 gateOnlyInReconciler: "Control-gated in ApplyModifiers. Mapped with a null ControlGate because WinUI declares IsEnabled on Control only, so a .Set lambda that compiles already qualifies. REACTOR_MOD_003 therefore does not report .IsEnabled(...) — declaring the gate here would be the way to turn that on."),
 
@@ -234,7 +234,7 @@ internal static class ModifierSchema
             .Analyzer(gateOnlyInReconciler: "Reactor-only BiDi logical modifier; folds into the BorderThickness write and inherits its Control/Border/Grid/StackPanel/RelativePanel gate. Not a WinUI property name — same reasoning as PaddingInlineStart. (There is no BorderInlineEnd modifier.)"),
 
         // ── Brushes ──
-        // Hand-coded: the unset arm honours keepRemovedBackground (BorderElement's descriptor).
+        // Hand-coded: the unset arm honours keepRemovedBackground (the Border and Canvas descriptors).
         S("Background", ModifierBucket.Visual, Brush, ModifierFamily.Brush, ApplyShape.HandCoded)
             .Method("ApplyBackgroundAndForegroundModifiers")
             .On(ReceiverRole.Apply | ReceiverRole.Theme, Panel).On(ReceiverRole.Apply | ReceiverRole.Theme, Control)

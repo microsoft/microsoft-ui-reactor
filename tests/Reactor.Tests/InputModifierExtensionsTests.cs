@@ -247,12 +247,12 @@ public class InputModifierExtensionsTests
     }
 
     [Fact]
-    public void AccessKeyDisplayRequested_ZeroArg_WiresHandler()
+    public void OnAccessKeyDisplayRequested_ZeroArg_WiresHandler()
     {
-#pragma warning disable CS0618 // intentional coverage of obsolete bridge
-        var el = TextBlock("x").AccessKeyDisplayRequested(() => { });
-#pragma warning restore CS0618
-        Assert.NotNull(el.Modifiers!.OnAccessKeyDisplayRequested);
+        var called = false;
+        var el = TextBlock("x").OnAccessKeyDisplayRequested(() => called = true);
+        el.Modifiers!.OnAccessKeyDisplayRequested!(null!, null!);
+        Assert.True(called);
     }
 
     [Fact]

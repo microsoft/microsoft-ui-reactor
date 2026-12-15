@@ -413,7 +413,7 @@ normal window. It writes a message like this to standard error and exits with
 code 2:
 
 ```text
-[reactor] The in-app preview host (--devtools run / --preview) is off in this build: it needs the Reactor.DevtoolsSupport switch, which is on in Debug unless ReactorDiagnostics or Reactor.DevtoolsSupport is set to false. Run a Debug build instead, for example `winapp run . --devtools on -- --preview <Name>` (Debug is winapp's default). It also needs the Microsoft.UI.Reactor.Devtools package, referenced for Debug:
+[reactor] The in-app preview host (--devtools run) is off in this build: it needs the Reactor.DevtoolsSupport switch, which is on in Debug unless ReactorDiagnostics or Reactor.DevtoolsSupport is set to false. Run a Debug build instead, for example `winapp run . --devtools on -- --devtools run <Name>` (Debug is winapp's default). It also needs the Microsoft.UI.Reactor.Devtools package, referenced for Debug:
   <PackageReference Include="Microsoft.UI.Reactor.Devtools" Version="0.1.0-preview.18" Condition="'$(Configuration)' == 'Debug'" />
 ```
 

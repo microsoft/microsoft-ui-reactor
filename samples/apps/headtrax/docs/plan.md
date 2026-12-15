@@ -147,14 +147,14 @@ variance in the data itself from random title/dept/location assignment).
 | `service/schema.sql` | **Done** | DDL, indexes, FTS, triggers |
 | `service/package.json` | **Done** | Dependencies declared |
 | `service/generate-data.js` | **Done** | `@faker-js/faker`, batched insert (5K per txn), progress output |
-| `service/server.js` | **Done** | Apollo Server 4, parameterized query builder, column whitelist, camelCase mapping, prepared statements for lookups |
+| `service/server.js` | **Done** | Apollo Server 4, parameterized query builder, column allowlist, camelCase mapping, prepared statements for lookups |
 | `service/.gitignore` | **Done** | Ignores `node_modules/`, `*.db` |
 | `HeadTrax/HeadTrax.csproj` | **Done** | References Reactor + Microsoft.Data.Sqlite |
 | `HeadTrax/Program.cs` | **Done** | Parses `--db` and `--graphql-url` CLI args |
 | `HeadTrax/AppConfig.cs` | **Done** | Static config with defaults |
 | `HeadTrax/App.cs` | **Done** | FlexColumn layout, UseRef-based IDisposable cleanup for data source swaps, UseEffect unmount cleanup |
 | `HeadTrax/Schema/EmployeeSchema.cs` | **Done** | 22 `FieldDescriptor` columns with categories, formatters, widths |
-| `HeadTrax/DataSources/SqliteDataSource.cs` | **Done** | Full `IDataSource` + `IKeyedDataSource`, parameterized SQL, FTS search, column whitelist |
+| `HeadTrax/DataSources/SqliteDataSource.cs` | **Done** | Full `IDataSource` + `IKeyedDataSource`, parameterized SQL, FTS search, column allowlist |
 | `HeadTrax/DataSources/GraphQLDataSource.cs` | **Done** | Full `IDataSource`, builds GraphQL query string, maps camelCase ↔ snake_case, `JsonElement` row parsing |
 | `HeadTrax/Components/Toolbar.cs` | **Done** | ToggleButton pair for data source switching, FlexColumn spacers, `with {}` for flex props |
 | `HeadTrax/Components/EmployeeGrid.cs` | **Done** | FlexColumn layout, `with {}` for flex props, DataGrid call |
@@ -247,10 +247,10 @@ camelCase responses back to snake_case so both providers produce identical
 dictionary keys. This means `EmployeeSchema.cs` and the grid only deal with
 one naming convention.
 
-### Why a column whitelist in SqliteDataSource?
+### Why a column allowlist in SqliteDataSource?
 
 `DataRequest.Sort` and `DataRequest.Filters` contain user-controlled field
-names that get interpolated into SQL. The whitelist in `AllowedColumns`
+names that get interpolated into SQL. The allowlist in `AllowedColumns`
 prevents SQL injection. Column names can't be parameterized in SQLite, so
 validation is the only defense.
 
@@ -319,5 +319,5 @@ stats      → DataStats { totalEmployees, activePct, avgSalary, ... }
 
 `Employee` type includes `manager`, `directReports`, and `directReportCount`
 resolved fields for hierarchy navigation. Sort/filter/search are translated
-to parameterized SQL server-side with the same whitelist approach as the
+to parameterized SQL server-side with the same allowlist approach as the
 C# `SqliteDataSource`.

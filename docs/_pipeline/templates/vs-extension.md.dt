@@ -227,17 +227,14 @@ Run these from the Command Palette:
   **Live** when frames arrive.
 - The **Reactor Preview** output channel shows the app's output.
 
-If the app uses an older Reactor package without devtools, the extension
-starts it again with the old `--preview --vscode` flags.
-
 ## Tips
 
 - Check the **Reactor Preview** output pane or channel first. It shows the
   `dotnet watch` output and the handshake.
 - Restart the preview before you assume the app is broken. The extensions are
   rougher than the framework.
-- For a preview with no editor, run `dotnet run -- --preview <Component>` in the
-  project folder. Use `winapp run . --devtools on -- --preview <Component>` to
+- For a preview with no editor, run `dotnet run -- --devtools run <Component>` in the
+  project folder. Use `winapp run . --devtools on -- --devtools run <Component>` to
   attach the WinUI DevTools too.
 - Both extensions need a Debug build that references the deprecated
   `Microsoft.UI.Reactor.Devtools` package. See

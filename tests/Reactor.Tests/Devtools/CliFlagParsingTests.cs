@@ -14,7 +14,6 @@ public class CliFlagParsingTests
     {
         var opts = DevtoolsCliParser.Parse(["app.exe"]);
         Assert.Null(opts.Subverb);
-        Assert.False(opts.PreviewAndDevtoolsConflict);
     }
 
     // --width/--height let the docs screenshot harness declare the capture size
@@ -308,21 +307,6 @@ public class CliFlagParsingTests
     }
 
     [Fact]
-    public void PreviewAlias_MapsToRun()
-    {
-        var opts = DevtoolsCliParser.Parse(["app.exe", "--preview", "MyComp"]);
-        Assert.Equal(DevtoolsSubverb.Run, opts.Subverb);
-        Assert.Equal("MyComp", opts.ComponentName);
-    }
-
-    [Fact]
-    public void PreviewListAlias_MapsToList()
-    {
-        var opts = DevtoolsCliParser.Parse(["app.exe", "--preview-list"]);
-        Assert.Equal(DevtoolsSubverb.List, opts.Subverb);
-    }
-
-    [Fact]
     public void DevtoolsListLegacyAlias_MapsToList()
     {
         // --devtools-list is the one-step alias used by tools that pre-date the subverb form.
@@ -330,30 +314,16 @@ public class CliFlagParsingTests
         Assert.Equal(DevtoolsSubverb.List, opts.Subverb);
     }
 
-    [Fact]
-    public void BothPreviewAndDevtools_IsConflict()
+    // The pre-rename --preview / --preview-list aliases were removed (issue #1819);
+    // they must no longer start devtools.
+    [Theory]
+    [InlineData("--preview")]
+    [InlineData("--preview-list")]
+    public void RemovedPreviewFlags_DoNotStartDevtools(string flag)
     {
-        var opts = DevtoolsCliParser.Parse(["app.exe", "--preview", "--devtools", "run"]);
-        Assert.True(opts.PreviewAndDevtoolsConflict);
+        var opts = DevtoolsCliParser.Parse(["app.exe", flag]);
+        Assert.Null(opts.Subverb);
     }
-
-    [Fact]
-    public void BothPreviewAndDevtools_WithEmbed_DoesNotHonorEmbed()
-    {
-        var opts = DevtoolsCliParser.Parse(["app.exe", "--preview", "--devtools", "run", "--embed", "--embed-host-pid", "1234"]);
-
-        Assert.True(opts.PreviewAndDevtoolsConflict);
-        Assert.False(opts.EmbedRequested);
-        Assert.Null(opts.EmbedValidationError);
-    }
-
-    [Fact]
-    public void BothPreviewListAndDevtoolsList_IsConflict()
-    {
-        var opts = DevtoolsCliParser.Parse(["app.exe", "--preview-list", "--devtools", "list"]);
-        Assert.True(opts.PreviewAndDevtoolsConflict);
-    }
-
     [Fact]
     public void VsCodeFlag_IsPickedUp()
     {
@@ -576,44 +546,14 @@ public class DevtoolsHostCliTests
         Assert.DoesNotContain("RuntimeHostConfigurationOption", text);
     }
 
-    [Theory]
-    [InlineData(new[] { "app.exe", "--devtools", "on", "--preview", "X" }, "'--devtools on' is a winapp option")]
-    [InlineData(new[] { "app.exe", "--devtools", "run", "--preview", "X" }, "pass either --devtools or --preview, not both.")]
-    public void TryRunDevtoolsForTest_WithPreview_ReportsTheSpecificError_AndExits2(string[] args, string message)
-    {
-        // A removed value wins over the generic --devtools/--preview conflict, and the conflict
-        // itself is an error (exit 2), not a silent exit 0.
-        using var stderr = new StringWriter();
-        var originalError = Console.Error;
-        var originalExitCode = Environment.ExitCode;
-        bool handled;
-        int exitCode;
-        try
-        {
-            Environment.ExitCode = 0;
-            Console.SetError(stderr);
-            handled = ReactorApp.TryRunDevtoolsForTest(args, title: "App", width: 800, height: 600);
-            exitCode = Environment.ExitCode;
-        }
-        finally
-        {
-            Console.SetError(originalError);
-            Environment.ExitCode = originalExitCode;
-        }
-
-        Assert.True(handled);
-        Assert.Equal(2, exitCode);
-        Assert.Contains($"[reactor] {message}", stderr.ToString());
-    }
-
     [Fact]
-    public void AppVerb_WithPreview_IsIgnored_AndThePreviewRuns()
+    public void AppVerb_IsIgnored_AndStartsNoPreview()
     {
-        var opts = DevtoolsCliParser.Parse(["app.exe", "--devtools", "app", "--preview", "Counter"]);
+        var opts = DevtoolsCliParser.Parse(["app.exe", "--devtools", "app", "Counter"]);
 
-        Assert.False(opts.PreviewAndDevtoolsConflict);
-        Assert.Equal(DevtoolsSubverb.Run, opts.Subverb);
-        Assert.Equal("Counter", opts.ComponentName);
+        Assert.Null(opts.Subverb);
+        Assert.Null(opts.ComponentName);
+        Assert.Null(opts.EmbedValidationError);
     }
 
     [Fact]
@@ -737,7 +677,7 @@ public class DevtoolsHostCliTests
         public override Element Render() => Factories.TextBlock("other");
     }
 
-    // Run<T> always passes its own factory. `--preview Other` must mount Other, not T; only T
+    // Run<T> always passes its own factory. `--devtools run Other` must mount Other, not T; only T
     // itself uses Run's factory (and reports Run's mount site).
     [Fact]
     public void PreviewRootFactory_MountsTheNamedComponent_NotRunsRoot()

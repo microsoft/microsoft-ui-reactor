@@ -73,7 +73,7 @@ public class DevtoolsRemovedTests
     public void PreviewRows_PointAtTheInAppPreviewHost(string key)
     {
         var row = Row(key);
-        Assert.StartsWith("winapp run . --devtools on -- --preview <Name>", row.WinappForm);
+        Assert.StartsWith("winapp run . --devtools on -- --devtools run <Name>", row.WinappForm);
         Assert.Contains("Microsoft.UI.Reactor.Devtools package", row.WinappForm);
     }
 
@@ -106,9 +106,9 @@ public class DevtoolsRemovedTests
     [InlineData(new[] { "MyApp.csproj" }, "mur devtools [project]", "winapp run . --devtools on")]
     [InlineData(new[] { "MyApp.csproj", "--mcp-port", "9000" }, "mur devtools --print-config / --mcp-port", "not carried over")]
     [InlineData(new[] { "--print-config" }, "mur devtools --print-config / --mcp-port", "not carried over")]
-    [InlineData(new[] { "--component", "Counter" }, "mur devtools --component <Name>", "winapp run . --devtools on -- --preview <Name>")]
-    [InlineData(new[] { "MyApp.csproj", "--component", "Counter" }, "mur devtools --component <Name>", "--preview <Name>")]
-    [InlineData(new[] { "--component", "Counter", "--mcp-port", "9000" }, "mur devtools --component <Name>", "--preview <Name>")]
+    [InlineData(new[] { "--component", "Counter" }, "mur devtools --component <Name>", "winapp run . --devtools on -- --devtools run <Name>")]
+    [InlineData(new[] { "MyApp.csproj", "--component", "Counter" }, "mur devtools --component <Name>", "--devtools run <Name>")]
+    [InlineData(new[] { "--component", "Counter", "--mcp-port", "9000" }, "mur devtools --component <Name>", "--devtools run <Name>")]
     [InlineData(new[] { "session" }, "mur devtools session list", "winapp devtools list")]
     [InlineData(new[] { "session", "clean", "--dry-run" }, "mur devtools session clean", "not lockfiles")]
     [InlineData(new[] { "tree", "--pretty" }, "mur devtools tree", "winapp devtools inspect")]

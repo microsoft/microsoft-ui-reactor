@@ -447,6 +447,15 @@ is the canonical example of `.HandCodedEvent` — including the
 short-circuit for `IsDisabledFocusable` and the
 `Reconciler.GetElementTag` tag refresh.
 
+A control that takes a Reactor `Command` binds it like `Button(Command)` with
+the public `CommandBindings` helpers: gate the click subscription on
+`CommandBindings.EffectiveCallback(el.OnClick, el.Command)`, have the trampoline
+call `OnClick` when present and otherwise `CommandBindings.Invoke(command)` when
+`command.IsEnabled`, and add `.BindCommand(static e => e.Command)` for the enabled
+state, tooltip, accelerator and access key. Pass `applyDescription: false` when
+the control already shows the description. Wrappers generated with
+`[GenerateReactorWrapper]` emit exactly this for `ButtonBase`-derived controls.
+
 ## Step 5 — Declare a child strategy
 
 `StarMeterElement` is a leaf, so the descriptor declares
@@ -477,7 +486,8 @@ Secondary Element slots can own their teardown through
 that binding automatically. Unmount the owned child while it is still
 parented, then detach it. Property teardown runs before the descriptor's
 own `OnUnmount`; an undeclared generated slot leaves the control's
-constructor default untouched.
+constructor default untouched, and a slot on a dependency property puts
+back the local value it found (such as a constructor default) when it releases.
 
 The standard strategies cover everything in the built-in catalog. The
 `Imperative<TElement, TControl>` escape hatch exists for the case

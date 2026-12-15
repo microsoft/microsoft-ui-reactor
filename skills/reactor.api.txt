@@ -1719,6 +1719,11 @@ Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
 
+### static class CommandBindings
+ControlDescriptor<TElement, TControl>.BindCommand<TElement, TControl>(Func<TElement, Command> getCommand, bool applyDescription = true) → ControlDescriptor<TElement, TControl>
+EffectiveCallback(Delegate userCallback, Command cmd) → Delegate
+Invoke(Command cmd) → void
+
 ### record CommandHostElement
 new(Command[] Commands, Element Child)
 Command[] Commands { get; init; }
@@ -1966,12 +1971,11 @@ Unmount(UnmountContext ctx, TControl control) → void
 Update(UpdateContext ctx, TElement oldEl, TElement newEl, TControl ctrl) → void
 
 ### record DevtoolsCliOptions
-new(DevtoolsSubverb? Subverb, string ComponentName, bool VsCodeMode, int Fps, string ListOutputPath, bool PreviewAndDevtoolsConflict, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
+new(DevtoolsSubverb? Subverb, string ComponentName, bool VsCodeMode, int Fps, string ListOutputPath, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
 DevtoolsSubverb? Subverb { get; init; }
 WindowEmbedStyle EmbedStyle { get; init; }
 bool EmbedAutoEnabledVsCode { get; init; }
 bool EmbedRequested { get; init; }
-bool PreviewAndDevtoolsConflict { get; init; }
 bool VsCodeMode { get; init; }
 double? WindowHeight { get; init; }
 double? WindowWidth { get; init; }
@@ -1982,7 +1986,7 @@ int? EmbedHostPid { get; init; }
 string ComponentName { get; init; }
 string EmbedValidationError { get; init; }
 string ListOutputPath { get; init; }
-Deconstruct(ref DevtoolsSubverb? Subverb, ref string ComponentName, ref bool VsCodeMode, ref int Fps, ref string ListOutputPath, ref bool PreviewAndDevtoolsConflict, ref bool EmbedRequested, ref WindowEmbedStyle EmbedStyle, ref int? EmbedHostPid, ref string EmbedValidationError, ref bool EmbedAutoEnabledVsCode, ref double? WindowWidth, ref double? WindowHeight, ref double? WindowX, ref double? WindowY) → void
+Deconstruct(ref DevtoolsSubverb? Subverb, ref string ComponentName, ref bool VsCodeMode, ref int Fps, ref string ListOutputPath, ref bool EmbedRequested, ref WindowEmbedStyle EmbedStyle, ref int? EmbedHostPid, ref string EmbedValidationError, ref bool EmbedAutoEnabledVsCode, ref double? WindowWidth, ref double? WindowHeight, ref double? WindowX, ref double? WindowY) → void
 Equals(DevtoolsCliOptions other) → bool
 Equals(object obj) → bool
 GetHashCode() → int
@@ -3207,13 +3211,6 @@ Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
 
-### record ItemsHostOptions
-new()
-Equals(ItemsHostOptions other) → bool
-Equals(object obj) → bool
-GetHashCode() → int
-ToString() → string
-
 ### record ItemsRepeaterElement<T>
 new(IReadOnlyList<T> Items, Func<T, string> KeySelector, Func<T, int, Element> ViewBuilder)
 Func<T, int, Element> ViewBuilder { get; init; }
@@ -3810,17 +3807,6 @@ string Key { get; init; }
 string Namespace { get; init; }
 Deconstruct(ref string Namespace, ref string Key) → void
 Equals(MessageKey other) → bool
-Equals(object obj) → bool
-GetHashCode() → int
-ToString() → string
-
-### record ModifiedElement
-new(Element Inner, ElementModifiers WrappedModifiers)
-Element Inner { get; init; }
-ElementModifiers WrappedModifiers { get; init; }
-Deconstruct(ref Element Inner, ref ElementModifiers WrappedModifiers) → void
-Equals(Element other) → bool
-Equals(ModifiedElement other) → bool
 Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
@@ -4751,8 +4737,6 @@ event EventHandler RightClick
 AppWindow AppWindow { get; }
 ReactorHost Host { get; }
 TaskbarItem TaskbarItem { get; }
-TaskbarOverlay Overlay { get; }
-TaskbarProgress Progress { get; }
 ValueTuple<double, double> Position { get; }
 Window NativeWindow { get; }
 WindowKey? Key { get; }
@@ -4767,7 +4751,6 @@ uint Dpi { get; }
 Activate() → void
 BeginDragMove() → void
 CenterOnScreen() → void
-ClearThumbnailToolbar() → void
 Close() → void
 Dispose() → void
 Hide() → void
@@ -4780,7 +4763,6 @@ SetNoActivate(bool noActivate) → void
 SetOpacity(double opacity) → void
 SetPosition(double x, double y) → void
 SetSize(double width, double height) → void
-SetThumbnailToolbar(IReadOnlyList<ThumbnailToolbarButton> buttons) → void
 Show() → void
 Update(WindowSpec next) → void
 event EventHandler Activated

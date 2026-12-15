@@ -15,8 +15,8 @@ public enum DevtoolsSubverb
 }
 
 /// <summary>
-/// Parsed result of a <c>--devtools</c> / <c>--preview</c> invocation.
-/// <see cref="Subverb"/> is <c>null</c> when neither flag is present.
+/// Parsed result of a <c>--devtools</c> invocation.
+/// <see cref="Subverb"/> is <c>null</c> when the command line has no devtools verb, or when its arguments fail validation.
 /// </summary>
 public sealed record DevtoolsCliOptions(
     DevtoolsSubverb? Subverb,
@@ -24,7 +24,6 @@ public sealed record DevtoolsCliOptions(
     bool VsCodeMode,
     int Fps,
     string? ListOutputPath,
-    bool PreviewAndDevtoolsConflict,
     bool EmbedRequested = false,
     WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child,
     int? EmbedHostPid = null,
@@ -46,33 +45,12 @@ internal static class DevtoolsCliParser
     public static DevtoolsCliOptions Parse(string[] args)
     {
         int devtoolsIdx = IndexOf(args, "--devtools");
-        // `--devtools app` is ignored (the runtime prints RemovedAppVerbNotice), so it neither
-        // conflicts with --preview nor starts the preview host.
+        // `--devtools app` is ignored (the runtime prints RemovedAppVerbNotice), so it doesn't
+        // start the preview host.
         if (RemovedAppVerbNotice(args) is not null) devtoolsIdx = -1;
-        int previewIdx = IndexOf(args, "--preview");
-        int previewListIdx = IndexOf(args, "--preview-list");
         int devtoolsListIdx = IndexOf(args, "--devtools-list");
 
-        bool anyDevtools = devtoolsIdx >= 0 || devtoolsListIdx >= 0;
-        bool anyPreview = previewIdx >= 0 || previewListIdx >= 0;
-
-        if (anyDevtools && anyPreview)
-        {
-            return new DevtoolsCliOptions(
-                Subverb: null,
-                ComponentName: null,
-                VsCodeMode: false,
-                Fps: 10,
-                ListOutputPath: null,
-                PreviewAndDevtoolsConflict: true,
-                EmbedRequested: false,
-                EmbedStyle: ParseEmbedStyle(args),
-                EmbedHostPid: ParseEmbedHostPid(args),
-                EmbedValidationError: null,
-                EmbedAutoEnabledVsCode: false);
-        }
-
-        if (!anyDevtools && !anyPreview)
+        if (devtoolsIdx < 0 && devtoolsListIdx < 0)
         {
             bool embedOnlyRequested = args.Contains("--embed");
             return new DevtoolsCliOptions(
@@ -81,7 +59,6 @@ internal static class DevtoolsCliParser
                 VsCodeMode: embedOnlyRequested,
                 Fps: 10,
                 ListOutputPath: null,
-                PreviewAndDevtoolsConflict: false,
                 EmbedRequested: embedOnlyRequested,
                 EmbedStyle: ParseEmbedStyle(args),
                 EmbedHostPid: ParseEmbedHostPid(args),
@@ -96,41 +73,20 @@ internal static class DevtoolsCliParser
                 ComponentName: null,
                 VsCodeMode: false,
                 Fps: 10,
-                ListOutputPath: null,
-                PreviewAndDevtoolsConflict: false);
+                ListOutputPath: null);
         }
 
         DevtoolsSubverb subverb;
-        int anchorIdx;
-        bool viaPreviewFlag;
         int trailingArgStart;
 
         if (devtoolsListIdx >= 0)
         {
             subverb = DevtoolsSubverb.List;
-            anchorIdx = devtoolsListIdx;
-            viaPreviewFlag = false;
             trailingArgStart = devtoolsListIdx + 1;
-        }
-        else if (devtoolsIdx >= 0)
-        {
-            anchorIdx = devtoolsIdx;
-            viaPreviewFlag = false;
-            (subverb, trailingArgStart) = ParseSubverbAfter(args, devtoolsIdx);
-        }
-        else if (previewListIdx >= 0)
-        {
-            subverb = DevtoolsSubverb.List;
-            anchorIdx = previewListIdx;
-            viaPreviewFlag = true;
-            trailingArgStart = previewListIdx + 1;
         }
         else
         {
-            subverb = DevtoolsSubverb.Run;
-            anchorIdx = previewIdx;
-            viaPreviewFlag = true;
-            trailingArgStart = previewIdx + 1;
+            (subverb, trailingArgStart) = ParseSubverbAfter(args, devtoolsIdx);
         }
 
         string? componentName = null;
@@ -160,8 +116,6 @@ internal static class DevtoolsCliParser
         if (fpsIdx >= 0 && fpsIdx + 1 < args.Length && int.TryParse(args[fpsIdx + 1], out var parsedFps))
             fps = Math.Clamp(parsedFps, 1, 30);
 
-        _ = anchorIdx;
-
         // Window size override for a devtools-hosted window. The docs screenshot
         // harness passes these so a doc app's capture size is declared in its
         // doc-manifest.yaml rather than baked into its ReactorApp.Run call — the
@@ -184,7 +138,7 @@ internal static class DevtoolsCliParser
         string? embedValidationError = null;
         if (embedRequested)
         {
-            if (viaPreviewFlag || subverb != DevtoolsSubverb.Run || !IsExplicitDevtoolsRun(args, devtoolsIdx))
+            if (subverb != DevtoolsSubverb.Run || !IsExplicitDevtoolsRun(args, devtoolsIdx))
                 embedValidationError = "--embed requires '--devtools run'";
             else if (IndexOf(args, "--embed-host-pid") is var pidIdx && (pidIdx < 0 || pidIdx + 1 >= args.Length))
                 embedValidationError = "--embed requires --embed-host-pid <pid>";
@@ -198,7 +152,6 @@ internal static class DevtoolsCliParser
             VsCodeMode: vscode,
             Fps: fps,
             ListOutputPath: listOut,
-            PreviewAndDevtoolsConflict: false,
             EmbedRequested: embedRequested,
             EmbedStyle: embedStyle,
             EmbedHostPid: embedHostPid,

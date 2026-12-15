@@ -9,7 +9,7 @@
 > **What stays, and why:** this package — now only the component preview host, the preview
 > capture server and the `--embed` handshake — keeps working, because
 > the **VS Code live preview panel** and the **Visual Studio embedded preview** run on it and winapp
-> has no previewer yet. If you use component previews (`--preview <Name>`) or either editor preview,
+> has no previewer yet. If you use component previews (`--devtools run <Name>`) or either editor preview,
 > keep the package (Debug-only). It goes only once
 > winapp has its own previewer. Builds that reference it outside Debug show
 > warning `REACTOR_DEVTOOLS_001`
@@ -47,13 +47,13 @@
 > | `logs` | `winapp devtools logs [--follow]` |
 > | `reload` | `winapp run . --devtools on --watch` |
 > | References overlay (`call references`) | `winapp devtools get-property <selector>` (References section) |
-> | `--component`, `components`, `switch`, `windows.open` | `winapp run . --devtools on -- --preview <Name>` — the preview host is in this package, so keep it referenced (Debug-only) for that |
+> | `--component`, `components`, `switch`, `windows.open` | `winapp run . --devtools on -- --devtools run <Name>` — the preview host is in this package, so keep it referenced (Debug-only) for that |
 > | VS Code panel, Visual Studio embedded preview | No winapp equivalent yet; they launch the app directly and need this package |
 >
 > Reactor apps work with `winapp devtools` selectors such as `"<Counter>/Button"`, `key=t1`
 > and `App.cs:67`. `mur devtools --help` prints the full mapping.
 
-**Deprecated in-app preview host for [`Microsoft.UI.Reactor`](https://www.nuget.org/packages/Microsoft.UI.Reactor) — kept for component previews (`--preview <Name>`), the VS Code live preview and the Visual Studio embedded preview.**
+**Deprecated in-app preview host for [`Microsoft.UI.Reactor`](https://www.nuget.org/packages/Microsoft.UI.Reactor) — kept for component previews (`--devtools run <Name>`), the VS Code live preview and the Visual Studio embedded preview.**
 
 ## About
 
@@ -82,7 +82,7 @@ The VS Code extension and the Visual Studio extension launch the app themselves
 alongside the WinUI DevTools:
 
 ```shell
-winapp run . --devtools on -- --preview <ComponentName>
+winapp run . --devtools on -- --devtools run <ComponentName>
 ```
 
 or, without winapp, `dotnet run -- --devtools run <ComponentName>`. `--devtools app` has been
@@ -92,7 +92,7 @@ removed: it is ignored with a notice and the app runs normally. `--devtools scre
 ## Security model
 
 1. **Opt in at build time and launch time.** The `Reactor.DevtoolsSupport` switch is the build-time
-   gate; `--devtools run` (or `--preview <Name>`) on the app's command line is the launch-time gate.
+   gate; `--devtools run` (optionally with a component name) on the app's command line is the launch-time gate.
    The capture server starts only when an editor passes `--vscode` (or `--embed`).
 2. **Loopback-only binding.** The capture server's `HttpListener` binds to `http://127.0.0.1:{port}/`
    and is never exposed on a non-loopback adapter.

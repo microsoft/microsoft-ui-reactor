@@ -25,7 +25,7 @@ This document is the high-level threat model for the Microsoft.UI.Reactor framew
 
 Reactor is a managed-only C# framework for building WinUI 3 desktop apps. **It has no production network surface, no privilege boundary, no cross-machine reach, no kernel surface, and no secret handling.** It runs inside the consuming app's process at the consuming app's trust level.
 
-The only socket Reactor's packages ever open is one **opt-in, loopback-only, bearer-token-gated dev-time HTTP server** (`PreviewCaptureServer`, in the deprecated `Microsoft.UI.Reactor.Devtools` package, kept for the VS Code and Visual Studio previews). It is off by default and absent from production builds; a consuming app must reference the package, enable the `Reactor.DevtoolsSupport` switch and be launched with `--preview` / `--devtools run` plus `--vscode` or `--embed` to expose it, it binds to `127.0.0.1` only, and every request is authenticated by a 256-bit per-launch random token. The former in-app MCP server (`DevtoolsMcpServer`, HTTP and stdio) has been removed. The dev CLI (`mur`) is developer-invoked; its outbound calls are `mur figma` (the Figma API) and `mur loc translate` (GitHub Copilot, through the Copilot SDK) (§7.6).
+The only socket Reactor's packages ever open is one **opt-in, loopback-only, bearer-token-gated dev-time HTTP server** (`PreviewCaptureServer`, in the deprecated `Microsoft.UI.Reactor.Devtools` package, kept for the VS Code and Visual Studio previews). It is off by default and absent from production builds; a consuming app must reference the package, enable the `Reactor.DevtoolsSupport` switch and be launched with `--devtools run` plus `--vscode` or `--embed` to expose it, it binds to `127.0.0.1` only, and every request is authenticated by a 256-bit per-launch random token. The former in-app MCP server (`DevtoolsMcpServer`, HTTP and stdio) has been removed. The dev CLI (`mur`) is developer-invoked; its outbound calls are `mur figma` (the Figma API) and `mur loc translate` (GitHub Copilot, through the Copilot SDK) (§7.6).
 
 There is no auto-updater, no telemetry endpoint, no license check, no crypto stored at rest, no key management, and no PKI implementation. `System.Security.Cryptography.RandomNumberGenerator` is used exclusively to generate the per-launch bearer tokens above.
 
@@ -53,8 +53,8 @@ Developer machine
 |  |  |   .Generator    |   | - font/glyph rendering        | |  |
 |  |  +-----------------+   +-------------------------------+ |  |
 |  |          |                                               |  |
-|  |          |  (--preview / --devtools run + --vscode or    |  |
-|  |          |   --embed, opt-in; Devtools package only)     |  |
+|  |          |  (--devtools run + --vscode or --embed,       |  |
+|  |          |   opt-in; Devtools package only)              |  |
 |  |          v                                                |  |
 |  |  +----------------------------------------------------+  |  |
 |  |  | PreviewCaptureServer                               |  |  |
@@ -75,7 +75,7 @@ Developer machine
 Three things to notice:
 
 1. **Microsoft.UI.Reactor.dll runs inside the consuming app's process.** It has no separate process, no service, no daemon.
-2. The dev-time preview capture server and the `mur` CLI are *not* shipped to end users. They are developer-loop tooling; in a production app build the developer simply doesn't pass `--preview` / `--devtools` and the server never instantiates.
+2. The dev-time preview capture server and the `mur` CLI are *not* shipped to end users. They are developer-loop tooling; in a production app build the developer simply doesn't pass `--devtools` and the server never instantiates.
 3. There is no arrow leaving the box. **There is no Reactor process that talks to the network or to another machine.**
 
 ### 4.1 Artifacts produced
@@ -140,7 +140,7 @@ The in-app MCP server, its stdio variant and its per-project lockfile have been 
 ### 7.1 Preview capture server
 
 **File:** `src/Reactor.Devtools/PreviewCaptureServer.cs` (the deprecated `Microsoft.UI.Reactor.Devtools` package)
-**Activation:** opt-in: the app references the package, has the `Reactor.DevtoolsSupport` switch on, and is launched with `--devtools run` / `--preview` plus `--vscode` or `--embed` (the VS Code live preview and the Visual Studio embedded preview do this).
+**Activation:** opt-in: the app references the package, has the `Reactor.DevtoolsSupport` switch on, and is launched with `--devtools run` plus `--vscode` or `--embed` (the VS Code live preview and the Visual Studio embedded preview do this).
 **Surface:** loopback HTTP listener at `http://127.0.0.1:<random port>`.
 
 **Endpoints:**

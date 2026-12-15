@@ -102,8 +102,8 @@ public class CaptureOriginTests
         Assert.Contains("--height 400", args);
         // The devtools verb must survive too, or the app starts as a normal run
         // with no capture server and the harness times out waiting for a port.
-        Assert.Contains("--preview", args);
-        Assert.Contains("--vscode", args);
+        Assert.Contains("-- --devtools run --vscode", args);
+        Assert.DoesNotContain("--preview", args);
         Assert.Contains(@"--project ""C:\docs\_pipeline\apps\getting-started\getting-started.csproj""", args);
         Assert.Contains("-p:Platform=x64", args);
         // No origin requested: the window must be left to OS placement.

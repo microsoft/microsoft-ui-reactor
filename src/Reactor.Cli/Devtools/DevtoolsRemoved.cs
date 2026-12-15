@@ -23,7 +23,7 @@ internal static class DevtoolsRemoved
     internal const string LaunchKey = "(launch)";
     internal const string LaunchEquivalent = "winapp run . --devtools on";
     internal const string WatchEquivalent = "winapp run . --devtools on --watch";
-    internal const string PreviewEquivalent = "winapp run . --devtools on -- --preview <Name>";
+    internal const string PreviewEquivalent = "winapp run . --devtools on -- --devtools run <Name>";
     internal const string ReferencesKey = "references";
     internal const string AgentSkill = "winui-devtools";
 

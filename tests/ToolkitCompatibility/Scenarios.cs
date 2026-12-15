@@ -127,7 +127,7 @@ internal static class Scenarios
         {
         "SettingsCard" => new(
             p => SettingsCardElement.SettingsCard(header: Label(p), description: $"description-{p}",
-                content: Child(p), headerIcon: Icon(FontIcon("\uE701"))).Width(500),
+                content: Child(p), headerIcon: FontIcon("\uE701")).Width(500),
             (c, p) =>
             {
                 var card = (Wct.SettingsCard)c;

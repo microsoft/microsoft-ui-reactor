@@ -94,7 +94,7 @@ doesn't run anything. `mur devtools --help` prints the whole list:
 | `logs` | `winapp devtools logs [--follow]` |
 | `reload` | `winapp run . --devtools on --watch` |
 | References overlay (`call references`) | `winapp devtools get-property <selector>` (References section) |
-| `--component`, `components`, `switch`, `windows.open` | `winapp run . --devtools on -- --preview <Name>` — the preview host lives in the app, so for now the app must reference `Microsoft.UI.Reactor.Devtools` |
+| `--component`, `components`, `switch`, `windows.open` | `winapp run . --devtools on -- --devtools run <Name>` — the preview host lives in the app, so for now the app must reference `Microsoft.UI.Reactor.Devtools` |
 
 ### MCP server
 
@@ -206,7 +206,7 @@ The highlight helps you find renders you did not expect. The
 
 `Microsoft.UI.Reactor.Devtools` still runs the in-app preview host. The
 [Visual Studio and VS Code previews](vs-extension.md) start the app with it, and
-`--preview <Component>` uses it to open one component. It stays until winapp has
+`--devtools run <Component>` uses it to open one component. It stays until winapp has
 its own previewer.
 
 `dotnet new reactor` references it in Debug builds only. If you add it yourself,
@@ -235,7 +235,6 @@ switch to read C# call sites, so the switch is not deprecated.
 |---|---|
 | none | A normal run. |
 | `--devtools run [Component]` | Starts the preview host. With a component name, it opens that component instead of the app's root. `--devtools` with no verb means `run`. |
-| `--preview <Component>` | The same as `--devtools run <Component>`. |
 | `--devtools list [file]` | Prints the names of the app's components and exits. With a file name, it also writes the list to that file. |
 | `--devtools app` | Used to open the dev menu. The app now prints a notice and starts normally. |
 | `--devtools screenshot`, `tree`, `on`, `off`, or `headless` | Prints the winapp command to use and exits with code 2. |

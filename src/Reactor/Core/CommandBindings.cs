@@ -7,17 +7,17 @@ using Microsoft.UI.Xaml.Input;
 namespace Microsoft.UI.Reactor.Core;
 
 /// <summary>
-/// Shared binding helpers for wiring a <see cref="Command"/> into command-capable
-/// WinUI controls (<see cref="ButtonBase"/> derivatives, <see cref="SplitButton"/>, …).
-/// Keeps the per-control factory overloads thin: the factory/modifier wires label +
-/// click and stores the command on the element's typed <c>Command</c> property; the
-/// reconciler applies its Description / Icon / Accelerator / AccessKey / enabled metadata
-/// field-aware through the <see cref="OneWayCommand{TElement,TControl}"/> descriptor entry
-/// (issue #153). Raw <c>.Set(...)</c> setters run after every descriptor prop, so an explicit
-/// <c>.Set(b =&gt; b.AccessKey = "X")</c> overrides command-derived metadata regardless of where
-/// it appears in the fluent chain — the documented "<c>.Set</c> wins / applied last" rule.
+/// Binds a <see cref="Command"/> to a command-capable control the way <c>Button(Command)</c> does.
+/// A click runs the command (<see cref="Invoke"/>) unless the element has its own click callback
+/// (<see cref="EffectiveCallback"/>), and <see cref="BindCommand{TElement,TControl}"/> applies the
+/// command's enabled state and its description, accelerator and access key to the control.
+/// Controls generated with <c>[GenerateReactorWrapper]</c> that derive from <see cref="ButtonBase"/>
+/// use these members, so do hand-written descriptors that want the same behaviour.
+/// <para>Raw <c>.Set(...)</c> setters run after every descriptor entry, so an explicit
+/// <c>.Set(b =&gt; b.AccessKey = "X")</c> overrides the command's metadata wherever it appears in
+/// the fluent chain.</para>
 /// </summary>
-internal static class CommandBindings
+public static class CommandBindings
 {
     /// <summary>
     /// Applies command metadata that is common to every command-capable WinUI control:
@@ -37,10 +37,20 @@ internal static class CommandBindings
     /// disabled button <see cref="Control.IsEnabled"/>=true (reachable via Tab) even when the
     /// bound command is disabled. (issue #133, PR review M1)
     /// </param>
-    internal static void ApplyButtonBaseCommon(Control btn, Command cmd, bool applyIsEnabled = true)
+    /// <param name="applyDescription">
+    /// When false, the command's description is not shown as a tooltip or help text, and no
+    /// label tooltip replaces it: both are cleared. Used when the control already shows the
+    /// description (issue #1793).
+    /// </param>
+    internal static void ApplyButtonBaseCommon(Control btn, Command cmd, bool applyIsEnabled = true, bool applyDescription = true)
     {
         if (applyIsEnabled) btn.IsEnabled = cmd.IsEnabled;
-        if (cmd.Description is not null)
+        if (!applyDescription)
+        {
+            ToolTipService.SetToolTip(btn, null);
+            btn.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
+        }
+        else if (cmd.Description is not null)
         {
             ToolTipService.SetToolTip(btn, cmd.Description);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(btn, cmd.Description);
@@ -89,7 +99,7 @@ internal static class CommandBindings
             // being generated. Callers that want the chord visible set
             // cmd.Description — WinUI shows that as the explicit tooltip and the
             // chord remains discoverable via the keyboard hint overlay.
-            if (cmd.Description is null)
+            if (cmd.Description is null || !applyDescription)
                 btn.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
             else
                 btn.ClearValue(UIElement.KeyboardAcceleratorPlacementModeProperty);
@@ -124,21 +134,31 @@ internal static class CommandBindings
         ToolTipService.SetToolTip(btn, null);
         btn.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
         btn.AccessKey = "";
-        if (_commandAccelerators.TryGetValue(btn, out var prior))
-        {
-            btn.KeyboardAccelerators.Remove(prior);
-            _commandAccelerators.Remove(btn);
-        }
+        RemoveCommandAccelerator(btn);
         btn.ClearValue(UIElement.KeyboardAcceleratorPlacementModeProperty);
     }
 
-    /// <summary>
-    /// Invokes <see cref="Command.Execute"/> or fires-and-forgets
-    /// <see cref="Command.ExecuteAsync"/>. Used by factory overloads that need to
-    /// wire a click handler from a bare <see cref="Command"/>.
-    /// </summary>
-    internal static void Invoke(Command cmd)
+    /// <summary>Removes the accelerator a prior <see cref="Command"/> added to <paramref name="btn"/>,
+    /// if any, leaving every other accelerator alone. Returns whether one was removed.</summary>
+    private static bool RemoveCommandAccelerator(Control btn)
     {
+        if (!_commandAccelerators.TryGetValue(btn, out var prior)) return false;
+        btn.KeyboardAccelerators.Remove(prior);
+        _commandAccelerators.Remove(btn);
+        return true;
+    }
+
+    /// <summary>
+    /// Runs <see cref="Command.Execute"/>, or starts <see cref="Command.ExecuteAsync"/> without
+    /// awaiting it. A command with neither does nothing. This is what a click on
+    /// <c>Button(Command)</c> runs. It does not check <see cref="Command.IsEnabled"/>: a control
+    /// bound with <see cref="BindCommand{TElement,TControl}"/> is disabled while the command can't run.
+    /// </summary>
+    /// <param name="cmd">The command to run.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="cmd"/> is <see langword="null"/>.</exception>
+    public static void Invoke(Command cmd)
+    {
+        ArgumentNullException.ThrowIfNull(cmd);
         if (cmd.Execute is not null) cmd.Execute();
         else if (cmd.ExecuteAsync is not null) _ = cmd.ExecuteAsync();
     }
@@ -159,15 +179,91 @@ internal static class CommandBindings
         cmd is null ? null : (Delegate?)cmd.Execute ?? cmd.ExecuteAsync;
 
     /// <summary>
-    /// The effective click/dispatch callback for a command-capable button element: the explicit
-    /// user callback (<c>OnClick</c> / a toggle handler) when present, otherwise the typed command's
-    /// invokable delegate (<see cref="Invokable"/>). A single shared primitive so an element's
-    /// <c>HasCallbacks</c> and its HandCodedEvent / Controlled subscription gate can never drift —
-    /// both treat a delegate-less command (metadata only, no Execute/ExecuteAsync) as "no callback"
-    /// (issue #637 review M2).
+    /// The callback a click dispatches to: <paramref name="userCallback"/> (an explicit
+    /// <c>OnClick</c> or toggle handler) when present, otherwise the command's
+    /// <see cref="Command.Execute"/> or <see cref="Command.ExecuteAsync"/>, otherwise
+    /// <see langword="null"/>. A command with neither delegate only carries metadata, so it
+    /// counts as no callback. Use it as the event subscription gate next to a click handler that
+    /// calls the user callback when present and <see cref="Invoke"/> otherwise, so the gate and
+    /// the dispatch agree.
     /// </summary>
-    internal static Delegate? EffectiveCallback(Delegate? userCallback, Command? cmd) =>
+    /// <param name="userCallback">The element's own click callback, or <see langword="null"/>.</param>
+    /// <param name="cmd">The element's bound command, or <see langword="null"/>.</param>
+    /// <returns>The delegate a click runs, or <see langword="null"/> when a click does nothing.</returns>
+    public static Delegate? EffectiveCallback(Delegate? userCallback, Command? cmd) =>
         userCallback ?? Invokable(cmd);
+
+    /// <summary>
+    /// Adds a descriptor entry that applies the element's bound <see cref="Command"/> to the control
+    /// with the same semantics as <c>Button(Command)</c> (issue #1793):
+    /// <list type="bullet">
+    /// <item><see cref="Control.IsEnabled"/> is set to <see cref="Command.IsEnabled"/> on mount and
+    /// whenever that value changes. A later <c>.IsEnabled(...)</c> modifier is applied after the
+    /// entry, so like <c>Button(Command)</c> it overrides the command when the modifier is set or
+    /// changes, and removing the modifier resets <c>IsEnabled</c> to its default. Don't combine the
+    /// two: fold extra conditions into <see cref="Command.CanExecute"/>. When the command is
+    /// removed, <c>IsEnabled</c> goes back to the <c>.IsEnabled(...)</c> modifier, or to its default.</item>
+    /// <item>The description becomes the tooltip and UI Automation help text, and the accelerator
+    /// and access key are applied. They are re-applied only when a rendered command field
+    /// changes, and cleared when the command is removed. A control mounted without a command
+    /// keeps its own values.</item>
+    /// </list>
+    /// Click dispatch is not part of this entry: wire the control's click event through
+    /// <see cref="EffectiveCallback"/> and <see cref="Invoke"/>. Because a modifier can leave the
+    /// control enabled, check <see cref="Command.IsEnabled"/> before invoking, as generated
+    /// wrappers do.
+    /// </summary>
+    /// <typeparam name="TElement">The element record type.</typeparam>
+    /// <typeparam name="TControl">The command-capable control type.</typeparam>
+    /// <param name="descriptor">The descriptor to add the entry to.</param>
+    /// <param name="getCommand">Reads the bound command from the element; <see langword="null"/> when none is bound.</param>
+    /// <param name="applyDescription">When <see langword="false"/>, the command's description is not
+    /// applied as a tooltip or help text, and no tooltip is set from the command. Pass
+    /// <see langword="false"/> when the description is already shown on the control, such as a
+    /// <c>SettingsCard</c> description.</param>
+    /// <returns><paramref name="descriptor"/>, for chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="descriptor"/> or <paramref name="getCommand"/> is <see langword="null"/>.</exception>
+    public static global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TElement, TControl> BindCommand<TElement, TControl>(
+        this global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TElement, TControl> descriptor,
+        Func<TElement, Command?> getCommand,
+        bool applyDescription = true)
+        where TElement : Element
+        where TControl : Control, new()
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        ArgumentNullException.ThrowIfNull(getCommand);
+        return descriptor.Imperative(
+            mount: (c, e) =>
+            {
+                if (getCommand(e) is not { } cmd)
+                {
+                    // A pooled control can arrive with a previous element's command accelerator,
+                    // which would otherwise invoke this element's click. Other metadata belongs to
+                    // the control (or the pool reset) and is left alone, except the placement mode
+                    // that accelerator set.
+                    if (RemoveCommandAccelerator(c))
+                        c.ClearValue(UIElement.KeyboardAcceleratorPlacementModeProperty);
+                    return;
+                }
+                c.IsEnabled = cmd.IsEnabled;
+                ApplyButtonBaseCommon(c, cmd, applyIsEnabled: false, applyDescription);
+            },
+            update: (c, o, n) =>
+            {
+                var prev = getCommand(o);
+                var next = getCommand(n);
+                var enabled = next?.IsEnabled;
+                if (enabled != prev?.IsEnabled)
+                {
+                    if (enabled is { } value) c.IsEnabled = value;
+                    else if (n.Modifiers?.IsEnabled is { } modifier) c.IsEnabled = modifier;
+                    else c.ClearValue(Control.IsEnabledProperty);
+                }
+                if (CommandsEqual(prev, next)) return;
+                if (next is not null) ApplyButtonBaseCommon(c, next, applyIsEnabled: false, applyDescription);
+                else ClearButtonCommandMetadata(c);
+            });
+    }
 
     /// <summary>
     /// Registers the typed <see cref="Command"/> descriptor entry shared by every

@@ -48,20 +48,12 @@ public static partial class ReactorApp
         set => Volatile.Write(ref _options, value);
     }
     private static ReactorHost? _activeHost;
-    /// <summary>
-    /// Legacy alias for the host of the first window opened in this process.
-    /// (spec 036 §4.3 / §12.4)
-    /// </summary>
-    [Obsolete("Use ReactorApp.PrimaryWindow.Host or ReactorApp.Windows.")]
-    public static ReactorHost? ActiveHost
-    {
-        get => Volatile.Read(ref _activeHost);
-        internal set => Volatile.Write(ref _activeHost, value);
-    }
 
-    // Internal setter that bypasses the obsolete shim — used by ReactorHost
-    // and the Window primitive. Treated as the single source of truth for the
-    // legacy alias. Phase 4 deletes this once consumers migrate.
+    // The most recently constructed host, repointed to whichever host is rendering for the
+    // duration of its pass and cleared when a host is disposed. Process-wide consumers that
+    // have no host of their own (hot reload, charting activation, devtools) read it. The
+    // public ReactorApp.ActiveHost alias was removed before stable (spec 036 §12.4, issue
+    // #1819); apps use ReactorApp.PrimaryWindow?.Host, ReactorApp.Windows or UseWindow().
     internal static ReactorHost? ActiveHostInternal
     {
         get => Volatile.Read(ref _activeHost);
@@ -453,7 +445,7 @@ public static partial class ReactorApp
         => Volatile.Read(ref _registeredXamlMetadataProviders);
 
     // Session-scoped flag. True iff the process was launched under the in-app
-    // preview host (--devtools run / --preview) and the binary was built with
+    // preview host (--devtools run) and the binary was built with
     // Reactor.DevtoolsSupport enabled. Frozen after startup; it turns source
     // mapping on for that session.
     private static int _devtoolsEnabled;
@@ -1280,7 +1272,7 @@ public static partial class ReactorApp
     }
 
     /// <summary>
-    /// Checks the process command-line for <c>--devtools</c> or <c>--preview</c>.
+    /// Checks the process command-line for <c>--devtools</c>.
     /// If a devtools subverb is selected, launches the in-app preview host (run) or lists components.
     /// With <c>--vscode</c>, starts the capture server for the VS Code preview panel. Devtools
     /// dispatch requires the build-time <c>Reactor.DevtoolsSupport</c> switch.
@@ -1306,7 +1298,6 @@ public static partial class ReactorApp
         var options = DevtoolsCliParser.Parse(args);
 
         var error = DevtoolsCliParser.RemovedSubverbMessage(args)
-            ?? (options.PreviewAndDevtoolsConflict ? "pass either --devtools or --preview, not both." : null)
             ?? options.EmbedValidationError;
         if (!string.IsNullOrEmpty(error))
         {
@@ -1367,8 +1358,8 @@ public static partial class ReactorApp
             // The switch is on by default in Debug, so this branch is a non-Debug build (or an
             // explicit opt-out): lead with the build that works, not with a snippet for this one.
             Console.Error.WriteLine(
-                "[reactor] The in-app preview host (--devtools run / --preview) is off in this build: it needs the Reactor.DevtoolsSupport switch, which is on in Debug unless ReactorDiagnostics or Reactor.DevtoolsSupport is set to false. " +
-                "Run a Debug build instead, for example `winapp run . --devtools on -- --preview <Name>` (Debug is winapp's default). It also needs the Microsoft.UI.Reactor.Devtools package, referenced for Debug:");
+                "[reactor] The in-app preview host (--devtools run) is off in this build: it needs the Reactor.DevtoolsSupport switch, which is on in Debug unless ReactorDiagnostics or Reactor.DevtoolsSupport is set to false. " +
+                "Run a Debug build instead, for example `winapp run . --devtools on -- --devtools run <Name>` (Debug is winapp's default). It also needs the Microsoft.UI.Reactor.Devtools package, referenced for Debug:");
             Console.Error.WriteLine(packageReference);
             Console.Error.WriteLine(
                 "[reactor] To use it in this configuration anyway, build once with -p:ReactorDiagnostics=true and change the reference's Condition to \"'$(Configuration)' == 'Debug' or '$(ReactorDiagnostics)' == 'true'\" (outside Debug the reference warns REACTOR_DEVTOOLS_001). Don't ship a build made that way.");
@@ -1376,14 +1367,14 @@ public static partial class ReactorApp
         else
         {
             Console.Error.WriteLine(
-                "[reactor] The in-app preview host (--devtools run / --preview) needs the Microsoft.UI.Reactor.Devtools package, which this app does not reference. " +
+                "[reactor] The in-app preview host (--devtools run) needs the Microsoft.UI.Reactor.Devtools package, which this app does not reference. " +
                 "Add it at the same version as Microsoft.UI.Reactor, and rebuild:");
             Console.Error.WriteLine(packageReference);
             Console.Error.WriteLine(
                 "[reactor] (The Condition keeps it out of Release. If you build with -p:ReactorDiagnostics=true outside Debug, use Condition=\"'$(Configuration)' == 'Debug' or '$(ReactorDiagnostics)' == 'true'\" instead.)");
         }
         Console.Error.WriteLine(
-            "[reactor] The in-app preview host is deprecated and kept for component previews (--preview <Name>) and the VS Code and Visual Studio previews. To inspect a running app, launch it with `winapp run . --devtools on`; that needs no package.");
+            "[reactor] The in-app preview host is deprecated and kept for component previews (--devtools run <Name>) and the VS Code and Visual Studio previews. To inspect a running app, launch it with `winapp run . --devtools on`; that needs no package.");
     }
 
     /// <summary>

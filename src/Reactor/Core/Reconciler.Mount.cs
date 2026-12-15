@@ -33,16 +33,7 @@ public sealed partial class Reconciler
     // <snippet:mount-phase>
     public UIElement? Mount(Element element, Action requestRerender)
     {
-        var modifierTarget = element;
-        // Unwrap legacy ModifiedElement (backward compat)
         ElementModifiers? modifiers = element.Modifiers;
-        if (element is ModifiedElement mod)
-        {
-            modifiers = mod.WrappedModifiers;
-            if (mod.Inner.Modifiers is not null)
-                modifiers = modifiers.Merge(mod.Inner.Modifiers);
-            element = mod.Inner;
-        }
         // </snippet:mount-phase>
 
         // A direct Mount from outside is an outermost frame for render-error propagation
@@ -332,7 +323,7 @@ public sealed partial class Reconciler
         if (visualLaneRental is not null) ElementPool.SyncOpacityWhenLoaded(visualLaneRental);
         if (control is not null && _modifierMountParent is not null
             && ReferenceEquals(prevReconcilingElement, _modifierMountParent))
-            (_modifierMounts ??= []).Add((control, modifierTarget));
+            (_modifierMounts ??= []).Add((control, element));
         return control;
     }
 

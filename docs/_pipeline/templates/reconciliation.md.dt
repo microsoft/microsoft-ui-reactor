@@ -110,7 +110,7 @@ need to mirror it.
 ```csharp snippet="source:src/Reactor/Core/Reconciler.Mount.cs#mount-phase"
 ```
 
-`Mount` unwraps modifiers, enters the context/theme scopes, and then
+`Mount` reads the element's modifiers, enters the context/theme scopes, and then
 resolves the element through four dispatch arms: per-host `_v1Handlers`,
 per-host `_typeRegistry`, the global `ControlRegistry`, and finally a
 small switch for composition primitives. Built-in and custom WinUI

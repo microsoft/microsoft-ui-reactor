@@ -5,7 +5,7 @@ namespace Microsoft.UI.Reactor.Tests.Devtools;
 /// <summary>
 /// Spec 010: <see cref="ReactorApp.DevtoolsEnabled"/> mirrors into
 /// <c>ReactorSourceMap.Enabled</c>. That mirror is how the in-app preview host
-/// (<c>--devtools run</c> / <c>--preview</c>) turns call-site stamping on, and every other
+/// (<c>--devtools run</c>) turns call-site stamping on, and every other
 /// source-map test sets <c>ReactorSourceMap.Enabled</c> directly, so without these the mirror
 /// could be deleted while the whole source-map suite stayed green.
 ///

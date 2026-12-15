@@ -55,7 +55,7 @@ winapp run samples/TodoApp --devtools on
 ```
 
 Debug builds of the samples also reference the deprecated `Reactor.Devtools`
-project, so `-- --preview <Component>` opens one component. See
+project, so `-- --devtools run <Component>` opens one component. See
 [Devtools](devtools.md).
 
 ## Start here

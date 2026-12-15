@@ -476,7 +476,7 @@ This sharpens the watch-item below: targeted prompts that surface GridSize/TextB
 **Recommend:** **do not declare Phase 3 cleared to ship V1 on this batch alone.** Two follow-ups are load-bearing:
 
 1. **A second 5×N batch with prompts targeted at the Class-A rules.** Inject `GridSize.Auto()`, `GridSize.Pixel(n)`, or `TextBlock(...).Style` patterns into the agent's starting state — current calc + kanban prompts do not surface these. Without rule fires on Class-A, the EC3 batch can't measure what the rules are worth.
-2. **Investigate the kanban-base R1 outlier** before reading the kanban regression as decisive. A 3.4× cost blowout in n=5 dominates the base mean; if R1 is a freak draw, the regression is even worse than it looks (+45–69% depending on exclusion). If R1 is representative of a real long-tail trajectory, base kanban is genuinely more expensive than these numbers suggest and the variant's regression shrinks.
+2. **Investigate the kanban-base R1 outlier** before reading the kanban regression as decisive. A 3.4× cost blowout in n=5 dominates the base mean; if R1 is a fluke draw, the regression is even worse than it looks (+45–69% depending on exclusion). If R1 is representative of a real long-tail trajectory, base kanban is genuinely more expensive than these numbers suggest and the variant's regression shrinks.
 
 **Watch-items carried into Phase 4 / V1 ship review:**
 

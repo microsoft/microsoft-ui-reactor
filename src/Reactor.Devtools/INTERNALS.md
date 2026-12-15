@@ -7,7 +7,7 @@
 > package's MCP server (with its lockfile, call log and `--mcp-*` / `--devtools-log*` flags) and the
 > in-app dev menu (`DevtoolsMenu`, `UseDevtools`) have been **removed**.
 
-This folder implements the `--devtools run` / `--preview` runtime path: `DevtoolsHost` mounts the
+This folder implements the `--devtools run` runtime path: `DevtoolsHost` mounts the
 previewed component, and with `--vscode` (implied by `--embed`) `PreviewCaptureServer` serves
 `/frame`, `/status`, `/focus`, `/components`, `/preview`, `/references` and, in embed mode,
 `/hwnd` and `/embed/*`. `TreeWalker`, `NodeIdBuilder` and `ReferenceOverlay` remain only to build
@@ -21,7 +21,7 @@ hard gates:
 1. **Opt in at build time and launch time.**
    The `Reactor.DevtoolsSupport` feature switch is the build-time capability gate; `ReactorDiagnostics`
    turns it on in Debug only, so Release/AOT builds have no devtools surface at all. `--devtools run`
-   (or `--preview <Name>`) is the launch-time gate, and the capture server starts only with
+   (with an optional component name) is the launch-time gate, and the capture server starts only with
    `--vscode` or `--embed`.
 2. **Loopback-only binding.** The capture server's `HttpListener` binds to
    `http://127.0.0.1:{port}/` and is never exposed on a non-loopback adapter.

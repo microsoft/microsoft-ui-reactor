@@ -38,7 +38,6 @@ public class ReactorFeaturesTests
         Assert.Equal(DevtoolsSubverb.Run, options.Subverb);
         Assert.Equal("Counter", options.ComponentName);
         Assert.True(options.VsCodeMode);
-        Assert.False(options.PreviewAndDevtoolsConflict);
     }
 
     [Fact]
@@ -96,7 +95,7 @@ public class ReactorFeaturesTests
             Assert.True(consumed);
             // Outside Debug, lead with the build that works, and name both requirements at once.
             var text = stderr.ToString();
-            Assert.Contains("winapp run . --devtools on -- --preview <Name>", text);
+            Assert.Contains("winapp run . --devtools on -- --devtools run <Name>", text);
             Assert.Contains("PackageReference Include=\"Microsoft.UI.Reactor.Devtools\"", text);
             Assert.Contains("-p:ReactorDiagnostics=true", text);
             Assert.False(ReactorApp.DevtoolsEnabled);

@@ -12,7 +12,7 @@ public sealed class Spec051DevtoolsPackageE2ETests
     // one-off ReactorDiagnostics opt-in (ReactorApp.EmitDevtoolsNotAvailableMessage).
     private static readonly string[] SwitchOffGuidance =
     [
-        "winapp run . --devtools on -- --preview <Name>",
+        "winapp run . --devtools on -- --devtools run <Name>",
         "PackageReference Include=\"Microsoft.UI.Reactor.Devtools\"",
         "-p:ReactorDiagnostics=true",
     ];

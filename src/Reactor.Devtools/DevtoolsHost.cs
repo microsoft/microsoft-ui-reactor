@@ -211,7 +211,7 @@ internal sealed class DevtoolsHost : IReactorDevtoolsHost
 
     /// <summary>
     /// <c>Run&lt;T&gt;</c>'s call site belongs to <c>T</c>: a preview of another component
-    /// (<c>--preview Other</c>) must not report it as that component's mount site.
+    /// (<c>--devtools run Other</c>) must not report it as that component's mount site.
     /// </summary>
     internal static SourceLocation? PreviewRootMountSite(SourceLocation? runSite, Type? hostRoot, Type previewedType) =>
         hostRoot is not null && previewedType == hostRoot ? runSite : null;
@@ -220,7 +220,7 @@ internal sealed class DevtoolsHost : IReactorDevtoolsHost
     /// The root the preview mounts first: <c>Run&lt;T&gt;</c>'s own factory when the previewed
     /// component is <c>T</c> (the only case that reports <c>Run</c>'s mount site), a new instance
     /// of the previewed type otherwise. <c>Run&lt;T&gt;</c> always passes its factory, so using it
-    /// unconditionally would mount <c>T</c> for <c>--preview &lt;Name&gt;</c> while the window
+    /// unconditionally would mount <c>T</c> for <c>--devtools run &lt;Name&gt;</c> while the window
     /// title said <c>&lt;Name&gt;</c>.
     /// </summary>
     [RequiresUnreferencedCode("Devtools component discovery uses Activator.CreateInstance.")]
