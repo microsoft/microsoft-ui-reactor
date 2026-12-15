@@ -115,8 +115,8 @@ const cases = [
     null, "/latest/"],
 
   ["an old capitalized reference page retries in lowercase (#1731)",
-    `${PAGES}/microsoft-ui-reactor/latest/reference/hooks/Pending?q=1#top`,
-    "/microsoft-ui-reactor/latest/reference/hooks/pending?q=1#top", null],
+    `${PAGES}/microsoft-ui-reactor/latest/reference/hooks/Pending?Q=1#PendingScope`,
+    "/microsoft-ui-reactor/latest/reference/hooks/pending?Q=1#PendingScope", null],
 
   ["a lowercase miss does not retry, so the case fallback cannot loop",
     `${PAGES}/microsoft-ui-reactor/latest/reference/hooks/nope`,

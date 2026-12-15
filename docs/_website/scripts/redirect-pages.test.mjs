@@ -5,9 +5,9 @@ import path from "node:path";
 import { after, describe, test } from "node:test";
 import vm from "node:vm";
 
-import { GET_STARTED, legacyFragmentScript, MOVED_FRAGMENTS } from "./legacy-fragments.mjs";
+import { GET_STARTED, legacyFragmentScript, MOVED_FRAGMENTS, resolveMovedFragments } from "./legacy-fragments.mjs";
 import { keepFragment, keepFragments } from "./redirect-pages.mjs";
-import { headingIds } from "./sync.mjs";
+import { headingIdsAt, listMarkdown, planPlacement, routeFor } from "./sync.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "reactor-docs-redirects-test-"));
 after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -66,7 +66,12 @@ describe("redirect pages", () => {
 
 describe("legacy home-page fragments", () => {
   const BASE = "/microsoft-ui-reactor/latest";
-  const script = legacyFragmentScript((route) => BASE + route);
+  const guide = path.resolve(import.meta.dirname, "..", "..", "guide");
+  const nav = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "..", "nav.json"), "utf8"));
+  const { placements } = planPlacement(nav, listMarkdown(guide));
+  const liveIds = headingIdsAt(guide, placements);
+  const current = resolveMovedFragments(new Set([...placements.values()].map(({ dest }) => routeFor(dest))), liveIds);
+  const script = legacyFragmentScript((route) => BASE + route, current.moved);
 
   // One browser tab: the client router keeps globals and listeners across page swaps.
   const tab = ({ pathname = `${BASE}/`, hash = "", search = "", ids = [] } = {}) => {
@@ -109,28 +114,33 @@ describe("legacy home-page fragments", () => {
     assert.equal(tab({ hash: "#constructor" }).went, `${BASE}/get-started#constructor`);
   });
 
-  test("every moved section's target heading exists on its page", () => {
-    const guide = path.resolve(import.meta.dirname, "..", "..", "guide");
-    const pages = { [GET_STARTED]: "index.md", [`${GET_STARTED}/install`]: "install.md" };
-    for (const [from, { route, id }] of Object.entries(MOVED_FRAGMENTS)) {
-      assert.ok(pages[route], `${from}: no guide page known for ${route}`);
-      if (!id) continue;
-      const lines = fs.readFileSync(path.join(guide, pages[route]), "utf8").replace(/\r\n?/g, "\n").split("\n");
-      const ids = new Set([...headingIds(lines).values()].map((h) => h.id));
-      assert.ok(ids.has(id), `${from}: ${pages[route]} has no #${id} heading`);
-    }
-  });
-
-  test("the old anchors that still exist on /get-started are not in the moved table", () => {
-    const guide = path.resolve(import.meta.dirname, "..", "..", "guide");
-    const lines = fs.readFileSync(path.join(guide, "index.md"), "utf8").replace(/\r\n?/g, "\n").split("\n");
-    const ids = new Set([...headingIds(lines).values()].map((h) => h.id));
+  test("the moved table resolves against this guide and nav.json", () => {
+    assert.deepEqual(current.problems, []);
+    assert.equal(current.moved["minimal-project-setup"], "/get-started/install#minimal-project-setup");
     for (const id of ["how-it-works", "tips", "prefer-rust", "next-steps"]) {
-      assert.ok(ids.has(id), `index.md lost #${id}; add it to MOVED_FRAGMENTS`);
-      assert.ok(!Object.hasOwn(MOVED_FRAGMENTS, id), `#${id} is still on /get-started`);
+      assert.ok(liveIds(GET_STARTED).has(id), `index.md lost #${id}; add it to MOVED_FRAGMENTS`);
+      assert.ok(!Object.hasOwn(current.moved, id), `#${id} is still on /get-started`);
     }
   });
 
+  test("an old tag whose sections are still on /get-started keeps the default forward", () => {
+    const old = new Set([...Object.keys(MOVED_FRAGMENTS), "how-it-works", "tips"]);
+    const { moved, problems } = resolveMovedFragments(new Set([GET_STARTED]), () => old);
+    assert.deepEqual(moved, {});
+    assert.deepEqual(problems, []);
+  });
+
+  test("a moved section whose target page or heading is missing is a problem", () => {
+    const table = {
+      "minimal-project-setup": { route: "/get-started/install", id: "minimal-project-setup" },
+      "why-reactor": { route: GET_STARTED, id: "why-pick-reactor" },
+    };
+    const { moved, problems } = resolveMovedFragments(new Set([GET_STARTED]), () => new Set(), table);
+    assert.deepEqual(moved, {});
+    assert.equal(problems.length, 2);
+    assert.match(problems[0], /#minimal-project-setup moves to \/get-started\/install, which no page lives at/);
+    assert.match(problems[1], /#why-reactor .* has no #why-pick-reactor heading/);
+  });
   test("the home page's own anchors and a bare root stay put", () => {
     assert.equal(tab({ hash: "#guides-title", ids: ["guides-title"] }).went, null);
     assert.equal(tab({ hash: "" }).went, null);
