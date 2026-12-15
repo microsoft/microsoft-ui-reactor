@@ -119,9 +119,10 @@ in your tree will not be recognized.</p>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    };</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
 <p><img src="/microsoft-ui-reactor/main/images/docking/two-pane.png" alt="Two-pane docking layout with a Solution tool on the left and an App.cs editor on the right"></p>
-<p>The leaves of the tree are pane records. Prefer <code>Document</code> for closable
+<p>The leaves of the tree are pane records. Use <code>Document</code> for closable
 editor-like panes and <code>ToolWindow</code> for hideable, side-pinnable tools; both
-derive from the source-compatible <code>DockableContent</code> base. Each pane carries
+derive from the abstract <code>DockableContent</code> base, and every pane is one of
+the two. Each pane carries
 a <code>Title</code> (shown on the tab / floating window), an optional <code>Content</code>
 element subtree, and — importantly — a stable <code>Key</code>.</p>
 <p><strong><code>Key</code> is required for any pane whose state should survive
@@ -157,7 +158,7 @@ records), plus the document/tool leaf specializations:</p>
 </tr>
 <tr>
 <td><code>DockableContent</code></td>
-<td>Base leaf pane kept for older positional-constructor code</td>
+<td>Abstract base of <code>Document</code> and <code>ToolWindow</code>; the type of a tab group’s <code>Documents</code></td>
 </tr>
 </tbody>
 </table></div>
@@ -209,7 +210,7 @@ records), plus the document/tool leaf specializations:</p>
 </tbody>
 </table></div>
 <h2 id="tab-groups"><a class="blume-heading-anchor" href="#tab-groups">Tab Groups</a></h2>
-<p><code>DockTabGroup</code> holds N <code>DockableContent</code> leaves and presents them as
+<p><code>DockTabGroup</code> holds N <code>Document</code> / <code>ToolWindow</code> leaves and presents them as
 tabs. Users reorder by drag; <code>SelectedIndex</code> reports the active tab:</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">class</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> TabGroupDemo</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> : </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Component</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span></span>
@@ -256,8 +257,8 @@ from the native layout.</p>
 <p>Set <code>Role</code> on a <code>DockTabGroup</code> to declare the IDE-class document-vs-tool
 distinction. Three values:</p>
 <ul>
-<li><code>DockGroupRole.General</code> — the default; accepts every category and
-culls when emptied. Pre-spec-046 behavior.</li>
+<li><code>DockGroupRole.General</code> — the default; accepts both documents and tool
+windows and culls when emptied. Pre-spec-046 behavior.</li>
 <li><code>DockGroupRole.DocumentArea</code> — the document well. Preferred target
 for <code>Dock(Center)</code> on <code>Document</code> panes; rejects <code>ToolWindow</code> drops by
 default. Survives empty (no per-group <code>ShowWhenEmpty</code> needed) so the
@@ -457,7 +458,7 @@ moment a user drags the tab — the reconciler can’t tell it’s the
 “same” pane, so it remounts the subtree. Keys can be strings, GUIDs,
 enums, or any equatable domain identifier.</p>
 <p><strong>Build the tree from data, not branches.</strong> Mapping a
-<code>List&lt;DocumentVm&gt;</code> through <code>.Select(d =&gt; new DockableContent(…))</code> is
+<code>List&lt;DocumentVm&gt;</code> through <code>.Select(d =&gt; new Document { Title = … })</code> is
 the idiomatic way to drive open documents. There is no
 <code>DocumentsSource</code> binding API; the closure does the work.</p>
 <p><strong>Register once per host.</strong> <code>DockingNativeInterop.Register</code> is

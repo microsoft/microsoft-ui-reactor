@@ -18942,9 +18942,10 @@ class TwoPaneDemo : Component
 
 ![Two-pane docking layout with a Solution tool on the left and an App.cs editor on the right](/microsoft-ui-reactor/main/images/docking/two-pane.png)
 
-The leaves of the tree are pane records. Prefer `Document` for closable
+The leaves of the tree are pane records. Use `Document` for closable
 editor-like panes and `ToolWindow` for hideable, side-pinnable tools; both
-derive from the source-compatible `DockableContent` base. Each pane carries
+derive from the abstract `DockableContent` base, and every pane is one of
+the two. Each pane carries
 a `Title` (shown on the tab / floating window), an optional `Content`
 element subtree, and — importantly — a stable `Key`.
 
@@ -18963,7 +18964,7 @@ records), plus the document/tool leaf specializations:
 | `DockTabGroup(Documents, TabPosition, CompactTabs, …)` | Presents children as tabs |
 | `Document` | Closable leaf pane for editor/document surfaces; cannot pin by default |
 | `ToolWindow` | Hideable leaf pane for tool surfaces; can auto-hide/pin by default |
-| `DockableContent` | Base leaf pane kept for older positional-constructor code |
+| `DockableContent` | Abstract base of `Document` and `ToolWindow`; the type of a tab group's `Documents` |
 
 `DockManager` itself accepts these props:
 
@@ -18981,7 +18982,7 @@ records), plus the document/tool leaf specializations:
 
 ## Tab Groups [#tab-groups]
 
-`DockTabGroup` holds N `DockableContent` leaves and presents them as
+`DockTabGroup` holds N `Document` / `ToolWindow` leaves and presents them as
 tabs. Users reorder by drag; `SelectedIndex` reports the active tab:
 
 ```csharp
@@ -19035,8 +19036,8 @@ from the native layout.
 Set `Role` on a `DockTabGroup` to declare the IDE-class document-vs-tool
 distinction. Three values:
 
-- `DockGroupRole.General` — the default; accepts every category and
-  culls when emptied. Pre-spec-046 behavior.
+- `DockGroupRole.General` — the default; accepts both documents and tool
+  windows and culls when emptied. Pre-spec-046 behavior.
 - `DockGroupRole.DocumentArea` — the document well. Preferred target
   for `Dock(Center)` on `Document` panes; rejects `ToolWindow` drops by
   default. Survives empty (no per-group `ShowWhenEmpty` needed) so the
@@ -19252,7 +19253,7 @@ moment a user drags the tab — the reconciler can't tell it's the
 enums, or any equatable domain identifier.
 
 **Build the tree from data, not branches.** Mapping a
-`List<DocumentVm>` through `.Select(d => new DockableContent(…))` is
+`List<DocumentVm>` through `.Select(d => new Document { Title = … })` is
 the idiomatic way to drive open documents. There is no
 `DocumentsSource` binding API; the closure does the work.
 
@@ -62942,7 +62943,7 @@ Spec 046 §6.1. The role tag participates in the routing matrix in the internal 
 
 | Name | Value | Description |
 | --- | --- | --- |
-| `General` | `0` | Untyped group. Accepts every [`DockableContent`](#dockablecontent) category; removed from the layout by the post-close cull pass when emptied. |
+| `General` | `0` | Role-neutral group. Accepts both [`Document`](#document) and [`ToolWindow`](#toolwindow) panes; removed from the layout by the post-close cull pass when emptied. |
 | `DocumentArea` | `1` | The document well. Preferred target for [`Document`](#document) inserts via `Dock(Center)`; rejects [`ToolWindow`](#toolwindow) drops by default. Implicitly `ShowWhenEmpty` — survives the post-close cull pass so the well remains a visible drop target after the last document closes. |
 | `ToolWindowStrip` | `2` | An edge strip of tool windows. Rejects [`Document`](#document) drops by default; preferred target for [`ToolWindow`](#toolwindow) inserts. Culled normally when emptied (unlike [`DockGroupRole.DocumentArea`](#values)). |
 
@@ -63032,7 +63033,7 @@ public IReadOnlyList<ToolWindow> TopSide  // get, init
 
 ## `DockNode` [#docknode]
 
-Sealed algebra of nodes that make up a docking layout. Implementations: [`DockSplit`](#docksplit), [`DockTabGroup`](#docktabgroup), [`DockableContent`](#dockablecontent) (with Phase 2 subclasses [`Document`](#document) and [`ToolWindow`](#toolwindow)).
+Sealed algebra of nodes that make up a docking layout. Implementations: [`DockSplit`](#docksplit), [`DockTabGroup`](#docktabgroup), [`DockableContent`](#dockablecontent) (the abstract pane base; panes are [`Document`](#document)s or [`ToolWindow`](#toolwindow)s).
 
 ```csharp
 public abstract record DockNode
@@ -63518,55 +63519,16 @@ Spec 045 §4.3.
 A single dockable pane — the leaf of the dock tree. Carries [`DockableContent.Content`](#content_1) (a Reactor element subtree), a stable [`DockableContent.Key`](#key_1) for keyed reconciliation across reorderings, and per-pane permission flags.
 
 ```csharp
-public record DockableContent(string Title, Element? Content = null, object? Key = null, bool CanClose = false, bool CanPin = false, double? Width = null, double? Height = null, string? PersistenceState = null) : DockNode
+public abstract record DockableContent : DockNode
 ```
 
 Namespace: `Microsoft.UI.Reactor.Docking`. Package: `Microsoft.UI.Reactor.Advanced`. Inherits from [`DockNode`](#docknode).
 
 ### Remarks [#remarks_13]
 
-Spec 045 §4.3. Phase 1 collapses Visual Studio's document/tool-window distinction into this single role. Phase 2 introduces sealed subclasses [`Document`](#document) and [`ToolWindow`](#toolwindow) (§5.3.1); the [`DockableContent`](#dockablecontent) base remains for source compat.
+Spec 045 §4.3 / §5.3.1. This is the abstract base of the two pane roles: create panes as [`Document`](#document) (closable, routes to the document area) or [`ToolWindow`](#toolwindow) (hideable, pinnable to a side strip).
 
 [`DockableContent.Key`](#key_1) identity rules per spec 042 (keyed reconciliation): a stable, equatable value (string, GUID, enum, app domain id) is required for the reconciler to preserve pane state across reorderings and across drag-out / drop-back. [`DockableContent.Key`](#key_1) replaces upstream WinUI.Dock's `Title`-as-key convention (with the `##` namespace hack) — there is no fallback to title-keying.
-
-Phase 1 ships the closed-shape positional constructor below for source compat; Phase 2's subclasses use init-only properties so apps can opt-in to the new permission flags additively.
-
-### Constructors [#constructors_7]
-
-#### `DockableContent` [#dockablecontent_1]
-
-##### `DockableContent()` [#dockablecontent_2]
-
-Parameterless constructor — for with-expression chaining and Phase-2 subclass init.
-
-```csharp
-protected DockableContent()
-```
-
-##### `DockableContent(string, Element?, object?, bool, bool, double?, double?, string?)` [#dockablecontentstring-element-object-bool-bool-double-double-string]
-
-Phase-1 closed-shape positional constructor — kept for source compat with apps that built against the P1 API. Phase 2 adds positional fields via the [`Document`](#document) / [`ToolWindow`](#toolwindow) subclasses instead of extending this constructor.
-
-```csharp
-public DockableContent(string Title, Element? Content = null, object? Key = null, bool CanClose = false, bool CanPin = false, double? Width = null, double? Height = null, string? PersistenceState = null)
-```
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `Title` | `string` |  |  |
-| `Content` | [`Element?`](/microsoft-ui-reactor/main/reference/elements/Element) | `null` |  |
-| `Key` | `object?` | `null` |  |
-| `CanClose` | `bool` | `false` |  |
-| `CanPin` | `bool` | `false` |  |
-| `Width` | `double?` | `null` |  |
-| `Height` | `double?` | `null` |  |
-| `PersistenceState` | `string?` | `null` |  |
-
-**Remarks**
-
-Spec 045 §5.3.1: "Non-breaking deprecation of the closed-shape `DockableContent(...)` constructor: warning analyzer points users to `Document(...)` / `ToolWindow(...)`. The base type still accepts the old shape for P1 source compat."
 
 ### Properties [#properties_6]
 
@@ -63628,7 +63590,7 @@ public object? Key  // get, init
 
 #### `PersistenceState` [#persistencestate]
 
-Opaque per-pane state envelope persisted alongside the layout JSON. Phase 2 introduces [`Document<TState>`](#documenttstate) for typed state; this string field stays as the untyped escape hatch for P1 source compat (spec 045 §5.3.2).
+Opaque per-pane state string persisted alongside the layout JSON. Use [`Document<TState>`](#documenttstate) for typed state on a document; this string is the untyped option and the only one for a [`ToolWindow`](#toolwindow) (spec 045 §5.3.2).
 
 ```csharp
 public string? PersistenceState  // get, init
@@ -63662,11 +63624,11 @@ Namespace: `Microsoft.UI.Reactor.Docking`. Package: `Microsoft.UI.Reactor.Advanc
 
 ### Remarks [#remarks_14]
 
-Spec 045 §5.3.1 (Phase 2 addition). Documents and [`ToolWindow`](#toolwindow)s distinguish themselves only via their default permission flags and default placement; both reconcile through the same pane pipeline.
+Spec 045 §5.3.1. Documents and [`ToolWindow`](#toolwindow)s distinguish themselves via their default permission flags and role-aware placement (spec 046); both reconcile through the same pane pipeline. Every pane is one or the other: [`DockableContent`](#dockablecontent) is abstract.
 
-Use object-initializer syntax (`new Document { Title = "X", Key = id }`) rather than the positional [`DockableContent`](#dockablecontent) constructor — this matches the rest of Reactor's record style and lets apps opt into the new permission flags additively.
+Create documents with object-initializer syntax (`new Document { Title = "X", Content = view, Key = id }`).
 
-### Constructors [#constructors_8]
+### Constructors [#constructors_7]
 
 #### `Document` [#document_1]
 
@@ -63717,7 +63679,7 @@ new Document<EditorState> {
 | --- | --- |
 | `TState` | App-defined per-pane state envelope. Must be JSON-serializable through the app's configured `System.Text.Json.JsonSerializerOptions`. |
 
-### Constructors [#constructors_9]
+### Constructors [#constructors_8]
 
 #### `Document` [#document_2]
 
@@ -63749,7 +63711,7 @@ Namespace: `Microsoft.UI.Reactor.Docking`. Package: `Microsoft.UI.Reactor.Advanc
 
 Spec 045 §5.3.10 (Phase 2 addition).
 
-### Constructors [#constructors_10]
+### Constructors [#constructors_9]
 
 #### `FloatingDockWindow` [#floatingdockwindow_1]
 
@@ -63864,7 +63826,7 @@ Namespace: `Microsoft.UI.Reactor.Docking`. Package: `Microsoft.UI.Reactor.Advanc
 
 Spec 045 §5.3.1 (Phase 2 addition). The X button on a ToolWindow *hides* rather than closes (AvalonDock semantic). See spec 045 §5.3.8 for permission defaults.
 
-### Constructors [#constructors_11]
+### Constructors [#constructors_10]
 
 #### `ToolWindow` [#toolwindow_1]
 
