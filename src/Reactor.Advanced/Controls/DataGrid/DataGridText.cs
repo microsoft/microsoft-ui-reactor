@@ -18,9 +18,9 @@ namespace Microsoft.UI.Reactor.Controls;
 /// </summary>
 internal static class DataGridText
 {
-    internal static bool Contains(string source, string value)
+    internal static bool Contains(string source, string value, CultureInfo? culture = null)
     {
-        var culture = CultureInfo.CurrentCulture;
+        culture ??= CultureInfo.CurrentCulture;
         return culture.CompareInfo.IndexOf(source, value, CompareOptions.IgnoreCase) >= 0
             || PartialMatch(culture, source, value);
     }
@@ -106,10 +106,12 @@ internal static class DataGridText
         catch (Exception e) when (e is ArgumentException or PlatformNotSupportedException) { return s; }
     }
     /// <summary>
-    /// Strings compare in the current culture's collation order, captured now so one
-    /// sort uses one order; anything else falls back to <see cref="Comparer{T}.Default"/>.
+    /// Strings compare in the collation order of <paramref name="culture"/> (the current
+    /// culture when null), captured now so one sort uses one order; anything else falls back
+    /// to <see cref="Comparer{T}.Default"/>.
     /// </summary>
-    internal static IComparer<object?> SortComparer() => new ValueComparer(CultureInfo.CurrentCulture);
+    internal static IComparer<object?> SortComparer(CultureInfo? culture = null) =>
+        new ValueComparer(culture ?? CultureInfo.CurrentCulture);
 
     private sealed class ValueComparer(CultureInfo culture) : IComparer<object?>
     {

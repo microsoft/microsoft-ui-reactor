@@ -2251,15 +2251,17 @@ public class DataGridState<T>
                 _loadedItems = new List<T>(page.Items);
                 _totalCount = page.TotalCount;
 
+                // Filter and sort locally in the query's culture, not whatever is current
+                // after the await, so a language switch mid-fetch can't split the query.
                 if (needsClientFilter)
                 {
-                    _loadedItems = ApplyClientFilters(_loadedItems, _filters);
+                    _loadedItems = ApplyClientFilters(_loadedItems, _filters, request.Culture);
                     _totalCount = _loadedItems.Count;
                 }
 
                 if (needsClientSort)
                 {
-                    _loadedItems = ApplyClientSort(_loadedItems, _sorts);
+                    _loadedItems = ApplyClientSort(_loadedItems, _sorts, request.Culture);
                 }
 
                 // Pre-cache row key strings so getItemKey during scroll is a simple array lookup.
@@ -2322,11 +2324,11 @@ public class DataGridState<T>
 #pragma warning disable IL2090 // Generic type parameter flows through without DynamicallyAccessedMembers annotation
     [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2090",
         Justification = "DataGrid client-side sort reflects over T's public properties by name. Reflection over T (AutoColumns / client sort+filter) is AOT-broken and skip-listed (docs/aot-support.md, issue #70); explicit Column<T,V>() definitions are the AOT path. UnconditionalSuppressMessage (not just #pragma) so ILC honors it at consumer publish.")]
-    private static List<T> ApplyClientSort(List<T> items, List<SortDescriptor> sorts)
+    private static List<T> ApplyClientSort(List<T> items, List<SortDescriptor> sorts, global::System.Globalization.CultureInfo? culture)
     {
         if (sorts.Count == 0 || items.Count == 0) return items;
 
-        var comparer = DataGridText.SortComparer();
+        var comparer = DataGridText.SortComparer(culture);
         IOrderedEnumerable<T>? ordered = null;
         foreach (var sort in sorts)
         {
@@ -2353,7 +2355,7 @@ public class DataGridState<T>
 #pragma warning disable IL2090 // Generic type parameter flows through without DynamicallyAccessedMembers annotation
     [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2090",
         Justification = "DataGrid client-side filter reflects over T's public properties by name. Reflection over T (AutoColumns / client sort+filter) is AOT-broken and skip-listed (docs/aot-support.md, issue #70); explicit Column<T,V>() definitions are the AOT path. UnconditionalSuppressMessage (not just #pragma) so ILC honors it at consumer publish.")]
-    private static List<T> ApplyClientFilters(List<T> items, List<FilterDescriptor> filters)
+    private static List<T> ApplyClientFilters(List<T> items, List<FilterDescriptor> filters, global::System.Globalization.CultureInfo? culture)
     {
         if (filters.Count == 0 || items.Count == 0) return items;
 
@@ -2368,9 +2370,9 @@ public class DataGridState<T>
                 FilterOperator.Equals => query.Where(x => Equals(prop.GetValue(x), filter.Value)),
                 FilterOperator.NotEquals => query.Where(x => !Equals(prop.GetValue(x), filter.Value)),
                 FilterOperator.Contains => query.Where(x => prop.GetValue(x)?.ToString() is { } s
-                    && DataGridText.Contains(s, filter.Value?.ToString() ?? "")),
-                FilterOperator.GreaterThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value) > 0),
-                FilterOperator.LessThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value) < 0),
+                    && DataGridText.Contains(s, filter.Value?.ToString() ?? "", culture)),
+                FilterOperator.GreaterThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value, culture) > 0),
+                FilterOperator.LessThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value, culture) < 0),
                 FilterOperator.IsNull => query.Where(x => prop.GetValue(x) is null),
                 FilterOperator.IsNotNull => query.Where(x => prop.GetValue(x) is not null),
                 _ => query,
@@ -2381,8 +2383,10 @@ public class DataGridState<T>
     }
 #pragma warning restore IL2090
 
-    private static int SafeCompare(object? a, object? b)
+    private static int SafeCompare(object? a, object? b, global::System.Globalization.CultureInfo? culture)
     {
+        if (a is string sa && b is string sb)
+            return (culture ?? global::System.Globalization.CultureInfo.CurrentCulture).CompareInfo.Compare(sa, sb);
         if (a is IComparable ca && b is not null)
         {
             try { return ca.CompareTo(Convert.ChangeType(b, a.GetType())); }

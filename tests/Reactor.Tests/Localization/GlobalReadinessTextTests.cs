@@ -507,6 +507,43 @@ public class GlobalReadinessTextTests : IDisposable
             return sorted.LoadedItems.Select(c => c.Name);
         });
 
+    // A source whose fetch switches the culture, as a language change landing while the
+    // fetch is in flight would.
+    private sealed class CultureSwitchingSource(CultureInfo switchTo, params City[] items) : IDataSource<City>
+    {
+        public DataSourceCapabilities Capabilities => DataSourceCapabilities.None;
+        public RowKey GetRowKey(City item) => (RowKey)item.Id;
+        public Task<DataPage<City>> GetPageAsync(DataRequest request, CancellationToken ct = default)
+        {
+            CultureInfo.CurrentCulture = switchTo;
+            return Task.FromResult(new DataPage<City>(items, TotalCount: items.Length));
+        }
+    }
+
+    [Fact]
+    public async Task DataGrid_Client_Fallback_Keeps_The_Query_Culture_Across_A_Switch()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            var en = CultureInfo.GetCultureInfo("en-US");
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+            var filtered = new DataGridState<City>(
+                new CultureSwitchingSource(en, new City(1, "İzmir"), new City(2, "Ankara")),
+                CityColumns, SelectionMode.None);
+            filtered.SetFilter(new FilterDescriptor("Name", FilterOperator.Contains, "izm"));
+            await filtered.LoadDataAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(new[] { 1 }, filtered.LoadedItems.Select(c => c.Id));
+
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("zh-CN");
+            var sorted = new DataGridState<City>(new CultureSwitchingSource(en, Cities), CityColumns, SelectionMode.None);
+            sorted.ToggleSort("Name");
+            await sorted.LoadDataAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(Pinyin, sorted.LoadedItems.Select(c => c.Name));
+        }
+        finally { CultureInfo.CurrentCulture = previous; }
+    }
+
     [Fact]
     public async Task DataGrid_Client_Filter_Follows_The_Current_Culture()
     {
