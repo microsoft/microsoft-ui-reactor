@@ -705,53 +705,6 @@ public sealed partial class Reconciler
         return btn;
     }
 
-
-    // Legacy TreeViewNodeData.ContentElement reads — the property is [Obsolete]
-    // in favor of typed TreeView<T> (issue #447) but the path stays functional
-    // for back-compat, so suppress CS0618 at the internal use sites.
-#pragma warning disable CS0618
-    private static bool HasAnyContentElement(TreeViewNodeData[] nodes)
-    {
-        foreach (var node in nodes)
-        {
-            if (node.ContentElement is not null) return true;
-            if (node.Children is not null && HasAnyContentElement(node.Children)) return true;
-        }
-        return false;
-    }
-
-    private WinUI.TreeViewNode CreateTreeNode(TreeViewNodeData data, bool mountElements, Action requestRerender)
-    {
-        var node = new WinUI.TreeViewNode { IsExpanded = data.IsExpanded };
-
-        if (mountElements && data.ContentElement is not null)
-        {
-            // Mount the Element and store the UIElement as Content.
-            // The ContentControl template will display it via ContentPresenter.
-            var ctrl = Mount(data.ContentElement, requestRerender);
-            node.Content = ctrl;
-        }
-        else
-        {
-            node.Content = data;
-        }
-
-        if (data.Children is not null)
-            foreach (var child in data.Children)
-                node.Children.Add(CreateTreeNode(child, mountElements, requestRerender));
-        return node;
-    }
-#pragma warning restore CS0618
-
-    /// <summary>Backward-compatible overload for non-ContentElement code paths.</summary>
-    private static WinUI.TreeViewNode CreateTreeNode(TreeViewNodeData data)
-    {
-        var node = new WinUI.TreeViewNode { Content = data, IsExpanded = data.IsExpanded };
-        if (data.Children is not null)
-            foreach (var child in data.Children) node.Children.Add(CreateTreeNode(child));
-        return node;
-    }
-
     // ── Typed, data-driven TreeView<T> ───────────────────────────────────
     // Mount/Update bodies relocated to Reconciler.TemplatedTree.cs (spec 047 §14).
 
