@@ -37,7 +37,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`InfoBar`](../factories/status-and-info.md#infobar)
 
-**Modifiers:** [`ActionButtonClick`](../modifiers/shared-controls.md#actionbuttonclick), [`Closable`](../modifiers/status-and-info.md#closable), [`Closed`](../modifiers/shared-controls.md#closed), [`Content`](../modifiers/shared-controls.md#content), [`Error`](../modifiers/status-and-info.md#error), [`IconSource`](../modifiers/shared-controls.md#iconsource), [`Informational`](../modifiers/status-and-info.md#informational), [`IsClosable`](../modifiers/status-and-info.md#isclosable), [`Set`](../modifiers/native-properties.md#set), [`Severity`](../modifiers/status-and-info.md#severity), [`Success`](../modifiers/status-and-info.md#success), [`Warning`](../modifiers/status-and-info.md#warning)
+**Modifiers:** [`ActionButtonClick`](../modifiers/shared-controls.md#actionbuttonclick), [`Closed`](../modifiers/shared-controls.md#closed), [`Content`](../modifiers/shared-controls.md#content), [`Error`](../modifiers/status-and-info.md#error), [`IconSource`](../modifiers/shared-controls.md#iconsource), [`Informational`](../modifiers/status-and-info.md#informational), [`IsClosable`](../modifiers/status-and-info.md#isclosable), [`Set`](../modifiers/native-properties.md#set), [`Severity`](../modifiers/status-and-info.md#severity), [`Success`](../modifiers/status-and-info.md#success), [`Warning`](../modifiers/status-and-info.md#warning)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -87,7 +87,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`ProgressRing`](../factories/status-and-info.md#progressring)
 
-**Modifiers:** [`Active`](../modifiers/status-and-info.md#active), [`IsActive`](../modifiers/status-and-info.md#isactive), [`Set`](../modifiers/native-properties.md#set)
+**Modifiers:** [`IsActive`](../modifiers/status-and-info.md#isactive), [`Set`](../modifiers/native-properties.md#set)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |

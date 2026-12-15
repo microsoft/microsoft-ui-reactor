@@ -42,7 +42,7 @@ public static class ApiIndexGenerator
         "enumerates exactly what the trimmer would remove. Build-time-only generator — not AOT-published except via the opt-in ReactorApiAot proof.";
 
     // Single source of truth for the index text. Program.cs (the apphost) and the
-    // ApiIndexGeneratorTests (in-process, ARM64-safe) both call this.
+    // ApiIndexGeneratorTests (in-process verification) both call this.
     [RequiresUnreferencedCode(ReflectionJustification)]
     public static string Generate(Assembly asm) => GenerateIndex(asm, advanced: null);
 

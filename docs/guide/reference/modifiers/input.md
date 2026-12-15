@@ -348,26 +348,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `handler` | `Action?` |  |
 
-## `Editable`
-
-Sets whether the ComboBox is editable.
-
-```csharp
-ComboBoxElement Editable(this ComboBoxElement el, bool editable = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsEditable() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`ComboBoxElement`](../elements/input.md#comboboxelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `editable` | `bool` | `true` |  |
-
 ## `EmailInput`
 
 Sets `InputScope = EmailSmtpAddress`.

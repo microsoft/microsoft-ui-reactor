@@ -302,6 +302,42 @@ namespace Microsoft.UI.Reactor.Wrappers
         public string? Icon { get; set; }
     }
 
+    /// <summary>Declares that a container gives the element passed as its content an accessible name at
+    /// runtime, taken from a string label. The <c>REACTOR_A11Y_003</c> analyzer then treats a form
+    /// field passed as that content as labeled, so it isn't reported for missing a header,
+    /// <c>.AutomationName()</c> or <c>.LabeledBy()</c>.
+    /// <para>Put it on a factory method, or on an element record to cover the record's own static
+    /// factories (those returning the record, such as a generated wrapper's factory). For example, the
+    /// Community Toolkit's <c>SettingsCard</c> names its content from a string <c>Header</c>, so its
+    /// wrapper declares <c>[NamesContentFrom("Header")]</c>, and Reactor's
+    /// <c>FormField(content, label)</c> declares <c>[NamesContentFrom("label")]</c>.</para>
+    /// <para>The content counts as labeled only when the label is a non-null <c>string</c> and no
+    /// element form replaces it. The analyzer reads the factory's <see cref="Label"/> and
+    /// <see cref="ElementLabel"/> arguments (the element form of a text-or-element slot, such as
+    /// <c>headerContent:</c>), then any later <c>with { ... }</c> or fluent modifier for either on the
+    /// result. Names match parameters and properties without regard to
+    /// case. Declare it only when the control really does this: the analyzer takes the declaration on
+    /// trust.</para></summary>
+    [global::System.AttributeUsage(global::System.AttributeTargets.Class | global::System.AttributeTargets.Struct | global::System.AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
+    public sealed class NamesContentFromAttribute : global::System.Attribute
+    {
+        /// <summary>Declares the string label the content is named from.</summary>
+        /// <param name="label">The label's parameter and property name, such as <c>Header</c>.</param>
+        public NamesContentFromAttribute(string label) { Label = label; }
+
+        /// <summary>The label's parameter and property name, such as <c>Header</c>.</summary>
+        public string Label { get; }
+
+        /// <summary>The content's parameter name. Defaults to <c>Content</c>.</summary>
+        public string Content { get; set; } = "Content";
+
+        /// <summary>The parameter and property name of the label's element form, which replaces the
+        /// string when set (a text-or-element slot's element). Defaults to <c>{Label}Content</c>, the
+        /// name an inferred slot gets, such as <c>HeaderContent</c>. Set it when the slot is declared
+        /// under another name with <see cref="WrapElementSlotAttribute"/>.</summary>
+        public string? ElementLabel { get; set; }
+    }
+
     /// <summary>Spec 058 §15 — projects an event's args into a <b>typed</b> <c>On{Event}</c> callback.
     /// The generated trampoline invokes <c>On{Event}(args.{Arg})</c> — projecting the named property off
     /// the event-args object (e.g. <c>Image.ImageFailed</c> → <c>OnImageFailed(args.ErrorMessage)</c>,

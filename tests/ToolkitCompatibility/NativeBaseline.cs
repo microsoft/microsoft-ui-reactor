@@ -46,7 +46,7 @@ internal static class NativeBaseline
                 case Wct.SettingsCard card:
                     card.Width = 500;
                     card.Header = label;
-                    card.Description = new Native.TextBlock { Text = $"description-{phase}" };
+                    card.Description = $"description-{phase}";
                     card.Content = new Native.TextBlock { Text = label };
                     card.HeaderIcon = new Native.FontIcon { Glyph = "\uE701" };
                     break;

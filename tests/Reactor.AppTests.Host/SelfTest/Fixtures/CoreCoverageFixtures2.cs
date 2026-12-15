@@ -21,7 +21,7 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 internal static class CoreCoverageFixtures2
 {
     // ════════════════════════════════════════════════════════════════════════
-    //  1. UsePersisted hook — exercises PersistedStateCache + RunCleanups
+    //  1. UsePersisted hook — exercises ApplicationPersistedScope + RunCleanups
     // ════════════════════════════════════════════════════════════════════════
 
     internal class UsePersistedHook(Harness h) : SelfTestFixtureBase(h)
@@ -29,7 +29,7 @@ internal static class CoreCoverageFixtures2
         public override async Task RunAsync()
         {
             // Simply exercise UsePersisted mount + set. The hook internally exercises
-            // PersistedStateCache.TryGet and Set, and the setter path through
+            // ApplicationPersistedScope.Default lookup and Set, and the setter path through
             // PersistedHookState<T>.
             var host = H.CreateHost();
             host.Mount(ctx =>

@@ -6,7 +6,7 @@ Builds the text of `skills/reactor.api.txt` (and its byte-identical copy under
 `Type.GetMembers()` — and emitting a flat,
 alphabetized signatures index. It is a build-time-only class library; the apphost that runs it
 is the sibling `tools/Reactor.SignaturesGen`, and `ApiIndexGeneratorTests` drives the same
-`ApiIndexGenerator.Generate(core, advanced)` in-process (ARM64-safe).
+`ApiIndexGenerator.Generate(core, advanced)` in-process for verification.
 
 Core sections retain their existing ordering and signatures. The optional
 `Microsoft.UI.Reactor.Advanced` package has separate **Advanced factories, modifiers,

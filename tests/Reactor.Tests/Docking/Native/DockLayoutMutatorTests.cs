@@ -13,7 +13,7 @@ namespace Microsoft.UI.Reactor.Tests.Docking.Native;
 /// </summary>
 public class DockLayoutMutatorTests
 {
-    private static DockableContent Leaf(string key) => new(key, Key: key);
+    private static DockableContent Leaf(string key) => new Document { Title = key, Key = key };
 
     // ── RemovePane ─────────────────────────────────────────────────────
 
@@ -344,8 +344,8 @@ public class DockLayoutMutatorTests
     [Fact]
     public void FindContainer_MatchesByKey_WhenReferenceDiffers()
     {
-        var keyed1 = new DockableContent("Items", Key: "items");
-        var keyed2 = new DockableContent("Items", Key: "items"); // same key, different ref
+        var keyed1 = new Document { Title = "Items", Key = "items" };
+        var keyed2 = new Document { Title = "Items", Key = "items" }; // same key, different ref
         Assert.False(ReferenceEquals(keyed1, keyed2));
 
         var root = new DockTabGroup(new DockableContent[] { keyed1 });
@@ -357,9 +357,9 @@ public class DockLayoutMutatorTests
     [Fact]
     public void RemovePane_MatchesByKey_WhenReferenceDiffers()
     {
-        var keyed1 = new DockableContent("Items", Key: "items");
-        var keyed2 = new DockableContent("Items", Key: "items");
-        var other = new DockableContent("Detail", Key: "detail");
+        var keyed1 = new Document { Title = "Items", Key = "items" };
+        var keyed2 = new Document { Title = "Items", Key = "items" };
+        var other = new Document { Title = "Detail", Key = "detail" };
         var root = new DockSplit(Orientation.Horizontal, new DockNode[]
         {
             new DockTabGroup(new[] { keyed1 }),
@@ -378,18 +378,31 @@ public class DockLayoutMutatorTests
     [Fact]
     public void StripContent_LeafKeepsOnlyKey()
     {
-        var leaf = new DockableContent(
-            Title: "A",
-            Content: new Microsoft.UI.Reactor.Core.TextBlockElement("body-a"),
-            Key: "a",
-            CanClose: true,
-            CanPin: true);
-        var stripped = (DockableContent)DockLayoutMutator.StripContent(leaf)!;
+        var leaf = new Document {
+            Title = "A",
+            Content = new Microsoft.UI.Reactor.Core.TextBlockElement("body-a"),
+            Key = "a",
+            CanClose = false,
+            CanPin = true };
+        var stripped = Assert.IsType<Document>(DockLayoutMutator.StripContent(leaf));
         Assert.Equal("a", stripped.Key);
         Assert.Equal(string.Empty, stripped.Title);
         Assert.Null(stripped.Content);
-        Assert.False(stripped.CanClose);
+        // Every other field falls back to the role's default.
+        Assert.True(stripped.CanClose);
         Assert.False(stripped.CanPin);
+    }
+
+    [Fact]
+    public void StripContent_ToolWindowLeaf_StaysAToolWindow()
+    {
+        // The shape leaf keeps its role so an unresolved leaf still routes
+        // as a tool window rather than as a document.
+        var leaf = new ToolWindow { Title = "Out", Key = "out", AllowedSides = DockSides.Bottom };
+        var stripped = Assert.IsType<ToolWindow>(DockLayoutMutator.StripContent(leaf));
+        Assert.Equal("out", stripped.Key);
+        Assert.Equal(string.Empty, stripped.Title);
+        Assert.Equal(DockSides.All, stripped.AllowedSides);
     }
 
     [Fact]
@@ -399,12 +412,12 @@ public class DockLayoutMutatorTests
         {
             new DockTabGroup(new DockableContent[]
             {
-                new DockableContent("A", Content: new Microsoft.UI.Reactor.Core.TextBlockElement("body-a"), Key: "a"),
-                new DockableContent("B", Content: new Microsoft.UI.Reactor.Core.TextBlockElement("body-b"), Key: "b"),
+                new Document { Title = "A", Content = new Microsoft.UI.Reactor.Core.TextBlockElement("body-a"), Key = "a" },
+                new Document { Title = "B", Content = new Microsoft.UI.Reactor.Core.TextBlockElement("body-b"), Key = "b" },
             }, SelectedIndex: 1),
             new DockTabGroup(new DockableContent[]
             {
-                new DockableContent("C", Content: new Microsoft.UI.Reactor.Core.TextBlockElement("body-c"), Key: "c"),
+                new Document { Title = "C", Content = new Microsoft.UI.Reactor.Core.TextBlockElement("body-c"), Key = "c" },
             }),
         });
         var shape = (DockSplit)DockLayoutMutator.StripContent(source)!;
@@ -427,15 +440,15 @@ public class DockLayoutMutatorTests
         {
             new DockTabGroup(new DockableContent[]
             {
-                new DockableContent(string.Empty, Key: "a"),
+                new Document { Title = string.Empty, Key = "a" },
             }),
             new DockTabGroup(new DockableContent[]
             {
-                new DockableContent(string.Empty, Key: "b"),
+                new Document { Title = string.Empty, Key = "b" },
             }),
         });
-        var freshA = new DockableContent("Alpha", Content: new Microsoft.UI.Reactor.Core.TextBlockElement("alpha-body"), Key: "a", CanClose: true);
-        var freshB = new DockableContent("Bravo", Content: new Microsoft.UI.Reactor.Core.TextBlockElement("bravo-body"), Key: "b");
+        var freshA = new Document { Title = "Alpha", Content = new Microsoft.UI.Reactor.Core.TextBlockElement("alpha-body"), Key = "a", CanClose = true };
+        var freshB = new Document { Title = "Bravo", Content = new Microsoft.UI.Reactor.Core.TextBlockElement("bravo-body"), Key = "b" };
         // Source order is intentionally different from shape order — the
         // resolve should match by key, not by position.
         var source = new DockSplit(Orientation.Vertical, new DockNode[]
@@ -459,11 +472,11 @@ public class DockLayoutMutatorTests
     {
         var shape = new DockTabGroup(new DockableContent[]
         {
-            new DockableContent(string.Empty, Key: "missing"),
+            new Document { Title = string.Empty, Key = "missing" },
         });
         var source = new DockTabGroup(new DockableContent[]
         {
-            new DockableContent("Other", Key: "other"),
+            new Document { Title = "Other", Key = "other" },
         });
         var resolved = (DockTabGroup)DockLayoutMutator.ResolveContents(shape, source)!;
         // The "missing" leaf has no match in source — it stays as the
@@ -479,7 +492,7 @@ public class DockLayoutMutatorTests
     {
         var source = new DockTabGroup(new DockableContent[]
         {
-            new DockableContent("A", Key: "a"),
+            new Document { Title = "A", Key = "a" },
         });
         Assert.Null(DockLayoutMutator.ResolveContents(null, source));
     }
@@ -489,7 +502,7 @@ public class DockLayoutMutatorTests
     {
         var shape = new DockTabGroup(new DockableContent[]
         {
-            new DockableContent(string.Empty, Key: "a"),
+            new Document { Title = string.Empty, Key = "a" },
         });
         var resolved = DockLayoutMutator.ResolveContents(shape, (DockNode?)null);
         Assert.Same(shape, resolved);
@@ -498,9 +511,9 @@ public class DockLayoutMutatorTests
     [Fact]
     public void MovePaneToTarget_PreservesIdentityAcrossRebuild_NoDuplicate()
     {
-        var items1 = new DockableContent("Items", Key: "items");
-        var items2 = new DockableContent("Items", Key: "items"); // post-rebuild reference
-        var detail = new DockableContent("Detail", Key: "detail");
+        var items1 = new Document { Title = "Items", Key = "items" };
+        var items2 = new Document { Title = "Items", Key = "items" }; // post-rebuild reference
+        var detail = new Document { Title = "Detail", Key = "detail" };
         var root = new DockSplit(Orientation.Horizontal, new DockNode[]
         {
             new DockTabGroup(new[] { items1 }),

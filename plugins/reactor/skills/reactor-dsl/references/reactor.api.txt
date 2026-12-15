@@ -51,7 +51,7 @@ CommandBarFlyout(Element target, AppBarItemBase[] primaryCommands = null, AppBar
 CommandHost(Command[] commands, Element child) → CommandHostElement
 Component<T, TProps>(TProps props) → ComponentElement<TProps>
 Component<T>() → ComponentElement
-ContentDialog(string title, Element content, string primaryButtonText = "OK") → ContentDialogElement
+ContentDialog(string title, Element content, string primaryButtonText = null) → ContentDialogElement
 ContentFlyout(Element content, FlyoutPlacementMode placement = FlyoutPlacementMode.Auto) → ContentFlyoutElement
 DatePicker(Optional<DateTimeOffset> date = default, Action<DateTimeOffset> onDateChanged = null) → DatePickerElement
 DevtoolsMenu(Func<IEnumerable<MenuFlyoutItemBase>> items = null, string glyph = "⚡", string toolTip = "Devtools", string automationId = null) → Element
@@ -802,6 +802,7 @@ TemplatedListViewElement<T>.SelectionChanged<T>(Action<IReadOnlyList<T>> handler
 TemplatedListViewElement<T>.Set<T>(Action<ListView> configure) → TemplatedListViewElement<T>
 TemplatedTreeViewElement<T>.Expanding<T>(Action<T> handler) → TemplatedTreeViewElement<T>
 TemplatedTreeViewElement<T>.ItemInvoked<T>(Action<T> handler) → TemplatedTreeViewElement<T>
+TemplatedTreeViewElement<T>.Set<T>(Action<TreeView> configure) → TemplatedTreeViewElement<T>
 TextBlockElement.Bold() → TextBlockElement
 TextBlockElement.CharacterSpacing(int spacing) → TextBlockElement
 TextBlockElement.FontFamily(FontFamily family) → TextBlockElement
@@ -1974,15 +1975,13 @@ Unmount(UnmountContext ctx, TControl control) → void
 Update(UpdateContext ctx, TElement oldEl, TElement newEl, TControl ctrl) → void
 
 ### record DevtoolsCliOptions
-new(DevtoolsSubverb? Subverb, string ComponentName, bool VsCodeMode, int Fps, string ListOutputPath, string ScreenshotOutputPath, int? McpPort, string LogLevel, McpTransport Transport, bool UsedDeprecatedPreview, bool PreviewAndDevtoolsConflict, string ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
+new(DevtoolsSubverb? Subverb, string ComponentName, bool VsCodeMode, int Fps, string ListOutputPath, string ScreenshotOutputPath, int? McpPort, string LogLevel, McpTransport Transport, string ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
 DevtoolsSubverb? Subverb { get; init; }
 McpTransport Transport { get; init; }
 WindowEmbedStyle EmbedStyle { get; init; }
 bool EmbedAutoEnabledVsCode { get; init; }
 bool EmbedRequested { get; init; }
 bool LogsDisabled { get; init; }
-bool PreviewAndDevtoolsConflict { get; init; }
-bool UsedDeprecatedPreview { get; init; }
 bool VsCodeMode { get; init; }
 double? WindowHeight { get; init; }
 double? WindowWidth { get; init; }
@@ -1998,7 +1997,7 @@ string ListOutputPath { get; init; }
 string LogLevel { get; init; }
 string ProjectIdentifier { get; init; }
 string ScreenshotOutputPath { get; init; }
-Deconstruct(ref DevtoolsSubverb? Subverb, ref string ComponentName, ref bool VsCodeMode, ref int Fps, ref string ListOutputPath, ref string ScreenshotOutputPath, ref int? McpPort, ref string LogLevel, ref McpTransport Transport, ref bool UsedDeprecatedPreview, ref bool PreviewAndDevtoolsConflict, ref string ProjectIdentifier, ref bool LogsDisabled, ref int? LogsCapacityMb, ref bool EmbedRequested, ref WindowEmbedStyle EmbedStyle, ref int? EmbedHostPid, ref string EmbedValidationError, ref bool EmbedAutoEnabledVsCode, ref double? WindowWidth, ref double? WindowHeight, ref double? WindowX, ref double? WindowY) → void
+Deconstruct(ref DevtoolsSubverb? Subverb, ref string ComponentName, ref bool VsCodeMode, ref int Fps, ref string ListOutputPath, ref string ScreenshotOutputPath, ref int? McpPort, ref string LogLevel, ref McpTransport Transport, ref string ProjectIdentifier, ref bool LogsDisabled, ref int? LogsCapacityMb, ref bool EmbedRequested, ref WindowEmbedStyle EmbedStyle, ref int? EmbedHostPid, ref string EmbedValidationError, ref bool EmbedAutoEnabledVsCode, ref double? WindowWidth, ref double? WindowHeight, ref double? WindowX, ref double? WindowY) → void
 Equals(DevtoolsCliOptions other) → bool
 Equals(object obj) → bool
 GetHashCode() → int
@@ -3220,13 +3219,6 @@ Func<object, object, bool> ItemEquals { get; init; }
 Deconstruct(ref Func<TElement, IReadOnlyList<object>> GetItems, ref Func<TControl, IList<object>> GetCollection) → void
 Equals(ChildrenStrategy<TElement, TControl> other) → bool
 Equals(ItemsHost<TElement, TControl> other) → bool
-Equals(object obj) → bool
-GetHashCode() → int
-ToString() → string
-
-### record ItemsHostOptions
-new()
-Equals(ItemsHostOptions other) → bool
 Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
@@ -4732,6 +4724,15 @@ GetSource(UIElement control) → SourceLocation?
 ### class ReactorSourceTransparentAttribute
 new()
 
+### static class ReactorStrings
+Func<string, string, string> Resolver { get; set; }
+IReadOnlyDictionary<string, string> Defaults { get; }
+Format(string key, IntlAccessor intl, ReadOnlySpan<ValueTuple<string, string>> args) → string
+Format(string key, ReadOnlySpan<ValueTuple<string, string>> args) → string
+Get(string key) → string
+Get(string key, IntlAccessor intl) → string
+Get(string key, string englishDefault) → string
+
 ### static class ReactorTrace
 GetComponentControl(long componentId) → UIElement
 Subscribe(Action<ReactorEvent> onEvent, EventLevel level = EventLevel.Verbose, EventKeywords keywords = EventKeywords.All) → IDisposable
@@ -4757,8 +4758,6 @@ event EventHandler RightClick
 AppWindow AppWindow { get; }
 ReactorHost Host { get; }
 TaskbarItem TaskbarItem { get; }
-TaskbarOverlay Overlay { get; }
-TaskbarProgress Progress { get; }
 ValueTuple<double, double> Position { get; }
 Window NativeWindow { get; }
 WindowKey? Key { get; }
@@ -4773,7 +4772,6 @@ uint Dpi { get; }
 Activate() → void
 BeginDragMove() → void
 CenterOnScreen() → void
-ClearThumbnailToolbar() → void
 Close() → void
 Dispose() → void
 Hide() → void
@@ -4786,7 +4784,6 @@ SetNoActivate(bool noActivate) → void
 SetOpacity(double opacity) → void
 SetPosition(double x, double y) → void
 SetSize(double width, double height) → void
-SetThumbnailToolbar(IReadOnlyList<ThumbnailToolbarButton> buttons) → void
 Show() → void
 Update(WindowSpec next) → void
 event EventHandler Activated
@@ -7845,7 +7842,6 @@ DockableContent ToolWindow { get; init; }
 DockableContent ToolWindow { get; init; }
 
 ### record DockableContent
-new(string Title, Element Content = null, object Key = null, bool CanClose = false, bool CanPin = false, double? Width = null, double? Height = null, string PersistenceState = null)
 Element Content { get; init; }
 bool CanClose { get; init; }
 bool CanFloat { get; init; }

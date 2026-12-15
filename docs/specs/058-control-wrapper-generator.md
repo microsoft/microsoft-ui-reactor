@@ -512,9 +512,11 @@ converted properties stay source-compatible for string, null and positional call
 any other value (a boxed number, or an `Element` that never mounted) stop compiling, which is the
 footgun the change removes, and so does a string passed to an element-only `Content`; `ObjectPropertyMode.Value` or `[WrapOneWay]` restores the old shape.
 
-A DP-backed slot reads its control property through `GetValue(dp)`, not the typed getter: after
-`ClearValue`, the Toolkit style's `SettingsCard.ActionIcon` is a glyph `string`, which the
-`IconElement` getter throws on (`InferredSlots_BareSettingsCard` selftest).
+A DP-backed slot reads its control property through `GetValue(dp)`, not the typed getter, because
+the effective value can be one the getter cannot return: Toolkit `8.3.260402-preview2` defaulted
+`SettingsCard.ActionIcon` to a glyph `string`, which the `IconElement` getter throws on after
+`ClearValue` (`InferredSlots_StringDefaultIcon` selftest). Toolkit `8.3.261208` sets a `FontIcon`
+chevron in the constructor instead, which the slot restores on release (`InferredSlots_BareSettingsCard`).
 
 ### §8.5 Reactor `Command` on `ButtonBase`-derived controls (issue #1793)
 
@@ -587,6 +589,18 @@ public partial record SettingsCardElement;
 
 SettingsCard(command: save)   // Header is the label string; the card is clickable
 ```
+
+`[NamesContentFrom("Header")]` on a record (or on one factory method) declares that the control
+gives the element passed as its content an accessible name from a string label at runtime, as the
+Toolkit's `SettingsCard` does from a string `Header`. It changes nothing the generator emits. The
+`REACTOR_A11Y_003` analyzer reads it: a form field passed as the content of one of the record's own
+static factories is labeled while the label ends up a non-null string. A `{Label}Content` element
+(`headerContent:`), passed to the factory or set later with `with { ... }` or the fluent modifier,
+replaces the string and the field is reported again. `ElementLabel = "…"` names that element form
+when it isn't `{Label}Content` (a slot declared under another name with
+`[WrapElementSlot(..., TextProperty = ...)]`). `Content = "Body"` names a different content
+parameter, and names match without regard to case. Reactor's `FormField(content, label)` declares
+`[NamesContentFrom("label")]` the same way, so the analyzer knows no control by name.
 
 A command with an action turns on the click's gating bool (§8, issue #1794) the same way an
 `OnClick` callback does, so `SettingsCard(command: save)` is clickable without `isClickEnabled: true`.

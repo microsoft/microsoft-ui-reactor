@@ -193,7 +193,7 @@ internal static class ModifierSchema
         // ── Visibility (row C) ──
         S("IsVisible", ModifierBucket.Layout, "bool", ModifierFamily.Visibility, ApplyShape.Converted)
             .Converted("ToVisibility")
-            .On(ReceiverRole.Apply, FrameworkElement, "Visibility", UIElement).Fluent("IsVisible", "Visible"),
+            .On(ReceiverRole.Apply, FrameworkElement, "Visibility", UIElement).Fluent("IsVisible"),
 
         // ── Tooltips and flyouts (row F: they mount child elements) ──
         S("RichToolTip", ModifierBucket.Root, ElementType, ModifierFamily.ToolTip, ApplyShape.HandCoded)
@@ -214,7 +214,7 @@ internal static class ModifierSchema
 
         // ── Control state ──
         S("IsEnabled", ModifierBucket.Root, "bool", ModifierFamily.ControlState).On(ReceiverRole.Apply, Control)
-            .Fluent("IsEnabled", "Disabled")
+            .Fluent("IsEnabled")
             .Analyzer(
                 gateOnlyInReconciler: "Control-gated in ApplyModifiers. Mapped with a null ControlGate because WinUI declares IsEnabled on Control only, so a .Set lambda that compiles already qualifies. REACTOR_MOD_003 therefore does not report .IsEnabled(...) — declaring the gate here would be the way to turn that on."),
 
@@ -224,7 +224,7 @@ internal static class ModifierSchema
         // Hand-coded: a hovered control keeps its interaction brush (spec 067 §6.5).
         BoxReceivers(S("BorderBrush", ModifierBucket.Visual, Brush, ModifierFamily.Brush, ApplyShape.HandCoded)
                 .Method("ApplyBorderModifiers"), "BorderBrush", text: false, ReceiverRole.Apply | ReceiverRole.Theme)
-            .Equality(SkipEquality.BrushValue, WriteEquality.Reference)
+            .Equality(SkipEquality.BrushValue)
             .Analyzer(controlGate: ControlBorderGridStackRelative),
         BoxReceivers(S("BorderThickness", ModifierBucket.Visual, Thickness, ModifierFamily.Border, ApplyShape.Composite)
                 .Composite("Border", "ApplyBorderModifiers"), "BorderThickness", text: false)
@@ -239,8 +239,10 @@ internal static class ModifierSchema
             .Method("ApplyBackgroundAndForegroundModifiers")
             .On(ReceiverRole.Apply | ReceiverRole.Theme, Panel).On(ReceiverRole.Apply | ReceiverRole.Theme, Control)
             .On(ReceiverRole.Apply | ReceiverRole.Theme, Border)
-            .Equality(SkipEquality.BrushValue, WriteEquality.Reference)
+            .Equality(SkipEquality.BrushValue)
             .Analyzer(controlGate: PanelControlBorder),
+        // Write = Value except on a control with an interaction tracker, where ForegroundModifier.Unchanged compares
+        // by instance (spec 067 §6.6).
         // Hand-coded in ForegroundModifier (#1687): the plain write goes through ForegroundModifier.GetProperty,
         // and a RichTextBlock's descriptor-written Foreground is coordinated there. The ThemeRef row is generated
         // from the Theme receivers below; GetDependencyPropertyName_Agrees_With_ApplyModifiers_And_The_Table
@@ -250,7 +252,7 @@ internal static class ModifierSchema
             .On(ReceiverRole.Apply | ReceiverRole.Theme, Control).On(ReceiverRole.Apply | ReceiverRole.Theme, TextBlock)
             .On(ReceiverRole.Apply | ReceiverRole.Theme, RichTextBlock).On(ReceiverRole.Apply | ReceiverRole.Theme, IconElement)
             .Pool(IconElement, PoolReset.NotReset, NeverPooled)
-            .Equality(SkipEquality.BrushValue, WriteEquality.Reference)
+            .Equality(SkipEquality.BrushValue)
             .Analyzer(controlGate: ForegroundControlGate),
 
         // ── Automation and focus ──
@@ -294,7 +296,7 @@ internal static class ModifierSchema
         // ── Typography ──
         S("FontFamily", ModifierBucket.Root, "Microsoft.UI.Xaml.Media.FontFamily", ModifierFamily.Typography)
             .On(ReceiverRole.Apply, Control).On(ReceiverRole.Apply, TextBlock)
-            .Equality(SkipEquality.FontFamilyValue, WriteEquality.Reference)
+            .Equality(SkipEquality.FontFamilyValue)
             .Analyzer(controlGate: ControlOrTextBlock),
         S("FontSize", ModifierBucket.Root, "double", ModifierFamily.Typography)
             .On(ReceiverRole.Apply, Control).On(ReceiverRole.Apply, TextBlock).Analyzer(controlGate: ControlOrTextBlock)

@@ -9,11 +9,21 @@ namespace Microsoft.UI.Reactor.Core;
 /// <param name="error">What failed, where, and a way to request propagation.</param>
 /// <returns>
 /// An element to show instead of the built-in fallback, or <c>null</c> to keep the
-/// built-in fallback (which shows the full exception text). Ignored when
+/// built-in fallback. Ignored when
 /// <see cref="RenderError.Source"/> is <see cref="RenderErrorSource.Cleanup"/> or when
 /// <see cref="RenderError.Propagate"/> was called.
 /// </returns>
 /// <remarks>
+/// <para>The built-in fallback shows the full exception text (type, message, stack trace)
+/// only when the app was built in Debug or a debugger is attached. In a Release build
+/// without a debugger it shows a neutral "Something went wrong." message, so a shipped app
+/// never puts its exception details in front of end users. The MSBuild property
+/// <c>&lt;ReactorRenderErrorDetails&gt;</c> overrides the build-configuration default
+/// (<c>true</c> shows details in any build; don't ship that. <c>false</c> hides them in Debug
+/// too, unless a debugger is attached: run without debugging to preview the shipped
+/// fallback). The exception is also logged through <see cref="ReactorApp.AppLogger"/> (or
+/// the host's own logger) when one is configured; none is by default, so set
+/// <see cref="ReactorApp.AppLogger"/> before creating hosts to keep a record.</para>
 /// <para>Set it app-wide with <see cref="ReactorApp.DefaultRenderErrorHandler"/>, per window
 /// with <see cref="WindowSpec.RenderErrorHandler"/>, or per host with
 /// <see cref="Hosting.ReactorHost.RenderErrorHandler"/> /

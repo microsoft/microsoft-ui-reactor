@@ -605,7 +605,7 @@ static class ProductHelpers
         7 => "Flange Ultra",
         8 => "Nut Premium",
         9 => "Washer Max",
-        10 => "Screw Turbo",
+        10 => "Rivet Turbo",
         _ => "Bracket Prime",
     } + $" #{i}";
 

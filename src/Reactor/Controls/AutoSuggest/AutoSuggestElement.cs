@@ -30,11 +30,11 @@ public sealed record AutoSuggestElement<T>(
     /// <summary>Custom template for rendering suggestion items.</summary>
     public Func<T, Element>? Template { get; init; }
 
-    /// <summary>Error message to display when search fails.</summary>
-    public string ErrorMessage { get; init; } = "Search failed. Please try again.";
+    /// <summary>Error message to display when search fails. Defaults to "Search failed. Please try again." (<see cref="Localization.ReactorStringKeys.AutoSuggestError"/>).</summary>
+    public string ErrorMessage { get; init; } = Localization.ReactorStrings.Get(Localization.ReactorStringKeys.AutoSuggestError);
 
-    /// <summary>Message to display when search returns no results.</summary>
-    public string EmptyMessage { get; init; } = "No results found.";
+    /// <summary>Message to display when search returns no results. Defaults to "No results found." (<see cref="Localization.ReactorStringKeys.AutoSuggestEmpty"/>).</summary>
+    public string EmptyMessage { get; init; } = Localization.ReactorStrings.Get(Localization.ReactorStringKeys.AutoSuggestEmpty);
 }
 
 /// <summary>

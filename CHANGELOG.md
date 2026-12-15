@@ -28,6 +28,32 @@ Conventions for contributors:
 
 ### Added
 
+- **`[NamesContentFrom("Header")]` tells `REACTOR_A11Y_003` that a container names its content
+  (spec 058 §8.5, issue #1505).** Put it on an element record, or on a factory method, when the
+  control gives the element passed as its content an accessible name from a string label at
+  runtime, as the Community Toolkit's `SettingsCard` and `SettingsExpander` do from a string
+  `Header`. A form field passed as that content is then not reported while the label is a non-null
+  string, and is reported again when an element form such as `headerContent:` (passed to the
+  factory, or set later with `with { ... }` or the fluent modifier) replaces it. `FormField` now
+  declares `[NamesContentFrom("label")]`, and the analyzer no longer knows any control by name: a
+  Toolkit `SettingsCard` wrapper record without the attribute is now reported, so add
+  `[NamesContentFrom("Header")]` to it.
+
+- **Reactor's built-in end-user strings can be translated (Global Readiness review).** Text Reactor
+  renders into an app, such as the DataGrid's "Loading..." and "No data to display", the
+  `ContentDialog` "OK" default, `StandardCommand` labels, `Validate.*` messages, the neutral
+  render-error text, and the screen-reader names and announcements of charts, PropertyGrid and
+  docking, now resolves through `ReactorStrings`. An app that copies its `.resw` files to the output
+  for `ReswResourceProvider` gets them translated by adding `Strings/<locale>/Reactor.resw`, and
+  `ReactorStrings.Resolver` overrides them in code. `ReactorStringKeys` and `DockingStringKeys` list
+  the keys and `ReactorStrings.Defaults` the English text, which is unchanged. Docking strings now
+  fall back to `Reactor.resw` after `DockingStrings.Resolver`. The `Loc` generator and
+  `mur loc prune` leave `Reactor.resw` alone. See the Localization guide.
+
+- **`TreeView<T>` takes `.Set(...)` (issue #1819).** `TreeView<T>(...).Set(tv => ...)` configures
+  the native `TreeView` on mount and on every update, as `ListView<T>`, `GridView<T>` and the
+  node-mode `TreeView` already do.
+
 - **Generated wrappers of `ButtonBase`-derived controls take a Reactor `Command` (spec 058 §8.5,
   issue #1793).** `[GenerateReactorWrapper]` on a control such as the Toolkit `SettingsCard` now
   surfaces `Command? Command`, a `command:` factory parameter and a `.Command(cmd)` modifier. A click runs the command (an
@@ -162,6 +188,56 @@ Conventions for contributors:
   described in `docs/_pipeline/ai-author-skill.md` (PR #1692).
 
 ### Changed
+
+- **Modifier brushes and font families are compared by value before they're written (spec 067 §6.6,
+  §13 Q5).** `.Background()`, `.BorderBrush()`, `.Foreground()` and `.FontFamily()` used to write a
+  fresh brush or font family every time an element updated for another reason, even when the colour
+  or family was the same, which marked the control for redraw. That hit any element declaring a hex
+  or named colour string (`.Foreground("Red")` allocates a new brush per render) or a new
+  `SolidColorBrush`. Now an equal solid-colour brush or font family is skipped, and the control
+  keeps the instance it already has, so to change a brush in place mutate the one on the control or
+  declare a different value. Gradient and other brushes still compare by instance, and so does the
+  foreground of a control with `.InteractionStates()`. On a 4,800-cell grid whose updates leave the
+  colours alone, updates per second rose 5% when the text changed and 156% when only an automation
+  id did, and they didn't change when every colour changed. A `TextBlock`'s `.FontFamily(family)`
+  modifier now also wins over its record `FontFamily` on every update, as it already did at mount,
+  and removing the modifier shows the record font again. A modifier a flyout declares on its target
+  now wins over the target's record `Background` or `BorderBrush` (Border, Canvas), `Foreground`
+  (RichTextBlock) or `FontFamily` (TextBlock) on every update too, and when the flyout drops that
+  modifier the target's record shows again instead of the property being cleared. When an update
+  changes or removes the `Background` or `BorderBrush` of an interaction state that is showing, the
+  new brush (or the normal one) shows right away instead of at the next pointer change.
+- **`ContentDialog(...)`'s `primaryButtonText` defaults to `null`, meaning "OK" or its translation
+  (Global Readiness review).** Passing text works as before, and an explicit `null` now also gives
+  "OK". `ReswResourceProvider` now also
+  remembers a missing `.resw`, so a file added after the first lookup is picked up only by a new
+  provider.
+
+- **The built-in render-error fallback shows exception details only in Debug builds or under a
+  debugger (issue #1291).** With no `RenderErrorHandler` configured (or one that returns
+  `null`), a render failure used to show the full exception text, stack trace included, in
+  every build, so a shipped app could disclose it to end users. It now does so only when the
+  app was built in Debug or a debugger is attached (checked when the error happens). A Release
+  build without a debugger shows a neutral "Something went wrong." message. App-configured
+  handlers work as before, and the `--devtools run` preview always shows the details. The new
+  `ReactorRenderErrorDetails` MSBuild property overrides the configuration default: `false`
+  hides the details in Debug too (an attached debugger still shows them), and `true` restores
+  the old behaviour in Release (don't ship that). The exception is logged through `ReactorApp.AppLogger` (or the host's own logger)
+  when one is configured; none is by default, so set one to keep a record. The DataGrid's
+  default load-error placeholder follows the same rule: its exception type and message show
+  only when details are on.
+
+- **`TreeView<T>` keeps the nodes a user expanded or collapsed across re-renders (issue #1819).**
+  The `IsExpanded` selector is written to a node when the node is created, and again only when
+  the value it declares for that item changes. Before, every update wrote it back, so any
+  re-render or `Theme.NotifyResourcesChanged` collapsed what the user had expanded. To drive
+  expansion from state, change what the selector returns for that item.
+
+- **`mur loc translate` leaves regional conventions to the target locale tag (spec 005 §10.2).**
+  The Spanish and Portuguese prompt hints now ask for the spelling, vocabulary and forms of
+  address conventional for the target locale instead of prescribing a variant, and the Chinese
+  hint picks the script only from a `Hans`/`Hant` script subtag. A `zh-Hant`/`zh-HK` target no
+  longer gets a Simplified Chinese hint.
 
 - **A generated wrapper of a `ButtonBase`-derived control no longer surfaces the native
   `ICommand Command` (spec 058 §8.5, issue #1793).** The name now holds the Reactor `Command`.
@@ -376,6 +452,14 @@ Conventions for contributors:
   now reads `Microsoft.UI.Reactor.Advanced.xml` and its DLL beside the core ones, and a
   `--ci` compile fails if either build is missing (issue #1721).
 
+- **The Windows Community Toolkit sample and test pin moves to the stable `8.3.261208`
+  (issue #1599).** It replaces `8.3.260402-preview2` for the wct-controls sample, the selftest
+  hosts and the Toolkit compatibility harness. `8.3.261203` is skipped because it ships Windows
+  assets only for `windows10.0.26100`, which `net10.0-windows10.0.22621.0` apps can't use. The
+  sample's `Segmented` now exposes the UIA Selection and SelectionItem patterns, and
+  `SettingsCard`'s chevron is a `FontIcon` set in its constructor, which an `actionIcon:` slot
+  restores when removed. The shipped Reactor packages don't reference the Toolkit and are unchanged.
+
 ### Deprecated
 
 ### Removed
@@ -387,6 +471,78 @@ Conventions for contributors:
   breaks. Replace `new ModifiedElement(inner, mods)` with the fluent modifiers, or with
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
+
+- **Breaking: `DockableContent` is abstract, and its positional constructor is removed (spec 045
+  §5.3.1, issue #1819).** Every pane is now a `Document` or a `ToolWindow`, and no other type can
+  derive from `DockableContent`. Replace
+  `new DockableContent("Title", content, Key: key)` with
+  `new Document { Title = "Title", Content = content, Key = key }`, or a `ToolWindow` for a
+  tool pane. A pane in `LeftSide`, `TopSide`, `RightSide` or `BottomSide` should become a
+  `ToolWindow`, because only tool windows are pinned panes. A record that derived from
+  `DockableContent` now derives from `Document`. A `Document` is closable by default, where the
+  old pane wasn't, so add `CanClose = false` to keep a pane open. The old pane had no role, so
+  role-aware docking (spec 046) let it go anywhere. As a `Document` it follows the document
+  rules:
+  - It can't be dropped into or split beside a `DockGroupRole.ToolWindowStrip` group, and those
+    drop targets dim while it's dragged.
+  - Dragging it to a split or an edge creates a `DocumentArea` group instead of a `General` one.
+    That group rejects tool windows, and the last empty document area stays on screen instead of
+    collapsing.
+  - A floating window holding only documents uses a `DocumentArea` group, so tool windows can't
+    be dropped into it.
+  - `Dock(content, DockTarget.Center)`, and show-from-history when the remembered group is
+    gone, prefer a `DocumentArea` group, then the first `General` or `DocumentArea` group.
+    Tool-window strips are skipped. In a layout of only strips it falls back to the leftmost
+    group and reports a routing diagnostic.
+  - `IDockLayoutStrategy.BeforeInsertDocument` and `AfterInsertDocument` now run for it.
+
+  Nothing replaces a pane that docks anywhere (`Document.CanDockAsToolWindow` and
+  `ToolWindow.CanDockAsDocument` are saved with the layout but don't affect routing). To keep
+  panes free to move between groups, leave those groups at the default `DockGroupRole.General`.
+
+  Saved layouts that hold the old `"dockableContent"` role still load. Those panes come back as
+  documents that keep the old not-closable default, and saving writes them as `"document"`. The
+  devtools docking snapshot reports such a pane as `"document"` rather than `"content"`.
+
+- **`TreeViewNodeData.ContentElement` is removed (issue #1819).** It was obsolete since #453
+  (the fix for #447), and nodes that used it rendered blank once WinUI recycled their
+  containers. For rich node content, use the typed
+  `TreeView<T>(items, keySelector, childrenSelector, viewBuilder)`, where `viewBuilder` returns
+  each node's element and can `switch` on the item for different node shapes. `OnItemInvoked`,
+  `OnExpanding`, `SelectionMode`, `CanDragItems`, `AllowDrop`, `CanReorderItems` and `.Set(...)`
+  match the node-mode ones, and the callbacks hand back your own item. A node's `IsExpanded`
+  becomes a selector on the tree, `with { IsExpanded = item => ... }`. Node views mount when
+  WinUI realizes their rows and unmount when the rows are recycled, as in `ListView<T>`, so an
+  effect that has to run for collapsed nodes belongs in the component that owns the tree. Text
+  trees built with `TreeView(TreeNode(...))` work as before.
+
+- **`ReactorApp.ActiveHost` is removed (spec 036 §12.4, issue #1819).** It had been
+  `[Obsolete]` since the window model landed (#215). Use `ReactorApp.PrimaryWindow?.Host` for the
+  main window's host, pick a window from `ReactorApp.Windows`, keep the `ReactorWindow` returned
+  by `OpenWindow`, or call `UseWindow()` inside a component to reach the window it renders in.
+  `UseWindow()` returns null for content rendered by a host you build with `new ReactorHost(window)`.
+  If components there need that host or its `Window`, provide it with a `Context<T>` and
+  `.Provide(...)` where you construct the host, and read it with `UseContext`. Tray-flyout content
+  also gets null from `UseWindow()`, and its host and window are internal. Content there can get its
+  window id from one of its own controls once it is loaded, by subscribing to `Loaded` in
+  `.OnMount(...)` and reading `XamlRoot.ContentIslandEnvironment.AppWindowId` there. `ActiveHost`
+  was never reliable in either case, since constructing any
+  other host repointed it and disposing any host cleared it. `PickFileAsync` already finds the
+  right window for both. Hot reload, charting activation and devtools keep using the internal host
+  tracking they used before.
+
+- **`IDockBehavior` and `DockManager.Behavior` are removed (spec 045 §5.3.5, issue #1819).** Both
+  were `[Obsolete]` since docking Phase 2, and the docking host never called the interface, so
+  setting `Behavior` had no effect. Move the handlers to the per-event props on `DockManager`.
+  `OnDocked(src, target)` becomes `OnContentDocked = e => …` with `e.Content` and `e.Target`, and
+  `OnFloating(content)` becomes `OnContentFloated` (or `OnContentFloating`, which can cancel the
+  tear-out) with `e.Content`.
+
+- **`Redraw` is removed from `ChartHandle<T>`, `PieChartHandle<T>` and `TreeChartHandle`
+  (issue #1819).** It has been `[Obsolete]` and empty since charts became native element
+  trees, so calling it already did nothing. Delete the call and update the chart through
+  state instead, for example `setData(newData)` or `setRoot(newRoot)`. The handles and
+  `OnReady` stay, and still expose the chart's `Canvas`.
 
 - **`REACTOR_POOL_001` is retired (spec 067 §13 Q4, issues #1193 and #1195).** It warned that a
   `.Set` write to a property `ElementPool` clears is lost when the control is reused. It isn't:
@@ -415,7 +571,61 @@ Conventions for contributors:
   Visual Studio 2022. The build's fallback to the `Microsoft.VSSDK.BuildTools`
   package targets now follows the restored package instead of a hardcoded version.
 
+- **The obsolete fluent modifier aliases are removed (issues #268, #260 and #1819).** They were
+  one-line forwarders, marked `[Obsolete]` before `v0.1.0-preview.1`. Each replacement takes the
+  same receiver, and all but `.Disabled` take the same argument. `.Disabled` inverts it, so don't
+  rename `.Disabled(x)` to `.IsEnabled(x)` by search and replace: that compiles with the opposite
+  meaning.
+
+  | Removed | Use instead |
+  | --- | --- |
+  | `.Visible(x)` | `.IsVisible(x)` |
+  | `.Disabled()` / `.Disabled(x)` | `.IsEnabled(false)` / `.IsEnabled(!x)` |
+  | `.DisabledFocusable(x)` (Button) | `.IsDisabledFocusable(x)` |
+  | `.Selectable(x)` (TextBlock) | `.IsTextSelectionEnabled(x)` |
+  | `.ReadOnly(x)` (TextBox, RatingControl) | `.IsReadOnly(x)` |
+  | `.Editable(x)` (ComboBox) | `.IsEditable(x)` |
+  | `.Closable(x)` (InfoBar) | `.IsClosable(x)` |
+  | `.Active(x)` (ProgressRing) | `.IsActive(x)` |
+  | `.IsAddButtonVisible(x)`, `.ShowAddButton(x)` (TabView) | `.IsAddTabButtonVisible(x)` |
+  | `.LightDismiss(x)` (Popup) | `.IsLightDismissEnabled(x)` |
+  | `.AccessKeyDisplayRequested(h)` | `.OnAccessKeyDisplayRequested(h)` |
+
+- **The `--preview` and `--preview-list` devtools flags are removed (issue #1819).** They were
+  renamed before the first public preview, and every published package already accepts the new
+  names. Use `--devtools run [Component]` for `--preview [Component]` and `--devtools list
+  [file]` for `--preview-list [file]`. The other switches (`--vscode`, `--fps`, `--width`,
+  `--height`, `--x`, `--y`) work the same after `--devtools run`. An app started with
+  `--preview` now runs as a normal launch with no devtools. The
+  `DevtoolsCliOptions.UsedDeprecatedPreview` and `PreviewAndDevtoolsConflict` positional
+  parameters go with them, so update `Microsoft.UI.Reactor.Devtools` to the same version as
+  `Microsoft.UI.Reactor`. The VS Code extension no longer falls back to `--preview --vscode`
+  for pre-rename Reactor packages and no longer logs the `reactor_preview_launch` telemetry
+  event, and the docs screenshot pipeline launches doc apps with `--devtools run --vscode`.
+
+- **The taskbar shortcuts on `ReactorWindow` are removed, and `TaskbarItem` is the only taskbar
+  surface (issue #1819).** `window.Progress`, `window.Overlay`, `window.SetThumbnailToolbar(...)`
+  and `window.ClearThumbnailToolbar()` move to `window.TaskbarItem.Progress`,
+  `window.TaskbarItem.Overlay`, `window.TaskbarItem.SetThumbnailToolbar(...)` and
+  `window.TaskbarItem.ClearThumbnailToolbar()`. From a component, that's
+  `UseWindow()!.TaskbarItem`. Behavior is unchanged. Each feature is still allocated on first use,
+  thumbnail-toolbar clicks still reach `OnClick` on the UI thread, and the toolbar's icons and
+  click handlers are still released when the window is disposed.
+
+- **`ItemsHostOptions` is removed (spec 047, issue #1819).** The empty record was left over
+  from an experimental `ItemsHost` shape that was replaced before any preview shipped, and no
+  API accepts it. Code that only names the type should delete the reference.
+
 ### Fixed
+
+- **Moving the only document out of the only document area no longer leaves an empty one behind
+  (spec 046 §6.5, issue #1819).** Dragging that document to split a group, docking it there with
+  `DockHostModel.Dock`, or tearing it out and dropping it back as a split kept the emptied area as
+  the reserved well, then added a new document area next to it, so repeating the move kept adding
+  empty wells. A move, or docking a document as a split beside the empty area, now drops every
+  empty document area once another one holds a document, the same rule closing a document already
+  followed. That includes an empty area the app declared without `ShowWhenEmpty`; set
+  `ShowWhenEmpty = true` to keep one.
 
 - **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
   (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the
@@ -431,6 +641,7 @@ Conventions for contributors:
   with its inline edges, a wrapper's inline edge still lays over the target's margin, as at mount.
   Handlers, callbacks, `.Ref()`, reference edges and
   `.WithToolTip()` / `.WithFlyout()` / `.WithContextFlyout()` content still apply per layer.
+
 - **A `Border`'s `BorderBrush` and a `Canvas`'s `Background` no longer lose their brush on an
   update (spec 047 §6.2, issue #1781).** With a modifier that reused one brush instance, an
   unrelated update switched to the record brush. Removing the modifier cleared the property even
@@ -983,6 +1194,12 @@ Conventions for contributors:
   [spec 041 §10.3](docs/specs/041-docs-comprehensive-uplift.md#103-image-and-diagram-pipeline-changes)).
 
 ### Security
+
+- **Release builds no longer show render-error details to end users (issue #1291).** Without a
+  `RenderErrorHandler`, the built-in render-error fallback and the DataGrid's default
+  load-error placeholder showed exception text (the fallback included the stack trace) in every
+  build. They now show it only in a Debug build or under a debugger. See the Changed entry
+  above and [threat model §7.8](docs/security/threat-model.md#78-built-in-render-error-fallback).
 
 - **`PathIcon(...)` data is no longer interpolated into XAML.** It used to be spliced
   unescaped into a `<Geometry>` document passed to `XamlReader.Load`, so icon data could

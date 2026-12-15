@@ -22,7 +22,6 @@ Namespace: `Microsoft.UI.Reactor.Docking`. Package: `Microsoft.UI.Reactor.Advanc
 | --- | --- | --- |
 | `ActiveDocument` | [`DockableContent?`](../docking/layout-model.md#dockablecontent) | The currently-active document. Resolved by [`DockableContent.Key`](../docking/layout-model.md#key_1) equality against panes in [`DockManager.Layout`](#dockmanager); mismatched keys leave activation untouched. |
 | `Adapter` | [`IDockAdapter?`](../docking/IDockAdapter.md) | Optional adapter for app-controlled rehydration of pane content and floating-window chrome. See spec 045 §4.3 / §4.4 and [`IDockAdapter`](../docking/IDockAdapter.md). |
-| `Behavior` | [`IDockBehavior?`](../docking/IDockBehavior.md) | Optional behavior hook for app-side observation of dock / float events. Phase 2 collapses this interface into the per-event Action props declared below (see [`DockManager.OnContentDocked`](#dockmanager) et al.); the interface stays as a one-release `[Obsolete]` forwarder (spec 045 §5.3.5). |
 | `BottomSide` | `IReadOnlyList<DockableContent>?` | Tool windows pinned to the bottom edge (auto-hide). |
 | `Layout` | [`DockNode?`](../docking/layout-model.md#docknode) | The root of the dock node tree. Null = empty layout. |
 | `LayoutSchemaVersion` | `int` | Schema version for persisted layout JSON. Phase 1 emits version 1; Phase 2 introduces version 2 with migrations registered via [`IDockLayoutMigration`](../docking/IDockLayoutMigration.md) (spec 045 §5.3.4, §5.4). |

@@ -2621,37 +2621,23 @@ public record PivotItemData(string Header, Element Content);
 
 public record BreadcrumbBarItemData(string Label, object? Tag = null);
 
-// The legacy node-mode TreeView renders node text through a classic {Binding}
+// The node-mode TreeView renders node text through a classic {Binding}
 // (Reconciler.TreeViewTextItemTemplate resolves "Content.Content"). That path
 // goes through CsWinRT's ICustomPropertyProvider, which is reflection-based and
 // gets trimmed under NativeAOT — the TextBlock then silently renders empty, with
 // no build-time warning. This attribute makes the CsWinRT source generator emit
 // strongly-typed binding metadata for this type so the hop survives trimming.
 //
-// Scoped to just "Content": that is the only member the template binds, and the
-// parameterless overload would also emit an accessor for the [Obsolete]
-// ContentElement, which fails the warnings-as-errors Release build (CS0618).
+// Scoped to just "Content": that is the only member the template binds.
+/// <summary>
+/// One node of a node-mode <c>TreeView(params TreeViewNodeData[])</c>. The node shows
+/// <c>Content</c> as text. For rich per-node visuals, use the typed
+/// <c>TreeView&lt;T&gt;(items, keySelector, childrenSelector, viewBuilder)</c> overload.
+/// </summary>
 [WinRT.GeneratedBindableCustomProperty(["Content"], [])]
 public partial record TreeViewNodeData(string Content, TreeViewNodeData[]? Children = null)
 {
     public bool IsExpanded { get; init; }
-
-    /// <summary>
-    /// Optional Reactor element to render as the node's visual content.
-    /// When null, a TextBlock showing Content is rendered.
-    /// </summary>
-    /// <remarks>
-    /// Deprecated. WinUI's node-mode <c>TreeView</c> stringifies node content
-    /// and cannot host a pre-built <c>UIElement</c>, so rich per-node visuals
-    /// must come from a template (a <c>data → Element</c> function), never an
-    /// element instance. Use the typed, data-driven
-    /// <c>UI.TreeView&lt;T&gt;(items, keySelector, childrenSelector, viewBuilder)</c>
-    /// — the hierarchical peer of <c>ListView&lt;T&gt;</c> — instead. The legacy
-    /// path stays functional for back-compat but renders blank under
-    /// virtualization recycling.
-    /// </remarks>
-    [Obsolete("Use the typed UI.TreeView<T>(items, keySelector, childrenSelector, viewBuilder) overload (the hierarchical peer of ListView<T>); a pre-built Element cannot be hosted in a node-mode TreeViewNode. See issue #447.")]
-    public Element? ContentElement { get; init; }
 }
 
 public record MenuBarItemData(string Title, MenuFlyoutItemBase[] Items);
@@ -2758,6 +2744,7 @@ public record CommandHostElement(Command[] Commands, Element Child) : Element;
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.TextBlock), ClearValueOnUnset = true)]  // spec 058 §15 (P5.7); nullable styling props use the dp ClearValue channel (issue #522 recycle reset)
 [global::Microsoft.UI.Reactor.Wrappers.WrapAlias("Content", "Text")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapAlias("Weight", "FontWeight")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("FontFamily")]  // paired with the modifier in Customize, as on Border (issue #1781)
 public partial record TextBlockElement(string Content) : Element
 {
     public double? FontSize { get; init; }
@@ -2778,6 +2765,17 @@ public partial record TextBlockElement(string Content) : Element
     /// <summary>Bitmask of underline / strikethrough decorations. Default <c>None</c>.</summary>
     public global::Windows.UI.Text.TextDecorations TextDecorations { get; init; } = global::Windows.UI.Text.TextDecorations.None;
     internal Action<WinUI.TextBlock>[] Setters { get; init; } = [];
+
+    // FontFamily: the record is written only while no FontFamily modifier is declared, so the
+    // modifier wins and its arm owns every write it makes. The arm compares by value (spec 067 Q5),
+    // so a record write under an equal modifier would otherwise stand. Unset clears, as before.
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TextBlockElement, WinUI.TextBlock> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TextBlockElement, WinUI.TextBlock> d)
+        => d.OneWay(
+            get: static e => e.Modifiers?.FontFamily is null && e.FontFamily is { } family
+                ? family : global::Microsoft.UI.Reactor.Optional<Microsoft.UI.Xaml.Media.FontFamily>.Unset,
+            set: static (c, v) => c.FontFamily = v,
+            dp:  WinUI.TextBlock.FontFamilyProperty);
 
     /// <summary>
     /// EXP-2: Bitmask diff — compare two TextBlockElement instances (pure C#, no COM interop)
@@ -4654,7 +4652,10 @@ public partial record BorderElement(Element? Child) : Element
                 ? Optional<(Brush? Record, Brush? Modifier)>.Unset
                 : (e.Background, e.Modifiers?.Background),
             static (border, brushes) => border.Background = brushes.Modifier ?? brushes.Record,
-            WinUI.Border.BackgroundProperty)
+            WinUI.Border.BackgroundProperty,
+            // The brush shown compares by value like the modifier arm (spec 067 Q5), so a fresh but
+            // equal declaration keeps the brush the control already has.
+            RecordModifierBrush.EffectiveComparer.Instance)
         // BorderBrush (issue #1781): the record is written only while no concrete modifier is
         // declared, so the modifier wins and its arm (with its interaction-state handling) owns
         // every write it makes. Tell the reconciler a removed modifier was handled here, so
@@ -4679,6 +4680,22 @@ public partial record BorderElement(Element? Child) : Element
 /// </summary>
 internal static class RecordModifierBrush
 {
+    /// <summary>
+    /// Compares a paired (record, modifier) value by the brush it shows, by value. A modifier added or
+    /// removed always counts as a change, so the record takes over (and the layer above learns of it)
+    /// even when it equals the departed modifier.
+    /// </summary>
+    internal sealed class EffectiveComparer : IEqualityComparer<(Brush? Record, Brush? Modifier)>
+    {
+        internal static readonly EffectiveComparer Instance = new();
+
+        public bool Equals((Brush? Record, Brush? Modifier) x, (Brush? Record, Brush? Modifier) y)
+            => (x.Modifier is null) == (y.Modifier is null)
+                && BrushHelper.BrushesEqual(x.Modifier ?? x.Record, y.Modifier ?? y.Record);
+
+        public int GetHashCode((Brush? Record, Brush? Modifier) obj) => 0;
+    }
+
     internal static void Mount(FrameworkElement control, DependencyProperty property, Brush? record, Brush? modifier)
     {
         if (modifier is null && record is not null) control.SetValue(property, record);
@@ -5775,6 +5792,9 @@ public partial record FlipViewElement(
 /// does not fire when the dialog is torn down because its owner unmounted or
 /// its host/reconciler was disposed. Disposal also cancels deferred opens without
 /// OnOpened. State reset needed during teardown belongs in effect cleanup, not OnClosed.
+/// Constructed directly, PrimaryButtonText defaults to the English "OK"; the
+/// <c>ContentDialog(...)</c> factory defaults it to "OK" translated through
+/// <see cref="Localization.ReactorStrings"/>.
 /// </summary>
 public record ContentDialogElement(
     string Title,
@@ -6545,7 +6565,11 @@ public record TemplatedTreeViewElement<T>(
     public Action<T>? OnItemInvoked { get; init; }
     /// <summary>Invoked with the developer's <c>T</c> just before a node expands.</summary>
     public Action<T>? OnExpanding { get; init; }
-    /// <summary>Per-item initial-expansion selector. Defaults to collapsed.</summary>
+    /// <summary>
+    /// Per-item expansion selector. Defaults to collapsed. A node takes the declared value when
+    /// it is created, and again whenever the declared value for its item changes. Otherwise
+    /// the user's own expansion is kept across re-renders.
+    /// </summary>
     public Func<T, bool>? IsExpanded { get; init; }
     public TreeViewSelectionMode SelectionMode { get; init; } = TreeViewSelectionMode.Single;
     public bool CanDragItems { get; init; }

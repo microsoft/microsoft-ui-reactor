@@ -50,8 +50,8 @@ Namespace: `Microsoft.UI.Reactor.Controls`. Inherits from [`Element`](Element.md
 | --- | --- | --- | --- |
 | `DebounceMs` | `int` |  | Debounce delay in milliseconds before triggering search. Default: 300ms. |
 | `DisplayText` | `Func<T, string>?` | `null` |  |
-| `EmptyMessage` | `string` |  | Message to display when search returns no results. |
-| `ErrorMessage` | `string` |  | Error message to display when search fails. |
+| `EmptyMessage` | `string` |  | Message to display when search returns no results. Defaults to "No results found." ([`ReactorStringKeys.AutoSuggestEmpty`](../localization/ReactorStringKeys.md#autosuggestempty)). |
+| `ErrorMessage` | `string` |  | Error message to display when search fails. Defaults to "Search failed. Please try again." ([`ReactorStringKeys.AutoSuggestError`](../localization/ReactorStringKeys.md#autosuggesterror)). |
 | `OnSelected` | `Action<T?>?` | `null` |  |
 | `PlaceholderText` | `string?` | `null` |  |
 | `Search` | `Func<string, CancellationToken, Task<IReadOnlyList<T>>>?` | `null` |  |
@@ -182,7 +182,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`ComboBox`](../factories/input.md#combobox)
 
-**Modifiers:** [`Description`](../modifiers/input.md#description), [`DropDownClosed`](../modifiers/input.md#dropdownclosed), [`DropDownOpened`](../modifiers/input.md#dropdownopened), [`Editable`](../modifiers/input.md#editable), [`Header`](../modifiers/input.md#header), [`IsEditable`](../modifiers/input.md#iseditable), [`MaxDropDownHeight`](../modifiers/input.md#maxdropdownheight), [`PlaceholderText`](../modifiers/input.md#placeholdertext), [`SelectedIndexChanged`](../modifiers/shared-controls.md#selectedindexchanged), [`Set`](../modifiers/native-properties.md#set)
+**Modifiers:** [`Description`](../modifiers/input.md#description), [`DropDownClosed`](../modifiers/input.md#dropdownclosed), [`DropDownOpened`](../modifiers/input.md#dropdownopened), [`Header`](../modifiers/input.md#header), [`IsEditable`](../modifiers/input.md#iseditable), [`MaxDropDownHeight`](../modifiers/input.md#maxdropdownheight), [`PlaceholderText`](../modifiers/input.md#placeholdertext), [`SelectedIndexChanged`](../modifiers/shared-controls.md#selectedindexchanged), [`Set`](../modifiers/native-properties.md#set)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -360,7 +360,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`RatingControl`](../factories/input.md#ratingcontrol)
 
-**Modifiers:** [`Caption`](../modifiers/input.md#caption), [`InitialSetValue`](../modifiers/input.md#initialsetvalue), [`IsReadOnly`](../modifiers/input.md#isreadonly), [`MaxRating`](../modifiers/input.md#maxrating), [`PlaceholderValue`](../modifiers/input.md#placeholdervalue), [`ReadOnly`](../modifiers/shared-controls.md#readonly), [`Set`](../modifiers/native-properties.md#set), [`ValueChanged`](../modifiers/input.md#valuechanged)
+**Modifiers:** [`Caption`](../modifiers/input.md#caption), [`InitialSetValue`](../modifiers/input.md#initialsetvalue), [`IsReadOnly`](../modifiers/input.md#isreadonly), [`MaxRating`](../modifiers/input.md#maxrating), [`PlaceholderValue`](../modifiers/input.md#placeholdervalue), [`Set`](../modifiers/native-properties.md#set), [`ValueChanged`](../modifiers/input.md#valuechanged)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -439,7 +439,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`TextBox`](../factories/input.md#textbox)
 
-**Modifiers:** [`AcceptsReturn`](../modifiers/input.md#acceptsreturn), [`Changed`](../modifiers/input.md#changed), [`CharacterCasing`](../modifiers/input.md#charactercasing), [`Description`](../modifiers/input.md#description), [`EmailInput`](../modifiers/input.md#emailinput), [`Focus`](../modifiers/input.md#focus), [`Header`](../modifiers/input.md#header), [`InputScope`](../modifiers/input.md#inputscope), [`IsReadOnly`](../modifiers/input.md#isreadonly), [`IsSpellCheckEnabled`](../modifiers/input.md#isspellcheckenabled), [`MaxLength`](../modifiers/input.md#maxlength), [`NumericInput`](../modifiers/input.md#numericinput), [`PhoneInput`](../modifiers/input.md#phoneinput), [`PlaceholderText`](../modifiers/input.md#placeholdertext), [`ReadOnly`](../modifiers/shared-controls.md#readonly), [`SearchInput`](../modifiers/input.md#searchinput), [`SelectionChanged`](../modifiers/shared-controls.md#selectionchanged), [`Set`](../modifiers/native-properties.md#set), [`TextAlignment`](../modifiers/typography.md#textalignment), [`TextWrapping`](../modifiers/typography.md#textwrapping), [`UrlInput`](../modifiers/input.md#urlinput)
+**Modifiers:** [`AcceptsReturn`](../modifiers/input.md#acceptsreturn), [`Changed`](../modifiers/input.md#changed), [`CharacterCasing`](../modifiers/input.md#charactercasing), [`Description`](../modifiers/input.md#description), [`EmailInput`](../modifiers/input.md#emailinput), [`Focus`](../modifiers/input.md#focus), [`Header`](../modifiers/input.md#header), [`InputScope`](../modifiers/input.md#inputscope), [`IsReadOnly`](../modifiers/input.md#isreadonly), [`IsSpellCheckEnabled`](../modifiers/input.md#isspellcheckenabled), [`MaxLength`](../modifiers/input.md#maxlength), [`NumericInput`](../modifiers/input.md#numericinput), [`PhoneInput`](../modifiers/input.md#phoneinput), [`PlaceholderText`](../modifiers/input.md#placeholdertext), [`SearchInput`](../modifiers/input.md#searchinput), [`SelectionChanged`](../modifiers/shared-controls.md#selectionchanged), [`Set`](../modifiers/native-properties.md#set), [`TextAlignment`](../modifiers/typography.md#textalignment), [`TextWrapping`](../modifiers/typography.md#textwrapping), [`UrlInput`](../modifiers/input.md#urlinput)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |

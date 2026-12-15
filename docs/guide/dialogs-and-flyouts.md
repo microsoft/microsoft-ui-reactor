@@ -34,7 +34,7 @@ Four primitives sit on this page. Pick by shape, not by aesthetic:
 ## ContentDialog
 
 ```csharp
-ContentDialog(string title, Element content, string primaryButtonText = "OK")
+ContentDialog(string title, Element content, string? primaryButtonText = null)
 ```
 
 ```csharp
@@ -76,7 +76,7 @@ flips it back when the user dismisses.
 | Property (via `with { ... }`) | Effect |
 |---|---|
 | `IsOpen` | The controlled visibility flag. |
-| `PrimaryButtonText` | Default-action button label. Set via the factory argument. |
+| `PrimaryButtonText` | Default-action button label. Set via the factory argument; leaving it out gives "OK", or its translation from `Reactor.resw` (see [Localization](localization.md#translating-reactors-built-in-strings)). |
 | `SecondaryButtonText` | Optional second button (left of primary). |
 | `CloseButtonText` | Optional close button. The "X" / Esc dismiss. |
 | `DefaultButton` | Which button gets the accent color and the Enter binding (`Primary` / `Secondary` / `Close`). |
@@ -589,7 +589,7 @@ cancel":
 | `ContentDialog` | Primary button, Secondary button, Close button, Esc, click-on-scrim (returns `None`). |
 | `MenuFlyout` | Item click (the action), outside click, Esc. |
 | `CommandBarFlyout` | Command click, outside click, Esc. |
-| `Popup` | Outside click (when `LightDismiss = true`), explicit `IsOpen = false`. |
+| `Popup` | Outside click (when `IsLightDismissEnabled = true`), explicit `IsOpen = false`. |
 
 For `ContentDialog`, the `OnClosed` callback is the single dismiss
 notification — read `ContentDialogResult` to discover which path the
