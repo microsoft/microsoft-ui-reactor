@@ -419,11 +419,16 @@ public sealed partial class Reconciler
             restoresExplicitForeground: foregroundUpdate == ForegroundModifier.UpdateAction.RemovalRestorePrepared);
 
         // A showing state whose foreground the final config withdraws puts the normal brush back before the
-        // handler's setters run, as a removed state's does, so a setter's brush stands (issue #1821).
+        // handler's setters run, as a removed state's does, so a setter's brush stands (issue #1821). When this
+        // layer writes its foreground after setters, the release only drops the hover bookkeeping, so that write
+        // is promised, as a flyout's deferred release does: a nested update can remove the tracker first.
         void ReleaseWithdrawnForeground()
         {
-            if (!clearsInteractionStates && _updatingInteractionStates is { } finalStates && InteractionStateApplier.AnyTrackers)
-                InteractionStateApplier.ReleaseRemovedInteractionForeground(control, finalStates, WritesCommonForegroundAfterSetters());
+            if (clearsInteractionStates || _updatingInteractionStates is not { } finalStates || !InteractionStateApplier.AnyTrackers)
+                return;
+            bool writesAfterSetters = WritesCommonForegroundAfterSetters();
+            if (InteractionStateApplier.ReleaseRemovedInteractionForeground(control, finalStates, writesAfterSetters) && writesAfterSetters)
+                promisedForegroundWrite = true;
         }
 
         UIElement UpdateFlyoutWithDeferredForegroundRelease(IV1HandlerEntry entry)

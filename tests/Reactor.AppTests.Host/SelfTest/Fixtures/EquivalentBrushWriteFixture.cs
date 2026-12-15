@@ -15,6 +15,7 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 internal static class EquivalentBrushWriteFixture
 {
     private sealed record ProbeTextElement(int Version) : Element;
+    private sealed record ForwardProbeElement(Element Inner) : Element;
     internal sealed class Execution(Harness h) : SelfTestFixtureBase(h)
     {
         public override Task RunAsync()
@@ -410,6 +411,31 @@ internal static class EquivalentBrushWriteFixture
                     red => Flyout(TextBlock("t").Foreground(red).InteractionStates(s => s.PointerOver(foreground: hoverBrush)), TextBlock("f")),
                     (red, setter) => Flyout(TextBlock("t").Foreground(red).InteractionStates(s => s.PointerOver(foreground: hoverBrush)), TextBlock("f"))
                         .InteractionStates(s => s.PointerOver(opacity: 0.9f)).Set(_ => setter()));
+            }
+            // A forwarding registered type writes an equal but new foreground and withdraws the state's, while the
+            // element it forwards to drops its own states and so removes the tracker first: the normal brush
+            // still goes back on.
+            using (var reconciler = new Reconciler())
+            {
+                reconciler.RegisterType<ForwardProbeElement, UIElement>(
+                    mount: static (r, el, rerender) => r.Mount(el.Inner, rerender)!,
+                    update: static (r, oldEl, newEl, control, rerender) => r.UpdateChild(oldEl.Inner, newEl.Inner, control, rerender));
+                var initial = new ForwardProbeElement(TextBlock("t").InteractionStates(s => s.PointerOver(opacity: 0.8f)))
+                    .Foreground(Solid(Microsoft.UI.Colors.Red)).InteractionStates(s => s.PointerOver(foreground: hoverBrush));
+                var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(text, true);
+                    var hovered = ColorOf(text.Foreground);
+                    reconciler.Update(initial, new ForwardProbeElement(TextBlock("t")).Foreground(Solid(Microsoft.UI.Colors.Red))
+                        .InteractionStates(s => s.PointerOver(opacity: 0.9f)), text, static () => { });
+                    var during = ColorOf(text.Foreground);
+                    InteractionStateApplier.SimulatePointerOverForTests(text, false);
+                    H.Check("EquivalentBrushWrite_StateForegroundWithdrawnWhileHovered_ForwardedStatesRemoved",
+                        hovered == Microsoft.UI.Colors.Green && during == Microsoft.UI.Colors.Red && ColorOf(text.Foreground) == Microsoft.UI.Colors.Red,
+                        $"hovered={hovered} during={during} exit={ColorOf(text.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(text); }
             }
             // With no foreground declared, the style's shows again: the state's local value goes away.
             using (var reconciler = new Reconciler())
