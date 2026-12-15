@@ -235,6 +235,74 @@ internal static class MarkdownFixtures
         }
     }
 
+    // ── GitHub alerts / admonitions (issue #1864) ───────────────────────
+
+    internal class Admonitions(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+                ScrollView(
+                    Microsoft.UI.Reactor.Advanced.Factories.Markdown(
+                        "> [!NOTE]\n> note body\n\n> [!TIP]\n> tip body\n\n> [!IMPORTANT]\n> important body\n\n" +
+                        "> [!WARNING]\n> warning body\n\n> [!CAUTION]\n> caution body")
+                )
+            );
+
+            await Harness.Render();
+
+            var expected = new (string Title, string BrushKey)[]
+            {
+                ("Note", "SystemFillColorAttentionBrush"),
+                ("Tip", "SystemFillColorSuccessBrush"),
+                ("Important", "AccentFillColorDefaultBrush"),
+                ("Warning", "SystemFillColorCautionBrush"),
+                ("Caution", "SystemFillColorCriticalBrush"),
+            };
+
+            foreach (var (title, brushKey) in expected)
+            {
+                var border = H.FindControl<Border>(b =>
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b) == title);
+                H.Check($"Md_Admonition_{title}_Rendered", border is not null);
+                if (border is null) continue;
+
+                var themeColor = ((Microsoft.UI.Xaml.Media.SolidColorBrush)Application.Current.Resources[brushKey]).Color;
+                H.Check($"Md_Admonition_{title}_InlineStartBorder",
+                    border.BorderThickness.Left == 3 && border.BorderThickness.Right == 0,
+                    $"thickness={border.BorderThickness}");
+                H.Check($"Md_Admonition_{title}_ThemeBorderColor",
+                    border.BorderBrush is Microsoft.UI.Xaml.Media.SolidColorBrush b && b.Color == themeColor,
+                    $"brush={(border.BorderBrush as Microsoft.UI.Xaml.Media.SolidColorBrush)?.Color} expected={themeColor}");
+
+                var titleText = Descendants(border).OfType<TextBlock>().FirstOrDefault(t => t.Text == title);
+                H.Check($"Md_Admonition_{title}_Title",
+                    titleText?.Foreground is Microsoft.UI.Xaml.Media.SolidColorBrush tb && tb.Color == themeColor);
+                var icon = Descendants(border).OfType<FontIcon>().FirstOrDefault();
+                H.Check($"Md_Admonition_{title}_IconRawForA11y",
+                    icon is not null && Microsoft.UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(icon)
+                        == Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            }
+
+            var markerLeaked = H.FindAllControls<RichTextBlock>(rtb =>
+                rtb.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines).OfType<Run>().Any(r => r.Text.Contains("[!")));
+            H.Check("Md_Admonition_MarkerNotRenderedAsText", markerLeaked.Count == 0);
+        }
+
+        private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+        {
+            int n = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < n; i++)
+            {
+                var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+                yield return child;
+                foreach (var d in Descendants(child))
+                    yield return d;
+            }
+        }
+    }
+
     // ── Unordered list ──────────────────────────────────────────────────
 
     internal class UnorderedList(Harness h) : SelfTestFixtureBase(h)

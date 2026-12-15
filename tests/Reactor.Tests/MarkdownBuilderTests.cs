@@ -1844,6 +1844,69 @@ public class MarkdownBuilderTests
         Assert.Equal(MarkdownParserFlags.DialectGitHub, options.ParserFlags);
     }
 
+    // ════════════════════════════════════════════════════════════════════
+    //  Admonitions / GitHub alerts (issue #1864)
+    // ════════════════════════════════════════════════════════════════════
+
+    [Theory]
+    [InlineData("NOTE", "Note")]
+    [InlineData("TIP", "Tip")]
+    [InlineData("IMPORTANT", "Important")]
+    [InlineData("WARNING", "Warning")]
+    [InlineData("CAUTION", "Caution")]
+    public void Admonition_Default_RendersTitledBorderWithBody(string marker, string title)
+    {
+        var border = Assert.IsType<BorderElement>(Assert.Single(AsVStack(Md($"> [!{marker}]\n> Body text.")).Children));
+        Assert.Equal(title, border.Modifiers!.AutomationName);
+
+        var layout = AsVStack(border.Child!);
+        var header = Assert.IsType<StackElement>(layout.Children[0]);
+        Assert.Equal(Orientation.Horizontal, header.Orientation);
+        Assert.IsType<Microsoft.UI.Reactor.Core.IconElement>(header.Children[0]);
+        Assert.Equal(title, Assert.IsType<TextBlockElement>(header.Children[1]).Content);
+
+        var body = AsVStack(layout.Children[1]);
+        var paragraph = Assert.IsType<RichTextBlockElement>(Assert.Single(body.Children));
+        var run = Assert.IsType<RichTextRun>(Assert.Single(FirstParagraph(paragraph).Inlines));
+        Assert.Equal("Body text.", run.Text);
+    }
+
+    [Fact]
+    public void Admonition_Override_ReceivesTypeTitleContentAndDefault()
+    {
+        MarkdownAdmonition? captured = null;
+        var replacement = TextBlock("custom");
+        var result = Md("> [!WARNING]\n> Careful.", new MarkdownOptions
+        {
+            Admonition = a => { captured = a; return replacement; },
+        });
+
+        Assert.Same(replacement, Assert.Single(AsVStack(result).Children));
+        Assert.NotNull(captured);
+        Assert.Equal(MarkdownAdmonitionType.Warning, captured!.Type);
+        Assert.Equal("Warning", captured.Title);
+        var content = AsVStack(captured.Content);
+        var run = Assert.IsType<RichTextRun>(Assert.Single(FirstParagraph(
+            Assert.IsType<RichTextBlockElement>(Assert.Single(content.Children))).Inlines));
+        Assert.Equal("Careful.", run.Text);
+        var defaultBorder = Assert.IsType<BorderElement>(captured.DefaultElement);
+        Assert.Same(content, AsVStack(defaultBorder.Child!).Children[1]);
+    }
+
+    [Fact]
+    public void Admonition_FlagCleared_RendersPlainBlockQuote()
+    {
+        int admonitions = 0, quotes = 0;
+        Md("> [!NOTE]\n> body", new MarkdownOptions
+        {
+            ParserFlags = MarkdownParserFlags.DialectGitHub & ~MarkdownParserFlags.Admonitions,
+            Admonition = a => { admonitions++; return a.DefaultElement; },
+            BlockQuote = e => { quotes++; return e; },
+        });
+        Assert.Equal(0, admonitions);
+        Assert.Equal(1, quotes);
+    }
+
     [Fact]
     public void DefaultCodeFontFamily_IsConsolas()
     {

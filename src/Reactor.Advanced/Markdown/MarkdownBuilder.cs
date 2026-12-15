@@ -34,6 +34,12 @@ public record MarkdownOptions
     public Func<Element, Element>? Paragraph { get; init; }
     /// <summary>Override block quote rendering. (defaultElement)</summary>
     public Func<Element, Element>? BlockQuote { get; init; }
+    /// <summary>
+    /// Override GitHub-style alert rendering (<c>&gt; [!NOTE]</c> and friends, enabled
+    /// by <see cref="MarkdownParserFlags.Admonitions"/>). Receives the alert's type,
+    /// title, rendered body, and the default element, and returns the element to show.
+    /// </summary>
+    public Func<MarkdownAdmonition, Element>? Admonition { get; init; }
     /// <summary>Override unordered list rendering. (items)</summary>
     public Func<Element[], Element>? UnorderedList { get; init; }
     /// <summary>Override ordered list rendering. (startNumber, items)</summary>
@@ -77,7 +83,7 @@ public record MarkdownOptions
 
     /// <summary>Font family for inline code and code blocks. Default: "Consolas".</summary>
     public string CodeFontFamily { get; init; } = "Consolas";
-    /// <summary>Parser flags. Default: DialectGitHub (tables, strikethrough, task lists).</summary>
+    /// <summary>Parser flags. Default: DialectGitHub (tables, strikethrough, task lists, alerts).</summary>
     public MarkdownParserFlags ParserFlags { get; init; } = MarkdownParserFlags.DialectGitHub;
     /// <summary>
     /// Override link rendering. Receives a <see cref="MarkdownLink"/> with the
@@ -239,6 +245,7 @@ internal sealed class MarkdownBuilder
         {
             case MarkdownBlockType.Doc:
             case MarkdownBlockType.Quote:
+            case MarkdownBlockType.Admonition:
             case MarkdownBlockType.Ul:
             case MarkdownBlockType.Ol:
             case MarkdownBlockType.Li:
@@ -308,6 +315,9 @@ internal sealed class MarkdownBuilder
                 break;
             case MarkdownBlockType.Quote:
                 LeaveBlockQuote();
+                break;
+            case MarkdownBlockType.Admonition:
+                LeaveAdmonition(detail);
                 break;
             case MarkdownBlockType.Ul:
                 LeaveUnorderedList();
@@ -488,6 +498,49 @@ internal sealed class MarkdownBuilder
 
         AddToParent(element);
     }
+
+    private void LeaveAdmonition(object? detail)
+    {
+        var frame = _blockStack.Pop();
+        var type = detail is MarkdownBlockAdmonitionDetail d ? d.Type : MarkdownAdmonitionType.Note;
+        var (title, glyph, color) = AdmonitionStyle(type);
+        var content = VStack(4, frame.Children.ToArray());
+
+        var header = HStack(8,
+            Icon(FontIcon(glyph, fontSize: 16))
+                .Foreground(color)
+                .AccessibilityView(Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw),
+            TextBlock(title).Bold().Foreground(color));
+
+        Element element = Border(VStack(6, header, content))
+            .Padding(12, 8, 16, 8)
+            .Background(Theme.SubtleFill)
+            .WithBorder(color, 0)
+            .BorderInlineStart(new Thickness(3))
+            .AutomationName(title);
+
+        if (_options.Admonition is not null)
+        {
+            element = _options.Admonition(new MarkdownAdmonition
+            {
+                Type = type,
+                Title = title,
+                Content = content,
+                DefaultElement = element,
+            });
+        }
+
+        AddToParent(element);
+    }
+
+    internal static (string Title, string Glyph, ThemeRef Color) AdmonitionStyle(MarkdownAdmonitionType type) => type switch
+    {
+        MarkdownAdmonitionType.Tip => ("Tip", "\uEA80", Theme.SystemSuccess),
+        MarkdownAdmonitionType.Important => ("Important", "\uE8C9", Theme.Accent),
+        MarkdownAdmonitionType.Warning => ("Warning", "\uE7BA", Theme.SystemCaution),
+        MarkdownAdmonitionType.Caution => ("Caution", "\uEA39", Theme.SystemCritical),
+        _ => ("Note", "\uE946", Theme.SystemAttention),
+    };
 
     private void LeaveUnorderedList()
     {

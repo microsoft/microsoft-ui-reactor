@@ -66,9 +66,29 @@ public readonly MarkdownTextType[] SubstrTypes
 public readonly string? Text
 ```
 
+## `MarkdownBlockAdmonitionDetail`
+
+Detailed info for [`MarkdownBlockType.Admonition`](enums.md#values_2).
+
+```csharp
+public struct MarkdownBlockAdmonitionDetail
+```
+
+Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
+
+### Fields
+
+#### `Type`
+
+Which alert marker opened the block.
+
+```csharp
+public MarkdownAdmonitionType Type
+```
+
 ## `MarkdownBlockCodeDetail`
 
-Detailed info for [`MarkdownBlockType.Code`](enums.md#values_1).
+Detailed info for [`MarkdownBlockType.Code`](enums.md#values_2).
 
 ```csharp
 public struct MarkdownBlockCodeDetail
@@ -100,7 +120,7 @@ public MarkdownAttribute Lang
 
 ## `MarkdownBlockHDetail`
 
-Detailed info for [`MarkdownBlockType.H`](enums.md#values_1).
+Detailed info for [`MarkdownBlockType.H`](enums.md#values_2).
 
 ```csharp
 public struct MarkdownBlockHDetail
@@ -120,7 +140,7 @@ public int Level
 
 ## `MarkdownBlockLiDetail`
 
-Detailed info for [`MarkdownBlockType.Li`](enums.md#values_1).
+Detailed info for [`MarkdownBlockType.Li`](enums.md#values_2).
 
 ```csharp
 public struct MarkdownBlockLiDetail
@@ -132,7 +152,7 @@ Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advan
 
 #### `IsTask`
 
-True if this is a task list item (requires [`MarkdownParserFlags.TaskLists`](enums.md#values_2)).
+True if this is a task list item (requires [`MarkdownParserFlags.TaskLists`](enums.md#values_3)).
 
 ```csharp
 public bool IsTask
@@ -156,7 +176,7 @@ public int TaskMarkOffset
 
 ## `MarkdownBlockOlDetail`
 
-Detailed info for [`MarkdownBlockType.Ol`](enums.md#values_1).
+Detailed info for [`MarkdownBlockType.Ol`](enums.md#values_2).
 
 ```csharp
 public struct MarkdownBlockOlDetail
@@ -192,7 +212,7 @@ public int Start
 
 ## `MarkdownBlockTableDetail`
 
-Detailed info for [`MarkdownBlockType.Table`](enums.md#values_1).
+Detailed info for [`MarkdownBlockType.Table`](enums.md#values_2).
 
 ```csharp
 public struct MarkdownBlockTableDetail
@@ -228,7 +248,7 @@ public int HeadRowCount
 
 ## `MarkdownBlockTdDetail`
 
-Detailed info for [`MarkdownBlockType.Th`](enums.md#values_1) and [`MarkdownBlockType.Td`](enums.md#values_1).
+Detailed info for [`MarkdownBlockType.Th`](enums.md#values_2) and [`MarkdownBlockType.Td`](enums.md#values_2).
 
 ```csharp
 public struct MarkdownBlockTdDetail
@@ -246,7 +266,7 @@ public MarkdownAlign Align
 
 ## `MarkdownBlockUlDetail`
 
-Detailed info for [`MarkdownBlockType.Ul`](enums.md#values_1).
+Detailed info for [`MarkdownBlockType.Ul`](enums.md#values_2).
 
 ```csharp
 public struct MarkdownBlockUlDetail
@@ -274,7 +294,7 @@ public char Mark
 
 ## `MarkdownSpanADetail`
 
-Detailed info for [`MarkdownSpanType.A`](enums.md#values_3).
+Detailed info for [`MarkdownSpanType.A`](enums.md#values_4).
 
 ```csharp
 public struct MarkdownSpanADetail
@@ -306,7 +326,7 @@ public MarkdownAttribute Title
 
 ## `MarkdownSpanImgDetail`
 
-Detailed info for [`MarkdownSpanType.Img`](enums.md#values_3).
+Detailed info for [`MarkdownSpanType.Img`](enums.md#values_4).
 
 ```csharp
 public struct MarkdownSpanImgDetail
@@ -330,7 +350,7 @@ public MarkdownAttribute Title
 
 ## `MarkdownSpanWikiLinkDetail`
 
-Detailed info for [`MarkdownSpanType.WikiLink`](enums.md#values_3).
+Detailed info for [`MarkdownSpanType.WikiLink`](enums.md#values_4).
 
 ```csharp
 public struct MarkdownSpanWikiLinkDetail

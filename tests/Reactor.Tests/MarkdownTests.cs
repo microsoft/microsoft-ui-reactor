@@ -235,6 +235,75 @@ public class MarkdownTests
     }
 
     // ════════════════════════════════════════════════════════════════════
+    //  Admonitions / GitHub alerts (md4c 0.6.0 MD_FLAG_ADMONITIONS)
+    // ════════════════════════════════════════════════════════════════════
+
+    private const string NoteOpen = "<div class=\"admonition-note\"><p class=\"admonition-title\">note</p>";
+
+    [Theory]
+    [InlineData("> [!note]\n> body")]
+    [InlineData("> [!Note]   \n> body")]
+    [InlineData(">[!NOTE]\n> body")]
+    public void Admonition_Marker_IsCaseInsensitive_And_TrimsTrailingSpace(string md)
+    {
+        Assert.Equal(NoteOpen + "<p>body</p>\n</div>", ToHtml(md));
+    }
+
+    [Theory]
+    [InlineData("> [!NOTE] same line\n> body")]
+    [InlineData("> intro\n> [!NOTE]\n> body")]
+    [InlineData("> [!DANGER]\n> body")]
+    [InlineData("> [NOTE]\n> body")]
+    public void Admonition_MarkerNotAloneOnOpeningLine_StaysBlockQuote(string md)
+    {
+        var html = ToHtml(md);
+        Assert.StartsWith("<blockquote>", html);
+        Assert.DoesNotContain("admonition", html);
+    }
+
+    [Fact]
+    public void Admonition_FlagOff_StaysBlockQuoteWithLiteralMarker()
+    {
+        var html = ToHtml("> [!WARNING]\n> body", MarkdownParserFlags.Tables);
+        Assert.StartsWith("<blockquote>", html);
+        Assert.Contains("[!WARNING]", html);
+    }
+
+    [Fact]
+    public void Admonition_InGitHubDialect_ByDefault()
+    {
+        Assert.True(MarkdownParserFlags.DialectGitHub.HasFlag(MarkdownParserFlags.Admonitions));
+        Assert.StartsWith("<div class=\"admonition-warning\">", ToHtml("> [!WARNING]\n> body"));
+    }
+
+    [Fact]
+    public void Admonition_Empty_EmitsOnlyTitle()
+    {
+        Assert.Equal(NoteOpen + "</div>", ToHtml("> [!NOTE]"));
+    }
+
+    [Fact]
+    public void Admonition_NestedInListItem_AndInsideAdmonition()
+    {
+        var inList = ToHtml("- item\n\n  > [!TIP]\n  > body");
+        Assert.Contains("<li>", inList);
+        Assert.Contains("<div class=\"admonition-tip\"><p class=\"admonition-title\">tip</p><p>body</p>", inList);
+
+        var nested = ToHtml("> [!NOTE]\n> > [!CAUTION]\n> > inner");
+        Assert.Equal(
+            NoteOpen + "<div class=\"admonition-caution\"><p class=\"admonition-title\">caution</p><p>inner</p>\n</div>\n</div>",
+            nested);
+    }
+
+    [Fact]
+    public void Admonition_BodyKeepsBlockStructure()
+    {
+        var html = ToHtml("> [!IMPORTANT]\n> first\n>\n> - a\n> - b");
+        Assert.StartsWith("<div class=\"admonition-important\"><p class=\"admonition-title\">important</p><p>first</p>", html);
+        Assert.Contains("<ul>\n<li>a</li>\n<li>b</li>\n</ul>", html);
+    }
+
+    // ════════════════════════════════════════════════════════════════════
     //  Tables (GitHub dialect)
     // ════════════════════════════════════════════════════════════════════
 
