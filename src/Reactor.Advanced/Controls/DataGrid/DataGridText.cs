@@ -6,13 +6,19 @@ namespace Microsoft.UI.Reactor.Controls;
 /// DataGrid search, filter and sort of user text by the rules of the user's culture
 /// (<see cref="CultureInfo.CurrentCulture"/>): canonically equivalent text matches,
 /// casing follows the culture (Turkish dotted and dotless i), and strings sort in the
-/// culture's collation order (pinyin for zh-CN). Mirrors core's internal
+/// culture's collation order (pinyin for zh-CN). A match falls back to an ordinal match
+/// of the culture-uppercased strings so partial queries that end before a combining
+/// mark ("कित" in "किताब", "ก" in "ก่า") still match. Mirrors core's internal
 /// <c>CultureTextComparison</c>, which Reactor.Advanced does not reach into.
 /// </summary>
 internal static class DataGridText
 {
-    internal static bool Contains(string source, string value) =>
-        CultureInfo.CurrentCulture.CompareInfo.IndexOf(source, value, CompareOptions.IgnoreCase) >= 0;
+    internal static bool Contains(string source, string value)
+    {
+        var culture = CultureInfo.CurrentCulture;
+        return culture.CompareInfo.IndexOf(source, value, CompareOptions.IgnoreCase) >= 0
+            || culture.TextInfo.ToUpper(source).Contains(culture.TextInfo.ToUpper(value), StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// Strings compare in the current culture's collation order, captured now so one

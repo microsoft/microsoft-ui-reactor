@@ -114,9 +114,8 @@ public class GlobalReadinessTextTests : IDisposable
         var combining = InputFormatter.MaxLength(3).Format("cae\u0301", 4).Output;
         Assert.Equal("ca", combining);
 
-        var mixed = InputFormatter.MaxLength(11).Format(Mixed, 0).Output;
-        AssertWellFormedUtf16(mixed);
-        Assert.StartsWith(mixed, Mixed, StringComparison.Ordinal);
+        // "中文 " + ExtB + ExtC + ExtD is 11 code units; 10 cuts inside ExtD.
+        Assert.Equal("中文 " + ExtB + ExtC, InputFormatter.MaxLength(10).Format(Mixed, 0).Output);
     }
 
     [Fact]
@@ -132,11 +131,24 @@ public class GlobalReadinessTextTests : IDisposable
     }
 
     [Fact]
-    public void AllowOnly_Caret_Counts_Only_Kept_Text_Before_It()
+    public void Anchored_Filters_Give_Pairs_The_Per_Code_Unit_Verdict()
     {
-        var result = InputFormatter.AllowOnly(@"\d").Format("a1b2c3", 4);
-        Assert.Equal("123", result.Output);
-        Assert.Equal(2, result.CursorPos);
+        // Each half matches ^[^<>]$ on its own, as the old per-char filter tested it.
+        Assert.Equal("a" + ExtB, InputFormatter.AllowOnly("^[^<>]$").Format("a<" + ExtB, 0).Output);
+        Assert.Equal("a", InputFormatter.DenyOnly(@"^[\uD800-\uDBFF]$").Format("a" + ExtB, 0).Output);
+    }
+
+    [Fact]
+    public void Filter_Caret_Counts_Only_Kept_Text_Before_It()
+    {
+        var ascii = InputFormatter.AllowOnly(@"\d").Format("a1b2c3", 4);
+        Assert.Equal("123", ascii.Output);
+        Assert.Equal(2, ascii.CursorPos);
+
+        // Caret after a kept pair, before the end.
+        Assert.Equal(2, InputFormatter.DenyOnly("[0-9]").Format("1" + ExtG + "2x", 3).CursorPos);
+        // Caret inside a kept pair moves to before it.
+        Assert.Equal(0, InputFormatter.AllowOnly(@"[^\x00-\x7F]").Format("a" + ExtG + "b", 2).CursorPos);
     }
 
     [Fact]
@@ -144,6 +156,7 @@ public class GlobalReadinessTextTests : IDisposable
     {
         Assert.Equal("İSTANBUL", WithCulture("tr-TR", () => InputFormatter.UpperCase.Format("istanbul", 0).Output));
         Assert.Equal("ıi", WithCulture("tr-TR", () => InputFormatter.LowerCase.Format("Iİ", 0).Output));
+        Assert.Equal("İstanbul", WithCulture("tr-TR", () => InputFormatter.TitleCase.Format("istanbul", 0).Output));
         Assert.Equal("ISTANBUL", WithCulture("en-US", () => InputFormatter.UpperCase.Format("istanbul", 0).Output));
         Assert.Equal(Mixed.ToUpper(CultureInfo.GetCultureInfo("zh-CN")),
             WithCulture("zh-CN", () => InputFormatter.UpperCase.Format(Mixed, 0).Output));
@@ -187,6 +200,28 @@ public class GlobalReadinessTextTests : IDisposable
         Assert.False(CultureTextComparison.Contains("地名" + ExtC, ExtD, zh));
     }
 
+    // Search-as-you-type: the query usually ends before the vowel sign or tone mark that
+    // follows in the data, which a culture match alone never finds.
+    [Theory]
+    [InlineData("hi-IN", "किताब", "कित")]
+    [InlineData("hi-IN", "किताब", "क")]
+    [InlineData("th-TH", "ก่า", "ก")]
+    [InlineData("en-US", "Cafe\u0301", "CAFE")]
+    public void Contains_Finds_Partial_Queries_That_End_Before_A_Combining_Mark(string culture, string source, string query)
+    {
+        var ci = CultureInfo.GetCultureInfo(culture);
+        Assert.True(CultureTextComparison.Contains(source, query, ci));
+        Assert.True(CultureTextComparison.StartsWith(source, query, ci));
+    }
+
+    [Fact]
+    public void Partial_Query_Fallback_Keeps_The_Cultures_Case_Rules()
+    {
+        var tr = CultureInfo.GetCultureInfo("tr-TR");
+        Assert.False(CultureTextComparison.Contains("ISPARTA", "i", tr));
+        Assert.True(CultureTextComparison.Contains("ISPARTA", "ı", tr));
+    }
+
     private record City(int Id, string Name);
 
     private static readonly City[] Cities =
@@ -198,18 +233,24 @@ public class GlobalReadinessTextTests : IDisposable
     ];
 
     [Fact]
+    // The old sorts used System.Collections.Comparer.Default, which keeps the culture that was
+    // current when it was first touched. Touch it under en-US before switching to zh-CN so a
+    // regression to it sorts by en-US rules (Han by code point), not pinyin.
+    private static void UseZhCnWithComparerFrozenAtEnUs()
+    {
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+        _ = global::System.Collections.Comparer.Default;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("zh-CN");
+    }
+
+    [Fact]
     public async Task ListDataSource_Sorts_Chinese_By_The_Current_Culture()
     {
         var source = new ListDataSource<City>(Cities, c => (RowKey)c.Id);
         var request = new DataRequest { Sort = [new SortDescriptor("Name")] };
 
         var previous = CultureInfo.CurrentCulture;
-        // The old sort used System.Collections.Comparer.Default, which keeps the culture that
-        // was current when it was first touched. Touch it under en-US so a regression to it
-        // sorts by en-US rules (Han by code point), not pinyin.
-        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
-        _ = global::System.Collections.Comparer.Default;
-        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("zh-CN");
+        UseZhCnWithComparerFrozenAtEnUs();
         try
         {
             var page = await source.GetPageAsync(request, TestContext.Current.CancellationToken);
@@ -263,23 +304,37 @@ public class GlobalReadinessTextTests : IDisposable
     ];
 
     [Fact]
-    public async Task DataGrid_Client_Sort_And_Filter_Follow_The_Current_Culture()
+    public async Task DataGrid_Client_Sort_Follows_The_Current_Culture()
     {
         var previous = CultureInfo.CurrentCulture;
+        UseZhCnWithComparerFrozenAtEnUs();
         try
         {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("zh-CN");
             var sorted = new DataGridState<City>(new ClientOnlySource(Cities), CityColumns, SelectionMode.None);
             sorted.ToggleSort("Name");
             await sorted.LoadDataAsync(TestContext.Current.CancellationToken);
             Assert.Equal(new[] { "北京", "广州", "上海", "深圳" }, sorted.LoadedItems.Select(c => c.Name));
+        }
+        finally { CultureInfo.CurrentCulture = previous; }
+    }
 
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+    [Fact]
+    public async Task DataGrid_Client_Filter_Follows_The_Current_Culture()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+        try
+        {
             var filtered = new DataGridState<City>(
-                new ClientOnlySource(new City(1, "İzmir"), new City(2, "Ankara")), CityColumns, SelectionMode.None);
+                new ClientOnlySource(new City(1, "İzmir"), new City(2, "Ankara"), new City(3, "किताब")),
+                CityColumns, SelectionMode.None);
             filtered.SetFilter(new FilterDescriptor("Name", FilterOperator.Contains, "izm"));
             await filtered.LoadDataAsync(TestContext.Current.CancellationToken);
             Assert.Equal(new[] { 1 }, filtered.LoadedItems.Select(c => c.Id));
+
+            filtered.SetFilter(new FilterDescriptor("Name", FilterOperator.Contains, "कित"));
+            await filtered.LoadDataAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(new[] { 3 }, filtered.LoadedItems.Select(c => c.Id));
         }
         finally { CultureInfo.CurrentCulture = previous; }
     }
@@ -437,5 +492,54 @@ public class GlobalReadinessTextTests : IDisposable
         Assert.True(new JsonFileStore(path).TryRead(id, out var read));
         Assert.Equal(Mixed, Encoding.UTF8.GetString(read!));
         Assert.Contains(id, new UTF8Encoding(false, true).GetString(File.ReadAllBytes(path)), StringComparison.Ordinal);
+    }
+}
+
+// mur loc extract writes to the console, so it runs in the console collection.
+[Collection("ConsoleTests")]
+public class GlobalReadinessLocExtractTests : IDisposable
+{
+    private readonly string _dir = Path.Join(Path.GetTempPath(), $"reactor-gr-extract-{Guid.NewGuid():N}");
+
+    public GlobalReadinessLocExtractTests() => Directory.CreateDirectory(Path.Combine(_dir, "src"));
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); }
+        catch (IOException) { }
+    }
+
+    [Fact]
+    public void Extract_Fails_And_Leaves_A_Legacy_Code_Page_File_Untouched()
+    {
+        var src = Path.Combine(_dir, "src");
+        File.WriteAllText(Path.Combine(src, "Ok.cs"),
+            "using static Microsoft.UI.Reactor.Factories;\nclass OkPage : Component\n{\n    public override Element Render()\n    {\n        return TextBlock(\"欢迎\");\n    }\n}\n",
+            new UTF8Encoding(false));
+        var gbkPath = Path.Combine(src, "Gbk.cs");
+        var gbkBytes = CodePagesEncodingProvider.Instance.GetEncoding(936)!.GetBytes(
+            "using static Microsoft.UI.Reactor.Factories;\nclass GbkPage : Component\n{\n    public override Element Render()\n    {\n        return TextBlock(\"中文\");\n    }\n}\n");
+        File.WriteAllBytes(gbkPath, gbkBytes);
+
+        var originalOut = Console.Out;
+        var originalErr = Console.Error;
+        var err = new StringWriter();
+        int code;
+        try
+        {
+            Console.SetOut(TextWriter.Null);
+            Console.SetError(err);
+            code = ExtractCommand.Run(["--source", src, "--output", Path.Combine(_dir, "Strings", "en-US")]);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalErr);
+        }
+
+        Assert.Equal(1, code);
+        Assert.Contains("not valid UTF-8", err.ToString(), StringComparison.Ordinal);
+        Assert.Equal(gbkBytes, File.ReadAllBytes(gbkPath));
+        Assert.Equal("欢迎", ReswWriter.LoadExisting(Path.Combine(_dir, "Strings", "en-US")).Values.Single());
     }
 }

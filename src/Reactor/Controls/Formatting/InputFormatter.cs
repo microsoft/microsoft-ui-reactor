@@ -41,10 +41,18 @@ public abstract class InputFormatter
     /// <summary>Currency format: $1,234.56</summary>
     public static InputFormatter Currency(string symbol = "$") => new CurrencyFormatter(symbol);
 
-    /// <summary>Force uppercase, using the casing rules of <see cref="CultureInfo.CurrentCulture"/>.</summary>
+    /// <summary>
+    /// Force uppercase, using the casing rules of <see cref="CultureInfo.CurrentCulture"/>
+    /// (Turkish and Azerbaijani map "i" to "İ"). For codes and identifiers that must stay
+    /// ASCII, use <c>Custom(s =&gt; s.ToUpperInvariant(), s =&gt; s)</c>.
+    /// </summary>
     public static InputFormatter UpperCase => new UpperCaseFormatter();
 
-    /// <summary>Force lowercase, using the casing rules of <see cref="CultureInfo.CurrentCulture"/>.</summary>
+    /// <summary>
+    /// Force lowercase, using the casing rules of <see cref="CultureInfo.CurrentCulture"/>
+    /// (Turkish and Azerbaijani map "I" to "ı"). For codes and identifiers that must stay
+    /// ASCII, use <c>Custom(s =&gt; s.ToLowerInvariant(), s =&gt; s)</c>.
+    /// </summary>
     public static InputFormatter LowerCase => new LowerCaseFormatter();
 
     /// <summary>
@@ -59,23 +67,26 @@ public abstract class InputFormatter
     /// <summary>
     /// Truncate to at most <paramref name="n"/> UTF-16 code units (the unit
     /// <c>TextBox.MaxLength</c> counts). The cut never splits a surrogate pair (an emoji
-    /// or a CJK Extension B-G character) or a character from its combining marks, so the
-    /// result can be shorter than <paramref name="n"/>.
+    /// or a CJK Extension B-G character) or a character from its combining marks: a
+    /// character whose marks don't all fit is dropped whole, so the result can be shorter
+    /// than <paramref name="n"/>, and typing a combining mark at the limit removes the
+    /// character it would combine with.
     /// </summary>
     public static InputFormatter MaxLength(int n) => new MaxLengthFormatter(n);
 
     /// <summary>
-    /// Only allow characters matching the regex. The regex is tested against one code
-    /// point at a time, so a surrogate pair is kept or removed as a whole. .NET regex
-    /// classes such as <c>\p{L}</c> match UTF-16 code units, so they do not match
-    /// supplementary-plane characters (CJK Extension B-G, emoji); use
-    /// <see cref="Custom"/> with <see cref="global::System.Text.Rune"/> when those must pass.
+    /// Only allow characters matching the regex. A surrogate pair is kept or removed as a
+    /// whole: it is kept when the regex matches the pair or both of its halves, so
+    /// negated ASCII classes such as <c>[^&lt;&gt;]</c> keep CJK Extension B-G characters and
+    /// emoji. .NET regex categories such as <c>\p{L}</c> match UTF-16 code units, so they
+    /// do not match supplementary-plane characters; use <see cref="Custom"/> with
+    /// <see cref="global::System.Text.Rune"/> when those must pass.
     /// </summary>
     public static InputFormatter AllowOnly(string regex) => new AllowOnlyFormatter(regex);
 
     /// <summary>
-    /// Remove characters matching the regex. The regex is tested against one code point
-    /// at a time, so a surrogate pair is kept or removed as a whole.
+    /// Remove characters matching the regex. A surrogate pair is removed as a whole when
+    /// the regex matches the pair or either of its halves.
     /// </summary>
     public static InputFormatter DenyOnly(string regex) => new DenyOnlyFormatter(regex);
 
@@ -262,13 +273,14 @@ internal sealed class MaxLengthFormatter(int max) : InputFormatter
     public override string Parse(string formatted) => formatted;
 }
 
-// Tests each code point (a surrogate pair as one unit) against the pattern, so a
-// filter keeps or drops both halves of a pair together.
+// Keeps or drops a surrogate pair as a whole. A pair is tested both as one span and as
+// its two halves, so patterns written against single UTF-16 code units (the old
+// per-char behaviour, e.g. AllowOnly("^[^<>]$")) give the same verdict as before.
 internal abstract class CodePointFilterFormatter(string pattern) : InputFormatter
 {
     private readonly Regex _regex = new(pattern, RegexOptions.Compiled);
 
-    protected abstract bool Keep(bool matches);
+    protected abstract bool Keep(bool pairMatches, bool highMatches, bool lowMatches);
 
     public override FormatResult Format(string input, int cursorPos)
     {
@@ -276,8 +288,20 @@ internal abstract class CodePointFilterFormatter(string pattern) : InputFormatte
         int newCursor = 0;
         for (int i = 0; i < input.Length;)
         {
-            int len = char.IsHighSurrogate(input[i]) && i + 1 < input.Length && char.IsLowSurrogate(input[i + 1]) ? 2 : 1;
-            if (Keep(_regex.IsMatch(input.AsSpan(i, len))))
+            bool keep;
+            int len;
+            if (char.IsHighSurrogate(input[i]) && i + 1 < input.Length && char.IsLowSurrogate(input[i + 1]))
+            {
+                len = 2;
+                keep = Keep(_regex.IsMatch(input.AsSpan(i, 2)), _regex.IsMatch(input.AsSpan(i, 1)), _regex.IsMatch(input.AsSpan(i + 1, 1)));
+            }
+            else
+            {
+                len = 1;
+                var m = _regex.IsMatch(input.AsSpan(i, 1));
+                keep = Keep(m, m, m);
+            }
+            if (keep)
             {
                 sb.Append(input, i, len);
                 if (i + len <= cursorPos) newCursor += len;
@@ -293,12 +317,14 @@ internal abstract class CodePointFilterFormatter(string pattern) : InputFormatte
 
 internal sealed class AllowOnlyFormatter(string pattern) : CodePointFilterFormatter(pattern)
 {
-    protected override bool Keep(bool matches) => matches;
+    protected override bool Keep(bool pairMatches, bool highMatches, bool lowMatches) =>
+        pairMatches || (highMatches && lowMatches);
 }
 
 internal sealed class DenyOnlyFormatter(string pattern) : CodePointFilterFormatter(pattern)
 {
-    protected override bool Keep(bool matches) => !matches;
+    protected override bool Keep(bool pairMatches, bool highMatches, bool lowMatches) =>
+        !(pairMatches || highMatches || lowMatches);
 }
 
 internal sealed class CustomFormatter(Func<string, string> format, Func<string, string> parse) : InputFormatter

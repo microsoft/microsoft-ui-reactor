@@ -479,24 +479,34 @@ Conventions for contributors:
 ### Fixed
 
 - **User text in any script survives Reactor's text paths, and search and sort follow the user's
-  culture (Global Readiness, GB18030).** `InputFormatter.MaxLength` no longer cuts a surrogate pair
-  (emoji, CJK Extension B-G and other GB18030 4-byte characters) or a character from its combining
-  marks, and `AllowOnly`/`DenyOnly` keep or drop a pair as a whole and keep the caret where it was.
-  `UpperCase`, `LowerCase` and `TitleCase` use `CultureInfo.CurrentCulture` casing instead of the
-  invariant culture, so Turkish `i` uppercases to `İ`. `ListDataSource` search and its
-  `Contains`/`StartsWith`/`EndsWith` filters, the DataGrid client-side `Contains` filter and search
-  highlight, and the `PropertyGrid` search now match with the current culture (case-insensitive by
-  its rules, canonically equivalent text such as `é` and `e` + U+0301 matches), and string sorts in
-  `ListDataSource` and the DataGrid use the current culture's collation (pinyin for `zh-CN`) instead
-  of the culture that was current when `Comparer.Default` was first used. `RtlHelper.IsRtlLocale`
-  honours script subtags (`pa-Arab-PK`, `ku-Arab-IQ` and `uz-Arab-AF` are RTL, `ha-Latn-NG` and
-    `sd-Deva-IN` are LTR), knows `ckb`, `iw`, `ji`, `prs`, `pnb`, `mzn`, `nqo` and `arc`, and treats bare
-    `ku` and `ha` as LTR, matching CLDR's default Latin script for Kurmanji and Hausa. The default UIA
-    name from a
-  caption, the tray icon tooltip, the thumbnail toolbar tooltip, the accessibility-scanner message,
-  and `mur check` trace and telemetry fields no longer end in half a surrogate pair. `mur loc extract`
-  keeps a source file's byte order mark and encoding when it rewrites it, and refuses a file saved in a
-  legacy code page such as GBK instead of decoding it to U+FFFD and writing that back.
+  culture (Global Readiness, GB18030).**
+  - `InputFormatter.MaxLength` no longer cuts a surrogate pair (emoji, CJK Extension B-G and other
+    GB18030 4-byte characters) or separates a character from its combining marks; a character whose
+    marks don't fit is dropped whole. `AllowOnly`/`DenyOnly` keep or drop a pair as a whole, and the
+    caret stays after the text it followed.
+  - `UpperCase`, `LowerCase` and `TitleCase` use `CultureInfo.CurrentCulture` casing instead of the
+    invariant culture, so Turkish `i` uppercases to `İ`. For codes that must stay ASCII, use
+    `InputFormatter.Custom(s => s.ToUpperInvariant(), s => s)`.
+  - `ListDataSource` search and its `Contains`/`StartsWith`/`EndsWith` filters, the DataGrid
+    client-side `Contains` filter and search highlight, and the `PropertyGrid` search match with the
+    current culture instead of `OrdinalIgnoreCase`: case-insensitive by its rules (Turkish `izm`
+    finds `İzmir`), and canonically equivalent text such as `é` and `e` + U+0301 matches. A query that
+    ends before a vowel sign or tone mark (`कित` in `किताब`) still matches. String sorts in
+    `ListDataSource` and the DataGrid use the current culture's collation (pinyin for `zh-CN`)
+    instead of the culture that was current when `Comparer.Default` was first used.
+    `LocaleProvider` doesn't change `CultureInfo.CurrentCulture`, and under `InvariantGlobalization`
+    all of this falls back to ordinal and invariant rules.
+  - `RtlHelper.IsRtlLocale` honours script subtags (`pa-Arab-PK`, `ku-Arab-IQ` and `uz-Arab-AF` are
+    RTL, `ha-Latn-NG` and `sd-Deva-IN` are LTR), knows `ckb`, `iw`, `ji`, `prs`, `pnb`, `mzn`, `nqo`
+    and `arc`, and treats bare `ku` and `ha` as LTR, matching CLDR's default Latin script for
+    Kurmanji and Hausa.
+  - The default UIA name taken from a caption, the tray icon and thumbnail toolbar tooltips, the
+    accessibility-scanner and diagnostics value text, and `mur check` trace and telemetry fields no
+    longer end in half a surrogate pair.
+  - `mur loc extract` keeps a source file's byte order mark and encoding when it rewrites it. A file
+    with no byte order mark that isn't valid UTF-8 (saved in a legacy code page such as GBK) is
+    reported as an error, left untouched, and makes the command exit 1, instead of being decoded to
+    U+FFFD and written back.
 
 - **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
   (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the

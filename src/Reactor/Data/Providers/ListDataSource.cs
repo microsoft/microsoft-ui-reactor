@@ -7,10 +7,15 @@ namespace Microsoft.UI.Reactor.Data.Providers;
 
 /// <summary>
 /// In-memory data source backed by a list. Supports client-side sorting,
-/// filtering, text search, paging, and CRUD mutations. Text search, the string
-/// filters and string sorts follow <see cref="global::System.Globalization.CultureInfo.CurrentCulture"/>:
-/// matching is case-insensitive by the culture's casing rules and treats canonically
-/// equivalent text as equal, and strings sort in the culture's collation order.
+/// filtering, text search, paging, and CRUD mutations. Text search, the
+/// <c>Contains</c>/<c>StartsWith</c>/<c>EndsWith</c> filters and string sorts follow
+/// <see cref="global::System.Globalization.CultureInfo.CurrentCulture"/> on the thread that
+/// calls <see cref="GetPageAsync"/>: matching is case-insensitive by the culture's casing
+/// rules and treats canonically equivalent text as equal, and strings sort in the culture's
+/// collation order. Windows sets that culture from the user's region and language settings;
+/// <c>LocaleProvider</c> does not change it, so an app that switches language in-app sets
+/// <c>CultureInfo.CurrentCulture</c> and <c>CultureInfo.DefaultThreadCurrentCulture</c>
+/// itself. <c>Equals</c>, <c>NotEquals</c> and <c>In</c> stay exact.
 /// </summary>
 public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IDataSource<T>, IMutableDataSource<T>
 {

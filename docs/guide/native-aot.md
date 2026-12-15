@@ -30,7 +30,7 @@ single-file, see [Packaging](packaging.md).
 | `PublishAot` | Project file | Compiles the app to native code on `dotnet publish`. Also runs the trim and AOT analyzers on every build. | Always |
 | `-r win-x64` / `-r win-arm64` | Publish command | Picks the target. A Native AOT publish needs a runtime identifier. | Always |
 | `-p:Platform=x64` / `-p:Platform=ARM64` | Publish command | Matches the WinUI platform to the runtime identifier. | Always |
-| `InvariantGlobalization` | Project file | Leaves out culture data. Numbers and dates use the invariant culture. | Optional, for size |
+| `InvariantGlobalization` | Project file | Leaves out culture data. Numbers and dates use the invariant culture, and text search, sort and casing are ordinal. | Optional, for size |
 | `OptimizationPreference`, `StackTraceSupport`, `DebugType` | Project file | Make the `.exe` smaller. | Optional, for size |
 | `IlcGenerateMstatFile` | Project file | Writes a `.mstat` file that records what the compiler kept. | Optional, for size checks |
 | `Reactor.DevtoolsSupport` | `RuntimeHostConfigurationOption` | Keeps or removes the devtools code. Off by default in Release. | Only for devtools in AOT |
@@ -149,8 +149,9 @@ limit. All of them are optional:
 Know what each one costs:
 
 - `InvariantGlobalization` makes number and date formatting use the
-  invariant culture. Leave it off if your app formats values for the user's
-  locale.
+  invariant culture, and makes `ListDataSource`, DataGrid and PropertyGrid
+  search and sort and `InputFormatter` casing ordinal. Leave it off if your
+  app formats values, sorts or searches text for the user's locale.
 - `StackTraceSupport=false` removes method names from exception stack
   traces. Leave it on while you debug a published build.
 - Without symbols you cannot debug the published `.exe` at source level.
@@ -519,8 +520,9 @@ bigger for no benefit.
 ### Using InvariantGlobalization in a localized app
 
 `InvariantGlobalization` saves space, but numbers and dates then use the
-invariant culture for every user. Leave it off if the app shows formatted
-values. See [Localization](localization.md).
+invariant culture for every user, and text search, sort and casing follow
+ordinal rules instead of the user's language. Leave it off if the app shows
+formatted values or lists user text. See [Localization](localization.md).
 
 ### Shipping a diagnostics build
 

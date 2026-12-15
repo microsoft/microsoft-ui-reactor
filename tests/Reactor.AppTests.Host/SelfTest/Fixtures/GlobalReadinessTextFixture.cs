@@ -69,12 +69,16 @@ internal static class GlobalReadinessTextFixture
             where TControl : DependencyObject =>
             new(name, create, find, get, set, Mixed, ArabicQuickTest, UserEdit);
 
-        // Mount writes Mixed, a state write replaces it with the Arabic quick-test string, and a
-        // user edit with GB18030 4-byte text reaches the callback. Each step compares ordinally.
-        private Task RoundTrip<TControl>(ControlledOptionalSelfTestHelpers.Scenario<TControl, string> scenario)
-            where TControl : DependencyObject =>
-            ControlledOptionalSelfTestHelpers.RunUserEditAfterStateWriteAsync(
+        // Mount writes Mixed and a state write replaces it with the Arabic quick-test string:
+        // the native text must equal each exactly (ordinal) after both writes. Then a user edit
+        // with GB18030 4-byte text must reach the callback unchanged, with every echo spent.
+        private async Task RoundTrip<TControl>(ControlledOptionalSelfTestHelpers.Scenario<TControl, string> scenario)
+            where TControl : DependencyObject
+        {
+            await ControlledOptionalSelfTestHelpers.RunBoundUpdatesControlAsync(H, Fixture, scenario);
+            await ControlledOptionalSelfTestHelpers.RunUserEditAfterStateWriteAsync(
                 H, Fixture, scenario, "RoundTrip", scenario.SecondValue);
+        }
 
         private async Task TextBlockDisplay()
         {
@@ -135,6 +139,11 @@ internal static class GlobalReadinessTextFixture
 
             try
             {
+                // The old sort went through System.Collections.Comparer.Default, which keeps
+                // the culture current when it was first touched. Touch it under en-US so the
+                // sort check below fails on a regression to it.
+                UseCulture("en-US");
+                _ = global::System.Collections.Comparer.Default;
                 UseCulture("zh-CN");
                 var items = new[]
                 {
@@ -145,6 +154,7 @@ internal static class GlobalReadinessTextFixture
                     new City(5, "İzmir", "Ege"),
                     new City(6, "Ankara", "İç Anadolu"),
                     new City(7, "地名" + Gb18030FourByte, "Ext B-G"),
+                    new City(8, "किताब", "भारत"),
                 };
                 DataGridState<City>? state = null;
                 using var host = H.CreateHost();
@@ -200,6 +210,14 @@ internal static class GlobalReadinessTextFixture
                     $"ExtB={VisibleText("地名" + Gb18030FourByte)}, İzmir={VisibleText("İzmir")}, query={Describe(state.SearchQuery ?? "")}");
                 H.Check($"{prefix}_SearchBoxKeepsExtBText",
                     string.Equals(searchBox.Text, Gb18030FourByte[..4], StringComparison.Ordinal), Describe(searchBox.Text));
+
+                // Search as you type in Hindi: the query ends before the vowel sign that follows.
+                UseCulture("hi-IN");
+                searchBox.Text = "कित";
+                H.Check($"{prefix}_SearchFindsPartialHindiQuery", await Harness.WaitFor(
+                    () => VisibleText("किताब") && !VisibleText("地名" + Gb18030FourByte),
+                    maxPasses: 25, perPassMs: 20),
+                    $"किताब={VisibleText("किताब")}, query={Describe(state.SearchQuery ?? "")}");
             }
             finally
             {

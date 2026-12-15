@@ -126,7 +126,7 @@ protected InputFormatter()
 
 #### `LowerCase`
 
-Force lowercase, using the casing rules of [`CultureInfo.CurrentCulture`](https://learn.microsoft.com/dotnet/api/system.globalization.cultureinfo.currentculture).
+Force lowercase, using the casing rules of [`CultureInfo.CurrentCulture`](https://learn.microsoft.com/dotnet/api/system.globalization.cultureinfo.currentculture) (Turkish and Azerbaijani map "I" to "ı"). For codes and identifiers that must stay ASCII, use `Custom(s => s.ToLowerInvariant(), s => s)`.
 
 ```csharp
 public static InputFormatter LowerCase  // get
@@ -158,7 +158,7 @@ public static InputFormatter TrimWhitespace  // get
 
 #### `UpperCase`
 
-Force uppercase, using the casing rules of [`CultureInfo.CurrentCulture`](https://learn.microsoft.com/dotnet/api/system.globalization.cultureinfo.currentculture).
+Force uppercase, using the casing rules of [`CultureInfo.CurrentCulture`](https://learn.microsoft.com/dotnet/api/system.globalization.cultureinfo.currentculture) (Turkish and Azerbaijani map "i" to "İ"). For codes and identifiers that must stay ASCII, use `Custom(s => s.ToUpperInvariant(), s => s)`.
 
 ```csharp
 public static InputFormatter UpperCase  // get
@@ -168,7 +168,7 @@ public static InputFormatter UpperCase  // get
 
 #### `AllowOnly`
 
-Only allow characters matching the regex. The regex is tested against one code point at a time, so a surrogate pair is kept or removed as a whole. .NET regex classes such as `\p{L}` match UTF-16 code units, so they do not match supplementary-plane characters (CJK Extension B-G, emoji); use [`InputFormatter.Custom`](#custom) with [`Rune`](https://learn.microsoft.com/dotnet/api/system.text.rune) when those must pass.
+Only allow characters matching the regex. A surrogate pair is kept or removed as a whole: it is kept when the regex matches the pair or both of its halves, so negated ASCII classes such as `[^<>]` keep CJK Extension B-G characters and emoji. .NET regex categories such as `\p{L}` match UTF-16 code units, so they do not match supplementary-plane characters; use [`InputFormatter.Custom`](#custom) with [`Rune`](https://learn.microsoft.com/dotnet/api/system.text.rune) when those must pass.
 
 ```csharp
 public static InputFormatter AllowOnly(string regex)
@@ -211,7 +211,7 @@ public static InputFormatter Custom(Func<string, string> format, Func<string, st
 
 #### `DenyOnly`
 
-Remove characters matching the regex. The regex is tested against one code point at a time, so a surrogate pair is kept or removed as a whole.
+Remove characters matching the regex. A surrogate pair is removed as a whole when the regex matches the pair or either of its halves.
 
 ```csharp
 public static InputFormatter DenyOnly(string regex)
@@ -240,7 +240,7 @@ public abstract FormatResult Format(string input, int cursorPos)
 
 #### `MaxLength`
 
-Truncate to at most `n` UTF-16 code units (the unit `TextBox.MaxLength` counts). The cut never splits a surrogate pair (an emoji or a CJK Extension B-G character) or a character from its combining marks, so the result can be shorter than `n`.
+Truncate to at most `n` UTF-16 code units (the unit `TextBox.MaxLength` counts). The cut never splits a surrogate pair (an emoji or a CJK Extension B-G character) or a character from its combining marks: a character whose marks don't all fit is dropped whole, so the result can be shorter than `n`, and typing a combining mark at the limit removes the character it would combine with.
 
 ```csharp
 public static InputFormatter MaxLength(int n)

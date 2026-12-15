@@ -10,18 +10,40 @@ namespace Microsoft.UI.Reactor.Core.Internal;
 /// the culture's casing (Turkish dotted and dotless i), and sorts in the culture's
 /// collation order (pinyin for zh-CN, "ä" after "z" for sv-SE).
 /// </summary>
+/// <remarks>
+/// A culture match only ends on a character boundary, so a query typed up to a base
+/// letter would not find "किताब" from "कित" or "ก่า" from "ก" while the user is still
+/// typing. Each match therefore falls back to an ordinal match of the two strings cased
+/// by the culture, which finds those partial queries and keeps the culture's casing
+/// (Turkish "i" still doesn't match "I"). Reactor.Advanced keeps a copy in
+/// <c>DataGridText</c>; change both together.
+/// </remarks>
 internal static class CultureTextComparison
 {
     private const CompareOptions SearchOptions = CompareOptions.IgnoreCase;
 
-    internal static bool Contains(string source, string value, CultureInfo? culture = null) =>
-        (culture ?? CultureInfo.CurrentCulture).CompareInfo.IndexOf(source, value, SearchOptions) >= 0;
+    internal static bool Contains(string source, string value, CultureInfo? culture = null)
+    {
+        culture ??= CultureInfo.CurrentCulture;
+        return culture.CompareInfo.IndexOf(source, value, SearchOptions) >= 0
+            || Upper(culture, source).Contains(Upper(culture, value), StringComparison.Ordinal);
+    }
 
-    internal static bool StartsWith(string source, string value, CultureInfo? culture = null) =>
-        (culture ?? CultureInfo.CurrentCulture).CompareInfo.IsPrefix(source, value, SearchOptions);
+    internal static bool StartsWith(string source, string value, CultureInfo? culture = null)
+    {
+        culture ??= CultureInfo.CurrentCulture;
+        return culture.CompareInfo.IsPrefix(source, value, SearchOptions)
+            || Upper(culture, source).StartsWith(Upper(culture, value), StringComparison.Ordinal);
+    }
 
-    internal static bool EndsWith(string source, string value, CultureInfo? culture = null) =>
-        (culture ?? CultureInfo.CurrentCulture).CompareInfo.IsSuffix(source, value, SearchOptions);
+    internal static bool EndsWith(string source, string value, CultureInfo? culture = null)
+    {
+        culture ??= CultureInfo.CurrentCulture;
+        return culture.CompareInfo.IsSuffix(source, value, SearchOptions)
+            || Upper(culture, source).EndsWith(Upper(culture, value), StringComparison.Ordinal);
+    }
+
+    private static string Upper(CultureInfo culture, string s) => culture.TextInfo.ToUpper(s);
 
     /// <summary>
     /// A comparer for sort keys of any type: strings compare in
