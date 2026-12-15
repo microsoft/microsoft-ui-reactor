@@ -67,14 +67,20 @@ internal static class ExtractCommand
         // Scan all source files
         var allExtractions = new List<LocalizableString>();
         int skippedFiles = 0;
+        int refusedFiles = 0;
 
         foreach (var file in csFiles)
         {
             try
             {
-                var source = File.ReadAllText(file);
+                var source = SourceFileText.Read(file);
                 var extractions = LocalizableStringScanner.Scan(source, file);
                 allExtractions.AddRange(extractions);
+            }
+            catch (SourceFileText.NotUtf8Exception ex)
+            {
+                Console.Error.WriteLine($"[ERROR] {ex.Message}");
+                refusedFiles++;
             }
             catch (Exception ex)
             {
@@ -83,10 +89,19 @@ internal static class ExtractCommand
             }
         }
 
+        // A file in a legacy code page is never scanned or rewritten, and its strings are
+        // missing from the .resw files, so the command fails even after extracting the rest.
+        int Exit(int code)
+        {
+            if (refusedFiles == 0) return code;
+            Console.Error.WriteLine($"\n{refusedFiles} file(s) were not processed because they are not UTF-8. Re-save them as UTF-8 and run again.");
+            return Math.Max(code, 1);
+        }
+
         if (allExtractions.Count == 0)
         {
             Console.WriteLine("No localizable strings found.");
-            return 0;
+            return Exit(0);
         }
 
         // Generate keys and deduplicate
@@ -124,7 +139,7 @@ internal static class ExtractCommand
         if (newEntries.Count == 0 && !rewrite)
         {
             Console.WriteLine($"\nNo new strings to extract ({skipCount} already extracted).");
-            return 0;
+            return Exit(0);
         }
 
         if (dryRun)
@@ -132,7 +147,7 @@ internal static class ExtractCommand
             Console.WriteLine($"\nDry run: {newEntries.Count} new keys would be added, {skipCount} already exist.");
             if (rewrite)
                 Console.WriteLine($"         {keyed.Count} source locations would be rewritten.");
-            return newEntries.Count > 0 ? 1 : 0;
+            return Exit(newEntries.Count > 0 ? 1 : 0);
         }
 
         // Write .resw files
@@ -146,7 +161,7 @@ internal static class ExtractCommand
             Console.WriteLine($"Rewrote {rewriteCount} source locations.");
         }
 
-        return 0;
+        return Exit(0);
     }
 
     private static void ShowHelp()

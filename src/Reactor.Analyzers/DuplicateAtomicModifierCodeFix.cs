@@ -214,7 +214,7 @@ public sealed class DuplicateAtomicModifierCodeFix : CodeFixProvider
     /// Anything that can execute user code — a call, object creation, indexer or
     /// property getter, conditional access, <c>await</c>, or a mutation — is not.
     /// </summary>
-    private static bool IsSideEffectFreeExpression(ExpressionSyntax expression, SemanticModel model, CancellationToken ct)
+    internal static bool IsSideEffectFreeExpression(ExpressionSyntax expression, SemanticModel model, CancellationToken ct)
     {
         switch (expression)
         {

@@ -28,6 +28,31 @@ Conventions for contributors:
 
 ### Added
 
+- **`REACTOR_MOD_004` flags a property modifier that a later declaration replaces (issue #1784).**
+  An Info hint, like `REACTOR_MOD_001`, for dead values such as the `100` in
+  `TextBlock(t).Width(100).Width(50)`. It also covers a shared target, where a flyout or keyed
+  `Memo(key, …)` wrapper applies its modifiers last on the control of the element it wraps:
+  `Flyout(TextBlock(t).Width(100), menu).Width(50)` is 50 (with the update-time precedence fix for
+  the same issue). A call is reported only when everything it sets is replaced, so a
+  `.MarginInlineStart(…)` laid over a `.Margin(…)` isn't, a later `null` replaces nothing, and
+  handlers, `.Ref()`, reference modifiers and `.WithToolTip()`/`.WithFlyout()` content never are.
+  The set of property modifiers comes from the modifier schema, whose fluent names now also list
+  `.HAlign`, `.VAlign`, `.Center`, `.Size` and `.WithBorder`. A code fix removes the dead call. `mur check` mirrors the hint with `OverlappingModifierRule`
+  when a project raises it to a warning, since builds don't print Info diagnostics.
+
+- **`Markdown(...)` renders GitHub alerts (issue #1864).** A block quote whose first line is
+  exactly `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` (case-insensitive)
+  now renders as a styled alert with an icon, a title and a theme-colored inline-start border,
+  instead of a quote showing the marker as literal text. This ports md4c 0.6.0's admonitions
+  extension as `MarkdownParserFlags.Admonitions`, which is part of `DialectGitHub` and so on by
+  default. Clear the flag to keep the old quote rendering. While it is set, alert quotes no longer
+  reach a `MarkdownOptions.BlockQuote` override. The parser reports these blocks as
+  `MarkdownBlockType.Admonition` with a `MarkdownBlockAdmonitionDetail`,
+  `MarkdownOptions.Admonition` overrides the rendering with a `MarkdownAdmonition` carrying the
+    type, title, parsed body and default element. The titles are built-in strings
+    (`ReactorStringKeys.MarkdownAlert*`), so `Reactor.resw` or `ReactorStrings.Resolver` translates
+    them.
+
 - **`[NamesContentFrom("Header")]` tells `REACTOR_A11Y_003` that a container names its content
   (spec 058 §8.5, issue #1505).** Put it on an element record, or on a factory method, when the
   control gives the element passed as its content an accessible name from a string label at
@@ -188,6 +213,29 @@ Conventions for contributors:
   described in `docs/_pipeline/ai-author-skill.md` (PR #1692).
 
 ### Changed
+
+- **`DataGrid` always pages through `UseDataSource` / `UseInfiniteResource` (spec 020 §11.3,
+  issue #1819).** The hook path that `ReactorFeatureFlags.UseHookBasedPaging` turned on is now the
+  only one, and it does what the old default did: a sort or filter the source can't run
+  server-side (no `ServerSort` or `ServerFilter`) loads the rows in one request, capped by
+  `DataGridState<T>.MaxClientFallbackPageSize`, and sorts or filters them in the grid. Differences
+  you can see:
+  - In that client-side mode, `TotalCount` is the number of rows the grid shows, also when only a
+    sort runs client-side (it was the source's count).
+  - `DataGridState<T>.LoadDataAsync` loads through the same `InfiniteResource<T>`, now exposed as
+    `RowsResource`, and completes once the first page is in. A failed first page throws and shows
+    as `LoadState.Error` on `RowsResource`. It used to throw only while the grid sorted or filtered
+    on its side; a source that pages on the server failed silently into the page cache. A load that
+    a newer one replaces completes instead of waiting for its rows.
+  - Shift-click selects the range without a `visibleOrder` whenever every row is loaded, for example
+    a `ListDataSource` that fits in one page. It used to only for client-side sorted or filtered
+    rows.
+
+- **`UseInfiniteResource` no longer allocates a row array the size of `TotalCount` on every page
+  change (issue #1819).** `InfiniteResource<T>.Items` is now a view over the loaded pages, so a
+  source that reports millions of rows costs no more than the pages it has loaded. A page dropped
+  by `MaxLoadedPages` also releases its `QueryCache` entry, which the cache then evicts after
+  `CacheTime` instead of holding every page the resource loaded.
 
 - **Modifier brushes and font families are compared by value before they're written (spec 067 §6.6,
   §13 Q5).** `.Background()`, `.BorderBrush()`, `.Foreground()` and `.FontFamily()` used to write a
@@ -523,6 +571,22 @@ Conventions for contributors:
   events stay declared but are no longer emitted. The package no longer depends on
   `Microsoft.UI.Reactor.Advanced`, `Microsoft.Extensions.Logging.Abstractions` or `MessageFormat`.
 
+- **`ReactorFeatureFlags.FocusRevalidation` is removed, so `ResourceOptions.RefetchOnWindowFocus =
+  true` no longer needs a second switch (spec 020 §15 Q1, issue #1819).** The window-focus refetch
+  used to need both the per-resource option and this global flag, but the guides and skills only
+  taught the option, and following them gave no refetch and no warning. The option still defaults
+  to `false`, so the feature stays opt-in. A resource that sets it now refetches when any
+  `ReactorHost` window is activated and the entry is past `StaleTime`, at most once per
+  `FocusRevalidationService.ThrottleWindow` (30 seconds by default, shared by every host). This
+  covers resources on the default `QueryCache`. A host also stops sweeping once disposed, and
+  `FocusRevalidationService.OnWindowActivated` is now public so an app hosting Reactor in a
+  `ReactorHostControl` can forward its own window's `Activated` event to it. **Migration:** delete
+  any `ReactorFeatureFlags.FocusRevalidation = true` line. If you set `RefetchOnWindowFocus = true`
+  without the flag and don't want the refetch, drop the option. To sweep on your own schedule
+  instead, provide your own `FocusRevalidationService` through `AppContexts.FocusRevalidation` at
+  the root of each host (every `ReactorWindow` and `ReactorHostControl`) and call `RevalidateNow()`
+  yourself, since hosts only sweep the default one.
+
 - **`ModifiedElement` is removed (issue #1819).** It was a wrapper record kept for code written
   before modifiers were stored on the element, and nothing in Reactor has produced it since
   before the first preview. The fluent modifiers (`.Margin()`, `.Background()`, `.OnMount()` and
@@ -530,6 +594,22 @@ Conventions for contributors:
   breaks. Replace `new ModifiedElement(inner, mods)` with the fluent modifiers, or with
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
+
+- **`DataPageCache<T>`, `CacheBlock<T>`, `BlockStatus`, `ReactorFeatureFlags.UseHookBasedPaging`, and
+  `DataGridState<T>.PageCache` and `RowKeyCache` are removed (spec 020 §11.3, issue #1819).** They
+  belonged to the DataGrid paging path that `UseDataSource` replaced. `DataGridState<T>.HookResource`
+  is renamed `RowsResource`, and `SetHookResource` is now internal: only the rendered grid attaches
+  its hook's resource. **Migration:** drop any assignment to `UseHookBasedPaging`. Replace a
+  `DataPageCache<T>` with `UseDataSource(source, request)`, as the "Migrating from a
+  DataPageCache-Style Cache" section of the async resources guide walks through. On a
+  `DataGridState<T>`:
+  - `PageCache.TotalCount` → `TotalCount`, `PageCache.IsLoaded(row)` → `IsItemLoaded(row)`,
+    `PageCache.PeekItem(row)` → `GetItemAt(row)`.
+  - `PageCache.RequestBlock` and `GetBlockAsync` → `EnsureRangeLoaded(first, last)`, with
+    `StateChanged` (or `RowsResource`) to see the rows land. `BlockLoaded` → `StateChanged`.
+  - `PageCache.Invalidate` and `SetState` → `LoadDataAsync()`, which reloads with the current sort,
+    filter and search.
+  - `RowKeyCache[row]` → `GetRowKeyAt(row)`, and `HookResource` → `RowsResource`.
 
 - **Breaking: `DockableContent` is abstract, and its positional constructor is removed (spec 045
   §5.3.1, issue #1819).** Every pane is now a `Document` or a `ToolWindow`, and no other type can
@@ -687,6 +767,78 @@ Conventions for contributors:
   `--devtools run`, instead of a `MissingMethodException`. The version check moved from
   the package into `Microsoft.UI.Reactor`, because an older package can fail before its own check runs.
 
+- **User text in any script survives Reactor's text paths, and search and sort follow the user's
+  culture (Global Readiness, GB18030).**
+  - `InputFormatter.MaxLength` no longer cuts a surrogate pair (emoji, CJK Extension B-G and other
+    GB18030 4-byte characters) or separates a character from its combining marks; a character whose
+    marks don't fit is dropped whole. `AllowOnly`/`DenyOnly` keep or drop a pair as a whole, and the
+    caret stays after the text it followed.
+  - `UpperCase`, `LowerCase` and `TitleCase` use `CultureInfo.CurrentCulture` casing instead of the
+    invariant culture, so Turkish `i` uppercases to `İ`. For codes that must stay ASCII, use
+    `InputFormatter.Custom(s => s.ToUpperInvariant(), s => s)`.
+  - `ListDataSource` search and its `Contains`/`StartsWith`/`EndsWith` filters, the DataGrid
+    client-side `Contains` filter and search highlight, and the `PropertyGrid` search match with the
+    current culture instead of `OrdinalIgnoreCase`: case-insensitive by its rules (Turkish `izm`
+    finds `İzmir`), and canonically equivalent text such as `é` and `e` + U+0301 matches. A query that
+    ends before a vowel sign or tone mark (`कित` in `किताब`) still matches. String sorts in
+    `ListDataSource` and the DataGrid use the current culture's collation (pinyin for `zh-CN`)
+    instead of the culture that was current when `Comparer.Default` was first used. A new
+    `DataRequest.Culture` carries the culture with a query, and the DataGrid sets it, so every
+    page of a sorted or searched grid (including pages a cache refetches) uses one culture even if
+    the app switches language mid-paging; `ListDataSource` uses it, falling back to the current
+    culture.
+    `LocaleProvider` doesn't change `CultureInfo.CurrentCulture`, and under `InvariantGlobalization`
+    all of this falls back to ordinal and invariant rules.
+  - `RtlHelper.IsRtlLocale` honours script subtags (`pa-Arab-PK`, `ku-Arab-IQ`, `ur-Aran-PK` and
+    `uz-Arab-AF` are RTL, `ha-Latn-NG` and `sd-Deva-IN` are LTR) and regions whose usual script
+    differs from the language's (`pa-PK`, `uz-AF`, `az-IR`, `ha-CM` and `ku-LB` are RTL, `sd-IN` is
+    LTR), knows `ckb`, `iw`, `ji`, `prs`, `pnb`, `mzn`, `nqo` and `arc`, and treats bare `ku` and `ha`
+    as LTR, matching CLDR's default Latin script for Kurmanji and Hausa.
+  - The default UIA name taken from a caption, the tray icon and thumbnail toolbar tooltips, the
+    accessibility-scanner and diagnostics value text, and `mur check` trace and telemetry fields no
+    longer end in half a surrogate pair or separate a letter from its combining marks.
+  - `mur loc extract` keeps a source file's byte order mark and encoding when it rewrites it. A file
+    with no byte order mark that isn't valid UTF-8 (saved in a legacy code page such as GBK) is
+    reported as an error, left untouched, and makes the command exit 1, instead of being decoded to
+    U+FFFD and written back.
+
+- **`DataGrid` fills in rows that scroll into view after a click or another state change, and shows
+  its error template when the first page fails (issue #1819).** On the `UseDataSource` path, a page
+  arriving after a scroll was skipped by the realized-row refresh once any earlier state change had
+  rendered, leaving placeholders, and a failed first page left a page of placeholder rows instead
+  of the error. An observable source's `DataChanged` raised off the UI thread now reloads on the UI
+  thread.
+
+- **A page whose fetch the source cancels on its own, such as an HTTP timeout, fails instead of
+  staying in flight (issue #1819).** `UseInfiniteResource` treated any cancelled fetch as its own,
+  so the page never loaded, never errored and was never requested again. It now shows as
+  `LoadState.Error`, and `Retry()` or scrolling back to it requests it again. A failed first page
+  also no longer leaves a page of placeholder rows in `InfiniteResource<T>.Items`.
+
+- **`InfiniteResource<T>.Refresh()` keeps the known `TotalCount` while the first page reloads, as
+  documented (issue #1819).** It used to start from an empty list, so a `DataGrid` over an
+  asynchronous observable source showed the loading template on every `DataChanged` and lost its
+  scroll position. The grid now also reloads the rows in view after a refresh.
+
+- **A flyout's `.Background(brush)` or `.BorderBrush(brush)` no longer covers its target's own
+  hover brush while the target's record brush changes (issue #1814).** With
+  `Flyout(Canvas() with { Background = … }.InteractionStates(…), …).Background(brush)`, an update
+  that cleared or changed the target's record `Background` while the pointer was over it wrote the
+  flyout's brush over the hover brush. `Border` did the same for `Background` and `BorderBrush`.
+  The hover brush now stays until the pointer leaves, and then the flyout's brush shows. A flyout
+  brush that changes still replaces the hover brush right away, and a changed `.BorderBrush(brush)`
+  no longer comes back as the old brush when the pointer leaves.
+
+- **An element whose showing interaction state stops declaring a foreground shows its normal
+  foreground at once (spec 067 §6.6, issue #1821).** When an update kept `.InteractionStates()` but
+  the state showing (under the pointer, pressed or focused) no longer declared a `foreground:`, the
+  state's brush stayed on screen until the next transition. That hit, for example, a `RichTextBlock`
+  record `Foreground` whose `.Foreground(brush)` modifier went away in the same update, on its own or
+  through a same-key `Memo`. The foreground the update leaves (the record, a modifier, or the
+  style's) now shows straight away, as a withdrawn state `background:` or `borderBrush:` already did,
+  and a `.Set(...)` writing the foreground in that update still wins. A state foreground that changes
+  to another brush still shows the old one until the next transition.
+
 - **Moving the only document out of the only document area no longer leaves an empty one behind
   (spec 046 §6.5, issue #1819).** Dragging that document to split a group, docking it there with
   `DockHostModel.Dock`, or tearing it out and dropping it back as a split kept the emptied area as
@@ -821,6 +973,13 @@ Conventions for contributors:
   plain targets. Saved `Foreground`, `Background`, and `BorderBrush` restore values
   stay current, including typed brush writes, without changing setter order.
   Releasing foreground overrides avoids restoring removed or replaced brushes (#1728).
+
+- **Old docs links to moved sections land on the section again (issue #1731).** Links to the
+  old guide index, like `/latest/#minimal-project-setup`, now go to the page the section moved
+  to (`/get-started/install#minimal-project-setup`) instead of the top of `/get-started`.
+  Renamed sections go to their new anchor, and the old Documentation section goes to
+  `/get-started`. An old capitalized reference URL such as `/reference/hooks/Pending` now
+  retries in lowercase instead of showing a 404.
 
 - Changing `.Opacity()` preserves playback progress when the current keyframe entry
   animates opacity and its trigger stays the same. Removing the looping entry or

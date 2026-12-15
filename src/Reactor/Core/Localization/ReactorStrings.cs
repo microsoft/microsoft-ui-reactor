@@ -302,5 +302,11 @@ public static class ReactorStrings
         [ReactorStringKeys.ChartAnnounceMovedToPoint] = "Moved to point {index} of {total} in \"{series}\"",
         [ReactorStringKeys.ChartAnnounceShowingDataTable] = "Showing data table",
         [ReactorStringKeys.ChartAnnounceShowingChart] = "Showing chart",
+
+        [ReactorStringKeys.MarkdownAlertNote] = "Note",
+        [ReactorStringKeys.MarkdownAlertTip] = "Tip",
+        [ReactorStringKeys.MarkdownAlertImportant] = "Important",
+        [ReactorStringKeys.MarkdownAlertWarning] = "Warning",
+        [ReactorStringKeys.MarkdownAlertCaution] = "Caution",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 }

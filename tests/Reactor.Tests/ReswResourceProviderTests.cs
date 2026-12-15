@@ -254,9 +254,9 @@ public class ReswResourceProviderTests : IDisposable
     [Fact]
     public void GetString_Reads_A_Utf16_File()
     {
-        var dir = Path.Combine(_tempDir, "ja-JP");
+        var dir = Path.Join(_tempDir, "ja-JP");
         Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "Resources.resw"), """
+        File.WriteAllText(Path.Join(dir, "Resources.resw"), """
             <?xml version="1.0" encoding="utf-16"?>
             <root><data name="Greeting"><value>こんにちは 𠮷</value></data></root>
             """, global::System.Text.Encoding.Unicode);
