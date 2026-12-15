@@ -16,7 +16,7 @@ namespace Microsoft.UI.Reactor.Cli.Docs.Tests;
 /// <b>Why this needs a test at all.</b> A .NET file-based app is defined by having no
 /// <c>.csproj</c>, so the guide's <c>#:</c> header cannot be a compiled doc-app snippet the way
 /// every other C# block on that page is — it is ledgered in
-/// <c>InlineSnippetLedgerTests.AllowedInlineExamples</c> instead. That buys a hole: nothing
+/// <c>InlineSnippetLedgerTests.AllowedInlineExamples</c> instead. That buys a gap: nothing
 /// compiles those six lines, and the page renders them identically to the verified blocks around
 /// them.
 /// </para>
