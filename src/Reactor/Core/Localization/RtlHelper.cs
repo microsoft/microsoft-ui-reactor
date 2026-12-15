@@ -13,11 +13,15 @@ public static class RtlHelper
         "pnb", "prs", "ps", "sd", "syr", "ug", "ur", "yi",
     };
 
-    // ISO 15924 scripts written right to left. An explicit script subtag wins over
-    // the language default, so "pa-Arab-PK" is RTL and "sd-Deva-IN" is LTR.
+    // ISO 15924 scripts written right to left, including variants such as Aran (Nastaliq),
+    // Syre/Syrj/Syrn (Syriac) and historic scripts. An explicit script subtag wins over the
+    // language default, so "pa-Arab-PK" is RTL and "sd-Deva-IN" is LTR.
     private static readonly HashSet<string> RtlScripts = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Adlm", "Arab", "Hebr", "Mand", "Nkoo", "Rohg", "Samr", "Syrc", "Thaa", "Yezi",
+        "Adlm", "Arab", "Aran", "Armi", "Avst", "Chrs", "Cprt", "Elym", "Hatr", "Hebr", "Hung",
+        "Khar", "Lydi", "Mand", "Mani", "Mend", "Merc", "Mero", "Narb", "Nbat", "Nkoo", "Orkh",
+        "Ougr", "Palm", "Phli", "Phlp", "Phnx", "Prti", "Rohg", "Samr", "Sarb", "Sogd", "Sogo",
+        "Syrc", "Syre", "Syrj", "Syrn", "Thaa", "Yezi",
     };
 
     /// <summary>
