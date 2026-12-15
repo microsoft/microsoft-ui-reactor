@@ -28,6 +28,17 @@ Conventions for contributors:
 
 ### Added
 
+- **Reactor's built-in end-user strings can be translated (Global Readiness review).** Text Reactor
+  renders into an app, such as the DataGrid's "Loading..." and "No data to display", the
+  `ContentDialog` "OK" default, `StandardCommand` labels, `Validate.*` messages, the neutral
+  render-error text, and the screen-reader names and announcements of charts, PropertyGrid and
+  docking, now resolves through `ReactorStrings`. An app that copies its `.resw` files to the output
+  for `ReswResourceProvider` gets them translated by adding `Strings/<locale>/Reactor.resw`, and
+  `ReactorStrings.Resolver` overrides them in code. `ReactorStringKeys` and `DockingStringKeys` list
+  the keys and `ReactorStrings.Defaults` the English text, which is unchanged. Docking strings now
+  fall back to `Reactor.resw` after `DockingStrings.Resolver`. The `Loc` generator and
+  `mur loc prune` leave `Reactor.resw` alone. See the Localization guide.
+
 - **`TreeView<T>` takes `.Set(...)` (issue #1819).** `TreeView<T>(...).Set(tv => ...)` configures
   the native `TreeView` on mount and on every update, as `ListView<T>`, `GridView<T>` and the
   node-mode `TreeView` already do.
@@ -166,6 +177,12 @@ Conventions for contributors:
   described in `docs/_pipeline/ai-author-skill.md` (PR #1692).
 
 ### Changed
+
+- **`ContentDialog(...)`'s `primaryButtonText` defaults to `null`, meaning "OK" or its translation
+  (Global Readiness review).** Passing text works as before, and an explicit `null` now also gives
+  "OK". `ReswResourceProvider` now also
+  remembers a missing `.resw`, so a file added after the first lookup is picked up only by a new
+  provider.
 
 - **The built-in render-error fallback shows exception details only in Debug builds or under a
   debugger (issue #1291).** With no `RenderErrorHandler` configured (or one that returns

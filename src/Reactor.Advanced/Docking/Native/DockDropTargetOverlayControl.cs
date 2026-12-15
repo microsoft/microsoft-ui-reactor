@@ -150,7 +150,7 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
         if (_buttons is null) return;
         foreach (var entry in _buttons)
         {
-            ApplyDisabledOpacity(entry.Button, IsDisabled(entry.Target));
+            ApplyDisabledOpacity(entry.Button, entry.Target, IsDisabled(entry.Target));
             // If the currently-hovered target became disabled, clear hover
             // so the preview rect doesn't linger over a forbidden target.
             if (entry.Target == _hoveredTarget && IsDisabled(entry.Target))
@@ -160,27 +160,24 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
 
     private bool IsDisabled(DockTarget t) => (_disabledTargetMask & (1 << (int)t)) != 0;
 
-    private static void ApplyDisabledOpacity(Border button, bool disabled)
+    private static void ApplyDisabledOpacity(Border button, DockTarget target, bool disabled)
     {
         // Use opacity for visual dimming; matches the existing focus/hover
         // visual contract without adding a new theme brush. Spec 045 §2.22
         // (HC) — opacity is theme-neutral.
         button.Opacity = disabled ? 0.35 : 1.0;
         AutomationProperties.SetIsRequiredForForm(button, false);
+        // §8.9 a11y — announce disabled state so screen readers don't
+        // surface the button as actionable. A button that was never
+        // named keeps no name.
+        var currentName = AutomationProperties.GetName(button);
+        if (string.IsNullOrEmpty(currentName)) return;
+        var name = GetLocalizedName(target);
         if (disabled)
-        {
-            // §8.9 a11y — announce disabled state so screen readers don't
-            // surface the button as actionable.
-            var baseName = AutomationProperties.GetName(button);
-            if (!string.IsNullOrEmpty(baseName) && !baseName.EndsWith(" (not allowed)", StringComparison.Ordinal))
-                AutomationProperties.SetName(button, baseName + " (not allowed)");
-        }
-        else
-        {
-            var baseName = AutomationProperties.GetName(button);
-            if (baseName is { Length: > 0 } && baseName.EndsWith(" (not allowed)", StringComparison.Ordinal))
-                AutomationProperties.SetName(button, baseName[..^" (not allowed)".Length]);
-        }
+            name = DockingStrings.Get(DockingStringKeys.DropTargetNotAllowed)
+                .Replace("{target}", name, StringComparison.Ordinal);
+        if (!string.Equals(currentName, name, StringComparison.Ordinal))
+            AutomationProperties.SetName(button, name);
     }
     private bool _animationsEnabled = true;
     private DockDropOverlayMode _mode = DockDropOverlayMode.Host;
@@ -679,7 +676,7 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
         DockTarget.DockRight    => DockingStrings.Get(DockingStringKeys.DropTargetDockRight),
         DockTarget.DockTop      => DockingStrings.Get(DockingStringKeys.DropTargetDockTop),
         DockTarget.DockBottom   => DockingStrings.Get(DockingStringKeys.DropTargetDockBottom),
-        _ => "Dock target",
+        _ => DockingStrings.Get(DockingStringKeys.DropTargetGeneric),
     };
 
     private void UpdatePreview(DockTarget target)
@@ -1072,7 +1069,7 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
         public DockDropTargetOverlayAutomationPeer(DockDropTargetOverlayControl owner) : base(owner) { }
         protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Group;
         protected override string GetClassNameCore() => "DockDropTargetOverlay";
-        protected override string GetLocalizedControlTypeCore() => "dock target group";
+        protected override string GetLocalizedControlTypeCore() => DockingStrings.Get(DockingStringKeys.DropTargetGroupControlType);
     }
 
     private readonly record struct ClusterSlot(int Row, int Col);
