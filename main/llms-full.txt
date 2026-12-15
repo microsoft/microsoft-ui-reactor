@@ -23262,7 +23262,7 @@ single-file, see [Packaging](/microsoft-ui-reactor/main/guides/packaging).
 | `PublishAot` | Project file | Compiles the app to native code on `dotnet publish`. Also runs the trim and AOT analyzers on every build. | Always |
 | `-r win-x64` / `-r win-arm64` | Publish command | Picks the target. A Native AOT publish needs a runtime identifier. | Always |
 | `-p:Platform=x64` / `-p:Platform=ARM64` | Publish command | Matches the WinUI platform to the runtime identifier. | Always |
-| `InvariantGlobalization` | Project file | Leaves out culture data. Numbers and dates use the invariant culture. | Optional, for size |
+| `InvariantGlobalization` | Project file | Leaves out culture data. Numbers and dates use the invariant culture, and text search, sort and casing are ordinal. | Optional, for size |
 | `OptimizationPreference`, `StackTraceSupport`, `DebugType` | Project file | Make the `.exe` smaller. | Optional, for size |
 | `IlcGenerateMstatFile` | Project file | Writes a `.mstat` file that records what the compiler kept. | Optional, for size checks |
 | `Reactor.DevtoolsSupport` | `RuntimeHostConfigurationOption` | Keeps or removes the devtools code. Off by default in Release. | Only for devtools in AOT |
@@ -23382,8 +23382,9 @@ limit. All of them are optional:
 Know what each one costs:
 
 - `InvariantGlobalization` makes number and date formatting use the
-  invariant culture. Leave it off if your app formats values for the user's
-  locale.
+  invariant culture, and makes `ListDataSource`, DataGrid and PropertyGrid
+  search and sort and `InputFormatter` casing ordinal. Leave it off if your
+  app formats values, sorts or searches text for the user's locale.
 - `StackTraceSupport=false` removes method names from exception stack
   traces. Leave it on while you debug a published build.
 - Without symbols you cannot debug the published `.exe` at source level.
@@ -23752,8 +23753,9 @@ bigger for no benefit.
 ### Using InvariantGlobalization in a localized app [#using-invariantglobalization-in-a-localized-app]
 
 `InvariantGlobalization` saves space, but numbers and dates then use the
-invariant culture for every user. Leave it off if the app shows formatted
-values. See [Localization](/microsoft-ui-reactor/main/guides/localization).
+invariant culture for every user, and text search, sort and casing follow
+ordinal rules instead of the user's language. Leave it off if the app shows
+formatted values or lists user text. See [Localization](/microsoft-ui-reactor/main/guides/localization).
 
 ### Shipping a diagnostics build [#shipping-a-diagnostics-build]
 
@@ -55178,7 +55180,7 @@ protected InputFormatter()
 
 #### `LowerCase` [#lowercase]
 
-Force lowercase.
+Force lowercase, using the casing rules of [`CultureInfo.CurrentCulture`](https://learn.microsoft.com/dotnet/api/system.globalization.cultureinfo.currentculture) (Turkish and Azerbaijani map "I" to "ı"). For codes and identifiers that must stay ASCII, use `Custom(s => s.ToLowerInvariant(), s => s)`.
 
 ```csharp
 public static InputFormatter LowerCase  // get
@@ -55194,7 +55196,7 @@ public static InputFormatter PhoneUS  // get
 
 #### `TitleCase` [#titlecase]
 
-Title case (first letter of each word uppercase).
+Title case (first letter of each word uppercase), using the casing rules of [`CultureInfo.CurrentCulture`](https://learn.microsoft.com/dotnet/api/system.globalization.cultureinfo.currentculture).
 
 ```csharp
 public static InputFormatter TitleCase  // get
@@ -55210,7 +55212,7 @@ public static InputFormatter TrimWhitespace  // get
 
 #### `UpperCase` [#uppercase]
 
-Force uppercase.
+Force uppercase, using the casing rules of [`CultureInfo.CurrentCulture`](https://learn.microsoft.com/dotnet/api/system.globalization.cultureinfo.currentculture) (Turkish and Azerbaijani map "i" to "İ"). For codes and identifiers that must stay ASCII, use `Custom(s => s.ToUpperInvariant(), s => s)`.
 
 ```csharp
 public static InputFormatter UpperCase  // get
@@ -55220,7 +55222,7 @@ public static InputFormatter UpperCase  // get
 
 #### `AllowOnly` [#allowonly]
 
-Only allow characters matching the regex.
+Only allow characters matching the regex. A surrogate pair is kept or removed as a whole: it is kept when one match covers the whole pair or when each half matches on its own, so negated ASCII classes such as `[^<>]` keep CJK Extension B-G characters and emoji. .NET regex categories such as `\p{L}` match UTF-16 code units, so they do not match supplementary-plane characters; use [`InputFormatter.Custom`](#custom) with [`Rune`](https://learn.microsoft.com/dotnet/api/system.text.rune) when those must pass.
 
 ```csharp
 public static InputFormatter AllowOnly(string regex)
@@ -55263,7 +55265,7 @@ public static InputFormatter Custom(Func<string, string> format, Func<string, st
 
 #### `DenyOnly` [#denyonly]
 
-Remove characters matching the regex.
+Remove characters matching the regex. A surrogate pair is removed as a whole when one match covers the whole pair or when each half matches on its own.
 
 ```csharp
 public static InputFormatter DenyOnly(string regex)
@@ -55292,7 +55294,7 @@ public abstract FormatResult Format(string input, int cursorPos)
 
 #### `MaxLength` [#maxlength]
 
-Truncate at n characters.
+Truncate to at most `n` UTF-16 code units (the unit `TextBox.MaxLength` counts). The cut never splits a surrogate pair (an emoji or a CJK Extension B-G character) or a character from its combining marks: a character whose marks don't all fit is dropped whole, so the result can be shorter than `n`, and typing a combining mark at the limit removes the character it would combine with.
 
 ```csharp
 public static InputFormatter MaxLength(int n)
@@ -58401,6 +58403,14 @@ Token for fetching the next page. Null for the first page.
 public string? ContinuationToken  // get, init
 ```
 
+#### `Culture` [#culture]
+
+Culture for text search, the string filters and string sorts, or null to let the source decide ([`ListDataSource<T>`](/microsoft-ui-reactor/main/reference/data/ListDataSource) then reads [`CultureInfo.CurrentCulture`](https://learn.microsoft.com/dotnet/api/system.globalization.cultureinfo.currentculture) for each page). Set it once when a query starts so all of its pages, including ones a cache refetches later, share one order and one set of matches. The DataGrid sets it to the current culture.
+
+```csharp
+public CultureInfo? Culture  // get, init
+```
+
 #### `Filters` [#filters]
 
 Filter operations to apply (AND-ed together).
@@ -59144,6 +59154,8 @@ public event EventHandler? DataChanged
 
 # ListDataSource<T>
 Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/ListDataSource
+
+In-memory data source backed by a list. Supports client-side sorting, filtering, text search, paging, and CRUD mutations. Text search, the `Contains`/`StartsWith`/`EndsWith` filters and string sorts follow [`DataRequest.Culture`](/microsoft-ui-reactor/main/reference/data/descriptors#culture), or [`CultureInfo.CurrentCulture`](https://learn.microsoft.com/dotnet/api/system.globalization.cultureinfo.currentculture) on the thread that calls [`ListDataSource.GetPageAsync`](#getpageasync) when the request doesn't set one: matching is case-insensitive by the culture's casing rules and treats canonically equivalent text as equal, and strings sort in the culture's collation order. Set [`DataRequest.Culture`](/microsoft-ui-reactor/main/reference/data/descriptors#culture) when paging so every page of a query shares one order (the DataGrid does). Windows sets that culture from the user's region and language settings; `LocaleProvider` does not change it, so an app that switches language in-app sets `CultureInfo.CurrentCulture` and `CultureInfo.DefaultThreadCurrentCulture` itself. `Equals`, `NotEquals` and `In` stay exact.
 
 ```csharp
 public class ListDataSource<T> : IDataSource<T>, IMutableDataSource<T>
@@ -88281,7 +88293,7 @@ Namespace: `Microsoft.UI.Reactor.Localization`.
 
 ### `IsRtlLocale` [#isrtllocale]
 
-Returns true if the given locale uses right-to-left script. Handles both bare language codes ("ar") and full BCP 47 tags ("ar-SA").
+Returns true if the given locale uses right-to-left script. Handles bare language codes ("ar"), full BCP 47 tags ("ar-SA"), tags with an explicit script subtag ("pa-Arab-PK" is RTL, "ha-Latn-NG" and "sd-Deva-IN" are LTR), and regions whose usual script differs from the language's ("pa-PK" and "uz-AF" are RTL).
 
 ```csharp
 public static bool IsRtlLocale(string locale)

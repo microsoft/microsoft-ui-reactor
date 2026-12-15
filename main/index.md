@@ -293,7 +293,7 @@
 - [IKeyedDataSource<T>](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/IKeyedDataSource): A data source that supports fetching individual items by key.
 - [IMutableDataSource<T>](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/IMutableDataSource): A mutable data source that supports CRUD operations.
 - [IObservableDataSource<T>](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/IObservableDataSource): A data source that fires events when data changes.
-- [ListDataSource<T>](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/ListDataSource): In-memory data source backed by a list. Supports client-side sorting, filtering, text search, paging, and CRUD mutations.
+- [ListDataSource<T>](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/ListDataSource)
 - [ObservableListDataSource<T>](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/ObservableListDataSource): An observable data source that watches an ObservableCollection for changes and fires DataChanged when items are added, removed, or modified. The collection is the authoritative source — mutations go through the collection, not through the data source's CRUD methods.
 
 ### Navigation

@@ -1784,8 +1784,7 @@
       "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/ListDataSource.md",
       "route": "/reference/data/ListDataSource",
       "title": "ListDataSource<T>",
-      "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/ListDataSource",
-      "description": "In-memory data source backed by a list. Supports client-side sorting, filtering, text search, paging, and CRUD mutations."
+      "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/ListDataSource"
     },
     {
       "contentType": "doc",

@@ -1679,7 +1679,6 @@
               "route": "/reference/data/IObservableDataSource"
             },
             {
-              "description": "In-memory data source backed by a list. Supports client-side sorting, filtering, text search, paging, and CRUD mutations.",
               "kind": "page",
               "label": "ListDataSource",
               "pageId": "filesystem:reference/10-data/ListDataSource.md",
