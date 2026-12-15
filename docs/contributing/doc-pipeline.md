@@ -323,7 +323,7 @@ preview host applies as the window's start position.
 
 ##### How a capture works
 
-1. The pipeline launches the doc app with `dotnet run -- --preview --vscode` at the
+1. The pipeline launches the doc app with `dotnet run -- --devtools run --vscode` at the
    manifest's size. The in-app preview host (`Microsoft.UI.Reactor.Devtools`) renders the
    app and switches between the manifest's components (`POST /preview`) — that part is
    unchanged.

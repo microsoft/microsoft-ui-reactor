@@ -142,7 +142,7 @@ If the `.pfx` is password-protected add either
 import the `.pfx` into `Cert:\CurrentUser\My` and pass
 `-p:PackageCertificateThumbprint=<thumbprint>` instead.
 
-If a previous build left stale outputs that interfere with signing, nuke
+If a previous build left stale outputs that interfere with signing, delete
 them first:
 
 ```powershell
