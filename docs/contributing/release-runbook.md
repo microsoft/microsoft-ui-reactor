@@ -206,7 +206,7 @@ Steps:
    pwsh tools/Publish-GitHubRelease.ps1 -Tag v<version>
    ```
 
-   The script finds the latest succeeded run of pipeline 1181 for the tag (pass `-BuildId` to pick one) and refuses a run that didn't build the tag's commit. It downloads `drop_build_main` and `drop_build_vsix` and stops if any file isn't Microsoft-signed: the NuGet signature on each `.nupkg`, the package signature on the `.vsix` (its certificate must chain to a trusted root), and Authenticode on every `.dll`/`.exe` in the packages, the skill kit and the VSIX and on the kit's PowerShell scripts. It then creates a draft prerelease with the notes from `tools/release-notes.template.md` plus GitHub's generated list of changes.
+   The script finds the latest succeeded run of pipeline 1181 for the tag (pass `-BuildId` to pick one) and refuses a run that didn't build the tag's commit. It downloads `drop_build_main` and `drop_build_vsix` and stops if any file isn't Microsoft-signed: the NuGet author signature on each `.nupkg`, the package signature on the `.vsix` (it must cover every file in the VSIX, and its certificate must chain to a trusted root), and Authenticode on every `.dll`/`.exe` in the packages, the skill kit and the VSIX and on the kit's PowerShell scripts. A signer counts as Microsoft only when the certificate's organization is exactly `Microsoft Corporation`. It then creates a draft prerelease with the notes from `tools/release-notes.template.md` plus GitHub's generated list of changes.
 
 3. Check the draft on GitHub. It should have `Microsoft.UI.Reactor`, `Microsoft.UI.Reactor.Advanced` and `Microsoft.UI.Reactor.Devtools` `.nupkg` files, `reactor-skill-kit-<version>.zip` and `Reactor.VsExtension.vsix`, no `.snupkg` files, and notes that render.
 

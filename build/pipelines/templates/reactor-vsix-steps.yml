@@ -176,9 +176,10 @@ steps:
         [System.IO.Compression.ZipFile]::ExtractToDirectory($vsix, $extract)
         $dlls = @(Get-ChildItem $extract -Recurse -Filter *.dll -File)
         if (-not ($dlls | Where-Object Name -eq 'Reactor.VsExtension.dll')) { throw "$vsix has no Reactor.VsExtension.dll." }
+        . "$(Build.SourcesDirectory)\tools\SignatureChecks.ps1"
         # Valid alone accepts any trusted publisher; everything shipped in this VSIX must be Microsoft's.
         $unsigned = @($dlls | ForEach-Object { Get-AuthenticodeSignature $_.FullName } |
-          Where-Object { $_.Status -ne 'Valid' -or $_.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)' })
+          Where-Object { $_.Status -ne 'Valid' -or -not (Test-MicrosoftOrganization $_.SignerCertificate.SubjectName) })
         Remove-Item -Recurse -Force $extract
         if ($unsigned.Count -gt 0) {
           throw "Assemblies in $vsix without a valid Microsoft Authenticode signature:`n$(($unsigned | ForEach-Object { "$(Split-Path $_.Path -Leaf): $($_.Status) $($_.SignerCertificate.Subject)" }) -join "`n")"
@@ -215,40 +216,16 @@ steps:
         files_to_sign: 'Reactor.VsExtension.vsix'
         search_root: '${{ parameters.outputDirectory }}\vsix'
 
-    # Verify the package signature with the OPC API Visual Studio's installer uses. Runs in
-    # Windows PowerShell because System.IO.Packaging's signature manager is .NET Framework only.
-    - powershell: |
+    # Verify the package signature with the OPC API Visual Studio's installer uses: the digests
+    # verify, the signatures cover every part, and the signer is Microsoft with a trusted chain.
+    # A wrong signing profile, a part added after signing, or a self-signed certificate claiming
+    # Microsoft as its organization must fail here. tools/Publish-GitHubRelease.ps1 runs the same
+    # check before attaching the VSIX to a release.
+    - pwsh: |
         $ErrorActionPreference = 'Stop'
-        Add-Type -AssemblyName WindowsBase
+        . "$(Build.SourcesDirectory)\tools\SignatureChecks.ps1"
         $vsix = "${{ parameters.outputDirectory }}\vsix\Reactor.VsExtension.vsix"
-        $package = [System.IO.Packaging.Package]::Open($vsix, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read)
-        try {
-          $signatures = New-Object System.IO.Packaging.PackageDigitalSignatureManager($package)
-          if (-not $signatures.IsSigned) { throw "$vsix has no package signature." }
-          $result = $signatures.VerifySignatures($false)
-          if ($result -ne [System.IO.Packaging.VerifyResult]::Success) { throw "$vsix signature verification returned $result." }
-          # VerifySignatures checks the digests, not who signed or whether the certificate is
-          # trusted. A wrong signing profile, or a self-signed certificate claiming Microsoft as
-          # its organization, must fail here.
-          foreach ($signature in $signatures.Signatures) {
-            $certificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($signature.Signer)
-            $subject = $certificate.Subject
-            Write-Host "Signed by: $subject"
-            if ($subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') { throw "$vsix is signed by '$subject', not Microsoft Corporation." }
-            $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
-            $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::Online
-            [void]$chain.Build($certificate)
-            # The build network may not reach the revocation servers. That alone isn't a reason
-            # to reject a certificate ESRP just signed with, so only those two flags are allowed.
-            $offline = [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::RevocationStatusUnknown -bor
-              [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::OfflineRevocation
-            $chainErrors = @($chain.ChainStatus | Where-Object { ($_.Status -band -bnot $offline) -ne 0 })
-            if ($chainErrors.Count -gt 0) {
-              throw "$vsix signer certificate doesn't chain to a trusted root: $(($chainErrors | ForEach-Object { "$($_.Status): $($_.StatusInformation.Trim())" }) -join '; ')"
-            }
-            Write-Host "Chain: $(($chain.ChainElements | ForEach-Object { $_.Certificate.Subject }) -join ' <- ')"
-          }
-        } finally { $package.Close() }
+        Assert-MicrosoftOpcSignature $vsix $vsix | ForEach-Object { Write-Host $_ }
       displayName: 'Verify VSIX package signature'
 
   - ${{ if eq(parameters.runTests, true) }}:

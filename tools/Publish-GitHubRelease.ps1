@@ -17,10 +17,12 @@
       3. Picks the release assets: the three .nupkg files, reactor-skill-kit-<version>.zip and
          Reactor.VsExtension.vsix.
          .snupkg symbol packages are not attached (they go to nuget.org with the push).
-      4. Verifies each asset is Microsoft-signed: the NuGet package signature on every .nupkg,
+      4. Verifies each asset is Microsoft-signed: the NuGet author signature on every .nupkg,
          Authenticode on every .dll/.exe inside the packages, the kit and the VSIX and on the
-         kit's PowerShell scripts, and the VSIX's OPC package signature (Microsoft signer,
-         trusted chain). Any unsigned or non-Microsoft file stops the script.
+         kit's PowerShell scripts, and the VSIX's OPC package signature (covers every part,
+         Microsoft signer, trusted chain). A signer is Microsoft only when its certificate's
+         organization is exactly "Microsoft Corporation" (tools/SignatureChecks.ps1). Any
+         unsigned or non-Microsoft file stops the script.
       5. Creates a DRAFT GitHub release with those files and the notes from
          tools/release-notes.template.md. Review it, then publish it (or pass -Publish).
 
@@ -64,7 +66,7 @@ Set-StrictMode -Version Latest
 
 $version = $Tag.Substring(1)
 $packageIds = 'Microsoft.UI.Reactor', 'Microsoft.UI.Reactor.Advanced', 'Microsoft.UI.Reactor.Devtools'
-$microsoftSigner = 'O=Microsoft Corporation'
+. (Join-Path $PSScriptRoot 'SignatureChecks.ps1')
 
 function Assert-Tool([string] $name, [string] $hint) {
     if (-not (Get-Command $name -ErrorAction SilentlyContinue)) { throw "'$name' is not on PATH. $hint" }
@@ -132,7 +134,7 @@ function Save-BuildArtifact($headers, $build, [string] $name, [string] $destinat
 function Assert-MicrosoftAuthenticode([string] $path, [string] $label) {
     $signature = Get-AuthenticodeSignature -LiteralPath $path
     if ($signature.Status -ne 'Valid') { throw "$label is not validly Authenticode-signed ($($signature.Status))." }
-    if ($signature.SignerCertificate.Subject -notmatch [regex]::Escape($microsoftSigner)) {
+    if (-not (Test-MicrosoftOrganization $signature.SignerCertificate.SubjectName)) {
         throw "$label is signed by '$($signature.SignerCertificate.Subject)', not Microsoft."
     }
 }
@@ -157,42 +159,6 @@ function Assert-SignedContents([string] $archive, [switch] $Scripts) {
     $files.Count
 }
 
-# A VSIX is an OPC package with its own package signature, which Authenticode tools can't read.
-# Visual Studio's installer checks it through System.IO.Packaging, which is .NET Framework only,
-# so this runs in Windows PowerShell. Same check as 'Verify VSIX package signature' in
-# build/pipelines/templates/reactor-vsix-steps.yml.
-function Assert-MicrosoftOpcSignature([string] $package, [string] $label) {
-    $check = Join-Path $WorkDirectory 'check-opc-signature.ps1'
-    @'
-param([string] $Path, [string] $Signer)
-$ErrorActionPreference = 'Stop'
-trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
-Add-Type -AssemblyName WindowsBase
-$package = [System.IO.Packaging.Package]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read)
-try {
-    $manager = New-Object System.IO.Packaging.PackageDigitalSignatureManager($package)
-    if (-not $manager.IsSigned) { throw 'it has no package signature.' }
-    $result = $manager.VerifySignatures($false)
-    if ($result -ne [System.IO.Packaging.VerifyResult]::Success) { throw "its package signature doesn't verify ($result)." }
-    foreach ($signature in $manager.Signatures) {
-        $certificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($signature.Signer)
-        if ($certificate.Subject -notmatch [regex]::Escape($Signer)) { throw "it is signed by '$($certificate.Subject)', not Microsoft." }
-        # VerifySignatures checks only the digests, so the signer must also chain to a trusted
-        # root. Unreachable revocation servers alone don't count against it.
-        $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
-        $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::Online
-        [void]$chain.Build($certificate)
-        $offline = [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::RevocationStatusUnknown -bor
-            [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::OfflineRevocation
-        $errors = @($chain.ChainStatus | Where-Object { ($_.Status -band -bnot $offline) -ne 0 })
-        if ($errors.Count -gt 0) { throw "its signer doesn't chain to a trusted root: $(($errors | ForEach-Object { $_.Status }) -join ', ')." }
-    }
-} finally { $package.Close() }
-'@ | Set-Content -Path $check -Encoding utf8
-    $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $check -Path $package -Signer $microsoftSigner 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "$label failed the VSIX package signature check: $($output.Trim())" }
-}
-
 function Get-ReleaseAssets([string] $drop, [string] $vsixDrop) {
     $assets = [System.Collections.Generic.List[string]]::new()
     foreach ($id in $packageIds) {
@@ -214,12 +180,17 @@ function Assert-ReleaseAssetsSigned([string[]] $assets) {
         $name = [System.IO.Path]::GetFileName($asset)
         if ($name -like '*.nupkg') {
             $output = Invoke-Native dotnet @('nuget', 'verify', '--all', $asset)
-            if ($output -notmatch [regex]::Escape($microsoftSigner)) { throw "$name has a valid NuGet signature, but not from Microsoft:`n$output" }
+            # The drop holds packages before nuget.org adds its repository countersignature, so
+            # the author signature is the one that has to be Microsoft's.
+            $author = [regex]::Match($output, '(?m)^\s*Signature type: Author\s*\r?\n\s*Subject Name: (.+?)\s*$')
+            if (-not $author.Success -or -not (Test-MicrosoftOrganization ([System.Security.Cryptography.X509Certificates.X500DistinguishedName]::new($author.Groups[1].Value)))) {
+                throw "$name has a valid NuGet signature, but not a Microsoft author signature:`n$output"
+            }
             $count = Assert-SignedContents $asset
         } elseif ($name -like '*.zip') {
             $count = Assert-SignedContents $asset -Scripts
         } elseif ($name -like '*.vsix') {
-            Assert-MicrosoftOpcSignature $asset $name
+            Assert-MicrosoftOpcSignature $asset $name | ForEach-Object { Write-Host "  $_" }
             $count = Assert-SignedContents $asset
         } else {
             throw "Don't know how to verify $name."

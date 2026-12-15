@@ -1,0 +1,89 @@
+# Signature checks shared by tools/Publish-GitHubRelease.ps1 and the 'Check VSIX assemblies are
+# signed' / 'Verify VSIX package signature' steps in build/pipelines/templates/reactor-vsix-steps.yml.
+# Dot-source it from PowerShell 7.
+
+# True when the distinguished name has exactly one Organization (2.5.4.10) attribute and its value
+# is exactly 'Microsoft Corporation'. Matching text in the subject string isn't enough: a
+# substring check accepts 'O=Microsoft Corporation Services', and even an anchored regex accepts
+# a quoted OU value that contains ', O=Microsoft Corporation,'.
+function Test-MicrosoftOrganization([System.Security.Cryptography.X509Certificates.X500DistinguishedName] $Name) {
+    $organizations = [System.Collections.Generic.List[string]]::new()
+    foreach ($rdn in $Name.EnumerateRelativeDistinguishedNames()) {
+        if ($rdn.HasMultipleElements) { return $false }
+        if ($rdn.GetSingleElementType().Value -eq '2.5.4.10') { $organizations.Add($rdn.GetSingleElementValue()) }
+    }
+    $organizations.Count -eq 1 -and $organizations[0] -ceq 'Microsoft Corporation'
+}
+
+# Throws unless the certificate chains to a trusted root. Revocation servers the build network
+# can't reach don't count against it.
+function Assert-TrustedChain([System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate, [string] $Label) {
+    $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
+    $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::Online
+    [void]$chain.Build($Certificate)
+    $offline = [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::RevocationStatusUnknown -bor
+        [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::OfflineRevocation
+    $errors = @($chain.ChainStatus | Where-Object { ($_.Status -band -bnot $offline) -ne 0 })
+    if ($errors.Count -gt 0) {
+        throw "$Label signer doesn't chain to a trusted root: $(($errors | ForEach-Object { "$($_.Status): $($_.StatusInformation.Trim())" }) -join '; ')"
+    }
+    ($chain.ChainElements | ForEach-Object { $_.Certificate.Subject }) -join ' <- '
+}
+
+# A VSIX is an OPC package with its own package signature, which Authenticode tools can't read.
+# Visual Studio's installer checks it through System.IO.Packaging, whose signature manager is
+# .NET Framework only, so the package is read in Windows PowerShell. That part verifies the
+# digests and that the signatures cover every part, and hands the signer certificates back for
+# the publisher and chain checks here. Returns one line per signer for the log.
+function Assert-MicrosoftOpcSignature([string] $Package, [string] $Label) {
+    $reader = @'
+param([string] $Path)
+$ErrorActionPreference = 'Stop'
+trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
+Add-Type -AssemblyName WindowsBase
+$package = [System.IO.Packaging.Package]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read)
+try {
+    $manager = New-Object System.IO.Packaging.PackageDigitalSignatureManager($package)
+    if (-not $manager.IsSigned) { throw 'it has no package signature.' }
+    $result = $manager.VerifySignatures($false)
+    if ($result -ne [System.IO.Packaging.VerifyResult]::Success) { throw "its package signature doesn't verify ($result)." }
+    # VerifySignatures only checks the parts a signature lists, so a part added after signing
+    # still verifies. Every part but the signature infrastructure (the origin part and its
+    # relationships, the signature parts, embedded certificates) must be signed. Relationship
+    # parts are parts here, so this covers relationships too. Extra signatures listed in the
+    # origin's relationships are verified and checked like the first one.
+    $origin = $manager.SignatureOrigin
+    $exempt = @{
+        $origin.OriginalString = $true
+        ([System.IO.Packaging.PackUriHelper]::GetRelationshipPartUri($origin)).OriginalString = $true
+    }
+    $signed = @{}
+    foreach ($signature in $manager.Signatures) {
+        $exempt[$signature.SignaturePart.Uri.OriginalString] = $true
+        foreach ($uri in $signature.SignedParts) { $signed[$uri.OriginalString] = $true }
+    }
+    $certificateType = 'application/vnd.openxmlformats-package.digital-signature-certificate'
+    $unsigned = @($package.GetParts() | Where-Object { $_.ContentType -ne $certificateType } |
+        ForEach-Object { $_.Uri.OriginalString } |
+        Where-Object { -not $signed.ContainsKey($_) -and -not $exempt.ContainsKey($_) })
+    if ($unsigned.Count -gt 0) { throw "its package signature doesn't cover $($unsigned -join ', ')." }
+    foreach ($signature in $manager.Signatures) { 'SIGNER ' + [Convert]::ToBase64String($signature.Signer.GetRawCertData()) }
+} finally { $package.Close() }
+'@
+    $script = Join-Path ([System.IO.Path]::GetTempPath()) "read-opc-signature-$([guid]::NewGuid().ToString('N')).ps1"
+    Set-Content -Path $script -Value $reader -Encoding utf8
+    try {
+        $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script -Path $Package 2>&1 | Out-String
+        $exitCode = $LASTEXITCODE
+    } finally { Remove-Item $script -ErrorAction SilentlyContinue }
+    if ($exitCode -ne 0) { throw "$Label failed the VSIX package signature check: $($output.Trim())" }
+    $signers = @([regex]::Matches($output, '(?m)^SIGNER (\S+)') | ForEach-Object { $_.Groups[1].Value })
+    if ($signers.Count -eq 0) { throw "$Label failed the VSIX package signature check: no signer certificate." }
+    foreach ($raw in $signers) {
+        $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($raw))
+        if (-not (Test-MicrosoftOrganization $certificate.SubjectName)) { throw "$Label is signed by '$($certificate.Subject)', not Microsoft." }
+        # VerifySignatures checks only the digests, so a self-signed certificate claiming
+        # Microsoft as its organization would pass without this.
+        "Signed by $(Assert-TrustedChain $certificate $Label)"
+    }
+}

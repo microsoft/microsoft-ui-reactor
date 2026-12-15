@@ -114,17 +114,18 @@ public sealed class ReleaseWorkflowTests
         Assert.Contains("if (-not $Publish) { $arguments += '--draft' }", trimmed);
         Assert.Contains(trimmed, l => l.Contains("'nuget', 'verify', '--all'", StringComparison.Ordinal));
         Assert.Contains("$signature = Get-AuthenticodeSignature -LiteralPath $path", trimmed);
-        Assert.Contains("$microsoftSigner = 'O=Microsoft Corporation'", trimmed);
+        Assert.Contains(". (Join-Path $PSScriptRoot 'SignatureChecks.ps1')", trimmed);
+        Assert.Contains("if (-not (Test-MicrosoftOrganization $signature.SignerCertificate.SubjectName)) {", trimmed);
 
         // The VSIX comes from the vsix job's drop and needs its OPC package signature checked,
-        // which Authenticode can't see, on top of the assemblies inside it.
+        // which Authenticode can't see, on top of the assemblies inside it. The checks
+        // themselves are behaviour-tested in tests/vs_reactor/ci/SignatureChecks.Tests.ps1.
         Assert.Contains("$vsixDrop = Save-BuildArtifact $headers $build 'drop_build_vsix' (Join-Path $WorkDirectory 'artifacts')", trimmed);
         Assert.Contains("$vsix = Join-Path $vsixDrop 'vsix/Reactor.VsExtension.vsix'", trimmed);
         int vsixBranch = Array.IndexOf(trimmed, "} elseif ($name -like '*.vsix') {");
         Assert.True(vsixBranch >= 0, $"'{path}' doesn't verify .vsix assets.");
-        Assert.Equal("Assert-MicrosoftOpcSignature $asset $name", trimmed[vsixBranch + 1]);
+        Assert.Equal("Assert-MicrosoftOpcSignature $asset $name | ForEach-Object { Write-Host \"  $_\" }", trimmed[vsixBranch + 1]);
         Assert.Equal("$count = Assert-SignedContents $asset", trimmed[vsixBranch + 2]);
-        Assert.Contains("[void]$chain.Build($certificate)", trimmed);
     }
 
     [Fact]
@@ -214,9 +215,13 @@ public sealed class ReleaseWorkflowTests
         Assert.Contains("search_root: '${{ parameters.outputDirectory }}\\vsix'", trimmed[signVsix..verify]);
         Assert.Contains("$vsix = \"${{ parameters.outputDirectory }}\\vsix\\Reactor.VsExtension.vsix\"", trimmed[signVsix..verify]);
 
-        // The signer must chain to a trusted root: VerifySignatures checks only the digests, so a
-        // self-signed certificate claiming O=Microsoft Corporation would otherwise pass.
-        Assert.Contains("[void]$chain.Build($certificate)", trimmed[signVsix..verify]);
+        // The verify step runs the same shared check as the release script: digests, coverage of
+        // every part, a Microsoft organization and a trusted chain (a self-signed certificate
+        // claiming O=Microsoft Corporation must fail). The assemblies use the same publisher check.
+        Assert.Contains(". \"$(Build.SourcesDirectory)\\tools\\SignatureChecks.ps1\"", trimmed[signVsix..verify]);
+        Assert.Contains("Assert-MicrosoftOpcSignature $vsix $vsix | ForEach-Object { Write-Host $_ }", trimmed[signVsix..verify]);
+        Assert.Contains(". \"$(Build.SourcesDirectory)\\tools\\SignatureChecks.ps1\"", trimmed[putBack..checkDlls]);
+        Assert.Contains(trimmed[putBack..checkDlls], l => l.Contains("-not (Test-MicrosoftOrganization $_.SignerCertificate.SubjectName)", StringComparison.Ordinal));
         // The stamped manifest version is compared exactly, with the conversion Build-Vsix.ps1 uses.
         Assert.Contains(". \"$(Build.SourcesDirectory)\\src\\vs-reactor\\VsixVersion.ps1\"", trimmed[build..check]);
         Assert.Contains("if ($stamped -ne $expected) { $problems.Add(\"The VSIX manifest version is '$stamped', expected '$expected' for package version '$version'.\") }", trimmed[build..check]);
