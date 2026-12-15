@@ -131,7 +131,7 @@ public sealed partial class Reconciler
     /// <summary>FontFamily, FontSize, and FontWeight.</summary>
     private static void ApplyTypographyModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m)
     {
-        if (m.FontFamily is not null && !ReferenceEquals(m.FontFamily, oldM?.FontFamily))
+        if (m.FontFamily is not null && !Element.FontFamiliesEqual(m.FontFamily, oldM?.FontFamily))
         {
             if (fe is WinUI.Control ffCtrl) ffCtrl.FontFamily = m.FontFamily;
             else if (fe is WinUI.TextBlock ffTb) ffTb.FontFamily = m.FontFamily;
