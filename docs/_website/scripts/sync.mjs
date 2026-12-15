@@ -17,6 +17,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { LEGACY_FRAGMENTS_FILE, resolveMovedFragments } from "./legacy-fragments.mjs";
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const WEBSITE_DIR = path.resolve(here, "..");
 export const REPO_URL = "https://github.com/microsoft/microsoft-ui-reactor";
@@ -796,7 +798,7 @@ export function metaFile(group) {
 // ---------------------------------------------------------------------------
 // Driver
 
-function listMarkdown(root, dir = "") {
+export function listMarkdown(root, dir = "") {
   const files = [];
   for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
     const rel = dir ? `${dir}/${entry.name}` : entry.name;
@@ -820,20 +822,28 @@ function parseArgs(argv) {
   return options;
 }
 
+/**
+ * Looks up the heading ids of the guide page placed at a route, as MkDocs made
+ * them, reading each page once.
+ */
+export function headingIdsAt(guide, placements) {
+  const fileAt = new Map([...placements].map(([file, { dest }]) => [routeFor(dest), file]));
+  const cache = new Map();
+  return (route) => {
+    if (!cache.has(route)) {
+      const lines = fs.readFileSync(path.join(guide, fileAt.get(route)), "utf8").replace(/\r\n?/g, "\n").split("\n");
+      cache.set(route, new Set([...headingIds(lines).values()].map(({ id }) => id)));
+    }
+    return cache.get(route);
+  };
+}
+
 export function sync({ lenient, ref, guide, out }) {
   const repoRoot = path.resolve(guide, "..", "..");
   const nav = JSON.parse(fs.readFileSync(path.join(out, "nav.json"), "utf8"));
   const files = listMarkdown(guide).filter((file) => !file.startsWith("images/"));
   const { placements, groups, errors, warnings } = planPlacement(nav, files, { lenient });
-  const fileAt = new Map([...placements].map(([file, { dest }]) => [routeFor(dest), file]));
-  const idCache = new Map();
-  const idsAt = (route) => {
-    if (!idCache.has(route)) {
-      const lines = fs.readFileSync(path.join(guide, fileAt.get(route)), "utf8").replace(/\r\n?/g, "\n").split("\n");
-      idCache.set(route, new Set([...headingIds(lines).values()].map(({ id }) => id)));
-    }
-    return idCache.get(route);
-  };
+  const idsAt = headingIdsAt(guide, placements);
   let extraRedirects = nav.redirects ?? [];
   if (lenient) {
     // An old tag can predate a hand-written redirect: the page it retires may
@@ -845,6 +855,10 @@ export function sync({ lenient, ref, guide, out }) {
     });
   }
   errors.push(...checkRedirects(extraRedirects, placements, idsAt));
+  const live = new Set([...placements.values()].map(({ dest }) => routeFor(dest)));
+  const legacy = resolveMovedFragments(live, idsAt);
+  if (lenient) warnings.push(...legacy.problems.map((problem) => `${problem} Skipped.`));
+  else errors.push(...legacy.problems);
   if (errors.length) return { errors, warnings };
 
   const routes = new Map([...placements].map(([file, { dest }]) => [file, routeFor(dest)]));
@@ -919,6 +933,7 @@ export function sync({ lenient, ref, guide, out }) {
 
   const redirects = redirectsFor(placements, extraRedirects);
   fs.writeFileSync(path.join(out, REDIRECTS_FILE), `${JSON.stringify(redirects, null, 2)}\n`);
+  fs.writeFileSync(path.join(out, LEGACY_FRAGMENTS_FILE), `${JSON.stringify(legacy.moved, null, 2)}\n`);
 
   return { errors, warnings, pages: placements.size, groups: groups.length, releases, redirects: redirects.length };
 }

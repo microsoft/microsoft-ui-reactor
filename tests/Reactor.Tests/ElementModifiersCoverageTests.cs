@@ -263,15 +263,6 @@ public class ElementModifiersCoverageTests
     }
 
     [Fact]
-    [Obsolete("Tests the deprecated LightDismiss shim")]
-    public void Popup_LightDismiss_Shim()
-    {
-        var el = new PopupElement(TextBlock("popup content"))
-            .LightDismiss(true);
-        Assert.True(el.IsLightDismissEnabled);
-    }
-
-    [Fact]
     public void Popup_Offset()
     {
         var el = new PopupElement(TextBlock("popup"))

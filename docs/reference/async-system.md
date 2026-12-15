@@ -20,7 +20,7 @@ the boxes record delta to current code so that a follow-up pass can close them.
 | `src/Reactor/Core/InfiniteResource.cs` | Pull-model paginated view + `LoadState` + `Page` |
 | `src/Reactor/Core/QueryCache.cs` | Process-wide ref-counted cache with TTL eviction |
 | `src/Reactor/Core/FocusRevalidationService.cs` | Window-activation invalidation sweep |
-| `src/Reactor/Core/ReactorFeatureFlags.cs` | Rollout flags (`FocusRevalidation`, `UseHookBasedPaging`) |
+| `src/Reactor/Core/ReactorFeatureFlags.cs` | Rollout flags (`FocusRevalidation`) |
 | `src/Reactor/Hooks/UseResource.cs` | Single-value fetch hook, owns `ResourceHookState<T>` |
 | `src/Reactor/Hooks/UseInfiniteResource.cs` | Paginated hook, owns `InfiniteHookState<TItem, TCursor>` |
 | `src/Reactor/Hooks/UseMutation.cs` | Write hook with optimistic / invalidate / callbacks |
@@ -877,7 +877,7 @@ could be replaced with a running counter, but that's premature today.
 3. `UseEffect` to subscribe/unsubscribe `scope.Changed`. Re-arms the handler
    on every render so a stale handler from a previous mount can't fire.
 4. Emits a 1×1 `Grid` with both child and fallback mounted, with
-   `Visible(!showFallback)` / `Visible(showFallback)` on the two branches,
+   `IsVisible(!showFallback)` / `IsVisible(showFallback)` on the two branches,
    and `.Provide(AppContexts.PendingScope, scope)` to expose the scope to the
    subtree.
 
@@ -1258,9 +1258,6 @@ hardening.
 
 ### Feature flags (`ReactorFeatureFlags.cs`)
 
-- `UseHookBasedPaging` (default `false`) — DataGrid reads paged data through
-  `UseInfiniteResource` rather than the legacy `DataPageCache`. Flips on in
-  phase 3.
 - `FocusRevalidation` (default `false`) — enable window-activation sweep.
   Per-hook opt-in via `ResourceOptions.RefetchOnWindowFocus`.
 

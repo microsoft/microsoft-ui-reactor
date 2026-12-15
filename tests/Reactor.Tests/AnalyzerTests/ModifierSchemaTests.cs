@@ -106,8 +106,9 @@ public class ModifierSchemaTests
     [Fact]
     public void Write_Equality_Matches_The_Apply_Arm_Guards()
     {
-        // Brush and FontFamily arms guard with ReferenceEquals (spec 067 §6.6); everything else
-        // with value comparison. Read the guards out of the apply family, the accessibility arms
+        // Reference-written slots guard with ReferenceEquals (spec 067 §6.6); value-written slots
+        // with `!=`, or with the skip gate's BrushesEqual / FontFamiliesEqual for brushes and font
+        // families. Read the guards out of the apply family, the accessibility arms
         // and ForegroundModifier.Apply (#1687), following locals seeded from `m.X`.
         var root = Microsoft.UI.Reactor.Cli.Pack.RepoRootFinder.FindRepoRoot()!;
         var foreground = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree
@@ -168,6 +169,15 @@ public class ModifierSchemaTests
                              .OfType<string>()
                              .Where(n => Protects(guard.Statement, n)))
                     byReference.Add(name);
+                // Structural value guards: `!BrushesEqual(m.X, oldM?.X)`, `!Element.FontFamiliesEqual(…)`,
+                // and ForegroundModifier.Unchanged, which value-compares unless an interaction tracker is attached.
+                foreach (var name in condition.OfType<InvocationExpressionSyntax>()
+                             .Where(i => ReconcilerSource.InvokedName(i) is "BrushesEqual" or "FontFamiliesEqual" or "Unchanged")
+                             .SelectMany(i => i.ArgumentList.Arguments)
+                             .Select(argument => Seeded(argument.Expression))
+                             .OfType<string>()
+                             .Where(n => Protects(guard.Statement, n)))
+                    byValue.Add(name);
             }
         }
 
@@ -187,9 +197,10 @@ public class ModifierSchemaTests
                 _ => false,
             });
         }
-        Assert.Contains("Background", byReference);   // positive controls: direct, and through a local
-        Assert.Contains("Foreground", byReference);
-        Assert.Contains("BorderBrush", byReference);  // the write branch's guard, not the interaction-state branch
+        Assert.Contains("Background", byValue);       // positive controls: direct, and through a local
+        Assert.Contains("Foreground", byValue);
+        Assert.Contains("BorderBrush", byValue);      // the write branch's guard, not the interaction-state branch
+        Assert.Contains("FontFamily", byValue);
         Assert.Contains("Width", byValue);            // positive controls: both bags, and a resolved local
         Assert.Contains("HelpText", byValue);
         Assert.Contains("Margin", byValue);
@@ -456,8 +467,8 @@ public class ModifierSchemaTests
             && first.Modifiers.Any(SyntaxKind.ThisKeyword)
             && !(m.TypeParameterList?.Parameters.Any(tp => tp.Identifier.Text == first.Type?.ToString()) ?? false);
 
-        // Direct assignment, or through a forwarder (`.Visible` → `.IsVisible`, `.Backdrop` → its
-        // helper), followed by name a few calls deep.
+        // Direct assignment, or through a forwarder (`.Margin(double)` → `.Margin(Thickness)`,
+        // `.Backdrop` → its helper), followed by name a few calls deep.
         bool Writes(MethodDeclarationSyntax method, string slot, int depth = 3) =>
             method.DescendantNodes().OfType<AssignmentExpressionSyntax>()
                 .Any(a => a.Left is IdentifierNameSyntax { Identifier.Text: var name } && name == slot)
@@ -466,7 +477,9 @@ public class ModifierSchemaTests
                 .Any(called => all[called].Any(callee => callee != method && Writes(callee, slot, depth - 1))));
 
         Assert.Contains(methods["Width"], m => Writes(m, "Width"));        // positive controls: direct,
-        Assert.Contains(methods["Visible"], m => Writes(m, "IsVisible"));  // and through a forwarder
+        var marginForwarder = methods["Margin"].Single(m => m.ParameterList.Parameters is [_, { Identifier.Text: "uniform" }]);
+        Assert.Empty(marginForwarder.DescendantNodes().OfType<AssignmentExpressionSyntax>());
+        Assert.True(Writes(marginForwarder, "Margin"));                     // and through a forwarder
         Assert.DoesNotContain(methods["Drag"], m => Writes(m, "DragSource"));
         Assert.DoesNotContain(methods["FontSize"], m => m.TypeParameterList is null);   // the typed overload is excluded
 

@@ -401,9 +401,18 @@ from `blume.config.ts`'s `redirects`. Astro writes those as meta-refresh pages, 
 anchor, so `scripts/redirect-pages.mjs` adds a script that carries it over after every build.
 
 It deliberately does **not** forward a path that already starts with a published version or
-alias (`latest`, `main`, or anything beginning with a digit): those are genuine 404s inside a
-published version, and forwarding them would produce nonsense paths or a redirect loop. If
-version identifiers ever stop matching that shape, update the guard in that file.
+alias (`latest`, `main`, or anything beginning with a digit) to `latest`: those are genuine 404s
+inside a published version, and forwarding them would produce nonsense paths or a redirect
+loop. If version identifiers ever stop matching that shape, update the guard in that file.
+The one thing it does with such a miss is retry it once in lowercase, so old capitalized API
+reference URLs such as `/latest/reference/hooks/Pending` reach `/latest/reference/hooks/pending`.
+A redirect in `nav.json` can't do this, because its page would differ from the real page only
+by case. A lowercase path that still misses shows the 404 page, so the retry can't loop.
+
+The site's home page handles old links into the pre-Blume index (`/latest/#minimal-project-setup`).
+`scripts/legacy-fragments.mjs` lists the sections that moved, and `scripts/sync.mjs` keeps only
+the ones that apply to the guide being built, so a rebuilt old tag keeps the plain forward to
+`/get-started`.
 
 Blume never sees this file, so the strict site build cannot catch a mistake in it. Its
 behaviour is covered by `docs/_site-root/404.redirect.test.js` instead — run it with

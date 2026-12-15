@@ -508,6 +508,103 @@ steps:
         Write-Host "One lib/ folder in each of $($packages.Count) packages."
       displayName: 'Check package lib/ layout'
 
+    # ── Stage private symbols for the shipped assemblies. ──
+    # OneBranch symbol publishing (ob_symbolsPublishing_enabled, https://aka.ms/obpipelines/symbols)
+    # uploads every **/*.pdb under ob_outputDirectory to symweb, but pack leaves the PDBs out of
+    # it. The lib/ PDBs live only inside the .snupkg files, and the analyzer/generator PDBs and
+    # Reactor.Wrappers.Abstractions' PDB aren't packed at all. So for every DLL in every shipped
+    # .nupkg, read the PDB ID from its CodeView debug entry and copy the bin\ PDB with that same
+    # portable PDB ID to out\symbols. Matching by ID picks the right platform build when there are
+    # several. Authenticode signing doesn't touch the debug directory, so the signed DLLs still
+    # match. A shipped DLL with no matching PDB fails the build, so a new packed assembly can't
+    # silently ship without symbols. mur's PDBs are already in out\mur from dotnet publish.
+    # Runs wherever pack is on (Official and Nightly). Each entry pipeline decides whether to
+    # publish, and a tag build with publishing off fails here so releases can't lose symbols again.
+    - pwsh: |
+        $ErrorActionPreference = 'Stop'
+        if ($env:BUILD_SOURCEBRANCH -like 'refs/tags/v*' -and '$(ob_symbolsPublishing_enabled)' -ne 'true') {
+          throw "Release tag build $env:BUILD_SOURCEBRANCH has ob_symbolsPublishing_enabled != true; its symbols would not reach symweb."
+        }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $outDir = '${{ parameters.outputDirectory }}'
+        $symbolsDir = Join-Path $outDir 'symbols'
+        $work = Join-Path "$(Agent.TempDirectory)" 'symbols-scan'
+        New-Item -ItemType Directory -Force -Path $work | Out-Null
+
+        $candidates = @{}
+        foreach ($pdb in Get-ChildItem "$(Build.SourcesDirectory)\src" -Recurse -Filter *.pdb -File) {
+          if ($pdb.FullName -notmatch '\\bin\\') { continue }
+          if (-not $candidates.ContainsKey($pdb.Name)) { $candidates[$pdb.Name] = [System.Collections.Generic.List[string]]::new() }
+          $candidates[$pdb.Name].Add($pdb.FullName)
+        }
+        $pdbIds = @{}
+        function Get-PdbId([string]$path) {
+          if (-not $pdbIds.ContainsKey($path)) {
+            $id = $null
+            $provider = [System.Reflection.Metadata.MetadataReaderProvider]::FromPortablePdbStream([System.IO.File]::OpenRead($path))
+            try { $id = [System.Reflection.Metadata.BlobContentId]::new($provider.GetMetadataReader().DebugMetadataHeader.Id) }
+            catch [System.BadImageFormatException] { }  # not a portable PDB
+            finally { $provider.Dispose() }
+            $pdbIds[$path] = $id
+          }
+          $pdbIds[$path]
+        }
+
+        $problems = [System.Collections.Generic.List[string]]::new()
+        $staged = 0
+        $packages = Get-ChildItem "$outDir\nupkg" -Filter *.nupkg -File | Where-Object { $_.Name -notlike '*.symbols.nupkg' }
+        if (-not $packages) { throw "No .nupkg files found in $outDir\nupkg." }
+        foreach ($pkg in $packages) {
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($pkg.FullName)
+          try {
+            foreach ($entry in $zip.Entries | Where-Object { $_.FullName -match '\.(dll|exe)$' }) {
+              $tmp = Join-Path $work ([guid]::NewGuid().ToString('N'))
+              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $tmp)
+              $pe = [System.Reflection.PortableExecutable.PEReader]::new([System.IO.File]::OpenRead($tmp))
+              try {
+                $debugEntries = $pe.ReadDebugDirectory()
+                $codeView = $debugEntries | Where-Object { $_.Type -eq 'CodeView' } | Select-Object -First 1
+                if (-not $codeView) {
+                  # Resource-only satellite assemblies have no code and no PDB. Any other DLL
+                  # without debug info would ship without symbols, so fail on it.
+                  if ($entry.Name -like '*.resources.dll') {
+                    Write-Host "  $($pkg.Name)!$($entry.FullName): resource-only satellite, no PDB"
+                  } else {
+                    $problems.Add("$($pkg.Name)!$($entry.FullName): no CodeView debug entry (built without a PDB?).")
+                  }
+                  continue
+                }
+                if ($debugEntries | Where-Object { $_.Type -eq 'EmbeddedPortablePdb' }) {
+                  # OneBranch only publishes loose PDB files, so an embedded PDB would never reach symweb.
+                  $problems.Add("$($pkg.Name)!$($entry.FullName): PDB is embedded in the DLL; build it with DebugType=portable so it can be staged.")
+                  continue
+                }
+                $cv = $pe.ReadCodeViewDebugDirectoryData($codeView)
+                $expected = [System.Reflection.Metadata.BlobContentId]::new($cv.Guid, $codeView.Stamp)
+                $pdbName = [System.IO.Path]::GetFileName($cv.Path)
+              } finally { $pe.Dispose() }
+
+              $match = $null
+              if ($candidates.ContainsKey($pdbName)) {
+                $match = $candidates[$pdbName] | Where-Object { (Get-PdbId $_) -eq $expected } | Select-Object -First 1
+              }
+              if (-not $match) {
+                $problems.Add("$($pkg.Name)!$($entry.FullName): no PDB under src\**\bin\ named $pdbName with ID $($expected.Guid)/$($expected.Stamp).")
+                continue
+              }
+              $dest = Join-Path (Join-Path $symbolsDir $pkg.BaseName) ([System.IO.Path]::GetDirectoryName($entry.FullName))
+              New-Item -ItemType Directory -Force -Path $dest | Out-Null
+              Copy-Item $match (Join-Path $dest $pdbName) -Force
+              Write-Host "  $($pkg.Name)!$($entry.FullName) <- $match"
+              $staged++
+            }
+          } finally { $zip.Dispose() }
+        }
+        if ($problems.Count -gt 0) { throw "Shipped assemblies without a matching PDB:`n$($problems -join "`n")" }
+        if ($staged -eq 0) { throw "No PDBs were staged from $outDir\nupkg." }
+        Write-Host "Staged $staged PDB(s) under $symbolsDir."
+      displayName: 'Stage symbols for shipped assemblies'
+
     # ── NuGet.org Microsoft-compliance pre-flight (fail BEFORE the gated publish). ──
     # nuget.org enforces https://aka.ms/Microsoft-NuGet-Compliance on every
     # Microsoft-signed package: a missing ProjectUrl (or other required field) is
