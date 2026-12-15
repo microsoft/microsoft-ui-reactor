@@ -4635,7 +4635,6 @@ GetHashCode() → int
 ToString() → string
 
 ### static class ReactorFeatureFlags
-bool FocusRevalidation { get; set; }
 bool HighlightReconcileChanges { get; set; }
 bool WarnLayoutFootguns { get; set; }
 

@@ -212,6 +212,13 @@ app open in five windows during a normal alt-tab cycle would refetch
 every resource in every window each time the user crossed any of
 them.
 
+`ReactorHost` runs the sweep from its window's `Activated` event, so a
+Reactor app needs nothing beyond `RefetchOnWindowFocus = true`. A
+`ReactorHostControl` embedded in an existing XAML window doesn't own that
+window, so the app calls
+`AppContexts.FocusRevalidation.DefaultValue?.RevalidateNow()` from the
+window's own `Activated` handler when the new state isn't `Deactivated`.
+
 ## Patterns
 
 ### Trapping focus in a modal

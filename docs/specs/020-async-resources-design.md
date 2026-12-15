@@ -1108,6 +1108,9 @@ subtle bugs ("why am I stuck in Loading forever after a reload?").
    flag, off by default, with `ResourceOptions.RefetchOnWindowFocus` as
    the per-query opt-out. Throttle default ~30s so rapid Alt-Tabbing
    doesn't thrash. Revisit when we have real-app usage data.
+   (Shipped as a per-query opt-in, `RefetchOnWindowFocus` default `false`.
+   #1819 removed the global `ReactorFeatureFlags.FocusRevalidation`, since
+   the per-query default already keeps it off.)
 
 (Other questions from the original draft — structured vs flat cache keys,
 scroll preservation on `Refresh()`, persistence story for `AsyncValue<T>`,

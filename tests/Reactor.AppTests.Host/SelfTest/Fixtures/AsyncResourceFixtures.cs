@@ -380,6 +380,149 @@ internal static class AsyncResourceFixtures
 
     internal sealed record FocusChildProps(QueryCache Cache);
 
+    // ════════════════════════════════════════════════════════════════════
+    //  FocusRevalidateOnWindowActivation — the ReactorHost path. A resource
+    //  on the default cache with RefetchOnWindowFocus refetches when its
+    //  host's window is activated, not when it's deactivated, the sweep is
+    //  still throttled, and a disposed host stops sweeping.
+    // ════════════════════════════════════════════════════════════════════
+
+    internal class FocusRevalidateOnWindowActivation(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var service = AppContexts.FocusRevalidation.DefaultValue!;
+            var cache = AppContexts.QueryCache.DefaultValue;
+            var savedThrottle = service.ThrottleWindow;
+            var key = $"focus/activation/{Guid.NewGuid():N}";
+            var rawKey = $"focus/activation-raw/{Guid.NewGuid():N}";
+            ActivationFocusChild.Reset();
+
+            var window = new Microsoft.UI.Xaml.Window { Title = "Focus revalidation target" };
+            var other = new Microsoft.UI.Xaml.Window { Title = "Focus revalidation other" };
+            int activations = 0, deactivations = 0, otherActivations = 0;
+            window.Activated += (_, a) =>
+            {
+                if (a.WindowActivationState == Microsoft.UI.Xaml.WindowActivationState.Deactivated) deactivations++;
+                else activations++;
+            };
+            other.Activated += (_, a) =>
+            {
+                if (a.WindowActivationState != Microsoft.UI.Xaml.WindowActivationState.Deactivated) otherActivations++;
+            };
+            var host = new Hosting.ReactorHost(window);
+            try
+            {
+                // Zero throttle so every activation in this fixture sweeps. The harness
+                // window stays inactive throughout, so only `window`'s hosts sweep.
+                service.ThrottleWindow = TimeSpan.Zero;
+                host.Mount(_ => Factories.Component<ActivationFocusChild, ActivationFocusChildProps>(
+                    new ActivationFocusChildProps(key)));
+                window.Activate();
+                if (!await Harness.WaitForWithin(() => activations > 0
+                    && ActivationFocusChild.Text.StartsWith("data:", StringComparison.Ordinal), 5000))
+                {
+                    H.Skip("FocusRevalidateActivation", $"the window never activated with data (activations={activations}, text={ActivationFocusChild.Text})");
+                    return;
+                }
+
+                // Let any sweep from that first activation finish refetching.
+                await Settle();
+
+                // Leaving the window doesn't sweep.
+                int before = ActivationFocusChild.Fetches;
+                if (!await Reactivate(other, () => otherActivations, () => deactivations, "other")) return;
+                await Settle();
+                H.Check($"FocusRevalidateActivation_DeactivationDoesNotRefetch (before={before}, now={ActivationFocusChild.Fetches})",
+                    ActivationFocusChild.Fetches == before);
+
+                // Coming back does, and the new value renders.
+                if (!await Reactivate(window, () => activations, null, "target")) return;
+                bool refetched = await Harness.WaitForWithin(
+                    () => ActivationFocusChild.Text == $"data: v{before + 1}", 5000);
+                H.Check($"FocusRevalidateActivation_ActivationRefetches (before={before}, now={ActivationFocusChild.Fetches}, text={ActivationFocusChild.Text})",
+                    refetched && ActivationFocusChild.Fetches == before + 1);
+
+                // The throttle still applies to the host's sweep.
+                service.ThrottleWindow = TimeSpan.FromHours(1);
+                before = ActivationFocusChild.Fetches;
+                if (!await Reactivate(other, () => otherActivations, () => deactivations, "other")) return;
+                if (!await Reactivate(window, () => activations, null, "target")) return;
+                await Settle();
+                H.Check($"FocusRevalidateActivation_Throttled (before={before}, now={ActivationFocusChild.Fetches})",
+                    ActivationFocusChild.Fetches == before);
+
+                // A disposed host no longer sweeps on its window's activation.
+                host.Dispose();
+                service.ThrottleWindow = TimeSpan.Zero;
+                cache.Set(rawKey, 1, TimeSpan.Zero, TimeSpan.FromMinutes(5));
+                service.Enroll(rawKey);
+                if (!await Reactivate(other, () => otherActivations, () => deactivations, "other")) return;
+                if (!await Reactivate(window, () => activations, null, "target")) return;
+                H.Check("FocusRevalidateActivation_DisposedHostStopsSweeping", cache.TryGet<int>(rawKey, out _));
+            }
+            finally
+            {
+                service.Unenroll(rawKey);
+                cache.Invalidate(rawKey);
+                service.ThrottleWindow = savedThrottle;
+                host.Dispose();
+                window.Close();
+                other.Close();
+                H.Window.Activate();
+                await Harness.Render();
+            }
+
+            // This host isn't one the harness drains, so wait on it directly.
+            async Task Settle()
+            {
+                await host.WaitForIdleAsync();
+                await Harness.Render();
+                await host.WaitForIdleAsync();
+            }
+
+            // Activates `target` and waits for its Activated event (and the previous
+            // window's deactivation, when given). Skips the rest of the fixture when the
+            // session can't move the foreground.
+            async Task<bool> Reactivate(Microsoft.UI.Xaml.Window target, Func<int> activated, Func<int>? deactivated, string name)
+            {
+                int a = activated(), d = deactivated?.Invoke() ?? 0;
+                target.Activate();
+                if (await Harness.WaitForWithin(() => activated() > a && (deactivated is null || deactivated() > d), 5000))
+                    return true;
+                H.Skip("FocusRevalidateActivation", $"activating the {name} window raised no Activated event");
+                return false;
+            }
+        }
+    }
+
+    internal sealed record ActivationFocusChildProps(string CacheKey);
+
+    internal sealed class ActivationFocusChild : Component<ActivationFocusChildProps>
+    {
+        static int _fetches;
+        static string _text = "";
+        public static int Fetches => Volatile.Read(ref _fetches);
+        public static string Text => Volatile.Read(ref _text);
+        public static void Reset()
+        {
+            Volatile.Write(ref _fetches, 0);
+            Volatile.Write(ref _text, "");
+        }
+
+        public override Element Render()
+        {
+            // The ambient default cache and focus service, the pair ReactorHost sweeps.
+            var v = UseResource(
+                _ => Task.FromResult($"v{Interlocked.Increment(ref _fetches)}"),
+                Array.Empty<object>(),
+                new ResourceOptions(CacheKey: Props.CacheKey, RefetchOnWindowFocus: true));
+            var text = Describe(v);
+            Volatile.Write(ref _text, text);
+            return TextBlock(text);
+        }
+    }
+
     internal sealed class FocusChild : Component<FocusChildProps>
     {
         static int _fetches;

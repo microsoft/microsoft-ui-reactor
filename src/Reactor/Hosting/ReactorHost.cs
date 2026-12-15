@@ -114,6 +114,8 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
     /// </summary>
     internal BackdropApplier BackdropApplier => _backdropApplier;
     private readonly global::Windows.Foundation.TypedEventHandler<object, WindowEventArgs> _closedHandler;
+    // Null when the window has no activation event to hook (windowless / headless host).
+    private global::Windows.Foundation.TypedEventHandler<object, WindowActivatedEventArgs>? _activatedHandler;
 
     // Accessibility: forced-colors and reduced-motion auto-propagation.
     // Allocation is deferred until the first chart element is created (see
@@ -401,22 +403,19 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
                 action(); // dispatcher shut down — fall back to inline
         };
 
-        // Hook the window's Activated event into the focus-revalidation service.
-        // The service itself lives in <see cref="AppContexts.FocusRevalidation"/> and is
-        // always live; enrollment is a no-op when nothing has opted in. Only fire the
-        // sweep when the feature flag is on — apps that don't want window-focus
-        // revalidation pay zero cost.
+        // Hook the window's Activated event into the focus-revalidation service in
+        // <see cref="AppContexts.FocusRevalidation"/>. The sweep only touches resources
+        // that opted in with ResourceOptions.RefetchOnWindowFocus, so an app with none
+        // pays one throttle check per activation.
         var focusService = AppContexts.FocusRevalidation.DefaultValue;
         if (focusService is not null)
         {
+            global::Windows.Foundation.TypedEventHandler<object, WindowActivatedEventArgs> activated =
+                (_, args) => focusService.OnWindowActivated(args.WindowActivationState);
             try
             {
-                _window.Activated += (_, args) =>
-                {
-                    if (!ReactorFeatureFlags.FocusRevalidation) return;
-                    if (args.WindowActivationState != WindowActivationState.Deactivated)
-                        focusService.RevalidateNow();
-                };
+                _window.Activated += activated;
+                _activatedHandler = activated;
             }
             catch { /* windowless / headless host — no activation hook */ }
         }
@@ -1681,6 +1680,12 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
         Core.Diagnostics.ReactorHostRegistry.Unregister(this);
 
         _window.Closed -= _closedHandler;
+        if (_activatedHandler is not null)
+        {
+            try { _window.Activated -= _activatedHandler; }
+            catch { /* window already torn down */ }
+            _activatedHandler = null;
+        }
 
         // Theme listener touches UI-affine objects — marshal to UI thread if needed.
         _dispatcherQueue.TryEnqueue(() =>

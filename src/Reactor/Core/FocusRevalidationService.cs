@@ -2,16 +2,23 @@ namespace Microsoft.UI.Reactor.Core;
 
 /// <summary>
 /// Central service that invalidates stale <see cref="QueryCache"/> entries when the
-/// app window is reactivated or resumed, so consumers that opted in via
+/// app window is reactivated, so consumers that opted in via
 /// <c>ResourceOptions.RefetchOnWindowFocus = true</c> see fresh data after an
-/// Alt-Tab or resume. Disabled by default — see
-/// <see cref="ReactorFeatureFlags.FocusRevalidation"/>.
+/// Alt-Tab. Resources that don't opt in are never touched.
 /// </summary>
 /// <remarks>
 /// <para><b>Per-resource enrollment.</b> Hooks that opt in call <see cref="Enroll"/>
 /// with their cache key; the service tracks enrolled keys as a set and invalidates
 /// only those whose entry is past <c>StaleTime</c> at activation time. Non-enrolled
 /// keys are untouched.</para>
+/// <para><b>Activation.</b> Every <see cref="Hosting.ReactorHost"/> calls
+/// <see cref="RevalidateNow"/> on the default service
+/// (<see cref="AppContexts.FocusRevalidation"/>) when its window is activated.
+/// A <see cref="Hosting.ReactorHostControl"/> embedded in a XAML app doesn't own a
+/// window, so call <see cref="RevalidateNow"/> from that window's <c>Activated</c>
+/// handler when the new state isn't <c>Deactivated</c>. A service you provide yourself through
+/// <see cref="AppContexts.FocusRevalidation"/> is never swept by a host, so you
+/// decide when it runs.</para>
 /// <para><b>Throttling.</b> A default 30-second window between activation-driven
 /// revalidation sweeps prevents Alt-Tab thrashing from refetching on every
 /// transient focus event. Adjustable via <see cref="ThrottleWindow"/>.</para>
@@ -101,6 +108,16 @@ public sealed class FocusRevalidationService
         }
         return invalidated;
     }
+
+    /// <summary>
+    /// The sweep <see cref="Hosting.ReactorHost"/> runs from its window's <c>Activated</c>
+    /// event: <see cref="RevalidateNow"/> on any activation, nothing on deactivation, so
+    /// leaving the window doesn't use up the throttle window.
+    /// </summary>
+    internal IReadOnlyList<string> OnWindowActivated(Microsoft.UI.Xaml.WindowActivationState state)
+        => state == Microsoft.UI.Xaml.WindowActivationState.Deactivated
+            ? Array.Empty<string>()
+            : RevalidateNow();
 
     /// <summary>
     /// Forces a revalidation sweep, bypassing the throttle window. Diagnostic /

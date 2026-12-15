@@ -1573,6 +1573,7 @@ internal static class SelfTestFixtureRegistry
         ("AsyncResource.DepsChangeCancel", static harness => new AsyncResourceFixtures.DepsChangeCancel(harness)),
         ("AsyncResource.UnmountDuringFetch", static harness => new AsyncResourceFixtures.UnmountDuringFetch(harness)),
         ("AsyncResource.FocusRevalidate", static harness => new AsyncResourceFixtures.FocusRevalidate(harness)),
+        ("AsyncResource.FocusRevalidateOnWindowActivation", static harness => new AsyncResourceFixtures.FocusRevalidateOnWindowActivation(harness)),
         // Pending bubble-up scope
         ("AsyncResource.PendingBubbleUp", static harness => new PendingFixtures.BubbleUp(harness)),
         ("AsyncResource.PendingWithOverride", static harness => new PendingFixtures.WithOverride(harness)),

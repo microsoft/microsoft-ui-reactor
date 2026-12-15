@@ -20,7 +20,6 @@ the boxes record delta to current code so that a follow-up pass can close them.
 | `src/Reactor/Core/InfiniteResource.cs` | Pull-model paginated view + `LoadState` + `Page` |
 | `src/Reactor/Core/QueryCache.cs` | Process-wide ref-counted cache with TTL eviction |
 | `src/Reactor/Core/FocusRevalidationService.cs` | Window-activation invalidation sweep |
-| `src/Reactor/Core/ReactorFeatureFlags.cs` | Rollout flags (`FocusRevalidation`) |
 | `src/Reactor/Hooks/UseResource.cs` | Single-value fetch hook, owns `ResourceHookState<T>` |
 | `src/Reactor/Hooks/UseInfiniteResource.cs` | Paginated hook, owns `InfiniteHookState<TItem, TCursor>` |
 | `src/Reactor/Hooks/UseMutation.cs` | Write hook with optimistic / invalidate / callbacks |
@@ -946,11 +945,10 @@ with its *nearest* ancestor `PendingComponent`, not every ancestor.
 
 ## 8. `FocusRevalidationService`
 
-`FocusRevalidationService.cs:23-121`. Off by default
-(`ReactorFeatureFlags.FocusRevalidation = false` — `ReactorFeatureFlags.cs:40`).
-When enabled and opted into per-hook via `ResourceOptions.RefetchOnWindowFocus
-= true`, the service tracks the set of cache keys under observation and
-invalidates the ones past their `StaleTime` on window-activation events.
+`FocusRevalidationService.cs`. Opt-in per hook through
+`ResourceOptions.RefetchOnWindowFocus = true` (default `false`). The service
+tracks the set of cache keys under observation and invalidates the ones past
+their `StaleTime` when a window is activated.
 
 **Invariants:**
 
@@ -968,10 +966,20 @@ invalidates the ones past their `StaleTime` on window-activation events.
   metadata peek that reads the entry's age without knowing `T`. This lets the
   service stay generic-free.
 
-The actual OS event plumbing (`CoreWindow.Activated`, `CoreApplication.Resuming`)
-is not in this phase-1 branch; it's wired in phase 4 per the spec. The service
-exists standalone so hooks can enroll against the right contract today, and
-the plumbing switches on later.
+**Activation plumbing.** Every `ReactorHost` subscribes to its window's
+`Window.Activated` and calls `OnWindowActivated` on the default service
+(`AppContexts.FocusRevalidation.DefaultValue`), which runs `RevalidateNow` for
+any state other than `Deactivated`. The host unsubscribes on `Dispose`. A
+`ReactorHostControl` embedded in a XAML app owns no window and doesn't
+subscribe, so such an app calls `RevalidateNow` from its own window's
+`Activated` handler. A service an app provides itself through
+`AppContexts.FocusRevalidation` is never swept by a host. App resume
+(`CoreApplication.Resuming`) isn't reachable from a Windows App SDK desktop
+host and isn't hooked.
+
+Until #1819 the host's handler also required the process-wide
+`ReactorFeatureFlags.FocusRevalidation`, which nothing set, so
+`RefetchOnWindowFocus` alone did nothing. The flag is gone.
 
 ---
 
@@ -987,7 +995,7 @@ Every mutable type the async system owns is protected by an internal
 | `MutationHookState._lock` | `Lock` | `RunAsync` is intentionally callable from any thread; the lock protects `_pendingCount` / `_lastResult` / `_error` against the cross-thread caller. |
 | `InfiniteResource._lock` | `Lock` | Documented thread-safe contract; `UseInfiniteResourceThreadingTests` drive `ItemAt` / `EnsureRange` from background threads to verify it. Production callers (virtualized list controls during layout) are UI-thread-affined, but the contract is the broader one. |
 | `PendingScope._lock` | `Lock` | All production callers are UI-thread-affined, but the no-dispatcher edge (headless host, certain test paths) can fire `SetLoading` from a Task completion thread. The lock keeps that path safe in Release as well as DEBUG. |
-| `FocusRevalidationService._lock` | `Lock` | Same shape as `PendingScope`. WinUI's activation/resume callbacks fire on the UI thread, but the lock keeps misuse from corrupting the enrolled set. |
+| `FocusRevalidationService._lock` | `Lock` | Same shape as `PendingScope`. WinUI's activation callbacks fire on the UI thread, but the lock keeps misuse from corrupting the enrolled set. |
 | `UseResource` / `UseInfiniteResource` / `UseMutation` rerender reducer | `threadSafe: true` | The hook continuation `Apply` runs on the dispatcher thread in production, but the test-suite `InlineDispatcher` runs `Apply` on whatever thread completed the underlying `Task`. The `threadSafe` reducer is what makes those test paths safe. |
 | `Pending`'s rerender reducer | `threadSafe: true` | `PendingScope.Changed` *should* fire on the UI thread, but the no-dispatcher edge can land it on a thread-pool thread; the `threadSafe` reducer is the rerender-path safety net. |
 
@@ -1008,8 +1016,8 @@ reasoning, captured here so the same proposal doesn't get re-litigated:
 
 - **No measurable benefit.** Both locks are uncontested and off the hot
   path. `PendingScope` is touched once per hook lifecycle event; the
-  `FocusRevalidationService` lives behind a feature flag that is off by
-  default. Removing them is not a perf win.
+  `FocusRevalidationService` lock is taken once per enrollment change and
+  once per activation sweep. Removing them is not a perf win.
 - **Net correctness regression in Release builds.** A
   `[Conditional("DEBUG")]` `AssertOwnerThread()` is compiled away in Release.
   The lock guaranteed serialization unconditionally; the assertion does not.
@@ -1256,11 +1264,6 @@ hardening.
 
 ## 12. Quick reference
 
-### Feature flags (`ReactorFeatureFlags.cs`)
-
-- `FocusRevalidation` (default `false`) — enable window-activation sweep.
-  Per-hook opt-in via `ResourceOptions.RefetchOnWindowFocus`.
-
 ### Defaults matrix
 
 | Knob | Default | Source |
@@ -1273,7 +1276,7 @@ hardening.
 | `InfiniteResourceOptions.PageSize` | 50 | `InfiniteResource.cs:42` |
 | `InfiniteResourceOptions.MaxLoadedPages` | `null` (unbounded) | `InfiniteResource.cs:43` |
 | `QueryCache.EvictionPollInterval` | 1 s | `QueryCache.cs:52` |
-| `FocusRevalidationService.ThrottleWindow` | 30 s | `FocusRevalidationService.cs:33` |
+| `FocusRevalidationService.ThrottleWindow` | 30 s | `FocusRevalidationService.cs:40` |
 | Retry backoff | `100 * 2^attempt` ms | `UseResource.cs:310` |
 
 ### Public API shapes
