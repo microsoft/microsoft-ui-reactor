@@ -528,6 +528,31 @@ internal static class EquivalentBrushWriteFixture
                 }
                 finally { reconciler.UnmountChild(rich); }
             }
+            // The same skipped Memo's update callback sees the record and keeps the hover instance it writes.
+            using (var reconciler = new Reconciler())
+            {
+                Element Target() => RichTextBlock("rich") with { Foreground = blue };
+                var initial = Memo("k", Target).InteractionStates(s => s.PointerOver(foreground: hoverBrush)).OnUpdateAdd(static _ => { });
+                var rich = (WinUI.RichTextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(rich, true);
+                    var hovered = ColorOf(rich.Foreground);
+                    Brush? beforeCallback = null;
+                    reconciler.Update(initial, Memo("k", Target).InteractionStates(s => s.PointerOver(opacity: 0.9f)).OnUpdateAdd(fe =>
+                    {
+                        beforeCallback = ((WinUI.RichTextBlock)fe).Foreground;
+                        ((WinUI.RichTextBlock)fe).Foreground = hoverBrush;
+                    }), rich, static () => { });
+                    bool during = ReferenceEquals(rich.Foreground, hoverBrush);
+                    InteractionStateApplier.SimulatePointerOverForTests(rich, false);
+                    H.Check("EquivalentBrushWrite_MemoStateForegroundWithdrawnWhileHovered_CallbackWins",
+                        hovered == Microsoft.UI.Colors.Green && ReferenceEquals(beforeCallback, blue) && during
+                            && ReferenceEquals(rich.Foreground, hoverBrush),
+                        $"hovered={hovered} beforeCallback={ColorOf(beforeCallback)} during={during} exit={ColorOf(rich.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(rich); }
+            }
 
             // A TextBlock's own FontFamily modifier goes away while its record stays: the record takes over.
             using (var reconciler = new Reconciler())

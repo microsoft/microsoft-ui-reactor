@@ -431,6 +431,14 @@ public sealed partial class Reconciler
                 promisedForegroundWrite = true;
         }
 
+        // A same-key Memo that leaves its target alone runs no handler, so it releases here, before its own
+        // modifiers and update callbacks run.
+        UIElement? SkipUnchangedKeyedMemo()
+        {
+            ReleaseWithdrawnForeground();
+            return null;
+        }
+
         UIElement UpdateFlyoutWithDeferredForegroundRelease(IV1HandlerEntry entry)
         {
             var previousRelease = _pendingFlyoutForegroundRelease;
@@ -606,7 +614,7 @@ public sealed partial class Reconciler
             (KeyedMemoElement oldMemo, KeyedMemoElement memo, _) when SharedLayersDeclared() is var declared
                 && declared.Old?.DeclaresPropertiesNotIn(declared.New) == true
                 => UpdateKeyedMemoForDroppedModifiers(oldMemo, memo, control, requestRerender),
-            (KeyedMemoElement, KeyedMemoElement, _) => null,
+            (KeyedMemoElement, KeyedMemoElement, _) => SkipUnchangedKeyedMemo(),
             _ => Mount(newEl, requestRerender),
         };
         // Composition primitives own their Border wrapper; a keyed memo is transparent.

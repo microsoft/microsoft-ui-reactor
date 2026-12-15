@@ -266,9 +266,9 @@ internal static class InteractionStateApplier
     /// update, which hid this until brushes compared by value (spec 067 Q5). A changed Foreground keeps
     /// its instance compare on a tracked control, so its normal write still takes over until the next
     /// transition. A withdrawn one is released before the control's handler runs its setters
-    /// (Reconciler.Update), and is put back here when no handler ran, as for a same-key Memo that leaves
-    /// its target alone (issue #1821). Layers on one control share the tracker, so only the final config
-    /// counts.
+    /// (Reconciler.Update), and is put back here when nothing on the control released it, as when the
+    /// element under a component or decorator skips its update (issue #1821). Layers on one control share
+    /// the tracker, so only the final config counts.
     /// </summary>
     internal static void RefreshShowingStateBrushes(UIElement uie)
     {
