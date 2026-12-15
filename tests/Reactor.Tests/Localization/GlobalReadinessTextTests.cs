@@ -405,6 +405,12 @@ public class GlobalReadinessTextTests : IDisposable
     [InlineData("ku", false)]
     [InlineData("ha", false)]
     [InlineData("uz-Arab-AF", true)]
+    [InlineData("pa-PK", true)]
+    [InlineData("uz-AF", true)]
+    [InlineData("az-IR", true)]
+    [InlineData("pa-IN", false)]
+    [InlineData("sd-IN", false)]
+    [InlineData("sd-PK", true)]
     [InlineData("ur-Aran-PK", true)]
     [InlineData("syr-Syre", true)]
     [InlineData("arc-Armi", true)]
@@ -526,6 +532,9 @@ public class GlobalReadinessTextTests : IDisposable
         var trace = TraceWriter.CutMessage(new string('x', TraceWriter.MaxMessageChars - 1) + ExtB);
         Assert.Equal(TraceWriter.MaxMessageChars - 1, trace.Length);
         AssertWellFormedUtf16(trace);
+        // A letter whose combining mark falls past the limit is dropped with it.
+        Assert.Equal(TraceWriter.MaxMessageChars - 1,
+            TraceWriter.CutMessage(new string('x', TraceWriter.MaxMessageChars - 1) + "e\u0301").Length);
 
         // 'x' * 253 is 253 UTF-8 bytes; the pair is 4 more, so the budget cuts inside it.
         var telemetry = Telemetry.Truncate(new string('x', Telemetry.MaxFieldBytes - 3) + ExtB);

@@ -24,10 +24,21 @@ public static class RtlHelper
         "Syrc", "Syre", "Syrj", "Syrn", "Thaa", "Yezi",
     };
 
+    // Language-region pairs whose CLDR likely script differs from the language's default,
+    // so a tag without a script subtag still gets the right direction: Shahmukhi Punjabi in
+    // Pakistan, Dari-script Uzbek in Afghanistan, Arabic-script Azerbaijani in Iran and Iraq,
+    // Tajik in Pakistan, Jawi Malay on the Cocos Islands, Devanagari Sindhi in India.
+    private static readonly Dictionary<string, bool> RegionDirection = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["pa-PK"] = true, ["uz-AF"] = true, ["az-IR"] = true, ["az-IQ"] = true,
+        ["tg-PK"] = true, ["ms-CC"] = true, ["sd-IN"] = false,
+    };
+
     /// <summary>
     /// Returns true if the given locale uses right-to-left script.
-    /// Handles bare language codes ("ar"), full BCP 47 tags ("ar-SA"), and tags with an
-    /// explicit script subtag ("pa-Arab-PK" is RTL, "ha-Latn-NG" and "sd-Deva-IN" are LTR).
+    /// Handles bare language codes ("ar"), full BCP 47 tags ("ar-SA"), tags with an
+    /// explicit script subtag ("pa-Arab-PK" is RTL, "ha-Latn-NG" and "sd-Deva-IN" are LTR),
+    /// and regions whose usual script differs from the language's ("pa-PK" and "uz-AF" are RTL).
     /// </summary>
     public static bool IsRtlLocale(string locale)
     {
@@ -35,6 +46,8 @@ public static class RtlHelper
         var subtags = locale.Split('-', '_');
         if (subtags.Length > 1 && subtags[1].Length == 4 && IsAsciiLetters(subtags[1]))
             return RtlScripts.Contains(subtags[1]);
+        if (subtags.Length > 1 && RegionDirection.TryGetValue($"{subtags[0]}-{subtags[1]}", out var rtl))
+            return rtl;
         return RtlLanguages.Contains(subtags[0]);
     }
 

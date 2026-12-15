@@ -496,13 +496,14 @@ Conventions for contributors:
     instead of the culture that was current when `Comparer.Default` was first used.
     `LocaleProvider` doesn't change `CultureInfo.CurrentCulture`, and under `InvariantGlobalization`
     all of this falls back to ordinal and invariant rules.
-  - `RtlHelper.IsRtlLocale` honours script subtags (`pa-Arab-PK`, `ku-Arab-IQ` and `uz-Arab-AF` are
-    RTL, `ha-Latn-NG` and `sd-Deva-IN` are LTR), knows `ckb`, `iw`, `ji`, `prs`, `pnb`, `mzn`, `nqo`
-    and `arc`, and treats bare `ku` and `ha` as LTR, matching CLDR's default Latin script for
-    Kurmanji and Hausa.
+  - `RtlHelper.IsRtlLocale` honours script subtags (`pa-Arab-PK`, `ku-Arab-IQ`, `ur-Aran-PK` and
+    `uz-Arab-AF` are RTL, `ha-Latn-NG` and `sd-Deva-IN` are LTR) and regions whose usual script
+    differs from the language's (`pa-PK`, `uz-AF` and `az-IR` are RTL, `sd-IN` is LTR), knows `ckb`,
+    `iw`, `ji`, `prs`, `pnb`, `mzn`, `nqo` and `arc`, and treats bare `ku` and `ha` as LTR, matching
+    CLDR's default Latin script for Kurmanji and Hausa.
   - The default UIA name taken from a caption, the tray icon and thumbnail toolbar tooltips, the
     accessibility-scanner and diagnostics value text, and `mur check` trace and telemetry fields no
-    longer end in half a surrogate pair.
+    longer end in half a surrogate pair or separate a letter from its combining marks.
   - `mur loc extract` keeps a source file's byte order mark and encoding when it rewrites it. A file
     with no byte order mark that isn't valid UTF-8 (saved in a legacy code page such as GBK) is
     reported as an error, left untouched, and makes the command exit 1, instead of being decoded to

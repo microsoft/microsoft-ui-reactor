@@ -176,14 +176,10 @@ internal sealed class TraceWriter : IDisposable
         catch { return root; }
     }
 
-    // Messages and evidence quote user source, so the cut must not split a surrogate
-    // pair (an emoji or a CJK Extension B-G character) into invalid UTF-16.
-    internal static string CutMessage(string s)
-    {
-        if (s.Length <= MaxMessageChars) return s;
-        var end = char.IsHighSurrogate(s[MaxMessageChars - 1]) ? MaxMessageChars - 1 : MaxMessageChars;
-        return s[..end];
-    }
+    // Messages and evidence quote user source, so the cut must not split a surrogate pair
+    // (an emoji or a CJK Extension B-G character) or separate a letter from its marks.
+    internal static string CutMessage(string s) =>
+        s.Length <= MaxMessageChars ? s : s[..TextCut.Floor(s, MaxMessageChars)];
 
     internal static string SanitizePath(string raw, string projectRoot)
     {

@@ -69,10 +69,8 @@ internal static class Telemetry
         int chars = Math.Min(s.Length, MaxFieldBytes);
         while (chars > 0 && Encoding.UTF8.GetByteCount(s.AsSpan(0, chars)) > MaxFieldBytes)
             chars--;
-        // Don't keep half of a surrogate pair (an emoji or CJK Extension B-G character).
-        if (chars > 0 && char.IsHighSurrogate(s[chars - 1]))
-            chars--;
-        return s[..chars];
+        // Don't keep half of a surrogate pair or a letter without its combining marks.
+        return s[..TextCut.Floor(s, chars)];
     }
 
     internal sealed record TelemetryRow(
