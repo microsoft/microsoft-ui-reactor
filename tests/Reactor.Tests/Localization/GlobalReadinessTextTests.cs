@@ -289,6 +289,27 @@ public class GlobalReadinessTextTests : IDisposable
     }
 
     [Fact]
+    public async Task ListDataSource_Range_Filters_Use_The_Query_Culture()
+    {
+        var source = new ListDataSource<City>(Cities, c => (RowKey)c.Id);
+        var ct = TestContext.Current.CancellationToken;
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            // The thread culture is en-US (Han by code point); the query asks for zh-CN (pinyin).
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            var page = await source.GetPageAsync(new DataRequest
+            {
+                Filters = [new FilterDescriptor("Name", FilterOperator.GreaterThan, "北京")],
+                Culture = CultureInfo.GetCultureInfo("zh-CN"),
+            }, ct);
+            // After běi in pinyin: guǎng, shàng, shēn.
+            Assert.Equal(new[] { "广州", "上海", "深圳" }, page.Items.Select(c => c.Name).Order(StringComparer.Create(CultureInfo.GetCultureInfo("zh-CN"), false)));
+        }
+        finally { CultureInfo.CurrentCulture = previous; }
+    }
+
+    [Fact]
     public async Task ListDataSource_Pages_Of_One_Query_Keep_One_Culture()
     {
         var source = new ListDataSource<City>(Cities, c => (RowKey)c.Id);

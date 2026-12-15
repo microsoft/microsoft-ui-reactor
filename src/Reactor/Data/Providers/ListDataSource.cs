@@ -153,13 +153,13 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
             FilterOperator.Contains => items.Where(x => StringContains(prop.GetValue(x), filter.Value, culture)),
             FilterOperator.StartsWith => items.Where(x => StringStartsWith(prop.GetValue(x), filter.Value, culture)),
             FilterOperator.EndsWith => items.Where(x => StringEndsWith(prop.GetValue(x), filter.Value, culture)),
-            FilterOperator.GreaterThan => items.Where(x => Compare(prop.GetValue(x), filter.Value) > 0),
-            FilterOperator.GreaterThanOrEqual => items.Where(x => Compare(prop.GetValue(x), filter.Value) >= 0),
-            FilterOperator.LessThan => items.Where(x => Compare(prop.GetValue(x), filter.Value) < 0),
-            FilterOperator.LessThanOrEqual => items.Where(x => Compare(prop.GetValue(x), filter.Value) <= 0),
+            FilterOperator.GreaterThan => items.Where(x => Compare(prop.GetValue(x), filter.Value, culture) > 0),
+            FilterOperator.GreaterThanOrEqual => items.Where(x => Compare(prop.GetValue(x), filter.Value, culture) >= 0),
+            FilterOperator.LessThan => items.Where(x => Compare(prop.GetValue(x), filter.Value, culture) < 0),
+            FilterOperator.LessThanOrEqual => items.Where(x => Compare(prop.GetValue(x), filter.Value, culture) <= 0),
             FilterOperator.Between => items.Where(x =>
-                Compare(prop.GetValue(x), filter.Value) >= 0 &&
-                Compare(prop.GetValue(x), filter.ValueTo) <= 0),
+                Compare(prop.GetValue(x), filter.Value, culture) >= 0 &&
+                Compare(prop.GetValue(x), filter.ValueTo, culture) <= 0),
             FilterOperator.In => items.Where(x => InCollection(prop.GetValue(x), filter.Value)),
             FilterOperator.IsNull => items.Where(x => prop.GetValue(x) is null),
             FilterOperator.IsNotNull => items.Where(x => prop.GetValue(x) is not null),
@@ -179,10 +179,14 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
     private static bool StringEndsWith(object? value, object? search, CultureInfo culture)
         => value?.ToString() is { } s && CultureTextComparison.EndsWith(s, search?.ToString() ?? "", culture);
 
-    private static int Compare(object? a, object? b)
+    // Strings compare in the query's culture, like the sort, so a range filter keeps the
+    // same rows on every page; other values convert with that culture too.
+    private static int Compare(object? a, object? b, CultureInfo culture)
     {
+        if (a is string s && b is not null)
+            return culture.CompareInfo.Compare(s, Convert.ToString(b, culture));
         if (a is IComparable ca && b is not null)
-            return ca.CompareTo(Convert.ChangeType(b, a.GetType()));
+            return ca.CompareTo(Convert.ChangeType(b, a.GetType(), culture));
         return 0;
     }
 
