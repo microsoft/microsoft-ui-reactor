@@ -30,7 +30,8 @@ public sealed class FlyoutPlacementWriteAnalyzer : DiagnosticAnalyzer
         "Reactor.Internal",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Native placement writes and all PlacementProperty references belong inside FlyoutPlacement.Apply. Writing Auto directly can terminate the process when the flyout is shown.");
+        description: "Native placement writes and all PlacementProperty references belong inside FlyoutPlacement.Apply. Writing Auto directly can terminate the process when the flyout is shown.",
+        customTags: new[] { WellKnownDiagnosticTags.NotConfigurable });
 
     private static readonly DiagnosticDescriptor InitializationRule = new(
         InitializationDiagnosticId,
@@ -40,7 +41,7 @@ public sealed class FlyoutPlacementWriteAnalyzer : DiagnosticAnalyzer
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "A Reactor compilation must resolve the native symbols required by the flyout placement guard.",
-        customTags: new[] { WellKnownDiagnosticTags.CompilationEnd });
+        customTags: new[] { WellKnownDiagnosticTags.CompilationEnd, WellKnownDiagnosticTags.NotConfigurable });
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule, InitializationRule);
 

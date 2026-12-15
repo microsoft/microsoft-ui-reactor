@@ -307,6 +307,54 @@ public class FlyoutPlacementWriteAnalyzerTests
         }
         """);
 
+    [Theory]
+    [InlineData(false, "nowarn")]
+    [InlineData(false, "compiler-warning")]
+    [InlineData(false, "editorconfig-none")]
+    [InlineData(false, "editorconfig-warning")]
+    [InlineData(false, "pragma")]
+    [InlineData(true, "nowarn")]
+    [InlineData(true, "compiler-warning")]
+    [InlineData(true, "editorconfig-none")]
+    [InlineData(true, "editorconfig-warning")]
+    [InlineData(true, "pragma")]
+    public async Task Flyout_Diagnostics_Cannot_Be_Disabled_Or_Downgraded(bool initialization, string configuration)
+    {
+        var id = initialization ? "REACTOR_FLYOUT_002" : "REACTOR_FLYOUT_001";
+        var source = initialization
+            ? "namespace Microsoft.UI.Reactor.Core { class {|#0:FlyoutPlacement|} { } }"
+            : Method("{|#0:flyout.Placement|} = Mode.Auto;");
+        if (configuration == "pragma") source = $"#pragma warning disable {id}\n" + source;
+
+        var test = new CSharpAnalyzerTest<FlyoutPlacementWriteAnalyzer, DefaultVerifier>
+        {
+            ReferenceAssemblies = ReferenceAssemblies.Net.Net80,
+        };
+        test.TestState.Sources.Add(("/src/FlyoutGuard.cs", source));
+        var expected = new DiagnosticResult(id, DiagnosticSeverity.Error).WithLocation(0);
+        if (initialization) expected = expected.WithArguments("Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase");
+        test.ExpectedDiagnostics.Add(expected);
+        test.SolutionTransforms.Add((solution, projectId) =>
+        {
+            solution = solution.WithProjectParseOptions(projectId, new CSharpParseOptions(LanguageVersion.Preview));
+            if (configuration is "nowarn" or "compiler-warning")
+            {
+                var options = solution.GetProject(projectId)!.CompilationOptions!;
+                var severity = configuration == "nowarn" ? ReportDiagnostic.Suppress : ReportDiagnostic.Warn;
+                solution = solution.WithProjectCompilationOptions(projectId,
+                    options.WithSpecificDiagnosticOptions(options.SpecificDiagnosticOptions.SetItem(id, severity)));
+            }
+            return solution;
+        });
+        if (configuration.StartsWith("editorconfig-", StringComparison.Ordinal))
+        {
+            var severity = configuration["editorconfig-".Length..];
+            test.TestState.AnalyzerConfigFiles.Add(("/.editorconfig",
+                $"root = true\n\n[*.cs]\ndotnet_diagnostic.{id}.severity = {severity}\n"));
+        }
+        await test.RunAsync(TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public Task Actual_WinUI_Projection_Resolves_Placement_And_The_Static_Dp_Property() => Verify("""
         using FB = Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase;
