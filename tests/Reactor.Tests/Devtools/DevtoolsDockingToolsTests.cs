@@ -34,8 +34,8 @@ public class DevtoolsDockingToolsTests : IDisposable
         {
             Layout = new DockTabGroup(new DockableContent[]
             {
-                new("Alpha", Key: "a"),
-                new("Beta",  Key: "b"),
+                new Document { Title = "Alpha", Key = "a" },
+                new Document { Title = "Beta",  Key = "b" },
             }),
         };
         DockHostRegistry.Register(manager);
@@ -62,7 +62,7 @@ public class DevtoolsDockingToolsTests : IDisposable
         var rendered = new List<DockManager>();
         for (int i = 0; i < 3; i++)
         {
-            var manager = new DockManager { Layout = new DockTabGroup(new DockableContent[] { new("A", Key: "a") }) };
+            var manager = new DockManager { Layout = new DockTabGroup(new DockableContent[] { new Document { Title = "A", Key = "a" } }) };
             host.Bind(manager);
             DockHostRegistry.Register(manager);
             rendered.Add(manager);
@@ -134,7 +134,7 @@ public class DevtoolsDockingToolsTests : IDisposable
     [Fact]
     public void BuildDockPayload_UnknownPane_Throws()
     {
-        var manager = new DockManager { Layout = new DockTabGroup(new DockableContent[] { new("A", Key: "a") }) };
+        var manager = new DockManager { Layout = new DockTabGroup(new DockableContent[] { new Document { Title = "A", Key = "a" } }) };
         var record = DockHostRegistry.Register(manager);
         var model = new DockHostModel { Root = manager.Layout };
         DockHostModelBridge.Set(manager, model);
@@ -148,7 +148,7 @@ public class DevtoolsDockingToolsTests : IDisposable
     [Fact]
     public void BuildDockPayload_ActivateAction_QueuesActivateMutation()
     {
-        var manager = new DockManager { Layout = new DockTabGroup(new DockableContent[] { new("A", Key: "a") }) };
+        var manager = new DockManager { Layout = new DockTabGroup(new DockableContent[] { new Document { Title = "A", Key = "a" } }) };
         var record = DockHostRegistry.Register(manager);
         var model = new DockHostModel { Root = manager.Layout };
         DockHostModelBridge.Set(manager, model);
@@ -164,7 +164,7 @@ public class DevtoolsDockingToolsTests : IDisposable
     [Fact]
     public void BuildDockPayload_DockAction_RequiresTarget()
     {
-        var manager = new DockManager { Layout = new DockTabGroup(new DockableContent[] { new("A", Key: "a") }) };
+        var manager = new DockManager { Layout = new DockTabGroup(new DockableContent[] { new Document { Title = "A", Key = "a" } }) };
         var record = DockHostRegistry.Register(manager);
         var model = new DockHostModel { Root = manager.Layout };
         DockHostModelBridge.Set(manager, model);
@@ -221,7 +221,7 @@ public class DevtoolsDockingToolsTests : IDisposable
     [Fact]
     public void BuildDockPayload_UnknownAction_Throws()
     {
-        var manager = new DockManager { Layout = new DockTabGroup(new DockableContent[] { new("A", Key: "a") }) };
+        var manager = new DockManager { Layout = new DockTabGroup(new DockableContent[] { new Document { Title = "A", Key = "a" } }) };
         var record = DockHostRegistry.Register(manager);
         var model = new DockHostModel { Root = manager.Layout };
         DockHostModelBridge.Set(manager, model);
