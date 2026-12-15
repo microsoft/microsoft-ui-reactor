@@ -200,6 +200,21 @@ public class ReactorStringsTests
         });
         return scope;
     }
+    [Fact]
+    public void PseudoLocalization_MarksEachTemplateOnce_AndLeavesArgumentsAlone()
+    {
+        InRender(new InMemoryResourceProvider(), () =>
+        {
+            var inner = ReactorStrings.Format(ReactorStringKeys.ChartItemStatus, ("seriesCount", "2"), ("pointCount", "5"));
+            var outer = ReactorStrings.Format(ReactorStringKeys.ChartItemStatusWithUnits, ("status", inner), ("units", "kg"));
+
+            // The inner piece is embedded exactly as resolved, not pseudo-localized a second time,
+            // and the app-data argument "kg" is not accented.
+            Assert.Equal(PseudoLocalizer.Transform("{status} ({units})")
+                .Replace("{status}", inner).Replace("{units}", "kg"), outer);
+            Assert.Equal(2, outer.Split("[!!").Length - 1);
+        }, pseudoLocalize: true);
+    }
     private static void InRender(IStringResourceProvider provider, Action body, bool pseudoLocalize = false)
     {
         var scope = new ContextScope();

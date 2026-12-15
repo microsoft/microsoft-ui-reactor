@@ -28,7 +28,8 @@ namespace Microsoft.UI.Reactor.Localization;
 /// <para>
 /// A <c>{name}</c> token is a placeholder Reactor replaces with its value. It is plain
 /// substitution, not ICU MessageFormat, so translations need no escaping. When the active
-/// <c>LocaleProvider</c> pseudo-localizes, built-in strings are pseudo-localized too.
+/// <c>LocaleProvider</c> pseudo-localizes, built-in strings are pseudo-localized too: each template once,
+/// before its placeholders are filled, so composed strings don't pseudo-localize a piece twice.
 /// </para>
 /// </remarks>
 public static class ReactorStrings
@@ -102,11 +103,13 @@ public static class ReactorStrings
             return key;
 
         intl ??= CurrentAccessor;
-        var template = TryGetOverride(intl, key) ?? english;
+        // Pseudo-localized before substitution: the template is the translatable unit, so an
+        // argument that is itself a built-in string (a chart type inside a chart name) is marked
+        // once, by its own resolve, and an argument that is app data passes through unchanged.
+        var template = intl.ApplyPseudoLocalization(TryGetOverride(intl, key) ?? english);
         // Scrubbed after substitution so an argument (an exception message, a series name)
         // can't smuggle in bidi overrides either, as IntlAccessor.Message guards (TASK-052).
-        var text = IntlAccessor.SanitizeBidi(args.IsEmpty ? template : Substitute(template, args));
-        return intl.ApplyPseudoLocalization(text);
+        return IntlAccessor.SanitizeBidi(args.IsEmpty ? template : Substitute(template, args));
     }
 
     private static string? TryGetOverride(IntlAccessor intl, string key)
