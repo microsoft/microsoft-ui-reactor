@@ -283,12 +283,17 @@ internal abstract class CodePointFilterFormatter(string pattern) : InputFormatte
     private readonly Regex? _whole = TryAnchored(pattern);
 
     // An anchored copy finds a match covering the whole pair even when an earlier
-    // alternative would match only its first half ("\uD83D|😀"). A pattern that can't be
-    // wrapped (e.g. a trailing comment under (?x)) falls back to scanning the matches.
+    // alternative would match only its first half ("\uD83D|😀"). The pattern already
+    // compiled, so wrapping it can only fail when it ends in an extended-mode (?x) comment
+    // that swallows the closing ")\z"; a newline ends that comment.
     private static Regex? TryAnchored(string pattern)
     {
-        try { return new Regex(@"\A(?:" + pattern + @")\z", RegexOptions.Compiled); }
-        catch (ArgumentException) { return null; }
+        foreach (var close in new[] { @")\z", "\n" + @")\z" })
+        {
+            try { return new Regex(@"\A(?:" + pattern + close, RegexOptions.Compiled); }
+            catch (ArgumentException) { /* try the next closing form */ }
+        }
+        return null;
     }
 
     protected abstract bool Keep(bool matches);

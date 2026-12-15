@@ -149,6 +149,8 @@ public class GlobalReadinessTextTests : IDisposable
         // ...even when an earlier alternative matches only the first half.
         Assert.Equal("😀", InputFormatter.AllowOnly(@"\uD83D|😀").Format("😀😃", 0).Output);
         Assert.Equal("😃", InputFormatter.DenyOnly(@"\uD83D|😀").Format("😀😃", 0).Output);
+        // ...and when an extended-mode pattern ends in a comment.
+        Assert.Equal("😀", InputFormatter.AllowOnly("(?x) \\uD83D | 😀  # grinning face").Format("😀😃", 0).Output);
     }
 
     [Fact]
