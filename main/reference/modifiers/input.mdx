@@ -351,26 +351,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `handler` | `Action?` |  |
 
-## `Editable` [#editable]
-
-Sets whether the ComboBox is editable.
-
-```csharp
-ComboBoxElement Editable(this ComboBoxElement el, bool editable = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsEditable() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`ComboBoxElement`](/microsoft-ui-reactor/main/reference/elements/input#comboboxelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `editable` | `bool` | `true` |  |
-
 ## `EmailInput` [#emailinput]
 
 Sets `InputScope = EmailSmtpAddress`.
@@ -1036,30 +1016,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `min` | `double` |  |
 | `max` | `double` |  |
-
-## `ReadOnly` [#readonly]
-
-```csharp
-RatingControlElement ReadOnly(this RatingControlElement el, bool readOnly = true)
-TextBoxElement ReadOnly(this TextBoxElement el, bool readOnly = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsReadOnly() — aligns with WinUI naming (see #268).
-
-| Overload | Description |
-| --- | --- |
-| `ReadOnly(RatingControlElement, bool)` | Sets whether the RatingControl is read-only. |
-| `ReadOnly(TextBoxElement, bool)` | Sets whether the text field is read-only. |
-
-**Applies to:** [`RatingControlElement`](/microsoft-ui-reactor/main/reference/elements/input#ratingcontrolelement), [`TextBoxElement`](/microsoft-ui-reactor/main/reference/elements/input#textboxelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `readOnly` | `bool` | `true` |  |
 
 ## `SaturationRange` [#saturationrange]
 

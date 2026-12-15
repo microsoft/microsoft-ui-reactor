@@ -21,7 +21,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 
 **Created by:** [`Button`](/microsoft-ui-reactor/main/reference/factories/buttons#button)
 
-**Modifiers:** [`AccentButton`](/microsoft-ui-reactor/main/reference/modifiers/buttons#accentbutton), [`Click`](/microsoft-ui-reactor/main/reference/modifiers/buttons#click), [`Command`](/microsoft-ui-reactor/main/reference/modifiers/buttons#command), [`DisabledFocusable`](/microsoft-ui-reactor/main/reference/modifiers/buttons#disabledfocusable), [`IsDisabledFocusable`](/microsoft-ui-reactor/main/reference/modifiers/buttons#isdisabledfocusable), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`SubtleButton`](/microsoft-ui-reactor/main/reference/modifiers/buttons#subtlebutton), [`TextLink`](/microsoft-ui-reactor/main/reference/modifiers/buttons#textlink)
+**Modifiers:** [`AccentButton`](/microsoft-ui-reactor/main/reference/modifiers/buttons#accentbutton), [`Click`](/microsoft-ui-reactor/main/reference/modifiers/buttons#click), [`Command`](/microsoft-ui-reactor/main/reference/modifiers/buttons#command), [`IsDisabledFocusable`](/microsoft-ui-reactor/main/reference/modifiers/buttons#isdisabledfocusable), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`SubtleButton`](/microsoft-ui-reactor/main/reference/modifiers/buttons#subtlebutton), [`TextLink`](/microsoft-ui-reactor/main/reference/modifiers/buttons#textlink)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |

@@ -9,46 +9,6 @@ Modifiers are extension methods that return a changed copy of the element, so yo
 
 **Learn more:** [Status and Info](/microsoft-ui-reactor/main/controls/status-and-info)
 
-## `Active` [#active]
-
-Sets whether the ProgressRing is active (spinning).
-
-```csharp
-ProgressRingElement Active(this ProgressRingElement el, bool active = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsActive() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`ProgressRingElement`](/microsoft-ui-reactor/main/reference/elements/status-and-info#progressringelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `active` | `bool` | `true` |  |
-
-## `Closable` [#closable]
-
-Sets whether the InfoBar can be closed by the user.
-
-```csharp
-InfoBarElement Closable(this InfoBarElement el, bool closable = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsClosable() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`InfoBarElement`](/microsoft-ui-reactor/main/reference/elements/status-and-info#infobarelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `closable` | `bool` | `true` |  |
-
 ## `Error` [#error]
 
 Sets severity to [`InfoBarSeverity.Error`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.infobarseverity.error) — red skin, error icon.

@@ -90,7 +90,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 
 **Created by:** [`Popup`](/microsoft-ui-reactor/main/reference/factories/dialogs-and-flyouts#popup)
 
-**Modifiers:** [`Closed`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#closed), [`IsLightDismissEnabled`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#islightdismissenabled), [`LightDismiss`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#lightdismiss), [`Offset`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#offset), [`Opened`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#opened), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set)
+**Modifiers:** [`Closed`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#closed), [`IsLightDismissEnabled`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#islightdismissenabled), [`Offset`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#offset), [`Opened`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#opened), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set)
 
 | Property | Type | Description |
 | --- | --- | --- |

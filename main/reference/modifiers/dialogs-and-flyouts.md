@@ -99,26 +99,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- | --- |
 | `enabled` | `bool` | `true` |  |
 
-## `LightDismiss` [#lightdismiss]
-
-Sets whether the Popup closes on outside interaction.
-
-```csharp
-PopupElement LightDismiss(this PopupElement el, bool enabled = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsLightDismissEnabled() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`PopupElement`](/microsoft-ui-reactor/main/reference/elements/dialogs-and-flyouts#popupelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `enabled` | `bool` | `true` |  |
-
 ## `Offset` [#offset]
 
 ```csharp

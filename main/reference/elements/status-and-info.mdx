@@ -40,7 +40,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 
 **Created by:** [`InfoBar`](/microsoft-ui-reactor/main/reference/factories/status-and-info#infobar)
 
-**Modifiers:** [`ActionButtonClick`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#actionbuttonclick), [`Closable`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#closable), [`Closed`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#closed), [`Content`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#content), [`Error`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#error), [`IconSource`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#iconsource), [`Informational`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#informational), [`IsClosable`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#isclosable), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`Severity`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#severity), [`Success`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#success), [`Warning`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#warning)
+**Modifiers:** [`ActionButtonClick`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#actionbuttonclick), [`Closed`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#closed), [`Content`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#content), [`Error`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#error), [`IconSource`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#iconsource), [`Informational`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#informational), [`IsClosable`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#isclosable), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`Severity`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#severity), [`Success`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#success), [`Warning`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#warning)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -90,7 +90,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 
 **Created by:** [`ProgressRing`](/microsoft-ui-reactor/main/reference/factories/status-and-info#progressring)
 
-**Modifiers:** [`Active`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#active), [`IsActive`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#isactive), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set)
+**Modifiers:** [`IsActive`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#isactive), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |

@@ -6732,7 +6732,7 @@ cancel":
 | `ContentDialog` | Primary button, Secondary button, Close button, Esc, click-on-scrim (returns `None`). |
 | `MenuFlyout` | Item click (the action), outside click, Esc. |
 | `CommandBarFlyout` | Command click, outside click, Esc. |
-| `Popup` | Outside click (when `LightDismiss = true`), explicit `IsOpen = false`. |
+| `Popup` | Outside click (when `IsLightDismissEnabled = true`), explicit `IsOpen = false`. |
 
 For `ContentDialog`, the `OnClosed` callback is the single dismiss
 notification — read `ContentDialogResult` to discover which path the
@@ -65245,7 +65245,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 
 **Created by:** [`Button`](/microsoft-ui-reactor/main/reference/factories/buttons#button)
 
-**Modifiers:** [`AccentButton`](/microsoft-ui-reactor/main/reference/modifiers/buttons#accentbutton), [`Click`](/microsoft-ui-reactor/main/reference/modifiers/buttons#click), [`Command`](/microsoft-ui-reactor/main/reference/modifiers/buttons#command), [`DisabledFocusable`](/microsoft-ui-reactor/main/reference/modifiers/buttons#disabledfocusable), [`IsDisabledFocusable`](/microsoft-ui-reactor/main/reference/modifiers/buttons#isdisabledfocusable), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`SubtleButton`](/microsoft-ui-reactor/main/reference/modifiers/buttons#subtlebutton), [`TextLink`](/microsoft-ui-reactor/main/reference/modifiers/buttons#textlink)
+**Modifiers:** [`AccentButton`](/microsoft-ui-reactor/main/reference/modifiers/buttons#accentbutton), [`Click`](/microsoft-ui-reactor/main/reference/modifiers/buttons#click), [`Command`](/microsoft-ui-reactor/main/reference/modifiers/buttons#command), [`IsDisabledFocusable`](/microsoft-ui-reactor/main/reference/modifiers/buttons#isdisabledfocusable), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`SubtleButton`](/microsoft-ui-reactor/main/reference/modifiers/buttons#subtlebutton), [`TextLink`](/microsoft-ui-reactor/main/reference/modifiers/buttons#textlink)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -66374,7 +66374,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 
 **Created by:** [`Popup`](/microsoft-ui-reactor/main/reference/factories/dialogs-and-flyouts#popup)
 
-**Modifiers:** [`Closed`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#closed), [`IsLightDismissEnabled`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#islightdismissenabled), [`LightDismiss`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#lightdismiss), [`Offset`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#offset), [`Opened`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#opened), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set)
+**Modifiers:** [`Closed`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#closed), [`IsLightDismissEnabled`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#islightdismissenabled), [`Offset`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#offset), [`Opened`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#opened), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set)
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -67073,7 +67073,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 
 **Created by:** [`ComboBox`](/microsoft-ui-reactor/main/reference/factories/input#combobox)
 
-**Modifiers:** [`Description`](/microsoft-ui-reactor/main/reference/modifiers/input#description), [`DropDownClosed`](/microsoft-ui-reactor/main/reference/modifiers/input#dropdownclosed), [`DropDownOpened`](/microsoft-ui-reactor/main/reference/modifiers/input#dropdownopened), [`Editable`](/microsoft-ui-reactor/main/reference/modifiers/input#editable), [`Header`](/microsoft-ui-reactor/main/reference/modifiers/input#header), [`IsEditable`](/microsoft-ui-reactor/main/reference/modifiers/input#iseditable), [`MaxDropDownHeight`](/microsoft-ui-reactor/main/reference/modifiers/input#maxdropdownheight), [`PlaceholderText`](/microsoft-ui-reactor/main/reference/modifiers/input#placeholdertext), [`SelectedIndexChanged`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#selectedindexchanged), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set)
+**Modifiers:** [`Description`](/microsoft-ui-reactor/main/reference/modifiers/input#description), [`DropDownClosed`](/microsoft-ui-reactor/main/reference/modifiers/input#dropdownclosed), [`DropDownOpened`](/microsoft-ui-reactor/main/reference/modifiers/input#dropdownopened), [`Header`](/microsoft-ui-reactor/main/reference/modifiers/input#header), [`IsEditable`](/microsoft-ui-reactor/main/reference/modifiers/input#iseditable), [`MaxDropDownHeight`](/microsoft-ui-reactor/main/reference/modifiers/input#maxdropdownheight), [`PlaceholderText`](/microsoft-ui-reactor/main/reference/modifiers/input#placeholdertext), [`SelectedIndexChanged`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#selectedindexchanged), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -67251,7 +67251,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 
 **Created by:** [`RatingControl`](/microsoft-ui-reactor/main/reference/factories/input#ratingcontrol)
 
-**Modifiers:** [`Caption`](/microsoft-ui-reactor/main/reference/modifiers/input#caption), [`InitialSetValue`](/microsoft-ui-reactor/main/reference/modifiers/input#initialsetvalue), [`IsReadOnly`](/microsoft-ui-reactor/main/reference/modifiers/input#isreadonly), [`MaxRating`](/microsoft-ui-reactor/main/reference/modifiers/input#maxrating), [`PlaceholderValue`](/microsoft-ui-reactor/main/reference/modifiers/input#placeholdervalue), [`ReadOnly`](/microsoft-ui-reactor/main/reference/modifiers/input#readonly), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`ValueChanged`](/microsoft-ui-reactor/main/reference/modifiers/input#valuechanged)
+**Modifiers:** [`Caption`](/microsoft-ui-reactor/main/reference/modifiers/input#caption), [`InitialSetValue`](/microsoft-ui-reactor/main/reference/modifiers/input#initialsetvalue), [`IsReadOnly`](/microsoft-ui-reactor/main/reference/modifiers/input#isreadonly), [`MaxRating`](/microsoft-ui-reactor/main/reference/modifiers/input#maxrating), [`PlaceholderValue`](/microsoft-ui-reactor/main/reference/modifiers/input#placeholdervalue), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`ValueChanged`](/microsoft-ui-reactor/main/reference/modifiers/input#valuechanged)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -67330,7 +67330,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 
 **Created by:** [`TextBox`](/microsoft-ui-reactor/main/reference/factories/input#textbox)
 
-**Modifiers:** [`AcceptsReturn`](/microsoft-ui-reactor/main/reference/modifiers/input#acceptsreturn), [`Changed`](/microsoft-ui-reactor/main/reference/modifiers/input#changed), [`CharacterCasing`](/microsoft-ui-reactor/main/reference/modifiers/input#charactercasing), [`Description`](/microsoft-ui-reactor/main/reference/modifiers/input#description), [`EmailInput`](/microsoft-ui-reactor/main/reference/modifiers/input#emailinput), [`Focus`](/microsoft-ui-reactor/main/reference/modifiers/input#focus), [`Header`](/microsoft-ui-reactor/main/reference/modifiers/input#header), [`InputScope`](/microsoft-ui-reactor/main/reference/modifiers/input#inputscope), [`IsReadOnly`](/microsoft-ui-reactor/main/reference/modifiers/input#isreadonly), [`IsSpellCheckEnabled`](/microsoft-ui-reactor/main/reference/modifiers/input#isspellcheckenabled), [`MaxLength`](/microsoft-ui-reactor/main/reference/modifiers/input#maxlength), [`NumericInput`](/microsoft-ui-reactor/main/reference/modifiers/input#numericinput), [`PhoneInput`](/microsoft-ui-reactor/main/reference/modifiers/input#phoneinput), [`PlaceholderText`](/microsoft-ui-reactor/main/reference/modifiers/input#placeholdertext), [`ReadOnly`](/microsoft-ui-reactor/main/reference/modifiers/input#readonly), [`SearchInput`](/microsoft-ui-reactor/main/reference/modifiers/input#searchinput), [`SelectionChanged`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#selectionchanged), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`TextAlignment`](/microsoft-ui-reactor/main/reference/modifiers/typography#textalignment), [`TextWrapping`](/microsoft-ui-reactor/main/reference/modifiers/typography#textwrapping), [`UrlInput`](/microsoft-ui-reactor/main/reference/modifiers/input#urlinput)
+**Modifiers:** [`AcceptsReturn`](/microsoft-ui-reactor/main/reference/modifiers/input#acceptsreturn), [`Changed`](/microsoft-ui-reactor/main/reference/modifiers/input#changed), [`CharacterCasing`](/microsoft-ui-reactor/main/reference/modifiers/input#charactercasing), [`Description`](/microsoft-ui-reactor/main/reference/modifiers/input#description), [`EmailInput`](/microsoft-ui-reactor/main/reference/modifiers/input#emailinput), [`Focus`](/microsoft-ui-reactor/main/reference/modifiers/input#focus), [`Header`](/microsoft-ui-reactor/main/reference/modifiers/input#header), [`InputScope`](/microsoft-ui-reactor/main/reference/modifiers/input#inputscope), [`IsReadOnly`](/microsoft-ui-reactor/main/reference/modifiers/input#isreadonly), [`IsSpellCheckEnabled`](/microsoft-ui-reactor/main/reference/modifiers/input#isspellcheckenabled), [`MaxLength`](/microsoft-ui-reactor/main/reference/modifiers/input#maxlength), [`NumericInput`](/microsoft-ui-reactor/main/reference/modifiers/input#numericinput), [`PhoneInput`](/microsoft-ui-reactor/main/reference/modifiers/input#phoneinput), [`PlaceholderText`](/microsoft-ui-reactor/main/reference/modifiers/input#placeholdertext), [`SearchInput`](/microsoft-ui-reactor/main/reference/modifiers/input#searchinput), [`SelectionChanged`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#selectionchanged), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`TextAlignment`](/microsoft-ui-reactor/main/reference/modifiers/typography#textalignment), [`TextWrapping`](/microsoft-ui-reactor/main/reference/modifiers/typography#textwrapping), [`UrlInput`](/microsoft-ui-reactor/main/reference/modifiers/input#urlinput)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -68271,7 +68271,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 
 **Created by:** [`TabView`](/microsoft-ui-reactor/main/reference/factories/navigation#tabview)
 
-**Modifiers:** [`AddTabButtonClick`](/microsoft-ui-reactor/main/reference/modifiers/navigation#addtabbuttonclick), [`AllowDropTabs`](/microsoft-ui-reactor/main/reference/modifiers/navigation#allowdroptabs), [`CanDragTabs`](/microsoft-ui-reactor/main/reference/modifiers/navigation#candragtabs), [`CanReorderTabs`](/microsoft-ui-reactor/main/reference/modifiers/navigation#canreordertabs), [`CloseButtonOverlayMode`](/microsoft-ui-reactor/main/reference/modifiers/navigation#closebuttonoverlaymode), [`FillContentArea`](/microsoft-ui-reactor/main/reference/modifiers/navigation#fillcontentarea), [`IsAddButtonVisible`](/microsoft-ui-reactor/main/reference/modifiers/navigation#isaddbuttonvisible), [`IsAddTabButtonVisible`](/microsoft-ui-reactor/main/reference/modifiers/navigation#isaddtabbuttonvisible), [`SelectedIndexChanged`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#selectedindexchanged), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`ShowAddButton`](/microsoft-ui-reactor/main/reference/modifiers/navigation#showaddbutton), [`TabCloseRequested`](/microsoft-ui-reactor/main/reference/modifiers/navigation#tabcloserequested), [`TabDragCompleted`](/microsoft-ui-reactor/main/reference/modifiers/navigation#tabdragcompleted), [`TabDragStarting`](/microsoft-ui-reactor/main/reference/modifiers/navigation#tabdragstarting), [`TabStripFooter`](/microsoft-ui-reactor/main/reference/modifiers/navigation#tabstripfooter), [`TabStripHeader`](/microsoft-ui-reactor/main/reference/modifiers/navigation#tabstripheader), [`TabWidthMode`](/microsoft-ui-reactor/main/reference/modifiers/navigation#tabwidthmode)
+**Modifiers:** [`AddTabButtonClick`](/microsoft-ui-reactor/main/reference/modifiers/navigation#addtabbuttonclick), [`AllowDropTabs`](/microsoft-ui-reactor/main/reference/modifiers/navigation#allowdroptabs), [`CanDragTabs`](/microsoft-ui-reactor/main/reference/modifiers/navigation#candragtabs), [`CanReorderTabs`](/microsoft-ui-reactor/main/reference/modifiers/navigation#canreordertabs), [`CloseButtonOverlayMode`](/microsoft-ui-reactor/main/reference/modifiers/navigation#closebuttonoverlaymode), [`FillContentArea`](/microsoft-ui-reactor/main/reference/modifiers/navigation#fillcontentarea), [`IsAddTabButtonVisible`](/microsoft-ui-reactor/main/reference/modifiers/navigation#isaddtabbuttonvisible), [`SelectedIndexChanged`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#selectedindexchanged), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`TabCloseRequested`](/microsoft-ui-reactor/main/reference/modifiers/navigation#tabcloserequested), [`TabDragCompleted`](/microsoft-ui-reactor/main/reference/modifiers/navigation#tabdragcompleted), [`TabDragStarting`](/microsoft-ui-reactor/main/reference/modifiers/navigation#tabdragstarting), [`TabStripFooter`](/microsoft-ui-reactor/main/reference/modifiers/navigation#tabstripfooter), [`TabStripHeader`](/microsoft-ui-reactor/main/reference/modifiers/navigation#tabstripheader), [`TabWidthMode`](/microsoft-ui-reactor/main/reference/modifiers/navigation#tabwidthmode)
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -68499,7 +68499,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 
 **Created by:** [`InfoBar`](/microsoft-ui-reactor/main/reference/factories/status-and-info#infobar)
 
-**Modifiers:** [`ActionButtonClick`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#actionbuttonclick), [`Closable`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#closable), [`Closed`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#closed), [`Content`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#content), [`Error`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#error), [`IconSource`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#iconsource), [`Informational`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#informational), [`IsClosable`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#isclosable), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`Severity`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#severity), [`Success`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#success), [`Warning`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#warning)
+**Modifiers:** [`ActionButtonClick`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#actionbuttonclick), [`Closed`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#closed), [`Content`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#content), [`Error`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#error), [`IconSource`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#iconsource), [`Informational`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#informational), [`IsClosable`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#isclosable), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`Severity`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#severity), [`Success`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#success), [`Warning`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#warning)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -68549,7 +68549,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 
 **Created by:** [`ProgressRing`](/microsoft-ui-reactor/main/reference/factories/status-and-info#progressring)
 
-**Modifiers:** [`Active`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#active), [`IsActive`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#isactive), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set)
+**Modifiers:** [`IsActive`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#isactive), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -68622,7 +68622,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 
 **Created by:** [`Body`](/microsoft-ui-reactor/main/reference/factories/text#body), [`BodyLarge`](/microsoft-ui-reactor/main/reference/factories/text#bodylarge), [`BodyStrong`](/microsoft-ui-reactor/main/reference/factories/text#bodystrong), [`Caption`](/microsoft-ui-reactor/main/reference/factories/text#caption), [`Display`](/microsoft-ui-reactor/main/reference/factories/text#display), [`Heading`](/microsoft-ui-reactor/main/reference/factories/text#heading), [`SubHeading`](/microsoft-ui-reactor/main/reference/factories/text#subheading), [`Subtitle`](/microsoft-ui-reactor/main/reference/factories/text#subtitle), [`TextBlock`](/microsoft-ui-reactor/main/reference/factories/text#textblock), [`Title`](/microsoft-ui-reactor/main/reference/factories/text#title), [`TitleLarge`](/microsoft-ui-reactor/main/reference/factories/text#titlelarge)
 
-**Modifiers:** [`Bold`](/microsoft-ui-reactor/main/reference/modifiers/typography#bold), [`CharacterSpacing`](/microsoft-ui-reactor/main/reference/modifiers/typography#characterspacing), [`FontFamily`](/microsoft-ui-reactor/main/reference/modifiers/typography#fontfamily), [`FontSize`](/microsoft-ui-reactor/main/reference/modifiers/typography#fontsize), [`FontStyle`](/microsoft-ui-reactor/main/reference/modifiers/typography#fontstyle), [`IsTextSelectionEnabled`](/microsoft-ui-reactor/main/reference/modifiers/typography#istextselectionenabled), [`LineHeight`](/microsoft-ui-reactor/main/reference/modifiers/typography#lineheight), [`MaxLines`](/microsoft-ui-reactor/main/reference/modifiers/typography#maxlines), [`Selectable`](/microsoft-ui-reactor/main/reference/modifiers/typography#selectable), [`SemiBold`](/microsoft-ui-reactor/main/reference/modifiers/typography#semibold), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`TextAlignment`](/microsoft-ui-reactor/main/reference/modifiers/typography#textalignment), [`TextDecorations`](/microsoft-ui-reactor/main/reference/modifiers/typography#textdecorations), [`TextTrimming`](/microsoft-ui-reactor/main/reference/modifiers/typography#texttrimming), [`TextWrapping`](/microsoft-ui-reactor/main/reference/modifiers/typography#textwrapping)
+**Modifiers:** [`Bold`](/microsoft-ui-reactor/main/reference/modifiers/typography#bold), [`CharacterSpacing`](/microsoft-ui-reactor/main/reference/modifiers/typography#characterspacing), [`FontFamily`](/microsoft-ui-reactor/main/reference/modifiers/typography#fontfamily), [`FontSize`](/microsoft-ui-reactor/main/reference/modifiers/typography#fontsize), [`FontStyle`](/microsoft-ui-reactor/main/reference/modifiers/typography#fontstyle), [`IsTextSelectionEnabled`](/microsoft-ui-reactor/main/reference/modifiers/typography#istextselectionenabled), [`LineHeight`](/microsoft-ui-reactor/main/reference/modifiers/typography#lineheight), [`MaxLines`](/microsoft-ui-reactor/main/reference/modifiers/typography#maxlines), [`SemiBold`](/microsoft-ui-reactor/main/reference/modifiers/typography#semibold), [`Set`](/microsoft-ui-reactor/main/reference/modifiers/native-properties#set), [`TextAlignment`](/microsoft-ui-reactor/main/reference/modifiers/typography#textalignment), [`TextDecorations`](/microsoft-ui-reactor/main/reference/modifiers/typography#textdecorations), [`TextTrimming`](/microsoft-ui-reactor/main/reference/modifiers/typography#texttrimming), [`TextWrapping`](/microsoft-ui-reactor/main/reference/modifiers/typography#textwrapping)
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -89696,26 +89696,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `delay` | `int` |  |
 
-## `DisabledFocusable` [#disabledfocusable]
-
-Keeps the button keyboard-focusable while presenting it as disabled (visually dimmed, click suppressed). Use for submit buttons gated on validation: a true `.IsEnabled(false)` removes the button from tab order, which combined with commit-on-blur inputs like NumberBox/ DatePicker produces a focus trap where Tab skips a Submit that is \*about\* to become valid. Conceptually the Fluent UI React `disabledFocusable` / ARIA `aria-disabled` pattern; UIA still sees the button as enabled (a custom AutomationPeer override for full AT "unavailable" reporting is a tracked follow-up).
-
-```csharp
-ButtonElement DisabledFocusable(this ButtonElement el, bool disabled = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsDisabledFocusable() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`ButtonElement`](/microsoft-ui-reactor/main/reference/elements/buttons#buttonelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `disabled` | `bool` | `true` |  |
-
 ## `Interval` [#interval]
 
 ```csharp
@@ -90092,26 +90072,6 @@ ContentDialogElement IsSecondaryButtonEnabled(this ContentDialogElement el, bool
 Declared in `ElementExtensions`.
 
 **Applies to:** [`ContentDialogElement`](/microsoft-ui-reactor/main/reference/elements/dialogs-and-flyouts#contentdialogelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `enabled` | `bool` | `true` |  |
-
-## `LightDismiss` [#lightdismiss]
-
-Sets whether the Popup closes on outside interaction.
-
-```csharp
-PopupElement LightDismiss(this PopupElement el, bool enabled = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsLightDismissEnabled() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`PopupElement`](/microsoft-ui-reactor/main/reference/elements/dialogs-and-flyouts#popupelement).
 
 **Parameters**
 
@@ -90656,11 +90616,9 @@ public static AppBarButtonData Command(this AppBarButtonData el, Command command
 - [`AcceptsExpression`](/microsoft-ui-reactor/main/reference/modifiers/input#acceptsexpression)
 - [`AcceptsReturn`](/microsoft-ui-reactor/main/reference/modifiers/input#acceptsreturn)
 - [`AccessKey`](/microsoft-ui-reactor/main/reference/modifiers/focus-and-keyboard#accesskey)
-- [`AccessKeyDisplayRequested`](/microsoft-ui-reactor/main/reference/modifiers/focus-and-keyboard#accesskeydisplayrequested)
 - [`AccessibilityHidden`](/microsoft-ui-reactor/main/reference/modifiers/accessibility#accessibilityhidden)
 - [`AccessibilityView`](/microsoft-ui-reactor/main/reference/modifiers/accessibility#accessibilityview)
 - [`ActionButtonClick`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#actionbuttonclick)
-- [`Active`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#active)
 - [`AddTabButtonClick`](/microsoft-ui-reactor/main/reference/modifiers/navigation#addtabbuttonclick)
 - [`AllowDropTabs`](/microsoft-ui-reactor/main/reference/modifiers/navigation#allowdroptabs)
 - [`AlphaEnabled`](/microsoft-ui-reactor/main/reference/modifiers/input#alphaenabled)
@@ -90693,7 +90651,6 @@ public static AppBarButtonData Command(this AppBarButtonData el, Command command
 - [`CheckedState`](/microsoft-ui-reactor/main/reference/modifiers/buttons#checkedstate)
 - [`CheckedStateChanged`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#checkedstatechanged)
 - [`Click`](/microsoft-ui-reactor/main/reference/modifiers/buttons#click)
-- [`Closable`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#closable)
 - [`CloseButtonOverlayMode`](/microsoft-ui-reactor/main/reference/modifiers/navigation#closebuttonoverlaymode)
 - [`Closed`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#closed)
 - [`ColorChanged`](/microsoft-ui-reactor/main/reference/modifiers/input#colorchanged)
@@ -90718,8 +90675,6 @@ public static AppBarButtonData Command(this AppBarButtonData el, Command command
 - [`DescribedBy`](/microsoft-ui-reactor/main/reference/modifiers/accessibility#describedby)
 - [`Description`](/microsoft-ui-reactor/main/reference/modifiers/input#description)
 - [`Direction`](/microsoft-ui-reactor/main/reference/modifiers/layout#direction)
-- [`Disabled`](/microsoft-ui-reactor/main/reference/modifiers/input-and-events#disabled)
-- [`DisabledFocusable`](/microsoft-ui-reactor/main/reference/modifiers/buttons#disabledfocusable)
 - [`DisplayMode`](/microsoft-ui-reactor/main/reference/modifiers/input#displaymode)
 - [`DisplayModeChanged`](/microsoft-ui-reactor/main/reference/modifiers/navigation#displaymodechanged)
 - [`DisplayName`](/microsoft-ui-reactor/main/reference/modifiers/media#displayname)
@@ -90727,7 +90682,6 @@ public static AppBarButtonData Command(this AppBarButtonData el, Command command
 - [`DraggableWhen`](/microsoft-ui-reactor/main/reference/modifiers/input-and-events#draggablewhen)
 - [`DropDownClosed`](/microsoft-ui-reactor/main/reference/modifiers/input#dropdownclosed)
 - [`DropDownOpened`](/microsoft-ui-reactor/main/reference/modifiers/input#dropdownopened)
-- [`Editable`](/microsoft-ui-reactor/main/reference/modifiers/input#editable)
 - [`EmailInput`](/microsoft-ui-reactor/main/reference/modifiers/input#emailinput)
 - [`Error`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#error)
 - [`ExpandedModeThresholdWidth`](/microsoft-ui-reactor/main/reference/modifiers/navigation#expandedmodethresholdwidth)
@@ -90775,7 +90729,6 @@ public static AppBarButtonData Command(this AppBarButtonData el, Command command
 - [`InteractionStates`](/microsoft-ui-reactor/main/reference/modifiers/animation#interactionstates)
 - [`Interval`](/microsoft-ui-reactor/main/reference/modifiers/buttons#interval)
 - [`IsActive`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#isactive)
-- [`IsAddButtonVisible`](/microsoft-ui-reactor/main/reference/modifiers/navigation#isaddbuttonvisible)
 - [`IsAddTabButtonVisible`](/microsoft-ui-reactor/main/reference/modifiers/navigation#isaddtabbuttonvisible)
 - [`IsCalendarOpen`](/microsoft-ui-reactor/main/reference/modifiers/input#iscalendaropen)
 - [`IsCheckedChanged`](/microsoft-ui-reactor/main/reference/modifiers/shared-controls#ischeckedchanged)
@@ -90816,7 +90769,6 @@ public static AppBarButtonData Command(this AppBarButtonData el, Command command
 - [`Language`](/microsoft-ui-reactor/main/reference/modifiers/typography#language)
 - [`LayoutAnimation`](/microsoft-ui-reactor/main/reference/modifiers/animation#layoutanimation)
 - [`LeftHeader`](/microsoft-ui-reactor/main/reference/modifiers/navigation#leftheader)
-- [`LightDismiss`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#lightdismiss)
 - [`LightDismissOverlayMode`](/microsoft-ui-reactor/main/reference/modifiers/layout#lightdismissoverlaymode)
 - [`LineHeight`](/microsoft-ui-reactor/main/reference/modifiers/typography#lineheight)
 - [`LineStackingStrategy`](/microsoft-ui-reactor/main/reference/modifiers/typography#linestackingstrategy)
@@ -90925,7 +90877,6 @@ public static AppBarButtonData Command(this AppBarButtonData el, Command command
 - [`QueryIcon`](/microsoft-ui-reactor/main/reference/modifiers/input#queryicon)
 - [`QuerySubmitted`](/microsoft-ui-reactor/main/reference/modifiers/input#querysubmitted)
 - [`Range`](/microsoft-ui-reactor/main/reference/modifiers/input#range)
-- [`ReadOnly`](/microsoft-ui-reactor/main/reference/modifiers/input#readonly)
 - [`Ref`](/microsoft-ui-reactor/main/reference/modifiers/lifecycle#ref)
 - [`RefreshRequested`](/microsoft-ui-reactor/main/reference/modifiers/collections#refreshrequested)
 - [`RequestedTheme`](/microsoft-ui-reactor/main/reference/modifiers/appearance#requestedtheme)
@@ -90940,7 +90891,6 @@ public static AppBarButtonData Command(this AppBarButtonData el, Command command
 - [`ScaleTransition`](/microsoft-ui-reactor/main/reference/modifiers/animation#scaletransition)
 - [`ScrollLinked`](/microsoft-ui-reactor/main/reference/modifiers/animation#scrolllinked)
 - [`SearchInput`](/microsoft-ui-reactor/main/reference/modifiers/input#searchinput)
-- [`Selectable`](/microsoft-ui-reactor/main/reference/modifiers/typography#selectable)
 - [`Selected`](/microsoft-ui-reactor/main/reference/modifiers/input#selected)
 - [`SelectedDates`](/microsoft-ui-reactor/main/reference/modifiers/input#selecteddates)
 - [`SelectedDatesChanged`](/microsoft-ui-reactor/main/reference/modifiers/input#selecteddateschanged)
@@ -90958,7 +90908,6 @@ public static AppBarButtonData Command(this AppBarButtonData el, Command command
 - [`SettingsSelected`](/microsoft-ui-reactor/main/reference/modifiers/navigation#settingsselected)
 - [`Severity`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#severity)
 - [`ShoulderNavigation`](/microsoft-ui-reactor/main/reference/modifiers/navigation#shouldernavigation)
-- [`ShowAddButton`](/microsoft-ui-reactor/main/reference/modifiers/navigation#showaddbutton)
 - [`ShowMode`](/microsoft-ui-reactor/main/reference/modifiers/dialogs-and-flyouts#showmode)
 - [`Size`](/microsoft-ui-reactor/main/reference/modifiers/layout-and-spacing#size)
 - [`SnapsTo`](/microsoft-ui-reactor/main/reference/modifiers/input#snapsto)
@@ -91027,7 +90976,6 @@ public static AppBarButtonData Command(this AppBarButtonData el, Command command
 - [`VerticalSourceEndOffset`](/microsoft-ui-reactor/main/reference/modifiers/layout#verticalsourceendoffset)
 - [`VerticalSourceStartOffset`](/microsoft-ui-reactor/main/reference/modifiers/layout#verticalsourcestartoffset)
 - [`ViewChanged`](/microsoft-ui-reactor/main/reference/modifiers/layout#viewchanged)
-- [`Visible`](/microsoft-ui-reactor/main/reference/modifiers/layout-and-spacing#visible)
 - [`VisibleRangeChanged`](/microsoft-ui-reactor/main/reference/modifiers/collections#visiblerangechanged)
 - [`Warning`](/microsoft-ui-reactor/main/reference/modifiers/status-and-info#warning)
 - [`WebMessageReceived`](/microsoft-ui-reactor/main/reference/modifiers/interop#webmessagereceived)
@@ -91834,30 +91782,6 @@ Declared in `ElementExtensions`.
 Button("File", onClick).AccessKey("F")
 ```
 
-## `AccessKeyDisplayRequested` [#accesskeydisplayrequested]
-
-```csharp
-T AccessKeyDisplayRequested<T>(this T el, Action handler) where T : Element
-T AccessKeyDisplayRequested<T>(this T el, Action<UIElement, AccessKeyDisplayRequestedEventArgs> handler) where T : Element
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use OnAccessKeyDisplayRequested. See #260.
-
-| Overload | Description |
-| --- | --- |
-| `AccessKeyDisplayRequested<T>(T, Action)` | Handler for UIElement.AccessKeyDisplayRequested — fires when the access-key bubble should appear (e.g., user pressed Alt). Use to customize the visual. |
-| `AccessKeyDisplayRequested<T>(T, Action<UIElement, AccessKeyDisplayRequestedEventArgs>)` | Handler for UIElement.AccessKeyDisplayRequested with full event args. |
-
-**Applies to:** any element.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `handler` | `Action` or `Action<UIElement, AccessKeyDisplayRequestedEventArgs>` |  |
-
 ## `FocusMeta` [#focusmeta]
 
 Registers any element with a FocusManager via attached metadata (for custom types).
@@ -92482,26 +92406,6 @@ Declared in `ElementExtensions`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `handler` | `Action?` |  |
-
-## `Editable` [#editable]
-
-Sets whether the ComboBox is editable.
-
-```csharp
-ComboBoxElement Editable(this ComboBoxElement el, bool editable = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsEditable() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`ComboBoxElement`](/microsoft-ui-reactor/main/reference/elements/input#comboboxelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `editable` | `bool` | `true` |  |
 
 ## `EmailInput` [#emailinput]
 
@@ -93169,30 +93073,6 @@ Declared in `ElementExtensions`.
 | `min` | `double` |  |
 | `max` | `double` |  |
 
-## `ReadOnly` [#readonly]
-
-```csharp
-RatingControlElement ReadOnly(this RatingControlElement el, bool readOnly = true)
-TextBoxElement ReadOnly(this TextBoxElement el, bool readOnly = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsReadOnly() — aligns with WinUI naming (see #268).
-
-| Overload | Description |
-| --- | --- |
-| `ReadOnly(RatingControlElement, bool)` | Sets whether the RatingControl is read-only. |
-| `ReadOnly(TextBoxElement, bool)` | Sets whether the text field is read-only. |
-
-**Applies to:** [`RatingControlElement`](/microsoft-ui-reactor/main/reference/elements/input#ratingcontrolelement), [`TextBoxElement`](/microsoft-ui-reactor/main/reference/elements/input#textboxelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `readOnly` | `bool` | `true` |  |
-
 ## `SaturationRange` [#saturationrange]
 
 Inclusive saturation bounds (0–100).
@@ -93536,26 +93416,6 @@ Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/modifier
 Modifiers are extension methods that return a changed copy of the element, so you can chain them.
 
 **Learn more:** [Input and gestures](/microsoft-ui-reactor/main/guides/input-and-gestures)
-
-## `Disabled` [#disabled]
-
-Sets Control.IsEnabled.
-
-```csharp
-T Disabled<T>(this T el, bool disabled = true) where T : Element
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsEnabled(false) — aligns with WinUI naming (see #268).
-
-**Applies to:** any element.
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `disabled` | `bool` | `true` |  |
 
 ## `Drag` [#drag]
 
@@ -95093,26 +94953,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `alignment` | `VerticalAlignment` |  |
 
-## `Visible` [#visible]
-
-Sets whether the element is visible or collapsed.
-
-```csharp
-T Visible<T>(this T el, bool isVisible) where T : Element
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsVisible() — aligns with WinUI boolean modifier naming (see #268).
-
-**Applies to:** any element.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `isVisible` | `bool` |  |
-
 ## `Width` [#width]
 
 ```csharp
@@ -96272,26 +96112,6 @@ Declared in `ElementExtensions`.
 
 Only needed to show something *other* than the app's own icon — with no explicit icon the title bar inherits the window's (`WindowSpec.Icon`, else `Assets\AppIcon.ico`). Use [`NoIcon`](#noicon) to show none at all.
 
-## `IsAddButtonVisible` [#isaddbuttonvisible]
-
-Controls visibility of the "add tab" button in a TabView.
-
-```csharp
-TabViewElement IsAddButtonVisible(this TabViewElement el, bool visible = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsAddTabButtonVisible() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`TabViewElement`](/microsoft-ui-reactor/main/reference/elements/navigation#tabviewelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `visible` | `bool` | `true` |  |
-
 ## `IsAddTabButtonVisible` [#isaddtabbuttonvisible]
 
 Controls visibility of the "add tab" button in a TabView.
@@ -96807,26 +96627,6 @@ Declared in `ElementExtensions`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `mode` | `NavigationViewShoulderNavigationEnabled` |  |
-
-## `ShowAddButton` [#showaddbutton]
-
-Controls visibility of the "add tab" button in a TabView.
-
-```csharp
-TabViewElement ShowAddButton(this TabViewElement el, bool visible = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsAddTabButtonVisible() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`TabViewElement`](/microsoft-ui-reactor/main/reference/elements/navigation#tabviewelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `visible` | `bool` | `true` |  |
 
 ## `Subtitle` [#subtitle]
 
@@ -97547,46 +97347,6 @@ Modifiers are extension methods that return a changed copy of the element, so yo
 
 **Learn more:** [Status and Info](/microsoft-ui-reactor/main/controls/status-and-info)
 
-## `Active` [#active]
-
-Sets whether the ProgressRing is active (spinning).
-
-```csharp
-ProgressRingElement Active(this ProgressRingElement el, bool active = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsActive() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`ProgressRingElement`](/microsoft-ui-reactor/main/reference/elements/status-and-info#progressringelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `active` | `bool` | `true` |  |
-
-## `Closable` [#closable]
-
-Sets whether the InfoBar can be closed by the user.
-
-```csharp
-InfoBarElement Closable(this InfoBarElement el, bool closable = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsClosable() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`InfoBarElement`](/microsoft-ui-reactor/main/reference/elements/status-and-info#infobarelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `closable` | `bool` | `true` |  |
-
 ## `Error` [#error]
 
 Sets severity to [`InfoBarSeverity.Error`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.infobarseverity.error) — red skin, error icon.
@@ -98174,26 +97934,6 @@ Declared in `ElementExtensions`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `alignment` | `OpticalMarginAlignment` |  |
-
-## `Selectable` [#selectable]
-
-Controls whether text can be selected in a TextBlock.
-
-```csharp
-TextBlockElement Selectable(this TextBlockElement el, bool selectable = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsTextSelectionEnabled() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`TextBlockElement`](/microsoft-ui-reactor/main/reference/elements/text#textblockelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `selectable` | `bool` | `true` |  |
 
 ## `SelectionHighlightColor` [#selectionhighlightcolor]
 
