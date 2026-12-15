@@ -8,7 +8,7 @@ Element records are immutable descriptions of a control. You usually create them
 
 ## `ContentDialogElement`
 
-Declarative content dialog. Set IsOpen to true to show, false to close; content is reconciled live while the dialog is open. OnClosed reports how the dialog was dismissed — the button the user chose, or [`ContentDialogResult.None`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.contentdialogresult.none) for a declared IsOpen = false. It does not fire when the dialog is torn down because its owner unmounted or its host/reconciler was disposed. Disposal also cancels deferred opens without OnOpened. State reset needed during teardown belongs in effect cleanup, not OnClosed.
+Declarative content dialog. Set IsOpen to true to show, false to close; content is reconciled live while the dialog is open. OnClosed reports how the dialog was dismissed — the button the user chose, or [`ContentDialogResult.None`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.contentdialogresult.none) for a declared IsOpen = false. It does not fire when the dialog is torn down because its owner unmounted or its host/reconciler was disposed. Disposal also cancels deferred opens without OnOpened. State reset needed during teardown belongs in effect cleanup, not OnClosed. Constructed directly, PrimaryButtonText defaults to the English "OK"; the `ContentDialog(...)` factory defaults it to "OK" translated through [`ReactorStrings`](../localization/ReactorStrings.md).
 
 ```csharp
 public record ContentDialogElement(string Title, Element Content, string PrimaryButtonText = "OK") : Element
@@ -87,7 +87,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 
 **Created by:** [`Popup`](../factories/dialogs-and-flyouts.md#popup)
 
-**Modifiers:** [`Closed`](../modifiers/shared-controls.md#closed), [`IsLightDismissEnabled`](../modifiers/dialogs-and-flyouts.md#islightdismissenabled), [`LightDismiss`](../modifiers/dialogs-and-flyouts.md#lightdismiss), [`Offset`](../modifiers/dialogs-and-flyouts.md#offset), [`Opened`](../modifiers/dialogs-and-flyouts.md#opened), [`Set`](../modifiers/native-properties.md#set)
+**Modifiers:** [`Closed`](../modifiers/shared-controls.md#closed), [`IsLightDismissEnabled`](../modifiers/dialogs-and-flyouts.md#islightdismissenabled), [`Offset`](../modifiers/dialogs-and-flyouts.md#offset), [`Opened`](../modifiers/dialogs-and-flyouts.md#opened), [`Set`](../modifiers/native-properties.md#set)
 
 | Property | Type | Description |
 | --- | --- | --- |

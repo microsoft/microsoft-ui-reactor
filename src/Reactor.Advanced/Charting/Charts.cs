@@ -330,9 +330,10 @@ public sealed class ChartElement<T> : IChartAccessibilityData
 
     private Element BuildElement(IReadOnlyList<T> data)
     {
-        var chartName = _title ?? "Plot area";
+        var chartName = _title ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
+        var structuralName = _title is null ? chartName : null;
         if (data.Count == 0)
-            return AttachChartData(D3Canvas(_width, _height))
+            return AttachChartData(D3Canvas(_width, _height), structuralName)
                 .AutomationName(chartName);
 
         double plotLeft = _marginLeft, plotTop = _marginTop;
@@ -355,15 +356,15 @@ public sealed class ChartElement<T> : IChartAccessibilityData
         if (_onReady is { } cb)
             canvas = canvas.Set(c => cb(new ChartHandle<T>(c)));
 
-        canvas = AttachChartData(canvas);
+        canvas = AttachChartData(canvas, structuralName);
 
         // Viewport UIA: plot area gets accessible name, live region, and item status
         var seriesCount = ((IChartAccessibilityData)this).Series.Count;
-        var itemStatus = $"{seriesCount} series, {data.Count} points";
+        var itemStatus = Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartItemStatus, ("seriesCount", seriesCount.ToString()), ("pointCount", data.Count.ToString()));
         if (_xUnits is not null || _yUnits is not null)
         {
             var units = new[] { _xUnits, _yUnits }.Where(u => u is not null);
-            itemStatus += $" ({string.Join(", ", units)})";
+            itemStatus = Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartItemStatusWithUnits, ("status", itemStatus), ("units", string.Join(", ", units)));
         }
 
         return canvas
@@ -372,9 +373,10 @@ public sealed class ChartElement<T> : IChartAccessibilityData
             .ItemStatus(itemStatus);
     }
 
-    private Core.CanvasElement AttachChartData(Core.CanvasElement canvas) =>
+    private Core.CanvasElement AttachChartData(Core.CanvasElement canvas, string? structuralName = null) =>
         (Core.CanvasElement)canvas.SetAttached(new Accessibility.ChartA11yData(this)
         {
+            StructuralName = structuralName,
             IsColorOnly = _colorOnly,
             IsRawColors = _rawColors,
             CustomPalette = _palette,
@@ -468,7 +470,13 @@ public sealed class ChartElement<T> : IChartAccessibilityData
 
     string? IChartAccessibilityData.Name => _title;
     string? IChartAccessibilityData.Description => _description;
-    string IChartAccessibilityData.ChartTypeName => ChartType.ToString();
+
+    string IChartAccessibilityData.ChartTypeName => Localization.ReactorStrings.Get(ChartType switch
+    {
+        ChartType.Bar => Localization.ReactorStringKeys.ChartTypeBar,
+        ChartType.Area => Localization.ReactorStringKeys.ChartTypeArea,
+        _ => Localization.ReactorStringKeys.ChartTypeLine,
+    });
 
     IReadOnlyList<ChartSeriesDescriptor> IChartAccessibilityData.Series
     {
@@ -476,7 +484,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
         {
             if (Data.Count == 0) return [];
 
-            var seriesName = _seriesNames?.Length > 0 ? _seriesNames[0] : "Series 1";
+            var seriesName = _seriesNames?.Length > 0 ? _seriesNames[0] : Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartDefaultSeriesName);
 
             var points = Data.Select((d, i) =>
             {
@@ -520,11 +528,6 @@ public sealed class ChartHandle<T>
     internal ChartHandle(Microsoft.UI.Xaml.Controls.Canvas canvas) { _canvas = canvas; }
 
     public Microsoft.UI.Xaml.Controls.Canvas Canvas => _canvas;
-
-    /// <summary>Re-renders the chart with new data. Prefer state-driven re-renders instead.</summary>
-    [Obsolete("Use state-driven re-renders (e.g. setData(newData)) instead of ChartHandle.Redraw. " +
-              "Charts are now native Reactor elements that diff efficiently.")]
-    public void Redraw(IReadOnlyList<T> data) { }
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -740,7 +743,8 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
 
     private Element BuildElement(IReadOnlyList<T> data)
     {
-        var chartName = _title ?? "Plot area";
+        var chartName = _title ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
+        var structuralName = _title is null ? chartName : null;
 
         // Clamp width/height to a safe finite, non-negative range up front. Canvas
         // rejects NaN/negative dimensions and ArcGenerator must never see negative
@@ -750,7 +754,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
         double h = double.IsFinite(_height) && _height > 0 ? _height : 0;
 
         if (data.Count == 0)
-            return AttachChartData(D3Canvas(w, h))
+            return AttachChartData(D3Canvas(w, h), structuralName)
                 .AutomationName(chartName);
 
         var palette = _colorPalette ?? D3Color.Category10;
@@ -762,7 +766,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
         // caller passed bogus dimensions): emit an empty canvas rather than feeding
         // non-positive radii into ArcGenerator and tripping Path.Data validation.
         if (outerRadius <= 0 || innerRadius >= outerRadius)
-            return AttachChartData(D3Canvas(w, h))
+            return AttachChartData(D3Canvas(w, h), structuralName)
                 .AutomationName(chartName);
 
         var whiteBrush = new SolidColorBrush(Microsoft.UI.Colors.White);
@@ -782,19 +786,20 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
         if (_onReady is { } cb)
             canvas = canvas.Set(c => cb(new PieChartHandle<T>(c)));
 
-        canvas = AttachChartData(canvas);
+        canvas = AttachChartData(canvas, structuralName);
 
         // Viewport UIA: plot area gets accessible name, live region, and item status
-        var itemStatus = $"1 series, {data.Count} slices";
+        var itemStatus = Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartPieItemStatus, ("sliceCount", data.Count.ToString()));
         return canvas
             .AutomationName(chartName)
             .LiveRegion(Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite)
             .ItemStatus(itemStatus);
     }
 
-    private Core.CanvasElement AttachChartData(Core.CanvasElement canvas) =>
+    private Core.CanvasElement AttachChartData(Core.CanvasElement canvas, string? structuralName = null) =>
         (Core.CanvasElement)canvas.SetAttached(new Accessibility.ChartA11yData(this)
         {
+            StructuralName = structuralName,
             IsColorOnly = _colorOnly,
             CustomPalette = ScannerPalette,
             CustomPaletteModifier = ScannerPaletteModifier,
@@ -905,7 +910,8 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
 
     string? IChartAccessibilityData.Name => _title;
     string? IChartAccessibilityData.Description => _description;
-    string IChartAccessibilityData.ChartTypeName => "Pie";
+
+    string IChartAccessibilityData.ChartTypeName => Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartTypePie);
 
     IReadOnlyList<ChartSeriesDescriptor> IChartAccessibilityData.Series
     {
@@ -917,12 +923,12 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
             var points = Data.Select((d, i) =>
             {
                 var value = ValueAccessor(d);
-                var label = LabelAccessor?.Invoke(d) ?? _labelName?.Invoke(d) ?? $"Slice {i + 1}";
+                var label = LabelAccessor?.Invoke(d) ?? _labelName?.Invoke(d) ?? Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartPieSliceName, ("index", (i + 1).ToString()));
                 string? customLabel = _dataLabel?.Invoke(d, i);
                 return new ChartPointDescriptor(label, value, customLabel);
             }).ToArray();
 
-            var seriesName = _seriesNames?.Length > 0 ? _seriesNames[0] : "Slices";
+            var seriesName = _seriesNames?.Length > 0 ? _seriesNames[0] : Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPieSeriesName);
             return [new ChartSeriesDescriptor(seriesName, points)];
         }
     }
@@ -939,11 +945,6 @@ public sealed class PieChartHandle<T>
     private readonly Microsoft.UI.Xaml.Controls.Canvas _canvas;
     internal PieChartHandle(Microsoft.UI.Xaml.Controls.Canvas canvas) { _canvas = canvas; }
     public Microsoft.UI.Xaml.Controls.Canvas Canvas => _canvas;
-
-    /// <summary>Re-renders the chart with new data. Prefer state-driven re-renders instead.</summary>
-    [Obsolete("Use state-driven re-renders (e.g. setData(newData)) instead of PieChartHandle.Redraw. " +
-              "Charts are now native Reactor elements that diff efficiently.")]
-    public void Redraw(IReadOnlyList<T> data) { }
 }
 
 /// <summary>

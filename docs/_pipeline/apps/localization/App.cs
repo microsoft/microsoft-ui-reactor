@@ -166,6 +166,23 @@ class PseudoLocDemo : Component
 }
 // </snippet:pseudo-localization>
 
+// <snippet:builtin-strings-resolver>
+static class BuiltInStringTranslations
+{
+    // Your app's own catalog, keyed by locale and ReactorStringKeys key.
+    static readonly Dictionary<(string Locale, string Key), string> Catalog = new()
+    {
+        [("fr-FR", ReactorStringKeys.DataGridLoading)] = "Chargement...",
+    };
+
+    // The locale your app switched to in-app.
+    public static string CurrentLocale { get; set; } = "en-US";
+
+    public static void Install() =>
+        ReactorStrings.Resolver = (key, _) =>
+            Catalog.TryGetValue((CurrentLocale, key), out var text) ? text : null;
+}
+// </snippet:builtin-strings-resolver>
 // Main app
 class LocalizationApp : Component
 {

@@ -14,7 +14,7 @@ public class DockDragSessionTests
 {
     private static (DockableContent pane, DockManager mgr) MakePair(string title = "p")
     {
-        var pane = new DockableContent(title, Key: title);
+        var pane = new Document { Title = title, Key = title };
         var mgr = new DockManager { Layout = pane };
         return (pane, mgr);
     }

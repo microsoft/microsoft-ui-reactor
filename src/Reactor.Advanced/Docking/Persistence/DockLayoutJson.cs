@@ -171,7 +171,11 @@ internal sealed class DockLayoutPane
     [JsonPropertyName("key")]
     public string? Key { get; set; }
 
-    /// <summary>Pane role: "document" | "toolWindow" | "dockableContent" (P1 default).</summary>
+    /// <summary>
+    /// Pane role: "document" | "toolWindow". Older files may hold
+    /// "dockableContent" (the retired plain-pane role), which loads as a
+    /// not-closable document; so does a missing role.
+    /// </summary>
     [JsonPropertyName("role")]
     public string Role { get; set; } = "dockableContent";
 

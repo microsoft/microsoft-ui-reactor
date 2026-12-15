@@ -248,7 +248,7 @@ public sealed class CommandDebounceAnalyzer : DiagnosticAnalyzer
         // `.Command(...)` modifier), except the CommandBindings helpers (`Invoke`,
         // `EffectiveCallback`), which run or inspect a command rather than bind it and are excluded
         // below. `UseCommand` is excluded by the caller. So a namespace match here is a safe proxy
-        // for "is a bind." Revisit (whitelist actual binding APIs) if another *public* non-bind
+        // for "is a bind." Revisit (allowlist actual binding APIs) if another *public* non-bind
         // Command-taking API is ever added to a Reactor namespace.
         if (ctx.SemanticModel.GetSymbolInfo(invocation, ctx.CancellationToken).Symbol is IMethodSymbol method)
             return (IsReactorNamespace(method.ContainingNamespace?.ToDisplayString())

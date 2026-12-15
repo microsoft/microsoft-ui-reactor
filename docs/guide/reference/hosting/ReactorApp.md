@@ -10,16 +10,6 @@ Namespace: `Microsoft.UI.Reactor`.
 
 ## Properties
 
-### `ActiveHost`
-
-Legacy alias for the host of the first window opened in this process. (spec 036 §4.3 / §12.4)
-
-```csharp
-public static ReactorHost? ActiveHost  // get
-```
-
-> **Obsolete.** Use ReactorApp.PrimaryWindow.Host or ReactorApp.Windows.
-
 ### `AppLogger`
 
 ```csharp
@@ -28,7 +18,7 @@ public static ILogger? AppLogger  // get, set
 
 ### `DefaultRenderErrorHandler`
 
-App-wide replacement for the built-in render-error fallback, which shows the full exception text (type, message, stack trace). `null` (the default) keeps the built-in fallback. (issue #1291)
+App-wide replacement for the built-in render-error fallback. `null` (the default) keeps the built-in fallback, which shows the full exception text (type, message, stack trace) only when the app was built in Debug (or `<ReactorRenderErrorDetails>` is `true`) or a debugger is attached, and a neutral "Something went wrong." message otherwise. (issue #1291)
 
 ```csharp
 public static RenderErrorHandler? DefaultRenderErrorHandler  // get, set
