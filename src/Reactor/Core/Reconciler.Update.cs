@@ -30,6 +30,12 @@ public sealed partial class Reconciler
     // Set when a layer of the control being updated deferred an implicit key's restore.
     private bool _implicitDeferred;
     private bool _retainsFlyoutInteractionStates;
+    // Set by an inner layer that applied interaction states on the control being updated, so the
+    // outermost layer refreshes the showing state's brushes once (RefreshShowingStateBrushes).
+    private bool _statesRefreshPending;
+    // The control whose interaction states a layer of the current update is dropping, so a layer
+    // underneath that hands a record back knows the state's restore value is about to go away.
+    private UIElement? _statesEndingOn;
     private InteractionStatesConfig? _updatingInteractionStates;
     private (UIElement? Control, InteractionStatesConfig? Config, bool WritesForegroundAfterSetters) _pendingFlyoutForegroundRelease;
     // Mount frames are numbered as they start, so a frame nested in another has a higher number.
@@ -292,9 +298,17 @@ public sealed partial class Reconciler
         // decorators, registered types) may wrap a layer.
         bool hostsLayers = !v1Found || v1Entry.PreservesTargetTag || !v1Entry.OwnsControl(newEl);
         bool tracksLayers = sharedLayer || hostsLayers;
+        // What this layer's built-in descriptor writes from its record.
+        var descriptorWrites = DescriptorWrites.None;
+        bool fontFamilyRemovalHandled = false;
+        var savedStatesRefreshPending = _statesRefreshPending;
+        var savedStatesEndingOn = _statesEndingOn;
         if (tracksLayers) EnterSharedLayer(newEl, layersAbove, oldModifiers, modifiers);
         try
         {
+        // An inner layer on this control marks it; another control's update keeps its own.
+        if (modifierParent is null) _statesRefreshPending = false;
+        if (clearsInteractionStates) _statesEndingOn = control;
         if (clearsInteractionStates)
             InteractionStateApplier.ReleaseRemovedInteractionBrushes(control);
         // Whether a state's background shows before a layer underneath writes over it: only then does a rewrite of
@@ -390,9 +404,14 @@ public sealed partial class Reconciler
 
         var foregroundUpdate = ForegroundModifier.UpdateAction.None;
         bool restoresOwnInteractionForeground = !outerRetainsInteractionStates && oldEl.InteractionStates is not null;
+        // Set when this layer told a deferred release it writes its foreground after setters. The
+        // release then dropped the hover bookkeeping, and a nested update can remove the tracker
+        // before this layer's modifiers run, which would turn the instance compare into a value
+        // compare and skip the promised write.
+        bool promisedForegroundWrite = false;
 
         bool WritesCommonForegroundAfterSetters() => foregroundUpdate == ForegroundModifier.UpdateAction.None
-            && !ReferenceEquals(ownOldForeground, ownForeground);
+            && !ForegroundModifier.Unchanged(control, ownOldForeground, ownForeground);
 
         void ReleaseDeferredTargetForeground() => ReleaseDeferredFlyoutForeground(control, WritesCommonForegroundAfterSetters(),
             restoresExplicitForeground: foregroundUpdate == ForegroundModifier.UpdateAction.RemovalRestorePrepared);
@@ -400,7 +419,8 @@ public sealed partial class Reconciler
         UIElement UpdateFlyoutWithDeferredForegroundRelease(IV1HandlerEntry entry)
         {
             var previousRelease = _pendingFlyoutForegroundRelease;
-            _pendingFlyoutForegroundRelease = (control, _updatingInteractionStates, WritesCommonForegroundAfterSetters());
+            promisedForegroundWrite = WritesCommonForegroundAfterSetters();
+            _pendingFlyoutForegroundRelease = (control, _updatingInteractionStates, promisedForegroundWrite);
             try { return entry.Update(oldEl, newEl, control, requestRerender, this); }
             finally { _pendingFlyoutForegroundRelease = previousRelease; }
         }
@@ -451,6 +471,20 @@ public sealed partial class Reconciler
                     || !Equals(oldCanvas.Modifiers?.Background, newCanvas.Modifiers?.Background)))
                 InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(canvas,
                     (object?)newCanvas.Modifiers?.Background ?? newCanvas.Background ?? DependencyProperty.UnsetValue);
+            if (sharedLayer)
+            {
+                descriptorWrites = DescriptorWritesOf(entry, oldEl, newEl);
+                if (layersAbove.Old is { } aboveOld && !ReferenceEquals(aboveOld, layersAbove.New))
+                    descriptorWrites |= RestoreRecordsDroppedAbove(entry, control, newEl, aboveOld, layersAbove.New,
+                        foregroundStatesEnding: clearsInteractionStates || ReferenceEquals(_statesEndingOn, control)
+                            || (ReferenceEquals(_pendingFlyoutForegroundRelease.Control, control)
+                                && InteractionStateApplier.StateForegroundEnds(control, _pendingFlyoutForegroundRelease.Config)));
+            }
+            // TextBlock's descriptor writes its record FontFamily when the modifier goes away; the
+            // removal is handled there, so the modifier's arm must not clear it (setters still win).
+            if (oldModifiers?.FontFamily is not null && modifiers?.FontFamily is null && layersAbove.New?.FontFamily is null
+                && newEl is TextBlockElement { FontFamily: not null } && IsBuiltIn(entry, TextBlockElement.Descriptor))
+                fontFamilyRemovalHandled = true;
             // Issue #1784: a layer above dropped Background. The Border's descriptor writes its fallback (its
             // modifier, else its record) only when that changes, so it goes back on here, before setters run, or
             // becomes the brush a showing state's exit restores.
@@ -474,12 +508,12 @@ public sealed partial class Reconciler
                     if (!entry.PreservesTargetTag && entry.OwnsControl(newEl))
                         ReleaseDeferredTargetForeground();
                     else if (WritesCommonForegroundAfterSetters())
-                        _pendingFlyoutForegroundRelease.WritesForegroundAfterSetters = true;
+                        _pendingFlyoutForegroundRelease.WritesForegroundAfterSetters = promisedForegroundWrite = true;
                 }
                 else if (clearsInteractionStates
                     && (foregroundUpdate == ForegroundModifier.UpdateAction.RemovalRestorePrepared
                         || (modifierParent is null && foreground is not null
-                            && ReferenceEquals(oldForeground, foreground) && entry.OwnsControl(newEl))))
+                            && ForegroundModifier.Unchanged(control, oldForeground, foreground) && entry.OwnsControl(newEl))))
                     InteractionStateApplier.ReleaseRemovedInteractionForeground(control, config: null);
                 v1Result = entry.Update(oldEl, newEl, control, requestRerender, this);
             }
@@ -632,6 +666,8 @@ public sealed partial class Reconciler
         var (applyOld, applyNew, releaseFamilies, rewritesBackground) = tracksLayers
             ? LayeredModifiers(oldModifiers, modifiers, layersAbove)
             : (oldModifiers, modifiers, ModifierFamilies.None, false);
+        if (fontFamilyRemovalHandled && ReferenceEquals(target, control) && applyOld?.FontFamily is not null)
+            applyOld = applyOld with { FontFamily = null };
         if (releaseFamilies != ModifierFamilies.None && target is FrameworkElement releaseFe)
             ReleaseModifierFamilies(releaseFe, releaseFamilies);
         if ((applyNew is not null || applyOld is not null) && target is FrameworkElement fe)
@@ -639,13 +675,15 @@ public sealed partial class Reconciler
                 keepRemovedBackground: (removalHandled & ModifierRemovalHandled.Background) != 0,
                 keepRemovedBorderBrush: (removalHandled & ModifierRemovalHandled.BorderBrush) != 0,
                 ownsControl: ownsControl && result is null,
-                foregroundUpdate: ReferenceEquals(target, control) ? foregroundUpdate : ForegroundModifier.UpdateAction.NewTarget,
+                foregroundUpdate: !ReferenceEquals(target, control) ? ForegroundModifier.UpdateAction.NewTarget
+                    : promisedForegroundWrite ? ForegroundModifier.UpdateAction.Reapply : foregroundUpdate,
                 preserveInteractionBrushes: result is null && outerRetainsInteractionStates && newEl.InteractionStates is null);
         // Only while the states survive this update (else they are being cleared and the normal brush stays),
         // and only when this layer still declares Background (else the restore value underneath stands) and
         // didn't change it: a changed Background displaces the state's brush, as it does without a layer below.
+        // Compared by value, as the Background arm compares it (spec 067 Q5).
         if (rewritesBackground && stateShowedBackground && applyNew?.Background is { } rewrittenBackground
-            && Equals(oldModifiers?.Background, modifiers?.Background)
+            && BrushHelper.BrushesEqual(oldModifiers?.Background, modifiers?.Background)
             && (newEl.InteractionStates is not null || outerRetainsInteractionStates) && target is FrameworkElement backgroundFe)
             InteractionStateApplier.KeepActiveBackground(backgroundFe, rewrittenBackground);
         if (target is FrameworkElement dragFe)
@@ -737,10 +775,22 @@ public sealed partial class Reconciler
         else if (clearsInteractionStates)
             InteractionStateApplier.ClearInteractionStatesForUpdate(target,
                 restoreUnchangedForeground: modifierParent is not null
-                    && Equals(oldModifiers?.Foreground, modifiers?.Foreground)
+                    && BrushHelper.BrushesEqual(oldModifiers?.Foreground, modifiers?.Foreground)
+                    // The RichTextBlock descriptor writes its typed foreground whenever the instance changes.
                     && Equals((oldEl as RichTextBlockElement)?.Foreground, (newEl as RichTextBlockElement)?.Foreground));
         else if (outerRetainsInteractionStates && !replacedControl)
             InteractionStateApplier.PreserveUpdatedBorderBrush(target);
+        // Layers on one control share its tracker, so a showing state's brushes are refreshed once,
+        // by the outermost layer, against the final config.
+        if (newEl.InteractionStates is not null || _statesRefreshPending)
+        {
+            if (modifierParent is not null) _statesRefreshPending = true;
+            else
+            {
+                _statesRefreshPending = false;
+                InteractionStateApplier.RefreshShowingStateBrushes(target);
+            }
+        }
 
         // Apply keyframe animations (.Keyframes() modifier)
         if (keyframes is not null)
@@ -763,8 +813,10 @@ public sealed partial class Reconciler
         finally
         {
             ModifierUpdate = previousModifierUpdate;
-            if (tracksLayers) ExitSharedLayer(sharedLayer, oldEl, newEl, oldModifiers, modifiers);
+            if (tracksLayers) ExitSharedLayer(sharedLayer, oldEl, newEl, oldModifiers, modifiers, descriptorWrites);
             _retainsFlyoutInteractionStates = previouslyRetainedInteractionStates;
+            if (modifierParent is null) _statesRefreshPending = savedStatesRefreshPending;
+            _statesEndingOn = savedStatesEndingOn;
             _updatingInteractionStates = previousInteractionStates;
             _implicitSlot = previousImplicitSlot;
             _updateStagger = previousUpdateStagger;
