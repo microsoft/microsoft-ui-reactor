@@ -405,7 +405,9 @@ public sealed partial class Reconciler
             && control.GetValue(ReactorAttached.StateProperty) is ReactorState { MemoWrapsDecorator: true };
 
         var foregroundUpdate = ForegroundModifier.UpdateAction.None;
-        bool restoresOwnInteractionForeground = !outerRetainsInteractionStates && oldEl.InteractionStates is not null;
+        bool restoresOwnInteractionForeground = !outerRetainsInteractionStates && (oldEl.InteractionStates is not null
+            // A layer that takes the states over from one below can withdraw the showing foreground too (issue #1821).
+            || (newEl.InteractionStates is not null && InteractionStateApplier.HasInteractionTracker(control)));
         // Set when this layer told a deferred release it writes its foreground after setters. The
         // release then dropped the hover bookkeeping, and a nested update can remove the tracker
         // before this layer's modifiers run, which would turn the instance compare into a value
@@ -418,12 +420,41 @@ public sealed partial class Reconciler
         void ReleaseDeferredTargetForeground() => ReleaseDeferredFlyoutForeground(control, WritesCommonForegroundAfterSetters(),
             restoresExplicitForeground: foregroundUpdate == ForegroundModifier.UpdateAction.RemovalRestorePrepared);
 
+        // A showing state whose foreground the final config withdraws puts the normal brush back before the
+        // handler's setters run, as a removed state's does, so a setter's brush stands (issue #1821). When this
+        // layer writes its foreground after setters, the release only drops the hover bookkeeping, so that write
+        // is promised, as a flyout's deferred release does: a nested update can remove the tracker first.
+        void ReleaseWithdrawnForeground()
+        {
+            if (clearsInteractionStates || _updatingInteractionStates is not { } finalStates || !InteractionStateApplier.AnyTrackers)
+                return;
+            bool writesAfterSetters = WritesCommonForegroundAfterSetters();
+            if (InteractionStateApplier.ReleaseRemovedInteractionForeground(control, finalStates, writesAfterSetters) && writesAfterSetters)
+                promisedForegroundWrite = true;
+        }
+
+        // A same-key Memo that leaves its target alone runs no handler, so it releases here, before its own
+        // modifiers and update callbacks run.
+        UIElement? SkipUnchangedKeyedMemo()
+        {
+            ReleaseWithdrawnForeground();
+            return null;
+        }
+
         UIElement UpdateFlyoutWithDeferredForegroundRelease(IV1HandlerEntry entry)
         {
             var previousRelease = _pendingFlyoutForegroundRelease;
             promisedForegroundWrite = WritesCommonForegroundAfterSetters();
             _pendingFlyoutForegroundRelease = (control, _updatingInteractionStates, promisedForegroundWrite);
-            try { return entry.Update(oldEl, newEl, control, requestRerender, this); }
+            try
+            {
+                var updated = entry.Update(oldEl, newEl, control, requestRerender, this);
+                // A decorator whose child is a separate control, or that left its child alone, never handed the release
+                // to a target. Finish it before this layer's setters and update callbacks run. A replaced control is
+                // already gone, so it is left alone.
+                if (ReferenceEquals(updated, control)) ReleaseDeferredFlyoutForeground(control);
+                return updated;
+            }
             finally { _pendingFlyoutForegroundRelease = previousRelease; }
         }
 
@@ -499,8 +530,11 @@ public sealed partial class Reconciler
                 foregroundUpdate = ForegroundModifier.PrepareUpdate(entry, control, oldEl, newEl, oldForeground, foreground,
                     refreshesRestoreValues);
             bool hasDeferredRelease = ReferenceEquals(_pendingFlyoutForegroundRelease.Control, control);
+            // Another forwarding decorator that keeps the states defers the release to its target the same way, so
+            // the target releases before its setters, or in its skip, before the decorator's own code continues.
+            bool defersRelease = sharedFlyout || (newEl.InteractionStates is not null && !entry.OwnsControl(newEl));
             UIElement v1Result;
-            if (sharedFlyout && restoresOwnInteractionForeground && !hasDeferredRelease)
+            if (defersRelease && restoresOwnInteractionForeground && !hasDeferredRelease)
                 v1Result = UpdateFlyoutWithDeferredForegroundRelease(entry);
             else
             {
@@ -517,6 +551,8 @@ public sealed partial class Reconciler
                         || (modifierParent is null && foreground is not null
                             && ForegroundModifier.Unchanged(control, oldForeground, foreground) && entry.OwnsControl(newEl))))
                     InteractionStateApplier.ReleaseRemovedInteractionForeground(control, config: null);
+                else if (!entry.PreservesTargetTag && entry.OwnsControl(newEl))
+                    ReleaseWithdrawnForeground();
                 v1Result = entry.Update(oldEl, newEl, control, requestRerender, this);
             }
             ownsControl = entry.OwnsControl(newEl);
@@ -538,6 +574,7 @@ public sealed partial class Reconciler
         else if (_typeRegistry.TryGetValue(newEl.GetType(), out var reg))
         {
             ReleaseDeferredTargetForeground();
+            ReleaseWithdrawnForeground();
             result = reg.Update(oldEl, newEl, control, requestRerender, this);
             registeredType = true;
         }
@@ -579,7 +616,7 @@ public sealed partial class Reconciler
             (KeyedMemoElement oldMemo, KeyedMemoElement memo, _) when SharedLayersDeclared() is var declared
                 && declared.Old?.DeclaresPropertiesNotIn(declared.New) == true
                 => UpdateKeyedMemoForDroppedModifiers(oldMemo, memo, control, requestRerender),
-            (KeyedMemoElement, KeyedMemoElement, _) => null,
+            (KeyedMemoElement, KeyedMemoElement, _) => SkipUnchangedKeyedMemo(),
             _ => Mount(newEl, requestRerender),
         };
         // Composition primitives own their Border wrapper; a keyed memo is transparent.

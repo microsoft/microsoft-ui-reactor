@@ -713,7 +713,10 @@ the property. Border's paired
 `Background` entry compares the brush it shows by value too, except that adding or removing its
 modifier always rewrites. A showing state whose `Background` or `BorderBrush` an update changes or
 withdraws now applies that change at once, since an equal normal brush no longer gets rewritten
-over it. And a layer that
+over it. A showing state whose `Foreground` the update withdraws puts the normal foreground back at
+once too (issue #1821): before the control's handler, a decorator's own code or a same-key Memo's
+callbacks run, so a setter's or callback's brush stands. A
+changed state `Foreground` still keeps its instance compare until the next transition. And a layer that
 tells a flyout's deferred hover release it writes its foreground after setters forces that write
 (`UpdateAction.Reapply`), because a nested update can remove the tracker first, which would turn
 its instance compare into a value compare.
