@@ -2424,7 +2424,7 @@
               "route": "/reference/extensibility/ReactorBinding"
             },
             {
-              "description": "Process-wide feature flags that gate risky or in-progress behavior. Each flag is a plain mutable boolean so apps can flip it on startup; the defaults are chosen to preserve existing behavior.",
+              "description": "Process-wide switches for opt-in diagnostics. Each flag is a plain mutable boolean so apps can flip it on startup, and each defaults to false.",
               "kind": "page",
               "label": "ReactorFeatureFlags",
               "pageId": "filesystem:reference/18-extensibility/ReactorFeatureFlags.md",

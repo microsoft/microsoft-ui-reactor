@@ -15,7 +15,7 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 
 ### `FocusRevalidation` [#focusrevalidation]
 
-Ambient [`FocusRevalidationService`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService) bound to the root [`AppContexts.QueryCache`](#querycache). Hooks that opt in via `ResourceOptions.RefetchOnWindowFocus = true` enroll themselves so the service can invalidate their cache entry on window activation / resume.
+Ambient [`FocusRevalidationService`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService) bound to the root [`AppContexts.QueryCache`](#querycache). Hooks that opt in via `ResourceOptions.RefetchOnWindowFocus = true` enroll themselves so the service can invalidate their cache entry on window activation.
 
 ```csharp
 public static readonly Context<FocusRevalidationService?> FocusRevalidation

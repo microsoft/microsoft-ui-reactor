@@ -17,7 +17,7 @@ sidebar:
 | [Paging](/microsoft-ui-reactor/main/reference/data/paging) | Types for infinite and paged resources. |
 | [Query cache](/microsoft-ui-reactor/main/reference/data/query-cache) | The process-wide cache that resource hooks share. |
 | [Sort and filter descriptors](/microsoft-ui-reactor/main/reference/data/descriptors) | Requests, sort, filter and field descriptors that data sources receive. |
-| [`FocusRevalidationService`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService) | Central service that invalidates stale `QueryCache` entries when the app window is reactivated or resumed, so consumers that opted in via `ResourceOptions.RefetchOnWindowFocus = true` see fresh data after an Alt-Tab or resume. |
+| [`FocusRevalidationService`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService) | Central service that invalidates stale `QueryCache` entries when the app window is reactivated, so consumers that opted in via `ResourceOptions.RefetchOnWindowFocus = true` see fresh data after an Alt-Tab. |
 | [`IDataSource<T>`](/microsoft-ui-reactor/main/reference/data/IDataSource) | A read-only data source that provides paged access to items. |
 | [`IKeyedDataSource<T>`](/microsoft-ui-reactor/main/reference/data/IKeyedDataSource) | A data source that supports fetching individual items by key. |
 | [`IMutableDataSource<T>`](/microsoft-ui-reactor/main/reference/data/IMutableDataSource) | A mutable data source that supports CRUD operations. |

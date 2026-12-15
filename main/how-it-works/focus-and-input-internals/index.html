@@ -366,6 +366,14 @@ storm of refetches across every enrolled resource — without it, an
 app open in five windows during a normal alt-tab cycle would refetch
 every resource in every window each time the user crossed any of
 them.</p>
+<p><code>ReactorHost</code> runs the sweep from its window’s <code>Activated</code> event, so a
+Reactor app needs nothing beyond <code>RefetchOnWindowFocus = true</code> for
+resources on the default <code>QueryCache</code>. The default service only sees that
+cache, so a subtree that provides its own cache also provides a
+<code>FocusRevalidationService</code> built with it and calls <code>RevalidateNow()</code>
+itself. A <code>ReactorHostControl</code> embedded in an existing XAML window doesn’t
+own that window, so the app forwards the window’s <code>Activated</code> event to
+<code>AppContexts.FocusRevalidation.DefaultValue?.OnWindowActivated(args.WindowActivationState)</code>.</p>
 <h2 id="patterns"><a class="blume-heading-anchor" href="#patterns">Patterns</a></h2>
 <h3 id="trapping-focus-in-a-modal"><a class="blume-heading-anchor" href="#trapping-focus-in-a-modal">Trapping focus in a modal</a></h3>
 <p><code>ContentDialog</code> is already modal: WinUI side-mounts its content into a

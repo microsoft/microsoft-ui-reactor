@@ -309,7 +309,7 @@
 <td><code>RefetchOnWindowFocus</code></td>
 <td><code>bool</code></td>
 <td><code>false</code></td>
-<td>Whether to opt into window-focus revalidation.</td>
+<td>Whether to opt into window-focus revalidation: once the entry is past <code>StaleTime</code>, activating a <code>ReactorHost</code> window refetches it, at most once per <a href="/microsoft-ui-reactor/main/reference/data/FocusRevalidationService#throttlewindow"><code>FocusRevalidationService.ThrottleWindow</code></a>. Covers resources on the default <code>AppContexts.QueryCache</code>. An app that hosts Reactor in a <code>ReactorHostControl</code> forwards its window’s <code>Activated</code> event to <a href="/microsoft-ui-reactor/main/reference/data/FocusRevalidationService#onwindowactivated"><code>FocusRevalidationService.OnWindowActivated</code></a>.</td>
 </tr>
 </tbody>
 </table></div>
@@ -324,7 +324,7 @@
 <p>Whether to fetch on a cache miss.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> bool</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> RefetchOnMount  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get, init</span></span></code></pre>
 <h4 id="refetchonwindowfocus"><a class="blume-heading-anchor" href="#refetchonwindowfocus"><code>RefetchOnWindowFocus</code></a></h4>
-<p>Whether to opt into window-focus revalidation.</p>
+<p>Whether to opt into window-focus revalidation: once the entry is past <code>StaleTime</code>, activating a <code>ReactorHost</code> window refetches it, at most once per <a href="/microsoft-ui-reactor/main/reference/data/FocusRevalidationService#throttlewindow"><code>FocusRevalidationService.ThrottleWindow</code></a>. Covers resources on the default <code>AppContexts.QueryCache</code>. An app that hosts Reactor in a <code>ReactorHostControl</code> forwards its window’s <code>Activated</code> event to <a href="/microsoft-ui-reactor/main/reference/data/FocusRevalidationService#onwindowactivated"><code>FocusRevalidationService.OnWindowActivated</code></a>.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> bool</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> RefetchOnWindowFocus  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// get, init</span></span></code></pre>
 <h4 id="retrycount"><a class="blume-heading-anchor" href="#retrycount"><code>RetryCount</code></a></h4>
 <p>Number of retries after a failed fetch.</p>

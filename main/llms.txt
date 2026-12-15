@@ -288,7 +288,7 @@
 - [Paging](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/paging): Types for infinite and paged resources.
 - [Query cache](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/query-cache): The process-wide cache that resource hooks share.
 - [Sort and filter descriptors](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/descriptors): Requests, sort, filter and field descriptors that data sources receive.
-- [FocusRevalidationService](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/FocusRevalidationService): Central service that invalidates stale QueryCache entries when the app window is reactivated or resumed, so consumers that opted in via ResourceOptions.RefetchOnWindowFocus = true see fresh data after an Alt-Tab or resume. Disabled by default — see ReactorFeatureFlags.FocusRevalidation.
+- [FocusRevalidationService](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/FocusRevalidationService): Central service that invalidates stale QueryCache entries when the app window is reactivated, so consumers that opted in via ResourceOptions.RefetchOnWindowFocus = true see fresh data after an Alt-Tab. Resources that don't opt in are never touched.
 - [IDataSource<T>](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/IDataSource): A read-only data source that provides paged access to items.
 - [IKeyedDataSource<T>](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/IKeyedDataSource): A data source that supports fetching individual items by key.
 - [IMutableDataSource<T>](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/IMutableDataSource): A mutable data source that supports CRUD operations.
@@ -415,7 +415,7 @@
 - [PoolPolicy<TControl>](https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/PoolPolicy): Spec 047 §13 Q18 / §14 Phase 1 (1.5) — author-facing pool policy.
 - [PropEntry<TElement, TControl>](https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/PropEntry): Spec 047 §6 / §14 Phase 2 (Q1 spike) — base class for descriptor entries declared on a ControlDescriptor<TElement, TControl>.
 - [ReactorBinding](https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/ReactorBinding)
-- [ReactorFeatureFlags](https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/ReactorFeatureFlags): Process-wide feature flags that gate risky or in-progress behavior. Each flag is a plain mutable boolean so apps can flip it on startup; the defaults are chosen to preserve existing behavior.
+- [ReactorFeatureFlags](https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/ReactorFeatureFlags): Process-wide switches for opt-in diagnostics. Each flag is a plain mutable boolean so apps can flip it on startup, and each defaults to false.
 - [Reconciler](https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/Reconciler): The reconciler diffs old and new element trees and patches the real WinUI control tree.
 
 ### Charting

@@ -35813,6 +35813,15 @@ app open in five windows during a normal alt-tab cycle would refetch
 every resource in every window each time the user crossed any of
 them.
 
+`ReactorHost` runs the sweep from its window's `Activated` event, so a
+Reactor app needs nothing beyond `RefetchOnWindowFocus = true` for
+resources on the default `QueryCache`. The default service only sees that
+cache, so a subtree that provides its own cache also provides a
+`FocusRevalidationService` built with it and calls `RevalidateNow()`
+itself. A `ReactorHostControl` embedded in an existing XAML window doesn't
+own that window, so the app forwards the window's `Activated` event to
+`AppContexts.FocusRevalidation.DefaultValue?.OnWindowActivated(args.WindowActivationState)`.
+
 ## Patterns [#patterns]
 
 ### Trapping focus in a modal [#trapping-focus-in-a-modal]
@@ -51845,7 +51854,7 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 
 ### `FocusRevalidation` [#focusrevalidation]
 
-Ambient [`FocusRevalidationService`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService) bound to the root [`AppContexts.QueryCache`](#querycache). Hooks that opt in via `ResourceOptions.RefetchOnWindowFocus = true` enroll themselves so the service can invalidate their cache entry on window activation / resume.
+Ambient [`FocusRevalidationService`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService) bound to the root [`AppContexts.QueryCache`](#querycache). Hooks that opt in via `ResourceOptions.RefetchOnWindowFocus = true` enroll themselves so the service can invalidate their cache entry on window activation.
 
 ```csharp
 public static readonly Context<FocusRevalidationService?> FocusRevalidation
@@ -57913,7 +57922,7 @@ Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/data
 | [Paging](/microsoft-ui-reactor/main/reference/data/paging) | Types for infinite and paged resources. |
 | [Query cache](/microsoft-ui-reactor/main/reference/data/query-cache) | The process-wide cache that resource hooks share. |
 | [Sort and filter descriptors](/microsoft-ui-reactor/main/reference/data/descriptors) | Requests, sort, filter and field descriptors that data sources receive. |
-| [`FocusRevalidationService`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService) | Central service that invalidates stale `QueryCache` entries when the app window is reactivated or resumed, so consumers that opted in via `ResourceOptions.RefetchOnWindowFocus = true` see fresh data after an Alt-Tab or resume. |
+| [`FocusRevalidationService`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService) | Central service that invalidates stale `QueryCache` entries when the app window is reactivated, so consumers that opted in via `ResourceOptions.RefetchOnWindowFocus = true` see fresh data after an Alt-Tab. |
 | [`IDataSource<T>`](/microsoft-ui-reactor/main/reference/data/IDataSource) | A read-only data source that provides paged access to items. |
 | [`IKeyedDataSource<T>`](/microsoft-ui-reactor/main/reference/data/IKeyedDataSource) | A data source that supports fetching individual items by key. |
 | [`IMutableDataSource<T>`](/microsoft-ui-reactor/main/reference/data/IMutableDataSource) | A mutable data source that supports CRUD operations. |
@@ -58865,7 +58874,7 @@ Namespace: `Microsoft.UI.Reactor.Data`.
 # FocusRevalidationService
 Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/FocusRevalidationService
 
-Central service that invalidates stale [`QueryCache`](/microsoft-ui-reactor/main/reference/data/query-cache#querycache) entries when the app window is reactivated or resumed, so consumers that opted in via `ResourceOptions.RefetchOnWindowFocus = true` see fresh data after an Alt-Tab or resume. Disabled by default — see [`ReactorFeatureFlags.FocusRevalidation`](/microsoft-ui-reactor/main/reference/extensibility/ReactorFeatureFlags#focusrevalidation).
+Central service that invalidates stale [`QueryCache`](/microsoft-ui-reactor/main/reference/data/query-cache#querycache) entries when the app window is reactivated, so consumers that opted in via `ResourceOptions.RefetchOnWindowFocus = true` see fresh data after an Alt-Tab. Resources that don't opt in are never touched.
 
 ```csharp
 public sealed class FocusRevalidationService
@@ -58877,7 +58886,11 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 
 ## Remarks [#remarks]
 
-**Per-resource enrollment.** Hooks that opt in call [`FocusRevalidationService.Enroll`](#enroll) with their cache key; the service tracks enrolled keys as a set and invalidates only those whose entry is past `StaleTime` at activation time. Non-enrolled keys are untouched.
+**Per-resource enrollment.** Hooks that opt in call [`FocusRevalidationService.Enroll`](#enroll) with their cache key; the service tracks enrolled keys as a set and invalidates only those whose entry is past `StaleTime` at activation time. Non-enrolled keys are untouched. The service only sees entries in the [`QueryCache`](/microsoft-ui-reactor/main/reference/data/query-cache#querycache) it was built with, so the default service covers resources on the default [`AppContexts.QueryCache`](/microsoft-ui-reactor/main/reference/components/AppContexts#querycache). A subtree that provides its own cache also needs to provide a service built with that cache.
+
+**Activation.** Every [`ReactorHost`](/microsoft-ui-reactor/main/reference/hosting/ReactorHost) calls [`FocusRevalidationService.OnWindowActivated`](#onwindowactivated) on the default service ([`AppContexts.FocusRevalidation`](/microsoft-ui-reactor/main/reference/components/AppContexts#focusrevalidation)) when its window's activation changes. The service and its throttle are shared, so activating any host's window sweeps every enrolled resource. A [`ReactorHostControl`](/microsoft-ui-reactor/main/reference/hosting/ReactorHostControl) embedded in a XAML app doesn't own a window, so wire that window yourself: `window.Activated += (_, a) => AppContexts.FocusRevalidation.DefaultValue?.OnWindowActivated(a.WindowActivationState);`
+
+**Sweeping on your own schedule.** A host only ever sweeps the default service. To decide when enrolled resources refetch, provide your own service through [`AppContexts.FocusRevalidation`](/microsoft-ui-reactor/main/reference/components/AppContexts#focusrevalidation) at the root of every host whose resources should use it (each [`ReactorWindow`](/microsoft-ui-reactor/main/reference/hosting/ReactorWindow) and [`ReactorHostControl`](/microsoft-ui-reactor/main/reference/hosting/ReactorHostControl)), and call [`FocusRevalidationService.RevalidateNow`](#revalidatenow) when you want.
 
 **Throttling.** A default 30-second window between activation-driven revalidation sweeps prevents Alt-Tab thrashing from refetching on every transient focus event. Adjustable via [`FocusRevalidationService.ThrottleWindow`](#throttlewindow).
 
@@ -58938,6 +58951,20 @@ public void Enroll(string key)
 | Name | Type | Description |
 | --- | --- | --- |
 | `key` | `string` |  |
+
+### `OnWindowActivated` [#onwindowactivated]
+
+Runs the sweep for a window activation change: [`FocusRevalidationService.RevalidateNow`](#revalidatenow) for any activation, nothing for `Deactivated`, so leaving the window doesn't use up the throttle window. [`ReactorHost`](/microsoft-ui-reactor/main/reference/hosting/ReactorHost) calls this from its window's `Activated` event; call it from your own handler for a window Reactor doesn't host. Returns the keys that were invalidated.
+
+```csharp
+public IReadOnlyList<string> OnWindowActivated(WindowActivationState state)
+```
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `state` | `WindowActivationState` |  |
 
 ### `RevalidateNow` [#revalidatenow]
 
@@ -68659,7 +68686,7 @@ Use these types to add your own controls to Reactor or to change how built-in co
 | [`PropEntry<TElement, TControl>`](/microsoft-ui-reactor/main/reference/extensibility/PropEntry) | Spec 047 §6 / §14 Phase 2 (Q1 spike) — base class for descriptor entries declared on a `ControlDescriptor<TElement, TControl>`. |
 | [`ReactorBinding`](/microsoft-ui-reactor/main/reference/extensibility/ReactorBinding) | Spec 047 §14 Phase 1 (1.4) — public author-facing surface for the echo suppression primitive (§13 Q19). |
 | [`ReactorBinding<TElement>`](/microsoft-ui-reactor/main/reference/extensibility/ReactorBinding-1) | Spec 047 §9 / §14 Phase 1 (1.6) — per-binding event helper. |
-| [`ReactorFeatureFlags`](/microsoft-ui-reactor/main/reference/extensibility/ReactorFeatureFlags) | Process-wide feature flags that gate risky or in-progress behavior. |
+| [`ReactorFeatureFlags`](/microsoft-ui-reactor/main/reference/extensibility/ReactorFeatureFlags) | Process-wide switches for opt-in diagnostics. |
 | [`Reconciler`](/microsoft-ui-reactor/main/reference/extensibility/Reconciler) | The reconciler diffs old and new element trees and patches the real WinUI control tree. |
 
 ---
@@ -71309,23 +71336,11 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 
 ## Remarks [#remarks]
 
-A flag lives here only while its feature is rolling out. Once a flag's default flips to `true` and has soaked for a release, the flag is removed along with the legacy code path it was gating — leaving permanent config knobs here would slow future refactors.
+A flag that gates an in-progress feature lives here only while that feature is rolling out. Once its default flips to `true` and has soaked for a release, the flag is removed along with the legacy code path it was gating. Leaving permanent feature switches here would slow future refactors.
 
 Flags are read lazily — changes after a feature has already initialized are not guaranteed to take effect. Tests that need to toggle a flag should save and restore the value around the scope that depends on it.
 
 ## Properties [#properties]
-
-### `FocusRevalidation` [#focusrevalidation]
-
-When true, stale `UseResource` entries refetch on window activation / app resume events. Per-resource opt-out is exposed through `ResourceOptions.RefetchOnWindowFocus` (default `false`).
-
-```csharp
-public static bool FocusRevalidation  // get, set
-```
-
-**Remarks**
-
-Default: `false`. This mirrors TanStack Query's opt-in posture — window-focus revalidation is surprising in desktop apps where Alt-Tab is a common idiom.
 
 ### `HighlightReconcileChanges` [#highlightreconcilechanges]
 
@@ -75818,7 +75833,7 @@ public ResourceOptions(TimeSpan? StaleTime = null, TimeSpan? CacheTime = null, i
 | `RetryCount` | `int` | `0` | Number of retries after a failed fetch. |
 | `RefetchOnMount` | `bool` | `true` | Whether to fetch on a cache miss. |
 | `CacheKey` | `string?` | `null` | Overrides the generated cache key; null uses a key derived from deps. When set, the key identifies the query; deps changes alone do not cancel an in-flight request or start a new fetch. Include values that select different data in the key, for example `$"user:{userId}"`. |
-| `RefetchOnWindowFocus` | `bool` | `false` | Whether to opt into window-focus revalidation. |
+| `RefetchOnWindowFocus` | `bool` | `false` | Whether to opt into window-focus revalidation: once the entry is past `StaleTime`, activating a `ReactorHost` window refetches it, at most once per [`FocusRevalidationService.ThrottleWindow`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService#throttlewindow). Covers resources on the default `AppContexts.QueryCache`. An app that hosts Reactor in a `ReactorHostControl` forwards its window's `Activated` event to [`FocusRevalidationService.OnWindowActivated`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService#onwindowactivated). |
 
 ### Properties [#properties_4]
 
@@ -75848,7 +75863,7 @@ public bool RefetchOnMount  // get, init
 
 #### `RefetchOnWindowFocus` [#refetchonwindowfocus]
 
-Whether to opt into window-focus revalidation.
+Whether to opt into window-focus revalidation: once the entry is past `StaleTime`, activating a `ReactorHost` window refetches it, at most once per [`FocusRevalidationService.ThrottleWindow`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService#throttlewindow). Covers resources on the default `AppContexts.QueryCache`. An app that hosts Reactor in a `ReactorHostControl` forwards its window's `Activated` event to [`FocusRevalidationService.OnWindowActivated`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService#onwindowactivated).
 
 ```csharp
 public bool RefetchOnWindowFocus  // get, init
