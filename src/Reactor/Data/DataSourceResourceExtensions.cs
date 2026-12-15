@@ -66,7 +66,7 @@ public static class DataSourceResourceExtensions
                 return new Page<T, string>(page.Items, page.ContinuationToken, page.TotalCount);
             },
             cache: cache,
-            deps: new object[] { source, request.Sort ?? (object)"", request.Filters ?? (object)"", request.SearchQuery ?? "" },
+            deps: new object[] { source, request.Sort ?? (object)"", request.Filters ?? (object)"", request.SearchQuery ?? "", request.Culture ?? (object)"" },
             options: options,
             dispatcher: dispatcher,
             cursorFromPageIndex: pageIndex => pageIndex == 0 ? null : (pageIndex * pageSize).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
