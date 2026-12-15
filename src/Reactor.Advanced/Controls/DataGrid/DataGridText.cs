@@ -7,8 +7,9 @@ namespace Microsoft.UI.Reactor.Controls;
 /// (<see cref="CultureInfo.CurrentCulture"/>): canonically equivalent text matches,
 /// casing follows the culture (Turkish dotted and dotless i), and strings sort in the
 /// culture's collation order (pinyin for zh-CN). A match falls back to an ordinal match
-/// of the canonically decomposed, culture-uppercased strings so partial queries that end
-/// before a combining mark ("कित" in "किताब", "ก" in "ก่า") still match. Mirrors core's internal
+/// of the canonically composed (NFC), culture-uppercased strings so partial queries that end
+/// before a vowel sign with no precomposed form ("कित" in "किताब", "ก" in "ก่า") still match,
+/// while a precomposed letter such as Turkish "İ" stays whole. Mirrors core's internal
 /// <c>CultureTextComparison</c>, which Reactor.Advanced does not reach into.
 /// </summary>
 internal static class DataGridText
@@ -20,13 +21,13 @@ internal static class DataGridText
             || Upper(culture, source).Contains(Upper(culture, value), StringComparison.Ordinal);
     }
 
-    // Decomposed (NFD) so "Café" and "Cafe" + U+0301 both contain "CAFE"; text with a lone
-    // surrogate can't be normalized and is cased as is.
+    // Text with a lone surrogate can't be normalized and is cased as is.
     private static string Upper(CultureInfo culture, string s)
     {
-        try { s = s.Normalize(global::System.Text.NormalizationForm.FormD); }
-        catch (Exception e) when (e is ArgumentException or PlatformNotSupportedException) { }
-        return culture.TextInfo.ToUpper(s);
+        string composed;
+        try { composed = s.Normalize(global::System.Text.NormalizationForm.FormC); }
+        catch (Exception e) when (e is ArgumentException or PlatformNotSupportedException) { composed = s; }
+        return culture.TextInfo.ToUpper(composed);
     }
 
     /// <summary>

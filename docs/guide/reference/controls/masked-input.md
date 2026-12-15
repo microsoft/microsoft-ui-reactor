@@ -168,7 +168,7 @@ public static InputFormatter UpperCase  // get
 
 #### `AllowOnly`
 
-Only allow characters matching the regex. A surrogate pair is kept or removed as a whole: it is kept when the regex matches the pair or both of its halves, so negated ASCII classes such as `[^<>]` keep CJK Extension B-G characters and emoji. .NET regex categories such as `\p{L}` match UTF-16 code units, so they do not match supplementary-plane characters; use [`InputFormatter.Custom`](#custom) with [`Rune`](https://learn.microsoft.com/dotnet/api/system.text.rune) when those must pass.
+Only allow characters matching the regex. A surrogate pair is kept or removed as a whole: it is kept when one match covers the whole pair or when each half matches on its own, so negated ASCII classes such as `[^<>]` keep CJK Extension B-G characters and emoji. .NET regex categories such as `\p{L}` match UTF-16 code units, so they do not match supplementary-plane characters; use [`InputFormatter.Custom`](#custom) with [`Rune`](https://learn.microsoft.com/dotnet/api/system.text.rune) when those must pass.
 
 ```csharp
 public static InputFormatter AllowOnly(string regex)
@@ -211,7 +211,7 @@ public static InputFormatter Custom(Func<string, string> format, Func<string, st
 
 #### `DenyOnly`
 
-Remove characters matching the regex. A surrogate pair is removed as a whole when the regex matches the pair or either of its halves.
+Remove characters matching the regex. A surrogate pair is removed as a whole when one match covers the whole pair or when each half matches on its own.
 
 ```csharp
 public static InputFormatter DenyOnly(string regex)

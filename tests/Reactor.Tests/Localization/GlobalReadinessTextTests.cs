@@ -42,7 +42,7 @@ public class GlobalReadinessTextTests : IDisposable
     public void Dispose()
     {
         try { Directory.Delete(_tempDir, recursive: true); }
-        catch (IOException) { }
+        catch (IOException) { /* best effort: a locked temp file is cleaned up by the OS later */ }
     }
 
     private static void AssertWellFormedUtf16(string s)
@@ -216,14 +216,35 @@ public class GlobalReadinessTextTests : IDisposable
     [InlineData("hi-IN", "किताब", "कित")]
     [InlineData("hi-IN", "किताब", "क")]
     [InlineData("th-TH", "ก่า", "ก")]
-    [InlineData("en-US", "Cafe\u0301", "CAFE")]
-    [InlineData("en-US", "Café", "CAFE")]
     [InlineData("en-US", "Café", "caf")]
     public void Contains_Finds_Partial_Queries_That_End_Before_A_Combining_Mark(string culture, string source, string query)
     {
         var ci = CultureInfo.GetCultureInfo(culture);
         Assert.True(CultureTextComparison.Contains(source, query, ci));
         Assert.True(CultureTextComparison.StartsWith(source, query, ci));
+    }
+
+    [Fact]
+    public void Composed_And_Decomposed_Spellings_Give_The_Same_Result()
+    {
+        var en = CultureInfo.GetCultureInfo("en-US");
+        foreach (var source in new[] { "Café", "Cafe\u0301" })
+        {
+            Assert.True(CultureTextComparison.Contains(source, "CAFÉ", en), source);
+            Assert.True(CultureTextComparison.Contains(source, "CAFE\u0301", en), source);
+            Assert.False(CultureTextComparison.Contains(source, "CAFE", en), source);
+        }
+    }
+
+    [Fact]
+    public void Turkish_Dotted_And_Dotless_I_Stay_Distinct()
+    {
+        var tr = CultureInfo.GetCultureInfo("tr-TR");
+        Assert.False(CultureTextComparison.Contains("İ", "ı", tr));
+        Assert.False(CultureTextComparison.StartsWith("İ", "ı", tr));
+        Assert.False(CultureTextComparison.EndsWith("İ", "ı", tr));
+        Assert.False(CultureTextComparison.Contains("İzmir", "ız", tr));
+        Assert.True(CultureTextComparison.Contains("İzmir", "iz", tr));
     }
 
     [Fact]
@@ -348,14 +369,23 @@ public class GlobalReadinessTextTests : IDisposable
             await filtered.LoadDataAsync(TestContext.Current.CancellationToken);
             Assert.Equal(new[] { 3 }, filtered.LoadedItems.Select(c => c.Id));
 
-            // Composed and decomposed spellings give the same result.
+            // Composed and decomposed spellings give the same result, and Turkish ı doesn't
+            // match İ.
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
             var cafes = new DataGridState<City>(
                 new ClientOnlySource(new City(1, "Café"), new City(2, "Cafe\u0301"), new City(3, "Cab")),
                 CityColumns, SelectionMode.None);
-            cafes.SetFilter(new FilterDescriptor("Name", FilterOperator.Contains, "CAFE"));
+            cafes.SetFilter(new FilterDescriptor("Name", FilterOperator.Contains, "CAFÉ"));
             await cafes.LoadDataAsync(TestContext.Current.CancellationToken);
             Assert.Equal(new[] { 1, 2 }, cafes.LoadedItems.Select(c => c.Id));
+            cafes.SetFilter(new FilterDescriptor("Name", FilterOperator.Contains, "CAFE"));
+            await cafes.LoadDataAsync(TestContext.Current.CancellationToken);
+            Assert.Empty(cafes.LoadedItems);
+
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+            filtered.SetFilter(new FilterDescriptor("Name", FilterOperator.Contains, "ı"));
+            await filtered.LoadDataAsync(TestContext.Current.CancellationToken);
+            Assert.DoesNotContain(1, filtered.LoadedItems.Select(c => c.Id));
         }
         finally { CultureInfo.CurrentCulture = previous; }
     }
@@ -410,7 +440,7 @@ public class GlobalReadinessTextTests : IDisposable
     {
         ReswWriter.Write(_tempDir, [Entry("Mixed", Mixed), Entry("Rtl", "أنا اختبار إدخال النص في لغات مختلفة 01 لأحد منتجات Microsoft")]);
 
-        var path = Path.Combine(_tempDir, "Main.resw");
+        var path = Path.Join(_tempDir, "Main.resw");
         var loaded = ReswWriter.LoadExisting(_tempDir);
         Assert.Equal(Mixed, loaded[("Main", "Mixed")]);
         Assert.Equal(Mixed, ReswReader.ParseReswFile(path).Single(e => e.Key == "Mixed").Value);
@@ -437,7 +467,7 @@ public class GlobalReadinessTextTests : IDisposable
     [Fact]
     public void Loc_Extract_And_Rewrite_Keep_Gb18030_Text_And_The_Files_Bom()
     {
-        var file = Path.Combine(_tempDir, "GreetingPage.cs");
+        var file = Path.Join(_tempDir, "GreetingPage.cs");
         var source = "using static Microsoft.UI.Reactor.Factories;\nclass GreetingPage : Component\n{\n    public override Element Render()\n    {\n        return TextBlock(\"欢迎 " + AllExt + "\");\n    }\n}\n";
         File.WriteAllText(file, source, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
 
@@ -459,7 +489,7 @@ public class GlobalReadinessTextTests : IDisposable
     [Fact]
     public void Loc_Source_Without_Bom_Stays_Without_Bom()
     {
-        var file = Path.Combine(_tempDir, "Plain.cs");
+        var file = Path.Join(_tempDir, "Plain.cs");
         File.WriteAllText(file, "// " + Mixed, new UTF8Encoding(false));
         var text = SourceFileText.Read(file, out var encoding);
         SourceFileText.Write(file, text, encoding);
@@ -469,7 +499,7 @@ public class GlobalReadinessTextTests : IDisposable
     [Fact]
     public void Loc_Refuses_Source_In_A_Legacy_Code_Page_Instead_Of_Corrupting_It()
     {
-        var file = Path.Combine(_tempDir, "Gbk.cs");
+        var file = Path.Join(_tempDir, "Gbk.cs");
         var gbk = CodePagesEncodingProvider.Instance.GetEncoding(936)!;
         File.WriteAllBytes(file, gbk.GetBytes("var s = \"中文\";"));
         Assert.Throws<SourceFileText.NotUtf8Exception>(() => SourceFileText.Read(file));
@@ -478,7 +508,7 @@ public class GlobalReadinessTextTests : IDisposable
     [Fact]
     public void Loc_Reads_Utf16_Source_With_A_Bom()
     {
-        var file = Path.Combine(_tempDir, "Utf16.cs");
+        var file = Path.Join(_tempDir, "Utf16.cs");
         File.WriteAllText(file, Mixed, Encoding.Unicode);
         Assert.Equal(Mixed, SourceFileText.Read(file, out var encoding));
         Assert.Equal(1200, encoding.CodePage);
@@ -504,7 +534,7 @@ public class GlobalReadinessTextTests : IDisposable
     [Fact]
     public void JsonFileStore_Round_Trips_Non_Ascii_Ids_And_Payloads()
     {
-        var path = Path.Combine(_tempDir, "state.json");
+        var path = Path.Join(_tempDir, "state.json");
         var payload = Encoding.UTF8.GetBytes(Mixed);
         var id = "窗口-" + ExtB;
 
@@ -522,35 +552,35 @@ public class GlobalReadinessLocExtractTests : IDisposable
 {
     private readonly string _dir = Path.Join(Path.GetTempPath(), $"reactor-gr-extract-{Guid.NewGuid():N}");
 
-    public GlobalReadinessLocExtractTests() => Directory.CreateDirectory(Path.Combine(_dir, "src"));
+    public GlobalReadinessLocExtractTests() => Directory.CreateDirectory(Path.Join(_dir, "src"));
 
     public void Dispose()
     {
         try { Directory.Delete(_dir, recursive: true); }
-        catch (IOException) { }
+        catch (IOException) { /* best effort: a locked temp file is cleaned up by the OS later */ }
     }
 
     [Fact]
     public void Extract_Fails_And_Leaves_A_Legacy_Code_Page_File_Untouched()
     {
-        var src = Path.Combine(_dir, "src");
-        File.WriteAllText(Path.Combine(src, "Ok.cs"),
+        var src = Path.Join(_dir, "src");
+        File.WriteAllText(Path.Join(src, "Ok.cs"),
             "using static Microsoft.UI.Reactor.Factories;\nclass OkPage : Component\n{\n    public override Element Render()\n    {\n        return TextBlock(\"欢迎\");\n    }\n}\n",
             new UTF8Encoding(false));
-        var gbkPath = Path.Combine(src, "Gbk.cs");
+        var gbkPath = Path.Join(src, "Gbk.cs");
         var gbkBytes = CodePagesEncodingProvider.Instance.GetEncoding(936)!.GetBytes(
             "using static Microsoft.UI.Reactor.Factories;\nclass GbkPage : Component\n{\n    public override Element Render()\n    {\n        return TextBlock(\"中文\");\n    }\n}\n");
         File.WriteAllBytes(gbkPath, gbkBytes);
 
         var originalOut = Console.Out;
         var originalErr = Console.Error;
-        var err = new StringWriter();
+        using var err = new StringWriter();
         int code;
         try
         {
             Console.SetOut(TextWriter.Null);
             Console.SetError(err);
-            code = ExtractCommand.Run(["--source", src, "--output", Path.Combine(_dir, "Strings", "en-US")]);
+            code = ExtractCommand.Run(["--source", src, "--output", Path.Join(_dir, "Strings", "en-US")]);
         }
         finally
         {
@@ -561,6 +591,6 @@ public class GlobalReadinessLocExtractTests : IDisposable
         Assert.Equal(1, code);
         Assert.Contains("not valid UTF-8", err.ToString(), StringComparison.Ordinal);
         Assert.Equal(gbkBytes, File.ReadAllBytes(gbkPath));
-        Assert.Equal("欢迎", ReswWriter.LoadExisting(Path.Combine(_dir, "Strings", "en-US")).Values.Single());
+        Assert.Equal("欢迎", ReswWriter.LoadExisting(Path.Join(_dir, "Strings", "en-US")).Values.Single());
     }
 }
