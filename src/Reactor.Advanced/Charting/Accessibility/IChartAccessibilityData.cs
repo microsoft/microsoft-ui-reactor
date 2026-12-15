@@ -17,7 +17,7 @@ internal interface IChartAccessibilityData
     /// Human-readable chart type name for auto-generated accessible names
     /// (e.g., "Line", "Bar", "Pie", "Tree", "Force graph").
     /// </summary>
-    string ChartTypeName => "Chart";
+    string ChartTypeName => Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartTypeChart);
 }
 
 // ═══════════════════════════════════════════════════════════════════

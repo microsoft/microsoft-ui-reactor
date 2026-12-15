@@ -50,8 +50,8 @@ Namespace: `Microsoft.UI.Reactor.Controls`. Inherits from [`Element`](Element.md
 | --- | --- | --- | --- |
 | `DebounceMs` | `int` |  | Debounce delay in milliseconds before triggering search. Default: 300ms. |
 | `DisplayText` | `Func<T, string>?` | `null` |  |
-| `EmptyMessage` | `string` |  | Message to display when search returns no results. |
-| `ErrorMessage` | `string` |  | Error message to display when search fails. |
+| `EmptyMessage` | `string` |  | Message to display when search returns no results. Defaults to "No results found." ([`ReactorStringKeys.AutoSuggestEmpty`](../localization/ReactorStringKeys.md#autosuggestempty)). |
+| `ErrorMessage` | `string` |  | Error message to display when search fails. Defaults to "Search failed. Please try again." ([`ReactorStringKeys.AutoSuggestError`](../localization/ReactorStringKeys.md#autosuggesterror)). |
 | `OnSelected` | `Action<T?>?` | `null` |  |
 | `PlaceholderText` | `string?` | `null` |  |
 | `Search` | `Func<string, CancellationToken, Task<IReadOnlyList<T>>>?` | `null` |  |

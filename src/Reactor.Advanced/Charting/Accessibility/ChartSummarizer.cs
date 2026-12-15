@@ -1,3 +1,6 @@
+using K = Microsoft.UI.Reactor.Localization.ReactorStringKeys;
+using S = Microsoft.UI.Reactor.Localization.ReactorStrings;
+
 namespace Microsoft.UI.Reactor.Charting.Accessibility;
 
 /// <summary>
@@ -35,15 +38,22 @@ internal static class ChartSummarizer
 
         foreach (var stats in summary.SeriesStats)
         {
-            var trend = stats.TrendVerdict != null ? $", {stats.TrendVerdict}" : "";
-            parts.Add($"{stats.SeriesName}: min {FormatValue(stats.Min)}, max {FormatValue(stats.Max)}{trend}.");
+            var min = ("min", FormatValue(stats.Min));
+            var max = ("max", FormatValue(stats.Max));
+            parts.Add(stats.TrendVerdict switch
+            {
+                null => S.Format(K.ChartSummarySeriesStats, ("series", stats.SeriesName), min, max),
+                var verdict => S.Format(K.ChartSummarySeriesStatsWithTrend, ("series", stats.SeriesName), min, max,
+                    ("trend", TrendText(verdict))),
+            });
         }
 
         if (summary.Outliers.Length > 0)
         {
             var outlierDesc = string.Join("; ", summary.Outliers.Select(o =>
-                $"{o.SeriesName} point {o.PointIndex + 1} ({FormatValue(o.Value)})"));
-            parts.Add($"Outliers: {outlierDesc}.");
+                S.Format(K.ChartSummaryOutlier, ("series", o.SeriesName),
+                    ("index", (o.PointIndex + 1).ToString()), ("value", FormatValue(o.Value)))));
+            parts.Add(S.Format(K.ChartSummaryOutliers, ("outliers", outlierDesc)));
         }
 
         return string.Join(" ", parts);
@@ -53,27 +63,28 @@ internal static class ChartSummarizer
 
     private static string GenerateOverview(IChartAccessibilityData data, string? chartType)
     {
-        var type = chartType ?? "Chart";
+        var type = chartType ?? S.Get(K.ChartTypeChart);
         var seriesCount = data.Series.Count;
         if (seriesCount == 0)
-            return $"Empty {type.ToLowerInvariant()} chart.";
+            return S.Format(K.ChartSummaryEmpty, ("chartType", type), ("chartTypeLower", type.ToLowerInvariant()));
 
         var totalPoints = data.Series.Sum(s => s.Points.Count);
         string pointsDesc;
         if (data.Series.Count == 1)
         {
-            pointsDesc = $"{totalPoints} points";
+            pointsDesc = S.Format(K.ChartSummaryPoints, ("count", totalPoints.ToString()));
         }
         else
         {
             // For multiple series, report per-series counts if uniform, else total
             var counts = data.Series.Select(s => s.Points.Count).Distinct().ToArray();
             pointsDesc = counts.Length == 1
-                ? $"{counts[0]} points each"
-                : $"{totalPoints} points total";
+                ? S.Format(K.ChartSummaryPointsEach, ("count", counts[0].ToString()))
+                : S.Format(K.ChartSummaryPointsTotal, ("count", totalPoints.ToString()));
         }
 
-        return $"{type} chart, {seriesCount} series, {pointsDesc}.";
+        return S.Format(K.ChartSummaryOverview, ("chartType", type), ("chartTypeLower", type.ToLowerInvariant()),
+            ("seriesCount", seriesCount.ToString()), ("points", pointsDesc));
     }
 
     // ── Axis ranges ──────────────────────────────────────────────────
@@ -85,12 +96,23 @@ internal static class ChartSummarizer
         var parts = data.Axes.Select(axis =>
         {
             var label = axis.Label ?? (axis.AxisType == ChartAxisType.X ? "X" : "Y");
-            var units = axis.Units != null ? $" {axis.Units}" : "";
-            return $"{label}: {FormatValue(axis.Min)}{units} to {FormatValue(axis.Max)}{units}";
+            var min = ("min", FormatValue(axis.Min));
+            var max = ("max", FormatValue(axis.Max));
+            return axis.Units is { } units
+                ? S.Format(K.ChartSummaryAxisRangeWithUnits, ("label", label), min, max, ("units", units))
+                : S.Format(K.ChartSummaryAxisRange, ("label", label), min, max);
         });
 
         return string.Join(". ", parts) + ".";
     }
+
+    /// <summary>The spoken form of a <see cref="DetectTrend"/> verdict.</summary>
+    private static string TrendText(string verdict) => verdict switch
+    {
+        "increasing" => S.Get(K.ChartSummaryTrendIncreasing),
+        "decreasing" => S.Get(K.ChartSummaryTrendDecreasing),
+        _ => verdict,
+    };
 
     // ── Series statistics ────────────────────────────────────────────
 

@@ -76,6 +76,7 @@ public sealed class RenderContext
         _uiThreadId = Environment.CurrentManagedThreadId;
         _owner = owner;
         _ownerReleased = false;
+        Localization.ReactorStrings.SetRenderScope(_contextScope);
     }
 
     internal void BeginRender(Action requestRerender, ContextScope contextScope)
@@ -89,6 +90,7 @@ public sealed class RenderContext
         _uiThreadId = Environment.CurrentManagedThreadId;
         _owner = owner;
         _ownerReleased = false;
+        Localization.ReactorStrings.SetRenderScope(contextScope);
     }
 
     /// <summary>
@@ -1679,6 +1681,12 @@ public sealed class RenderContext
         var contextAccessor = UseContext(Localization.IntlContexts.Locale);
         return contextAccessor ?? _defaultAccessor.Value;
     }
+
+    /// <summary>
+    /// The accessor <see cref="UseIntl"/> returns when no <c>LocaleProvider</c> is in scope:
+    /// the OS UI locale, backed by <c>Strings/&lt;locale&gt;/*.resw</c>.
+    /// </summary>
+    internal static Localization.IntlAccessor DefaultIntlAccessor => _defaultAccessor.Value;
 
     private static readonly Lazy<Localization.IntlAccessor> _defaultAccessor = new(() =>
     {

@@ -67,7 +67,7 @@ internal sealed class ChartAccessibilityChecker : IScanExtension
         IScanContext ctx, List<A11yDiagnostic> findings)
     {
         // Has explicit AutomationName? (Ignore "Plot area" — that's an auto-set structural label)
-        if (ctx.HasAutomationName(canvas) && canvas.Modifiers?.AutomationName != "Plot area") return;
+        if (ctx.HasAutomationName(canvas) && !ChartAutomationPeer.IsDefaultPlotAreaName(canvas.Modifiers?.AutomationName)) return;
         // Has Title?
         if (!string.IsNullOrWhiteSpace(data.Name)) return;
 

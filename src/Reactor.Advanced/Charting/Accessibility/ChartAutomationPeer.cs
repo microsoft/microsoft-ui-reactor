@@ -39,7 +39,7 @@ internal sealed partial class ChartAutomationPeer : FrameworkElementAutomationPe
         // Ignore "Plot area" — that's an auto-set structural label from D3,
         // not an intentional chart name.
         var explicitName = base.GetNameCore();
-        if (!string.IsNullOrWhiteSpace(explicitName) && explicitName != "Plot area")
+        if (!string.IsNullOrWhiteSpace(explicitName) && !IsDefaultPlotAreaName(explicitName))
             return explicitName;
 
         if (!string.IsNullOrWhiteSpace(_data.Name))
@@ -50,11 +50,20 @@ internal sealed partial class ChartAutomationPeer : FrameworkElementAutomationPe
         var seriesCount = _data.Series.Count;
         return seriesCount switch
         {
-            0 => $"Empty {chartType.ToLowerInvariant()} chart",
-            1 => $"{chartType} chart with 1 series",
-            _ => $"{chartType} chart with {seriesCount} series",
+            0 => Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartNameEmpty, ("chartType", chartType), ("chartTypeLower", chartType.ToLowerInvariant())),
+            1 => Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartNameOneSeries, ("chartType", chartType), ("chartTypeLower", chartType.ToLowerInvariant())),
+            _ => Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartNameManySeries, ("chartType", chartType), ("chartTypeLower", chartType.ToLowerInvariant()), ("seriesCount", seriesCount.ToString())),
         };
     }
+
+    /// <summary>
+    /// True for the structural name a chart without a title gives its plot area ("Plot area", or
+    /// its translation), which the peer replaces with a derived name. The English form is always
+    /// matched because the canvas may have been named under a different locale than the one
+    /// active when a screen reader asks.
+    /// </summary>
+    internal static bool IsDefaultPlotAreaName(string? name)
+        => name == Localization.ReactorStrings.Defaults[Localization.ReactorStringKeys.ChartPlotArea] || name == Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
 
     protected override string GetFullDescriptionCore()
     {
@@ -150,7 +159,7 @@ internal sealed partial class ChartAutomationPeer : FrameworkElementAutomationPe
             var label = _data.Series
                 .Where(s => i < s.Points.Count)
                 .Select(s => s.Points[i].XLabel)
-                .FirstOrDefault() ?? $"Point {i + 1}";
+                .FirstOrDefault() ?? Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartPointFallbackName, ("index", (i + 1).ToString()));
 
             var peer = new ChartColumnHeaderPeer(this, label, i);
             return ProviderFromPeer(peer);

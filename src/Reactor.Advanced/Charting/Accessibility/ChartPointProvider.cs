@@ -138,10 +138,10 @@ internal sealed partial class ChartPointProvider : AutomationPeer,
         if (pointIndex >= 0)
         {
             var total = series.Points.Count;
-            return $"{name}, {xLabel}: {yFormatted}, point {pointIndex + 1} of {total}";
+            return Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartPointNameWithPosition, ("series", name), ("x", xLabel), ("y", yFormatted), ("index", (pointIndex + 1).ToString()), ("total", total.ToString()));
         }
 
-        return $"{name}, {xLabel}: {yFormatted}";
+        return Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartPointName, ("series", name), ("x", xLabel), ("y", yFormatted));
     }
 
     private static string FormatYValue(double value, string? units)

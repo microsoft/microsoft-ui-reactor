@@ -330,7 +330,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
 
     private Element BuildElement(IReadOnlyList<T> data)
     {
-        var chartName = _title ?? "Plot area";
+        var chartName = _title ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
         if (data.Count == 0)
             return AttachChartData(D3Canvas(_width, _height))
                 .AutomationName(chartName);
@@ -359,11 +359,11 @@ public sealed class ChartElement<T> : IChartAccessibilityData
 
         // Viewport UIA: plot area gets accessible name, live region, and item status
         var seriesCount = ((IChartAccessibilityData)this).Series.Count;
-        var itemStatus = $"{seriesCount} series, {data.Count} points";
+        var itemStatus = Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartItemStatus, ("seriesCount", seriesCount.ToString()), ("pointCount", data.Count.ToString()));
         if (_xUnits is not null || _yUnits is not null)
         {
             var units = new[] { _xUnits, _yUnits }.Where(u => u is not null);
-            itemStatus += $" ({string.Join(", ", units)})";
+            itemStatus = Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartItemStatusWithUnits, ("status", itemStatus), ("units", string.Join(", ", units)));
         }
 
         return canvas
@@ -468,7 +468,12 @@ public sealed class ChartElement<T> : IChartAccessibilityData
 
     string? IChartAccessibilityData.Name => _title;
     string? IChartAccessibilityData.Description => _description;
-    string IChartAccessibilityData.ChartTypeName => ChartType.ToString();
+    string IChartAccessibilityData.ChartTypeName => Localization.ReactorStrings.Get(ChartType switch
+    {
+        ChartType.Bar => Localization.ReactorStringKeys.ChartTypeBar,
+        ChartType.Area => Localization.ReactorStringKeys.ChartTypeArea,
+        _ => Localization.ReactorStringKeys.ChartTypeLine,
+    });
 
     IReadOnlyList<ChartSeriesDescriptor> IChartAccessibilityData.Series
     {
@@ -476,7 +481,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
         {
             if (Data.Count == 0) return [];
 
-            var seriesName = _seriesNames?.Length > 0 ? _seriesNames[0] : "Series 1";
+            var seriesName = _seriesNames?.Length > 0 ? _seriesNames[0] : Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartDefaultSeriesName);
 
             var points = Data.Select((d, i) =>
             {
@@ -735,7 +740,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
 
     private Element BuildElement(IReadOnlyList<T> data)
     {
-        var chartName = _title ?? "Plot area";
+        var chartName = _title ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
 
         // Clamp width/height to a safe finite, non-negative range up front. Canvas
         // rejects NaN/negative dimensions and ArcGenerator must never see negative
@@ -780,7 +785,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
         canvas = AttachChartData(canvas);
 
         // Viewport UIA: plot area gets accessible name, live region, and item status
-        var itemStatus = $"1 series, {data.Count} slices";
+        var itemStatus = Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartPieItemStatus, ("sliceCount", data.Count.ToString()));
         return canvas
             .AutomationName(chartName)
             .LiveRegion(Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite)
@@ -900,7 +905,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
 
     string? IChartAccessibilityData.Name => _title;
     string? IChartAccessibilityData.Description => _description;
-    string IChartAccessibilityData.ChartTypeName => "Pie";
+    string IChartAccessibilityData.ChartTypeName => Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartTypePie);
 
     IReadOnlyList<ChartSeriesDescriptor> IChartAccessibilityData.Series
     {
@@ -912,12 +917,12 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
             var points = Data.Select((d, i) =>
             {
                 var value = ValueAccessor(d);
-                var label = LabelAccessor?.Invoke(d) ?? _labelName?.Invoke(d) ?? $"Slice {i + 1}";
+                var label = LabelAccessor?.Invoke(d) ?? _labelName?.Invoke(d) ?? Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartPieSliceName, ("index", (i + 1).ToString()));
                 string? customLabel = _dataLabel?.Invoke(d, i);
                 return new ChartPointDescriptor(label, value, customLabel);
             }).ToArray();
 
-            var seriesName = _seriesNames?.Length > 0 ? _seriesNames[0] : "Slices";
+            var seriesName = _seriesNames?.Length > 0 ? _seriesNames[0] : Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPieSeriesName);
             return [new ChartSeriesDescriptor(seriesName, points)];
         }
     }

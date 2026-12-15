@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using WinUI = Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Reactor.Localization;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Microsoft.UI.Reactor.Core;
@@ -35,7 +36,7 @@ internal static class ErrorFallback
     {
         var header = new TextBlock
         {
-            Text = $"Render error: {ex.GetType().Name}: {ex.Message}",
+            Text = DetailHeader(ex),
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             FontSize = 14,
             Foreground = new SolidColorBrush(HeaderRed),
@@ -81,7 +82,7 @@ internal static class ErrorFallback
     /// </summary>
     public static Element BuildElement(Exception ex) =>
         ScrollViewer(
-            TextBlock($"⚠ Render error: {ex.GetType().Name}: {ex.Message}\n\n{ex}") with
+            TextBlock($"⚠ {DetailHeader(ex)}\n\n{ex}") with
             {
                 TextWrapping = TextWrapping.Wrap,
                 IsTextSelectionEnabled = true,
@@ -95,15 +96,24 @@ internal static class ErrorFallback
     /// </summary>
     internal const string SafeMessage = "Something went wrong.";
 
+    /// <summary><see cref="SafeMessage"/>, or the app's translation of it (<see cref="ReactorStringKeys.ErrorFallbackSafeMessage"/>).</summary>
+    internal static string LocalizedSafeMessage => ReactorStrings.Get(ReactorStringKeys.ErrorFallbackSafeMessage);
+
+    /// <summary>"Render error: {type}: {message}", or the app's translation (<see cref="ReactorStringKeys.ErrorFallbackDetailHeader"/>).</summary>
+    private static string DetailHeader(Exception ex) => ReactorStrings.Format(
+        ReactorStringKeys.ErrorFallbackDetailHeader,
+        ("type", ex.GetType().Name),
+        ("message", ex.Message));
+
     /// <summary>In-tree placeholder with no exception detail. See <see cref="SafeMessage"/>.</summary>
     public static Element BuildSafeElement(Exception _) =>
-        TextBlock(SafeMessage) with { TextWrapping = TextWrapping.Wrap };
+        TextBlock(LocalizedSafeMessage) with { TextWrapping = TextWrapping.Wrap };
 
     /// <summary>Host-level panel with no exception detail. See <see cref="SafeMessage"/>.</summary>
     public static UIElement BuildSafePanel() =>
         new WinUI.Border
         {
             Padding = new Thickness(16),
-            Child = new TextBlock { Text = SafeMessage, TextWrapping = TextWrapping.Wrap },
+            Child = new TextBlock { Text = LocalizedSafeMessage, TextWrapping = TextWrapping.Wrap },
         };
 }

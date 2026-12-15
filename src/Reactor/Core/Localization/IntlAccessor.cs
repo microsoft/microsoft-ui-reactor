@@ -358,6 +358,32 @@ public sealed class IntlAccessor
         return null;
     }
 
+    /// <summary>
+    /// Raw lookup for <see cref="ReactorStrings"/>: the current locale, then the default locale.
+    /// Unlike <see cref="ResolvePattern"/> it raises no missing-key event, because most apps
+    /// override few or none of Reactor's built-in strings, and a provider failure is logged and
+    /// treated as missing so it can never take down the render.
+    /// </summary>
+    internal string? TryGetBuiltInString(string ns, string key)
+    {
+        try
+        {
+            var value = _resourceProvider.GetString(Locale, ns, key);
+            if (value is null && !string.Equals(Locale, _defaultLocale, StringComparison.OrdinalIgnoreCase))
+                value = _resourceProvider.GetString(_defaultLocale, ns, key);
+            return value;
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.SwallowedError(LogCategory.Intl, $"ReactorStrings[{ns}.{key}]", ex);
+            return null;
+        }
+    }
+
+    /// <summary>Pseudo-localizes <paramref name="text"/> when this accessor does.</summary>
+    internal string ApplyPseudoLocalization(string text)
+        => _pseudoLocalize ? PseudoLocalizer.Transform(text) : text;
+
     // Null-valued tuples are skipped so the formatter sees a "missing"
     // placeholder rather than receiving a null arg — preserves the behavior
     // of the prior reflection path, which dropped null-valued properties.
@@ -379,7 +405,7 @@ public sealed class IntlAccessor
     /// formatted output. TASK-052: hostile patterns + arg values would
     /// otherwise reorder rendered UI to spoof file extensions / homoglyphs.
     /// </summary>
-    private static string SanitizeBidi(string text)
+    internal static string SanitizeBidi(string text)
     {
         if (string.IsNullOrEmpty(text)) return text;
         bool needsScrub = false;
