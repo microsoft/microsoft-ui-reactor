@@ -64,6 +64,11 @@ commands, exit-code suppression and dynamic project selectors do not establish
 coverage. Keep test commands in separate steps so a later command cannot hide a
 failure.
 
+On failure, the gate also lists rejected test-like steps with workflow/job/step,
+the target when parsed, the rejection reason and the original command. Unparsed
+targets are marked unresolved. A command mention is diagnostic context only and
+never establishes coverage; ordinary build and `uses:` steps add no diagnostics.
+
 This is a structural wiring check. Job/step `if` expressions and `needs`
 dependencies are left to GitHub Actions; reformatting or changing a condition
 does not change whether its test command is registered. Jobs and steps must not

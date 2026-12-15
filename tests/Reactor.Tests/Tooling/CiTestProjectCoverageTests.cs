@@ -13,11 +13,14 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
         var projects = CiTestProjectCoverage.TestProjects(root);
         Assert.NotEmpty(projects);
         output.WriteLine($"Discovered {projects.Length} test projects:\n{string.Join("\n", projects)}");
-        var unwired = CiTestProjectCoverage.UnwiredProjects(root, projects);
+        var rejected = new List<string>();
+        var unwired = CiTestProjectCoverage.UnwiredProjects(root, projects, rejected);
         Assert.True(unwired.Length == 0,
             $"Test projects without a supported PR CI test entry:\n{string.Join("\n", unwired)}\n"
             + "Add a direct single-command dotnet test step in a PR workflow (see TESTING.md). "
-            + "This structural check does not evaluate if/needs; confirm execution and test counts in CI.");
+            + "This structural check does not evaluate if/needs; confirm execution and test counts in CI.\n"
+            + (rejected.Count == 0 ? "No rejected test entries were found."
+                : "Rejected test entries:\n" + string.Join("\n", rejected)));
     }
 
     [Theory]
@@ -105,6 +108,121 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
         using var repo = ProofRepository();
         repo.Workflow(command);
         Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired());
+    }
+
+    [Theory]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --parallel", "option '--parallel' is not supported")]
+    [InlineData("dotnet test --unsupported tests/Proof/Proof.csproj", "option '--unsupported' is not supported")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --list-tests", "discovery-only")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --help", "help-only")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --filter", "requires a value")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --project Other.csproj", "multiple project/solution selectors")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj `", "unfinished command line continuation")]
+    [InlineData("dotnet test \"$env:TEST_ROOT/tests/Proof/Proof.csproj\"", "selector is dynamic")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --ignore-exit-code 8", "exit-code suppression")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj\nexit 0", "multiple commands")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj; exit 0", "shell syntax")]
+    [InlineData("Write-Host 'dotnet test tests/Proof/Proof.csproj'", "direct dotnet test")]
+    public void Rejected_test_commands_report_context_project_and_reason(string command, string reason)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow(command);
+        var rejected = new List<string>();
+        Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
+        var diagnostic = Assert.Single(rejected);
+        Assert.Contains(".github/workflows/ci.yml / test / dotnet test tests/Proof/Proof.csproj", diagnostic, StringComparison.Ordinal);
+        Assert.Contains("tests/Proof/Proof.csproj", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(reason, diagnostic, StringComparison.Ordinal);
+        Assert.Contains(command.ReplaceLineEndings(" ").Trim(), diagnostic, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("workflow_dispatch", "", "", ".", "unrestricted pull_request trigger")]
+    [InlineData("pull_request", "continue-on-error: true", "", ".", "job continue-on-error")]
+    [InlineData("pull_request", "", "continue-on-error: true", ".", "step continue-on-error")]
+    [InlineData("pull_request", "", "", "$env:TEST_ROOT", "working-directory is dynamic")]
+    public void Rejected_step_settings_report_the_project_and_reason(string trigger, string jobOption, string stepOption, string directory, string reason)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", trigger, directory, stepOption, jobOption);
+        var rejected = new List<string>();
+        Assert.Single(repo.Unwired(rejected));
+        var diagnostic = Assert.Single(rejected);
+        Assert.Contains("tests/Proof/Proof.csproj", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(reason, diagnostic, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("missing.csproj", "does not exist")]
+    [InlineData("empty", "contains 0 project/solution files")]
+    [InlineData("ambiguous", "contains 2 project/solution files")]
+    [InlineData("readme.md", "must be a .csproj or .slnx file")]
+    public void Rejected_targets_explain_missing_or_ambiguous_paths(string target, string reason)
+    {
+        using var repo = ProofRepository();
+        repo.Write("empty/readme.md", "empty directory");
+        repo.Write("ambiguous/One.csproj", "<Project />");
+        repo.Write("ambiguous/Two.csproj", "<Project />");
+        repo.Write("readme.md", "not a test target");
+        repo.Workflow($"dotnet test {target}");
+        var rejected = new List<string>();
+        Assert.Single(repo.Unwired(rejected));
+        var diagnostic = Assert.Single(rejected);
+        Assert.Contains(target, diagnostic, StringComparison.Ordinal);
+        Assert.Contains(reason, diagnostic, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Unparsed_targets_use_the_original_command_without_guessing_a_project()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test --unsupported tests/Proof/Proof.csproj");
+        var rejected = new List<string>();
+        Assert.Single(repo.Unwired(rejected));
+        Assert.Contains("target: <unresolved>", Assert.Single(rejected), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejection_diagnostics_use_the_step_number_when_no_name_or_id_exists()
+    {
+        using var repo = ProofRepository();
+        repo.Write(".github/workflows/ci.yml", """
+            on: pull_request
+            jobs:
+              unit-tests:
+                runs-on: windows-latest
+                steps:
+                  - uses: actions/checkout@main
+                  - run: dotnet test tests/Proof/Proof.csproj --list-tests
+            """);
+        var rejected = new List<string>();
+        Assert.Single(repo.Unwired(rejected));
+        Assert.Contains("unit-tests / step 2", Assert.Single(rejected), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("dotnet build tests/Proof/Proof.csproj")]
+    [InlineData("dotnet build tests/Proof/Proof.csproj\n# dotnet test tests/Proof/Proof.csproj")]
+    [InlineData("# dotnet test tests/Proof/Proof.csproj")]
+    public void Missing_entries_do_not_report_ordinary_build_steps_as_rejected_tests(string command)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow(command);
+        var rejected = new List<string>();
+        Assert.Single(repo.Unwired(rejected));
+        Assert.Empty(rejected);
+    }
+
+    [Fact]
+    public void Rejected_steps_do_not_override_another_supported_test_entry()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj --list-tests");
+        var workflow = File.ReadAllText(Path.Join(repo.Root, ".github/workflows/ci.yml"));
+        repo.Write(".github/workflows/valid.yml", workflow.Replace(" --list-tests", "", StringComparison.Ordinal));
+        var rejected = new List<string>();
+        Assert.Empty(repo.Unwired(rejected));
+        Assert.Single(rejected);
     }
 
     [Theory]
@@ -376,8 +494,8 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
                           {command.Replace("\n", "\n          ", StringComparison.Ordinal)}
                 """);
 
-        internal string[] Unwired() => CiTestProjectCoverage.UnwiredProjects(Root,
-            CheckWiringOnly ? _declaredProjects : CiTestProjectCoverage.TestProjects(Root));
+        internal string[] Unwired(ICollection<string>? rejectedSteps = null) => CiTestProjectCoverage.UnwiredProjects(Root,
+            CheckWiringOnly ? _declaredProjects : CiTestProjectCoverage.TestProjects(Root), rejectedSteps);
 
         public void Dispose()
         {

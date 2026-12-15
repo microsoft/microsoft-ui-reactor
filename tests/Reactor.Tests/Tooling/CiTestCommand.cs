@@ -19,23 +19,39 @@ internal static class CiTestCommand
         "--no-build", "--no-restore", "--no-banner", "--report-trx", "--hangdump", "--no-ansi",
     };
 
-    internal static bool TryGetTarget(string run, out string target)
+    internal static bool TryGetTarget(string run, out string target, out string reason)
     {
-        target = ".";
+        target = "";
+        reason = "";
         var command = new StringBuilder();
         var continued = false;
         foreach (var line in run.Split('\n'))
         {
             var text = line.Trim();
             if (text.Length == 0 || text.StartsWith('#')) continue;
-            // Multiple commands can mask dotnet's exit code in pwsh. Only an
-            // explicit line continuation belongs to the same invocation.
-            if (command.Length != 0 && !continued) return false;
+            if (command.Length != 0 && !continued)
+            {
+                reason = "multiple commands can hide the test exit code";
+                return false;
+            }
             continued = text.EndsWith('`') || text.EndsWith('\\');
             command.Append(continued ? text[..^1] : text).Append(' ');
         }
-        if (continued || !TryTokenize(command.ToString().Trim(), out var tokens)) return false;
-        if (tokens.Count < 2 || tokens[0] != "dotnet" || tokens[1] != "test") return false;
+        if (continued)
+        {
+            reason = "unfinished command line continuation";
+            return false;
+        }
+        if (!TryTokenize(command.ToString().Trim(), out var tokens))
+        {
+            reason = "unsupported shell syntax or unmatched quoting";
+            return false;
+        }
+        if (tokens.Count < 2 || tokens[0] != "dotnet" || tokens[1] != "test")
+        {
+            reason = "expected a direct dotnet test invocation";
+            return false;
+        }
         string? selector = null;
         for (var i = 2; i < tokens.Count; i++)
         {
@@ -46,23 +62,45 @@ internal static class CiTestCommand
             if (ValueOptions.Contains(option))
             {
                 var value = equals >= 0 ? token[(equals + 1)..] : ++i < tokens.Count ? tokens[i] : "";
-                if (value.Length == 0 || value.StartsWith('-')) return false;
-                if (option is "--project" or "--solution")
+                if (value.Length == 0 || value.StartsWith('-'))
                 {
-                    if (selector is not null) return false;
-                    selector = value;
+                    reason = $"option '{option}' requires a value";
+                    return false;
                 }
+                if (option is not ("--project" or "--solution")) continue;
+                if (selector is not null)
+                {
+                    reason = "multiple project/solution selectors are not supported";
+                    return false;
+                }
+                selector = target = value;
             }
             else if (Switches.Contains(token)) continue;
-            else if (token.StartsWith('-')) return false; // includes discovery/help and exit-code suppression
+            else if (token.StartsWith('-'))
+            {
+                reason = option switch
+                {
+                    "--list-tests" => "discovery-only commands do not execute tests",
+                    "--help" or "-h" => "help-only commands do not execute tests",
+                    "--ignore-exit-code" => "exit-code suppression is not accepted",
+                    _ => $"option '{option}' is not supported by this wiring check",
+                };
+                return false;
+            }
             else
             {
-                if (selector is not null) return false;
-                selector = token;
+                if (selector is not null)
+                {
+                    reason = "multiple project/solution selectors are not supported";
+                    return false;
+                }
+                selector = target = token;
             }
         }
         target = selector ?? ".";
-        return !target.Contains('$'); // matrix/env paths require an explicit, reviewable execution contract
+        if (!target.Contains('$')) return true;
+        reason = "project/solution selector is dynamic";
+        return false;
     }
 
     private static bool TryTokenize(string text, out List<string> tokens)

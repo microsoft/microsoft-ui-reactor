@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
@@ -41,13 +42,13 @@ internal static class CiTestProjectCoverage
         return tests.Select(path => Relative(root, path)).Order(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    internal static string[] UnwiredProjects(string root, IEnumerable<string> projects)
+    internal static string[] UnwiredProjects(string root, IEnumerable<string> projects, ICollection<string>? rejectedSteps = null)
     {
-        var covered = CoveredProjects(root);
+        var covered = CoveredProjects(root, rejectedSteps);
         return projects.Where(project => !covered.Contains(project)).ToArray();
     }
 
-    private static HashSet<string> CoveredProjects(string root)
+    private static HashSet<string> CoveredProjects(string root, ICollection<string>? rejectedSteps)
     {
         var covered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in Directory.EnumerateFiles(Path.Join(root, ".github", "workflows"))
@@ -57,35 +58,56 @@ internal static class CiTestProjectCoverage
             using var reader = File.OpenText(file);
             stream.Load(reader);
             var workflow = (YamlMappingNode)stream.Documents.Single().RootNode;
-            if (!HasPullRequestTrigger(workflow)) continue;
+            var supportsPR = HasPullRequestTrigger(workflow);
             var jobs = (YamlMappingNode)workflow["jobs"];
-            foreach (var job in jobs.Children.Values.OfType<YamlMappingNode>())
+            foreach (var entry in jobs.Children)
             {
-                // Registration is independent of job/step if expressions and the needs graph.
-                if (IgnoresFailures(job) || !job.Children.TryGetValue("steps", out var steps)) continue;
+                if (entry.Value is not YamlMappingNode job || !job.Children.TryGetValue("steps", out var steps)) continue;
+                var stepNumber = 0;
                 foreach (var step in ((YamlSequenceNode)steps).Children.OfType<YamlMappingNode>())
                 {
-                    if (IgnoresFailures(step) || Scalar(step, "run") is not { } run
-                        || !CiTestCommand.TryGetTarget(run, out var argument)) continue;
+                    stepNumber++;
+                    if (Scalar(step, "run") is not { } run) continue;
+                    var parsed = CiTestCommand.TryGetTarget(run, out var argument, out var reason);
+                    // Mentions only select diagnostic candidates; they never establish coverage.
+                    if (!parsed)
+                    {
+                        var candidateText = string.Join(" ", run.Split('\n').Select(line => line.Trim())
+                            .Where(line => !line.StartsWith('#')).Select(line => line.TrimEnd('`', '\\')));
+                        if (!Regex.IsMatch(candidateText, @"\bdotnet\s+test\b", RegexOptions.IgnoreCase)) continue;
+                    }
+                    var context = $"{Relative(root, file)} / {entry.Key} / {Scalar(step, "name") ?? Scalar(step, "id") ?? $"step {stepNumber}"}";
+                    void Reject(string rejection) => rejectedSteps?.Add(
+                        $"{context}: {rejection}\n  target: {(argument.Length == 0 ? "<unresolved>" : argument)}\n  command: {run.ReplaceLineEndings(" ").Trim()}");
+                    if (!parsed) { Reject(reason); continue; }
+                    if (!supportsPR) { Reject("workflow has no unrestricted pull_request trigger"); continue; }
+                    // Registration remains independent of job/step if expressions and needs.
+                    if (IgnoresFailures(job)) { Reject("job continue-on-error must be absent or false"); continue; }
+                    if (IgnoresFailures(step)) { Reject("step continue-on-error must be absent or false"); continue; }
                     var cwd = Scalar(step, "working-directory") ?? DefaultDirectory(job) ?? DefaultDirectory(workflow) ?? ".";
-                    if (cwd.Contains('$')) continue;
+                    if (cwd.Contains('$')) { Reject($"working-directory is dynamic: {cwd}"); continue; }
                     var directory = FullPath(root, cwd);
                     var target = FullPath(directory, argument);
                     if (Directory.Exists(target))
                     {
                         var candidates = Directory.EnumerateFiles(target)
                             .Where(path => Path.GetExtension(path) is ".csproj" or ".slnx").ToArray();
-                        if (candidates.Length != 1) continue;
+                        if (candidates.Length != 1)
+                        {
+                            Reject($"directory target contains {candidates.Length} project/solution files; expected exactly one");
+                            continue;
+                        }
                         target = candidates[0];
                     }
-                    if (!File.Exists(target)) continue;
+                    if (!File.Exists(target)) { Reject($"test target does not exist: {Relative(root, target)}"); continue; }
                     if (Path.GetExtension(target) == ".csproj") covered.Add(Relative(root, target));
-                    if (Path.GetExtension(target) == ".slnx")
+                    else if (Path.GetExtension(target) == ".slnx")
                     {
                         foreach (var project in XDocument.Load(target).Descendants("Project"))
                             if ((string?)project.Attribute("Path") is { } path)
                                 covered.Add(Relative(root, FullPath(Path.GetDirectoryName(target)!, path)));
                     }
+                    else Reject("test target must be a .csproj or .slnx file");
                 }
             }
         }
