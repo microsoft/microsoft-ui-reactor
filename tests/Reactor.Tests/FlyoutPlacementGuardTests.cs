@@ -161,8 +161,8 @@ public class FlyoutPlacementGuardTests
     [Fact]
     public void Scanner_Reads_The_Whole_Core_Library()
     {
-        // Anti-vacuity: if the file walk silently found nothing (wrong root, renamed
-        // folder) the bypass test would also pass unconditionally.
+        // Guard the source walk used by the positive routing inventory:
+        // a narrowed scan could miss unlisted FlyoutPlacement.Apply call sites.
         Assert.True(
             CoreSourceFiles().Count > 100,
             "Expected to scan the whole src/Reactor tree; the source walk found too few files.");
