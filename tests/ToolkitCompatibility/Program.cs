@@ -369,8 +369,17 @@ internal sealed class CompatibilityRoot : Component
     private static void CheckType(FrameworkElement control, string name)
     {
         Program.Results.Note($"realized-type={control.GetType().FullName}");
-        Program.Check(control.GetType().FullName == $"CommunityToolkit.WinUI.Controls.{name}",
+        Program.Check(ToolkitType(control)?.FullName == $"CommunityToolkit.WinUI.Controls.{name}",
             $"Expected actual Toolkit {name}; realized {control.GetType().FullName}.");
+    }
+
+    // The sample mounts its own SettingsCard subclass (for the UI Automation Invoke pattern), so
+    // a realized control is the Toolkit control it is, or derives from.
+    internal static Type? ToolkitType(object control)
+    {
+        var type = control.GetType();
+        while (type is not null && type.Namespace != "CommunityToolkit.WinUI.Controls") type = type.BaseType;
+        return type;
     }
 
     private static void CheckEnvironment()

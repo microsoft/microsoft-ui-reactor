@@ -37,7 +37,9 @@ public static class FormFieldDsl
 {
     /// <summary>
     /// Wraps a form control with a label, required indicator, and description/error area.
+    /// The label also becomes the control's accessible name.
     /// </summary>
+    [Microsoft.UI.Reactor.Wrappers.NamesContentFrom("label")]
     public static FormFieldElement FormField(
         Element content,
         string? label = null,
