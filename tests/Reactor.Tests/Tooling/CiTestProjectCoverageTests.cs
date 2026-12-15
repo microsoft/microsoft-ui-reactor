@@ -5,6 +5,28 @@ namespace Microsoft.UI.Reactor.Tests.Tooling;
 
 public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
 {
+    // An explicit minimum for the real repository, independent of discovery.
+    // Additional test projects are discovered and checked without changing this list.
+    private static readonly string[] KnownTestProjects =
+    [
+        "src/vs-reactor/Tests/Reactor.VsExtension.SdkTests/Reactor.VsExtension.SdkTests.csproj",
+        "src/vs-reactor/Tests/Reactor.VsExtension.Tests/Reactor.VsExtension.Tests.csproj",
+        "tests/aot_trim_proof/Reactor.AotHelloWorld.Advanced.Positive.TrimAssertions/Reactor.AotHelloWorld.Advanced.Positive.TrimAssertions.csproj",
+        "tests/aot_trim_proof/Reactor.AotHelloWorld.Advanced.TrimAssertions/Reactor.AotHelloWorld.Advanced.TrimAssertions.csproj",
+        "tests/aot_trim_proof/Reactor.AotHelloWorld.TrimAssertions/Reactor.AotHelloWorld.TrimAssertions.csproj",
+        "tests/external_proof/Reactor.External.TestControl.Tests/Reactor.External.TestControl.Tests.csproj",
+        "tests/Reactor.Advanced.Tests/Reactor.Advanced.Tests.csproj",
+        "tests/Reactor.AppTests/Reactor.AppTests.csproj",
+        "tests/Reactor.Compile.Analyzer.Tests/Reactor.Compile.Analyzer.Tests.csproj",
+        "tests/Reactor.DocPipeline.Tests/Reactor.DocPipeline.Tests.csproj",
+        "tests/Reactor.IntegrationTests/Reactor.IntegrationTests.csproj",
+        "tests/Reactor.PackagedTests/Reactor.PackagedTests.csproj",
+        "tests/Reactor.SelfTests/Reactor.SelfTests.csproj",
+        "tests/Reactor.SourceMap.Tests/Reactor.SourceMap.Tests.csproj",
+        "tests/Reactor.Tests/Reactor.Tests.csproj",
+        "tests/ToolkitCompatibility.HeadlessTests/ToolkitCompatibility.HeadlessTests.csproj",
+    ];
+
     // Repository-relative csproj path -> why the suite intentionally has no PR CI entry.
     // Keep IsTestProject declared; an entry becomes invalid once PR wiring is added.
     private static readonly Dictionary<string, string> PrTestExemptions = new(StringComparer.OrdinalIgnoreCase)
@@ -17,8 +39,11 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
         var root = RepoRootFinder.FindRepoRoot();
         Assert.NotNull(root);
         var projects = CiTestProjectCoverage.TestProjects(root);
-        Assert.NotEmpty(projects);
         output.WriteLine($"Discovered {projects.Length} test projects:\n{string.Join("\n", projects)}");
+        var missingKnown = KnownTestProjects.Except(projects, StringComparer.OrdinalIgnoreCase).ToArray();
+        Assert.True(missingKnown.Length == 0,
+            $"Test project discovery dropped known suites:\n{string.Join("\n", missingKnown)}\n"
+            + "Update the minimum inventory only for intentional project renames or removals; keep it independent of discovery.");
         output.WriteLine($"PR test exemptions: {PrTestExemptions.Count}");
         var rejected = new List<string>();
         var unwired = CiTestProjectCoverage.UnwiredProjects(root, projects, rejected, PrTestExemptions);

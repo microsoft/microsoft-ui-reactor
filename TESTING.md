@@ -54,6 +54,13 @@ imports and SDK defaults are not evaluated. Projects using shared framework refs
 or generated tests must still declare `IsTestProject` locally. Malformed project
 XML fails the check instead of silently dropping a project.
 
+The real-repository gate also requires discovery to include every path in the
+explicit `KnownTestProjects` minimum inventory, before applying exemptions. It
+lists missing known suites instead of relying on a non-empty result or a fixed
+project count. Additional discovered projects receive the same wiring checks.
+Update baseline paths for intentional project renames/removals; keep this
+minimum independent of the discovery result.
+
 Each suite must have a direct, single-command `dotnet test` step in an unrestricted
 PR workflow. Path, branch and event-type restrictions do not establish coverage
 under this contract; use an unrestricted entry or extend the check explicitly.
