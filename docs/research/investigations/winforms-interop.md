@@ -497,6 +497,7 @@ For complex WinForms controls where airspace is unacceptable, use a **separate W
 
 ```csharp
 var (winFormsOpen, setWinFormsOpen) = UseState(false);
+var window = UseWindow();
 
 UseEffect(() =>
 {
@@ -506,7 +507,7 @@ UseEffect(() =>
         form.Controls.Add(new PropertyGrid { Dock = DockStyle.Fill, SelectedObject = myObj });
 
         // Position next to WinUI window
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(ReactorApp.ActiveHost!.Window);
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window!.NativeWindow);
         // ... position logic ...
 
         form.Show();

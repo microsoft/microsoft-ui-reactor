@@ -366,7 +366,7 @@ need this — it's bounded by window lifetime.
   resolves the scope and restores a compatible cached value at hook entry;
   `PersistedHookState<T>.SaveToCache` saves the latest value on unmount.
 - [`WindowPersistedScope.TryGet<T>`](../../src/Reactor/Core/WindowPersistedScope.cs)
-  and [`ApplicationPersistedScope.TryGet<T>`](../../src/Reactor/Core/PersistedStateCache.cs)
+  and [`ApplicationPersistedScope.TryGet<T>`](../../src/Reactor/Core/ApplicationPersistedScope.cs)
   keep their non-null public lookup behavior. Their internal `TryGetValue` methods
   also expose stored nulls for hook restoration.
 - `src/Reactor.Analyzers` — new `REACTOR_PERSIST_001`.
