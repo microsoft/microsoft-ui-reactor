@@ -512,6 +512,22 @@ Conventions for contributors:
 
 ### Removed
 
+- **`ReactorFeatureFlags.FocusRevalidation` is removed, so `ResourceOptions.RefetchOnWindowFocus =
+  true` no longer needs a second switch (spec 020 §15 Q1, issue #1819).** The window-focus refetch
+  used to need both the per-resource option and this global flag, but the guides and skills only
+  taught the option, and following them gave no refetch and no warning. The option still defaults
+  to `false`, so the feature stays opt-in. A resource that sets it now refetches when any
+  `ReactorHost` window is activated and the entry is past `StaleTime`, at most once per
+  `FocusRevalidationService.ThrottleWindow` (30 seconds by default, shared by every host). This
+  covers resources on the default `QueryCache`. A host also stops sweeping once disposed, and
+  `FocusRevalidationService.OnWindowActivated` is now public so an app hosting Reactor in a
+  `ReactorHostControl` can forward its own window's `Activated` event to it. **Migration:** delete
+  any `ReactorFeatureFlags.FocusRevalidation = true` line. If you set `RefetchOnWindowFocus = true`
+  without the flag and don't want the refetch, drop the option. To sweep on your own schedule
+  instead, provide your own `FocusRevalidationService` through `AppContexts.FocusRevalidation` at
+  the root of each host (every `ReactorWindow` and `ReactorHostControl`) and call `RevalidateNow()`
+  yourself, since hosts only sweep the default one.
+
 - **`ModifiedElement` is removed (issue #1819).** It was a wrapper record kept for code written
   before modifiers were stored on the element, and nothing in Reactor has produced it since
   before the first preview. The fluent modifiers (`.Margin()`, `.Background()`, `.OnMount()` and

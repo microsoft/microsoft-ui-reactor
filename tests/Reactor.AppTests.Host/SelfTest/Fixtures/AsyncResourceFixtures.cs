@@ -380,6 +380,157 @@ internal static class AsyncResourceFixtures
 
     internal sealed record FocusChildProps(QueryCache Cache);
 
+    // ════════════════════════════════════════════════════════════════════
+    //  FocusRevalidateOnWindowActivation — the ReactorHost path. A resource
+    //  on the default cache with RefetchOnWindowFocus refetches when its
+    //  host's window is activated, not when it's deactivated, the sweep is
+    //  still throttled, and a disposed host stops sweeping.
+    // ════════════════════════════════════════════════════════════════════
+
+    internal class FocusRevalidateOnWindowActivation(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var service = AppContexts.FocusRevalidation.DefaultValue!;
+            var cache = AppContexts.QueryCache.DefaultValue;
+            var savedThrottle = service.ThrottleWindow;
+            var key = $"focus/activation/{Guid.NewGuid():N}";
+            var rawKey = $"focus/activation-raw/{Guid.NewGuid():N}";
+            var probe = new ActivationFocusProbe();
+
+            var window = new Microsoft.UI.Xaml.Window { Title = "Focus revalidation target" };
+            var other = new Microsoft.UI.Xaml.Window { Title = "Focus revalidation other" };
+            int activations = 0, deactivations = 0, otherActivations = 0;
+            window.Activated += (_, a) =>
+            {
+                if (a.WindowActivationState == Microsoft.UI.Xaml.WindowActivationState.Deactivated) deactivations++;
+                else activations++;
+            };
+            other.Activated += (_, a) =>
+            {
+                if (a.WindowActivationState != Microsoft.UI.Xaml.WindowActivationState.Deactivated) otherActivations++;
+            };
+            using var host = new Hosting.ReactorHost(window);
+            try
+            {
+                // Zero throttle so every activation in this fixture sweeps. The harness
+                // window stays inactive throughout, so only `window`'s hosts sweep.
+                service.ThrottleWindow = TimeSpan.Zero;
+                host.Mount(_ => Factories.Component<ActivationFocusChild, ActivationFocusChildProps>(
+                    new ActivationFocusChildProps(key, probe)));
+                window.Activate();
+                if (!await Harness.WaitForWithin(() => activations > 0 && IsForeground(window), 5000))
+                {
+                    // Only possible while this process holds the foreground (an interactive run).
+                    H.Skip("FocusRevalidateActivation", "this process can't take the foreground here, so its windows aren't really activated");
+                    return;
+                }
+                H.Check($"FocusRevalidateActivation_InitialDataRendered (text={probe.Text})",
+                    await Harness.WaitForWithin(
+                        () => probe.Text.StartsWith("data:", StringComparison.Ordinal), 5000));
+
+                // Let any sweep from that first activation finish refetching.
+                await Settle();
+
+                // Leaving the window doesn't sweep.
+                int before = probe.Fetches;
+                if (!await Reactivate(other, () => otherActivations, () => deactivations, "other")) return;
+                await Settle();
+                H.Check($"FocusRevalidateActivation_DeactivationDoesNotRefetch (before={before}, now={probe.Fetches})",
+                    probe.Fetches == before);
+
+                // Coming back does, and the new value renders.
+                if (!await Reactivate(window, () => activations, null, "target")) return;
+                bool cachedAfterSweep = cache.TryGet<string>(key, out _);
+                bool refetched = await Harness.WaitForWithin(
+                    () => probe.Text == $"data: v{before + 1}", 5000);
+                H.Check($"FocusRevalidateActivation_ActivationRefetches (before={before}, now={probe.Fetches}, text={probe.Text}, cachedAfterSweep={cachedAfterSweep}, enrolled={service.EnrolledCount})",
+                    refetched && probe.Fetches == before + 1);
+
+                // The throttle still applies to the host's sweep.
+                service.ThrottleWindow = TimeSpan.FromHours(1);
+                before = probe.Fetches;
+                if (!await Reactivate(other, () => otherActivations, () => deactivations, "other")) return;
+                if (!await Reactivate(window, () => activations, null, "target")) return;
+                await Settle();
+                H.Check($"FocusRevalidateActivation_Throttled (before={before}, now={probe.Fetches})",
+                    probe.Fetches == before);
+
+                // A disposed host no longer sweeps on its window's activation.
+                host.Dispose();
+                service.ThrottleWindow = TimeSpan.Zero;
+                cache.Set(rawKey, 1, TimeSpan.Zero, TimeSpan.FromMinutes(5));
+                service.Enroll(rawKey);
+                if (!await Reactivate(other, () => otherActivations, () => deactivations, "other")) return;
+                if (!await Reactivate(window, () => activations, null, "target")) return;
+                H.Check("FocusRevalidateActivation_DisposedHostStopsSweeping", cache.TryGet<int>(rawKey, out _));
+            }
+            finally
+            {
+                service.Unenroll(rawKey);
+                cache.Invalidate(rawKey);
+                service.ThrottleWindow = savedThrottle;
+                window.Close();
+                other.Close();
+                H.Window.Activate();
+                await Harness.Render();
+            }
+
+            // This host isn't one the harness drains, so wait on it directly.
+            async Task Settle()
+            {
+                await host.WaitForIdleAsync();
+                await Harness.Render();
+                await host.WaitForIdleAsync();
+            }
+
+            // Activates `target` and waits until it's the foreground window and has raised
+            // Activated (and the previous window's deactivation, when given). Skips the rest
+            // of the fixture when the session can't move the foreground.
+            async Task<bool> Reactivate(Microsoft.UI.Xaml.Window target, Func<int> activated, Func<int>? deactivated, string name)
+            {
+                int a = activated(), d = deactivated?.Invoke() ?? 0;
+                target.Activate();
+                if (await Harness.WaitForWithin(() => IsForeground(target) && activated() > a
+                    && (deactivated is null || deactivated() > d), 5000))
+                    return true;
+                H.Skip("FocusRevalidateActivation", $"the {name} window didn't become the foreground window");
+                return false;
+            }
+
+            static bool IsForeground(Microsoft.UI.Xaml.Window w)
+                => ForegroundWindow.Get() == WinRT.Interop.WindowNative.GetWindowHandle(w);
+        }
+    }
+
+    internal sealed class ActivationFocusProbe
+    {
+        int _fetches;
+        string _text = "";
+        public int Fetches => Volatile.Read(ref _fetches);
+        public string Text => Volatile.Read(ref _text);
+        public int NextFetch() => Interlocked.Increment(ref _fetches);
+        public void Rendered(string text) => Volatile.Write(ref _text, text);
+    }
+
+    internal sealed record ActivationFocusChildProps(string CacheKey, ActivationFocusProbe Probe);
+
+    internal sealed class ActivationFocusChild : Component<ActivationFocusChildProps>
+    {
+        public override Element Render()
+        {
+            var probe = Props.Probe;
+            // The ambient default cache and focus service, the pair ReactorHost sweeps.
+            var v = UseResource(
+                _ => Task.FromResult($"v{probe.NextFetch()}"),
+                Array.Empty<object>(),
+                new ResourceOptions(CacheKey: Props.CacheKey, RefetchOnWindowFocus: true));
+            var text = Describe(v);
+            probe.Rendered(text);
+            return TextBlock(text);
+        }
+    }
+
     internal sealed class FocusChild : Component<FocusChildProps>
     {
         static int _fetches;

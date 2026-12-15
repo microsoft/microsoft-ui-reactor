@@ -378,6 +378,7 @@ Done in #1819, after porting the legacy path's client-side sort/filter fallback 
 - [x] On activation: iterate enrolled entries past `StaleTime`, fire `cache.Invalidate(key)` for each; hook's `EntryChanged` subscription drives the refetch
 - [x] Throttle: default 30s between activation-triggered refetches (`FocusRevalidationService.ThrottleWindow`)
 - [x] Feature-flag `ReactorFeatureFlags.FocusRevalidation` (default off). The service is always live so tests and explicit consumers can drive it directly; only the auto-activation hook checks the flag.
+- [x] Remove `ReactorFeatureFlags.FocusRevalidation` (#1819). Nothing set it and the guides taught `RefetchOnWindowFocus` alone, which then did nothing. The per-resource default of `false` keeps the feature opt-in, so the host now sweeps on every activation (still throttled) and unsubscribes on `Dispose`.
 
 #### Tests
 
@@ -387,6 +388,8 @@ Done in #1819, after porting the legacy path's client-side sort/filter fallback 
 - [x] Unit: idempotent enroll + unenroll semantics
 - [x] Unit: enrolled but non-stale entries are left alone; non-enrolled stale entries are left alone
 - [x] Selfhost: `AsyncResource.FocusRevalidate` — simulate a revalidation sweep; assert refetch fires and the new value renders
+- [x] Selfhost: `AsyncResource.FocusRevalidateOnWindowActivation` — the `ReactorHost` path. Activating the host's window refetches a `RefetchOnWindowFocus` resource, deactivating it doesn't, the throttle applies, and a disposed host stops sweeping
+- [x] Unit: activation sweeps, deactivation neither sweeps nor starts the throttle window (`OnWindowActivated_*`)
 
 ### 4.3 Analyzer diagnostics (§16 Phase 4)
 
