@@ -465,6 +465,7 @@
 - [Delegates](https://microsoft.github.io/microsoft-ui-reactor/main/reference/markdown/delegates): The delegate types in this category.
 - [Enums](https://microsoft.github.io/microsoft-ui-reactor/main/reference/markdown/enums): The enumerations in this category.
 - [Parser block and span details](https://microsoft.github.io/microsoft-ui-reactor/main/reference/markdown/parser-details): Details the Markdown parser passes for each block and span.
+- [MarkdownAdmonition](https://microsoft.github.io/microsoft-ui-reactor/main/reference/markdown/MarkdownAdmonition): A GitHub-style alert (> [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION]) passed to MarkdownOptions.Admonition.
 - [MarkdownLink](https://microsoft.github.io/microsoft-ui-reactor/main/reference/markdown/MarkdownLink): A Markdown link passed to MarkdownOptions.LinkBuilder.
 - [MarkdownOptions](https://microsoft.github.io/microsoft-ui-reactor/main/reference/markdown/MarkdownOptions): Options for customizing how markdown is rendered to Reactor elements. All callback properties are optional — null means use the default rendering.
 - [MarkdownTextSelection](https://microsoft.github.io/microsoft-ui-reactor/main/reference/markdown/MarkdownTextSelection): Message-bounded, opt-in semantic text selection for Markdown and custom content.

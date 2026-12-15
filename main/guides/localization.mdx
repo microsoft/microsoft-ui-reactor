@@ -260,8 +260,8 @@ Reactor renders a few strings of its own into your app: placeholder text such
 as the DataGrid's "Loading..." and "No data to display", default labels such
 as the `ContentDialog` "OK" button and the `StandardCommand` labels, the
 built-in validator messages, the neutral "Something went wrong." render-error
-text, and the names and announcements screen readers read for charts,
-PropertyGrid rows and docking. Each keeps its English text by default, and
+text, the names and announcements screen readers read for charts, PropertyGrid
+rows and docking, and the titles of `Markdown(...)` alerts. Each keeps its English text by default, and
 each has a key in `ReactorStringKeys`.
 
 To translate them, add a `Reactor.resw` to the locale folders you translate.

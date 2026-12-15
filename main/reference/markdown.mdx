@@ -16,6 +16,7 @@ These types ship in the `Microsoft.UI.Reactor.Advanced` package. Call the `Markd
 | [Delegates](/microsoft-ui-reactor/main/reference/markdown/delegates) | The delegate types in this category. |
 | [Enums](/microsoft-ui-reactor/main/reference/markdown/enums) | The enumerations in this category. |
 | [Parser block and span details](/microsoft-ui-reactor/main/reference/markdown/parser-details) | Details the Markdown parser passes for each block and span. |
+| [`MarkdownAdmonition`](/microsoft-ui-reactor/main/reference/markdown/MarkdownAdmonition) | A GitHub-style alert (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) passed to `MarkdownOptions.Admonition`. |
 | [`MarkdownLink`](/microsoft-ui-reactor/main/reference/markdown/MarkdownLink) | A Markdown link passed to `MarkdownOptions.LinkBuilder`. |
 | [`MarkdownOptions`](/microsoft-ui-reactor/main/reference/markdown/MarkdownOptions) | Options for customizing how markdown is rendered to Reactor elements. |
 | [`MarkdownTextSelection`](/microsoft-ui-reactor/main/reference/markdown/MarkdownTextSelection) | Message-bounded, opt-in semantic text selection for Markdown and custom content. |

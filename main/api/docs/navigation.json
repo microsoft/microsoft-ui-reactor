@@ -2730,6 +2730,12 @@
             },
             {
               "kind": "page",
+              "label": "MarkdownAdmonition",
+              "pageId": "filesystem:reference/21-markdown/MarkdownAdmonition.md",
+              "route": "/reference/markdown/MarkdownAdmonition"
+            },
+            {
+              "kind": "page",
               "label": "MarkdownLink",
               "pageId": "filesystem:reference/21-markdown/MarkdownLink.md",
               "route": "/reference/markdown/MarkdownLink"

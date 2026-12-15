@@ -8751,11 +8751,63 @@ target is rejected by the URI policy, the entire label stays plain text;
 a safe-looking URL in the label does not become a separate link. These
 nesting rules describe the callback path, not changes to the default renderer.
 
+### GitHub alerts [#github-alerts]
+
+The default `DialectGitHub` parser flags include `MarkdownParserFlags.Admonitions`,
+so a block quote whose first line is exactly `[!NOTE]`, `[!TIP]`,
+`[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` (case-insensitive) renders as
+a styled alert instead of a quote with literal marker text. Each type gets
+an icon, a bold title and an inline-start border colored with theme brushes,
+so it follows the app's theme. The marker must sit alone on the line that
+opens the quote. `> [!NOTE] text` or a marker on a later line stays an
+ordinary block quote. Clear the flag to keep the old quote rendering.
+
+`MarkdownOptions.Admonition` overrides the rendering. It receives a
+`MarkdownAdmonition` with the `Type`, the default `Title`, the parsed body as
+`Content`, and the `DefaultElement` Reactor would render, so an app can put
+the body in its own chrome or keep the default for some types:
+
+```csharp
+class MarkdownAlertsDemo : Component
+{
+    const string Notes = """
+        > [!NOTE]
+        > Settings sync across devices signed in to the same account.
+
+        > [!WARNING]
+        > Resetting the cache **cannot be undone**.
+        """;
+
+    public override Element Render() => VStack(16,
+        // Default rendering: themed border, icon, and title per alert type.
+        Markdown(Notes),
+        // Override: render warnings as a non-closable InfoBar around the parsed body.
+        Markdown(Notes, new MarkdownOptions
+        {
+            Admonition = alert => alert.Type == MarkdownAdmonitionType.Warning
+                ? InfoBar(alert.Title)
+                    .Severity(Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning)
+                    .IsClosable(false)
+                    .Content(alert.Content)
+                : alert.DefaultElement,
+        })
+    ).Padding(24);
+}
+```
+
+The default element doesn't add an accessible name of its own: screen readers
+read the visible title text, and the icon is hidden from UI Automation. With
+`TextSelection` on, the title is a selection surface, so copied text keeps it
+ahead of the body. Titles are built-in strings with English defaults
+(`ReactorStringKeys.MarkdownAlertNote` and siblings), so they translate the
+same way as Reactor's other strings, through `Reactor.resw` or
+`ReactorStrings.Resolver` (see the Localization guide).
+
 The trade-off vs. [WebView2](#webview2) is fidelity: `Markdown` does not
 support arbitrary HTML, embedded `<script>`, or CSS. It supports paragraphs,
 headings (h1–h6), lists (bullet, ordered, nested), inline code, fenced code
 blocks with optional language, links, images, bold, italic, strikethrough,
-blockquotes, hard line breaks, and tables. Anything beyond that — embedded
+blockquotes, GitHub alerts, hard line breaks, and tables. Anything beyond that — embedded
 videos, custom layouts, syntax-highlighted code with theming — falls back to
 WebView2 with an HTML-rendered fallback or a separate viewer.
 
@@ -23044,8 +23096,8 @@ Reactor renders a few strings of its own into your app: placeholder text such
 as the DataGrid's "Loading..." and "No data to display", default labels such
 as the `ContentDialog` "OK" button and the `StandardCommand` labels, the
 built-in validator messages, the neutral "Something went wrong." render-error
-text, and the names and announcements screen readers read for charts,
-PropertyGrid rows and docking. Each keeps its English text by default, and
+text, the names and announcements screen readers read for charts, PropertyGrid
+rows and docking, and the titles of `Markdown(...)` alerts. Each keeps its English text by default, and
 each has a key in `ReactorStringKeys`.
 
 To translate them, add a `Reactor.resw` to the locale folders you translate.
@@ -88093,6 +88145,46 @@ public const string ErrorFallbackDetailHeader = "ErrorFallback.DetailHeader"
 public const string ErrorFallbackSafeMessage = "ErrorFallback.SafeMessage"
 ```
 
+### `MarkdownAlertCaution` [#markdownalertcaution]
+
+"Caution". The title of a `> [!CAUTION]` alert in `Markdown(...)`.
+
+```csharp
+public const string MarkdownAlertCaution = "Markdown.Alert.Caution"
+```
+
+### `MarkdownAlertImportant` [#markdownalertimportant]
+
+"Important". The title of a `> [!IMPORTANT]` alert in `Markdown(...)`.
+
+```csharp
+public const string MarkdownAlertImportant = "Markdown.Alert.Important"
+```
+
+### `MarkdownAlertNote` [#markdownalertnote]
+
+"Note". The title of a `> [!NOTE]` alert in `Markdown(...)`.
+
+```csharp
+public const string MarkdownAlertNote = "Markdown.Alert.Note"
+```
+
+### `MarkdownAlertTip` [#markdownalerttip]
+
+"Tip". The title of a `> [!TIP]` alert in `Markdown(...)`.
+
+```csharp
+public const string MarkdownAlertTip = "Markdown.Alert.Tip"
+```
+
+### `MarkdownAlertWarning` [#markdownalertwarning]
+
+"Warning". The title of a `> [!WARNING]` alert in `Markdown(...)`.
+
+```csharp
+public const string MarkdownAlertWarning = "Markdown.Alert.Warning"
+```
+
 ### `PropertyGridAddItem` [#propertygridadditem]
 
 "Add \{name\} item"
@@ -88524,6 +88616,7 @@ These types ship in the `Microsoft.UI.Reactor.Advanced` package. Call the `Markd
 | [Delegates](/microsoft-ui-reactor/main/reference/markdown/delegates) | The delegate types in this category. |
 | [Enums](/microsoft-ui-reactor/main/reference/markdown/enums) | The enumerations in this category. |
 | [Parser block and span details](/microsoft-ui-reactor/main/reference/markdown/parser-details) | Details the Markdown parser passes for each block and span. |
+| [`MarkdownAdmonition`](/microsoft-ui-reactor/main/reference/markdown/MarkdownAdmonition) | A GitHub-style alert (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) passed to `MarkdownOptions.Admonition`. |
 | [`MarkdownLink`](/microsoft-ui-reactor/main/reference/markdown/MarkdownLink) | A Markdown link passed to `MarkdownOptions.LinkBuilder`. |
 | [`MarkdownOptions`](/microsoft-ui-reactor/main/reference/markdown/MarkdownOptions) | Options for customizing how markdown is rendered to Reactor elements. |
 | [`MarkdownTextSelection`](/microsoft-ui-reactor/main/reference/markdown/MarkdownTextSelection) | Message-bounded, opt-in semantic text selection for Markdown and custom content. |
@@ -88593,6 +88686,26 @@ Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/markdown
 
 **Learn more:** [Text and Media](/microsoft-ui-reactor/main/controls/text-and-media)
 
+## `MarkdownAdmonitionType` [#markdownadmonitiontype]
+
+Kind of a GitHub-style alert block ([`MarkdownBlockType.Admonition`](#values_2)).
+
+```csharp
+public enum MarkdownAdmonitionType
+```
+
+Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
+
+### Values [#values]
+
+| Name | Value | Description |
+| --- | --- | --- |
+| `Note` | `0` | `[!NOTE]` |
+| `Tip` | `1` | `[!TIP]` |
+| `Important` | `2` | `[!IMPORTANT]` |
+| `Warning` | `3` | `[!WARNING]` |
+| `Caution` | `4` | `[!CAUTION]` |
+
 ## `MarkdownAlign` [#markdownalign]
 
 Table cell alignment.
@@ -88603,7 +88716,7 @@ public enum MarkdownAlign
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Values [#values]
+### Values [#values_1]
 
 | Name | Value | Description |
 | --- | --- | --- |
@@ -88622,7 +88735,7 @@ public enum MarkdownBlockType
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Values [#values_1]
+### Values [#values_2]
 
 | Name | Value | Description |
 | --- | --- | --- |
@@ -88642,6 +88755,7 @@ Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advan
 | `Tr` | `13` | \<tr\>...\</tr\> |
 | `Th` | `14` | \<th\>...\</th\>. Detail: [`MarkdownBlockTdDetail`](/microsoft-ui-reactor/main/reference/markdown/parser-details#markdownblocktddetail). |
 | `Td` | `15` | \<td\>...\</td\>. Detail: [`MarkdownBlockTdDetail`](/microsoft-ui-reactor/main/reference/markdown/parser-details#markdownblocktddetail). |
+| `Admonition` | `16` | GitHub-style alert (`> [!NOTE]`), emitted instead of [`MarkdownBlockType.Quote`](#values_2) when [`MarkdownParserFlags.Admonitions`](#values_3) is enabled. Detail: [`MarkdownBlockAdmonitionDetail`](/microsoft-ui-reactor/main/reference/markdown/parser-details#markdownblockadmonitiondetail). |
 
 ## `MarkdownParserFlags` [#markdownparserflags]
 
@@ -88653,7 +88767,7 @@ public enum MarkdownParserFlags
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Values [#values_2]
+### Values [#values_3]
 
 | Name | Value | Description |
 | --- | --- | --- |
@@ -88673,10 +88787,11 @@ Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advan
 | `WikiLinks` | `8192` | Enable wiki links extension. |
 | `Underline` | `16384` | Enable underline extension (disables '_' for normal emphasis). |
 | `HardSoftBreaks` | `32768` | Force all soft breaks to act as hard breaks. |
+| `Admonitions` | `524288` | Enable GitHub-style alerts: a block quote whose first line is exactly `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` (case-insensitive) becomes a [`MarkdownBlockType.Admonition`](#values_2). |
 | `PermissiveAutolinks` | `1036` | All permissive autolinks. |
 | `NoHtml` | `96` | Disable all raw HTML. |
 | `DialectCommonMark` | `0` | CommonMark dialect (no extensions). |
-| `DialectGitHub` | `3852` | GitHub-flavored Markdown dialect. |
+| `DialectGitHub` | `528140` | GitHub-flavored Markdown dialect. |
 
 ## `MarkdownSpanType` [#markdownspantype]
 
@@ -88688,7 +88803,7 @@ public enum MarkdownSpanType
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Values [#values_3]
+### Values [#values_4]
 
 | Name | Value | Description |
 | --- | --- | --- |
@@ -88697,11 +88812,11 @@ Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advan
 | `A` | `2` | \<a href="xxx"\>...\</a\>. Detail: [`MarkdownSpanADetail`](/microsoft-ui-reactor/main/reference/markdown/parser-details#markdownspanadetail). |
 | `Img` | `3` | \<img src="xxx"\>...\</img\>. Detail: [`MarkdownSpanImgDetail`](/microsoft-ui-reactor/main/reference/markdown/parser-details#markdownspanimgdetail). |
 | `Code` | `4` | \<code\>...\</code\> |
-| `Del` | `5` | \<del\>...\</del\> (requires [`MarkdownParserFlags.Strikethrough`](#values_2)). |
-| `LatexMath` | `6` | Inline LaTeX math (requires [`MarkdownParserFlags.LatexMathSpans`](#values_2)). |
-| `LatexMathDisplay` | `7` | Display LaTeX math (requires [`MarkdownParserFlags.LatexMathSpans`](#values_2)). |
-| `WikiLink` | `8` | Wiki link (requires [`MarkdownParserFlags.WikiLinks`](#values_2)). |
-| `U` | `9` | \<u\>...\</u\> (requires [`MarkdownParserFlags.Underline`](#values_2)). |
+| `Del` | `5` | \<del\>...\</del\> (requires [`MarkdownParserFlags.Strikethrough`](#values_3)). |
+| `LatexMath` | `6` | Inline LaTeX math (requires [`MarkdownParserFlags.LatexMathSpans`](#values_3)). |
+| `LatexMathDisplay` | `7` | Display LaTeX math (requires [`MarkdownParserFlags.LatexMathSpans`](#values_3)). |
+| `WikiLink` | `8` | Wiki link (requires [`MarkdownParserFlags.WikiLinks`](#values_3)). |
+| `U` | `9` | \<u\>...\</u\> (requires [`MarkdownParserFlags.Underline`](#values_3)). |
 
 ## `MarkdownTextType` [#markdowntexttype]
 
@@ -88713,7 +88828,7 @@ public enum MarkdownTextType
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Values [#values_4]
+### Values [#values_5]
 
 | Name | Value | Description |
 | --- | --- | --- |
@@ -88725,6 +88840,63 @@ Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advan
 | `Code` | `5` | Text in a code block or inline code. |
 | `Html` | `6` | Raw HTML text. |
 | `LatexMath` | `7` | Text inside a LaTeX equation. |
+
+---
+
+# MarkdownAdmonition
+Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/markdown/MarkdownAdmonition
+
+A GitHub-style alert (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) passed to [`MarkdownOptions.Admonition`](/microsoft-ui-reactor/main/reference/markdown/MarkdownOptions#admonition).
+
+```csharp
+public sealed record MarkdownAdmonition
+```
+
+Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
+
+**Learn more:** [Text and Media](/microsoft-ui-reactor/main/controls/text-and-media)
+
+## Constructors [#constructors]
+
+### `MarkdownAdmonition` [#markdownadmonition_1]
+
+```csharp
+public MarkdownAdmonition()
+```
+
+## Properties [#properties]
+
+### `Content` [#content]
+
+The rendered body blocks (paragraphs, lists, code, nested quotes) without the header or border. Wrap it in custom chrome to restyle the alert.
+
+```csharp
+public required Element Content  // get, init
+```
+
+### `DefaultElement` [#defaultelement]
+
+The element Reactor renders when no override is supplied.
+
+```csharp
+public required Element DefaultElement  // get, init
+```
+
+### `Title` [#title]
+
+The title shown in the header, resolved through [`ReactorStrings`](/microsoft-ui-reactor/main/reference/localization/ReactorStrings) from the `Markdown.Alert.*` keys, so it follows the app's translations (English default, for example `"Warning"`).
+
+```csharp
+public required string Title  // get, init
+```
+
+### `Type` [#type]
+
+Which alert marker opened the block.
+
+```csharp
+public required MarkdownAdmonitionType Type  // get, init
+```
 
 ---
 
@@ -88802,9 +88974,17 @@ public MarkdownOptions()
 
 ## Properties [#properties]
 
+### `Admonition` [#admonition]
+
+Override GitHub-style alert rendering (`> [!NOTE]` and friends, enabled by [`MarkdownParserFlags.Admonitions`](/microsoft-ui-reactor/main/reference/markdown/enums#values_3)). Receives the alert's type, title, rendered body, and the default element, and returns the element to show.
+
+```csharp
+public Func<MarkdownAdmonition, Element>? Admonition  // get, init
+```
+
 ### `BlockQuote` [#blockquote]
 
-Override block quote rendering. (defaultElement)
+Override block quote rendering. (defaultElement) While [`MarkdownParserFlags.Admonitions`](/microsoft-ui-reactor/main/reference/markdown/enums#values_3) is set, GitHub alerts (`> [!NOTE]` and friends) go to [`MarkdownOptions.Admonition`](#admonition) instead.
 
 ```csharp
 public Func<Element, Element>? BlockQuote  // get, init
@@ -88892,7 +89072,7 @@ public Func<Element, Element>? Paragraph  // get, init
 
 ### `ParserFlags` [#parserflags]
 
-Parser flags. Default: DialectGitHub (tables, strikethrough, task lists).
+Parser flags. Default: DialectGitHub (tables, strikethrough, task lists, alerts).
 
 ```csharp
 public MarkdownParserFlags ParserFlags  // get, init
@@ -89117,9 +89297,29 @@ public readonly MarkdownTextType[] SubstrTypes
 public readonly string? Text
 ```
 
+## `MarkdownBlockAdmonitionDetail` [#markdownblockadmonitiondetail]
+
+Detailed info for [`MarkdownBlockType.Admonition`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
+
+```csharp
+public struct MarkdownBlockAdmonitionDetail
+```
+
+Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
+
+### Fields [#fields_1]
+
+#### `Type` [#type]
+
+Which alert marker opened the block.
+
+```csharp
+public MarkdownAdmonitionType Type
+```
+
 ## `MarkdownBlockCodeDetail` [#markdownblockcodedetail]
 
-Detailed info for [`MarkdownBlockType.Code`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.Code`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockCodeDetail
@@ -89127,7 +89327,7 @@ public struct MarkdownBlockCodeDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_1]
+### Fields [#fields_2]
 
 #### `FenceChar` [#fencechar]
 
@@ -89151,7 +89351,7 @@ public MarkdownAttribute Lang
 
 ## `MarkdownBlockHDetail` [#markdownblockhdetail]
 
-Detailed info for [`MarkdownBlockType.H`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.H`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockHDetail
@@ -89159,7 +89359,7 @@ public struct MarkdownBlockHDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_2]
+### Fields [#fields_3]
 
 #### `Level` [#level]
 
@@ -89171,7 +89371,7 @@ public int Level
 
 ## `MarkdownBlockLiDetail` [#markdownblocklidetail]
 
-Detailed info for [`MarkdownBlockType.Li`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.Li`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockLiDetail
@@ -89179,11 +89379,11 @@ public struct MarkdownBlockLiDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_3]
+### Fields [#fields_4]
 
 #### `IsTask` [#istask]
 
-True if this is a task list item (requires [`MarkdownParserFlags.TaskLists`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2)).
+True if this is a task list item (requires [`MarkdownParserFlags.TaskLists`](/microsoft-ui-reactor/main/reference/markdown/enums#values_3)).
 
 ```csharp
 public bool IsTask
@@ -89207,7 +89407,7 @@ public int TaskMarkOffset
 
 ## `MarkdownBlockOlDetail` [#markdownblockoldetail]
 
-Detailed info for [`MarkdownBlockType.Ol`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.Ol`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockOlDetail
@@ -89215,7 +89415,7 @@ public struct MarkdownBlockOlDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_4]
+### Fields [#fields_5]
 
 #### `IsTight` [#istight]
 
@@ -89243,7 +89443,7 @@ public int Start
 
 ## `MarkdownBlockTableDetail` [#markdownblocktabledetail]
 
-Detailed info for [`MarkdownBlockType.Table`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.Table`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockTableDetail
@@ -89251,7 +89451,7 @@ public struct MarkdownBlockTableDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_5]
+### Fields [#fields_6]
 
 #### `BodyRowCount` [#bodyrowcount]
 
@@ -89279,7 +89479,7 @@ public int HeadRowCount
 
 ## `MarkdownBlockTdDetail` [#markdownblocktddetail]
 
-Detailed info for [`MarkdownBlockType.Th`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1) and [`MarkdownBlockType.Td`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.Th`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2) and [`MarkdownBlockType.Td`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockTdDetail
@@ -89287,7 +89487,7 @@ public struct MarkdownBlockTdDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_6]
+### Fields [#fields_7]
 
 #### `Align` [#align]
 
@@ -89297,7 +89497,7 @@ public MarkdownAlign Align
 
 ## `MarkdownBlockUlDetail` [#markdownblockuldetail]
 
-Detailed info for [`MarkdownBlockType.Ul`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.Ul`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockUlDetail
@@ -89305,7 +89505,7 @@ public struct MarkdownBlockUlDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_7]
+### Fields [#fields_8]
 
 #### `IsTight` [#istight_1]
 
@@ -89325,7 +89525,7 @@ public char Mark
 
 ## `MarkdownSpanADetail` [#markdownspanadetail]
 
-Detailed info for [`MarkdownSpanType.A`](/microsoft-ui-reactor/main/reference/markdown/enums#values_3).
+Detailed info for [`MarkdownSpanType.A`](/microsoft-ui-reactor/main/reference/markdown/enums#values_4).
 
 ```csharp
 public struct MarkdownSpanADetail
@@ -89333,7 +89533,7 @@ public struct MarkdownSpanADetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_8]
+### Fields [#fields_9]
 
 #### `Href` [#href]
 
@@ -89357,7 +89557,7 @@ public MarkdownAttribute Title
 
 ## `MarkdownSpanImgDetail` [#markdownspanimgdetail]
 
-Detailed info for [`MarkdownSpanType.Img`](/microsoft-ui-reactor/main/reference/markdown/enums#values_3).
+Detailed info for [`MarkdownSpanType.Img`](/microsoft-ui-reactor/main/reference/markdown/enums#values_4).
 
 ```csharp
 public struct MarkdownSpanImgDetail
@@ -89365,7 +89565,7 @@ public struct MarkdownSpanImgDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_9]
+### Fields [#fields_10]
 
 #### `Src` [#src]
 
@@ -89381,7 +89581,7 @@ public MarkdownAttribute Title
 
 ## `MarkdownSpanWikiLinkDetail` [#markdownspanwikilinkdetail]
 
-Detailed info for [`MarkdownSpanType.WikiLink`](/microsoft-ui-reactor/main/reference/markdown/enums#values_3).
+Detailed info for [`MarkdownSpanType.WikiLink`](/microsoft-ui-reactor/main/reference/markdown/enums#values_4).
 
 ```csharp
 public struct MarkdownSpanWikiLinkDetail
@@ -89389,7 +89589,7 @@ public struct MarkdownSpanWikiLinkDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_10]
+### Fields [#fields_11]
 
 #### `Target` [#target]
 

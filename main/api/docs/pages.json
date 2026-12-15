@@ -1,5 +1,5 @@
 {
-  "count": 443,
+  "count": 444,
   "generator": "blume@2.2.7",
   "pages": [
     {
@@ -3877,6 +3877,16 @@
       "title": "Enums",
       "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/markdown/enums",
       "description": "The enumerations in this category."
+    },
+    {
+      "contentType": "doc",
+      "json": "https://microsoft.github.io/microsoft-ui-reactor/main/api/docs/pages/reference/markdown/MarkdownAdmonition.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/markdown/MarkdownAdmonition.md",
+      "route": "/reference/markdown/MarkdownAdmonition",
+      "title": "MarkdownAdmonition",
+      "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/markdown/MarkdownAdmonition"
     },
     {
       "contentType": "doc",

@@ -67,9 +67,29 @@ public readonly MarkdownTextType[] SubstrTypes
 public readonly string? Text
 ```
 
+## `MarkdownBlockAdmonitionDetail` [#markdownblockadmonitiondetail]
+
+Detailed info for [`MarkdownBlockType.Admonition`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
+
+```csharp
+public struct MarkdownBlockAdmonitionDetail
+```
+
+Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
+
+### Fields [#fields_1]
+
+#### `Type` [#type]
+
+Which alert marker opened the block.
+
+```csharp
+public MarkdownAdmonitionType Type
+```
+
 ## `MarkdownBlockCodeDetail` [#markdownblockcodedetail]
 
-Detailed info for [`MarkdownBlockType.Code`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.Code`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockCodeDetail
@@ -77,7 +97,7 @@ public struct MarkdownBlockCodeDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_1]
+### Fields [#fields_2]
 
 #### `FenceChar` [#fencechar]
 
@@ -101,7 +121,7 @@ public MarkdownAttribute Lang
 
 ## `MarkdownBlockHDetail` [#markdownblockhdetail]
 
-Detailed info for [`MarkdownBlockType.H`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.H`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockHDetail
@@ -109,7 +129,7 @@ public struct MarkdownBlockHDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_2]
+### Fields [#fields_3]
 
 #### `Level` [#level]
 
@@ -121,7 +141,7 @@ public int Level
 
 ## `MarkdownBlockLiDetail` [#markdownblocklidetail]
 
-Detailed info for [`MarkdownBlockType.Li`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.Li`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockLiDetail
@@ -129,11 +149,11 @@ public struct MarkdownBlockLiDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_3]
+### Fields [#fields_4]
 
 #### `IsTask` [#istask]
 
-True if this is a task list item (requires [`MarkdownParserFlags.TaskLists`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2)).
+True if this is a task list item (requires [`MarkdownParserFlags.TaskLists`](/microsoft-ui-reactor/main/reference/markdown/enums#values_3)).
 
 ```csharp
 public bool IsTask
@@ -157,7 +177,7 @@ public int TaskMarkOffset
 
 ## `MarkdownBlockOlDetail` [#markdownblockoldetail]
 
-Detailed info for [`MarkdownBlockType.Ol`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.Ol`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockOlDetail
@@ -165,7 +185,7 @@ public struct MarkdownBlockOlDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_4]
+### Fields [#fields_5]
 
 #### `IsTight` [#istight]
 
@@ -193,7 +213,7 @@ public int Start
 
 ## `MarkdownBlockTableDetail` [#markdownblocktabledetail]
 
-Detailed info for [`MarkdownBlockType.Table`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.Table`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockTableDetail
@@ -201,7 +221,7 @@ public struct MarkdownBlockTableDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_5]
+### Fields [#fields_6]
 
 #### `BodyRowCount` [#bodyrowcount]
 
@@ -229,7 +249,7 @@ public int HeadRowCount
 
 ## `MarkdownBlockTdDetail` [#markdownblocktddetail]
 
-Detailed info for [`MarkdownBlockType.Th`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1) and [`MarkdownBlockType.Td`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.Th`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2) and [`MarkdownBlockType.Td`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockTdDetail
@@ -237,7 +257,7 @@ public struct MarkdownBlockTdDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_6]
+### Fields [#fields_7]
 
 #### `Align` [#align]
 
@@ -247,7 +267,7 @@ public MarkdownAlign Align
 
 ## `MarkdownBlockUlDetail` [#markdownblockuldetail]
 
-Detailed info for [`MarkdownBlockType.Ul`](/microsoft-ui-reactor/main/reference/markdown/enums#values_1).
+Detailed info for [`MarkdownBlockType.Ul`](/microsoft-ui-reactor/main/reference/markdown/enums#values_2).
 
 ```csharp
 public struct MarkdownBlockUlDetail
@@ -255,7 +275,7 @@ public struct MarkdownBlockUlDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_7]
+### Fields [#fields_8]
 
 #### `IsTight` [#istight_1]
 
@@ -275,7 +295,7 @@ public char Mark
 
 ## `MarkdownSpanADetail` [#markdownspanadetail]
 
-Detailed info for [`MarkdownSpanType.A`](/microsoft-ui-reactor/main/reference/markdown/enums#values_3).
+Detailed info for [`MarkdownSpanType.A`](/microsoft-ui-reactor/main/reference/markdown/enums#values_4).
 
 ```csharp
 public struct MarkdownSpanADetail
@@ -283,7 +303,7 @@ public struct MarkdownSpanADetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_8]
+### Fields [#fields_9]
 
 #### `Href` [#href]
 
@@ -307,7 +327,7 @@ public MarkdownAttribute Title
 
 ## `MarkdownSpanImgDetail` [#markdownspanimgdetail]
 
-Detailed info for [`MarkdownSpanType.Img`](/microsoft-ui-reactor/main/reference/markdown/enums#values_3).
+Detailed info for [`MarkdownSpanType.Img`](/microsoft-ui-reactor/main/reference/markdown/enums#values_4).
 
 ```csharp
 public struct MarkdownSpanImgDetail
@@ -315,7 +335,7 @@ public struct MarkdownSpanImgDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_9]
+### Fields [#fields_10]
 
 #### `Src` [#src]
 
@@ -331,7 +351,7 @@ public MarkdownAttribute Title
 
 ## `MarkdownSpanWikiLinkDetail` [#markdownspanwikilinkdetail]
 
-Detailed info for [`MarkdownSpanType.WikiLink`](/microsoft-ui-reactor/main/reference/markdown/enums#values_3).
+Detailed info for [`MarkdownSpanType.WikiLink`](/microsoft-ui-reactor/main/reference/markdown/enums#values_4).
 
 ```csharp
 public struct MarkdownSpanWikiLinkDetail
@@ -339,7 +359,7 @@ public struct MarkdownSpanWikiLinkDetail
 
 Namespace: `Microsoft.UI.Reactor.Markdown`. Package: `Microsoft.UI.Reactor.Advanced`.
 
-### Fields [#fields_10]
+### Fields [#fields_11]
 
 #### `Target` [#target]
 
