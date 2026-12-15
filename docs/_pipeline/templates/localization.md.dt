@@ -192,9 +192,7 @@ runs later, on submit or on a DataGrid commit. Those use the OS UI language.
 If your app switches locale in-app, install a resolver that reads your current
 locale so those follow it too:
 
-```csharp
-ReactorStrings.Resolver = (key, _) =>
-    myCatalog.TryGet(currentLocale, key, out var text) ? text : null;
+```csharp snippet="localization/builtin-strings-resolver"
 ```
 
 Docking strings use the keys on `DockingStringKeys` and resolve the same way,

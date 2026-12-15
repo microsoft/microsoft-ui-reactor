@@ -325,8 +325,21 @@ If your app switches locale in-app, install a resolver that reads your current
 locale so those follow it too:
 
 ```csharp
-ReactorStrings.Resolver = (key, _) =>
-    myCatalog.TryGet(currentLocale, key, out var text) ? text : null;
+static class BuiltInStringTranslations
+{
+    // Your app's own catalog, keyed by locale and ReactorStringKeys key.
+    static readonly Dictionary<(string Locale, string Key), string> Catalog = new()
+    {
+        [("fr-FR", ReactorStringKeys.DataGridLoading)] = "Chargement...",
+    };
+
+    // The locale your app switched to in-app.
+    public static string CurrentLocale { get; set; } = "en-US";
+
+    public static void Install() =>
+        ReactorStrings.Resolver = (key, _) =>
+            Catalog.TryGetValue((CurrentLocale, key), out var text) ? text : null;
+}
 ```
 
 Docking strings use the keys on `DockingStringKeys` and resolve the same way,
