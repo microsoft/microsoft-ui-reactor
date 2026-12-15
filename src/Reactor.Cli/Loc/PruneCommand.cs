@@ -67,14 +67,15 @@ internal static class PruneCommand
         // 2. Load all keys from .resw files in the resources directory. Reactor.resw translates
         // Reactor's own built-in strings, which the framework reads at runtime rather than
         // through Loc.* references, so none of its keys is ever "unused".
-        var reswFiles = ReswReader.ReadLocale(resourcesPath)
-            .Where(f => !f.Namespace.Equals(ReactorBuiltInNamespace, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        if (reswFiles.Count == 0)
+        var allReswFiles = ReswReader.ReadLocale(resourcesPath);
+        if (allReswFiles.Count == 0)
         {
             Console.Error.WriteLine($"Error: No .resw files found in '{resourcesPath}'.");
             return 1;
         }
+        var reswFiles = allReswFiles
+            .Where(f => !f.Namespace.Equals(ReactorBuiltInNamespace, StringComparison.OrdinalIgnoreCase))
+            .ToList();
 
         // Determine if flat layout (single Resources.resw)
         bool isFlatLayout = reswFiles.Count == 1 &&

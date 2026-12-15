@@ -62,6 +62,15 @@ public class ReactorStringsTests
     }
 
     [Fact]
+    public void EmptyTranslation_FallsBackToDefaultLocale()
+    {
+        var provider = new InMemoryResourceProvider()
+            .Add(Fr, Ns, ReactorStringKeys.DataGridLoading, "")
+            .Add("en-US", Ns, ReactorStringKeys.DataGridLoading, "Fetching...");
+        Assert.Equal("Fetching...", ReactorStrings.Get(ReactorStringKeys.DataGridLoading, Accessor(provider)));
+    }
+
+    [Fact]
     public void UnknownKey_ReturnsTheKey()
         => Assert.Equal("Nope.Missing", ReactorStrings.Get("Nope.Missing", Accessor(new InMemoryResourceProvider())));
 

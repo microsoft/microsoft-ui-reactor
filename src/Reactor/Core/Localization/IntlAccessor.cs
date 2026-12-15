@@ -371,7 +371,7 @@ public sealed class IntlAccessor
         try
         {
             var value = _resourceProvider.GetString(Locale, ns, key);
-            if (value is null && !string.Equals(Locale, _defaultLocale, StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrEmpty(value) && !string.Equals(Locale, _defaultLocale, StringComparison.OrdinalIgnoreCase))
                 value = _resourceProvider.GetString(_defaultLocale, ns, key);
             return value;
         }

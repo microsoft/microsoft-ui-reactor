@@ -117,6 +117,20 @@ public class PruneCommandTests : IDisposable
         var fr = XDocument.Load(Path.Combine(_stringsDir, "fr-FR", "Reactor.resw"));
         Assert.Single(fr.Root!.Elements("data"));
     }
+    [Fact]
+    public void Prune_OnlyReactorResw_SucceedsWithNoUnusedKeys()
+    {
+        WriteSource("Page.cs", "var x = 1;");
+        WriteResw("en-US", "Reactor", Resw(("DataGrid.Loading", "Fetching...")));
+
+        int exitCode = 1;
+        var output = CaptureStdout(() =>
+            exitCode = PruneCommand.Run(["--source", _sourceDir, "--resources", _enUsDir, "--dry-run"]));
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("No unused keys", output);
+    }
+
     // --- Prune: referenced key preserved ---
 
     [Fact]
