@@ -436,7 +436,15 @@ public sealed partial class Reconciler
             var previousRelease = _pendingFlyoutForegroundRelease;
             promisedForegroundWrite = WritesCommonForegroundAfterSetters();
             _pendingFlyoutForegroundRelease = (control, _updatingInteractionStates, promisedForegroundWrite);
-            try { return entry.Update(oldEl, newEl, control, requestRerender, this); }
+            try
+            {
+                var updated = entry.Update(oldEl, newEl, control, requestRerender, this);
+                // A decorator whose child is a separate control, or that left its child alone, never handed the release
+                // to a target. Finish it before this layer's setters and update callbacks run. A replaced control is
+                // already gone, so it is left alone.
+                if (ReferenceEquals(updated, control)) ReleaseDeferredFlyoutForeground(control);
+                return updated;
+            }
             finally { _pendingFlyoutForegroundRelease = previousRelease; }
         }
 

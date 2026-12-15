@@ -463,6 +463,34 @@ internal static class EquivalentBrushWriteFixture
                 }
                 finally { reconciler.UnmountChild(text); }
             }
+            // A Markdown selection marker is its own control around its child, so the child never takes the
+            // release: the marker's update callback still sees the normal brush and keeps the hover instance it writes.
+            using (var reconciler = new Reconciler())
+            {
+                var redBrush = Solid(Microsoft.UI.Colors.Red);
+                var initial = Microsoft.UI.Reactor.Markdown.MarkdownTextSelection.Surface("m", TextBlock("m")).Foreground(redBrush)
+                    .InteractionStates(s => s.PointerOver(foreground: hoverBrush));
+                var marker = (WinUI.Control)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(marker, true);
+                    var hovered = ColorOf(marker.Foreground);
+                    Brush? beforeCallback = null;
+                    reconciler.Update(initial, Microsoft.UI.Reactor.Markdown.MarkdownTextSelection.Surface("m", TextBlock("m")).Foreground(redBrush)
+                        .InteractionStates(s => s.PointerOver(opacity: 0.9f)).OnUpdateAdd(fe =>
+                        {
+                            beforeCallback = ((WinUI.Control)fe).Foreground;
+                            ((WinUI.Control)fe).Foreground = hoverBrush;
+                        }), marker, static () => { });
+                    bool during = ReferenceEquals(marker.Foreground, hoverBrush);
+                    InteractionStateApplier.SimulatePointerOverForTests(marker, false);
+                    H.Check("EquivalentBrushWrite_StateForegroundWithdrawnWhileHovered_MarkdownMarkerCallbackWins",
+                        hovered == Microsoft.UI.Colors.Green && ReferenceEquals(beforeCallback, redBrush) && during
+                            && ReferenceEquals(marker.Foreground, hoverBrush),
+                        $"hovered={hovered} beforeCallback={ColorOf(beforeCallback)} during={during} exit={ColorOf(marker.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(marker); }
+            }
             // With no foreground declared, the style's shows again: the state's local value goes away.
             using (var reconciler = new Reconciler())
             {
