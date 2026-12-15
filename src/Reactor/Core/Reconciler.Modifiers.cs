@@ -873,6 +873,13 @@ public sealed partial class Reconciler
                 borderTracker.BorderBrushRestorePrepared = keepBorderBrush;
             }
         }
+        else if (borderTracker is { BorderBrushOverrideApplied: true } && !keepRemovedBorderBrush)
+        {
+            // Issue #1814: a layer that doesn't own the states (a flyout over its target) writes a new brush over the
+            // state's. That brush is the normal one now, so leaving the state must not bring the old one back.
+            borderTracker.NormalBorderBrush = m.BorderBrush;
+            borderTracker.NormalBorderBrushHasLocalValue = m.BorderBrush is not null;
+        }
         if (!keepBorderBrush && m.BorderBrush is not null && borderBrushChanged)
         {
             if (fe is WinUI.Control bbCtrl) bbCtrl.BorderBrush = m.BorderBrush;

@@ -613,7 +613,8 @@ Conventions for contributors:
   that cleared or changed the target's record `Background` while the pointer was over it wrote the
   flyout's brush over the hover brush. `Border` did the same for `Background` and `BorderBrush`.
   The hover brush now stays until the pointer leaves, and then the flyout's brush shows. A flyout
-  brush that changes still replaces the hover brush right away, as before.
+  brush that changes still replaces the hover brush right away, and a changed `.BorderBrush(brush)`
+  no longer comes back as the old brush when the pointer leaves.
 
 - **Moving the only document out of the only document area no longer leaves an empty one behind
   (spec 046 §6.5, issue #1819).** Dragging that document to split a group, docking it there with
