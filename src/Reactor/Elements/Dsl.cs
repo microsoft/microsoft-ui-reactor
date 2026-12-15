@@ -1162,11 +1162,17 @@ public static partial class Factories
 
     // ── Dialogs / Overlays ──────────────────────────────────────────
 
-    public static ContentDialogElement ContentDialog(string title, Element content, string primaryButtonText = "OK")
+    /// <summary>
+    /// A declarative <c>ContentDialog</c>. <paramref name="primaryButtonText"/> defaults to "OK",
+    /// resolved through <see cref="Localization.ReactorStrings"/>
+    /// (<see cref="Localization.ReactorStringKeys.ContentDialogPrimaryButton"/>) so the app can translate it.
+    /// </summary>
+    public static ContentDialogElement ContentDialog(string title, Element content, string? primaryButtonText = null)
     {
         // Spec 048 §3.4 — decorator-global-path fan-out (Overlays group).
         _ = V1.RegDecorator<ContentDialogElement, V1.Handlers.ContentDialogHandler>.Done;
-        return new(title, content, primaryButtonText);
+        return new(title, content, primaryButtonText
+            ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ContentDialogPrimaryButton));
     }
 
     public static FlyoutElement Flyout(Element target, Element flyoutContent)

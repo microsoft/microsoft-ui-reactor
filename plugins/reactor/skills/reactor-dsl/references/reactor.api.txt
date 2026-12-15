@@ -51,7 +51,7 @@ CommandBarFlyout(Element target, AppBarItemBase[] primaryCommands = null, AppBar
 CommandHost(Command[] commands, Element child) → CommandHostElement
 Component<T, TProps>(TProps props) → ComponentElement<TProps>
 Component<T>() → ComponentElement
-ContentDialog(string title, Element content, string primaryButtonText = "OK") → ContentDialogElement
+ContentDialog(string title, Element content, string primaryButtonText = null) → ContentDialogElement
 ContentFlyout(Element content, FlyoutPlacementMode placement = FlyoutPlacementMode.Auto) → ContentFlyoutElement
 DatePicker(Optional<DateTimeOffset> date = default, Action<DateTimeOffset> onDateChanged = null) → DatePickerElement
 DevtoolsMenu(Func<IEnumerable<MenuFlyoutItemBase>> items = null, string glyph = "⚡", string toolTip = "Devtools", string automationId = null) → Element
@@ -4690,6 +4690,15 @@ GetSource(UIElement control) → SourceLocation?
 
 ### class ReactorSourceTransparentAttribute
 new()
+
+### static class ReactorStrings
+Func<string, string, string> Resolver { get; set; }
+IReadOnlyDictionary<string, string> Defaults { get; }
+Format(string key, IntlAccessor intl, ReadOnlySpan<ValueTuple<string, string>> args) → string
+Format(string key, ReadOnlySpan<ValueTuple<string, string>> args) → string
+Get(string key) → string
+Get(string key, IntlAccessor intl) → string
+Get(string key, string englishDefault) → string
 
 ### static class ReactorTrace
 GetComponentControl(long componentId) → UIElement
