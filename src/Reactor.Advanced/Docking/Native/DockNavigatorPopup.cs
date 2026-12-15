@@ -175,7 +175,7 @@ internal sealed class DockNavigatorPopup
     {
         var text = new TextBlock
         {
-            Text = string.IsNullOrEmpty(e.Title) ? "(unnamed)" : e.Title,
+            Text = string.IsNullOrEmpty(e.Title) ? DockingStrings.Get(DockingStringKeys.NavigatorUnnamed) : e.Title,
             Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xEE, 0xEE, 0xEE)),
             Padding = new Thickness(6, 4, 6, 4),
         };

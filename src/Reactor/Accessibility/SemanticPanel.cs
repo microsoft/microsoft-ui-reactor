@@ -121,7 +121,7 @@ public sealed partial class SemanticPanelAutomationPeer : FrameworkElementAutoma
     public SemanticPanelAutomationPeer(SemanticPanel owner) : base(owner) { }
 
     protected override string GetLocalizedControlTypeCore()
-        => Panel.SemanticRole ?? "group";
+        => Panel.SemanticRole ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.SemanticPanelControlType);
 
     protected override string GetClassNameCore() => "SemanticPanel";
 

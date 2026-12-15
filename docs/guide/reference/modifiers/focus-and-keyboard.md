@@ -30,30 +30,6 @@ Declared in `ElementExtensions`.
 Button("File", onClick).AccessKey("F")
 ```
 
-## `AccessKeyDisplayRequested`
-
-```csharp
-T AccessKeyDisplayRequested<T>(this T el, Action handler) where T : Element
-T AccessKeyDisplayRequested<T>(this T el, Action<UIElement, AccessKeyDisplayRequestedEventArgs> handler) where T : Element
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use OnAccessKeyDisplayRequested. See #260.
-
-| Overload | Description |
-| --- | --- |
-| `AccessKeyDisplayRequested<T>(T, Action)` | Handler for UIElement.AccessKeyDisplayRequested — fires when the access-key bubble should appear (e.g., user pressed Alt). Use to customize the visual. |
-| `AccessKeyDisplayRequested<T>(T, Action<UIElement, AccessKeyDisplayRequestedEventArgs>)` | Handler for UIElement.AccessKeyDisplayRequested with full event args. |
-
-**Applies to:** any element.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `handler` | `Action` or `Action<UIElement, AccessKeyDisplayRequestedEventArgs>` |  |
-
 ## `FocusMeta`
 
 Registers any element with a FocusManager via attached metadata (for custom types).

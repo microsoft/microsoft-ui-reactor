@@ -38,6 +38,8 @@ internal static class SelfTestFixtureRegistry
         ("ErrorBoundary_Recovery", static harness => new ErrorBoundaryFixtures.Recovery(harness)),
         ("RenderErrorHandler_ChildRender_CustomFallback", static harness => new RenderErrorHandlerFixtures.ChildRender_CustomFallback(harness)),
         ("RenderErrorHandler_NullReturn_KeepsBuiltIn", static harness => new RenderErrorHandlerFixtures.NullReturn_KeepsBuiltIn(harness)),
+        ("RenderErrorHandler_DetailsHidden_InTreeHidesDetails", static harness => new RenderErrorHandlerFixtures.DetailsHidden_InTreeHidesDetails(harness)),
+        ("RenderErrorHandler_DetailsHidden_HostHidesDetails", static harness => new RenderErrorHandlerFixtures.DetailsHidden_HostHidesDetails(harness)),
         ("RenderErrorHandler_ThrowingHandler_FailsClosed", static harness => new RenderErrorHandlerFixtures.ThrowingHandler_FailsClosed(harness)),
         ("RenderErrorHandler_ThrowingFallback_FailsClosed", static harness => new RenderErrorHandlerFixtures.ThrowingFallback_FailsClosed(harness)),
         ("RenderErrorHandler_FuncAndMemoChildren", static harness => new RenderErrorHandlerFixtures.FuncAndMemoChildren(harness)),
@@ -259,10 +261,14 @@ internal static class SelfTestFixtureRegistry
         ("TTV_ControlPropsMountAndUpdate", static harness => new TemplatedTreeViewFixtures.ControlPropsMountAndUpdate(harness)),
         ("TTV_EmptyThenPopulate", static harness => new TemplatedTreeViewFixtures.EmptyThenPopulate(harness)),
         ("TTV_DeepNestingRenders", static harness => new TemplatedTreeViewFixtures.DeepNestingRenders(harness)),
-        // Legacy text-node TreeView — the only Reactor item template that
+        // Node-mode text TreeView — the only Reactor item template that
         // renders through a classic {Binding} (see TextTreeBindingAotFixtures).
         ("TXB_TextTreeNodeTextRendersUnderAot", static harness => new TextTreeBindingAotFixtures.TextTree_NodeTextRendersUnderAot(harness)),
         ("TTV_TwoIndependentTrees", static harness => new TemplatedTreeViewFixtures.TwoIndependentTrees(harness)),
+        ("TTV_SetAppliesOnMountAndUpdate", static harness => new TemplatedTreeViewFixtures.SetAppliesOnMountAndUpdate(harness)),
+        ("TTV_UserExpansionSurvivesRerender", static harness => new TemplatedTreeViewFixtures.UserExpansionSurvivesRerender(harness)),
+        ("TTV_UserExpansionSurvivesResourceRefresh", static harness => new TemplatedTreeViewFixtures.UserExpansionSurvivesResourceRefresh(harness)),
+        ("TTV_SelectorReadingMutableStateApplies", static harness => new TemplatedTreeViewFixtures.SelectorReadingMutableStateApplies(harness)),
         // ItemsView reconciler arm — mount / update / layout-kind / selection.
         ("ItemsView_Mount", static harness => new ItemsViewFixtures.ItemsView_BasicMount(harness)),
         ("ItemsView_Layout_UniformGrid", static harness => new ItemsViewFixtures.ItemsView_LayoutKind_AppliesUniformGrid(harness)),
@@ -1502,6 +1508,7 @@ internal static class SelfTestFixtureRegistry
         ("HooksCov_UseFocusHookIntegration", static harness => new HooksCoverageFixtures.UseFocusHookIntegration(harness)),
         // DataGrid inline editing
         ("DataGrid_EditLifecycle", static harness => new DataGridEditFixtures.EditLifecycle(harness)),
+        ("DataGrid_BuiltInStringsFollowLocale", static harness => new DataGridEditFixtures.BuiltInStringsFollowLocale(harness)),
         ("DataGrid_EditCommitCycle", static harness => new DataGridEditFixtures.EditCommitCycle(harness)),
         ("DataGrid_EditCellColumnPlacement", static harness => new DataGridEditFixtures.EditCellColumnPlacement(harness)),
         ("DataGrid_RapidSelection", static harness => new DataGridEditFixtures.RapidSelection(harness)),
@@ -2144,6 +2151,10 @@ internal static class SelfTestFixtureRegistry
         ("NativeDockingMatrix_DragEveryPaneOut_NoOrphans", static harness => new NativeDockingDragDropMatrixFixtures.DragEveryPaneOut_NoOrphans(harness)),
         ("NativeDockingMatrix_WindowResizeAfterSplitterDrag_PanesRedistribute", static harness => new NativeDockingDragDropMatrixFixtures.WindowResizeAfterSplitterDrag_PanesRedistribute(harness)),
         ("NativeDockingMatrix_IdempotentDragSameTarget_StableTree", static harness => new NativeDockingDragDropMatrixFixtures.IdempotentDragSameTarget_StableTree(harness)),
+        ("NativeDockingMatrix_ModelDockRepeatSplit_LeavesNoEmptyWell", static harness => new NativeDockingDragDropMatrixFixtures.ModelDockRepeatSplit_LeavesNoEmptyWell(harness)),
+        ("NativeDockingMatrix_ModelDockToGroupSplit_LeavesNoEmptyWell", static harness => new NativeDockingDragDropMatrixFixtures.ModelDockToGroupSplit_LeavesNoEmptyWell(harness)),
+        ("NativeDockingMatrix_ModelDockNewSplitBesideReservedWell_PrunesIt", static harness => new NativeDockingDragDropMatrixFixtures.ModelDockNewSplitBesideReservedWell_PrunesIt(harness)),
+        ("NativeDockingMatrix_CrossWindowSplitDrop_PrunesEmptiedWell", static harness => new NativeDockingDragDropMatrixFixtures.CrossWindowSplitDrop_PrunesEmptiedWell(harness)),
         ("NativeDockingMatrix_RowSplitterDragPreservesInnerColumnRatios", static harness => new NativeDockingDragDropMatrixFixtures.RowSplitterDragPreservesInnerColumnRatios(harness)),
         ("NativeDockingMatrix_SplitterReleaseNoVisibleJump", static harness => new NativeDockingDragDropMatrixFixtures.SplitterReleaseNoVisibleJump(harness)),
         ("NativeDockingMatrix_IdeLayoutResizeAndContainerResize_NoControlChurn", static harness => new NativeDockingDragDropMatrixFixtures.IdeLayoutResizeAndContainerResize_NoControlChurn(harness)),

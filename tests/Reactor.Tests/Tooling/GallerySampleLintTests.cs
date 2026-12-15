@@ -2743,7 +2743,7 @@ public sealed class GallerySampleLintTests
     // A `static readonly` is only trusted when its own initializer is, and a property is not a field.
     [InlineData(@"class P { static readonly string U = Fetch(); void M() { var u = new Uri(U); } }", 1)]
     [InlineData(@"class P { static string U => Fetch(); void M() { var u = new Uri(U); } }", 1)]
-    // A `const` in one member must not whitelist a runtime value of the same name in another —
+    // A `const` in one member must not exempt a runtime value of the same name in another —
     // this is issue #982 exactly, and a file-wide name set reports it as clean.
     [InlineData(@"class P { void Helper() { const string url = ""https://example.com""; } Element R() { var (url, s) = UseState(""""); return WebView2(new Uri(url)); } }", 1)]
     // Same bug one level in: two *sibling* blocks in one member. This is legal C# — the scopes do

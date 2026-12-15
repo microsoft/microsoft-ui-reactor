@@ -94,7 +94,7 @@ public partial class JumpListRemovalTests
     }
 
     [Fact]
-    public void Removal_Is_A_Snapshot_Not_A_Permanent_Blacklist()
+    public void Removal_Is_A_Snapshot_Not_A_Permanent_Denylist()
     {
         var item = JumpListItem.ForUri("Document", "app://file", groupCategory: "Files");
         Assert.Empty(JumpList.ExcludeRemovedItems(new[] { item }, new[] { item.Arguments }, true));

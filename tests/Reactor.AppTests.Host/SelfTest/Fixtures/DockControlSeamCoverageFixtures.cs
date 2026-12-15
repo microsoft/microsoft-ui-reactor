@@ -64,6 +64,13 @@ internal static class OverlaySeamCoverageFixtures
             int dimmed = H.FindAllControls<Border>(b => Math.Abs(b.Opacity - 0.35) < 1e-3).Count;
             H.Check("Overlay_Disabled_TwoButtonsDimmed", dimmed == 2);
 
+            // A disabled target's accessible name says so; an enabled one keeps its plain name.
+            static string? NameOf(Border b) => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b);
+            H.Check("Overlay_Disabled_NamedNotAllowed",
+                H.FindAllControls<Border>(b => NameOf(b) == "Dock left (not allowed)").Count == 1
+                && H.FindAllControls<Border>(b => NameOf(b) == "Dock top (not allowed)").Count == 1
+                && H.FindAllControls<Border>(b => NameOf(b) == "Dock right").Count == 1);
+
             // Hovering a disabled target is swallowed → no event, no hover.
             overlay.SetHoveredForTest(DockTarget.DockLeft);
             H.Check("Overlay_Disabled_HoverSwallowed", hoverCount == 0);
@@ -105,6 +112,9 @@ internal static class OverlaySeamCoverageFixtures
             overlay.SetDisabledTargets(null);
             int dimmedAfter = H.FindAllControls<Border>(b => Math.Abs(b.Opacity - 0.35) < 1e-3).Count;
             H.Check("Overlay_ReEnabled_NoDimming", dimmedAfter == 0);
+            H.Check("Overlay_ReEnabled_NamesRestored",
+                H.FindAllControls<Border>(b => (NameOf(b) ?? "").EndsWith("(not allowed)", StringComparison.Ordinal)).Count == 0
+                && H.FindAllControls<Border>(b => NameOf(b) == "Dock left").Count == 1);
 
             // Differential oracle for the mask-clear: DockRight — disabled at
             // the previous step — must now hover AND confirm again. (Probing an
