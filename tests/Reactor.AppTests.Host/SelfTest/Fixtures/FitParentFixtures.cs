@@ -1863,6 +1863,55 @@ internal static class FitParentFixtures
     }
 
     /// <summary>
+    /// A rebuild that catches up with the pending size still holds the next window until it has been
+    /// laid out. 700×500 commits with nothing else pending, and its content's mount reports 800×550
+    /// and then blocks for 300 ms. 800×550 is rebuilt about one 100 ms throttle after that work, not
+    /// straight away (a window opened during the mount has already run out), and not after the 2 s
+    /// debounce (the positive control).
+    /// </summary>
+    internal sealed class ThrottleWindowWaitsForCaughtUpRebuild(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var p = new Probe();
+            var opts = p.Options(TimeSpan.FromSeconds(2), throttle: TimeSpan.FromMilliseconds(100));
+            var clock = Stopwatch.StartNew();
+            long slowEndMs = -1, nextStartMs = -1;
+            var render = p.Render((w, hh) =>
+            {
+                if (Near(w, 700))
+                {
+                    return ProbeCanvas(w, hh).WithKey("slow").OnMount(_ =>
+                    {
+                        p.Box!.InvokeSizeChangedForTest(800, 550);
+                        Thread.Sleep(300);
+                        slowEndMs = clock.ElapsedMilliseconds;
+                    });
+                }
+                if (Near(w, 800))
+                    nextStartMs = clock.ElapsedMilliseconds;
+                return ProbeCanvas(w, hh);
+            });
+            var rig = Mount(H, _ => FitParent(render, opts));
+            try
+            {
+                H.Check("FitParent_ThrottleCaughtUp_InitialCommit", await CommitAt(rig, p, 400, 300), Describe(rig.Box, p));
+                var box = p.Box!;
+
+                box.InvokeSizeChangedForTest(700, 500);
+                box.InvokeTickForTest();
+                var landed = await Harness.WaitFor(() => box.Committed == (800, 550) && nextStartMs >= 0, 100, PerPassMs);
+                var gap = nextStartMs - slowEndMs;
+                Console.WriteLine($"# FitParent_ThrottleCaughtUp: next rebuild {gap} ms after the slow mount ended (throttle 100 ms)");
+                H.Check("FitParent_ThrottleCaughtUp_PositiveControl_BeforeDebounce",
+                    landed && slowEndMs >= 0 && gap < 1000, $"gap={gap} ms {Describe(rig.Box, p)}");
+                H.Check("FitParent_ThrottleCaughtUp_WaitsAFullWindow", gap >= 70, $"gap={gap} ms");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+
+    /// <summary>
     /// A size change that arrives after the throttle window has run out, with the timer unable to
     /// tick in between (the UI thread is blocked), commits at once: 800×550 lands within a couple of
     /// passes, as the only rebuild (no 700×500 render in between), and keeps the transient until it

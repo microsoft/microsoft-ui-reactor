@@ -450,8 +450,11 @@ internal sealed class FitParentBox
             || !FitParentMath.IsUsableSize(_pending.W, _pending.H))
         {
             // The commit caught up with the pending size: a still-running debounce would only
-            // re-commit a jitter-sized change.
+            // re-commit a jitter-sized change. A size reported while this rebuild is still being
+            // reconciled or laid out opens its window only once that is done.
             CloseThrottleWindow();
+            if (landed)
+                QueueReopen();
             StopTimer();
             ClearTransform();
             return;
