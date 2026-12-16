@@ -1673,13 +1673,13 @@ internal static class FitParentFixtures
             long slowRenderMs = 0;
             var render = p.Render((w, hh) =>
             {
-                if (w == 700)
+                if (Near(w, 700))
                 {
                     var sw = Stopwatch.StartNew();
                     Thread.Sleep(350);
                     slowRenderMs = sw.ElapsedMilliseconds;
                 }
-                else if (w == 800)
+                else if (Near(w, 800))
                     transientDuringRebuild = HasTransient(p.Host);
                 return ProbeCanvas(w, hh);
             });
