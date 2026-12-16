@@ -51,7 +51,8 @@ internal static class LambdaCaptures
     /// Collects every expression <paramref name="local"/> is assigned in its scope: the declaration's
     /// initializer plus later simple or compound assignments. Returns <see langword="false"/> when the
     /// values can't all be seen: a local not declared by a plain declarator (a pattern, <c>out var</c>,
-    /// <c>foreach</c>), one passed by <c>ref</c>/<c>out</c> or deconstructed into, or one assigned
+    /// <c>foreach</c>), one passed by <c>ref</c>/<c>out</c>, deconstructed into or used as a
+    /// <c>this ref</c> extension receiver, or one assigned
     /// inside a lambda or local function.
     /// </summary>
     public static bool TryGetAssignedValues(
@@ -81,6 +82,8 @@ internal static class LambdaCaptures
         foreach (var id in references)
         {
             var kind = ClassifyWrite(id, out var assignment);
+            if (kind == WriteKind.None && IsRefExtensionReceiver(id, model, ct))
+                return false;
             if (kind == WriteKind.None)
                 continue;
             if (kind == WriteKind.Opaque || IsInsideNestedFunction(id, scope))
@@ -92,6 +95,21 @@ internal static class LambdaCaptures
     }
 
     private enum WriteKind { None, Assignment, Increment, Opaque }
+
+    /// <summary>
+    /// Whether <paramref name="id"/> is the receiver of a <c>this ref</c> extension method call, which
+    /// can write it with no assignment syntax (<c>wide.Reset()</c>).
+    /// </summary>
+    private static bool IsRefExtensionReceiver(IdentifierNameSyntax id, SemanticModel model, CancellationToken ct)
+    {
+        ExpressionSyntax node = id;
+        while (node.Parent is ParenthesizedExpressionSyntax parenthesized)
+            node = parenthesized;
+        return node.Parent is MemberAccessExpressionSyntax access
+            && access.Expression == node
+            && model.GetSymbolInfo(access, ct).Symbol is IMethodSymbol { ReducedFrom: { Parameters.Length: > 0 } extension }
+            && extension.Parameters[0].RefKind == RefKind.Ref;
+    }
 
     /// <summary>
     /// Whether <paramref name="id"/> is written where it appears: assigned (also through

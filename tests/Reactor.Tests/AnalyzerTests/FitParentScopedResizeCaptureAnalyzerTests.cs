@@ -296,6 +296,36 @@ public class FitParentScopedResizeCaptureAnalyzerTests
             """);
 
     [Fact]
+    public Task Quiet_When_The_Local_Is_A_Ref_Extension_Receiver() =>
+        VerifyWithSources("""
+            bool wide = panel.ActualWidth > 450;
+            wide.Reset();
+            return FitParent((w, h) => wide ? WideChart() : CompactChart(), new FitParentOptions { ScopedResize = true });
+            """,
+            [RefExtensions]);
+
+    [Fact]
+    public Task Flags_A_By_Value_Extension_Receiver() =>
+        VerifyWithSources("""
+            bool wide = panel.ActualWidth > 450;
+            wide.Peek();
+            return FitParent((w, h) => {|#0:wide|} ? WideChart() : CompactChart(), new FitParentOptions { ScopedResize = true });
+            """,
+            [RefExtensions],
+            Expect("wide", "ActualWidth", "width argument 'w'"));
+
+    private const string RefExtensions = """
+        namespace App
+        {
+            public static class BoolExtensions
+            {
+                public static void Reset(this ref bool value) => value = false;
+                public static void Peek(this bool value) { }
+            }
+        }
+        """;
+
+    [Fact]
     public Task Quiet_When_A_Switch_Section_Local_Is_Passed_By_Ref_In_Another_Section() =>
         Verify("""
             switch (data.Length)
