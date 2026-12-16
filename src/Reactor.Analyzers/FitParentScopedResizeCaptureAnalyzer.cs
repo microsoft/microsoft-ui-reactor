@@ -252,17 +252,12 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
 
         // Any write in the declaring type (a constructor assignment, a deconstruction, a ref/out
         // escape) can replace the initializer value. A name that doesn't bind counts as the member.
-        foreach (var reference in member.ContainingType.DeclaringSyntaxReferences)
-        {
-            var writes = reference.GetSyntax(ct).DescendantNodes().OfType<IdentifierNameSyntax>()
-                .Where(id => id.Identifier.ValueText == member.Name && LambdaCaptures.IsWrite(id));
-            foreach (var id in writes)
-            {
-                var bound = model.GetSymbolInfo(id, ct).Symbol;
-                if (bound is null || SymbolEqualityComparer.Default.Equals(bound.OriginalDefinition, member.OriginalDefinition))
-                    return null;
-            }
-        }
+        var writes = member.ContainingType.DeclaringSyntaxReferences
+            .SelectMany(reference => reference.GetSyntax(ct).DescendantNodes().OfType<IdentifierNameSyntax>())
+            .Where(id => id.Identifier.ValueText == member.Name && LambdaCaptures.IsWrite(id))
+            .Select(id => model.GetSymbolInfo(id, ct).Symbol);
+        if (writes.Any(bound => bound is null || SymbolEqualityComparer.Default.Equals(bound.OriginalDefinition, member.OriginalDefinition)))
+            return null;
         return ScopedResizeValue(value, model, types, depth + 1, ct);
     }
 
@@ -339,11 +334,10 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
     {
         // A query's first `from` source is evaluated now. Its body is deferred like a lambda.
         var ids = expr.DescendantNodesAndSelf(n => n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryBodySyntax))
-            .OfType<IdentifierNameSyntax>();
+            .OfType<IdentifierNameSyntax>()
+            .Where(id => !LambdaCaptures.IsInsideNameof(id, model, ct));
         foreach (var id in ids)
         {
-            if (LambdaCaptures.IsInsideNameof(id, model, ct))
-                continue;
             switch (model.GetSymbolInfo(id, ct).Symbol)
             {
                 case IPropertySymbol property when !property.IsStatic && IsWinUIMeasurementOwner(property.ContainingType, types):
