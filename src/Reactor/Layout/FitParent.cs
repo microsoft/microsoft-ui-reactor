@@ -21,8 +21,7 @@ public sealed record FitParentOptions
     /// Quiet period after the last size change before the content is rebuilt at the new size.
     /// Values &lt;= <see cref="TimeSpan.Zero"/> commit every usable change immediately (no
     /// transient scale). Values above 10 seconds are clamped to 10 seconds; nothing throws.
-    /// Each commit is a root render pass (every <c>FuncElement</c> re-renders), so a zero
-    /// debounce costs one root render per pixel of a window drag.
+    /// By default each commit requests a root render. See <see cref="ScopedResize"/>.
     /// </summary>
     public TimeSpan Debounce { get; init; } = TimeSpan.FromMilliseconds(150);
 
@@ -32,6 +31,14 @@ public sealed record FitParentOptions
     /// content is shown unscaled, clipped to the host, until the commit.
     /// </summary>
     public bool ScaleDuringResize { get; init; } = true;
+
+    /// <summary>
+    /// Allow a size-only commit (including the first usable size) to reuse the last rendered
+    /// page and rebuild just this FitParent. Defaults to false. The builder must not depend
+    /// on an ancestor rendering or running effects on each resize. Ordinary updates and
+    /// resizes batched with other work still use the normal render path.
+    /// </summary>
+    public bool ScopedResize { get; init; }
 
     // Test-only, per-instance seam. Not public API.
     internal Action<FitParentBox>? TestBoxCreated { get; init; }
@@ -50,7 +57,7 @@ public static partial class Factories
     /// than zero, and is called again whenever the committed size changes (and on every render
     /// of the enclosing component).
     /// </param>
-    /// <param name="options">Debounce and transient-scale options; <c>null</c> uses <see cref="FitParentOptions.Default"/>.</param>
+    /// <param name="options">Resize behavior; <c>null</c> uses <see cref="FitParentOptions.Default"/>.</param>
     /// <returns>An element that sizes itself to its parent.</returns>
     /// <remarks>
     /// <para>
@@ -66,7 +73,8 @@ public static partial class Factories
     /// The first usable size commits without a debounce (one empty placeholder frame). Later
     /// size changes scale the existing content (see <see cref="FitParentOptions.ScaleDuringResize"/>)
     /// and rebuild after <see cref="FitParentOptions.Debounce"/>, which is clamped to
-    /// <c>[0, 10 s]</c>. Each rebuild is a root render pass. Changes of 0.5 DIP or less on both
+    /// <c>[0, 10 s]</c>. By default a rebuild requests a root render; see
+    /// <see cref="FitParentOptions.ScopedResize"/>. Changes of 0.5 DIP or less on both
     /// axes are ignored. Modifiers applied to the returned element (<c>.Flex</c>,
     /// <c>.Margin</c>, <c>.Width</c>, <c>.WithKey</c>, …) land on an outer wrapper, not on the
     /// content.
@@ -80,7 +88,10 @@ public static partial class Factories
     public static Element FitParent(Func<double, double, Element> render, FitParentOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(render);
-        return new FitParentElement(ctx => RenderFitParent(ctx, render, options));
+        return new FitParentElement(ctx => RenderFitParent(ctx, render, options))
+        {
+            ScopedResize = options?.ScopedResize == true,
+        };
     }
 
     private static Element RenderFitParent(RenderContext ctx, Func<double, double, Element> render, FitParentOptions? options)
@@ -134,6 +145,7 @@ public static partial class Factories
 internal sealed record FitParentElement : FuncElement
 {
     internal FitParentElement(Func<RenderContext, Element> renderFunc) : base(renderFunc) { }
+    internal bool ScopedResize { get; init; }
 }
 
 /// <summary>

@@ -2611,6 +2611,8 @@ internal static class SelfTestFixtureRegistry
 
         // FitParent container-sized rebuild (issue #174, FitParentFixtures).
         ("FitParent_FirstCommitAtHostSize", static harness => new FitParentFixtures.FirstCommitAtHostSize(harness)),
+        ("FitParent_ScopedResize", static harness => new FitParentFixtures.ScopedResize(harness)),
+        ("FitParent_ScopedResizeHostControl", static harness => new FitParentFixtures.ScopedResizeHostControl(harness)),
         ("FitParent_GrowRebuildsAtFinalSize", static harness => new FitParentFixtures.GrowRebuildsAtFinalSize(harness)),
         ("FitParent_ShrinkRebuildsAtFinalSize", static harness => new FitParentFixtures.ShrinkRebuildsAtFinalSize(harness)),
         ("FitParent_AsymmetricResize", static harness => new FitParentFixtures.AsymmetricResize(harness)),

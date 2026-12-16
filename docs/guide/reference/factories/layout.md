@@ -96,13 +96,13 @@ Element FitParent(Func<double, double, Element> render, FitParentOptions? option
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `render` | `Func<double, double, Element>` |  | Builds the content for a width and height. It only ever receives finite values greater than zero, and is called again whenever the committed size changes (and on every render of the enclosing component). |
-| `options` | [`FitParentOptions?`](../layout/fit-parent.md#fitparentoptions) | `null` | Debounce and transient-scale options; `null` uses [`FitParentOptions.Default`](../layout/fit-parent.md#default). |
+| `options` | [`FitParentOptions?`](../layout/fit-parent.md#fitparentoptions) | `null` | Resize behavior; `null` uses [`FitParentOptions.Default`](../layout/fit-parent.md#default). |
 
 **Remarks**
 
 FitParent must receive a **finite** size from its parent on **both** axes: a Flex child with grow, a Grid `*` track, the window root, or an explicit `.Width(n)`/`.Height(n)`. Placed directly inside a `ScrollView` or `ScrollViewer`, it fills the viewport. Its content sits in a zero-desired-size layer, so on an unsized axis (an unsized `VStack` child, including one inside a scroller, a Grid `Auto` track, a horizontal `StackPanel`) it measures 0 and stays an empty placeholder: `render` is never called. Give that axis a size to fix it.
 
-The first usable size commits without a debounce (one empty placeholder frame). Later size changes scale the existing content (see [`FitParentOptions.ScaleDuringResize`](../layout/fit-parent.md#scaleduringresize)) and rebuild after [`FitParentOptions.Debounce`](../layout/fit-parent.md#debounce), which is clamped to `[0, 10 s]`. Each rebuild is a root render pass. Changes of 0.5 DIP or less on both axes are ignored. Modifiers applied to the returned element (`.Flex`, `.Margin`, `.Width`, `.WithKey`, …) land on an outer wrapper, not on the content.
+The first usable size commits without a debounce (one empty placeholder frame). Later size changes scale the existing content (see [`FitParentOptions.ScaleDuringResize`](../layout/fit-parent.md#scaleduringresize)) and rebuild after [`FitParentOptions.Debounce`](../layout/fit-parent.md#debounce), which is clamped to `[0, 10 s]`. By default a rebuild requests a root render; see [`FitParentOptions.ScopedResize`](../layout/fit-parent.md#scopedresize). Changes of 0.5 DIP or less on both axes are ignored. Modifiers applied to the returned element (`.Flex`, `.Margin`, `.Width`, `.WithKey`, …) land on an outer wrapper, not on the content.
 
 Prefer `Viewbox` when stretching strokes and text is acceptable: it costs no re-render.
 

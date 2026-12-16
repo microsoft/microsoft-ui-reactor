@@ -26,7 +26,7 @@ public FitParentOptions()
 
 #### `Debounce`
 
-Quiet period after the last size change before the content is rebuilt at the new size. Values \<= [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) commit every usable change immediately (no transient scale). Values above 10 seconds are clamped to 10 seconds; nothing throws. Each commit is a root render pass (every `FuncElement` re-renders), so a zero debounce costs one root render per pixel of a window drag.
+Quiet period after the last size change before the content is rebuilt at the new size. Values \<= [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) commit every usable change immediately (no transient scale). Values above 10 seconds are clamped to 10 seconds; nothing throws. By default each commit requests a root render. See [`FitParentOptions.ScopedResize`](#scopedresize).
 
 ```csharp
 public TimeSpan Debounce  // get, init
@@ -46,4 +46,12 @@ Scale the previously rendered content about its arranged centre while a resize i
 
 ```csharp
 public bool ScaleDuringResize  // get, init
+```
+
+#### `ScopedResize`
+
+Allow a size-only commit (including the first usable size) to reuse the last rendered page and rebuild just this FitParent. Defaults to false. The builder must not depend on an ancestor rendering or running effects on each resize. Ordinary updates and resizes batched with other work still use the normal render path.
+
+```csharp
+public bool ScopedResize  // get, init
 ```
