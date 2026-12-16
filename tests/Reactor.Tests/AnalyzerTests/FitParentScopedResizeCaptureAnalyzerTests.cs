@@ -295,6 +295,48 @@ public class FitParentScopedResizeCaptureAnalyzerTests
             {
             """);
 
+    [Fact]
+    public Task Quiet_When_A_Switch_Section_Local_Is_Passed_By_Ref_In_Another_Section() =>
+        Verify("""
+            switch (data.Length)
+            {
+                case 0:
+                    bool wide = panel.ActualWidth > 450;
+                    break;
+                default:
+                    wide = false;
+                    Touch(ref wide);
+                    return FitParent((w, h) => wide ? WideChart() : CompactChart(), new FitParentOptions { ScopedResize = true });
+            }
+            return TextBlock("none");
+            }
+            static void Touch(ref bool value) { }
+            void Unused()
+            {
+            """);
+
+    [Fact]
+    public async Task Quiet_When_A_Top_Level_Local_Is_Passed_By_Ref_In_A_Later_Statement()
+    {
+        var test = new CSharpAnalyzerTest<FitParentScopedResizeCaptureAnalyzer, DefaultVerifier>
+        {
+            TestCode = """
+                using Microsoft.UI.Reactor;
+                using Microsoft.UI.Xaml;
+                using static Microsoft.UI.Reactor.Factories;
+                var panel = new Panel();
+                bool wide = panel.ActualWidth > 450;
+                Touch(ref wide);
+                _ = FitParent((w, h) => TextBlock(wide ? "wide" : "compact"), new FitParentOptions { ScopedResize = true });
+                static void Touch(ref bool value) { }
+                """,
+        };
+        test.TestState.OutputKind = Microsoft.CodeAnalysis.OutputKind.ConsoleApplication;
+        test.TestState.AdditionalProjects["Reactor"].Sources.Add(ReactorStubs);
+        test.TestState.AdditionalProjectReferences.Add("Reactor");
+        await test.RunAsync(TestContext.Current.CancellationToken);
+    }
+
     [Theory]
     [InlineData("static FitParentOptions P { get; } = new() { ScopedResize = true };")]
     [InlineData("static FitParentOptions P { get; } = new() { ScopedResize = true }; static void Other() { int P = 0; P = 1; }")]

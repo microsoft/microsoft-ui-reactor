@@ -67,7 +67,15 @@ internal static class LambdaCaptures
         if (declarator.Initializer is { } initializer)
             values.Add(initializer.Value);
 
-        var references = declaration.Parent.DescendantNodes().OfType<IdentifierNameSyntax>()
+        // A switch-section local is scoped to the whole switch block and a top-level-statement local
+        // to the whole file, so scan those instead of the declaring section or global statement.
+        var scope = declaration.Parent switch
+        {
+            SwitchSectionSyntax section => section.Parent ?? section,
+            GlobalStatementSyntax global => global.Parent ?? global,
+            var parent => parent,
+        };
+        var references = scope.DescendantNodes().OfType<IdentifierNameSyntax>()
             .Where(id => id.Identifier.ValueText == local.Name
                 && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(id, ct).Symbol, local));
         foreach (var id in references)
@@ -75,7 +83,7 @@ internal static class LambdaCaptures
             var kind = ClassifyWrite(id, out var assignment);
             if (kind == WriteKind.None)
                 continue;
-            if (kind == WriteKind.Opaque || IsInsideNestedFunction(id, declaration.Parent))
+            if (kind == WriteKind.Opaque || IsInsideNestedFunction(id, scope))
                 return false;
             if (kind == WriteKind.Assignment)
                 values.Add(assignment!.Right);
