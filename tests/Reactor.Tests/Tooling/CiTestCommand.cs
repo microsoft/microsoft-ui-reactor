@@ -5,8 +5,6 @@ namespace Microsoft.UI.Reactor.Tests.Tooling;
 /// <summary>Recognize one direct test invocation, never a matching line inside an arbitrary script.</summary>
 internal static class CiTestCommand
 {
-    internal const string ExitCodeIgnoreVariable = "TESTINGPLATFORM_EXITCODE_IGNORE";
-
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
         "--project", "--solution", "-c", "--configuration", "-f", "--framework", "-r", "--runtime",
@@ -21,11 +19,10 @@ internal static class CiTestCommand
         "--no-build", "--no-restore", "--no-banner", "--report-trx", "--hangdump", "--no-ansi",
     };
 
-    internal static bool TryGetTarget(string run, out string target, out string reason, out string? exitCodeIgnore)
+    internal static bool TryGetTarget(string run, out string target, out string reason)
     {
         target = "";
         reason = "";
-        exitCodeIgnore = null;
         var command = new StringBuilder();
         var continued = false;
         foreach (var line in run.Split('\n'))
@@ -69,21 +66,6 @@ internal static class CiTestCommand
                 {
                     reason = $"option '{option}' requires a value";
                     return false;
-                }
-                if (option is "-e" or "--environment")
-                {
-                    var separator = value.IndexOf('=');
-                    if (separator < 1 || value[..separator].Contains('$'))
-                    {
-                        reason = "environment options require a literal NAME=VALUE assignment";
-                        return false;
-                    }
-                    // dotnet applies CLI variables after inherited env; repeated
-                    // assignments use the last value. Empty explicitly clears it.
-                    // Match case-insensitively for the Windows CI test runners.
-                    if (string.Equals(value[..separator], ExitCodeIgnoreVariable, StringComparison.OrdinalIgnoreCase))
-                        exitCodeIgnore = value[(separator + 1)..];
-                    continue;
                 }
                 if (option is not ("--project" or "--solution")) continue;
                 if (selector is not null)

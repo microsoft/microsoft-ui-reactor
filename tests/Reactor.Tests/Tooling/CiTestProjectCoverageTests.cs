@@ -50,6 +50,7 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
         Assert.True(unwired.Length == 0,
             $"Test projects without a supported PR CI test entry:\n{string.Join("\n", unwired)}\n"
             + "Add a direct single-command dotnet test step in a PR workflow, or document an intentional exception in PrTestExemptions (see TESTING.md). "
+            + "Supported command options are listed in CiTestCommand.cs. "
             + "This structural check does not evaluate if/needs; confirm execution and test counts in CI.\n"
             + (rejected.Count == 0 ? "No rejected test entries were found."
                 : "Rejected test entries:\n" + string.Join("\n", rejected)));
@@ -334,64 +335,53 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData("-e TESTINGPLATFORM_EXITCODE_IGNORE=2")]
-    [InlineData("--environment TESTINGPLATFORM_EXITCODE_IGNORE=8")]
-    [InlineData("--environment=TESTINGPLATFORM_EXITCODE_IGNORE=8")]
-    [InlineData("-e=TESTINGPLATFORM_EXITCODE_IGNORE=8")]
-    [InlineData("-e \"TESTINGPLATFORM_EXITCODE_IGNORE=2;8\"")]
+    [InlineData("--environment=TESTINGPLATFORM_EXITCODE_IGNORE=")]
+    [InlineData("-e TESTINGPLATFORM_EXITCODE_IGNORE=8 -e TESTINGPLATFORM_EXITCODE_IGNORE=")]
     [InlineData("-e testingplatform_exitcode_ignore=8")]
-    [InlineData("-e TESTINGPLATFORM_EXITCODE_IGNORE= -e TESTINGPLATFORM_EXITCODE_IGNORE=8")]
-    [InlineData("-e 'TESTINGPLATFORM_EXITCODE_IGNORE=${{ matrix.ignore }}'")]
-    [InlineData("-e '${{ matrix.assignment }}'")]
-    public void Environment_options_cannot_hide_test_exit_codes(string options)
+    public void Exit_code_ignore_mentions_in_commands_reject_test_wiring(string options)
     {
         using var repo = ProofRepository();
         repo.Workflow($"dotnet test tests/Proof/Proof.csproj {options}");
         var rejected = new List<string>();
         Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
-        var diagnostic = Assert.Single(rejected);
-        Assert.Contains("environment", diagnostic, StringComparison.Ordinal);
-        Assert.Contains("tests/Proof/Proof.csproj", diagnostic, StringComparison.Ordinal);
+        Assert.Contains("TESTINGPLATFORM_EXITCODE_IGNORE", Assert.Single(rejected), StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '2;8' }", "", "", "", false)]
-    [InlineData("", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '2' }", "", "", false)]
-    [InlineData("", "", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "", false)]
-    [InlineData("", "", "{ testingplatform_exitcode_ignore: '8' }", "", false)]
-    [InlineData("", "", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '${{ matrix.ignore }}' }", "", false)]
-    [InlineData("${{ matrix.environment }}", "", "", "", false)]
-    [InlineData("", "${{ matrix.environment }}", "", "", false)]
-    [InlineData("", "", "${{ matrix.environment }}", "", false)]
-    [InlineData("", "", "{ '${{ matrix.variable }}': '8' }", "", false)]
-    [InlineData("", "", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '', testingplatform_exitcode_ignore: '8' }", "", false)]
-    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "", "", false)]
-    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "", false)]
-    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "{ OTHER: 'ok' }", "{ OTHER: 'ok' }", "", false)]
-    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "", "", "", true)]
-    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "", "", true)]
-    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "{ OTHER: 'ok' }", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "", true)]
-    [InlineData("${{ matrix.environment }}", "", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "", true)]
-    [InlineData("{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "", "", "-e TESTINGPLATFORM_EXITCODE_IGNORE=", true)]
-    [InlineData("", "", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "--environment=TESTINGPLATFORM_EXITCODE_IGNORE=", true)]
-    [InlineData("", "", "", "-e TESTINGPLATFORM_EXITCODE_IGNORE=8 -e TESTINGPLATFORM_EXITCODE_IGNORE=", true)]
-    [InlineData("", "", "{ TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "-e TESTINGPLATFORM_EXITCODE_IGNORE=8", false)]
-    public void Effective_environment_respects_scope_and_command_line_overrides(string workflow, string job, string step, string options, bool safe)
+    [InlineData("env: { TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "", "")]
+    [InlineData("env: { \"TESTINGPLATFORM_EXITCODE_\\u0049GNORE\": '8' }", "", "")]
+    [InlineData("", "env: { TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "")]
+    [InlineData("", "", "env: { TESTINGPLATFORM_EXITCODE_IGNORE: '' }")]
+    [InlineData("env: { TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "env: { TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "")]
+    [InlineData("name: TESTINGPLATFORM_EXITCODE_IGNORE check", "", "")]
+    public void Exit_code_ignore_mentions_anywhere_in_the_workflow_reject_test_wiring(string workflow, string job, string step)
     {
         using var repo = ProofRepository();
-        repo.Workflow($"dotnet test {options} tests/Proof/Proof.csproj",
-            workflowOption: workflow.Length == 0 ? "" : "env: " + workflow,
-            jobOption: job.Length == 0 ? "" : "env: " + job,
-            stepOption: step.Length == 0 ? "" : "env: " + step);
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", workflowOption: workflow, jobOption: job, stepOption: step);
         var rejected = new List<string>();
-        Assert.Equal(safe ? Array.Empty<string>() : ["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
-        if (safe) Assert.Empty(rejected);
-        else Assert.Contains("TESTINGPLATFORM_EXITCODE_IGNORE", Assert.Single(rejected), StringComparison.Ordinal);
+        Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
+        Assert.Contains("TESTINGPLATFORM_EXITCODE_IGNORE", Assert.Single(rejected), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_decoded_command_cannot_hide_an_exit_code_ignore_mention()
+    {
+        using var repo = ProofRepository();
+        repo.Write(".github/workflows/ci.yml", """
+            on: pull_request
+            jobs:
+              test:
+                runs-on: windows-latest
+                steps:
+                  - run: "dotnet test tests/Proof/Proof.csproj -e TESTINGPLATFORM_EXITCODE_\u0049GNORE="
+            """);
+        var rejected = new List<string>();
+        Assert.Single(repo.Unwired(rejected));
+        Assert.Contains("TESTINGPLATFORM_EXITCODE_IGNORE", Assert.Single(rejected), StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData("-e OTHER=8")]
-    [InlineData("--environment OTHER=8")]
-    [InlineData("--environment=OTHER=8")]
     [InlineData("-e TESTINGPLATFORM_EXITCODE_IGNORE_EXTRA=8")]
     public void Unrelated_environment_variables_do_not_reject_test_wiring(string options)
     {
@@ -409,10 +399,10 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
         using var repo = ProofRepository();
         repo.Workflow("dotnet test tests/Proof/Proof.csproj", stepOption: "env: { TESTINGPLATFORM_EXITCODE_IGNORE: '8' }");
         var workflow = File.ReadAllText(Path.Join(repo.Root, ".github/workflows/ci.yml"));
-        repo.Write(".github/workflows/valid.yml", workflow.Replace("TESTINGPLATFORM_EXITCODE_IGNORE: '8'", "TESTINGPLATFORM_EXITCODE_IGNORE: ''", StringComparison.Ordinal));
+        repo.Write(".github/workflows/valid.yml", workflow.Replace("TESTINGPLATFORM_EXITCODE_IGNORE", "OTHER", StringComparison.Ordinal));
         var rejected = new List<string>();
         Assert.Empty(repo.Unwired(rejected));
-        Assert.Contains("step env", Assert.Single(rejected), StringComparison.Ordinal);
+        Assert.Contains("TESTINGPLATFORM_EXITCODE_IGNORE", Assert.Single(rejected), StringComparison.Ordinal);
     }
 
     [Theory]

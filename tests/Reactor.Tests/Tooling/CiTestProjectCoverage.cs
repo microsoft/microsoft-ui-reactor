@@ -12,6 +12,8 @@ namespace Microsoft.UI.Reactor.Tests.Tooling;
 /// </summary>
 internal static class CiTestProjectCoverage
 {
+    private const string ExitCodeIgnoreVariable = "TESTINGPLATFORM_EXITCODE_IGNORE";
+
     private static readonly HashSet<string> Frameworks = new(StringComparer.OrdinalIgnoreCase)
     {
         "xunit", "xunit.v3", "xunit.v3.core", "xunit.v3.mtp-v1", "xunit.v3.mtp-v2", "MSTest.TestFramework", "NUnit",
@@ -77,10 +79,15 @@ internal static class CiTestProjectCoverage
         foreach (var file in Directory.EnumerateFiles(Path.Join(root, ".github", "workflows"))
                      .Where(path => Path.GetExtension(path) is ".yml" or ".yaml"))
         {
+            var workflowText = File.ReadAllText(file);
             var stream = new YamlStream();
-            using var reader = File.OpenText(file);
+            using var reader = new StringReader(workflowText);
             stream.Load(reader);
-            var workflow = (YamlMappingNode)stream.Documents.Single().RootNode;
+            var document = stream.Documents.Single();
+            var workflow = (YamlMappingNode)document.RootNode;
+            var mentionsExitCodeIgnore = MentionsExitCodeIgnore(workflowText)
+                || document.AllNodes.OfType<YamlScalarNode>()
+                    .Any(node => MentionsExitCodeIgnore(node.Value ?? ""));
             var supportsPR = HasPullRequestTrigger(workflow);
             var jobs = (YamlMappingNode)workflow["jobs"];
             foreach (var entry in jobs.Children)
@@ -91,7 +98,7 @@ internal static class CiTestProjectCoverage
                 {
                     stepNumber++;
                     if (Scalar(step, "run") is not { } run) continue;
-                    var parsed = CiTestCommand.TryGetTarget(run, out var argument, out var reason, out var exitCodeIgnore);
+                    var parsed = CiTestCommand.TryGetTarget(run, out var argument, out var reason);
                     // Mentions only select diagnostic candidates; they never establish coverage.
                     if (!parsed)
                     {
@@ -102,13 +109,16 @@ internal static class CiTestProjectCoverage
                     var context = $"{Relative(root, file)} / {entry.Key} / {Scalar(step, "name") ?? Scalar(step, "id") ?? $"step {stepNumber}"}";
                     void Reject(string rejection) => rejectedSteps?.Add(
                         $"{context}: {rejection}\n  target: {(argument.Length == 0 ? "<unresolved>" : argument)}\n  command: {run.ReplaceLineEndings(" ").Trim()}");
+                    if (mentionsExitCodeIgnore)
+                    {
+                        Reject($"workflow or command mentions {ExitCodeIgnoreVariable}; exit-code suppression is not accepted");
+                        continue;
+                    }
                     if (!parsed) { Reject(reason); continue; }
                     if (!supportsPR) { Reject("workflow has no unrestricted pull_request trigger"); continue; }
                     // Registration remains independent of job/step if expressions and needs.
                     if (IgnoresFailures(job)) { Reject("job continue-on-error must be absent or false"); continue; }
                     if (IgnoresFailures(step)) { Reject("step continue-on-error must be absent or false"); continue; }
-                    var environmentRejection = ExitCodeSuppression(exitCodeIgnore, ("step", step), ("job", job), ("workflow", workflow));
-                    if (environmentRejection is not null) { Reject(environmentRejection); continue; }
                     var cwd = Scalar(step, "working-directory") ?? DefaultDirectory(job) ?? DefaultDirectory(workflow) ?? ".";
                     if (cwd.Contains('$')) { Reject($"working-directory is dynamic: {cwd}"); continue; }
                     var directory = FullPath(root, cwd);
@@ -152,32 +162,8 @@ internal static class CiTestProjectCoverage
             _ => false,
         });
 
-    private static string? ExitCodeSuppression(string? commandOverride, params (string Name, YamlMappingNode Node)[] scopes)
-    {
-        const string variable = CiTestCommand.ExitCodeIgnoreVariable;
-        if (commandOverride is not null)
-            return commandOverride.Length == 0 ? null : $"command environment {variable} must be a literal empty value";
-
-        // The first declaration wins: step > job > workflow. Do not reject an
-        // inherited setting that a more specific scope explicitly clears.
-        foreach (var (name, node) in scopes)
-        {
-            if (!node.Children.TryGetValue("env", out var env)) continue;
-            if (env is YamlScalarNode { Style: ScalarStyle.Plain, Value: null or "" or "~" or "null" or "Null" or "NULL" }) continue;
-            if (env is not YamlMappingNode mapping)
-                return $"{name} env is unresolved; cannot exclude {variable}";
-            if (mapping.Children.Keys.Any(key => key is not YamlScalarNode { Value: { } value } || value.Contains('$') || value == "<<"))
-                return $"{name} env has an unresolved variable name; cannot exclude {variable}";
-            var declarations = mapping.Children.Where(pair =>
-                string.Equals(((YamlScalarNode)pair.Key).Value, variable, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (declarations.Length == 0) continue;
-            if (declarations.Length != 1)
-                return $"{name} env has ambiguous case variants of {variable}";
-            return declarations[0].Value is YamlScalarNode { Value: null or "" }
-                ? null : $"{name} env {variable} must be a literal empty value";
-        }
-        return null;
-    }
+    private static bool MentionsExitCodeIgnore(string text) =>
+        Regex.IsMatch(text, $@"\b{ExitCodeIgnoreVariable}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static bool IgnoresFailures(YamlMappingNode node) =>
         Literal(node, "continue-on-error") is not (null or "false");

@@ -41,73 +41,14 @@ For `Reactor.DocPipeline.Tests`, see [Running the doc pipeline tests](docs/contr
 
 ## Keeping test projects connected to CI
 
-`CiTestProjectCoverageTests` in `Reactor.Tests` recursively inventories `.csproj`
-files, including paths outside `tests/<name>/`. Each test project must declare a
-literal `<IsTestProject>true</IsTestProject>` in its own csproj. A direct xUnit,
-MSTest or NUnit framework reference without that declaration fails the check and
-reports the project path. Runner/adapter packages and perf harnesses do not imply
-a test project.
-
-Discovery reads XML only: it starts no SDK process and does not inspect C# sources.
-Conditional literal declarations count as test intent; MSBuild conditions,
-imports and SDK defaults are not evaluated. Projects using shared framework refs
-or generated tests must still declare `IsTestProject` locally. Malformed project
-XML fails the check instead of silently dropping a project.
-
-The real-repository gate also requires discovery to include every path in the
-explicit `KnownTestProjects` minimum inventory, before applying exemptions. It
-lists missing known suites instead of relying on a non-empty result or a fixed
-project count. Additional discovered projects receive the same wiring checks.
-Update baseline paths for intentional project renames/removals; keep this
-minimum independent of the discovery result.
-
-Each suite must have a direct, single-command `dotnet test` step in an unrestricted
-PR workflow. Path, branch and event-type restrictions do not establish coverage
-under this contract; use an unrestricted entry or extend the check explicitly.
-The check supports literal project/directory/`.slnx` paths, working directories,
-quoted arguments and line continuations. Supported options can appear before or
-after the target, but are limited to `ValueOptions` and `Switches` in
-[`CiTestCommand`](tests/Reactor.Tests/Tooling/CiTestCommand.cs), plus the `-p:` and
-`-property:` forms. The flag table below covers a broader set of SDK/runner
-options: `--minimum-expected-tests`, `--parallel` and `-bl` currently require an
-extension to the checker's support list before such commands count as CI wiring.
-Multiple-command scripts, shell wrappers, comments, here-strings, discovery/help
-commands, exit-code suppression and dynamic project selectors do not establish
-coverage. Keep test commands in separate steps so a later command cannot hide a
-failure.
-
-`TESTINGPLATFORM_EXITCODE_IGNORE` can also suppress MTP failures and zero-test
-errors. The check follows its effective value: `-e` / `--environment` literal
-`NAME=VALUE` assignments override step, job and workflow `env` maps, in that order;
-repeated CLI assignments use the last value. Variable names are matched
-case-insensitively for the Windows runners. An absent or literal empty value is allowed, so a
-more specific scope can explicitly clear an inherited setting. Non-empty values,
-expressions and unresolved environment maps/names do not establish coverage.
-Unrelated environment variables are allowed.
-
-Projects intentionally excluded from PR testing belong in `PrTestExemptions`
-in `CiTestProjectCoverageTests.cs`: repository-relative csproj path -> non-empty
-reason. The list is initially empty. Exempt projects keep their `IsTestProject`
-declaration and stay in the discovered inventory. Unknown/non-test paths, blank
-reasons, duplicate path aliases and entries that already have supported PR wiring
-fail the gate. Remove the exemption when adding a PR test entry, including a
-solution-level entry. Wiring follows the structural definition below; `if` and
-`needs` are not evaluated to decide whether an exemption is stale.
-
-On failure, the gate also lists rejected test-like steps with workflow/job/step,
-the target when parsed, the rejection reason and the original command. Unparsed
-targets are marked unresolved. A command mention is diagnostic context only and
-never establishes coverage; ordinary build and `uses:` steps add no diagnostics.
-
-This is a structural wiring check. Job/step `if` expressions and `needs`
-dependencies are left to GitHub Actions; reformatting or changing a condition
-does not change whether its test command is registered. Jobs and steps must not
-ignore failures: `continue-on-error` must be absent or literal `false` (including
-`${{ false }}`). Other values do not establish coverage.
-
-Inspect CI results to confirm that the relevant jobs/steps were not skipped and
-each command ran tests. MTP's zero-test failure policy applies after a test
-command starts; it cannot detect an entire step skipped by a condition or dependency.
+When adding a test project, declare `<IsTestProject>true</IsTestProject>` in its
+csproj and add a direct, single-command `dotnet test` step in an unrestricted PR
+workflow. `CiTestProjectCoverageTests` checks this wiring recursively. For a suite
+intentionally excluded from PR testing, keep the declaration and add its
+repository-relative csproj path and a reason to `PrTestExemptions` in that test
+class. Follow the gate's failure diagnostics, and check CI results to confirm
+tests ran. Steps mentioning `TESTINGPLATFORM_EXITCODE_IGNORE` anywhere in their
+workflow or command are rejected.
 
 ## Flag translation
 
