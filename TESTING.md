@@ -48,7 +48,8 @@ intentionally excluded from PR testing, keep the declaration and add its
 repository-relative csproj path and a reason to `PrTestExemptions` in that test
 class. Follow the gate's failure diagnostics, and check CI results to confirm
 tests ran. Steps mentioning `TESTINGPLATFORM_EXITCODE_IGNORE` anywhere in their
-workflow or command are rejected.
+workflow or command are rejected. The check uses literal csproj XML without
+evaluating imports, SDK defaults, or `if`/`needs` reachability.
 
 ## Flag translation
 
