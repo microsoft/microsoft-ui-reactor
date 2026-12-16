@@ -485,9 +485,9 @@ public sealed partial class SourceMapInterceptorGenerator
         HashSet<SyntaxNode> finished)
     {
         if (memo.TryGetValue(node, out var known)) return (known, false);
+        if (finished.Contains(node)) return (false, true);
         if (IsNameof(node, model)) return (false, false);
         if (depth > MaxDependencyDepth) return (true, true);
-        if (finished.Contains(node)) return (false, true);
         if (HasWrapperTypeArgument(model, node, ct)
             || (node is ExpressionSyntax competing && WrapperFactoryCalls.HiddenFactoryMayChange(model, competing, ct))
             || (node is InvocationExpressionSyntax constrained && IsWrapperConstrainedCall(model, constrained, ct))

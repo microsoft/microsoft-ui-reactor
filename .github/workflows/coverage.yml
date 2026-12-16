@@ -70,11 +70,11 @@ concurrency:
 # The measurement used to be one serial job: build Reactor.Tests, build the Host, run the
 # unit leg, then the ~6-minute selftest leg. The legs are independent until the final
 # merge, so they now run on separate runners, and the selftest leg is split in three with
-# the Host's --shard partition (tests/_shared/SelfTestShard.cs). Each selftest lane spends
-# about 5 minutes on setup, build and instrumentation whatever the count, and the fixtures
-# take about 12 runner-minutes under instrumentation, so a third shard keeps these lanes
-# level with the CI workflow's Build solution job. Adding a shard means a matrix entry and
-# its name in -ExpectedParts below. The merge
+# the Host's --shard partition (tests/_shared/SelfTestShard.cs). Measured on run 49477945238
+# (main, before the #1788 build regression), a two-shard selftest lane took about 12.5 minutes:
+# about 5 minutes of setup, build and instrumentation that every lane pays, and 6.2 minutes of
+# fixtures. A third shard keeps these lanes level with the CI workflow's Build solution job.
+# Adding a shard means a matrix entry and its name in -ExpectedParts below. The merge
 # (tests/coverage/ci/Merge-Cobertura.ps1) takes the exact union of the lane reports: a line
 # is covered when any lane covers it. It refuses to run unless it received every expected
 # lane report and nothing else. `dotnet-coverage merge` is not used because it drops lines
