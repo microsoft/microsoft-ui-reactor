@@ -33,8 +33,9 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// suppresses it for a <c>VStack</c>, and the width forms for an <c>HStack</c>. A size set on a
 /// chart builder before <c>.FitParent()</c> doesn't count, because FitParent replaces it with
 /// the slot size. (<c>.Set</c> isn't available on the plain <c>Element</c> FitParent returns.) A stack
-/// whose own chain overrides its orientation (<c>with { Orientation = … }</c> or a <c>.Set</c> that
-/// writes it) is skipped, because its stacking axis is no longer the one its name implies.
+/// whose own chain may override its orientation (<c>with { Orientation = … }</c>, a <c>.Set</c> or other
+/// callback, <c>.ApplyStyle</c>, or a user helper) is skipped, because its stacking axis may no longer
+/// be the one its name implies.
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
@@ -97,7 +98,7 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
             return;
 
         var vertical = stackName == "VStack";
-        if (OverridesOrientation(invocation))
+        if (MayOverrideOrientation(invocation, ctx.SemanticModel, extensions, ctx.CancellationToken))
             return;
         var unsized = invocation.ArgumentList.Arguments
             .Select(arg => TryGetUnsizedFitParent(arg.Expression, vertical, ctx.SemanticModel, factories, extensions, charts, ctx.CancellationToken))
@@ -168,11 +169,13 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// True when the stack's own chain changes its orientation after the factory call, through
-    /// <c>VStack(...) with { Orientation = ... }</c> or <c>.Set(sp =&gt; sp.Orientation = ...)</c>, so the
-    /// stacking axis isn't the one the factory name implies.
+    /// True unless the stack's own chain provably keeps its orientation. A <c>with</c> that assigns
+    /// <c>Orientation</c>, a <c>.Set</c> or other callback modifier (<c>.OnMount</c>), <c>.ApplyStyle</c>,
+    /// and any call that isn't one of Reactor's <c>ElementExtensions</c> (a user helper) can change
+    /// the stacking axis, so the factory name no longer says which axis is unbounded.
     /// </summary>
-    private static bool OverridesOrientation(InvocationExpressionSyntax stack)
+    private static bool MayOverrideOrientation(
+        InvocationExpressionSyntax stack, SemanticModel model, INamedTypeSymbol extensions, CancellationToken ct)
     {
         SyntaxNode node = stack;
         while (true)
@@ -190,9 +193,10 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
                     continue;
                 case MemberAccessExpressionSyntax access when access.Expression == node
                     && access.Parent is InvocationExpressionSyntax call:
-                    if (access.Name.Identifier.ValueText == "Set"
-                        && call.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>()
-                            .Any(i => i.Identifier.ValueText == "Orientation"))
+                    if (access.Name.Identifier.ValueText is "Set" or "ApplyStyle"
+                        || model.GetSymbolInfo(call, ct).Symbol is not IMethodSymbol { ReducedFrom: { } definition } method
+                        || !SymbolEqualityComparer.Default.Equals(definition.ContainingType, extensions)
+                        || method.Parameters.Any(p => p.Type.TypeKind == TypeKind.Delegate))
                         return true;
                     node = call;
                     continue;
@@ -201,7 +205,6 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
             }
         }
     }
-
     private static bool IsFitParent(
         InvocationExpressionSyntax call, SemanticModel model,
         INamedTypeSymbol factories, INamedTypeSymbol? charts, CancellationToken ct)

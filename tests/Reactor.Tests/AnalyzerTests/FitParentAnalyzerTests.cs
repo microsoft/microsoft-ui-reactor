@@ -153,6 +153,8 @@ public class FitParentAnalyzerTests
                 public static Element Margin(this Element e, double l, double t, double r, double b) => e;
                 // A fluent wrapper that supplies the missing size: Border(child).Height(240) in real code.
                 public static Element InSizedBorder(this Element child) => Factories.Border(child).Height(240);
+                // A helper that turns the stack horizontal.
+                public static StackElement Horizontal(this StackElement stack) => stack with { Orientation = 1 };
             }
             public class D
             {
@@ -163,6 +165,7 @@ public class FitParentAnalyzerTests
                 public object UserStack() => VStack(Factories.FitParent((w, h) => Factories.TextBlock("x")));
                 public object UserFitParent() => Factories.VStack(FitParent((w, h) => Factories.TextBlock("x")));
                 public object UserWrapper() => Factories.VStack(Factories.FitParent((w, h) => Factories.TextBlock("x")).InSizedBorder());
+                public object UserStackHelper() => Factories.VStack(Factories.FitParent((w, h) => Factories.TextBlock("x"))).Horizontal();
             }
         }
         """;
@@ -334,7 +337,7 @@ public class FitParentAnalyzerTests
 
     [Fact]
     public Task Stack_Fires_When_The_Stack_Chain_Keeps_Its_Orientation() =>
-        VerifyStack("VStack({|REACTOR_LAYOUT_001:FitParent|}((w, h) => TextBlock(\"x\"))).Set(sp => { }) with { }");
+        VerifyStack("VStack({|REACTOR_LAYOUT_001:FitParent|}((w, h) => TextBlock(\"x\"))).Margin(4) with { }");
 
     [Fact]
     public Task Stack_Message_Names_Stack_And_Axis() =>
@@ -368,6 +371,8 @@ public class FitParentAnalyzerTests
     [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\")).ApplyStyle(\"Tall\"))")]
     [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\"))) with { Orientation = 1 }")]
     [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\"))).Set(sp => sp.Orientation = 1)")]
+    [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\"))).OnMount(fe => { })")]
+    [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\"))).ApplyStyle(\"Horizontal\")")]
     public Task Stack_Silent_On_Valid_Or_Opaque_Code(string expression) => VerifyStack(expression);
 
     [Fact]
