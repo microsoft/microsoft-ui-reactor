@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Charting;
 using Microsoft.UI.Reactor.Charting.D3;
+using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Hosting;
@@ -401,6 +402,44 @@ internal static class FitParentFixtures
                 H.Check("ScopedDetached_OneRetry", passes == 2 && roots == prior + 1
                     && p.Renders == 1 && p.Sizes[0] == (480, 300),
                     $"passes={passes} roots={roots - prior} builds={p.Renders}");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+
+    internal sealed class ScopedResizeValidation(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var form = new ValidationContext();
+            var p = new Probe();
+            var opts = p.Options(TimeSpan.Zero) with { ScopedResize = true };
+            int renders = 0;
+            Action<bool>? show = null;
+            // Provide without subscribing so an accidental withdrawal cannot heal itself
+            // by triggering another render that publishes the errors again.
+            var rig = Mount(H, _ => RenderEachTime(ctx =>
+            {
+                renders++;
+                var (visible, set) = ctx.UseState(true);
+                show = set;
+                return visible
+                    ? Border(FitParent(p.Render(), opts).Validate("chart", "", Validate.Required()))
+                        .Validate("container", "", Validate.Required())
+                    : TextBlock("fields removed");
+            }).Provide(ValidationContexts.Current, form), 0, 0);
+            try
+            {
+                H.Check("ScopedValidation_Mounted", form.HasError("chart") && form.HasError("container") && p.Renders == 0);
+                int before = renders;
+                Resize(rig.Box, 400, 300);
+                H.Check("ScopedValidation_Retained", await CommitAt(rig, p, 400, 300) && renders == before
+                    && form.HasError("chart") && form.HasError("container"),
+                    $"renders={renders} chart={form.HasError("chart")} container={form.HasError("container")}");
+                show!(false);
+                await rig.Host.WaitForIdleAsync();
+                H.Check("ScopedValidation_Withdrawn", p.Box is { Disposed: true }
+                    && !form.HasError("chart") && !form.HasError("container"));
             }
             finally { await TearDown(H, rig); }
         }

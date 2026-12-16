@@ -2616,6 +2616,7 @@ internal static class SelfTestFixtureRegistry
         ("FitParent_ScopedResizeHandler", static harness => new FitParentFixtures.ScopedResizeHandler(harness)),
         ("FitParent_ScopedResizeDetached", static harness => new FitParentFixtures.ScopedResizeDetached(harness)),
         ("FitParent_ScopedResizeFallback", static harness => new FitParentFixtures.ScopedResizeFallback(harness)),
+        ("FitParent_ScopedResizeValidation", static harness => new FitParentFixtures.ScopedResizeValidation(harness)),
         ("FitParent_GrowRebuildsAtFinalSize", static harness => new FitParentFixtures.GrowRebuildsAtFinalSize(harness)),
         ("FitParent_ShrinkRebuildsAtFinalSize", static harness => new FitParentFixtures.ShrinkRebuildsAtFinalSize(harness)),
         ("FitParent_AsymmetricResize", static harness => new FitParentFixtures.AsymmetricResize(harness)),
