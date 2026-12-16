@@ -236,8 +236,9 @@ merely contains it, such as `O=Microsoft Corporation Services`, doesn't count.
 The repository's
 [`tools/SignatureChecks.ps1`](https://github.com/microsoft/microsoft-ui-reactor/blob/main/tools/SignatureChecks.ps1)
 makes those checks for you. It's the same code the release script uses. Each
-command below throws if a check fails. Load the file in PowerShell 7 on
-Windows:
+command below throws if a check fails. The commands pass full paths, because
+the functions hand them to .NET, which doesn't know PowerShell's current folder.
+Load the file in PowerShell 7 on Windows:
 
 ```powershell
 . .\SignatureChecks.ps1
@@ -247,14 +248,14 @@ Windows:
   is Microsoft's:
 
   ```powershell
-  Assert-MicrosoftNuGetAuthor .\Microsoft.UI.Reactor.<version>.nupkg 'Microsoft.UI.Reactor'
+  Assert-MicrosoftNuGetAuthor (Convert-Path .\Microsoft.UI.Reactor.<version>.nupkg) 'Microsoft.UI.Reactor'
   ```
 
 - **Skill kit.** Before you run the installer, check every `.dll`, `.exe` and
   PowerShell script in the zip. It prints how many files it checked:
 
   ```powershell
-  Assert-SignedContents .\reactor-skill-kit-<version>.zip $env:TEMP -Scripts
+  Assert-SignedContents (Convert-Path .\reactor-skill-kit-<version>.zip) $env:TEMP -Scripts
   ```
 
   The skill files and `mur`'s `.json` files aren't signed, so no check can
@@ -263,8 +264,8 @@ Windows:
   so check it separately from the DLLs inside:
 
   ```powershell
-  Assert-MicrosoftOpcSignature .\Reactor.VsExtension.vsix 'Reactor.VsExtension.vsix'
-  Assert-SignedContents .\Reactor.VsExtension.vsix $env:TEMP
+  Assert-MicrosoftOpcSignature (Convert-Path .\Reactor.VsExtension.vsix) 'Reactor.VsExtension.vsix'
+  Assert-SignedContents (Convert-Path .\Reactor.VsExtension.vsix) $env:TEMP
   ```
 
   The first command checks that the package signature verifies, covers every
