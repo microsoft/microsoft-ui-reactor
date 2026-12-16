@@ -113,6 +113,7 @@ public class FitParentAnalyzerTests
                 private readonly ChartElement<int> chart = LineChart(new[] { 1 }).Margin(60, 20, 20, 40);
                 private static ChartElement<int> Builder() => LineChart(new[] { 1 }).Margin(60, 20, 20, 40);
                 private static FitParentOptions Opts(out double value) { value = 40; return new FitParentOptions(); }
+                private static System.Threading.Tasks.Task<double> Gap() => System.Threading.Tasks.Task.FromResult(40.0);
                 public object M() =>
         """;
 
@@ -290,6 +291,14 @@ public class FitParentAnalyzerTests
     public Task Chart_No_Fix_For_Static_FitParent_Call()
     {
         const string code = "Charts.FitParent(LineChart(d)).{|REACTOR_CHART_001:Margin(40, 10, 10, 30)|}";
+        return VerifyMarginFix(code, code);
+    }
+
+    [Fact]
+    public Task Chart_No_Fix_When_The_Move_Crosses_An_Await()
+    {
+        // The calls the margin would move past would then run after the await.
+        const string code = "(System.Func<System.Threading.Tasks.Task<object>>)(async () => LineChart(d).FitParent().{|REACTOR_CHART_001:Margin(await Gap(), 10, 10, 30)|})";
         return VerifyMarginFix(code, code);
     }
 
