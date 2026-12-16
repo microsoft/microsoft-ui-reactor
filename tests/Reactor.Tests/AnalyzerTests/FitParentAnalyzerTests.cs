@@ -21,12 +21,18 @@ public class FitParentAnalyzerTests
         {
             public struct Thickness { public Thickness(double l, double t, double r, double b) { } }
         }
+        namespace System.Runtime.CompilerServices
+        {
+            public static class IsExternalInit { }
+        }
         namespace Microsoft.UI.Reactor.Core
         {
-            public abstract class Element { }
-            public sealed class TextBlockElement : Element { }
-            public sealed class StackElement : Element { }
-            public sealed class BorderElement : Element { }
+            public abstract record Element;
+            public sealed record TextBlockElement : Element;
+            public sealed record StackElement : Element { public int Orientation { get; init; } }
+            public sealed record BorderElement : Element;
+            // Stand-in for the WinUI StackPanel a `.Set(sp => sp.Orientation = …)` writes to.
+            public sealed class StackPanelStub { public int Orientation; }
         }
         namespace Microsoft.UI.Reactor
         {
@@ -58,6 +64,7 @@ public class FitParentAnalyzerTests
                 public static T OnMount<T>(this T el, Action<object> action) where T : Element => el;
                 public static T OnMountAdd<T>(this T el, Action<object> action) where T : Element => el;
                 public static T ApplyStyle<T>(this T el, string styleName) where T : Element => el;
+                public static StackElement Set(this StackElement el, Action<StackPanelStub> configure) => el;
             }
         }
         namespace Microsoft.UI.Reactor.Charting
@@ -326,6 +333,10 @@ public class FitParentAnalyzerTests
         VerifyStack("VStack(TreeChart(1).{|REACTOR_LAYOUT_001:FitParent|}(), ForceGraph().{|REACTOR_LAYOUT_001:FitParent|}())");
 
     [Fact]
+    public Task Stack_Fires_When_The_Stack_Chain_Keeps_Its_Orientation() =>
+        VerifyStack("VStack({|REACTOR_LAYOUT_001:FitParent|}((w, h) => TextBlock(\"x\"))).Set(sp => { }) with { }");
+
+    [Fact]
     public Task Stack_Message_Names_Stack_And_Axis() =>
         new CSharpAnalyzerTest<FitParentUnsizedStackAnalyzer, DefaultVerifier>
         {
@@ -355,6 +366,8 @@ public class FitParentAnalyzerTests
     [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\")).OnMount(fe => { }))")]
     [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\")).OnMountAdd(fe => { }))")]
     [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\")).ApplyStyle(\"Tall\"))")]
+    [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\"))) with { Orientation = 1 }")]
+    [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\"))).Set(sp => sp.Orientation = 1)")]
     public Task Stack_Silent_On_Valid_Or_Opaque_Code(string expression) => VerifyStack(expression);
 
     [Fact]

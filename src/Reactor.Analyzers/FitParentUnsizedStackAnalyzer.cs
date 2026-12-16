@@ -32,7 +32,9 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// A <c>.Height</c>, <c>.MinHeight</c> or <c>.Size</c> chained <em>after</em> the FitParent root
 /// suppresses it for a <c>VStack</c>, and the width forms for an <c>HStack</c>. A size set on a
 /// chart builder before <c>.FitParent()</c> doesn't count, because FitParent replaces it with
-/// the slot size. (<c>.Set</c> isn't available on the plain <c>Element</c> FitParent returns.)
+/// the slot size. (<c>.Set</c> isn't available on the plain <c>Element</c> FitParent returns.) A stack
+/// whose own chain overrides its orientation (<c>with { Orientation = … }</c> or a <c>.Set</c> that
+/// writes it) is skipped, because its stacking axis is no longer the one its name implies.
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
@@ -95,6 +97,8 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
             return;
 
         var vertical = stackName == "VStack";
+        if (OverridesOrientation(invocation))
+            return;
         var unsized = invocation.ArgumentList.Arguments
             .Select(arg => TryGetUnsizedFitParent(arg.Expression, vertical, ctx.SemanticModel, factories, extensions, charts, ctx.CancellationToken))
             .Where(fitParent => fitParent is not null);
@@ -161,6 +165,41 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// True when the stack's own chain changes its orientation after the factory call, through
+    /// <c>VStack(...) with { Orientation = ... }</c> or <c>.Set(sp =&gt; sp.Orientation = ...)</c>, so the
+    /// stacking axis isn't the one the factory name implies.
+    /// </summary>
+    private static bool OverridesOrientation(InvocationExpressionSyntax stack)
+    {
+        SyntaxNode node = stack;
+        while (true)
+        {
+            switch (node.Parent)
+            {
+                case ParenthesizedExpressionSyntax parenthesized:
+                    node = parenthesized;
+                    continue;
+                case WithExpressionSyntax with when with.Expression == node:
+                    if (with.Initializer.Expressions.OfType<AssignmentExpressionSyntax>()
+                        .Any(a => a.Left is IdentifierNameSyntax { Identifier.ValueText: "Orientation" }))
+                        return true;
+                    node = with;
+                    continue;
+                case MemberAccessExpressionSyntax access when access.Expression == node
+                    && access.Parent is InvocationExpressionSyntax call:
+                    if (access.Name.Identifier.ValueText == "Set"
+                        && call.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>()
+                            .Any(i => i.Identifier.ValueText == "Orientation"))
+                        return true;
+                    node = call;
+                    continue;
+                default:
+                    return false;
+            }
+        }
     }
 
     private static bool IsFitParent(
