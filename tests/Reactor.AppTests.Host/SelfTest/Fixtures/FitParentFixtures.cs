@@ -1555,6 +1555,10 @@ internal static class FitParentFixtures
             var root = new Node("root", [new Node("a", []), new Node("b", [])]);
             await Run("TreeChart", (o, ready) => Charts.TreeChart(root, n => n.Children, n => n.Name)
                 .OnReady(hd => ready(hd.Canvas)).FitParent(o), 70, 70);
+            // A donut whose inner radius no longer fits: outer radius min(120, 120) / 2 - 10 = 50 < 60.
+            Slice[] slices = [new("a", 3), new("b", 5)];
+            await Run("PieChart", (o, ready) => Charts.PieChart(slices, d => d.V, d => d.L).InnerRadius(60)
+                .OnReady(hd => ready(hd.Canvas)).FitParent(o), 120, 120);
         }
 
         private async Task Run(string name, Func<FitParentOptions, Action<WinCanvas>, Element> chart, double w, double hh)
@@ -1610,6 +1614,44 @@ internal static class FitParentFixtures
                     ReferenceEquals(host.ReadLocalValue(UIElement.RenderTransformOriginProperty), DependencyProperty.UnsetValue)
                     && host.RenderTransformOrigin == default,
                     $"origin={host.RenderTransformOrigin}");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+
+    /// <summary>
+    /// Debounce is a quiet period after the last size change. A render that changes only
+    /// ScaleDuringResize part-way through it must not start a fresh full period: with a 1.5 s
+    /// debounce and the switch 0.9 s in, the rebuild lands about 1.5 s after the resize, not 2.4 s.
+    /// </summary>
+    internal sealed class OptionsOnlyChangeKeepsDebounceDeadline(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var debounce = TimeSpan.FromMilliseconds(1500);
+            var p = new Probe();
+            var current = p.Options(debounce);
+            var render = p.Render();
+            var rig = Mount(H, _ => FitParent(render, current));
+            try
+            {
+                H.Check("FitParent_Deadline_InitialCommit", await CommitAt(rig, p, 400, 300), Describe(rig.Box, p));
+                var box = p.Box!;
+
+                var sw = Stopwatch.StartNew();
+                Resize(rig.Box, 600, 450);
+                await PumpFor(900);
+                H.Check("FitParent_Deadline_PositiveControl_StillPending",
+                    box.IsTimerRunning && ProbeIs(rig.Box, 400, 300), Describe(rig.Box, p));
+
+                current = p.Options(debounce, scale: false);
+                rig.Host.RequestRender();
+                var landed = await Harness.WaitFor(() => ProbeIs(rig.Box, 600, 450), 150, PerPassMs);
+                var ms = sw.ElapsedMilliseconds;
+                Console.WriteLine($"# FitParent_Deadline: commit {ms} ms after the resize (debounce {debounce.TotalMilliseconds:0} ms)");
+                H.Check("FitParent_Deadline_CommitLanded", landed, Describe(rig.Box, p));
+                H.Check("FitParent_Deadline_NotEarly", ms >= debounce.TotalMilliseconds - 100, $"{ms} ms");
+                H.Check("FitParent_Deadline_NotRestarted", ms < debounce.TotalMilliseconds + 600, $"{ms} ms");
             }
             finally { await TearDown(H, rig); }
         }

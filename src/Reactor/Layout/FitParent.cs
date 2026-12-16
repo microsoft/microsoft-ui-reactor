@@ -154,6 +154,9 @@ internal sealed class FitParentBox
     private (double W, double H) _observed;
     // Last size handed to SetCommitted. It differs from Committed while that commit is queued.
     private (double W, double H) _requested;
+    // Environment.TickCount64 when _pending last took a usable size: the Debounce quiet period
+    // counts from here.
+    private long _pendingSinceMs;
 
     internal FitParentBox()
     {
@@ -326,6 +329,7 @@ internal sealed class FitParentBox
         }
 
         _pending = (w, h);
+        _pendingSinceMs = Environment.TickCount64;
         var significant = FitParentMath.IsSignificantChange(Committed.W, Committed.H, w, h);
         var debounce = FitParentMath.EffectiveDebounce(Options.Debounce);
 
@@ -383,9 +387,12 @@ internal sealed class FitParentBox
             return;
         }
 
-        // The resize continued while the commit render was queued.
-        var debounce = FitParentMath.EffectiveDebounce(Options.Debounce);
-        if (debounce == TimeSpan.Zero || EnsureTimer() is not { } timer)
+        // The resize continued while the commit render was queued, or only the options changed
+        // while a resize is pending. Debounce is a quiet period after the last size change, so the
+        // timer gets only what is left of it, never a fresh full period.
+        var remaining = FitParentMath.RemainingDebounce(
+            FitParentMath.EffectiveDebounce(Options.Debounce), Environment.TickCount64 - _pendingSinceMs);
+        if (remaining == TimeSpan.Zero || EnsureTimer() is not { } timer)
         {
             ClearTransform();
             RequestCommit(_pending);
@@ -393,7 +400,7 @@ internal sealed class FitParentBox
         }
         ApplyTransientOrClear(_pending.W, _pending.H);
         timer.Stop();
-        timer.Interval = debounce;
+        timer.Interval = remaining;
         timer.Start();
     }
 

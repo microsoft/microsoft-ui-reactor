@@ -84,7 +84,7 @@ public static partial class Charts
     /// <para>
     /// <see cref="ForceGraphElement.OnReady(Action{ForceGraphHandle})"/> runs on every
     /// render, so it can fire once per resize commit and must be idempotent. A stable
-    /// builder (hoisted, held in <c>UseMemo</c>, or built in a <c>Memo</c> that has not re-rendered) keeps its simulation and
+    /// builder (hoisted to a field or held in <c>UseMemo</c>) keeps its simulation and
     /// re-centres free nodes by half the size change; nodes with
     /// <see cref="ForceNode.Fx"/>/<see cref="ForceNode.Fy"/> set keep their absolute
     /// position on that axis. The caller-owned input nodes are mutated in place. An inline

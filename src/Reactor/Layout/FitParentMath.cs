@@ -80,6 +80,19 @@ internal static class FitParentMath
     private static double ClampAxis(double v) => double.IsFinite(v) && v > 0 ? v : 0;
 
     /// <summary>
+    /// What is left of <paramref name="debounce"/> after <paramref name="elapsedMs"/> milliseconds,
+    /// never negative. <see cref="TimeSpan.Zero"/> means the quiet period is over (or the debounce
+    /// is zero), so the pending size commits now.
+    /// </summary>
+    internal static TimeSpan RemainingDebounce(TimeSpan debounce, long elapsedMs)
+    {
+        if (debounce <= TimeSpan.Zero)
+            return TimeSpan.Zero;
+        var remaining = debounce - TimeSpan.FromMilliseconds(Math.Max(0, elapsedMs));
+        return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+    }
+
+    /// <summary>
     /// Clamps a debounce to <c>[0, <see cref="MaxDebounce"/>]</c>: non-positive values become
     /// <see cref="TimeSpan.Zero"/> (commit immediately). Never throws.
     /// </summary>

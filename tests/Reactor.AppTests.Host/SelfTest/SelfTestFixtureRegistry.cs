@@ -2642,6 +2642,7 @@ internal static class SelfTestFixtureRegistry
         ("FitParent_SwitchWithOtherFuncElementRemounts", static harness => new FitParentFixtures.SwitchWithOtherFuncElementRemounts(harness)),
         ("FitParent_TinySlotDrawsEmptyChart", static harness => new FitParentFixtures.TinySlotDrawsEmptyChart(harness)),
         ("FitParent_TransientClearsLeftoverOrigin", static harness => new FitParentFixtures.TransientClearsLeftoverOrigin(harness)),
+        ("FitParent_OptionsOnlyChangeKeepsDebounceDeadline", static harness => new FitParentFixtures.OptionsOnlyChangeKeepsDebounceDeadline(harness)),
     ];
 
     public static readonly string[] AllFixtures = Registrations.Select(static entry => entry.Name).ToArray();

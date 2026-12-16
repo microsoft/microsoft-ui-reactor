@@ -262,12 +262,10 @@ axis, size the returned element instead, as in `.FitParent().Height(300)`.
 
 - The resize re-centre — free nodes shifted by half the size change, the
   same simulation kept — applies only to a **stable builder**: one hoisted
-  to a field, held in `UseMemo`, or built inside a `Memo` (or memoized
-  component) that has not re-rendered since. FitParent's own resize
-  re-renders reuse the builder they were created with, but when the
-  enclosing component or memo renders again, an inline
-  `ForceGraph(nodes, links)` is created anew and re-seeds its simulation
-  centred at the new size.
+  to a field or held in `UseMemo`. Each resize commit re-renders the
+  components and `Memo`s around the FitParent, so a `ForceGraph(nodes,
+  links)` built inline there, even inside a `Memo`, is created anew and
+  re-seeds its simulation centred at the new size.
 - The `ForceNode` list you pass to `ForceGraph(nodes, links)` is
   caller-owned and is **mutated in place** by the simulation and by the
   re-centre. Nodes with `Fx`/`Fy` set keep their absolute position on the

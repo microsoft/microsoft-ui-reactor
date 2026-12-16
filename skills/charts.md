@@ -123,8 +123,9 @@ LineChart(sales, d => d.Month, d => d.Revenue)
   `Debounce` is clamped to `[0, 10 s]`; `<= 0` means one root render per
   pixel of drag — avoid.
 - ForceGraph: `OnReady` fires once per resize commit (make it idempotent);
-  the `ForceNode` list is mutated in place; a stable (memoized) builder
-  re-centres free nodes, fixed `Fx`/`Fy` nodes stay put.
+  the `ForceNode` list is mutated in place; a stable builder (a field or
+  `UseMemo`, not an inline one inside `Memo`) re-centres free nodes, fixed
+  `Fx`/`Fy` nodes stay put.
 - Prefer `Viewbox(chart)` only when scaled strokes and text are acceptable.
 
 ## Make D3 do the work

@@ -239,4 +239,15 @@ public class FitParentMathTests
         Assert.Equal(tx, t.TranslateX, Eps);
         Assert.Equal(ty, t.TranslateY, Eps);
     }
+
+    [Theory]
+    [InlineData(1000, 0, 1000)]
+    [InlineData(1000, 400, 600)]
+    [InlineData(1000, 1000, 0)]
+    [InlineData(1000, 5000, 0)]
+    [InlineData(1000, -50, 1000)]
+    [InlineData(0, 0, 0)]
+    public void RemainingDebounce_CountsFromTheLastSizeChange(int debounceMs, long elapsedMs, int expectedMs) =>
+        Assert.Equal(global::System.TimeSpan.FromMilliseconds(expectedMs),
+            FitParentMath.RemainingDebounce(global::System.TimeSpan.FromMilliseconds(debounceMs), elapsedMs));
 }

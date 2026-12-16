@@ -785,8 +785,12 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
         // caller passed bogus dimensions): emit an empty canvas rather than feeding
         // non-positive radii into ArcGenerator and tripping Path.Data validation.
         if (outerRadius <= 0 || innerRadius >= outerRadius)
-            return AttachChartData(D3Canvas(w, h), structuralName)
-                .AutomationName(chartName);
+        {
+            var empty = D3Canvas(w, h);
+            if (_onReady is { } onReady)
+                empty = empty.Set(c => onReady(new PieChartHandle<T>(c)));
+            return AttachChartData(empty, structuralName).AutomationName(chartName);
+        }
 
         var whiteBrush = new SolidColorBrush(Microsoft.UI.Colors.White);
 

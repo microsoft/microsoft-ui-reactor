@@ -708,10 +708,10 @@ Conventions for contributors:
 ### Fixed
 
 - Line/Bar/Area and Tree charts whose size is at or below their own margins (40/20 by 20/30
-  for line, bar and area charts; 40 on every side for trees) draw an empty canvas, still raising
-  `OnReady`, instead of reversed or overflowing geometry. `PieChart` already did this. It matters
-  most for `.FitParent()` charts in a small slot, but applies to fixed `.Width`/`.Height` too
-  (#174).
+  for line, bar and area charts; 40 on every side for trees) draw an empty canvas instead of
+  reversed or overflowing geometry, as `PieChart` already did when its radius no longer fits.
+  All three now raise `OnReady` for that empty canvas too. It matters most for `.FitParent()`
+  charts in a small slot, but applies to fixed `.Width`/`.Height` too (#174).
 
 - **The source-map generator no longer slows down builds of projects that declare
   `[GenerateReactorWrapper]` records (spec 010).** In such a project it checks that every DSL call
