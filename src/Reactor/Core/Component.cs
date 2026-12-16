@@ -254,6 +254,13 @@ public abstract class Component
     protected bool UseReducedMotion()
         => Context.UseReducedMotion();
 
+    /// <summary>
+    /// Returns a value that eases toward <paramref name="target"/> once per frame, re-rendering
+    /// until it lands. See <see cref="RenderContext.UseAnimatedValue(double, AnimatedValueOptions?)"/>.
+    /// </summary>
+    protected double UseAnimatedValue(double target, AnimatedValueOptions? options = null)
+        => Context.UseAnimatedValue(target, options);
+
     protected Localization.IntlAccessor UseIntl()
         => Context.UseIntl();
 

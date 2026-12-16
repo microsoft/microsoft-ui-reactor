@@ -2,7 +2,59 @@
 
 Small types that hooks return or take as options.
 
-**Learn more:** [Hooks](../../hooks.md)
+**Learn more:** [Animation](../../animation.md), [Hooks](../../hooks.md)
+
+## `AnimatedValueOptions`
+
+Options for [`UseAnimatedValue`](UseAnimatedValue.md).
+
+```csharp
+public sealed record AnimatedValueOptions
+```
+
+Namespace: `Microsoft.UI.Reactor.Core`.
+
+### Constructors
+
+#### `AnimatedValueOptions`
+
+```csharp
+public AnimatedValueOptions()
+```
+
+### Properties
+
+#### `Default`
+
+Shared default instance (TimeConstant 70 ms, Tolerance 0.5, RespectReducedMotion true).
+
+```csharp
+public static AnimatedValueOptions Default  // get
+```
+
+#### `RespectReducedMotion`
+
+When `true` (the default), the hook returns its target with no animation while the user prefers reduced motion (see [`UseReducedMotion`](UseReducedMotion.md)).
+
+```csharp
+public bool RespectReducedMotion  // get, init
+```
+
+#### `TimeConstant`
+
+How quickly the value follows its target. Each frame closes the gap by `1 - e^(-elapsed / TimeConstant)`, so after one time constant the value has covered about 63% of the way and after five about 99%. The curve depends on elapsed time, not on the frame rate. [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) or less turns the animation off: the hook returns its target. Values above 10 seconds are clamped to 10 seconds; nothing throws.
+
+```csharp
+public TimeSpan TimeConstant  // get, init
+```
+
+#### `Tolerance`
+
+Distance from the target, in the value's own units, at which the value lands on the target and the animation stops. The default of 0.5 suits sizes and offsets in DIPs; lower it for small ranges such as an opacity between 0 and 1, where a 0.5 tolerance would jump most of the way at once. Negative or NaN values are treated as 0; nothing throws.
+
+```csharp
+public double Tolerance  // get, init
+```
 
 ## `AnnounceHandle`
 

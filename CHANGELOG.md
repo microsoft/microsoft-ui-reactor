@@ -28,6 +28,15 @@ Conventions for contributors:
 
 ### Added
 
+- `RenderContext.UseAnimatedValue(target, AnimatedValueOptions? options)` (also on `Component`)
+  returns a `double` that eases toward `target` once per rendered frame, re-rendering until it
+  lands, so layout properties the compositor can't animate (`Width`, `Height`, a `FitParent`
+  container's size) glide instead of jump and the content around them follows every frame. The
+  motion is a frame-rate-independent exponential approach (`TimeConstant`, 70 ms default) that
+  retargets mid-flight, stops its frame subscription once within `Tolerance` (0.5 default), and
+  returns the target directly on the first render and while the user prefers reduced motion. See
+  the animation guide.
+
 - `Factories.FitParent((w, h) => ..., FitParentOptions? options)` renders size-baked content
   (charts, `D3Canvas` drawings, hand-built shape paths) at its parent's size, rebuilding after
   a debounced resize (`FitParentOptions.Debounce`, 150 ms default, clamped to 10 s) and scaling

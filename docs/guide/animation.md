@@ -59,6 +59,7 @@ type Reactor doesn't know still count as a change.
 | `.LayoutAnimation(duration?)` / `.SpringLayoutAnimation(...)` | Element position from layout reflow | Layout pass | Animate position changes a sibling caused. |
 | `.ConnectedAnimation(key)` | Snapshot from old position to new | On unmount/mount of the same key | List-to-detail hero animations. |
 | `AnimationScope.WithAnimationAsync(curve, action)` | Compositor properties changed inside the action | Event-scoped, returns Task | Sequence steps with `await`. |
+| `UseAnimatedValue(target, options?)` | Any `double` you render (Width, Height, a chart size) | Every frame until it lands on the target | Layout properties the compositor can't animate. |
 
 ## Opacity Transition
 
@@ -370,6 +371,58 @@ can track identity across reorders.
 
 You can also use `.LayoutAnimation(TimeSpan)` for a custom duration or
 `.SpringLayoutAnimation()` for a bouncy feel.
+
+## Animated Values
+
+Layout properties such as `Width` and `Height` are outside the compositor's
+reach, so the modifiers above can't animate them. `UseAnimatedValue(target)`
+animates the value itself: it returns a `double` that eases toward `target`
+once per rendered frame and re-renders the component on each step, so the
+layout really changes every frame and everything below or beside the element
+moves with it.
+
+```csharp
+class AnimatedValueDemo : Component
+{
+    public override Element Render()
+    {
+        var (width, setWidth) = UseState(200.0);
+
+        // Width is a layout property, so the compositor cannot animate it.
+        // UseAnimatedValue eases the real value once per frame instead.
+        var shownWidth = UseAnimatedValue(width);
+
+        return VStack(12,
+            SubHeading("Animated value"),
+            Slider(width, 100, 500, setWidth)
+                .Width(300)
+                .AutomationName("Target width"),
+            Border(TextBlock($"{shownWidth:F0} px"))
+                .Width(shownWidth)
+                .Padding(8)
+                .Background(Theme.CardBackground)
+                .CornerRadius(4),
+            TextBlock("Content below the card follows it every frame.")
+        ).Padding(24);
+    }
+}
+```
+
+Each frame closes part of the remaining gap, set by
+`AnimatedValueOptions.TimeConstant` (70 ms by default; after one time
+constant the value has covered about 63% of the way). A new target mid-flight
+changes course without restarting. The value lands on the target once it is
+within `AnimatedValueOptions.Tolerance` (0.5 by default, which suits DIPs;
+lower it for small ranges such as opacity), and the frame subscription stops
+until the target changes again. The first render returns the target with no
+animation, and so does every render while the user prefers reduced motion,
+unless you set `RespectReducedMotion = false`.
+
+The component re-renders every frame while the value moves, so call the hook in
+the smallest component that needs it and memoize expensive children. Pair it
+with `FitParent` to resize a chart smoothly: give the `FitParent` a
+`Throttle` of about one frame (16 ms) so it rebuilds the chart as the
+container grows.
 
 ## Connected Animation
 
@@ -901,11 +954,13 @@ Border(content).Width(expanded ? 400 : 200).Animate(Curve.Spring())
 `.Animate()` only covers compositor properties: Opacity, Offset
 (Translation), Scale, Rotation, CenterPoint. `Width` and `Height` are
 layout properties; the compositor doesn't see them. The element will
-snap from 200 to 400 with no animation. Two correct shapes: scale
+snap from 200 to 400 with no animation. Three correct shapes: scale
 instead (`Scale(expanded ? 2 : 1)` plus `.ScaleTransition()` — the
-element renders at 200 and is *visually* 400), or animate via
+element renders at 200 and is *visually* 400), animate via
 `.LayoutAnimation()` if a sibling-driven layout pass is what's
-changing the size.
+changing the size, or animate the value itself with
+[`UseAnimatedValue`](#animated-values) when the layout should really
+move.
 
 ### Awaiting inside `WithAnimation`
 

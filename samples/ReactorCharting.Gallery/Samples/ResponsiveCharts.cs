@@ -17,7 +17,8 @@ public sealed class ResponsiveChartsSample : GallerySample
     public override string Description =>
         "Charts bake their geometry from an explicit width and height, so WinUI's stretch layout " +
         "cannot resize them. Ending the builder chain with .FitParent() rebuilds the chart at its " +
-        "parent's size whenever that size changes. A Throttle keeps the rebuilds going while you drag the sliders.";
+        "parent's size whenever that size changes. UseAnimatedValue eases the container toward the slider values " +
+        "one frame at a time, and a one-frame Throttle rebuilds the charts as it moves.";
     public override string Category => "Interactive";
 
     public override string SourceCode => """
@@ -27,12 +28,17 @@ public sealed class ResponsiveChartsSample : GallerySample
         var (width, setWidth) = ctx.UseState(960.0);
         var (height, setHeight) = ctx.UseState(360.0);
 
+        // The container eases toward the slider values once per frame,
+        // so the layout below it moves smoothly instead of jumping.
+        var shownWidth = ctx.UseAnimatedValue(width);
+        var shownHeight = ctx.UseAnimatedValue(height);
+
         // .FitParent() must be the last builder call. Each chart sits in a
         // finite-size slot: a flex child with grow inside a sized container.
-        // Memo keeps a slider step from re-running the charts: only the
-        // container resizes. The throttle rebuilds each chart about every
-        // 50 ms while a slider drags, and scales it in between.
-        var live = new FitParentOptions { Throttle = TimeSpan.FromMilliseconds(50) };
+        // Memo keeps a frame from re-running the charts: only the container
+        // resizes. A one-frame throttle rebuilds each chart about once per
+        // frame while the size moves.
+        var live = new FitParentOptions { Throttle = TimeSpan.FromMilliseconds(16) };
 
         Border(Memo(_ => FlexRow(
             PieChart(share, d => d.Value, d => d.Name)
@@ -44,13 +50,13 @@ public sealed class ResponsiveChartsSample : GallerySample
                 .FitParent(live)
                 .Flex(grow: 2)
         ) with { ColumnGap = 16 }))
-            .Width(width).Height(height)
+            .Width(shownWidth).Height(shownHeight)
         """;
 
-    // Rebuild about every 50 ms while a slider drags, scaled in between, instead of only once the
-    // drag settles (the 150 ms default debounce alone). Measured with these two charts, that is ~14
-    // rebuilds a second per chart, against one per slider step with a zero debounce.
-    static readonly FitParentOptions Live = new() { Throttle = TimeSpan.FromMilliseconds(50) };
+    // The container's size moves every frame while UseAnimatedValue eases it, so a one-frame throttle
+    // rebuilds each chart about once per frame instead of only once the motion settles (the 150 ms
+    // default debounce alone).
+    static readonly FitParentOptions Live = new() { Throttle = TimeSpan.FromMilliseconds(16) };
 
     static readonly (string Name, double Value)[] Share =
     [
@@ -74,9 +80,14 @@ public sealed class ResponsiveChartsSample : GallerySample
             var (width, setWidth) = ctx.UseState(960.0);
             var (height, setHeight) = ctx.UseState(360.0);
 
-            // The chart subtree is memoized with no dependencies, so a slider step only resizes
-            // the container: each FitParent rebuilds its chart on its own throttle, instead of
-            // also re-running it at the old size on every step. One builder instance per FitParent.
+            // The sliders set the target size; the container follows it a frame at a time, so the
+            // content below the card and the charts move smoothly instead of jumping a slider step.
+            var shownWidth = ctx.UseAnimatedValue(width);
+            var shownHeight = ctx.UseAnimatedValue(height);
+
+            // The chart subtree is memoized with no dependencies, so a re-render (a slider step or an
+            // animation frame) only resizes the container: each FitParent rebuilds its chart on its own
+            // throttle, instead of also re-running it at the old size every time. One builder instance per FitParent.
             var charts = Memo(_ => FlexRow(
                 PieChart(Share, d => d.Value, d => d.Name)
                     .Title("Market Share")
@@ -95,8 +106,8 @@ public sealed class ResponsiveChartsSample : GallerySample
                 TextBlock(
                     "Each chart ends its builder chain with .FitParent(options) and sits in a finite-size slot " +
                     "(a flex child with grow inside a container with an explicit width and height). " +
-                    "While you drag, a 50 ms Throttle rebuilds the chart at the current size and scales the " +
-                    "previous frame in between; the final size lands right after you stop.")
+                    "UseAnimatedValue eases the container toward the slider values once per frame, and a 16 ms " +
+                    "Throttle rebuilds each chart at the current size about once per frame while it moves.")
                     .TextWrapping(TextWrapping.Wrap)
                     .MaxWidth(900)
                     .HAlign(HorizontalAlignment.Left),
@@ -105,8 +116,8 @@ public sealed class ResponsiveChartsSample : GallerySample
                     SizeSlider("Container height", height, 200, 520, setHeight)
                 ),
                 Border(charts)
-                    .Width(width)
-                    .Height(height)
+                    .Width(shownWidth)
+                    .Height(shownHeight)
                     .WithBorder(Theme.CardStroke)
                     .CornerRadius(4)
                     .HAlign(HorizontalAlignment.Left),
