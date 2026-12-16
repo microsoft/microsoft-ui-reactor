@@ -279,6 +279,7 @@ This skill points you at the Reactor docs, at https://microsoft.github.io/micros
 
 - [Layout](https://microsoft.github.io/microsoft-ui-reactor/main/reference/layout.md): The flex panel, grid sizes and the attached layout records.
 - [Attached layout properties](https://microsoft.github.io/microsoft-ui-reactor/main/reference/layout/attached.md): Records that hold the attached properties set by the layout modifiers.
+- [FitParent options](https://microsoft.github.io/microsoft-ui-reactor/main/reference/layout/fit-parent.md): Options for the FitParent factory, which re-renders size-baked content at its parent's size.
 - [Flex enums](https://microsoft.github.io/microsoft-ui-reactor/main/reference/layout/flex-enums.md): Enums that control the flex layout.
 - [GridSize](https://microsoft.github.io/microsoft-ui-reactor/main/reference/layout/GridSize.md): Strongly-typed grid track size, used by the typed Microsoft.UI.Reactor.Factories.Grid(GridSize[], GridSize[], Element?[]) factory in place of the legacy string-form ("Auto", "*", "200", "1.5*") tracks. Optional Min and Max properties are available to constrain the track size.
 - [GridSizeExtensions](https://microsoft.github.io/microsoft-ui-reactor/main/reference/layout/GridSizeExtensions.md): Fluent extension methods for GridSize to set the optional Min and Max properties.
@@ -301,6 +302,5 @@ This skill points you at the Reactor docs, at https://microsoft.github.io/micros
 - [Data](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data.md): Async values, resources, the query cache and data sources.
 - [Async values](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/async-values.md): The value a resource hook returns while it loads, after it loads and after it fails.
 - [Column attributes](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/column-attributes.md): Attributes that change how a property shows as a column.
-- [Enums](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/enums.md): The enumerations in this category.
 
-…and 237 more. [llms.txt](https://microsoft.github.io/microsoft-ui-reactor/main/llms.txt) lists every page.
+…and 238 more. [llms.txt](https://microsoft.github.io/microsoft-ui-reactor/main/llms.txt) lists every page.

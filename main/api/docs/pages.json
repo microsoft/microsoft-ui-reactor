@@ -1,5 +1,5 @@
 {
-  "count": 444,
+  "count": 445,
   "generator": "blume@2.2.7",
   "pages": [
     {
@@ -3661,6 +3661,17 @@
       "title": "Attached layout properties",
       "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/layout/attached",
       "description": "Records that hold the attached properties set by the layout modifiers."
+    },
+    {
+      "contentType": "doc",
+      "json": "https://microsoft.github.io/microsoft-ui-reactor/main/api/docs/pages/reference/layout/fit-parent.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/layout/fit-parent.md",
+      "route": "/reference/layout/fit-parent",
+      "title": "FitParent options",
+      "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/layout/fit-parent",
+      "description": "Options for the FitParent factory, which re-renders size-baked content at its parent's size."
     },
     {
       "contentType": "doc",

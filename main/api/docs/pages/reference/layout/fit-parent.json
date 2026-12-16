@@ -1,0 +1,12 @@
+{
+  "contentType": "doc",
+  "json": "https://microsoft.github.io/microsoft-ui-reactor/main/api/docs/pages/reference/layout/fit-parent.json",
+  "lastModified": null,
+  "locale": "",
+  "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/layout/fit-parent.md",
+  "route": "/reference/layout/fit-parent",
+  "title": "FitParent options",
+  "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/layout/fit-parent",
+  "description": "Options for the FitParent factory, which re-renders size-baked content at its parent's size.",
+  "markdown": "---\ntitle: \"FitParent options\"\ndescription: \"Options for the FitParent factory, which re-renders size-baked content at its parent's size.\"\n---\n\n**Learn more:** [Layout](/microsoft-ui-reactor/main/guides/layout)\n\n## `FitParentOptions` [#fitparentoptions]\n\nOptions for [`FitParent`](/microsoft-ui-reactor/main/reference/factories/layout#fitparent).\n\n```csharp\npublic sealed record FitParentOptions\n```\n\nNamespace: `Microsoft.UI.Reactor`.\n\n### Constructors [#constructors]\n\n#### `FitParentOptions` [#fitparentoptions_1]\n\n```csharp\npublic FitParentOptions()\n```\n\n### Properties [#properties]\n\n#### `Debounce` [#debounce]\n\nQuiet period after the last size change before the content is rebuilt at the new size. Values \\<= [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) commit every usable change immediately (no transient scale). Values above 10 seconds are clamped to 10 seconds; nothing throws. Each commit is a root render pass (every `FuncElement` re-renders), so a zero debounce costs one root render per pixel of a window drag.\n\n```csharp\npublic TimeSpan Debounce  // get, init\n```\n\n#### `Default` [#default]\n\nShared default instance (Debounce 150 ms, ScaleDuringResize true).\n\n```csharp\npublic static FitParentOptions Default  // get\n```\n\n#### `ScaleDuringResize` [#scaleduringresize]\n\nScale the previously rendered content about its arranged centre while a resize is pending, so it follows the drag until the rebuild lands. When `false`, the old content is shown unscaled, clipped to the host, until the commit.\n\n```csharp\npublic bool ScaleDuringResize  // get, init\n```\n"
+}

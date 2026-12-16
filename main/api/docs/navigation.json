@@ -1491,6 +1491,13 @@
               "route": "/reference/layout/attached"
             },
             {
+              "description": "Options for the FitParent factory, which re-renders size-baked content at its parent's size.",
+              "kind": "page",
+              "label": "FitParent options",
+              "pageId": "filesystem:reference/08-layout/fit-parent.md",
+              "route": "/reference/layout/fit-parent"
+            },
+            {
               "description": "Enums that control the flex layout.",
               "kind": "page",
               "label": "Flex enums",

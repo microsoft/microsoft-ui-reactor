@@ -3866,7 +3866,7 @@ All chart types share a common set of builder methods:
 
 | Method | Default | Purpose |
 |--------|---------|---------|
-| `.Width(n)` | 400 | Canvas width in pixels |
+| `.Width(n)` | 400 | Canvas width in pixels (to fill the container instead, see [Responsive charts](#responsive-charts)) |
 | `.Height(n)` | 300 | Canvas height in pixels |
 | `.Margin(l, t, r, b)` | 40, 20, 20, 30 | Axis/label margins, in `left, top, right, bottom` order |
 | `.Stroke(color)` | `#4285f4` | Line/border color |
@@ -3880,6 +3880,91 @@ Colors accept any CSS-style string: `#RGB`, `#RRGGBB`, `rgb(r,g,b)`, or
 named colors like `steelblue`. For palette-aware colors that adapt to
 dark mode, see [styling](/microsoft-ui-reactor/main/guides/styling) and the
 [`.Palette(...)` accessibility modifier](#accessibility-modifiers) below.
+
+## Responsive charts [#responsive-charts]
+
+A chart's geometry — axis ticks, bar widths, arc radii — is computed from
+`.Width(n)`/`.Height(n)` when the chart is built, so a chart does not
+stretch with its container. Make `.FitParent()` the **last** call on the
+builder and the chart is rebuilt at its parent's size instead (it wraps
+the core [`FitParent`](/microsoft-ui-reactor/main/guides/layout#fitparent-size-baked-content) factory).
+It needs no import beyond the chart DSL
+(`using static Microsoft.UI.Reactor.Charting.Charts;`):
+
+```csharp
+FlexRow(
+    PieChart(shares, s => s.Value, s => s.Name)
+        .InnerRadius(60)
+        .Title("Market share")
+        .FitParent()                 // last call: returns Element
+        .Flex(grow: 1, basis: 0),
+    LineChart(sales, d => d.Month, d => d.Revenue)
+        .ShowGrid(true)
+        .Title("Revenue")
+        .FitParent(new FitParentOptions { Debounce = TimeSpan.FromMilliseconds(250) })
+        .Flex(grow: 1, basis: 0)
+).Height(320);
+```
+
+`.FitParent()` exists on `PieChart`, `LineChart`/`BarChart`/`AreaChart`,
+`TreeChart`, and `ForceGraph`. It returns a plain `Element`, so chart
+builder calls (`.Title`, `.ShowGrid`, …) must come before it; layout
+modifiers (`.Flex`, `.Grid`, `.Padding`) chained after it apply to the
+FitParent wrapper.
+
+> **Axis margins go before `.FitParent()`.** On `LineChart`/`BarChart`/`AreaChart`,
+> `.Margin(left, top, right, bottom)` sets the chart's **axis margins** (the
+> gutter for tick labels). Chained *after* `.FitParent()` the same call still
+> compiles, but it resolves to the generic layout `.Margin` on the wrapper
+> `Element` — the outer margin changes and the axis margins silently revert to
+> their defaults. Write `LineChart(...).Margin(60, 20, 20, 40).FitParent()`.
+
+The parent must give the chart a finite size on both
+axes — a FitParent chart as a plain `VStack` child (even inside a
+`ScrollView`) gets no height and renders nothing, while one placed
+directly inside a `ScrollView` fills the viewport (see
+[layout](/microsoft-ui-reactor/main/guides/layout#fitparent-size-baked-content) for the rule, the
+debounce options, and when `Viewbox` is the cheaper choice). Sharing one
+builder instance between two FitParents is unsupported. Any `.Width` or
+`.Height` you set on the builder is replaced by the slot's size; to fix one
+axis, size the returned element instead, as in `.FitParent().Height(300)`.
+
+**ForceGraph notes.**
+
+- The resize re-centre — free nodes shifted by half the size change, the
+  same simulation kept — applies only to a **stable builder**: one hoisted
+  to a field or held in `UseMemo`. Each resize commit re-renders the
+  components and `Memo`s around the FitParent, so a `ForceGraph(nodes,
+  links)` built inline there, even inside a `Memo`, is created anew and
+  re-seeds its simulation centred at the new size.
+- The `ForceNode` list you pass to `ForceGraph(nodes, links)` is
+  caller-owned and is **mutated in place** by the simulation and by the
+  re-centre. Nodes with `Fx`/`Fy` set keep their absolute position on the
+  fixed axis; only the free axis is shifted.
+- `OnReady` runs on every render of the graph, so under `.FitParent()` it
+  can fire once per resize commit. Keep it idempotent — capture the
+  handle; don't stack timers or event handlers.
+
+A stable ForceGraph builder under `.FitParent()`:
+
+```csharp
+// Held in UseMemo, the builder survives re-renders, so a resize re-centres the existing
+// simulation instead of re-seeding it.
+var graph = UseMemo(() => ForceGraph(
+    Enumerable.Range(0, 6).Select(i => new ForceNode { Label = $"n{i}" }).ToList(),
+    [new(0, 1), new(1, 2), new(2, 3), new(3, 4), new(4, 5), new(5, 0)]));
+return graph.FitParent().Height(320);
+```
+
+**D3 canvases.** `D3Canvas` content has no `.FitParent()` builder — you
+compute its children from the size yourself — so call the core factory
+directly (`D3Canvas` and the `D3*` shapes come from
+`using static Microsoft.UI.Reactor.Charting.D3Charts;`):
+
+```csharp
+FitParent((w, h) => D3Canvas(w, h,
+    D3Circle(w / 2, h / 2, Math.Max(0, Math.Min(w, h) / 2 - 8))));
+```
 
 ## Binding Data to State [#binding-data-to-state]
 
@@ -4453,6 +4538,11 @@ escape hatches, use `OnReady` to access the underlying Canvas directly.
 
 **Use donut charts (`InnerRadius > 0`) for proportional data.** The center
 space works well for displaying a total or label.
+
+**Fill the container with `.FitParent()`, not a guessed `.Width(n)`.**
+Fixed `.Width`/`.Height` bake the chart at one size. End the builder with
+`.FitParent()` to rebuild it at its slot's size — see
+[Responsive charts](#responsive-charts).
 
 ## Next Steps [#next-steps]
 
@@ -22178,6 +22268,7 @@ sizing or multi-line wrapping with gaps.
 | Visual container | `Border(child)` / `Card(child)` | Background, corner radius, padding around a single child. |
 | Overflow handling | `ScrollView(child)` | Wraps anything that may exceed its allotted space. |
 | Collapsible group | `Expander(header, content)` | Header that toggles its content panel. |
+| Content baked at an explicit size (charts, `D3Canvas` drawings) that should fill its slot | `FitParent((w, h) => ...)` | Rebuilds the content at the slot's size — see [FitParent](#fitparent-size-baked-content). |
 
 ## VStack and HStack [#vstack-and-hstack]
 
@@ -22492,6 +22583,97 @@ return If(wide,
 
 `UseWindowSize(window)` returns `(Width, Height)` if you need exact
 dimensions for more granular control.
+
+## FitParent — size-baked content [#fitparent-size-baked-content]
+
+Most Reactor elements stretch to their slot on their own. Some content
+can't: a chart, a `D3Canvas` drawing, or a hand-built shape path computes
+its geometry from an explicit width and height when it is built, so
+WinUI's stretch layout can only leave it the wrong size. `FitParent`
+fills its parent and calls your builder with the slot's size in DIPs:
+
+```csharp
+FlexColumn(
+    TextBlock("Throughput").Bold(),
+    FitParent((w, h) => BuildSparkline(samples, w, h))   // your size-baked builder
+        .Flex(grow: 1, basis: 0)
+).Height(200)   // a finite height for the column, so the grow child gets one too
+```
+
+`render` only ever receives finite sizes greater than zero. It runs again
+whenever the committed size changes, and on every render of the
+enclosing component. The first usable size commits straight away (you
+see one empty placeholder frame). Later size changes are debounced: while
+the user drags, the previous content is scaled uniformly about its centre
+so it follows the drag, and it is rebuilt crisp at the final size once
+the resize goes quiet. Changes of 0.5 DIP or less on both axes are
+ignored.
+
+**FitParent needs a finite size on both axes.** It gets one from a Flex
+child with grow (`.Flex(grow: 1, basis: 0)`), a Grid `*` track, the
+window root, or an explicit `.Width(n)`/`.Height(n)`. Its content sits in
+a layer that reports a desired size of zero, so FitParent never sizes
+itself from its content. Placed directly inside a `ScrollView` (or
+`ScrollViewer`), it fills the viewport. On an **unsized** axis — as a
+`VStack` child (unsized height, including a `VStack` inside a
+`ScrollView`) or an `HStack` child (unsized width), or in a Grid `Auto`
+track — it measures 0 on that axis and stays
+an empty placeholder: `render` is never called. There is no loop and no
+exception; the content is simply absent. Fix it by giving that axis a
+size: `FitParent(...).Height(240)`, Flex grow, or a Grid `*` track.
+
+**Modifiers land on the wrapper, not on the content.** FitParent renders
+two nested `Border`s. Modifiers you chain on the returned element
+(`.Width`, `.Height`, `.Margin`, `.Flex`, `.Grid`, `.OnSizeChanged`,
+`.WithKey`) apply to the outer wrapper; FitParent's own inner host fills that
+wrapper and does the resize tracking, so the two never collide. That
+makes `FitParent(...).Width(800)` mean "the slot is 800 wide", and
+`render` is called with `w == 800`. At steady state the content is not
+clipped, so anything it draws outside `w × h` overflows exactly as it
+would without FitParent. While the host no longer matches the committed
+size and nothing is scaling the content (a pending resize with
+`ScaleDuringResize = false`, or a host that shrank to zero), FitParent
+clips the old content to the host so it can't draw over its neighbours.
+FitParent's state follows ordinary positional/key identity. Unkeyed
+siblings are matched by position, so after a reorder each slot keeps its
+own committed size and the content that moved into it renders at that
+size straight away. Give each one a `.WithKey(...)` to move the state
+with the content instead.
+
+**Options.** Pass a `FitParentOptions` as the second argument:
+
+```csharp
+FitParent(
+    (w, h) => BuildHeatmap(cells, w, h),
+    new FitParentOptions
+    {
+        Debounce = TimeSpan.FromMilliseconds(250),
+        ScaleDuringResize = false,
+    })
+    .Height(200)
+```
+
+| Option | Default | Effect |
+|--------|---------|--------|
+| `Debounce` | 150 ms | Quiet period after the last size change before the rebuild. Clamped to `[0, 10 s]` (values above 10 s become 10 s; nothing throws). `<= TimeSpan.Zero` commits every usable change immediately, with no transient scale. |
+| `ScaleDuringResize` | `true` | Scale the previous content about its centre while a rebuild is pending. `false` shows the old content unscaled, clipped to the host, until the commit. |
+
+**Each commit costs a root render.** A FitParent commit is a state change
+that runs a root render pass, in which every function element (every
+`FitParent`, `RenderEachTime`, and so on) re-renders. With the default
+debounce that is one root render per resize gesture. With
+`Debounce <= TimeSpan.Zero` it is one root render **per pixel** of a
+window drag — keep the debounce unless the content is trivially cheap.
+
+### When to use Viewbox instead [#when-to-use-viewbox-instead]
+
+`Viewbox(child)` scales a fixed-size child to fit its slot. It costs
+nothing — no re-render, no rebuild — but it scales *everything*: stroke
+widths, font sizes, and point markers grow and shrink with the container,
+and the aspect ratio is preserved. Prefer `Viewbox` for icons, logos, and
+decorative drawings where that is acceptable. Use `FitParent` when the
+content should be laid out again at the new size — axes that gain ticks,
+text that stays 12 px, lines that stay 2 px wide.
 
 ## Alignment and Sizing [#alignment-and-sizing]
 
@@ -22824,6 +23006,38 @@ Reactor surfaces this footgun at debug time: when
 `ReactorFeatureFlags.WarnLayoutFootguns` is set (always on in `DEBUG`
 builds), the reconciler emits a one-time warning naming the offending
 stack and its `Auto` track so you don't have to bisect the collapse.
+
+### FitParent inside an unsized VStack [#fitparent-inside-an-unsized-vstack]
+
+```csharp
+// Don't:
+ScrollView(VStack(16,
+    TextBlock("Revenue"),
+    FitParent((w, h) => BuildSparkline(samples, w, h))))   // never renders
+```
+
+A `VStack` measures its children with **infinite** height and arranges
+them at their desired height, so FitParent gets no height to fit — even
+when the `VStack` itself sits in a `ScrollView`. It does not loop or throw: it
+measures 0 on that axis, stays an empty placeholder, and never calls
+`render`, so the content silently disappears. There is no debug warning
+for this case. Give the unsized axis a size:
+
+```csharp
+// Do:
+ScrollView(VStack(16,
+    TextBlock("Revenue"),
+    FitParent((w, h) => BuildSparkline(samples, w, h)).Height(240)))
+```
+
+A FitParent placed *directly* inside a `ScrollView` (no stack in between)
+is different: the scroller arranges it at the viewport size, so it renders
+once at that size and fills the viewport.
+
+The same applies to a horizontal `HStack` (give it `.Width(n)`) and to a
+Grid `Auto` track (use a `*` track instead). Inside a `FlexRow`/`FlexColumn`,
+`.Flex(grow: 1, basis: 0)` hands it the remaining space — see
+[FitParent](#fitparent-size-baked-content).
 
 ## Tips [#tips]
 
@@ -42988,6 +43202,108 @@ public static ChartElement<T> BarChart<T>(IReadOnlyList<T> data, Func<T, double>
 | `x` | `Func<T, double>` |  |
 | `y` | `Func<T, double>` |  |
 
+### `FitParent` [#fitparent]
+
+#### `FitParent(ForceGraphElement, FitParentOptions?)` [#fitparentforcegraphelement-fitparentoptions]
+
+Sizes the force graph to its parent: the graph is rebuilt at the parent's final width and height (see [`FitParent`](/microsoft-ui-reactor/main/reference/factories/layout#fitparent)).
+
+```csharp
+public static Element FitParent(this ForceGraphElement chart, FitParentOptions? options = null)
+```
+
+**Parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `options` | [`FitParentOptions?`](/microsoft-ui-reactor/main/reference/layout/fit-parent#fitparentoptions) | `null` |  |
+
+**Remarks**
+
+Must be the **last** builder call, because it returns [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). The parent must give a finite size on both axes. Sharing one builder instance between two FitParents is unsupported. Any `.Width`/`.Height` set on the builder is replaced by the parent's size; to fix one axis, size the returned element instead, for example `.FitParent().Height(300)`.
+
+[`ForceGraphElement.OnReady`](/microsoft-ui-reactor/main/reference/charting/ForceGraphElement#onready) runs on every render, so it can fire once per resize commit and must be idempotent. A stable builder (hoisted to a field or held in `UseMemo`) keeps its simulation and re-centres free nodes by half the size change; nodes with [`ForceNode.Fx`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#fx)/[`ForceNode.Fy`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#fy) set keep their absolute position on that axis. The caller-owned input nodes are mutated in place. An inline builder re-seeds the simulation centred at the new size.
+
+**Exceptions**
+
+| Exception | Condition |
+| --- | --- |
+| [`ArgumentNullException`](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `chart` is null. |
+
+#### `FitParent<T>(ChartElement<T>, FitParentOptions?)` [#fitparenttchartelementt-fitparentoptions]
+
+Sizes the line/bar/area chart to its parent: the chart is rebuilt at the parent's final width and height (see [`FitParent`](/microsoft-ui-reactor/main/reference/factories/layout#fitparent)).
+
+```csharp
+public static Element FitParent<T>(this ChartElement<T> chart, FitParentOptions? options = null)
+```
+
+**Parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `options` | [`FitParentOptions?`](/microsoft-ui-reactor/main/reference/layout/fit-parent#fitparentoptions) | `null` |  |
+
+**Remarks**
+
+Must be the **last** builder call, because it returns [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). The parent must give a finite size on both axes. Sharing one builder instance between two FitParents is unsupported. Any `.Width`/`.Height` set on the builder is replaced by the parent's size; to fix one axis, size the returned element instead, for example `.FitParent().Height(300)`.
+
+Set axis margins with [`ChartElement.Margin`](/microsoft-ui-reactor/main/reference/charting/ChartElement#margin) **before** calling this. Chained after it, `.Margin(l, t, r, b)` still compiles but binds to the generic layout margin on the returned wrapper, so the axis margins silently revert to their defaults.
+
+**Exceptions**
+
+| Exception | Condition |
+| --- | --- |
+| [`ArgumentNullException`](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `chart` is null. |
+
+#### `FitParent<T>(PieChartElement<T>, FitParentOptions?)` [#fitparenttpiechartelementt-fitparentoptions]
+
+Sizes the pie chart to its parent: the chart is rebuilt at the parent's final width and height (see [`FitParent`](/microsoft-ui-reactor/main/reference/factories/layout#fitparent)).
+
+```csharp
+public static Element FitParent<T>(this PieChartElement<T> chart, FitParentOptions? options = null)
+```
+
+**Parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `options` | [`FitParentOptions?`](/microsoft-ui-reactor/main/reference/layout/fit-parent#fitparentoptions) | `null` |  |
+
+**Remarks**
+
+Must be the **last** builder call, because it returns [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). The parent must give a finite size on both axes. Sharing one builder instance between two FitParents is unsupported. Any `.Width`/`.Height` set on the builder is replaced by the parent's size; to fix one axis, size the returned element instead, for example `.FitParent().Height(300)`.
+
+**Exceptions**
+
+| Exception | Condition |
+| --- | --- |
+| [`ArgumentNullException`](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `chart` is null. |
+
+#### `FitParent<T>(TreeChartElement<T>, FitParentOptions?)` [#fitparentttreechartelementt-fitparentoptions]
+
+Sizes the tree chart to its parent: the chart is rebuilt at the parent's final width and height (see [`FitParent`](/microsoft-ui-reactor/main/reference/factories/layout#fitparent)).
+
+```csharp
+public static Element FitParent<T>(this TreeChartElement<T> chart, FitParentOptions? options = null)
+```
+
+**Parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `options` | [`FitParentOptions?`](/microsoft-ui-reactor/main/reference/layout/fit-parent#fitparentoptions) | `null` |  |
+
+**Remarks**
+
+Must be the **last** builder call, because it returns [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). The parent must give a finite size on both axes. Sharing one builder instance between two FitParents is unsupported. Any `.Width`/`.Height` set on the builder is replaced by the parent's size; to fix one axis, size the returned element instead, for example `.FitParent().Height(300)`.
+
+**Exceptions**
+
+| Exception | Condition |
+| --- | --- |
+| [`ArgumentNullException`](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `chart` is null. |
+
 ### `ForceGraph` [#forcegraph]
 
 Creates a force-directed graph.
@@ -51138,6 +51454,14 @@ public ForceGraphElement OnReady(Action<ForceGraphHandle> callback)
 | Name | Type | Description |
 | --- | --- | --- |
 | `callback` | `Action<ForceGraphHandle>` |  |
+
+**Remarks**
+
+The callback runs on **every** render of the graph, not once. Under `.FitParent()` it can therefore fire once per resize commit, so it must be idempotent (for example, capture the handle; don't stack timers or event handlers).
+
+The [`ForceNode`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#forcenode) list passed to `ForceGraph(nodes, links)` is caller-owned and is mutated in place by the simulation and by the resize re-centre. Fixed nodes ([`ForceNode.Fx`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#fx)/[`ForceNode.Fy`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#fy) set) keep their absolute positions on the fixed axis.
+
+The resize re-centre (free nodes shifted by half the size change, the same [`ForceGraphHandle.Simulation`](/microsoft-ui-reactor/main/reference/charting/ForceGraphHandle#simulation) instance kept) happens only under `.FitParent()` and only for a stable builder instance, hoisted to a field or held in `UseMemo`. Each resize commit re-renders the components and `Memo`s around the FitParent, so an inline builder, even one inside a `Memo`, is re-created and simply re-seeds the simulation centred at the new size. Without `.FitParent()`, changing `.Width`/`.Height` on a stable builder leaves the nodes and the simulation's centre as they are.
 
 ### `Title` [#title]
 
@@ -73548,6 +73872,37 @@ ExpanderElement Expander(string header, Element content, Optional<bool> isExpand
 | `isExpanded` | [`Optional<bool>`](/microsoft-ui-reactor/main/reference/components/Optional) | `default` |  |
 | `onIsExpandedChanged` | `Action<bool>?` | `null` |  |
 
+## `FitParent` [#fitparent]
+
+Fills its parent and renders `render` at the parent's committed size in DIPs. Use it for content whose geometry is baked at build time from an explicit width/height (charts, `D3Canvas` content, hand-built shape paths), which WinUI's stretch layout cannot resize.
+
+```csharp
+Element FitParent(Func<double, double, Element> render, FitParentOptions? options = null)
+```
+
+**Returns:** [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). An element that sizes itself to its parent.
+
+**Parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `render` | `Func<double, double, Element>` |  | Builds the content for a width and height. It only ever receives finite values greater than zero, and is called again whenever the committed size changes (and on every render of the enclosing component). |
+| `options` | [`FitParentOptions?`](/microsoft-ui-reactor/main/reference/layout/fit-parent#fitparentoptions) | `null` | Debounce and transient-scale options; `null` uses [`FitParentOptions.Default`](/microsoft-ui-reactor/main/reference/layout/fit-parent#default). |
+
+**Remarks**
+
+FitParent must receive a **finite** size from its parent on **both** axes: a Flex child with grow, a Grid `*` track, the window root, or an explicit `.Width(n)`/`.Height(n)`. Placed directly inside a `ScrollView` or `ScrollViewer`, it fills the viewport. Its content sits in a zero-desired-size layer, so on an unsized axis (an unsized `VStack` child, including one inside a scroller, a Grid `Auto` track, a horizontal `StackPanel`) it measures 0 and stays an empty placeholder: `render` is never called. Give that axis a size to fix it.
+
+The first usable size commits without a debounce (one empty placeholder frame). Later size changes scale the existing content (see [`FitParentOptions.ScaleDuringResize`](/microsoft-ui-reactor/main/reference/layout/fit-parent#scaleduringresize)) and rebuild after [`FitParentOptions.Debounce`](/microsoft-ui-reactor/main/reference/layout/fit-parent#debounce), which is clamped to `[0, 10 s]`. Each rebuild is a root render pass. Changes of 0.5 DIP or less on both axes are ignored. Modifiers applied to the returned element (`.Flex`, `.Margin`, `.Width`, `.WithKey`, …) land on an outer wrapper, not on the content.
+
+Prefer `Viewbox` when stretching strokes and text is acceptable: it costs no re-render.
+
+**Exceptions**
+
+| Exception | Condition |
+| --- | --- |
+| [`ArgumentNullException`](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `render` is `null`. |
+
 ## `Flex` [#flex]
 
 ```csharp
@@ -85351,6 +85706,7 @@ Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/layout
 | Type | Description |
 | --- | --- |
 | [Attached layout properties](/microsoft-ui-reactor/main/reference/layout/attached) | Records that hold the attached properties set by the layout modifiers. |
+| [FitParent options](/microsoft-ui-reactor/main/reference/layout/fit-parent) | Options for the FitParent factory, which re-renders size-baked content at its parent's size. |
 | [Flex enums](/microsoft-ui-reactor/main/reference/layout/flex-enums) | Enums that control the flex layout. |
 | [`GridSize`](/microsoft-ui-reactor/main/reference/layout/GridSize) | Strongly-typed grid track size, used by the typed `Microsoft.UI.Reactor.Factories.Grid(GridSize[], GridSize[], Element?[])` factory in place of the legacy string-form (`"Auto"`, `"*"`, `"200"`, `"1.5*"`) tracks. |
 | [`GridSizeExtensions`](/microsoft-ui-reactor/main/reference/layout/GridSizeExtensions) | Fluent extension methods for `GridSize` to set the optional `Min` and `Max` properties. |
@@ -85815,6 +86171,57 @@ public int ColumnSpan  // get, init
 
 ```csharp
 public int RowSpan  // get, init
+```
+
+---
+
+# FitParent options
+Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/layout/fit-parent
+
+**Learn more:** [Layout](/microsoft-ui-reactor/main/guides/layout)
+
+## `FitParentOptions` [#fitparentoptions]
+
+Options for [`FitParent`](/microsoft-ui-reactor/main/reference/factories/layout#fitparent).
+
+```csharp
+public sealed record FitParentOptions
+```
+
+Namespace: `Microsoft.UI.Reactor`.
+
+### Constructors [#constructors]
+
+#### `FitParentOptions` [#fitparentoptions_1]
+
+```csharp
+public FitParentOptions()
+```
+
+### Properties [#properties]
+
+#### `Debounce` [#debounce]
+
+Quiet period after the last size change before the content is rebuilt at the new size. Values \<= [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) commit every usable change immediately (no transient scale). Values above 10 seconds are clamped to 10 seconds; nothing throws. Each commit is a root render pass (every `FuncElement` re-renders), so a zero debounce costs one root render per pixel of a window drag.
+
+```csharp
+public TimeSpan Debounce  // get, init
+```
+
+#### `Default` [#default]
+
+Shared default instance (Debounce 150 ms, ScaleDuringResize true).
+
+```csharp
+public static FitParentOptions Default  // get
+```
+
+#### `ScaleDuringResize` [#scaleduringresize]
+
+Scale the previously rendered content about its arranged centre while a resize is pending, so it follows the drag until the rebuild lands. When `false`, the old content is shown unscaled, clipped to the host, until the commit.
+
+```csharp
+public bool ScaleDuringResize  // get, init
 ```
 
 ---

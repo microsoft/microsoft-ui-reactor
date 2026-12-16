@@ -41,6 +41,108 @@ public static ChartElement<T> BarChart<T>(IReadOnlyList<T> data, Func<T, double>
 | `x` | `Func<T, double>` |  |
 | `y` | `Func<T, double>` |  |
 
+### `FitParent` [#fitparent]
+
+#### `FitParent(ForceGraphElement, FitParentOptions?)` [#fitparentforcegraphelement-fitparentoptions]
+
+Sizes the force graph to its parent: the graph is rebuilt at the parent's final width and height (see [`FitParent`](/microsoft-ui-reactor/main/reference/factories/layout#fitparent)).
+
+```csharp
+public static Element FitParent(this ForceGraphElement chart, FitParentOptions? options = null)
+```
+
+**Parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `options` | [`FitParentOptions?`](/microsoft-ui-reactor/main/reference/layout/fit-parent#fitparentoptions) | `null` |  |
+
+**Remarks**
+
+Must be the **last** builder call, because it returns [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). The parent must give a finite size on both axes. Sharing one builder instance between two FitParents is unsupported. Any `.Width`/`.Height` set on the builder is replaced by the parent's size; to fix one axis, size the returned element instead, for example `.FitParent().Height(300)`.
+
+[`ForceGraphElement.OnReady`](/microsoft-ui-reactor/main/reference/charting/ForceGraphElement#onready) runs on every render, so it can fire once per resize commit and must be idempotent. A stable builder (hoisted to a field or held in `UseMemo`) keeps its simulation and re-centres free nodes by half the size change; nodes with [`ForceNode.Fx`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#fx)/[`ForceNode.Fy`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#fy) set keep their absolute position on that axis. The caller-owned input nodes are mutated in place. An inline builder re-seeds the simulation centred at the new size.
+
+**Exceptions**
+
+| Exception | Condition |
+| --- | --- |
+| [`ArgumentNullException`](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `chart` is null. |
+
+#### `FitParent<T>(ChartElement<T>, FitParentOptions?)` [#fitparenttchartelementt-fitparentoptions]
+
+Sizes the line/bar/area chart to its parent: the chart is rebuilt at the parent's final width and height (see [`FitParent`](/microsoft-ui-reactor/main/reference/factories/layout#fitparent)).
+
+```csharp
+public static Element FitParent<T>(this ChartElement<T> chart, FitParentOptions? options = null)
+```
+
+**Parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `options` | [`FitParentOptions?`](/microsoft-ui-reactor/main/reference/layout/fit-parent#fitparentoptions) | `null` |  |
+
+**Remarks**
+
+Must be the **last** builder call, because it returns [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). The parent must give a finite size on both axes. Sharing one builder instance between two FitParents is unsupported. Any `.Width`/`.Height` set on the builder is replaced by the parent's size; to fix one axis, size the returned element instead, for example `.FitParent().Height(300)`.
+
+Set axis margins with [`ChartElement.Margin`](/microsoft-ui-reactor/main/reference/charting/ChartElement#margin) **before** calling this. Chained after it, `.Margin(l, t, r, b)` still compiles but binds to the generic layout margin on the returned wrapper, so the axis margins silently revert to their defaults.
+
+**Exceptions**
+
+| Exception | Condition |
+| --- | --- |
+| [`ArgumentNullException`](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `chart` is null. |
+
+#### `FitParent<T>(PieChartElement<T>, FitParentOptions?)` [#fitparenttpiechartelementt-fitparentoptions]
+
+Sizes the pie chart to its parent: the chart is rebuilt at the parent's final width and height (see [`FitParent`](/microsoft-ui-reactor/main/reference/factories/layout#fitparent)).
+
+```csharp
+public static Element FitParent<T>(this PieChartElement<T> chart, FitParentOptions? options = null)
+```
+
+**Parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `options` | [`FitParentOptions?`](/microsoft-ui-reactor/main/reference/layout/fit-parent#fitparentoptions) | `null` |  |
+
+**Remarks**
+
+Must be the **last** builder call, because it returns [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). The parent must give a finite size on both axes. Sharing one builder instance between two FitParents is unsupported. Any `.Width`/`.Height` set on the builder is replaced by the parent's size; to fix one axis, size the returned element instead, for example `.FitParent().Height(300)`.
+
+**Exceptions**
+
+| Exception | Condition |
+| --- | --- |
+| [`ArgumentNullException`](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `chart` is null. |
+
+#### `FitParent<T>(TreeChartElement<T>, FitParentOptions?)` [#fitparentttreechartelementt-fitparentoptions]
+
+Sizes the tree chart to its parent: the chart is rebuilt at the parent's final width and height (see [`FitParent`](/microsoft-ui-reactor/main/reference/factories/layout#fitparent)).
+
+```csharp
+public static Element FitParent<T>(this TreeChartElement<T> chart, FitParentOptions? options = null)
+```
+
+**Parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `options` | [`FitParentOptions?`](/microsoft-ui-reactor/main/reference/layout/fit-parent#fitparentoptions) | `null` |  |
+
+**Remarks**
+
+Must be the **last** builder call, because it returns [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). The parent must give a finite size on both axes. Sharing one builder instance between two FitParents is unsupported. Any `.Width`/`.Height` set on the builder is replaced by the parent's size; to fix one axis, size the returned element instead, for example `.FitParent().Height(300)`.
+
+**Exceptions**
+
+| Exception | Condition |
+| --- | --- |
+| [`ArgumentNullException`](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `chart` is null. |
+
 ### `ForceGraph` [#forcegraph]
 
 Creates a force-directed graph.
