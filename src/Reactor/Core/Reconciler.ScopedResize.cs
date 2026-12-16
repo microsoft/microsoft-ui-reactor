@@ -15,18 +15,21 @@ public sealed partial class Reconciler
     private object? _pendingRender;
     private ResizeRequest? _activeResize;
 
-    internal void NoteRenderRequest(bool rendering)
+    private static ResizeRequest? TakeBubblingResize(Reconciler owner)
     {
         var resize = t_bubblingResize;
-        if (resize?.Owner == this)
+        if (resize?.Owner != owner) return null;
+        t_bubblingResize = null;
+        return resize;
+    }
+
+    internal void NoteRenderRequest(bool rendering)
+    {
+        if (TakeBubblingResize(this) is { } resize && !rendering)
         {
-            t_bubblingResize = null;
-            if (!rendering)
-            {
-                var previous = Interlocked.CompareExchange(ref _pendingRender, resize, null);
-                if (previous is null || previous is ResizeRequest prior && prior.Target == resize.Target)
-                    return;
-            }
+            var previous = Interlocked.CompareExchange(ref _pendingRender, resize, null);
+            if (previous is null || previous is ResizeRequest prior && prior.Target == resize.Target)
+                return;
         }
         Volatile.Write(ref _pendingRender, this);
     }
@@ -54,7 +57,7 @@ public sealed partial class Reconciler
         // Don't consume that fresh SelfTriggered flag by replaying the old output.
         if (!node.SelfTriggered || Volatile.Read(ref _pendingRender) is not null ||
             _forceFullRenderActive || !ReferenceEquals(node.Element, element) ||
-            HasConsumedContextChanged(node))
+            RenderErrorDispatch.IsAppFallback(node.RenderedElement) || HasConsumedContextChanged(node))
             return false;
 
         node.SelfTriggered = false;
@@ -69,6 +72,6 @@ public sealed partial class Reconciler
         var missed = _activeResize;
         _activeResize = null;
         if (missed is not null && missed.Target.SelfTriggered && _componentNodes.ContainsValue(missed.Target))
-            InvokeRerenderTracked(missed.Parent, missed.Target, allowResize: false);
+            InvokeRerenderTracked(missed.Parent, missed.Target);
     }
 }

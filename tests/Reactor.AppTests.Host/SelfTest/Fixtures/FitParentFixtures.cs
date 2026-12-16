@@ -328,8 +328,10 @@ internal static class FitParentFixtures
                 host.UpdateLayout();
                 show!(false);
                 await host.WaitForIdleAsync();
-                H.Check("ScopedControl_Unmount", H.FindText("removed") is not null && left.Box is { Disposed: true }
-                    && right.Box is { Disposed: true } && left.Renders == prior);
+                H.Check("ScopedControl_Unmount", left.Box is { Disposed: true } && right.Box is { Disposed: true }
+                    && left.Renders == prior, $"disposed={left.Box?.Disposed},{right.Box?.Disposed} builds={prior}->{left.Renders}");
+                // Idle covers the Content write, not the ContentPresenter realizing its new child.
+                H.Check("ScopedControl_Replacement", await Harness.WaitFor(() => H.FindText("removed") is not null, 60, PerPassMs));
             }
             finally { H.SetContent(null); }
         }
@@ -424,6 +426,16 @@ internal static class FitParentFixtures
                 rig.Host.RequestRender();
                 H.Check("ScopedFallback_Recovered", await Harness.WaitFor(() =>
                     p.Box is { Disposed: true } && H.FindText("healthy") is not null, 60, PerPassMs));
+
+                var child = new Probe();
+                var childOptions = child.Options(TimeSpan.Zero) with { ScopedResize = true };
+                int attempts = 0;
+                rig.Host.RenderErrorHandler = _ => FitParent(child.Render(), childOptions);
+                rig.Host.Mount(_ => RenderEachTime(_ => ++attempts == 1
+                    ? throw new InvalidOperationException("child failed")
+                    : TextBlock("child recovered")));
+                H.Check("ScopedFallback_ChildRecovered", await Harness.WaitFor(() =>
+                    child.Box is { Disposed: true } && H.FindText("child recovered") is not null, 60, PerPassMs));
             }
             finally { await TearDown(H, rig); }
         }

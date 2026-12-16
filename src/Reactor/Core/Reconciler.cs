@@ -1559,7 +1559,7 @@ public sealed partial class Reconciler : IDisposable
                 uiDq.TryEnqueue(() =>
                 {
                     node.SelfTriggered = true;
-                    InvokeRerenderTracked(requestRerender, node);
+                    InvokeRerenderTracked(requestRerender, node, this);
                 });
                 return;
             }
@@ -1567,17 +1567,18 @@ public sealed partial class Reconciler : IDisposable
             // Either we're on the UI thread, or no UI DQ has been captured
             // (test/headless host) — run inline.
             node.SelfTriggered = true;
-            InvokeRerenderTracked(requestRerender, node);
+            InvokeRerenderTracked(requestRerender, node, this);
         };
     }
 
-    private void InvokeRerenderTracked(Action requestRerender, ComponentNode requester, bool allowResize = true)
+    private static void InvokeRerenderTracked(Action requestRerender, ComponentNode requester, Reconciler? resizeOwner = null)
     {
         // Only the originating component counts. State in chart content bubbles through
         // the very same FitParent wrapper, but must request an ordinary pass.
-        bool resize = allowResize && t_rerenderDepth == 0 && requester.Context is { } context
-            && FitParentBox.IsCommitting(context);
-        if (resize) t_bubblingResize = new(this, requester, requestRerender);
+        var previous = t_bubblingResize;
+        if (resizeOwner is not null && t_rerenderDepth == 0 && requester.Context is { } context
+            && FitParentBox.IsCommitting(context))
+            t_bubblingResize = new(resizeOwner, requester, requestRerender);
         t_rerenderDepth++;
         // The perf RenderPass names the component that asked: the innermost wrapper claims the
         // thread before the request climbs through its ancestors' wrappers to the host.
@@ -1585,7 +1586,7 @@ public sealed partial class Reconciler : IDisposable
         finally
         {
             t_rerenderDepth--;
-            if (resize) t_bubblingResize = null;
+            if (t_rerenderDepth == 0) t_bubblingResize = previous;
         }
     }
 

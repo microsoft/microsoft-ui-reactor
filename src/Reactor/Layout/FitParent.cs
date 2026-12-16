@@ -431,9 +431,14 @@ internal sealed class FitParentBox
     private void RequestCommit((double W, double H) size)
     {
         _requested = size;
+        CommitSize(ScopedContext, SetCommitted, size);
+    }
+
+    private static void CommitSize(RenderContext? context, Action<(double W, double H)>? set, (double W, double H) size)
+    {
         var previous = t_committing;
-        t_committing = ScopedContext;
-        try { SetCommitted?.Invoke(size); }
+        t_committing = context;
+        try { set?.Invoke(size); }
         finally { t_committing = previous; }
     }
 
