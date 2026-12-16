@@ -143,7 +143,8 @@ public sealed class FitParentChartMarginAnalyzer : DiagnosticAnalyzer
             if (call.Expression is not MemberAccessExpressionSyntax inner
                 || model.GetSymbolInfo(call, ct).Symbol is not IMethodSymbol modifier
                 || modifier.ReducedFrom is not { } modifierDefinition
-                || !SymbolEqualityComparer.Default.Equals(modifierDefinition.ContainingType, symbols.ElementExtensions)
+                // Reactor's own extension modifiers (ElementExtensions, FlexExtensions, …), by assembly.
+                || !SymbolEqualityComparer.Default.Equals(modifierDefinition.ContainingAssembly, symbols.ElementExtensions.ContainingAssembly)
                 // Only modifiers that return their receiver: a wrapper such as `.Semantics(...)` is a new
                 // element, and a margin on it is that wrapper's layout margin.
                 || !SymbolEqualityComparer.Default.Equals(modifier.ReturnType, model.GetTypeInfo(inner.Expression, ct).Type))

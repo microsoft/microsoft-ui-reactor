@@ -68,6 +68,10 @@ public class FitParentAnalyzerTests
                 public static SemanticElement Semantics<T>(this T el, string label) where T : Element => new();
                 public static StackElement Set(this StackElement el, Action<StackPanelStub> configure) => el;
             }
+            public static class FlexExtensions
+            {
+                public static T Flex<T>(this T el, double grow = 0, double basis = double.NaN) where T : Element => el;
+            }
         }
         namespace Microsoft.UI.Reactor.Charting
         {
@@ -105,6 +109,11 @@ public class FitParentAnalyzerTests
             using Microsoft.UI.Reactor.Core;
             using static Microsoft.UI.Reactor.Factories;
             using static Microsoft.UI.Reactor.Charting.Charts;
+            public static class AppExtensions
+            {
+                // An app-defined, receiver-preserving modifier: opaque to the analyzers.
+                public static T Tagged<T>(this T el) where T : Element => el;
+            }
             public class C
             {
                 private readonly int[] d = { 1, 2, 3 };
@@ -206,6 +215,10 @@ public class FitParentAnalyzerTests
         VerifyMargin("LineChart(d).FitParent().Height(300).{|REACTOR_CHART_001:Margin(40, 10, 10, 30)|}");
 
     [Fact]
+    public Task Chart_Fires_Through_A_Flex_Modifier() =>
+        VerifyMargin("LineChart(d).FitParent().Flex(grow: 1, basis: 0).{|REACTOR_CHART_001:Margin(40, 10, 10, 30)|}");
+
+    [Fact]
     public Task Chart_Fires_For_A_Qualified_Factory_Root() =>
         VerifyMargin("Charts.LineChart(d).Title(\"t\").FitParent().{|REACTOR_CHART_001:Margin(40, 10, 10, 30)|}");
 
@@ -251,6 +264,7 @@ public class FitParentAnalyzerTests
     [InlineData("FitParent((w, h) => TextBlock(\"x\")).Margin(1, 2, 3, 4)")]
     [InlineData("Border(LineChart(d).FitParent()).Margin(1, 2, 3, 4)")]
     [InlineData("LineChart(d).FitParent().Semantics(\"Revenue\").Margin(1, 2, 3, 4)")]
+    [InlineData("LineChart(d).FitParent().Tagged().Margin(1, 2, 3, 4)")]
     [InlineData("TextBlock(\"x\").Margin(1, 2, 3, 4)")]
     public Task Chart_Silent_On_Valid_Code(string expression) => VerifyMargin(expression);
 
