@@ -1031,6 +1031,32 @@ public class ChartScannerRuleTests
     }
 
     [Fact]
+    public void FitParent_WrapperAutomationName_SatisfiesChartName()
+    {
+        var unnamed = AccessibilityScanner.Scan(VStack(
+            Charts.LineChart(SampleData, d => d.X, d => d.Y).FitParent()));
+        var named = AccessibilityScanner.Scan(VStack(
+            Charts.LineChart(SampleData, d => d.X, d => d.Y).FitParent().AutomationName("Revenue")));
+
+        Assert.Contains(unnamed, f => f.Id == "A11Y_CHART_001");
+        Assert.DoesNotContain(named, f => f.Id == "A11Y_CHART_001");
+    }
+
+    [Fact]
+    public void FitParent_WrapperAutomationId_ReportedOnChartFindings()
+    {
+        var findings = AccessibilityScanner.Scan(VStack(
+            Charts.LineChart(SampleData, d => d.X, d => d.Y)
+                .Title("Revenue")
+                .ColorOnly()
+                .FitParent()
+                .AutomationId("sales")));
+
+        var finding = Assert.Single(findings, f => f.Id == "A11Y_CHART_004");
+        Assert.Equal("sales", finding.AutomationId);
+    }
+
+    [Fact]
     public void FitParent_TreeChart_Untitled_StillFlagged()
     {
         var untitled = AccessibilityScanner.Scan(VStack(

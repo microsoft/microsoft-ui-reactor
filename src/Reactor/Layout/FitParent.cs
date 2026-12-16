@@ -440,10 +440,14 @@ internal sealed class FitParentBox
         if (Host?.Current is not { } host)
             return;
 
-        // RenderTransformOrigin is never written: CenterX/CenterY carry the pivot, so nothing
-        // leaks into a pooled Border beyond RenderTransform, which pool return clears.
+        // RenderTransform and the stale-content Clip are the only values FitParent leaves on its
+        // host, and pool return clears both.
         if (_transform is null || !ReferenceEquals(host.RenderTransform, _transform))
         {
+            // The pivot is CenterX/CenterY, relative to (0,0). A pooled Border can still carry a
+            // previous renter's RenderTransformOrigin (pool return does not clear it), which would
+            // shift that pivot and push the scaled content out of its slot.
+            host.ClearValue(UIElement.RenderTransformOriginProperty);
             _transform = new CompositeTransform();
             host.RenderTransform = _transform;
         }

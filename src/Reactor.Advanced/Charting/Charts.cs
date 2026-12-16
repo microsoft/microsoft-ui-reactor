@@ -332,13 +332,15 @@ public sealed class ChartElement<T> : IChartAccessibilityData
     {
         var chartName = _title ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
         var structuralName = _title is null ? chartName : null;
-        if (data.Count == 0)
-            return AttachChartData(D3Canvas(_width, _height), structuralName)
-                .AutomationName(chartName);
-
         double plotLeft = _marginLeft, plotTop = _marginTop;
         double plotWidth = _width - _marginLeft - _marginRight;
         double plotHeight = _height - _marginTop - _marginBottom;
+
+        // No data, or no room left for a plot inside the axis margins (a small .FitParent() slot,
+        // or a size below the margins): an empty canvas rather than reversed or overflowing geometry.
+        if (data.Count == 0 || !(plotWidth > 0) || !(plotHeight > 0))
+            return AttachChartData(D3Canvas(Math.Max(0, _width), Math.Max(0, _height)), structuralName)
+                .AutomationName(chartName);
 
         var (xMin, xMax) = FiniteExtent(data, XAccessor);
         var (yMin, yMax) = FiniteExtent(data, YAccessor);

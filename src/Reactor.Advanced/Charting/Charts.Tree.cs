@@ -95,6 +95,11 @@ public sealed class TreeChartElement<T> : IChartAccessibilityData
 
     private Element BuildElement(T rootData)
     {
+        // Too small for the layout's margins on either side: the node positions would be reversed
+        // or fall outside the canvas, so draw an empty canvas instead (as PieChart does).
+        if (!(_width > 2 * TreeLayout.Margin) || !(_height > 2 * TreeLayout.Margin))
+            return D3Canvas(Math.Max(0, _width), Math.Max(0, _height)).SetAttached(new Accessibility.ChartA11yData(this));
+
         var layout = TreeLayout.Create<T>().Size(_width, _height);
         var root = layout.Hierarchy(rootData, ChildrenAccessor);
         layout.Layout(root);
@@ -348,13 +353,12 @@ public sealed class ForceGraphElement : IChartAccessibilityData
             _seededWidth = _width;
             _seededHeight = _height;
         }
-        else if (_width != _seededWidth || _height != _seededHeight)
+        // The baseline is the size the simulation is centred for, so it moves only with a re-centre:
+        // a fixed-size render in between leaves both the nodes and the baseline alone.
+        else if (recenterOnResize && (_width != _seededWidth || _height != _seededHeight))
         {
-            if (recenterOnResize)
-            {
-                RecenterNodes(_sim.Nodes, (_width - _seededWidth) / 2, (_height - _seededHeight) / 2);
-                _sim.Center(_width / 2, _height / 2);
-            }
+            RecenterNodes(_sim.Nodes, (_width - _seededWidth) / 2, (_height - _seededHeight) / 2);
+            _sim.Center(_width / 2, _height / 2);
             _seededWidth = _width;
             _seededHeight = _height;
         }

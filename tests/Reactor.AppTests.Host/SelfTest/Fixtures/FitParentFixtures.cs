@@ -1538,4 +1538,74 @@ internal static class FitParentFixtures
             finally { await TearDown(H, rig); }
         }
     }
+
+    /// <summary>
+    /// A slot smaller than a chart's own margins (axis margins of 40+20 by 20+30 for a line chart,
+    /// 40 on every side for a tree) leaves no room for a plot: the chart draws an empty canvas at
+    /// the slot size instead of reversed or overflowing geometry. At a normal size the same chart
+    /// draws children, which is the positive control.
+    /// </summary>
+    internal sealed class TinySlotDrawsEmptyChart(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var data = Enumerable.Range(0, 10).Select(i => new Pt(i, i * 3.0)).ToArray();
+            await Run("LineChart", o => Charts.LineChart(data, d => d.X, d => d.Y).FitParent(o), 50, 40);
+            var root = new Node("root", [new Node("a", []), new Node("b", [])]);
+            await Run("TreeChart", o => Charts.TreeChart(root, n => n.Children, n => n.Name).FitParent(o), 70, 70);
+        }
+
+        private async Task Run(string name, Func<FitParentOptions, Element> chart, double w, double hh)
+        {
+            var boxes = new List<FitParentBox>();
+            var opts = new FitParentOptions { Debounce = Debounce60, TestBoxCreated = boxes.Add };
+            var rig = Mount(H, _ => chart(opts));
+            WinCanvas? Canvas() => FindSizedCanvas(boxes.Count > 0 ? boxes[^1].Host?.Current : null);
+            try
+            {
+                var drawn = await Harness.WaitFor(() => Canvas() is { } c && Near(c.Width, 400) && c.Children.Count > 0, 60, PerPassMs);
+                H.Check($"FitParent_Tiny_{name}_PositiveControl_DrawsAt400x300", drawn, $"children={Canvas()?.Children.Count}");
+
+                Resize(rig.Box, w, hh);
+                var empty = await Harness.WaitFor(() => Canvas() is { } c && Near(c.Width, w) && Near(c.Height, hh), 60, PerPassMs);
+                var canvas = Canvas();
+                H.Check($"FitParent_Tiny_{name}_EmptyCanvasAtSlotSize", empty && canvas is { Children.Count: 0 },
+                    $"canvas={(canvas is null ? "none" : $"{canvas.Width}x{canvas.Height} children={canvas.Children.Count}")}");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+
+    /// <summary>
+    /// A pooled host Border can arrive with a previous renter's RenderTransformOrigin. FitParent's
+    /// pivot is CenterX/CenterY relative to (0,0), so installing the transient clears the origin;
+    /// otherwise the scaled content would shift out of its slot.
+    /// </summary>
+    internal sealed class TransientClearsLeftoverOrigin(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var p = new Probe();
+            var opts = p.Options(TimeSpan.FromSeconds(2));
+            var render = p.Render();
+            var rig = Mount(H, _ => FitParent(render, opts));
+            try
+            {
+                H.Check("FitParent_Origin_InitialCommit", await CommitAt(rig, p, 400, 300), Describe(rig.Box, p));
+                var host = p.Host!;
+                host.RenderTransformOrigin = new Point(0.5, 0.5);
+                H.Check("FitParent_Origin_PositiveControl_OriginSet",
+                    !ReferenceEquals(host.ReadLocalValue(UIElement.RenderTransformOriginProperty), DependencyProperty.UnsetValue));
+
+                Resize(rig.Box, 600, 450);
+                await Harness.Render();
+                H.Check("FitParent_Origin_TransientInstalled", HasTransient(host), DescribeTransform(host));
+                H.Check("FitParent_Origin_Cleared",
+                    ReferenceEquals(host.ReadLocalValue(UIElement.RenderTransformOriginProperty), DependencyProperty.UnsetValue)
+                    && host.RenderTransformOrigin == default,
+                    $"origin={host.RenderTransformOrigin}");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
 }

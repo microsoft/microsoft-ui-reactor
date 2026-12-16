@@ -28,7 +28,9 @@ public sealed class ResponsiveChartsSample : GallerySample
 
         // .FitParent() must be the last builder call. Each chart sits in a
         // finite-size slot: a flex child with grow inside a sized container.
-        (FlexRow(
+        // Memo keeps a slider step from re-running the charts: only the
+        // container resizes, and each chart rebuilds once the size settles.
+        Border(Memo(_ => FlexRow(
             PieChart(share, d => d.Value, d => d.Name)
                 .Title("Market Share")
                 .FitParent()
@@ -37,7 +39,7 @@ public sealed class ResponsiveChartsSample : GallerySample
                 .Title("Daily Temperature")
                 .FitParent()
                 .Flex(grow: 2)
-        ) with { ColumnGap = 16 })
+        ) with { ColumnGap = 16 }))
             .Width(width).Height(height)
         """;
 
@@ -63,23 +65,22 @@ public sealed class ResponsiveChartsSample : GallerySample
             var (width, setWidth) = ctx.UseState(960.0);
             var (height, setHeight) = ctx.UseState(360.0);
 
-            // Builders are created per render: one builder instance per FitParent.
-            var pie = PieChart(Share, d => d.Value, d => d.Name)
-                .Title("Market Share")
-                .Description("Pie chart of browser market share that rebuilds at its container's size.")
-                .FitParent()
-                .Flex(grow: 1);
-
-            var line = LineChart(Days, d => d.Day, d => d.Temp)
-                .Title("Daily Temperature")
-                .Description("Line chart of daily temperature over 30 days that rebuilds at its container's size.")
-                .Units(yUnits: "°C")
-                .FitParent()
-                .Flex(grow: 2);
-
-            var charts = (FlexRow(pie, line) with { ColumnGap = 16 })
-                .Width(width)
-                .Height(height);
+            // The chart subtree is memoized with no dependencies, so a slider step only resizes
+            // the container: each FitParent rebuilds its chart once the size settles, instead of
+            // also re-running it at the old size on every step. One builder instance per FitParent.
+            var charts = Memo(_ => FlexRow(
+                PieChart(Share, d => d.Value, d => d.Name)
+                    .Title("Market Share")
+                    .Description("Pie chart of browser market share that rebuilds at its container's size.")
+                    .FitParent()
+                    .Flex(grow: 1),
+                LineChart(Days, d => d.Day, d => d.Temp)
+                    .Title("Daily Temperature")
+                    .Description("Line chart of daily temperature over 30 days that rebuilds at its container's size.")
+                    .Units(yUnits: "°C")
+                    .FitParent()
+                    .Flex(grow: 2)
+            ) with { ColumnGap = 16 });
 
             return VStack(12,
                 TextBlock(
@@ -94,6 +95,8 @@ public sealed class ResponsiveChartsSample : GallerySample
                     SizeSlider("Container height", height, 200, 520, setHeight)
                 ),
                 Border(charts)
+                    .Width(width)
+                    .Height(height)
                     .WithBorder(Theme.CardStroke)
                     .CornerRadius(4)
                     .HAlign(HorizontalAlignment.Left),

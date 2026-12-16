@@ -100,6 +100,22 @@ public class ForceGraphRecenterTests
     }
 
     [Fact]
+    public void StableBuilder_FixedRenderBetweenFitParentRenders_KeepsBaseline()
+    {
+        var chart = Charts.ForceGraph(SixNodes(), Ring()).Width(400).Height(300);
+        var sim = chart.EnsureSimulation(recenterOnResize: true);
+        var before = sim.Nodes.Select(n => (n.X, n.Y)).ToList();
+
+        chart.Width(600).Height(450);
+        chart.EnsureSimulation(recenterOnResize: false);
+        chart.Width(400).Height(300);
+        var after = chart.EnsureSimulation(recenterOnResize: true);
+
+        Assert.Equal(before, after.Nodes.Select(n => (n.X, n.Y)).ToList());
+        Assert.Equal((200.0, 150.0), after.CenterPoint);
+    }
+
+    [Fact]
     public void StableBuilder_UnderFitParent_ResizeRecentres()
     {
         var chart = Charts.ForceGraph(SixNodes(), Ring()).Width(400).Height(300);
