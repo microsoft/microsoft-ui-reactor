@@ -102,4 +102,27 @@ internal static class FitParentMath
             return TimeSpan.Zero;
         return debounce > MaxDebounce ? MaxDebounce : debounce;
     }
+
+    /// <summary>
+    /// Clamps a throttle to <c>[0, <see cref="MaxDebounce"/>]</c>: non-positive values become
+    /// <see cref="TimeSpan.Zero"/> (no throttle). Never throws.
+    /// </summary>
+    internal static TimeSpan EffectiveThrottle(TimeSpan throttle) => EffectiveDebounce(throttle);
+
+    /// <summary>
+    /// How long until a pending size should commit: the smaller of what is left of
+    /// <paramref name="debounce"/> since the last size change (<paramref name="sinceChangeMs"/>) and
+    /// what is left of <paramref name="throttle"/> since the throttle window opened
+    /// (<paramref name="sinceThrottleMs"/>). A zero <paramref name="throttle"/> means no throttle, so
+    /// only the debounce counts. <see cref="TimeSpan.Zero"/> means commit now. Expects clamped
+    /// (effective) values.
+    /// </summary>
+    internal static TimeSpan NextCommitDelay(TimeSpan debounce, TimeSpan throttle, long sinceChangeMs, long sinceThrottleMs)
+    {
+        var remaining = RemainingDebounce(debounce, sinceChangeMs);
+        if (throttle <= TimeSpan.Zero || remaining == TimeSpan.Zero)
+            return remaining;
+        var throttleRemaining = RemainingDebounce(throttle, sinceThrottleMs);
+        return throttleRemaining < remaining ? throttleRemaining : remaining;
+    }
 }

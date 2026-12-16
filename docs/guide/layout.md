@@ -423,6 +423,7 @@ FitParent(
 | Option | Default | Effect |
 |--------|---------|--------|
 | `Debounce` | 150 ms | Quiet period after the last size change before the rebuild. Clamped to `[0, 10 s]` (values above 10 s become 10 s; nothing throws). `<= TimeSpan.Zero` commits every usable change immediately, with no transient scale. |
+| `Throttle` | `TimeSpan.Zero` (off) | Also rebuild during a continuous resize, about once per `Throttle`, counted from when the resize started or the previous rebuild landed. The content is scaled in between, and the latest size lands within one window of the drag stopping. Clamped to `[0, 10 s]`; it only matters when it is shorter than a positive `Debounce`. |
 | `ScaleDuringResize` | `true` | Scale the previous content about its centre while a rebuild is pending. `false` shows the old content unscaled, clipped to the host, until the commit. |
 
 **Each commit costs a root render.** A FitParent commit is a state change
@@ -431,6 +432,9 @@ that runs a root render pass, in which every function element (every
 debounce that is one root render per resize gesture. With
 `Debounce <= TimeSpan.Zero` it is one root render **per pixel** of a
 window drag — keep the debounce unless the content is trivially cheap.
+To keep content near-live while the user drags, set a `Throttle` instead
+(for example 50 ms): it bounds the cost to about one root render per
+window, however fast the size changes.
 
 ### When to use Viewbox instead
 

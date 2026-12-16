@@ -250,4 +250,38 @@ public class FitParentMathTests
     public void RemainingDebounce_CountsFromTheLastSizeChange(int debounceMs, long elapsedMs, int expectedMs) =>
         Assert.Equal(global::System.TimeSpan.FromMilliseconds(expectedMs),
             FitParentMath.RemainingDebounce(global::System.TimeSpan.FromMilliseconds(debounceMs), elapsedMs));
+
+    // ── Throttle ────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(-5, 0)]
+    [InlineData(80, 80)]
+    [InlineData(60_000, 10_000)]
+    public void EffectiveThrottle_ClampedLikeDebounce(int throttleMs, int expectedMs) =>
+        Assert.Equal(global::System.TimeSpan.FromMilliseconds(expectedMs),
+            FitParentMath.EffectiveThrottle(global::System.TimeSpan.FromMilliseconds(throttleMs)));
+
+    [Theory]
+    // Throttle off: only the debounce counts, however long the window has been open.
+    [InlineData(1000, 0, 100, 5000, 900)]
+    // Throttle shorter than what is left of the debounce: the throttle wins.
+    [InlineData(1000, 200, 100, 50, 150)]
+    [InlineData(1000, 200, 0, 0, 200)]
+    // The throttle window has run out while the resize continues: commit now.
+    [InlineData(1000, 200, 10, 250, 0)]
+    // What is left of the debounce is shorter: the debounce wins.
+    [InlineData(150, 100, 100, 0, 50)]
+    [InlineData(1000, 200, 900, 50, 100)]
+    // A throttle at or above the debounce never fires first.
+    [InlineData(150, 500, 0, 0, 150)]
+    // Debounce over (or zero): commit now regardless of the throttle.
+    [InlineData(150, 100, 150, 0, 0)]
+    [InlineData(0, 100, 0, 0, 0)]
+    public void NextCommitDelay_IsTheEarlierOfDebounceAndThrottle(
+        int debounceMs, int throttleMs, long sinceChangeMs, long sinceThrottleMs, int expectedMs) =>
+        Assert.Equal(global::System.TimeSpan.FromMilliseconds(expectedMs),
+            FitParentMath.NextCommitDelay(
+                global::System.TimeSpan.FromMilliseconds(debounceMs),
+                global::System.TimeSpan.FromMilliseconds(throttleMs),
+                sinceChangeMs, sinceThrottleMs));
 }

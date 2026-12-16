@@ -31,7 +31,9 @@ Conventions for contributors:
 - `Factories.FitParent((w, h) => ..., FitParentOptions? options)` renders size-baked content
   (charts, `D3Canvas` drawings, hand-built shape paths) at its parent's size, rebuilding after
   a debounced resize (`FitParentOptions.Debounce`, 150 ms default, clamped to 10 s) and scaling
-  the previous content in between (`ScaleDuringResize`). Chart builders gain a matching
+  the previous content in between (`ScaleDuringResize`). An opt-in `FitParentOptions.Throttle`
+  also rebuilds periodically while a resize continues, so content can follow a drag at a bounded
+  cost. Chart builders gain a matching
   `.FitParent()` extension for `PieChart`, `LineChart`/`BarChart`/`AreaChart`, `TreeChart` and
   `ForceGraph`; a stable `ForceGraph` builder under `.FitParent()` re-centres its free nodes on
   resize instead of re-seeding (without `.FitParent()`, a size change leaves the nodes as they

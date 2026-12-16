@@ -2644,6 +2644,9 @@ internal static class SelfTestFixtureRegistry
         ("FitParent_TransientClearsLeftoverOrigin", static harness => new FitParentFixtures.TransientClearsLeftoverOrigin(harness)),
         ("FitParent_OptionsOnlyChangeKeepsDebounceDeadline", static harness => new FitParentFixtures.OptionsOnlyChangeKeepsDebounceDeadline(harness)),
         ("FitParent_SlowCommitKeepsTransientUntilRebuild", static harness => new FitParentFixtures.SlowCommitKeepsTransientUntilRebuild(harness)),
+        ("FitParent_ThrottleRebuildsDuringDrag", static harness => new FitParentFixtures.ThrottleRebuildsDuringDrag(harness)),
+        ("FitParent_ThrottleWindowOpensWhenRebuildLands", static harness => new FitParentFixtures.ThrottleWindowOpensWhenRebuildLands(harness)),
+        ("FitParent_OptionsOnlyThrottleOnCommits", static harness => new FitParentFixtures.OptionsOnlyThrottleOnCommits(harness)),
     ];
 
     public static readonly string[] AllFixtures = Registrations.Select(static entry => entry.Name).ToArray();

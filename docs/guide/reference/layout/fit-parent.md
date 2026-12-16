@@ -34,7 +34,7 @@ public TimeSpan Debounce  // get, init
 
 #### `Default`
 
-Shared default instance (Debounce 150 ms, ScaleDuringResize true).
+Shared default instance (Debounce 150 ms, Throttle off, ScaleDuringResize true).
 
 ```csharp
 public static FitParentOptions Default  // get
@@ -46,4 +46,12 @@ Scale the previously rendered content about its arranged centre while a resize i
 
 ```csharp
 public bool ScaleDuringResize  // get, init
+```
+
+#### `Throttle`
+
+Longest the content waits for a rebuild during a continuous resize. While the committed size lags the host, the content is rebuilt at the latest size about once per [`FitParentOptions.Throttle`](#throttle), counted from when the resize started or the previous rebuild landed, even if the size never settles for [`FitParentOptions.Debounce`](#debounce). [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) (the default) turns it off, so a resize rebuilds only once it settles. Clamped to `[0, 10 s]`; nothing throws. It has an effect only when it is shorter than a positive [`FitParentOptions.Debounce`](#debounce). Each rebuild is a root render pass, so a 100 ms throttle costs up to ten per second of dragging.
+
+```csharp
+public TimeSpan Throttle  // get, init
 ```
