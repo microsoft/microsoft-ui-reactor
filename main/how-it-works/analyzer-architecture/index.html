@@ -188,9 +188,12 @@ resource lookup, a variable) is a text button and needs no extra name.</p>
 <p>These are the rules shipping out of
 <a href="https://github.com/microsoft/reactor"><code>src/Reactor.Analyzers/</code></a> today.
 Severity is the default; consumers can promote or suppress per project
-via <code>.editorconfig</code>. One entry — <code>REACTOR_DOC_001</code> — ships from the
-sibling <code>src/Reactor.Analyzers.Internal/</code> project instead; see
-<a href="#the-doc-system-analyzer">The doc-system analyzer</a> for why.</p>
+via <code>.editorconfig</code>. Contributor-only entries listed here —
+<code>REACTOR_DOC_001</code>, <code>REACTOR_FLYOUT_001</code> and <code>REACTOR_FLYOUT_002</code> — live in the sibling
+<code>src/Reactor.Analyzers.Internal/</code> project and are not shipped to consumers.
+See <a href="#the-doc-system-analyzer">The doc-system analyzer</a> for the documentation rule.
+The flyout rules guard native placement writes and DP references in <code>src/Reactor</code>,
+and report missing native guard symbols.</p>
 <div class="blume-table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -338,6 +341,18 @@ sibling <code>src/Reactor.Analyzers.Internal/</code> project instead; see
 <td>Warning</td>
 <td>Public API missing XML doc summary</td>
 <td><code>XmlDocSummaryAnalyzer.cs</code></td>
+</tr>
+<tr>
+<td><code>REACTOR_FLYOUT_001</code></td>
+<td>Error</td>
+<td>Route native flyout placement writes through FlyoutPlacement.Apply</td>
+<td><code>FlyoutPlacementWriteAnalyzer.cs</code></td>
+</tr>
+<tr>
+<td><code>REACTOR_FLYOUT_002</code></td>
+<td>Error</td>
+<td>Resolve native flyout placement symbols</td>
+<td><code>FlyoutPlacementWriteAnalyzer.cs</code></td>
 </tr>
 <tr>
 <td><code>REACTOR_EVENT_001</code></td>
@@ -895,11 +910,27 @@ Reactor-specific id but added no analysis on top, so it was removed.</p>
 symbol-level callback is the cheaper and more accurate hook. It is not
 alone: <code>ComponentInpcAnalyzer</code> (<code>REACTOR_STATE_001</code>) and
 <code>StaticNavigationHandleAnalyzer</code> (<code>REACTOR_NAV_001</code>) register symbol
-actions too, for the same reason. Everything else uses
-the syntax-node pattern from the rule pipeline above. When you author a
-new analyzer, the question to ask first is “is this rule about a
-location in source, or about a thing in the type system” — the answer
-picks the registration kind.</p>
+actions too, for the same reason. <code>FlyoutPlacementWriteAnalyzer</code> instead
+registers operation actions to identify native placement writes and all
+<code>FlyoutBase.PlacementProperty</code> references by symbol. Its Error diagnostic allows
+those writes and DP references only inside the exact <code>FlyoutPlacement.Apply</code>
+method. Even reads of the native DP must stay in that method, so aliases are
+rejected at their source without control-flow analysis. This covers tuples,
+heap storage, captured locals, parameters and helper returns as well as ordinary
+local aliases. Reads of the native <code>Placement</code> property and unrelated DP symbols
+remain allowed. If the current assembly defines <code>FlyoutPlacement</code> but a required
+native type or member cannot be resolved, <code>REACTOR_FLYOUT_002</code> reports an Error
+at the helper declaration and identifies the missing symbol. Unrelated
+compilations without that helper are not diagnosed for missing WinUI symbols.
+A missing matching <code>Apply</code> method still leaves native writes guarded by
+<code>REACTOR_FLYOUT_001</code>; it is not an initialization failure.
+Both flyout diagnostics are non-configurable Errors: <code>NoWarn</code>, editorconfig and
+<code>#pragma</code> suppression cannot disable them or lower their severity. An MSBuild wiring
+test checks that the actual core project includes and enables the internal analyzer;
+the normal core build runs it and enforces its diagnostics.
+The analyzer cannot detect a deleted call, so the positive routing test and per-branch
+live fixtures remain necessary. Choose syntax, symbol or operation callbacks
+according to the information the rule needs.</p>
 <h2 id="patterns"><a class="blume-heading-anchor" href="#patterns">Patterns</a></h2>
 <h3 id="authoring-a-new-analyzer"><a class="blume-heading-anchor" href="#authoring-a-new-analyzer">Authoring a new analyzer</a></h3>
 <p>The minimum new-analyzer surface is one descriptor, one registration,
