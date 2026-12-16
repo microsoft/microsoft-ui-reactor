@@ -50,7 +50,8 @@ inspect the accessibility tree, because it is the real WinUI window.
 
 ### Install
 
-Pick one of these:
+The extension is not published to the Visual Studio Marketplace. Pick one of
+these:
 
 <!-- tabs -->
 
@@ -59,7 +60,11 @@ Pick one of these:
 Download `Reactor.VsExtension.vsix` from
 [GitHub Releases](https://github.com/microsoft/microsoft-ui-reactor/releases),
 close Visual Studio, and double-click the file. It installs for your user
-account. The file may be unsigned, so Visual Studio can show a warning.
+account. Microsoft's release pipeline builds and signs it, so the installer
+shows a Microsoft Corporation digital signature. If you installed a build from
+`bootstrap.ps1` or `Reinstall-Vsix.ps1`, uninstall it first in
+**Extensions > Manage Extensions**: a source build has a higher version number,
+so Visual Studio won't replace it with the release.
 
 #### With bootstrap.ps1
 

@@ -1,29 +1,32 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- See Reactor.VsExtension.csproj for the TF_BUILD (Azure DevOps / OneBranch)
-         guard rationale: inert net10.0 on OB, full net472 VSIX-test project elsewhere. -->
-    <TargetFramework Condition="'$(TF_BUILD)' != 'true'">net472</TargetFramework>
-    <TargetFramework Condition="'$(TF_BUILD)' == 'true'">net10.0</TargetFramework>
-    <UseWPF Condition="'$(TF_BUILD)' != 'true'">true</UseWPF>
-    <EnableDefaultItems Condition="'$(TF_BUILD)' == 'true'">false</EnableDefaultItems>
-    <EnableDefaultCompileItems Condition="'$(TF_BUILD)' == 'true'">false</EnableDefaultCompileItems>
-    <OutputType Condition="'$(TF_BUILD)' != 'true'">Exe</OutputType>
-    <OutputType Condition="'$(TF_BUILD)' == 'true'">Library</OutputType>
+    <!-- See Reactor.VsExtension.csproj for the ReactorVsixInertMode rationale: inert net10.0
+         in OneBranch's solution build, full net472 VSIX-test project elsewhere. -->
+    <ReactorVsixInertMode Condition="'$(ReactorVsixInertMode)' == '' and '$(TF_BUILD)' == 'true'">true</ReactorVsixInertMode>
+    <TargetFramework Condition="'$(ReactorVsixInertMode)' != 'true'">net472</TargetFramework>
+    <TargetFramework Condition="'$(ReactorVsixInertMode)' == 'true'">net10.0</TargetFramework>
+    <UseWPF Condition="'$(ReactorVsixInertMode)' != 'true'">true</UseWPF>
+    <EnableDefaultItems Condition="'$(ReactorVsixInertMode)' == 'true'">false</EnableDefaultItems>
+    <EnableDefaultCompileItems Condition="'$(ReactorVsixInertMode)' == 'true'">false</EnableDefaultCompileItems>
+    <OutputType Condition="'$(ReactorVsixInertMode)' != 'true'">Exe</OutputType>
+    <OutputType Condition="'$(ReactorVsixInertMode)' == 'true'">Library</OutputType>
     <LangVersion>latest</LangVersion>
     <IsAotCompatible>false</IsAotCompatible>
     <IsPackable>false</IsPackable>
     <NoWarn>$(NoWarn);IL2026;IL3050;IL2104;IL2118;CS2008</NoWarn>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(TF_BUILD)' != 'true'">
+  <ItemGroup Condition="'$(ReactorVsixInertMode)' != 'true'">
     <!-- Must track Reactor.VsExtension.csproj's VersionOverride so the tests bind the same
          System.Text.Json identity the shipped extension does. See the comment there. -->
     <PackageReference Include="System.Text.Json" VersionOverride="9.0.0" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <!-- Supplies the MTP report-trx option the OneBranch `vsix` job passes to publish results. -->
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(TF_BUILD)' != 'true'">
+  <ItemGroup Condition="'$(ReactorVsixInertMode)' != 'true'">
     <ProjectReference Include="..\..\Reactor.VsExtension\Reactor.VsExtension.csproj" ReferenceOutputAssembly="true" CopyLocalSatelliteAssemblies="false" PrivateAssets="all" />
   </ItemGroup>
 </Project>
