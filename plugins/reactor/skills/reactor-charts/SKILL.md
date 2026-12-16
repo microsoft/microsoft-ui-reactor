@@ -105,9 +105,11 @@ LineChart(sales, d => d.Month, d => d.Revenue)
   `FitParent((w, h) => D3Canvas(w, h, ...))`.
 - Any `.Width`/`.Height` set on the builder is replaced by the slot size. To fix one
   axis, size the returned element instead: `.FitParent().Height(300)`.
-- Tune with `.FitParent(new FitParentOptions { Debounce = ..., ScaleDuringResize = ... })`.
+- Tune with `.FitParent(new FitParentOptions { Debounce = ..., Throttle = ..., ScaleDuringResize = ... })`.
   `Debounce` is clamped to `[0, 10 s]`; `<= 0` means one root render per
-  pixel of drag — avoid.
+  pixel of drag — avoid. For a chart that follows a drag (a resize slider), set
+  `Throttle = TimeSpan.FromMilliseconds(50)` instead: about one rebuild per 50 ms while
+  the size keeps changing (off by default).
 - ForceGraph: `OnReady` fires once per resize commit (make it idempotent);
   the `ForceNode` list is mutated in place; a stable builder (a field or
   `UseMemo`, not an inline one inside `Memo`) re-centres free nodes, fixed
