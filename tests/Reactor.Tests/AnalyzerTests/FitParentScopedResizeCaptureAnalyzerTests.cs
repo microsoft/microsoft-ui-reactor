@@ -69,6 +69,7 @@ public class FitParentScopedResizeCaptureAnalyzerTests
     private const string Head = """
         #nullable enable
         using System;
+        using System.Linq;
         using Microsoft.UI.Reactor;
         using Microsoft.UI.Reactor.Core;
         using Microsoft.UI.Xaml;
@@ -274,6 +275,7 @@ public class FitParentScopedResizeCaptureAnalyzerTests
     [InlineData("bool wide = new Hidden().ActualWidth > 450;")]
     // nameof operands are never evaluated.
     [InlineData("bool wide = nameof(panel.ActualWidth).Length > 5;")]
+    [InlineData("double size = panel.ActualWidth; bool wide = nameof(size).Length > 3;")]
     // The local's values can't all be seen.
     [InlineData("bool wide = panel.ActualWidth > 450; Touch(ref wide);")]
     [InlineData("bool wide = false; (wide, _) = (panel.ActualWidth > 450, 0);")]
@@ -385,6 +387,23 @@ public class FitParentScopedResizeCaptureAnalyzerTests
             double size = panel.ActualWidth;
             return FitParent({{builder}}, new FitParentOptions { ScopedResize = true });
             """);
+
+    // A query body runs when it's enumerated, which here is inside the builder.
+    [Fact]
+    public Task Quiet_For_A_Deferred_Query_Body_Enumerated_In_The_Builder() =>
+        Verify("""
+            var big = from x in data where panel.ActualWidth > x select x;
+            return FitParent((w, h) => big.Any() ? WideChart() : CompactChart(), new FitParentOptions { ScopedResize = true });
+            """);
+
+    // The first from source is evaluated in the parent render.
+    [Fact]
+    public Task Flags_A_Measurement_In_A_Query_Source() =>
+        Verify("""
+            var sizes = from x in new[] { panel.ActualWidth } select x;
+            return FitParent((w, h) => Chart({|#0:sizes|}.First()), new FitParentOptions { ScopedResize = true });
+            """,
+            Expect("sizes", "ActualWidth", "width argument 'w'"));
 
     [Fact]
     public Task Quiet_For_A_Method_Group_Builder() =>

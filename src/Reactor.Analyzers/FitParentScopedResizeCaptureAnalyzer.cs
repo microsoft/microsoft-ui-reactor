@@ -336,20 +336,23 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Adds the measurement properties <paramref name="expr"/> reads, directly or through locals.
-    /// It doesn't look inside lambdas or local functions, which may run later.
+    /// It doesn't look inside lambdas, local functions or query bodies, which may run later, or
+    /// <c>nameof</c> operands, which never run.
     /// </summary>
     private static void MeasureExpression(
         ExpressionSyntax expr, SemanticModel model, KnownTypes types, Measurement measure,
         HashSet<ILocalSymbol> visited, int depth, CancellationToken ct)
     {
-        var ids = expr.DescendantNodesAndSelf(n => n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
+        // A query's first `from` source is evaluated now. Its body is deferred like a lambda.
+        var ids = expr.DescendantNodesAndSelf(n => n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryBodySyntax))
             .OfType<IdentifierNameSyntax>();
         foreach (var id in ids)
         {
+            if (LambdaCaptures.IsInsideNameof(id, model, ct))
+                continue;
             switch (model.GetSymbolInfo(id, ct).Symbol)
             {
-                case IPropertySymbol property when !property.IsStatic && IsWinUIMeasurementOwner(property.ContainingType, types)
-                    && !LambdaCaptures.IsInsideNameof(id, model, ct):
+                case IPropertySymbol property when !property.IsStatic && IsWinUIMeasurementOwner(property.ContainingType, types):
                     switch (property.Name)
                     {
                         case "ActualWidth":
