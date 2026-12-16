@@ -96,12 +96,17 @@ public class FitParentScopedResizeCaptureAnalyzerTests
         }
         """;
 
-    private static Task Verify(string body, params DiagnosticResult[] expected)
+    private static Task Verify(string body, params DiagnosticResult[] expected) =>
+        VerifyWithSources(body, [], expected);
+
+    private static Task VerifyWithSources(string body, string[] extraSources, params DiagnosticResult[] expected)
     {
         var test = new CSharpAnalyzerTest<FitParentScopedResizeCaptureAnalyzer, DefaultVerifier>
         {
             TestCode = Head + body + Tail,
         };
+        foreach (var source in extraSources)
+            test.TestState.Sources.Add(source);
         test.TestState.AdditionalProjects["Reactor"].Sources.Add(ReactorStubs);
         test.TestState.AdditionalProjectReferences.Add("Reactor");
         test.ExpectedDiagnostics.AddRange(expected);
@@ -282,6 +287,93 @@ public class FitParentScopedResizeCaptureAnalyzerTests
             sealed class LookAlike { public double ActualWidth => 0; }
             void Unused()
             {
+            """);
+
+    [Theory]
+    [InlineData("static FitParentOptions P { get; } = new() { ScopedResize = true };")]
+    [InlineData("static FitParentOptions P { get => new() { ScopedResize = true }; }")]
+    public Task Flags_Get_Only_Members_With_A_Known_Value(string members) =>
+        Verify($$"""
+            bool wide = panel.ActualWidth > 450;
+            return FitParent((w, h) => {|#0:wide|} ? WideChart() : CompactChart(), P);
+            }
+            {{members}}
+            void Unused()
+            {
+            """,
+            Expect("wide", "ActualWidth", "width argument 'w'"));
+
+    [Theory]
+    // A constructor can replace a readonly field's initializer value.
+    [InlineData("readonly FitParentOptions P = new() { ScopedResize = true }; C(FitParentOptions o) { P = o; }")]
+    // A derived type can override the body.
+    [InlineData("protected virtual FitParentOptions P => new() { ScopedResize = true };")]
+    // Anyone can set it.
+    [InlineData("static FitParentOptions P { get; set; } = new() { ScopedResize = true };")]
+    public Task Quiet_For_Members_Whose_Value_Can_Change(string members) =>
+        Verify($$"""
+            bool wide = panel.ActualWidth > 450;
+            return FitParent((w, h) => wide ? WideChart() : CompactChart(), P);
+            }
+            {{members}}
+            void Unused()
+            {
+            """);
+
+    [Fact]
+    public Task Quiet_For_An_Options_Member_Declared_In_Another_File() =>
+        VerifyWithSources("""
+            bool wide = panel.ActualWidth > 450;
+            return FitParent((w, h) => wide ? WideChart() : CompactChart(), Shared.Options);
+            """,
+            ["""
+            namespace App
+            {
+                static class Shared
+                {
+                    internal static readonly Microsoft.UI.Reactor.FitParentOptions Options = new() { ScopedResize = true };
+                }
+            }
+            """]);
+
+    [Fact]
+    public Task Quiet_When_A_Local_Options_Value_Has_Disagreeing_Known_Values() =>
+        Verify("""
+            var options = new FitParentOptions { ScopedResize = false };
+            if (flag) options = new FitParentOptions { ScopedResize = true };
+            bool wide = panel.ActualWidth > 450;
+            return FitParent((w, h) => wide ? WideChart() : CompactChart(), options);
+            """);
+
+    [Theory]
+    [InlineData("int wide = (int)panel.ActualWidth; wide++;")]
+    [InlineData("double wide = 0; (wide) = panel.ActualWidth;")]
+    public Task Flags_Parent_Writes_That_Stay_Visible(string declaration) =>
+        Verify($$"""
+            {{declaration}}
+            return FitParent((w, h) => Chart({|#0:wide|}), new FitParentOptions { ScopedResize = true });
+            """,
+            Expect("wide", "ActualWidth", "width argument 'w'"));
+
+    [Fact]
+    public Task Flags_A_Read_Passed_By_In_Reference() =>
+        Verify("""
+            bool wide = panel.ActualWidth > 450;
+            return FitParent((w, h) => { Peek(in {|#0:wide|}); return WideChart(); }, new FitParentOptions { ScopedResize = true });
+            }
+            static void Peek(in bool value) { }
+            void Unused()
+            {
+            """,
+            Expect("wide", "ActualWidth", "width argument 'w'"));
+
+    [Theory]
+    [InlineData("(w, h) => { size++; return Chart(size); }")]
+    [InlineData("(w, h) => { (size) = w; return Chart(size); }")]
+    public Task Quiet_When_The_Builder_Writes_The_Capture(string builder) =>
+        Verify($$"""
+            double size = panel.ActualWidth;
+            return FitParent({{builder}}, new FitParentOptions { ScopedResize = true });
             """);
 
     [Fact]

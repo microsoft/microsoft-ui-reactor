@@ -90,13 +90,16 @@ public class FitParentRulesTests
     [Theory]
     [InlineData("ActualWidth > 450", "use the builder's width argument 'w' for 'wide'", "'wide' reads ActualWidth outside the builder")]
     [InlineData("ActualHeight > 300", "use the builder's height argument 'h' for 'wide'", "'wide' reads ActualHeight outside the builder")]
-    public async Task Scoped_resize_capture_rule_names_the_builder_argument(string measure, string text, string evidence)
+    [InlineData("ActualWidth / panel.ActualHeight > 1", "use the builder's width argument 'w' and height argument 'h' for 'wide'", "'wide' reads ActualHeight and ActualWidth outside the builder")]
+    [InlineData("ActualSize.X > 450", "use the builder's width argument 'w' for 'wide'", "'wide' reads ActualSize outside the builder")]
+    [InlineData("ActualWidth > 450", "use the builder's width argument for 'wide'", "'wide' reads ActualWidth outside the builder", "(_, _)")]
+    public async Task Scoped_resize_capture_rule_names_the_builder_argument(string measure, string text, string evidence, string parameters = "(w, h)")
     {
         var (diags, c) = await AnalyzeMembersAsync($$"""
             static Element M(FrameworkElement panel)
             {
                 bool wide = panel.{{measure}};
-                return FitParent((w, h) => wide ? TextBlock("wide") : TextBlock("compact"), new FitParentOptions { ScopedResize = true });
+                return FitParent({{parameters}} => wide ? TextBlock("wide") : TextBlock("compact"), new FitParentOptions { ScopedResize = true });
             }
             """);
         var diag = Assert.Single(diags);

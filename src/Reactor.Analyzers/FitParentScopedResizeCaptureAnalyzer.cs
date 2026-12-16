@@ -206,7 +206,7 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
                 return Agree(values.Select(v => ScopedResizeValue(v, model, types, depth + 1, ct)));
             case IFieldSymbol field when field.IsReadOnly:
                 return MemberInitializerValue(field, model, types, depth, ct);
-            case IPropertySymbol property when property.SetMethod is null && !property.IsIndexer:
+            case IPropertySymbol property when property.SetMethod is null && !property.IsIndexer && !IsOverridable(property):
                 return MemberInitializerValue(property, model, types, depth, ct);
             default:
                 return null;
@@ -263,6 +263,12 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
         }
         return ScopedResizeValue(value, model, types, depth + 1, ct);
     }
+
+    // A derived type can return a different value from an overridable property's body.
+    private static bool IsOverridable(IPropertySymbol property) =>
+        property.ContainingType.TypeKind == TypeKind.Interface
+        || (!property.ContainingType.IsSealed
+            && (property.IsVirtual || property.IsAbstract || (property.IsOverride && !property.IsSealed)));
 
     private static bool? Agree(IEnumerable<bool?> values)
     {

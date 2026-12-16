@@ -16,31 +16,34 @@ internal static class LambdaCaptures
 {
     /// <summary>
     /// The locals declared outside <paramref name="lambda"/> that its body reads, in source order,
-    /// each with its first read. A local the lambda (or a function nested in it) also writes is left
-    /// out: its value inside the lambda isn't simply the one it was captured with. Parameters of the
-    /// enclosing method, fields and <c>this</c> are never included.
+    /// each with its first read, from Roslyn data flow. A local the lambda (or a function nested in
+    /// it) also writes is left out: its value inside the lambda isn't simply the one it was captured
+    /// with. Parameters of the enclosing method, fields, <c>this</c> and <c>nameof</c> operands are
+    /// never included.
     /// </summary>
     public static List<(ILocalSymbol Local, IdentifierNameSyntax FirstRead)> ReadOuterLocals(
         SemanticModel model, AnonymousFunctionExpressionSyntax lambda, CancellationToken ct)
     {
         var reads = new List<(ILocalSymbol, IdentifierNameSyntax)>();
-        var written = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-        var seen = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+        var flow = model.AnalyzeDataFlow(lambda);
+        if (flow is null || !flow.Succeeded)
+            return reads;
+        var candidates = new HashSet<ILocalSymbol>(flow.ReadInside.OfType<ILocalSymbol>(), SymbolEqualityComparer.Default);
+        candidates.ExceptWith(flow.WrittenInside.OfType<ILocalSymbol>());
+        candidates.ExceptWith(flow.VariablesDeclared.OfType<ILocalSymbol>());
+        if (candidates.Count == 0)
+            return reads;
+
+        // Data flow gives the set; one syntax pass finds each local's first read for the location.
         foreach (var id in lambda.Body.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
         {
             if (model.GetSymbolInfo(id, ct).Symbol is not ILocalSymbol local
-                || IsDeclaredWithin(local, lambda)
+                || !candidates.Contains(local)
                 || IsInsideNameof(id, model, ct))
                 continue;
-            if (ClassifyWrite(id) != WriteKind.None)
-            {
-                written.Add(local);
-                continue;
-            }
-            if (seen.Add(local))
-                reads.Add((local, id));
+            candidates.Remove(local);
+            reads.Add((local, id));
         }
-        reads.RemoveAll(r => written.Contains(r.Item1));
         return reads;
     }
 
@@ -69,24 +72,30 @@ internal static class LambdaCaptures
             if (id.Identifier.ValueText != local.Name
                 || !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(id, ct).Symbol, local))
                 continue;
-            var kind = ClassifyWrite(id);
+            var kind = ClassifyWrite(id, out var assignment);
             if (kind == WriteKind.None)
                 continue;
             if (kind == WriteKind.Opaque || IsInsideNestedFunction(id, declaration.Parent))
                 return false;
             if (kind == WriteKind.Assignment)
-                values.Add(((AssignmentExpressionSyntax)id.Parent!).Right);
+                values.Add(assignment!.Right);
         }
         return true;
     }
 
     private enum WriteKind { None, Assignment, Increment, Opaque }
 
-    private static WriteKind ClassifyWrite(IdentifierNameSyntax id)
+    private static WriteKind ClassifyWrite(IdentifierNameSyntax id, out AssignmentExpressionSyntax? assignmentTarget)
     {
-        switch (id.Parent)
+        assignmentTarget = null;
+        // `(x) = …` and `(x)++` write x too.
+        ExpressionSyntax node = id;
+        while (node.Parent is ParenthesizedExpressionSyntax parenthesized)
+            node = parenthesized;
+        switch (node.Parent)
         {
-            case AssignmentExpressionSyntax assignment when assignment.Left == id:
+            case AssignmentExpressionSyntax assignment when assignment.Left == node:
+                assignmentTarget = assignment;
                 return WriteKind.Assignment;
             case PrefixUnaryExpressionSyntax prefix when prefix.IsKind(SyntaxKind.PreIncrementExpression) || prefix.IsKind(SyntaxKind.PreDecrementExpression):
                 return WriteKind.Increment;
@@ -111,16 +120,6 @@ internal static class LambdaCaptures
         while (node.Parent is TupleExpressionSyntax or ArgumentSyntax)
             node = node.Parent;
         return node.Parent is AssignmentExpressionSyntax assignment && assignment.Left == node;
-    }
-
-    private static bool IsDeclaredWithin(ILocalSymbol local, SyntaxNode node)
-    {
-        foreach (var reference in local.DeclaringSyntaxReferences)
-        {
-            if (reference.SyntaxTree == node.SyntaxTree && node.Span.Contains(reference.Span))
-                return true;
-        }
-        return false;
     }
 
     private static bool IsInsideNestedFunction(SyntaxNode node, SyntaxNode scope)

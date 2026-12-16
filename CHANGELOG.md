@@ -49,6 +49,14 @@ Conventions for contributors:
   `.FitParent()` when that can't reorder side effects. `mur check` mirrors
   both with `FitParentUnsizedStackRule` and `FitParentChartMarginRule`.
 
+- **`REACTOR_LAYOUT_002` suggests the builder's own size under `ScopedResize` (#174).** An Info
+  hint for a FitParent builder that reads a local the parent computed from `ActualWidth`,
+  `ActualHeight`, `ActualSize` or `RenderSize`, as in `bool wide = panel.ActualWidth > 450;`. A
+  scoped resize reruns only the builder, so that local keeps its old value. It fires only when the
+  options provably set `ScopedResize = true`, has no code fix since the measured element may
+  deliberately differ from the slot, and `mur check` mirrors it with
+  `FitParentScopedResizeCaptureRule`.
+
 - **`REACTOR_MOD_004` flags a property modifier that a later declaration replaces (issue #1784).**
   An Info hint, like `REACTOR_MOD_001`, for dead values such as the `100` in
   `TextBlock(t).Width(100).Width(50)`. It also covers a shared target, where a flyout or keyed
