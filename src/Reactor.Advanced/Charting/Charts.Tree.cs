@@ -266,7 +266,7 @@ public sealed class ForceGraphElement : IChartAccessibilityData
     /// The resize re-centre (free nodes shifted by half the size change, the same
     /// <see cref="ForceGraphHandle.Simulation"/> instance kept) happens only under
     /// <c>.FitParent()</c> and only for a stable builder instance — hoisted to a field, held
-    /// in <c>UseMemo</c>, or inside a memo-skipped component. An inline builder is re-created
+    /// in <c>UseMemo</c>, or built in a <c>Memo</c> that has not re-rendered. An inline builder is re-created
     /// every render and simply re-seeds the simulation centred at the new size. Without
     /// <c>.FitParent()</c>, changing <c>.Width</c>/<c>.Height</c> on a stable builder leaves the
     /// nodes and the simulation's centre as they are.

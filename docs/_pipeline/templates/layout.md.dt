@@ -267,9 +267,11 @@ would without FitParent. While the host no longer matches the committed
 size and nothing is scaling the content (a pending resize with
 `ScaleDuringResize = false`, or a host that shrank to zero), FitParent
 clips the old content to the host so it can't draw over its neighbours.
-FitParent's state follows ordinary positional/key identity:
-an unkeyed reorder remounts it (one placeholder frame, then a fresh
-first commit).
+FitParent's state follows ordinary positional/key identity. Unkeyed
+siblings are matched by position, so after a reorder each slot keeps its
+own committed size and the content that moved into it renders at that
+size straight away. Give each one a `.WithKey(...)` to move the state
+with the content instead.
 
 **Options.** Pass a `FitParentOptions` as the second argument:
 
