@@ -294,8 +294,9 @@ public sealed partial class ElementPool : IDisposable
         fe.ClearValue(FrameworkElement.RenderTransformProperty);
         fe.ClearValue(FrameworkElement.FlowDirectionProperty);
         ResetThemeAndFlyoutModifiers(fe);
-        // Issue #1662: only user code writes Clip, and no renter's mount writes it back, so a
-        // .Set(c => c.Clip = …) would otherwise clip the next renter too, in either lane.
+        // Issue #1662: no renter's mount writes Clip back, so a .Set(c => c.Clip = …), or the
+        // stale-content clip FitParent puts on its host (issue #174), would otherwise clip the
+        // next renter too, in either lane.
         fe.ClearValue(UIElement.ClipProperty);
 
         // Issue #522 defense-in-depth — the in-place Update path clears the

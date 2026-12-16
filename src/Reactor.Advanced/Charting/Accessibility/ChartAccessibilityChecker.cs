@@ -32,8 +32,18 @@ internal sealed class ChartAccessibilityChecker : IScanExtension
         }
         else if (el.GetAttached<ChartScannerHint>() is { } scannerHint)
         {
-            // FuncElement wrappers (keyboard navigator) carry the inner canvas as a scanner hint
+            // FuncElement wrappers (keyboard navigator, FitParent) carry the inner canvas as a
+            // scanner hint. An AutomationId chained on the wrapper identifies the element the findings
+            // point at, so carry it over. A wrapper name is not: the chart's own peer never receives
+            // it, so an untitled chart still reports A11Y_CHART_001.
             canvas = scannerHint.InnerCanvas;
+            if (el.Modifiers?.AutomationId is { } wrapperId && canvas.Modifiers?.AutomationId is null)
+            {
+                canvas = canvas with
+                {
+                    Modifiers = (canvas.Modifiers ?? new ElementModifiers()).Merge(new ElementModifiers { AutomationId = wrapperId }),
+                };
+            }
         }
 
         if (canvas is null) return;

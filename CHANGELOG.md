@@ -28,6 +28,15 @@ Conventions for contributors:
 
 ### Added
 
+- `Factories.FitParent((w, h) => ..., FitParentOptions? options)` renders size-baked content
+  (charts, `D3Canvas` drawings, hand-built shape paths) at its parent's size, rebuilding after
+  a debounced resize (`FitParentOptions.Debounce`, 150 ms default, clamped to 10 s) and scaling
+  the previous content in between (`ScaleDuringResize`). Chart builders gain a matching
+  `.FitParent()` extension for `PieChart`, `LineChart`/`BarChart`/`AreaChart`, `TreeChart` and
+  `ForceGraph`; a stable `ForceGraph` builder under `.FitParent()` re-centres its free nodes on
+  resize instead of re-seeding (without `.FitParent()`, a size change leaves the nodes as they
+  are). See the layout and charting guides (#174).
+
 - **`REACTOR_MOD_004` flags a property modifier that a later declaration replaces (issue #1784).**
   An Info hint, like `REACTOR_MOD_001`, for dead values such as the `100` in
   `TextBlock(t).Width(100).Width(50)`. It also covers a shared target, where a flyout or keyed
@@ -697,6 +706,12 @@ Conventions for contributors:
   API accepts it. Code that only names the type should delete the reference.
 
 ### Fixed
+
+- Line/Bar/Area and Tree charts whose size is at or below their own margins (40/20 by 20/30
+  for line, bar and area charts; 40 on every side for trees) draw an empty canvas instead of
+  reversed or overflowing geometry, as `PieChart` already did when its radius no longer fits.
+  All three now raise `OnReady` for that empty canvas too. It matters most for `.FitParent()`
+  charts in a small slot, but applies to fixed `.Width`/`.Height` too (#174).
 
 - **The source-map generator no longer slows down builds of projects that declare
   `[GenerateReactorWrapper]` records (spec 010).** In such a project it checks that every DSL call
