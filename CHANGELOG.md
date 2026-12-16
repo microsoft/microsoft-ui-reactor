@@ -28,6 +28,36 @@ Conventions for contributors:
 
 ### Added
 
+- `RenderContext.UseAnimatedValue(target, AnimatedValueOptions? options)` (also on `Component`)
+  returns a `double` that eases toward `target` once per rendered frame, re-rendering until it
+  lands, so layout properties the compositor can't animate (`Width`, `Height`, a `FitParent`
+  container's size) glide instead of jump and the content around them follows every frame. The
+  motion is a frame-rate-independent exponential approach (`TimeConstant`, 70 ms default) that
+  retargets mid-flight, stops its frame subscription once within `Tolerance` (0.5 default), and
+  returns the target directly on the first render and while the user prefers reduced motion. See
+  the animation guide.
+
+- `Factories.FitParent((w, h) => ..., FitParentOptions? options)` renders size-baked content
+  (charts, `D3Canvas` drawings, hand-built shape paths) at its parent's size, rebuilding after
+  a debounced resize (`FitParentOptions.Debounce`, 150 ms default, clamped to 10 s) and scaling
+  the previous content in between (`ScaleDuringResize`). An opt-in `FitParentOptions.Throttle`
+  also rebuilds periodically while a resize continues, so content can follow a drag at a bounded
+  cost. Chart builders gain a matching
+  `.FitParent()` extension for `PieChart`, `LineChart`/`BarChart`/`AreaChart`, `TreeChart` and
+  `ForceGraph`; a stable `ForceGraph` builder under `.FitParent()` re-centres its free nodes on
+  resize instead of re-seeding (without `.FitParent()`, a size change leaves the nodes as they
+  are). See the layout and charting guides (#174).
+
+- **Two FitParent analyzers catch the silent misuses (#174).** `REACTOR_LAYOUT_001` warns when
+  `FitParent(...)` or a chart's `.FitParent()` is passed directly to a `VStack`/`HStack` with no
+  size on the stacking axis, where it stays an empty placeholder and never renders.
+  `REACTOR_CHART_001` warns when an axis `.Margin(l, t, r, b)` is chained after a line/bar/area
+  chart's `.FitParent()`, where it binds to the wrapper's layout margin and the axis margins
+  revert to their defaults (also through layout modifiers such as `.FitParent().Height(300)`; quiet when the
+  builder already sets axis margins). For the `.FitParent()` extension call, a code fix moves the call before
+  `.FitParent()` when that can't reorder side effects. `mur check` mirrors
+  both with `FitParentUnsizedStackRule` and `FitParentChartMarginRule`.
+
 - **`REACTOR_MOD_004` flags a property modifier that a later declaration replaces (issue #1784).**
   An Info hint, like `REACTOR_MOD_001`, for dead values such as the `100` in
   `TextBlock(t).Width(100).Width(50)`. It also covers a shared target, where a flyout or keyed
@@ -705,6 +735,12 @@ Conventions for contributors:
   API accepts it. Code that only names the type should delete the reference.
 
 ### Fixed
+
+- Line/Bar/Area and Tree charts whose size is at or below their own margins (40/20 by 20/30
+  for line, bar and area charts; 40 on every side for trees) draw an empty canvas instead of
+  reversed or overflowing geometry, as `PieChart` already did when its radius no longer fits.
+  All three now raise `OnReady` for that empty canvas too. It matters most for `.FitParent()`
+  charts in a small slot, but applies to fixed `.Width`/`.Height` too (#174).
 
 - **The source-map generator no longer slows down builds of projects that declare
   `[GenerateReactorWrapper]` records (spec 010).** In such a project it checks that every DSL call

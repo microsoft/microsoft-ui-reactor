@@ -132,6 +132,7 @@
       "agent": "lifecycle",
       "files": [
         "src/Reactor/Core/Reconciler.cs",
+        "src/Reactor/Core/Reconciler.ScopedResize.cs",
         "src/Reactor/Core/Reconciler.Mount.cs",
         "src/Reactor/Core/Reconciler.Update.cs",
         "src/Reactor/Core/ChildReconciler.cs",

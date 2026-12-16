@@ -470,6 +470,33 @@ class ReducedMotionAnimateDemo : Component
     }
 }
 
+// <snippet:animated-value>
+class AnimatedValueDemo : Component
+{
+    public override Element Render()
+    {
+        var (width, setWidth) = UseState(200.0);
+
+        // Width is a layout property, so the compositor cannot animate it.
+        // UseAnimatedValue eases the real value once per frame instead.
+        var shownWidth = UseAnimatedValue(width);
+
+        return VStack(12,
+            SubHeading("Animated value"),
+            Slider(width, 100, 500, setWidth)
+                .Width(300)
+                .AutomationName("Target width"),
+            Border(TextBlock($"{shownWidth:F0} px"))
+                .Width(shownWidth)
+                .Padding(8)
+                .Background(Theme.CardBackground)
+                .CornerRadius(4),
+            TextBlock("Content below the card follows it every frame.")
+        ).Padding(24);
+    }
+}
+// </snippet:animated-value>
+
 class ConditionalSubtreeTransitionDemo : Component
 {
     // <snippet:conditional-subtree-transition>
@@ -512,6 +539,7 @@ class AnimationApp : Component
                 Component<TransactionalAnimateDemo>(),
                 Component<AnimateNestingDemo>(),
                 Component<ReducedMotionAnimateDemo>(),
+                Component<AnimatedValueDemo>(),
                 Component<ConditionalSubtreeTransitionDemo>()
             ).Padding(24)
         );

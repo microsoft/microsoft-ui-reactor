@@ -981,4 +981,92 @@ public class ChartScannerRuleTests
         var findings = AccessibilityScanner.Scan(tree);
         Assert.DoesNotContain(findings, f => f.Id == "A11Y_CHART_007");
     }
+
+    // ── .FitParent() keeps the chart rules visible (issue #174) ─────
+    // FitParent returns an opaque FuncElement and only builds the chart once a size is committed,
+    // so these scan the element tree statically, exactly as the scanner does before any render.
+    // They pin the ChartScannerHint, not the ChartingRuntime.Activate() call next to it: the
+    // checker registration is a process-wide latch that this class's static constructor sets.
+
+    private sealed record TreeNode(string Name, TreeNode[] Kids);
+
+    private static readonly TreeNode SampleTree =
+        new("root", [new("a", []), new("b", [new("b1", [])])]);
+
+    [Fact]
+    public void FitParent_LineChart_ColorOnly_StillFlagged()
+    {
+        var tree = VStack(Charts.LineChart(SampleData, d => d.X, d => d.Y)
+            .Title("Revenue")
+            .ColorOnly()
+            .FitParent()
+            .Flex(grow: 1, basis: 0)
+            .Margin(8));
+
+        var findings = AccessibilityScanner.Scan(tree);
+        Assert.Contains(findings, f => f.Id == "A11Y_CHART_004");
+    }
+
+    [Fact]
+    public void FitParent_LineChart_DefaultEncoding_NotFlagged()
+    {
+        var tree = VStack(Charts.LineChart(SampleData, d => d.X, d => d.Y)
+            .Title("Revenue")
+            .FitParent());
+
+        var findings = AccessibilityScanner.Scan(tree);
+        Assert.DoesNotContain(findings, f => f.Id is "A11Y_CHART_004" or "A11Y_CHART_001");
+    }
+
+    [Fact]
+    public void FitParent_PieChart_ColorOnly_StillFlagged()
+    {
+        var tree = VStack(Charts.PieChart(SampleData, d => d.Y)
+            .Title("Share")
+            .ColorOnly()
+            .FitParent());
+
+        var findings = AccessibilityScanner.Scan(tree);
+        Assert.Contains(findings, f => f.Id == "A11Y_CHART_004");
+    }
+
+    [Fact]
+    public void FitParent_WrapperAutomationName_DoesNotNameTheChart()
+    {
+        // The wrapper's name never reaches the chart's peer, so only .Title(...) on the builder
+        // satisfies the rule.
+        var wrapperNamed = AccessibilityScanner.Scan(VStack(
+            Charts.LineChart(SampleData, d => d.X, d => d.Y).FitParent().AutomationName("Revenue")));
+        var titled = AccessibilityScanner.Scan(VStack(
+            Charts.LineChart(SampleData, d => d.X, d => d.Y).Title("Revenue").FitParent()));
+
+        Assert.Contains(wrapperNamed, f => f.Id == "A11Y_CHART_001");
+        Assert.DoesNotContain(titled, f => f.Id == "A11Y_CHART_001");
+    }
+
+    [Fact]
+    public void FitParent_WrapperAutomationId_ReportedOnChartFindings()
+    {
+        var findings = AccessibilityScanner.Scan(VStack(
+            Charts.LineChart(SampleData, d => d.X, d => d.Y)
+                .Title("Revenue")
+                .ColorOnly()
+                .FitParent()
+                .AutomationId("sales")));
+
+        var finding = Assert.Single(findings, f => f.Id == "A11Y_CHART_004");
+        Assert.Equal("sales", finding.AutomationId);
+    }
+
+    [Fact]
+    public void FitParent_TreeChart_Untitled_StillFlagged()
+    {
+        var untitled = AccessibilityScanner.Scan(VStack(
+            Charts.TreeChart(SampleTree, n => n.Kids, n => n.Name).FitParent()));
+        var titled = AccessibilityScanner.Scan(VStack(
+            Charts.TreeChart(SampleTree, n => n.Kids, n => n.Name).Title("Org").FitParent()));
+
+        Assert.Contains(untitled, f => f.Id == "A11Y_CHART_001");
+        Assert.DoesNotContain(titled, f => f.Id == "A11Y_CHART_001");
+    }
 }

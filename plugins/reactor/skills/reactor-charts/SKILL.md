@@ -80,6 +80,44 @@ Common fluent knobs (chain-call any subset):
 labeling individual data points or ticks — for those, see the next two
 sections.
 
+### Sizing: fixed `.Width/.Height` or `.FitParent()`
+
+Charts bake their geometry at build time from `.Width(n)`/`.Height(n)`
+(default 400×300), so they do **not** stretch with their container. To fill
+the container, end the builder with `.FitParent()` — it rebuilds the chart
+at the parent's size after a resize settles (150 ms debounce by default,
+scaled smoothly in between). `.FitParent()` comes with the chart DSL import, while
+`FitParentOptions` and layout modifiers such as `.Flex` live in `Microsoft.UI.Reactor`:
+
+```csharp
+using Microsoft.UI.Reactor;
+using static Microsoft.UI.Reactor.Charting.Charts;
+
+LineChart(sales, d => d.Month, d => d.Revenue)
+    .Title("Revenue")
+    .ShowGrid(true)
+    .FitParent()                // LAST builder call — returns Element
+    .Flex(grow: 1, basis: 0)    // layout modifiers after it hit the wrapper
+```
+
+- Available on `PieChart`, `LineChart`/`BarChart`/`AreaChart`, `TreeChart`,
+  `ForceGraph`. For `D3Canvas`, call the core factory:
+  `FitParent((w, h) => D3Canvas(w, h, ...))`.
+- Any `.Width`/`.Height` set on the builder is replaced by the slot size. To fix one
+  axis, size the returned element instead: `.FitParent().Height(300)`.
+- Tune with `.FitParent(new FitParentOptions { Debounce = ..., Throttle = ..., ScaleDuringResize = ... })`.
+  `Debounce` is clamped to `[0, 10 s]`; `<= 0` commits immediately. To follow a
+  continuous drag, keep a positive debounce and set `Throttle = TimeSpan.FromMilliseconds(50)`
+  for about one rebuild per 50 ms (off by default).
+- By default a commit requests a root render. `ScopedResize = true` lets an isolated
+  resize reuse the page. Other batched updates still render normally. Keep the
+  debounce for expensive charts because the chart itself still rebuilds.
+- ForceGraph: `OnReady` fires once per resize commit (make it idempotent);
+  the `ForceNode` list is mutated in place; a stable builder (a field or
+  `UseMemo`, not an inline one inside `Memo`) re-centres free nodes, fixed
+  `Fx`/`Fy` nodes stay put.
+- Prefer `Viewbox(chart)` only when scaled strokes and text are acceptable.
+
 ## Make D3 do the work
 
 Charts compose D3-style scales and generators internally. When you reach
@@ -275,6 +313,22 @@ asks for one, push back with the alternative.
   "different magnitude".
 - **Pie chart for ranking.** Pies hide rank — angle judgments are
   imprecise. A sorted bar chart shows it directly.
+- **A `.FitParent()` chart with no finite size.** As a plain `VStack`/`HStack`
+  child (including a `VStack` inside a `ScrollView`), or in a Grid `Auto` track,
+  the unsized axis measures 0 and the chart silently renders **nothing** (no
+  loop, no error). Directly inside a `ScrollView` it fills the viewport.
+  Give that axis a size: `.FitParent().Height(320)`, `.Flex(grow: 1, basis: 0)`
+  in a `FlexRow`/`FlexColumn`, or a Grid `*` track. Also: `.FitParent()` must
+  be the last builder call — chart setters such as `.Title(...)` don't exist on
+  the `Element` it returns. `REACTOR_LAYOUT_001` flags a FitParent passed
+  directly to a `VStack`/`HStack` with no size on that axis.
+- **Axis `.Margin(l, t, r, b)` after `.FitParent()`.** On `LineChart`/`BarChart`/
+  `AreaChart`, `.Margin(left, top, right, bottom)` is the chart's axis margin.
+  After `.FitParent()` the call still compiles but binds to the generic layout
+  `.Margin` on the wrapper `Element`: the outer margin changes and the axis
+  margins silently revert to defaults. Put axis margins **before** `.FitParent()`:
+  `LineChart(...).Margin(60, 20, 20, 40).FitParent()`. `REACTOR_CHART_001` flags it,
+  and its code fix moves the call.
 
 ## When to reach for `*View` (and when not to)
 

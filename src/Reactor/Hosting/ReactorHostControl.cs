@@ -826,6 +826,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
     {
         if (_disposed) return;
 
+        _reconciler.NoteRenderRequest(_isRendering);
         // Before the flag is set below: Note reads it to see whether a pass was already pending.
         _perfRequests.Note();
 
@@ -1064,16 +1065,20 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
             // being built stays pending for the render it queues instead of being taken by this
             // pass, whose render may already have read the old resources.
             _reconciler.BeginRootPass();
+            bool reuseRoot = _reconciler.TryReuseRootForResize(!hotReloadRender && !_showingErrorContent && !_releaseReplacedTreeOnNullRender
+                && _currentTree is not null && _currentControl is not null);
 
             _phaseSw.Restart();
 
-            if (Microsoft.UI.Reactor.Core.Diagnostics.ReactorPerfTrace.ComponentEnabled
+            if (!reuseRoot && Microsoft.UI.Reactor.Core.Diagnostics.ReactorPerfTrace.ComponentEnabled
                 && (_rootComponent is not null || (_rootRenderFunc is not null && _funcContext is not null)))
                 rootPerfSpan = BeginRootPerfSpan(hotReloadRender);
 
             // Captured before app code runs: the root's Render() can Mount() a replacement
             // root and then throw, and the failure belongs to the component that threw.
-            if (_rootComponent is { } renderingRoot)
+            if (reuseRoot)
+                newTree = _currentTree;
+            else if (_rootComponent is { } renderingRoot)
             {
                 renderingRoot.Context.BeginRender(RootRerenderAction(), this);
                 try
@@ -1183,7 +1188,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
                 failurePhase = RenderErrorSource.Reconcile;
                 return;
             }
-            TraceRootRendered(hotReloadRender, treeBuildMs);
+            if (!reuseRoot) TraceRootRendered(hotReloadRender, treeBuildMs);
 
             _phaseSw.Restart();
 
@@ -1212,6 +1217,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
                     _currentControl,
                     _requestRenderAction ??= RequestRender
                 );
+                if (reuseRoot) _reconciler.FinishScopedResize();
             }
             finally
             {
@@ -1298,9 +1304,10 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
             rootPerfSpan.Dispose();
             rootPerfSpan = default;
             failurePhase = RenderErrorSource.Effects;
-            effectsRoot = _rootComponent;
-            using (BeginRootEffectsPerfSpan(effectsRoot))
+            if (!reuseRoot)
             {
+                effectsRoot = _rootComponent;
+                using var effectsSpan = BeginRootEffectsPerfSpan(effectsRoot);
                 if (effectsRoot is not null)
                     effectsRoot.Context.FlushEffects();
                 else if (_funcContext is not null)

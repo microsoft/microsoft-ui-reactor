@@ -348,7 +348,12 @@
       ]
     },
     {
-      "dir": "reference/01-hooks/08-(focus)",
+      "dir": "reference/01-hooks/08-(animation)",
+      "title": "Animation",
+      "pages": [{ "file": "reference/hooks/UseAnimatedValue.md", "label": "UseAnimatedValue" }]
+    },
+    {
+      "dir": "reference/01-hooks/09-(focus)",
       "title": "Focus and element refs",
       "pages": [
         { "file": "reference/hooks/UseElementFocus.md", "label": "UseElementFocus" },
@@ -358,7 +363,7 @@
       ]
     },
     {
-      "dir": "reference/01-hooks/09-(navigation)",
+      "dir": "reference/01-hooks/10-(navigation)",
       "title": "Navigation",
       "pages": [
         { "file": "reference/hooks/UseNavigation.md", "label": "UseNavigation" },
@@ -367,12 +372,12 @@
       ]
     },
     {
-      "dir": "reference/01-hooks/10-(tools)",
+      "dir": "reference/01-hooks/11-(tools)",
       "title": "Developer tools",
       "pages": [{ "file": "reference/hooks/UseDevtools.md", "label": "UseDevtools" }]
     },
     {
-      "dir": "reference/01-hooks/11-(docking)",
+      "dir": "reference/01-hooks/12-(docking)",
       "title": "Docking",
       "pages": [
         { "file": "reference/hooks/UseActivePaneKey.md", "label": "UseActivePaneKey" },
@@ -385,7 +390,7 @@
       ]
     },
     {
-      "dir": "reference/01-hooks/12-(win2d)",
+      "dir": "reference/01-hooks/13-(win2d)",
       "title": "Win2D drawing",
       "pages": [
         { "file": "reference/hooks/UseCanvasResources.md", "label": "UseCanvasResources" },
@@ -394,7 +399,7 @@
       ]
     },
     {
-      "dir": "reference/01-hooks/13-(types)",
+      "dir": "reference/01-hooks/14-(types)",
       "title": "Types and options",
       "pages": [
         { "file": "reference/hooks/focus-helpers.md", "label": "Focus helpers" },
@@ -538,6 +543,7 @@
       "pages": [
         { "file": "reference/layout/index.md", "label": "Overview" },
         { "file": "reference/layout/attached.md", "label": "Attached layout properties" },
+        { "file": "reference/layout/fit-parent.md", "label": "FitParent options" },
         { "file": "reference/layout/flex-enums.md", "label": "Flex enums" }
       ],
       "glob": "reference/layout/*.md"
