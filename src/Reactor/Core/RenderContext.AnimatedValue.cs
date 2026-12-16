@@ -185,7 +185,9 @@ internal static class AnimatedValueMath
             return target;
 
         var k = 1 - Math.Exp(-elapsedMs / timeConstantMs);
-        var next = current + (target - current) * k;
+        // A weighted sum rather than current + (target - current) * k: the difference overflows for
+        // finite endpoints of opposite sign near double's range (-1e308 to 1e308).
+        var next = current * (1 - k) + target * k;
 
         // Without the floor, a zero tolerance toward 0 keeps changing the value until it reaches
         // the subnormal range: about 50 s of frames at the default time constant.

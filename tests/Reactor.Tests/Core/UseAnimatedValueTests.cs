@@ -110,6 +110,16 @@ public sealed class UseAnimatedValueTests
     }
 
     [Fact]
+    public void OppositeSignEndpoints_NearTheDoubleRange_StayFinite()
+    {
+        var next = AnimatedValueMath.Step(-1e308, 1e308, 16, 70, 0.5);
+
+        Assert.True(double.IsFinite(next), $"{next}");
+        Assert.InRange(next, -1e308, 1e308);
+        Assert.NotEqual(-1e308, next);
+    }
+
+    [Fact]
     public void ZeroTolerance_StillLands()
     {
         var value = 0.0;
