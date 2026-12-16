@@ -1484,13 +1484,13 @@ pwsh tests/coverage/ci/Merge-Cobertura.ps1 -OutFile coverage\merged.cobertura.xm
 You don't have to run the merge locally — the **Coverage** workflow
 (`.github/workflows/coverage.yml`) runs this same unit + selftest recipe and
 reports the merged line/branch numbers, **compared against a cached `main`
-baseline**. It runs the recipe as parallel lanes: one unit lane and two selftest
+baseline**. It runs the recipe as parallel lanes: one unit lane and three selftest
 shards, each running `Measure-Coverage.ps1 -Part Unit|SelfTest`. A final
 **Merged coverage** job unions their reports (`-Part Merge`), and refuses to
 report a number unless it received exactly the expected lane reports.
 
 - **Automatic on every PR:** it runs on each PR commit, measures the merged
-  coverage of the **PR head** (a unit lane and two selftest shards, merged), and posts a **sticky
+  coverage of the **PR head** (a unit lane and three selftest shards, merged), and posts a **sticky
   comment** showing `base | PR | Δ` for line + branch, with a direction-aware
   status (✅ higher / ⚠️ lower / ≈ within noise). It updates in place on new
   commits. No action needed — it just works. (Doc-only PRs are skipped.)

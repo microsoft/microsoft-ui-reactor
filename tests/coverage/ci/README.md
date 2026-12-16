@@ -82,7 +82,7 @@ The base numbers are **cached**, not re-measured on every PR:
 - A **push to `main`** measures main and uploads a `coverage-baseline` artifact
   (numbers only, 90-day retention). Doc-only pushes are skipped — they don't move
   coverage, so the previous baseline stays valid.
-- A **PR** run measures only the head (a unit lane plus two selftest shards,
+- A **PR** run measures only the head (a unit lane plus three selftest shards,
   merged) and uploads `coverage-data`.
 - The poster reads the head from the triggering run and the base from the **newest
   successful push-to-main `coverage-baseline`** artifact, then renders `base | PR | Δ`.
