@@ -183,7 +183,7 @@
 </table></div>
 <p><strong>Remarks</strong></p>
 <p>Must be the <strong>last</strong> builder call, because it returns <a href="/microsoft-ui-reactor/main/reference/elements/Element"><code>Element</code></a>. The parent must give a finite size on both axes. Sharing one builder instance between two FitParents is unsupported. Any <code>.Width</code>/<code>.Height</code> set on the builder is replaced by the parent’s size; to fix one axis, size the returned element instead, for example <code>.FitParent().Height(300)</code>.</p>
-<p>Set axis margins with <a href="/microsoft-ui-reactor/main/reference/charting/ChartElement#margin"><code>ChartElement.Margin</code></a> <strong>before</strong> calling this. Chained after it, <code>.Margin(l, t, r, b)</code> still compiles but binds to the generic layout margin on the returned wrapper, so the axis margins silently revert to their defaults.</p>
+<p>Set axis margins with <a href="/microsoft-ui-reactor/main/reference/charting/ChartElement#margin"><code>ChartElement.Margin</code></a> <strong>before</strong> calling this. Chained after it, <code>.Margin(l, t, r, b)</code> still compiles but binds to the generic layout margin on the returned wrapper, so the axis margins silently revert to their defaults. The <code>REACTOR_CHART_001</code> analyzer flags this, and its code fix moves the call before <code>.FitParent()</code>.</p>
 <p><strong>Exceptions</strong></p>
 <div class="blume-table-scroll" tabindex="0"><table>
 <thead>

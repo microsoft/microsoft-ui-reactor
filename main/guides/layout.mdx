@@ -386,7 +386,9 @@ itself from its content. Placed directly inside a `ScrollView` (or
 track — it measures 0 on that axis and stays
 an empty placeholder: `render` is never called. There is no loop and no
 exception; the content is simply absent. Fix it by giving that axis a
-size: `FitParent(...).Height(240)`, Flex grow, or a Grid `*` track.
+size: `FitParent(...).Height(240)`, Flex grow, or a Grid `*` track. The
+[`REACTOR_LAYOUT_001`](/microsoft-ui-reactor/main/tools/analyzers#reactor_layout_001) analyzer flags a
+FitParent passed directly to a `VStack` or `HStack` with no size on that axis.
 
 **Modifiers land on the wrapper, not on the content.** FitParent renders
 two nested `Border`s. Modifiers you chain on the returned element
@@ -786,8 +788,9 @@ A `VStack` measures its children with **infinite** height and arranges
 them at their desired height, so FitParent gets no height to fit — even
 when the `VStack` itself sits in a `ScrollView`. It does not loop or throw: it
 measures 0 on that axis, stays an empty placeholder, and never calls
-`render`, so the content silently disappears. There is no debug warning
-for this case. Give the unsized axis a size:
+`render`, so the content silently disappears. There is no runtime warning
+for this case, but the [`REACTOR_LAYOUT_001`](/microsoft-ui-reactor/main/tools/analyzers#reactor_layout_001)
+analyzer flags a FitParent passed directly to the stack. Give the unsized axis a size:
 
 ```csharp
 // Do:

@@ -87,7 +87,7 @@ public static Element FitParent<T>(this ChartElement<T> chart, FitParentOptions?
 
 Must be the **last** builder call, because it returns [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). The parent must give a finite size on both axes. Sharing one builder instance between two FitParents is unsupported. Any `.Width`/`.Height` set on the builder is replaced by the parent's size; to fix one axis, size the returned element instead, for example `.FitParent().Height(300)`.
 
-Set axis margins with [`ChartElement.Margin`](/microsoft-ui-reactor/main/reference/charting/ChartElement#margin) **before** calling this. Chained after it, `.Margin(l, t, r, b)` still compiles but binds to the generic layout margin on the returned wrapper, so the axis margins silently revert to their defaults.
+Set axis margins with [`ChartElement.Margin`](/microsoft-ui-reactor/main/reference/charting/ChartElement#margin) **before** calling this. Chained after it, `.Margin(l, t, r, b)` still compiles but binds to the generic layout margin on the returned wrapper, so the axis margins silently revert to their defaults. The `REACTOR_CHART_001` analyzer flags this, and its code fix moves the call before `.FitParent()`.
 
 **Exceptions**
 

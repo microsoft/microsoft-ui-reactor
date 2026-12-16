@@ -296,14 +296,19 @@ FitParent wrapper.</p>
 gutter for tick labels). Chained <em>after</em> <code>.FitParent()</code> the same call still
 compiles, but it resolves to the generic layout <code>.Margin</code> on the wrapper
 <code>Element</code> — the outer margin changes and the axis margins silently revert to
-their defaults. Write <code>LineChart(...).Margin(60, 20, 20, 40).FitParent()</code>.</p>
+their defaults. Write <code>LineChart(...).Margin(60, 20, 20, 40).FitParent()</code>.
+The <a href="/microsoft-ui-reactor/main/tools/analyzers#reactor_chart_001"><code>REACTOR_CHART_001</code></a> analyzer flags the
+misplaced call and its code fix moves it before <code>.FitParent()</code>.</p>
 </blockquote>
 <p>The parent must give the chart a finite size on both
 axes — a FitParent chart as a plain <code>VStack</code> child (even inside a
 <code>ScrollView</code>) gets no height and renders nothing, while one placed
 directly inside a <code>ScrollView</code> fills the viewport (see
 <a href="/microsoft-ui-reactor/main/guides/layout#fitparent-size-baked-content">layout</a> for the rule, the
-debounce options, and when <code>Viewbox</code> is the cheaper choice). Sharing one
+debounce options, and when <code>Viewbox</code> is the cheaper choice). The
+<a href="/microsoft-ui-reactor/main/tools/analyzers#reactor_layout_001"><code>REACTOR_LAYOUT_001</code></a> analyzer flags a
+FitParent chart passed directly to a <code>VStack</code> or <code>HStack</code> with no size on that
+axis. Sharing one
 builder instance between two FitParents is unsupported. Any <code>.Width</code> or
 <code>.Height</code> you set on the builder is replaced by the slot’s size; to fix one
 axis, size the returned element instead, as in <code>.FitParent().Height(300)</code>.</p>

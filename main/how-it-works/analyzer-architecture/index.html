@@ -559,6 +559,18 @@ and report missing native guard symbols.</p>
 <td><code>UnsizedWebViewInStackAnalyzer.cs</code></td>
 </tr>
 <tr>
+<td><code>REACTOR_LAYOUT_001</code></td>
+<td>Warning</td>
+<td><code>FitParent(...)</code> or a chart’s <code>.FitParent()</code> is a direct child of <code>VStack</code>/<code>HStack</code> with no <code>.Height</code>/<code>.Width</code> on the stacking axis after it, so it measures 0 and never renders. The stack and the FitParent root bind through the semantic model, and opaque children (variables, calls, wrappers) are skipped</td>
+<td><code>FitParentUnsizedStackAnalyzer.cs</code></td>
+</tr>
+<tr>
+<td><code>REACTOR_CHART_001</code></td>
+<td>Warning</td>
+<td>Four-argument <code>.Margin(l, t, r, b)</code> chained after the <code>ChartElement&lt;T&gt;</code> overload of <code>Charts.FitParent</code> (directly or through generic layout modifiers) binds to the generic layout margin on the wrapper, so the axis margins revert to their defaults. Quiet when the builder chain already calls <code>ChartElement&lt;T&gt;.Margin</code>. Ships a fix that moves the call before <code>.FitParent()</code>, offered only when the move can’t reorder side effects</td>
+<td><code>FitParentChartMarginAnalyzer.cs</code></td>
+</tr>
+<tr>
 <td><code>REACTOR_ANIM_003</code></td>
 <td>Warning</td>
 <td>async lambda to WithAnimation loses the ThreadStatic scope after await</td>
