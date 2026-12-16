@@ -193,17 +193,38 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
                     continue;
                 case MemberAccessExpressionSyntax access when access.Expression == node
                     && access.Parent is InvocationExpressionSyntax call:
-                    if (access.Name.Identifier.ValueText is "Set" or "ApplyStyle"
-                        || model.GetSymbolInfo(call, ct).Symbol is not IMethodSymbol { ReducedFrom: { } definition } method
-                        || !SymbolEqualityComparer.Default.Equals(definition.ContainingType, extensions)
-                        || method.Parameters.Any(p => p.Type.TypeKind == TypeKind.Delegate))
+                    if (MayChangeStack(call, access.Name.Identifier.ValueText, model, extensions, ct))
                         return true;
                     node = call;
+                    continue;
+                // The static form of an extension call: `ElementExtensions.Set(VStack(...), sp => ...)`.
+                case ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax staticCall } list } argument
+                    when list.Arguments.IndexOf(argument) == 0
+                        && model.GetSymbolInfo(staticCall, ct).Symbol is IMethodSymbol { IsExtensionMethod: true, ReducedFrom: null } extension:
+                    if (MayChangeStack(staticCall, extension.Name, model, extensions, ct))
+                        return true;
+                    node = staticCall;
                     continue;
                 default:
                     return false;
             }
         }
+    }
+
+    /// <summary>
+    /// True when a modifier applied to the stack may change its orientation: <c>.Set</c>,
+    /// <c>.ApplyStyle</c>, a callback modifier, or anything that isn't one of Reactor's
+    /// <c>ElementExtensions</c>.
+    /// </summary>
+    private static bool MayChangeStack(
+        InvocationExpressionSyntax call, string name, SemanticModel model, INamedTypeSymbol extensions, CancellationToken ct)
+    {
+        if (name is "Set" or "ApplyStyle"
+            || model.GetSymbolInfo(call, ct).Symbol is not IMethodSymbol method)
+            return true;
+        var definition = method.ReducedFrom ?? method;
+        return !SymbolEqualityComparer.Default.Equals(definition.ContainingType, extensions)
+            || definition.Parameters.Any(p => p.Type.TypeKind == TypeKind.Delegate);
     }
     private static bool IsFitParent(
         InvocationExpressionSyntax call, SemanticModel model,
