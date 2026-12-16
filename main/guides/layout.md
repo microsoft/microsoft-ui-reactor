@@ -417,6 +417,7 @@ FitParent(
     {
         Debounce = TimeSpan.FromMilliseconds(250),
         ScaleDuringResize = false,
+        ScopedResize = true,
     })
     .Height(200)
 ```
@@ -426,16 +427,23 @@ FitParent(
 | `Debounce` | 150 ms | Quiet period after the last size change before the rebuild. Clamped to `[0, 10 s]` (values above 10 s become 10 s; nothing throws). `<= TimeSpan.Zero` commits every usable change immediately, with no transient scale. |
 | `Throttle` | `TimeSpan.Zero` (off) | Also rebuild during a continuous resize, about once per `Throttle`, counted from when the resize started or the previous rebuild finished. The content is scaled in between, and the latest size lands within one window of the drag stopping. Clamped to `[0, 10 s]`. It needs a positive `Debounce` (a zero debounce already commits every change, so it is ignored); a throttle longer than the debounce only matters for a drag that never pauses for the debounce. |
 | `ScaleDuringResize` | `true` | Scale the previous content about its centre while a rebuild is pending. `false` shows the old content unscaled, clipped to the host, until the commit. |
+| `ScopedResize` | `false` | Allow a resize to reuse the surrounding page instead of rendering it again. |
 
-**Each commit costs a root render.** A FitParent commit is a state change
-that runs a root render pass, in which every function element (every
-`FitParent`, `RenderEachTime`, and so on) re-renders. With the default
-debounce that is one root render per resize gesture. With
-`Debounce <= TimeSpan.Zero` it is one root render **per pixel** of a
-window drag — keep the debounce unless the content is trivially cheap.
-To keep content near-live while the user drags, set a `Throttle` instead
-(for example 50 ms): it bounds the cost to about one root render per
-window, however fast the size changes.
+**What a resize rebuilds.** By default, a commit requests a root render.
+That runs the enclosing components, even a `Memo`, and can rebuild unrelated
+function components on the page. Requests can batch into one pass.
+
+Set `ScopedResize = true` when the builder can use the last rendered inputs
+and the new size without running the page's render code or effects again.
+This includes the first usable size. Reactor can then follow the existing
+tree down to the FitParent and rebuild its content. A normal state update,
+another FitParent committing in the same batch, or a resource refresh still
+requests a normal page render. Keep the debounce for expensive charts:
+scoping avoids rebuilding the page, not the chart itself.
+
+To follow a continuous drag, keep a positive `Debounce` and set `Throttle`
+to, for example, 50 ms. This limits how often the chart rebuilds, whether
+or not you enable `ScopedResize`.
 
 ### When to use Viewbox instead [#when-to-use-viewbox-instead]
 

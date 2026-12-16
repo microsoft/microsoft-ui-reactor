@@ -3938,10 +3938,11 @@ axis, size the returned element instead, as in `.FitParent().Height(300)`.
 
 - The resize re-centre — free nodes shifted by half the size change, the
   same simulation kept — applies only to a **stable builder**: one hoisted
-  to a field or held in `UseMemo`. Each resize commit re-renders the
+  to a field or held in `UseMemo`. By default a resize commit re-renders the
   components and `Memo`s around the FitParent, so a `ForceGraph(nodes,
   links)` built inline there, even inside a `Memo`, is created anew and
-  re-seeds its simulation centred at the new size.
+  re-seeds its simulation centred at the new size. Even with `ScopedResize`
+  enabled, an ordinary page render can recreate an inline builder.
 - The `ForceNode` list you pass to `ForceGraph(nodes, links)` is
   caller-owned and is **mutated in place** by the simulation and by the
   re-centre. Nodes with `Fx`/`Fy` set keep their absolute position on the
@@ -22656,6 +22657,7 @@ FitParent(
     {
         Debounce = TimeSpan.FromMilliseconds(250),
         ScaleDuringResize = false,
+        ScopedResize = true,
     })
     .Height(200)
 ```
@@ -22665,16 +22667,23 @@ FitParent(
 | `Debounce` | 150 ms | Quiet period after the last size change before the rebuild. Clamped to `[0, 10 s]` (values above 10 s become 10 s; nothing throws). `<= TimeSpan.Zero` commits every usable change immediately, with no transient scale. |
 | `Throttle` | `TimeSpan.Zero` (off) | Also rebuild during a continuous resize, about once per `Throttle`, counted from when the resize started or the previous rebuild finished. The content is scaled in between, and the latest size lands within one window of the drag stopping. Clamped to `[0, 10 s]`. It needs a positive `Debounce` (a zero debounce already commits every change, so it is ignored); a throttle longer than the debounce only matters for a drag that never pauses for the debounce. |
 | `ScaleDuringResize` | `true` | Scale the previous content about its centre while a rebuild is pending. `false` shows the old content unscaled, clipped to the host, until the commit. |
+| `ScopedResize` | `false` | Allow a resize to reuse the surrounding page instead of rendering it again. |
 
-**Each commit costs a root render.** A FitParent commit is a state change
-that runs a root render pass, in which every function element (every
-`FitParent`, `RenderEachTime`, and so on) re-renders. With the default
-debounce that is one root render per resize gesture. With
-`Debounce <= TimeSpan.Zero` it is one root render **per pixel** of a
-window drag — keep the debounce unless the content is trivially cheap.
-To keep content near-live while the user drags, set a `Throttle` instead
-(for example 50 ms): it bounds the cost to about one root render per
-window, however fast the size changes.
+**What a resize rebuilds.** By default, a commit requests a root render.
+That runs the enclosing components, even a `Memo`, and can rebuild unrelated
+function components on the page. Requests can batch into one pass.
+
+Set `ScopedResize = true` when the builder can use the last rendered inputs
+and the new size without running the page's render code or effects again.
+This includes the first usable size. Reactor can then follow the existing
+tree down to the FitParent and rebuild its content. A normal state update,
+another FitParent committing in the same batch, or a resource refresh still
+requests a normal page render. Keep the debounce for expensive charts:
+scoping avoids rebuilding the page, not the chart itself.
+
+To follow a continuous drag, keep a positive `Debounce` and set `Throttle`
+to, for example, 50 ms. This limits how often the chart rebuilds, whether
+or not you enable `ScopedResize`.
 
 ### When to use Viewbox instead [#when-to-use-viewbox-instead]
 
@@ -43236,7 +43245,7 @@ public static Element FitParent(this ForceGraphElement chart, FitParentOptions? 
 
 Must be the **last** builder call, because it returns [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). The parent must give a finite size on both axes. Sharing one builder instance between two FitParents is unsupported. Any `.Width`/`.Height` set on the builder is replaced by the parent's size; to fix one axis, size the returned element instead, for example `.FitParent().Height(300)`.
 
-[`ForceGraphElement.OnReady`](/microsoft-ui-reactor/main/reference/charting/ForceGraphElement#onready) runs on every render, so it can fire once per resize commit and must be idempotent. A stable builder (hoisted to a field or held in `UseMemo`) keeps its simulation and re-centres free nodes by half the size change; nodes with [`ForceNode.Fx`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#fx)/[`ForceNode.Fy`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#fy) set keep their absolute position on that axis. The caller-owned input nodes are mutated in place. An inline builder re-seeds the simulation centred at the new size.
+[`ForceGraphElement.OnReady`](/microsoft-ui-reactor/main/reference/charting/ForceGraphElement#onready) runs on every render, so it can fire once per resize commit and must be idempotent. A stable builder (hoisted to a field or held in `UseMemo`) keeps its simulation and re-centres free nodes by half the size change; nodes with [`ForceNode.Fx`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#fx)/[`ForceNode.Fy`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#fy) set keep their absolute position on that axis. The caller-owned input nodes are mutated in place. Recreating an inline builder on a parent render re-seeds the simulation at the new size.
 
 **Exceptions**
 
@@ -51475,7 +51484,7 @@ The callback runs on **every** render of the graph, not once. Under `.FitParent(
 
 The [`ForceNode`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#forcenode) list passed to `ForceGraph(nodes, links)` is caller-owned and is mutated in place by the simulation and by the resize re-centre. Fixed nodes ([`ForceNode.Fx`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#fx)/[`ForceNode.Fy`](/microsoft-ui-reactor/main/reference/charting/d3-layouts#fy) set) keep their absolute positions on the fixed axis.
 
-The resize re-centre (free nodes shifted by half the size change, the same [`ForceGraphHandle.Simulation`](/microsoft-ui-reactor/main/reference/charting/ForceGraphHandle#simulation) instance kept) happens only under `.FitParent()` and only for a stable builder instance, hoisted to a field or held in `UseMemo`. Each resize commit re-renders the components and `Memo`s around the FitParent, so an inline builder, even one inside a `Memo`, is re-created and simply re-seeds the simulation centred at the new size. Without `.FitParent()`, changing `.Width`/`.Height` on a stable builder leaves the nodes and the simulation's centre as they are.
+The resize re-centre (free nodes shifted by half the size change, the same [`ForceGraphHandle.Simulation`](/microsoft-ui-reactor/main/reference/charting/ForceGraphHandle#simulation) instance kept) happens only under `.FitParent()` and only for a stable builder instance, hoisted to a field or held in `UseMemo`. By default a resize commit re-renders the components and `Memo`s around the FitParent. Even with `ScopedResize`, a normal parent render can recreate an inline builder and re-seed the simulation at the new size. Without `.FitParent()`, changing `.Width`/`.Height` on a stable builder leaves the nodes and the simulation's centre as they are.
 
 ### `Title` [#title]
 
@@ -73901,13 +73910,13 @@ Element FitParent(Func<double, double, Element> render, FitParentOptions? option
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `render` | `Func<double, double, Element>` |  | Builds the content for a width and height. It only ever receives finite values greater than zero, and is called again whenever the committed size changes (and on every render of the enclosing component). |
-| `options` | [`FitParentOptions?`](/microsoft-ui-reactor/main/reference/layout/fit-parent#fitparentoptions) | `null` | Debounce, throttle and transient-scale options; `null` uses [`FitParentOptions.Default`](/microsoft-ui-reactor/main/reference/layout/fit-parent#default). |
+| `options` | [`FitParentOptions?`](/microsoft-ui-reactor/main/reference/layout/fit-parent#fitparentoptions) | `null` | Resize behavior; `null` uses [`FitParentOptions.Default`](/microsoft-ui-reactor/main/reference/layout/fit-parent#default). |
 
 **Remarks**
 
 FitParent must receive a **finite** size from its parent on **both** axes: a Flex child with grow, a Grid `*` track, the window root, or an explicit `.Width(n)`/`.Height(n)`. Placed directly inside a `ScrollView` or `ScrollViewer`, it fills the viewport. Its content sits in a zero-desired-size layer, so on an unsized axis (an unsized `VStack` child, including one inside a scroller, a Grid `Auto` track, a horizontal `StackPanel`) it measures 0 and stays an empty placeholder: `render` is never called. Give that axis a size to fix it. The `REACTOR_LAYOUT_001` analyzer flags a FitParent passed directly to a `VStack` or `HStack` with no size on the stacking axis.
 
-The first usable size commits without a debounce (one empty placeholder frame). Later size changes scale the existing content (see [`FitParentOptions.ScaleDuringResize`](/microsoft-ui-reactor/main/reference/layout/fit-parent#scaleduringresize)) and rebuild after [`FitParentOptions.Debounce`](/microsoft-ui-reactor/main/reference/layout/fit-parent#debounce), which is clamped to `[0, 10 s]`. Set [`FitParentOptions.Throttle`](/microsoft-ui-reactor/main/reference/layout/fit-parent#throttle) to also rebuild periodically while a resize continues. Each rebuild is a root render pass. Changes of 0.5 DIP or less on both axes are ignored. Modifiers applied to the returned element (`.Flex`, `.Margin`, `.Width`, `.WithKey`, …) land on an outer wrapper, not on the content.
+The first usable size commits without a debounce (one empty placeholder frame). Later size changes scale the existing content (see [`FitParentOptions.ScaleDuringResize`](/microsoft-ui-reactor/main/reference/layout/fit-parent#scaleduringresize)) and rebuild after [`FitParentOptions.Debounce`](/microsoft-ui-reactor/main/reference/layout/fit-parent#debounce), which is clamped to `[0, 10 s]`. Set [`FitParentOptions.Throttle`](/microsoft-ui-reactor/main/reference/layout/fit-parent#throttle) to also rebuild periodically while a resize continues. By default a rebuild requests a root render; see [`FitParentOptions.ScopedResize`](/microsoft-ui-reactor/main/reference/layout/fit-parent#scopedresize). Changes of 0.5 DIP or less on both axes are ignored. Modifiers applied to the returned element (`.Flex`, `.Margin`, `.Width`, `.WithKey`, …) land on an outer wrapper, not on the content.
 
 Prefer `Viewbox` when stretching strokes and text is acceptable: it costs no re-render.
 
@@ -86216,7 +86225,7 @@ public FitParentOptions()
 
 #### `Debounce` [#debounce]
 
-Quiet period after the last size change before the content is rebuilt at the new size. Values \<= [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) commit every usable change immediately (no transient scale). Values above 10 seconds are clamped to 10 seconds; nothing throws. Each commit is a root render pass (every `FuncElement` re-renders), so a zero debounce costs one root render per pixel of a window drag. To follow a drag at a bounded cost, keep a positive debounce and set [`FitParentOptions.Throttle`](#throttle) instead.
+Quiet period after the last size change before the content is rebuilt at the new size. Values \<= [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) commit every usable change immediately (no transient scale). Values above 10 seconds are clamped to 10 seconds; nothing throws. To follow a drag at a bounded cost, keep a positive debounce and set [`FitParentOptions.Throttle`](#throttle). By default each commit requests a root render. See [`FitParentOptions.ScopedResize`](#scopedresize).
 
 ```csharp
 public TimeSpan Debounce  // get, init
@@ -86224,7 +86233,7 @@ public TimeSpan Debounce  // get, init
 
 #### `Default` [#default]
 
-Shared default instance (Debounce 150 ms, Throttle off, ScaleDuringResize true).
+Shared default instance (Debounce 150 ms, Throttle off, ScaleDuringResize true, ScopedResize false).
 
 ```csharp
 public static FitParentOptions Default  // get
@@ -86238,9 +86247,17 @@ Scale the previously rendered content about its arranged centre while a resize i
 public bool ScaleDuringResize  // get, init
 ```
 
+#### `ScopedResize` [#scopedresize]
+
+Allow a size-only commit (including the first usable size) to reuse the last rendered page and rebuild just this FitParent. Defaults to false. The builder must not depend on an ancestor rendering or running effects on each resize. Ordinary updates and resizes batched with other work still use the normal render path.
+
+```csharp
+public bool ScopedResize  // get, init
+```
+
 #### `Throttle` [#throttle]
 
-Longest the content waits for a rebuild during a continuous resize. While the committed size lags the host, the content is rebuilt at the latest size about once per [`FitParentOptions.Throttle`](#throttle), counted from when the resize started or the previous rebuild finished, even if the size never settles for [`FitParentOptions.Debounce`](#debounce). [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) (the default) turns it off, so a resize rebuilds only once it settles. Clamped to `[0, 10 s]`; nothing throws. It needs a positive [`FitParentOptions.Debounce`](#debounce): with a zero debounce every change already commits, so it is ignored. A throttle longer than the debounce only matters for a drag that never pauses for the debounce. Each rebuild is a root render pass, so a 100 ms throttle costs up to ten per second of dragging.
+Longest the content waits for a rebuild during a continuous resize. While the committed size lags the host, the content is rebuilt at the latest size about once per [`FitParentOptions.Throttle`](#throttle), counted from when the resize started or the previous rebuild finished, even if the size never settles for [`FitParentOptions.Debounce`](#debounce). [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) (the default) turns it off, so a resize rebuilds only once it settles. Clamped to `[0, 10 s]`; nothing throws. It needs a positive [`FitParentOptions.Debounce`](#debounce): with a zero debounce every change already commits, so it is ignored. A throttle longer than the debounce only matters for a drag that never pauses for the debounce. A 100 ms throttle allows about ten rebuilds per second of continuous dragging, even with [`FitParentOptions.ScopedResize`](#scopedresize).
 
 ```csharp
 public TimeSpan Throttle  // get, init

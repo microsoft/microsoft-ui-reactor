@@ -503,6 +503,7 @@ with the content instead.</p>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    {</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        Debounce </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> TimeSpan.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">FromMilliseconds</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">250</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">),</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        ScaleDuringResize </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> false</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        ScopedResize </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    })</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    .</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Height</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">200</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>
 <div class="blume-table-scroll" tabindex="0"><table>
@@ -529,17 +530,26 @@ with the content instead.</p>
 <td><code>true</code></td>
 <td>Scale the previous content about its centre while a rebuild is pending. <code>false</code> shows the old content unscaled, clipped to the host, until the commit.</td>
 </tr>
+<tr>
+<td><code>ScopedResize</code></td>
+<td><code>false</code></td>
+<td>Allow a resize to reuse the surrounding page instead of rendering it again.</td>
+</tr>
 </tbody>
 </table></div>
-<p><strong>Each commit costs a root render.</strong> A FitParent commit is a state change
-that runs a root render pass, in which every function element (every
-<code>FitParent</code>, <code>RenderEachTime</code>, and so on) re-renders. With the default
-debounce that is one root render per resize gesture. With
-<code>Debounce &lt;= TimeSpan.Zero</code> it is one root render <strong>per pixel</strong> of a
-window drag — keep the debounce unless the content is trivially cheap.
-To keep content near-live while the user drags, set a <code>Throttle</code> instead
-(for example 50 ms): it bounds the cost to about one root render per
-window, however fast the size changes.</p>
+<p><strong>What a resize rebuilds.</strong> By default, a commit requests a root render.
+That runs the enclosing components, even a <code>Memo</code>, and can rebuild unrelated
+function components on the page. Requests can batch into one pass.</p>
+<p>Set <code>ScopedResize = true</code> when the builder can use the last rendered inputs
+and the new size without running the page’s render code or effects again.
+This includes the first usable size. Reactor can then follow the existing
+tree down to the FitParent and rebuild its content. A normal state update,
+another FitParent committing in the same batch, or a resource refresh still
+requests a normal page render. Keep the debounce for expensive charts:
+scoping avoids rebuilding the page, not the chart itself.</p>
+<p>To follow a continuous drag, keep a positive <code>Debounce</code> and set <code>Throttle</code>
+to, for example, 50 ms. This limits how often the chart rebuilds, whether
+or not you enable <code>ScopedResize</code>.</p>
 <h3 id="when-to-use-viewbox-instead"><a class="blume-heading-anchor" href="#when-to-use-viewbox-instead">When to use Viewbox instead</a></h3>
 <p><code>Viewbox(child)</code> scales a fixed-size child to fit its slot. It costs
 nothing — no re-render, no rebuild — but it scales <em>everything</em>: stroke
