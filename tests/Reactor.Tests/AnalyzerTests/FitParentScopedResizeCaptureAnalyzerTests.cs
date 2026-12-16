@@ -1,0 +1,310 @@
+using Microsoft.CodeAnalysis.CSharp.Testing;
+using Microsoft.CodeAnalysis.Testing;
+using Microsoft.UI.Reactor.Analyzers;
+using Xunit;
+
+namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
+
+/// <summary>
+/// Tests for <see cref="FitParentScopedResizeCaptureAnalyzer"/> (<c>REACTOR_LAYOUT_002</c>): a
+/// FitParent builder with <c>ScopedResize = true</c> that reads a local the parent measured. The
+/// stubs live in a separate "Reactor" project so the analyzer's symbol checks see Reactor and WinUI
+/// types from another assembly, as they would in a real app.
+/// </summary>
+public class FitParentScopedResizeCaptureAnalyzerTests
+{
+    private const string ReactorStubs = """
+        #nullable enable
+        namespace System.Runtime.CompilerServices
+        {
+            public static class IsExternalInit { }
+        }
+        namespace Windows.Foundation
+        {
+            public struct Size { public double Width; public double Height; }
+        }
+        namespace System.Numerics
+        {
+            public struct Vector2 { public float X; public float Y; }
+        }
+        namespace Microsoft.UI.Xaml
+        {
+            public class UIElement
+            {
+                public System.Numerics.Vector2 ActualSize => default;
+                public Windows.Foundation.Size RenderSize => default;
+            }
+            public class FrameworkElement : UIElement
+            {
+                public double ActualWidth => 0;
+                public double ActualHeight => 0;
+                public double Width { get; set; }
+            }
+            public class Panel : FrameworkElement { }
+        }
+        namespace Microsoft.UI.Reactor.Core
+        {
+            public abstract record Element;
+            public sealed record TextBlockElement : Element;
+        }
+        namespace Microsoft.UI.Reactor
+        {
+            using System;
+            using Microsoft.UI.Reactor.Core;
+            public sealed record FitParentOptions
+            {
+                public static FitParentOptions Default { get; } = new();
+                public TimeSpan Debounce { get; init; }
+                public bool ScaleDuringResize { get; init; }
+                public bool ScopedResize { get; init; }
+            }
+            public static class Factories
+            {
+                public static TextBlockElement TextBlock(string text) => new();
+                public static Element FitParent(Func<double, double, Element> render, FitParentOptions? options = null) => render(1, 1);
+            }
+        }
+        """;
+
+    private const string Head = """
+        #nullable enable
+        using System;
+        using Microsoft.UI.Reactor;
+        using Microsoft.UI.Reactor.Core;
+        using Microsoft.UI.Xaml;
+        using static Microsoft.UI.Reactor.Factories;
+        namespace App
+        {
+            public class C
+            {
+                static Element WideChart() => TextBlock("wide");
+                static Element CompactChart() => TextBlock("compact");
+                static Element Chart(double x) => TextBlock("chart");
+                static FitParentOptions Make() => new() { ScopedResize = true };
+                static readonly FitParentOptions ScopedField = new() { ScopedResize = true };
+                static FitParentOptions ScopedProperty => new FitParentOptions { ScopedResize = true };
+                readonly string label = "x";
+                Element Render(Panel panel, FrameworkElement other, bool flag, FitParentOptions given, string color, int[] data)
+                {
+
+        """;
+
+    private const string Tail = """
+
+                }
+            }
+        }
+        """;
+
+    private static Task Verify(string body, params DiagnosticResult[] expected)
+    {
+        var test = new CSharpAnalyzerTest<FitParentScopedResizeCaptureAnalyzer, DefaultVerifier>
+        {
+            TestCode = Head + body + Tail,
+        };
+        test.TestState.AdditionalProjects["Reactor"].Sources.Add(ReactorStubs);
+        test.TestState.AdditionalProjectReferences.Add("Reactor");
+        test.ExpectedDiagnostics.AddRange(expected);
+        return test.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static DiagnosticResult Expect(string local, string measured, string suggestion) =>
+        new DiagnosticResult(FitParentScopedResizeCaptureAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Info)
+            .WithLocation(0)
+            .WithArguments(local, measured, suggestion);
+
+    [Fact]
+    public Task Flags_The_Reported_ActualWidth_Capture() =>
+        Verify("""
+            bool wide = panel.ActualWidth > 450;
+            return FitParent((w, h) => {|#0:wide|} ? WideChart() : CompactChart(), new FitParentOptions { ScopedResize = true });
+            """,
+            Expect("wide", "ActualWidth", "width argument 'w'"));
+
+    [Fact]
+    public Task Flags_An_ActualHeight_Capture_And_Names_The_Height_Argument() =>
+        Verify("""
+            bool tall = panel.ActualHeight > 300;
+            return FitParent((width, height) => {|#0:tall|} ? WideChart() : CompactChart(), new FitParentOptions { ScopedResize = true });
+            """,
+            Expect("tall", "ActualHeight", "height argument 'height'"));
+
+    [Fact]
+    public Task Flags_Once_At_The_First_Read_With_Both_Axes() =>
+        Verify("""
+            double aspect = panel.ActualWidth / panel.ActualHeight;
+            return FitParent((w, h) => {|#0:aspect|} > 1 ? Chart(aspect) : Chart(-aspect), new() { ScopedResize = true });
+            """,
+            Expect("aspect", "ActualHeight and ActualWidth", "width argument 'w' and height argument 'h'"));
+
+    [Theory]
+    [InlineData("new FitParentOptions { Debounce = TimeSpan.Zero, ScopedResize = true }")]
+    [InlineData("new FitParentOptions() { ScopedResize = (true) }")]
+    [InlineData("FitParentOptions.Default with { ScopedResize = true }")]
+    [InlineData("new FitParentOptions { ScopedResize = true } with { ScaleDuringResize = true }")]
+    [InlineData("ScopedField")]
+    [InlineData("ScopedProperty")]
+    [InlineData("scoped")]
+    [InlineData("scoped!")]
+    public Task Flags_Every_Provably_Scoped_Options_Shape(string options) =>
+        Verify($$"""
+            var scoped = new FitParentOptions { ScopedResize = true };
+            bool wide = panel.ActualWidth > 450;
+            return FitParent((w, h) => {|#0:wide|} ? WideChart() : CompactChart(), {{options}});
+            """,
+            Expect("wide", "ActualWidth", "width argument 'w'"));
+
+    [Fact]
+    public Task Follows_Named_Arguments_In_Any_Order() =>
+        Verify("""
+            bool wide = panel.ActualWidth > 450;
+            return FitParent(options: new FitParentOptions { ScopedResize = true }, render: (w, h) => {|#0:wide|} ? WideChart() : CompactChart());
+            """,
+            Expect("wide", "ActualWidth", "width argument 'w'"));
+
+    [Fact]
+    public Task Follows_Measurements_Through_Other_Locals() =>
+        Verify("""
+            double width = panel.ActualWidth;
+            double half = width / 2;
+            bool wide = half > 225;
+            return FitParent((w, h) => {|#0:wide|} ? WideChart() : CompactChart(), new FitParentOptions { ScopedResize = true });
+            """,
+            Expect("wide", "ActualWidth", "width argument 'w'"));
+
+    [Fact]
+    public Task Flags_A_Local_Later_Reassigned_From_A_Measurement() =>
+        Verify("""
+            bool wide = false;
+            if (flag) wide = panel.ActualWidth > 450;
+            return FitParent((w, h) => {|#0:wide|} ? WideChart() : CompactChart(), new FitParentOptions { ScopedResize = true });
+            """,
+            Expect("wide", "ActualWidth", "width argument 'w'"));
+
+    [Theory]
+    [InlineData("panel.ActualSize.X > 450", "ActualSize", "width argument 'w'")]
+    [InlineData("panel.ActualSize.Y > 300", "ActualSize", "height argument 'h'")]
+    [InlineData("panel.RenderSize.Width > 450", "RenderSize", "width argument 'w'")]
+    [InlineData("panel.RenderSize.Height > 300", "RenderSize", "height argument 'h'")]
+    [InlineData("panel.ActualSize.X > panel.ActualSize.Y", "ActualSize", "width argument 'w' and height argument 'h'")]
+    public Task Flags_UIElement_Size_Vectors_By_Component(string measure, string measured, string suggestion) =>
+        Verify($$"""
+            bool wide = {{measure}};
+            return FitParent((w, h) => {|#0:wide|} ? WideChart() : CompactChart(), new FitParentOptions { ScopedResize = true });
+            """,
+            Expect("wide", measured, suggestion));
+
+    [Fact]
+    public Task Names_The_Axis_When_The_Builder_Discards_It() =>
+        Verify("""
+            bool wide = panel.ActualWidth > 450;
+            return FitParent((_, _) => {|#0:wide|} ? WideChart() : CompactChart(), new FitParentOptions { ScopedResize = true });
+            """,
+            Expect("wide", "ActualWidth", "width argument"));
+
+    [Fact]
+    public Task Flags_A_Read_In_A_Lambda_Nested_In_The_Builder() =>
+        Verify("""
+            bool wide = panel.ActualWidth > 450;
+            return FitParent(delegate (double w, double h)
+            {
+                Func<Element> pick = () => {|#0:wide|} ? WideChart() : CompactChart();
+                return pick();
+            }, new FitParentOptions { ScopedResize = true });
+            """,
+            Expect("wide", "ActualWidth", "width argument 'w'"));
+
+    [Theory]
+    // Scoping off or unknown.
+    [InlineData("")]
+    [InlineData(", null")]
+    [InlineData(", default")]
+    [InlineData(", FitParentOptions.Default")]
+    [InlineData(", new FitParentOptions()")]
+    [InlineData(", new FitParentOptions { ScaleDuringResize = true }")]
+    [InlineData(", new FitParentOptions { ScopedResize = false }")]
+    [InlineData(", new FitParentOptions { ScopedResize = flag }")]
+    [InlineData(", FitParentOptions.Default with { ScopedResize = flag }")]
+    [InlineData(", new FitParentOptions { ScopedResize = true } with { ScopedResize = false }")]
+    [InlineData(", given")]
+    [InlineData(", given with { Debounce = TimeSpan.Zero }")]
+    [InlineData(", Make()")]
+    [InlineData(", flag ? new FitParentOptions { ScopedResize = true } : null")]
+    public Task Quiet_When_ScopedResize_Is_Not_Provably_True(string options) =>
+        Verify($$"""
+            bool wide = panel.ActualWidth > 450;
+            return FitParent((w, h) => wide ? WideChart() : CompactChart(){{options}});
+            """);
+
+    [Fact]
+    public Task Quiet_When_A_Local_Options_Value_Is_Reassigned_To_Something_Unknown() =>
+        Verify("""
+            var options = new FitParentOptions { ScopedResize = true };
+            if (flag) options = given;
+            bool wide = panel.ActualWidth > 450;
+            return FitParent((w, h) => wide ? WideChart() : CompactChart(), options);
+            """);
+
+    [Theory]
+    // The builder measures with its own arguments, or reads the element when it runs.
+    [InlineData("(w, h) => w > 450 ? WideChart() : CompactChart()")]
+    [InlineData("(w, h) => panel.ActualWidth > 450 ? WideChart() : CompactChart()")]
+    [InlineData("(w, h) => { bool wide = panel.ActualWidth > 450; return wide ? WideChart() : CompactChart(); }")]
+    // Ordinary captures: data, colors, parameters, fields.
+    [InlineData("(w, h) => TextBlock(color + label + data.Length + palette)")]
+    [InlineData("(w, h) => TextBlock(nameof(wide))")]
+    // A capture the builder itself writes is not simply the parent's value.
+    [InlineData("(w, h) => { wide = w > 450; return wide ? WideChart() : CompactChart(); }")]
+    public Task Quiet_For_Live_Measurements_And_Ordinary_Captures(string builder) =>
+        Verify($$"""
+            bool wide = panel.ActualWidth > 450;
+            string palette = "#FF0000";
+            return FitParent({{builder}}, new FitParentOptions { ScopedResize = true });
+            """);
+
+    [Theory]
+    // Not a measurement read: a settable Width, a non-UIElement look-alike.
+    [InlineData("bool wide = panel.Width > 450;")]
+    [InlineData("bool wide = new LookAlike().ActualWidth > 450;")]
+    // The local's values can't all be seen.
+    [InlineData("bool wide = panel.ActualWidth > 450; Touch(ref wide);")]
+    [InlineData("bool wide = false; (wide, _) = (panel.ActualWidth > 450, 0);")]
+    [InlineData("bool wide = false; Action set = () => wide = panel.ActualWidth > 450; set();")]
+    [InlineData("if (!bool.TryParse(color, out var wide)) wide = panel.ActualWidth > 450;")]
+    // A measurement read inside a lambda runs later, not in the parent render.
+    [InlineData("Func<double> measure = () => panel.ActualWidth; bool wide = measure() > 450;")]
+    public Task Quiet_When_The_Local_Is_Not_Provably_Measured(string declaration) =>
+        Verify($$"""
+            {{declaration}}
+            return FitParent((w, h) => wide ? WideChart() : CompactChart(), new FitParentOptions { ScopedResize = true });
+            }
+            static void Touch(ref bool value) { }
+            sealed class LookAlike { public double ActualWidth => 0; }
+            void Unused()
+            {
+            """);
+
+    [Fact]
+    public Task Quiet_For_A_Method_Group_Builder() =>
+        Verify("""
+            return FitParent(Build, new FitParentOptions { ScopedResize = true });
+            }
+            Element Build(double w, double h) => WideChart();
+            void Unused()
+            {
+            """);
+
+    [Fact]
+    public Task Quiet_For_A_Look_Alike_FitParent() =>
+        Verify("""
+            bool wide = panel.ActualWidth > 450;
+            return Other.FitParent((w, h) => wide ? WideChart() : CompactChart(), new FitParentOptions { ScopedResize = true });
+            }
+            static class Other
+            {
+                public static Element FitParent(Func<double, double, Element> render, FitParentOptions options) => render(1, 1);
+            }
+            void Unused()
+            {
+            """);
+}

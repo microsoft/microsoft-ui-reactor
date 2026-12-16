@@ -1,5 +1,5 @@
-// Tests for FitParentChartMarginRule and FitParentUnsizedStackRule, the `mur check` mirrors of
-// REACTOR_CHART_001 and REACTOR_LAYOUT_001 (issue #174). The diagnostics come from the real
+// Tests for FitParentChartMarginRule, FitParentUnsizedStackRule and FitParentScopedResizeCaptureRule,
+// the `mur check` mirrors of REACTOR_CHART_001, REACTOR_LAYOUT_001 (issue #174) and REACTOR_LAYOUT_002. The diagnostics come from the real
 // analyzers over the live Reactor and Reactor.Advanced assemblies, and reach the rules the way
 // `mur check` reads them: printed as MSBuild output lines and parsed back with
 // CheckCommand.ParseDiagnostics. So each rule is checked against the messages it will actually parse.
@@ -85,21 +85,67 @@ public class FitParentRulesTests
         Assert.Empty(diags);
     }
 
+    // The diagnostic is Info by default, so `mur check` only parses it when a project raises its
+    // severity; the harness prints every diagnostic as a warning, which is what that looks like.
+    [Theory]
+    [InlineData("ActualWidth > 450", "use the builder's width argument 'w' for 'wide'", "'wide' reads ActualWidth outside the builder")]
+    [InlineData("ActualHeight > 300", "use the builder's height argument 'h' for 'wide'", "'wide' reads ActualHeight outside the builder")]
+    public async Task Scoped_resize_capture_rule_names_the_builder_argument(string measure, string text, string evidence)
+    {
+        var (diags, c) = await AnalyzeMembersAsync($$"""
+            static Element M(FrameworkElement panel)
+            {
+                bool wide = panel.{{measure}};
+                return FitParent((w, h) => wide ? TextBlock("wide") : TextBlock("compact"), new FitParentOptions { ScopedResize = true });
+            }
+            """);
+        var diag = Assert.Single(diags);
+        Assert.Equal(FitParentScopedResizeCaptureAnalyzer.DiagnosticId, diag.Code);
+
+        var s = RunRule(diag, c);
+        Assert.NotNull(s);
+        Assert.Equal("FitParentScopedResizeCaptureRule", s!.SuggesterName);
+        Assert.Equal(text, s.Text);
+        Assert.Contains(evidence, s.Evidence, StringComparison.Ordinal);
+        Assert.Contains("analyzer:REACTOR_LAYOUT_002", s.Evidence, StringComparison.Ordinal);
+
+        Assert.Null(RunRule(diag with { Code = "REACTOR_MOD_001" }, c));
+        Assert.Null(RunRule(diag with { Message = "something else entirely" }, c));
+    }
+
+    [Fact]
+    public async Task Scoped_resize_capture_is_quiet_without_scoped_resize_against_live_reactor()
+    {
+        var (diags, _) = await AnalyzeMembersAsync("""
+            static Element M(FrameworkElement panel)
+            {
+                bool wide = panel.ActualWidth > 450;
+                return FitParent((w, h) => wide ? TextBlock("wide") : TextBlock("compact"), new FitParentOptions { ScaleDuringResize = true });
+            }
+            """);
+        Assert.Empty(diags);
+    }
+
     private static Suggestion? RunRule(CheckCommand.Diag diag, CSharpCompilation c)
     {
-        var registry = RuleRegistry.Of(new IRulePattern[] { new FitParentChartMarginRule(), new FitParentUnsizedStackRule() });
+        var registry = RuleRegistry.Of(new IRulePattern[] { new FitParentChartMarginRule(), new FitParentUnsizedStackRule(), new FitParentScopedResizeCaptureRule() });
         return new SuggesterOrchestrator(rules: registry).SuggestAgainst(diag, c);
     }
 
-    private static async Task<(CheckCommand.Diag[] Diags, CSharpCompilation Compilation)> AnalyzeAsync(string expression)
+    private static Task<(CheckCommand.Diag[] Diags, CSharpCompilation Compilation)> AnalyzeAsync(string expression) =>
+        AnalyzeMembersAsync($"static object M() => {expression};");
+
+    private static async Task<(CheckCommand.Diag[] Diags, CSharpCompilation Compilation)> AnalyzeMembersAsync(string members)
     {
-        // The live compilation references every loaded assembly; make sure the charting one is.
+        // The live compilation references every loaded assembly; make sure the charting and WinUI ones are.
         _ = typeof(Microsoft.UI.Reactor.Charting.Charts).Assembly;
+        _ = typeof(Microsoft.UI.Xaml.FrameworkElement).Assembly;
 
         var source = CSharpSyntaxTree.ParseText($@"
 using System;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Xaml;
 using static Microsoft.UI.Reactor.Factories;
 using static Microsoft.UI.Reactor.Charting.Charts;
 
@@ -110,7 +156,7 @@ static class Probe
 {{
     static readonly Point[] Data = [new(1, 2)];
     static readonly Share[] Shares = [new(""a"", 1)];
-    static object M() => {expression};
+    {members}
 }}", path: "Probe.cs", cancellationToken: TestContext.Current.CancellationToken);
 
         var compilation = RuleTargetResolutionTests.BuildLiveReactorCompilation().AddSyntaxTrees(source);
@@ -119,7 +165,8 @@ static class Probe
             .ToArray();
         Assert.True(errors.Length == 0, string.Join("\n", errors.Select(e => e.ToString())));
 
-        var analyzers = ImmutableArray.Create<DiagnosticAnalyzer>(new FitParentChartMarginAnalyzer(), new FitParentUnsizedStackAnalyzer());
+        var analyzers = ImmutableArray.Create<DiagnosticAnalyzer>(
+            new FitParentChartMarginAnalyzer(), new FitParentUnsizedStackAnalyzer(), new FitParentScopedResizeCaptureAnalyzer());
         var diagnostics = await compilation.WithAnalyzers(analyzers)
             .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
         // The shape csc prints: `file(line,col): warning ID: message [project]`, one per line.

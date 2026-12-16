@@ -126,6 +126,8 @@ LineChart(sales, d => d.Month, d => d.Revenue)
 - By default a commit requests a root render. `ScopedResize = true` lets an isolated
   resize reuse the page. Other batched updates still render normally. Keep the
   debounce for expensive charts because the chart itself still rebuilds.
+  Read the size from the builder's `w`/`h`, not from a local the page measured
+  with `ActualWidth`/`ActualHeight`, which goes stale (`REACTOR_LAYOUT_002`).
 - ForceGraph: `OnReady` fires once per resize commit (make it idempotent);
   the `ForceNode` list is mutated in place; a stable builder (a field or
   `UseMemo`, not an inline one inside `Memo`) re-centres free nodes, fixed
