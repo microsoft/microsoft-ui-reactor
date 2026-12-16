@@ -95,6 +95,13 @@ public struct MarkdownBlockTdDetail
     public MarkdownAlign Align;
 }
 
+/// <summary>Detailed info for <see cref="MarkdownBlockType.Admonition"/>.</summary>
+public struct MarkdownBlockAdmonitionDetail
+{
+    /// <summary>Which alert marker opened the block.</summary>
+    public MarkdownAdmonitionType Type;
+}
+
 /// <summary>Detailed info for <see cref="MarkdownSpanType.A"/>.</summary>
 public struct MarkdownSpanADetail
 {

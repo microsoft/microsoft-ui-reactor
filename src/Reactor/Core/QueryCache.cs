@@ -372,7 +372,7 @@ public static class AppContexts
     /// Ambient <see cref="Core.FocusRevalidationService"/> bound to the root
     /// <see cref="QueryCache"/>. Hooks that opt in via
     /// <c>ResourceOptions.RefetchOnWindowFocus = true</c> enroll themselves so the
-    /// service can invalidate their cache entry on window activation / resume.
+    /// service can invalidate their cache entry on window activation.
     /// </summary>
     public static readonly Context<FocusRevalidationService?> FocusRevalidation =
         new(new FocusRevalidationService(QueryCache.DefaultValue), nameof(FocusRevalidation));

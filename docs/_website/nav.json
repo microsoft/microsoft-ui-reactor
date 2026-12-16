@@ -539,6 +539,7 @@
       "pages": [
         { "file": "reference/layout/index.md", "label": "Overview" },
         { "file": "reference/layout/attached.md", "label": "Attached layout properties" },
+        { "file": "reference/layout/fit-parent.md", "label": "FitParent options" },
         { "file": "reference/layout/flex-enums.md", "label": "Flex enums" }
       ],
       "glob": "reference/layout/*.md"

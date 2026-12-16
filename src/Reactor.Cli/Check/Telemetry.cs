@@ -55,7 +55,7 @@ internal static class Telemetry
         sw.WriteLine(json);
     }
 
-    static string Truncate(string s)
+    internal static string Truncate(string s)
     {
         if (string.IsNullOrEmpty(s)) return s;
         // Bound is byte-count, not char-count: non-ASCII content can push past
@@ -69,7 +69,8 @@ internal static class Telemetry
         int chars = Math.Min(s.Length, MaxFieldBytes);
         while (chars > 0 && Encoding.UTF8.GetByteCount(s.AsSpan(0, chars)) > MaxFieldBytes)
             chars--;
-        return s[..chars];
+        // Don't keep half of a surrogate pair or a letter without its combining marks.
+        return s[..TextCut.Floor(s, chars)];
     }
 
     internal sealed record TelemetryRow(

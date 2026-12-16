@@ -1774,6 +1774,11 @@
           "header": "Links and lists",
           "language": "csharp",
           "code": "var markdown = @\"Learn more about [Reactor](https://github.com/microsoft/microsoft-ui-reactor).\n\n1. Write elements\n2. Render native WinUI controls\n3. Update with state\";\n\nMarkdown(markdown)"
+        },
+        {
+          "header": "GitHub alerts",
+          "language": "csharp",
+          "code": "var markdown = @\"> [!NOTE]\n> Useful information users should know.\n\n> [!TIP]\n> Helpful advice for doing things better.\n\n> [!IMPORTANT]\n> Key information users need to know.\n\n> [!WARNING]\n> Urgent info that needs immediate attention.\n\n> [!CAUTION]\n> Advises about risks or negative outcomes.\";\n\nMarkdown(markdown)"
         }
       ]
     },

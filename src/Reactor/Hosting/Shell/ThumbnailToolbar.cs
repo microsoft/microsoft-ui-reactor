@@ -197,7 +197,7 @@ internal sealed class ThumbnailToolbarState
     private static string Truncate(string? s, int max)
     {
         if (string.IsNullOrEmpty(s)) return string.Empty;
-        return s.Length <= max ? s : s.Substring(0, max);
+        return Microsoft.UI.Reactor.Core.Internal.TextElements.Truncate(s, max);
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

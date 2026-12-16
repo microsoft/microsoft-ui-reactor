@@ -20,6 +20,15 @@ public record DataRequest
     /// <summary>Free-text search query.</summary>
     public string? SearchQuery { get; init; }
 
+    /// <summary>
+    /// Culture for text search, the string filters and string sorts, or null to let the source
+    /// decide (<see cref="Providers.ListDataSource{T}"/> then reads
+    /// <see cref="global::System.Globalization.CultureInfo.CurrentCulture"/> for each page). Set it once
+    /// when a query starts so all of its pages, including ones a cache refetches later, share
+    /// one order and one set of matches. The DataGrid sets it to the current culture.
+    /// </summary>
+    public global::System.Globalization.CultureInfo? Culture { get; init; }
+
     /// <summary>Fields to include in the result (projection). Null = all fields.</summary>
     public IReadOnlyList<string>? Select { get; init; }
 }

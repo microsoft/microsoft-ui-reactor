@@ -27,6 +27,21 @@ Markdown renders **bold** text, *italic* text, and `inline code`.
 2. Render native WinUI controls
 3. Update with state";
 
+        var alertsMarkdown = @"> [!NOTE]
+> Useful information users should know.
+
+> [!TIP]
+> Helpful advice for doing things better.
+
+> [!IMPORTANT]
+> Key information users need to know.
+
+> [!WARNING]
+> Urgent info that needs immediate attention.
+
+> [!CAUTION]
+> Advises about risks or negative outcomes.";
+
         return ScrollView(VStack(16,
             PageHeader("Markdown", "Markdown converts formatted text into a Reactor element tree."),
 
@@ -74,6 +89,25 @@ MarkdownTextSelection.Scope(selection, VStack(
 1. Write elements
 2. Render native WinUI controls
 3. Update with state"";
+
+Markdown(markdown)"),
+
+            SampleCard("GitHub alerts",
+                Markdown(alertsMarkdown),
+                sourceCode: @"var markdown = @""> [!NOTE]
+> Useful information users should know.
+
+> [!TIP]
+> Helpful advice for doing things better.
+
+> [!IMPORTANT]
+> Key information users need to know.
+
+> [!WARNING]
+> Urgent info that needs immediate attention.
+
+> [!CAUTION]
+> Advises about risks or negative outcomes."";
 
 Markdown(markdown)")
         ).Margin(36, 24, 36, 36));
