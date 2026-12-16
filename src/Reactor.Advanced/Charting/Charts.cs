@@ -336,11 +336,21 @@ public sealed class ChartElement<T> : IChartAccessibilityData
         double plotWidth = _width - _marginLeft - _marginRight;
         double plotHeight = _height - _marginTop - _marginBottom;
 
-        // No data, or no room left for a plot inside the axis margins (a small .FitParent() slot,
-        // or a size below the margins): an empty canvas rather than reversed or overflowing geometry.
-        if (data.Count == 0 || !(plotWidth > 0) || !(plotHeight > 0))
-            return AttachChartData(D3Canvas(Math.Max(0, _width), Math.Max(0, _height)), structuralName)
+        if (data.Count == 0)
+            return AttachChartData(D3Canvas(_width, _height), structuralName)
                 .AutomationName(chartName);
+
+        // No room left for a plot inside the axis margins (a small .FitParent() slot, or a size at
+        // or below the margins): an empty canvas rather than reversed or overflowing geometry, still
+        // handed to OnReady. Written as "has room" so a NaN size takes the empty path too.
+        bool hasPlot = plotWidth > 0 && plotHeight > 0;
+        if (!hasPlot)
+        {
+            var empty = D3Canvas(Math.Max(0, _width), Math.Max(0, _height));
+            if (_onReady is { } onReady)
+                empty = empty.Set(c => onReady(new ChartHandle<T>(c)));
+            return AttachChartData(empty, structuralName).AutomationName(chartName);
+        }
 
         var (xMin, xMax) = FiniteExtent(data, XAccessor);
         var (yMin, yMax) = FiniteExtent(data, YAccessor);

@@ -1031,15 +1031,17 @@ public class ChartScannerRuleTests
     }
 
     [Fact]
-    public void FitParent_WrapperAutomationName_SatisfiesChartName()
+    public void FitParent_WrapperAutomationName_DoesNotNameTheChart()
     {
-        var unnamed = AccessibilityScanner.Scan(VStack(
-            Charts.LineChart(SampleData, d => d.X, d => d.Y).FitParent()));
-        var named = AccessibilityScanner.Scan(VStack(
+        // The wrapper's name never reaches the chart's peer, so only .Title(...) on the builder
+        // satisfies the rule.
+        var wrapperNamed = AccessibilityScanner.Scan(VStack(
             Charts.LineChart(SampleData, d => d.X, d => d.Y).FitParent().AutomationName("Revenue")));
+        var titled = AccessibilityScanner.Scan(VStack(
+            Charts.LineChart(SampleData, d => d.X, d => d.Y).Title("Revenue").FitParent()));
 
-        Assert.Contains(unnamed, f => f.Id == "A11Y_CHART_001");
-        Assert.DoesNotContain(named, f => f.Id == "A11Y_CHART_001");
+        Assert.Contains(wrapperNamed, f => f.Id == "A11Y_CHART_001");
+        Assert.DoesNotContain(titled, f => f.Id == "A11Y_CHART_001");
     }
 
     [Fact]

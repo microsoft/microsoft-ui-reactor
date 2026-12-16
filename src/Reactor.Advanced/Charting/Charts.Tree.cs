@@ -96,9 +96,16 @@ public sealed class TreeChartElement<T> : IChartAccessibilityData
     private Element BuildElement(T rootData)
     {
         // Too small for the layout's margins on either side: the node positions would be reversed
-        // or fall outside the canvas, so draw an empty canvas instead (as PieChart does).
-        if (!(_width > 2 * TreeLayout.Margin) || !(_height > 2 * TreeLayout.Margin))
-            return D3Canvas(Math.Max(0, _width), Math.Max(0, _height)).SetAttached(new Accessibility.ChartA11yData(this));
+        // or fall outside the canvas, so draw an empty canvas instead (as PieChart does). Written
+        // as "has room" so a NaN size takes the empty path too.
+        bool hasRoom = _width > 2 * TreeLayout.Margin && _height > 2 * TreeLayout.Margin;
+        if (!hasRoom)
+        {
+            var empty = D3Canvas(Math.Max(0, _width), Math.Max(0, _height));
+            if (_onReady is { } onReady)
+                empty = empty.Set(c => onReady(new TreeChartHandle(c)));
+            return empty.SetAttached(new Accessibility.ChartA11yData(this));
+        }
 
         var layout = TreeLayout.Create<T>().Size(_width, _height);
         var root = layout.Hierarchy(rootData, ChildrenAccessor);

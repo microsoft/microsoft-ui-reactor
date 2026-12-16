@@ -1542,35 +1542,41 @@ internal static class FitParentFixtures
     /// <summary>
     /// A slot smaller than a chart's own margins (axis margins of 40+20 by 20+30 for a line chart,
     /// 40 on every side for a tree) leaves no room for a plot: the chart draws an empty canvas at
-    /// the slot size instead of reversed or overflowing geometry. At a normal size the same chart
-    /// draws children, which is the positive control.
+    /// the slot size instead of reversed or overflowing geometry, and still hands that canvas to
+    /// OnReady. At a normal size the same chart draws children, which is the positive control.
     /// </summary>
     internal sealed class TinySlotDrawsEmptyChart(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
             var data = Enumerable.Range(0, 10).Select(i => new Pt(i, i * 3.0)).ToArray();
-            await Run("LineChart", o => Charts.LineChart(data, d => d.X, d => d.Y).FitParent(o), 50, 40);
+            await Run("LineChart", (o, ready) => Charts.LineChart(data, d => d.X, d => d.Y)
+                .OnReady(hd => ready(hd.Canvas)).FitParent(o), 50, 40);
             var root = new Node("root", [new Node("a", []), new Node("b", [])]);
-            await Run("TreeChart", o => Charts.TreeChart(root, n => n.Children, n => n.Name).FitParent(o), 70, 70);
+            await Run("TreeChart", (o, ready) => Charts.TreeChart(root, n => n.Children, n => n.Name)
+                .OnReady(hd => ready(hd.Canvas)).FitParent(o), 70, 70);
         }
 
-        private async Task Run(string name, Func<FitParentOptions, Element> chart, double w, double hh)
+        private async Task Run(string name, Func<FitParentOptions, Action<WinCanvas>, Element> chart, double w, double hh)
         {
+            int readyCalls = 0;
             var boxes = new List<FitParentBox>();
             var opts = new FitParentOptions { Debounce = Debounce60, TestBoxCreated = boxes.Add };
-            var rig = Mount(H, _ => chart(opts));
+            var rig = Mount(H, _ => chart(opts, _ => readyCalls++));
             WinCanvas? Canvas() => FindSizedCanvas(boxes.Count > 0 ? boxes[^1].Host?.Current : null);
             try
             {
                 var drawn = await Harness.WaitFor(() => Canvas() is { } c && Near(c.Width, 400) && c.Children.Count > 0, 60, PerPassMs);
-                H.Check($"FitParent_Tiny_{name}_PositiveControl_DrawsAt400x300", drawn, $"children={Canvas()?.Children.Count}");
+                H.Check($"FitParent_Tiny_{name}_PositiveControl_DrawsAt400x300", drawn && readyCalls > 0,
+                    $"children={Canvas()?.Children.Count} onReady={readyCalls}");
 
+                readyCalls = 0;
                 Resize(rig.Box, w, hh);
                 var empty = await Harness.WaitFor(() => Canvas() is { } c && Near(c.Width, w) && Near(c.Height, hh), 60, PerPassMs);
                 var canvas = Canvas();
                 H.Check($"FitParent_Tiny_{name}_EmptyCanvasAtSlotSize", empty && canvas is { Children.Count: 0 },
                     $"canvas={(canvas is null ? "none" : $"{canvas.Width}x{canvas.Height} children={canvas.Children.Count}")}");
+                H.Check($"FitParent_Tiny_{name}_OnReadyRaisedForEmptyCanvas", readyCalls > 0, $"onReady={readyCalls}");
             }
             finally { await TearDown(H, rig); }
         }
