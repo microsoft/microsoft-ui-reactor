@@ -6,11 +6,11 @@ This runbook describes how to prepare and trigger a public Microsoft.UI.Reactor 
 
 Releases are **tag-driven**, but pushing a tag only *starts* the pipelines — it does **not** publish to NuGet.org. The two steps people most often miss (the approval gate and the two-person rule) are called out below.
 
-1. **Pre-flight** — pick the next `v0.1.0-preview.N` and confirm the tag, GitHub release, and the four NuGet packages don't already exist (`git tag --list`, `gh release view`, NuGet.org). Make sure whoever will run step 5 has the [GitHub release prerequisites](#create-the-github-release).
-2. **Prep PR (bump one property + recompile docs)** — bump `<ReactorPublicVersion>` in the root `Directory.Build.props` to the version you're about to tag, run `dotnet run --project tools/Reactor.DocPipeline -- compile --skip-screenshots --skip-diagrams`, and commit the regenerated `docs/guide` pages. That single property is the source of truth: the guide's `{{reactorVersion}}` token and the template's `MicrosoftUIReactorVersion` fallback both derive from it, and `README.md` is version-agnostic (no sweep needed). CI's docs freshness gate fails the PR if you bump the property without recompiling. Run the [VSIX manual checklist](../../src/vs-reactor/TESTING.md) on the VSIX from that PR's `Package` workflow artifact and attach the results to the PR. Land a PR, merge to `main`.
+1. **Pre-flight** — pick the next `v0.1.0-preview.N` and confirm the tag, GitHub release, and the three NuGet packages don't already exist (`git tag --list`, `gh release view`, NuGet.org). Make sure whoever will run step 5 has the [GitHub release prerequisites](#create-the-github-release). If `build/pipelines/` changed since the last release, queue a manual run of the OneBranch official pipeline (1181) on `main`, with **publishNuGet** unchecked, and make sure it succeeds before you tag. The `vsix` job is in the same build stage as the packages, so a VSIX build failure also blocks the NuGet.org publish: the two ship together.
+2. **Prep PR (bump one property + recompile docs)** — bump `<ReactorPublicVersion>` in the root `Directory.Build.props` to the version you're about to tag, run `dotnet run --project tools/Reactor.DocPipeline -- compile --skip-screenshots --skip-diagrams`, and commit the regenerated `docs/guide` pages. That single property is the source of truth: the guide's `{{reactorVersion}}` token and the template's `MicrosoftUIReactorVersion` fallback both derive from it, and `README.md` is version-agnostic (no sweep needed). CI's docs freshness gate fails the PR if you bump the property without recompiling. Run the [VSIX manual checklist](../../src/vs-reactor/TESTING.md) on a release-candidate VSIX and attach the results to the PR. Use the VSIX in that PR's `Package` workflow artifact (same source, unsigned). If the artifact has none, the runner's desktop VSIX build failed, so build it locally with `pwsh src/vs-reactor/Build-Vsix.ps1 -Configuration Release` instead. Land a PR, merge to `main`.
 3. **Tag `main`** — `git checkout main && git pull`, then `git tag -a v<version> -m "Release <version>"` and `git push origin v<version>`. This starts the GitHub `Package` workflow and the OneBranch official pipeline, and publishes the versioned docs site (see [Versioned documentation site](#versioned-documentation-site)).
 4. **Publish to NuGet.org (gated)** — the tag push does **not** publish to NuGet.org. Approve the OneBranch `Production_PublishNuGet` stage, wait for the run to succeed, then verify the packages appear on NuGet.org.
-5. **Create the GitHub release** — nothing creates it automatically. Once the OneBranch run has succeeded, run `pwsh tools/Publish-GitHubRelease.ps1 -Tag v<version>`. It creates a **draft** release from that run's signed files. Check the draft, then publish it (see [Create the GitHub release](#create-the-github-release)).
+5. **Create the GitHub release** — nothing creates it automatically. Once the OneBranch run has succeeded, run `pwsh tools/Publish-GitHubRelease.ps1 -Tag v<version>`. It creates a **draft** release from that run's signed files and never publishes it. Check the draft, then **ask the release owner before publishing it** (see [Create the GitHub release](#create-the-github-release)).
 6. **Two-person rule** — the publish approver in step 4 **must be a different person than whoever pushed the tag** (a self-approval is rejected by the compliance gate). Line up a second approver *before* you tag.
 7. **Smoke-test** — scaffold from the published template and restore against NuGet.org.
 
@@ -169,7 +169,13 @@ Tagging the merge commit ensures the generated packages, template defaults, docs
 After pushing the tag:
 
 1. Confirm the GitHub `Package` workflow runs for the tag. It validates the tagged build and does **not** create the GitHub release. Don't wait for a release to appear on its own; step 6 creates it.
-2. Confirm the OneBranch official pipeline starts for the tag. Find its run: pipeline 1181 in `github-private/microsoft`, branch `refs/tags/v<version>`, for example with `az pipelines runs list --org https://dev.azure.com/github-private --project microsoft --pipeline-ids 1181 --branch refs/tags/v<version>`.
+2. Confirm the OneBranch official pipeline starts for the tag. Find its run: pipeline 1181 in `github-private/microsoft`, branch `refs/tags/v<version>`. With an `az login` that can read the project:
+
+   ```powershell
+   $token = az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798 --query accessToken -o tsv
+   (Invoke-RestMethod -Headers @{ Authorization = "Bearer $token" } "https://dev.azure.com/github-private/microsoft/_apis/build/builds?definitions=1181&branchName=refs/tags/v<version>&api-version=7.1").value |
+       Select-Object id, status, result, @{ n = 'url'; e = { $_._links.web.href } }
+   ```
 3. Confirm the `Publish docs` workflow runs for the tag and that the new version is selectable at <https://microsoft.github.io/microsoft-ui-reactor/> (see [Versioned documentation site](#versioned-documentation-site)). The tag run publishes the version to `gh-pages` but does not deploy it: its `handoff` job dispatches `Publish docs` on `main`, and that run deploys and verifies (see [Why a release tag hands its deployment to main](#why-a-release-tag-hands-its-deployment-to-main)). Follow the link in the tag run's `handoff` summary and check the dispatched run's jobs:
    - a red `handoff` on the tag run means the dispatch was refused, or the dispatched run ended before it could deploy (the annotation says which). `gh-pages` is already correct, so dispatch `Publish docs` on `main` by hand with **handoff_versions** set to the release version, so `verify` also probes its directory;
    - a green `publish` beside a red `deploy` means the environment refused the ref, and the site stays stale even though `gh-pages` is already correct — see [Which refs may deploy](#which-refs-may-deploy);
@@ -187,7 +193,7 @@ GitHub releases carry only files the OneBranch official pipeline built and signe
 
 Prerequisites, on Windows:
 
-- PowerShell 7 (`pwsh`) and the .NET SDK from `global.json` (for `dotnet nuget verify`).
+- PowerShell 7.4 or later (`pwsh`) and the .NET SDK from `global.json` (for `dotnet nuget verify`).
 - Windows PowerShell (`powershell.exe`, built into Windows), which checks the VSIX package signature.
 - `az login` with an account that can read builds in `github-private/microsoft`.
 - `gh auth login` as someone with write access to `microsoft/microsoft-ui-reactor`.
@@ -206,7 +212,7 @@ Steps:
    pwsh tools/Publish-GitHubRelease.ps1 -Tag v<version>
    ```
 
-   The script finds the latest succeeded run of pipeline 1181 for the tag (pass `-BuildId` to pick one) and refuses a run that didn't build the tag's commit. It downloads `drop_build_main` and `drop_build_vsix` and stops if any file isn't Microsoft-signed: the NuGet author signature on each `.nupkg`, the package signature on the `.vsix` (it must cover every file in the VSIX, and its certificate must be a code-signing certificate that chains to a trusted root), and Authenticode on every `.dll`/`.exe` in the packages, the skill kit and the VSIX and on the kit's PowerShell scripts. A signer counts as Microsoft only when the certificate's organization is exactly `Microsoft Corporation`. It then creates a draft prerelease with the notes from `tools/release-notes.template.md` plus GitHub's generated list of changes.
+   The script finds the latest succeeded run of pipeline 1181 for the tag (pass `-BuildId` to pick one). It refuses a run that didn't build the tag's commit, was queued with a version other than `auto`, or whose `Production_PublishNuGet` stage didn't succeed, so a release can't get ahead of NuGet.org. It prints the run's URL and who queued it. It downloads `drop_build_main` and `drop_build_vsix` and stops if any file isn't Microsoft-signed: the NuGet author signature on each `.nupkg`, the package signature on the `.vsix` (it must cover every file in the VSIX, and its certificate must be a code-signing certificate that chains to a trusted root), and Authenticode on every `.dll`/`.exe` in the packages, the skill kit and the VSIX and on the kit's PowerShell scripts. A signer counts as Microsoft only when the certificate's organization is exactly `Microsoft Corporation`. It then creates a draft prerelease (always a draft) with the notes from `tools/release-notes.template.md` plus GitHub's generated list of changes.
 
 3. Check the draft on GitHub. It should have `Microsoft.UI.Reactor`, `Microsoft.UI.Reactor.Advanced` and `Microsoft.UI.Reactor.Devtools` `.nupkg` files, `reactor-skill-kit-<version>.zip` and `Reactor.VsExtension.vsix`, no `.snupkg` files, and notes that render.
 
@@ -216,7 +222,7 @@ Steps:
    gh release edit v<version> --repo microsoft/microsoft-ui-reactor --draft=false
    ```
 
-If the script fails after creating the draft, delete the draft (`gh release delete v<version> --repo microsoft/microsoft-ui-reactor --yes`, which keeps the tag) and run it again.
+If a draft for the tag already exists, for example from an earlier attempt, the script stops. Delete the draft (`gh release delete v<version> --repo microsoft/microsoft-ui-reactor --yes`, which keeps the tag) and run it again. If the release is already published, stop and ask the release owner. Don't delete a published release.
 
 ## Versioned documentation site
 

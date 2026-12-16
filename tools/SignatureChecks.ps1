@@ -1,6 +1,6 @@
 # Signature checks shared by tools/Publish-GitHubRelease.ps1 and the 'Check VSIX assemblies are
 # signed' / 'Verify VSIX package signature' steps in build/pipelines/templates/reactor-vsix-steps.yml.
-# Dot-source it from PowerShell 7.
+# Dot-source it from PowerShell 7.4 or later.
 
 # True when the distinguished name has exactly one Organization (2.5.4.10) attribute and its value
 # is exactly 'Microsoft Corporation'. Matching text in the subject string isn't enough: a
@@ -13,6 +13,61 @@ function Test-MicrosoftOrganization([System.Security.Cryptography.X509Certificat
         if ($rdn.GetSingleElementType().Value -eq '2.5.4.10') { $organizations.Add($rdn.GetSingleElementValue()) }
     }
     $organizations.Count -eq 1 -and $organizations[0] -ceq 'Microsoft Corporation'
+}
+
+# Throws unless the file has a valid Authenticode signature from Microsoft.
+function Assert-MicrosoftAuthenticode([string] $Path, [string] $Label) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path
+    if ($signature.Status -ne 'Valid') { throw "$Label is not validly Authenticode-signed ($($signature.Status))." }
+    if (-not (Test-MicrosoftOrganization $signature.SignerCertificate.SubjectName)) {
+        throw "$Label is signed by '$($signature.SignerCertificate.Subject)', not Microsoft."
+    }
+}
+
+# Checks every .dll/.exe inside a zip-based archive (.nupkg, .zip, .vsix), and its PowerShell
+# scripts too when -Scripts is set, wherever they sit in the archive. Extracts into a new folder
+# under $WorkDirectory and removes it afterwards. Returns how many files were checked.
+function Assert-SignedContents([string] $Archive, [string] $WorkDirectory, [switch] $Scripts) {
+    $extract = Join-Path $WorkDirectory ('check-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $extract | Out-Null
+    try {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($Archive, $extract)
+        $pattern = if ($Scripts) { '\.(dll|exe|ps1|psm1)$' } else { '\.(dll|exe)$' }
+        $files = @(Get-ChildItem $extract -Recurse -File | Where-Object { $_.Name -match $pattern })
+        $name = [System.IO.Path]::GetFileName($Archive)
+        if ($files.Count -eq 0) { throw "$name contains no files to verify." }
+        foreach ($file in $files) {
+            Assert-MicrosoftAuthenticode $file.FullName "$name!$([System.IO.Path]::GetRelativePath($extract, $file.FullName))"
+        }
+        $files.Count
+    } finally {
+        Remove-Item -Recurse -Force $extract -ErrorAction SilentlyContinue
+    }
+}
+
+# The subject of the author signature in `dotnet nuget verify --all` output, or $null. Run the
+# verify with DOTNET_CLI_UI_LANGUAGE=en-US: the labels parsed here are localized.
+function Get-NuGetAuthorSubject([string] $VerifyOutput) {
+    $author = [regex]::Match($VerifyOutput, '(?m)^\s*Signature type: Author\s*\r?\n\s*Subject Name: (.+?)\s*$')
+    if ($author.Success) { $author.Groups[1].Value } else { $null }
+}
+
+# Throws unless the package's NuGet signatures verify and its author signature is Microsoft's.
+# The drop holds packages before nuget.org adds its repository countersignature, so the author
+# signature is the one that has to be Microsoft's.
+function Assert-MicrosoftNuGetAuthor([string] $Package, [string] $Label) {
+    $previous = $env:DOTNET_CLI_UI_LANGUAGE
+    $env:DOTNET_CLI_UI_LANGUAGE = 'en-US'
+    try {
+        $output = & dotnet nuget verify --all $Package 2>&1 | Out-String
+        $exitCode = $LASTEXITCODE
+    } finally { $env:DOTNET_CLI_UI_LANGUAGE = $previous }
+    if ($exitCode -ne 0) { throw "$Label failed dotnet nuget verify (exit $exitCode):`n$output" }
+    $subject = Get-NuGetAuthorSubject $output
+    if (-not $subject -or -not (Test-MicrosoftOrganization ([System.Security.Cryptography.X509Certificates.X500DistinguishedName]::new($subject)))) {
+        throw "$Label has a valid NuGet signature, but not a Microsoft author signature:`n$output"
+    }
 }
 
 # Throws unless the certificate chains to a trusted root and is valid for code signing (EKU

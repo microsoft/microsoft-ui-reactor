@@ -235,37 +235,41 @@ exactly one organization, and it must be `Microsoft Corporation`. Text that
 merely contains it, such as `O=Microsoft Corporation Services`, doesn't count.
 The repository's
 [`tools/SignatureChecks.ps1`](https://github.com/microsoft/microsoft-ui-reactor/blob/main/tools/SignatureChecks.ps1)
-makes those checks for you. It's the same code the release script uses. Load
-it in PowerShell 7 on Windows:
+makes those checks for you. It's the same code the release script uses. Each
+command below throws if a check fails. Load the file in PowerShell 7 on
+Windows:
 
 ```powershell
 . .\SignatureChecks.ps1
 ```
 
-- **Packages.** `dotnet nuget verify --all <package>.nupkg` must succeed, and
-  the `Subject Name` of its author signature must have that one organization.
-- **Skill kit.** Extract the zip. Before you run the installer, check
-  `install-skill-kit.ps1` and every `.dll` and `.exe` in it:
+- **Packages.** Checks the package signatures and that the author signature
+  is Microsoft's:
 
   ```powershell
-  $s = Get-AuthenticodeSignature .\install-skill-kit.ps1
-  $s.Status -eq 'Valid' -and (Test-MicrosoftOrganization $s.SignerCertificate.SubjectName)
+  Assert-MicrosoftNuGetAuthor .\Microsoft.UI.Reactor.<version>.nupkg 'Microsoft.UI.Reactor'
   ```
 
-  Each should print `True`. The skill files and `mur`'s `.json` files aren't
-  signed, so no check can tell you whether they changed.
+- **Skill kit.** Before you run the installer, check every `.dll`, `.exe` and
+  PowerShell script in the zip. It prints how many files it checked:
+
+  ```powershell
+  Assert-SignedContents .\reactor-skill-kit-<version>.zip $env:TEMP -Scripts
+  ```
+
+  The skill files and `mur`'s `.json` files aren't signed, so no check can
+  tell you whether they changed.
 - **Visual Studio extension.** The VSIX package signature isn't Authenticode,
-  so `Get-AuthenticodeSignature` can't read the `.vsix` itself:
+  so check it separately from the DLLs inside:
 
   ```powershell
   Assert-MicrosoftOpcSignature .\Reactor.VsExtension.vsix 'Reactor.VsExtension.vsix'
+  Assert-SignedContents .\Reactor.VsExtension.vsix $env:TEMP
   ```
 
-  It throws unless the package signature verifies, covers every part of the
-  package, and comes from a Microsoft certificate that chains to a trusted
-  code-signing root. On success it prints the signer chain. To check the DLLs
-  inside too, copy the `.vsix` to a `.zip`, extract it, and check each `.dll`
-  the way you check the skill kit's files.
+  The first command checks that the package signature verifies, covers every
+  part of the package, and comes from a Microsoft certificate that chains to
+  a trusted code-signing root. The second checks every DLL inside.
 ## Report a vulnerability
 
 Don't report security vulnerabilities in public GitHub issues. Follow

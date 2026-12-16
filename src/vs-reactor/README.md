@@ -75,8 +75,9 @@ VSIX in a dedicated `vsix` job
 ([`build/pipelines/templates/reactor-vsix-steps.yml`](../../build/pipelines/templates/reactor-vsix-steps.yml))
 in the Visual Studio 2026 container, because the real VSIX needs desktop MSBuild 18. The
 Official pipeline signs it there, and `tools/Publish-GitHubRelease.ps1` verifies that signed copy
-and attaches it to the GitHub release. The CI pipeline builds it
-and runs both test projects on every PR.
+and attaches it to the GitHub release. `OneBranch.CI.Reactor.yml` has the same job with
+`runTests: true`, but those definitions are disabled today, so GitHub's `ci.yml` is what runs the
+VSIX tests on a PR.
 
 OneBranch's main job builds the slnx with the dotnet CLI in a VS 2022 container instead, so the
 three csproj go inert there. The switch is the `ReactorVsixInertMode` property:

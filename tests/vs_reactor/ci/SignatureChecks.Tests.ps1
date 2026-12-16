@@ -189,6 +189,66 @@ if ($AddFakeCertificatePart) {
     $tamperedError = Get-OpcCheckError $tampered
     Assert-True ($tamperedError -match "package signature doesn't verify") `
         "A package whose signed part changed must fail digest verification. Got: [$tamperedError]"
+
+    # --- Assert-SignedContents ------------------------------------------------------------------
+
+    # Builds a zip from name -> source-file pairs.
+    function New-TestArchive([string] $Name, [hashtable] $Entries) {
+        $path = Join-Path $tmp $Name
+        $zip = [System.IO.Compression.ZipFile]::Open($path, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($entry in $Entries.GetEnumerator()) {
+                [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $entry.Value, $entry.Key)
+            }
+        } finally { $zip.Dispose() }
+        $path
+    }
+
+    function Get-ContentsCheckError([string] $Archive, [switch] $Scripts) {
+        try { Assert-SignedContents $Archive $tmp -Scripts:$Scripts | Out-Null; '' }
+        catch { $_.Exception.Message }
+    }
+
+    # pwsh's own assemblies are Microsoft-signed, which makes them the positive control.
+    $signedDll = Join-Path $PSHOME 'pwsh.dll'
+    Assert-True ((Get-AuthenticodeSignature $signedDll).Status -eq 'Valid') "$signedDll isn't validly signed, so the cases below test nothing."
+    $unsignedDll = Join-Path $tmp 'Unsigned.dll'
+    Add-Type -TypeDefinition 'public static class UnsignedProbe { }' -OutputAssembly $unsignedDll -OutputType Library
+    $unsignedScript = Join-Path $tmp 'install.ps1'
+    Set-Content -Path $unsignedScript -Value 'Write-Host hi'
+
+    $good = New-TestArchive 'good.zip' @{ 'lib/net10.0/pwsh.dll' = $signedDll; 'tools/install.ps1' = $unsignedScript }
+    Assert-True ((Assert-SignedContents $good $tmp) -eq 1) 'An archive of Microsoft-signed assemblies must pass, counting each one.'
+    Assert-True ((Get-ContentsCheckError $good -Scripts) -match 'install\.ps1 is not validly Authenticode-signed') `
+        'With -Scripts, an unsigned PowerShell script must be rejected.'
+
+    # No folder is exempt: third-party native files under runtimes/ are what an exemption would hide.
+    $native = New-TestArchive 'native.nupkg' @{ 'lib/net10.0/pwsh.dll' = $signedDll; 'runtimes/win-x64/native/Unsigned.dll' = $unsignedDll }
+    $nativeError = Get-ContentsCheckError $native
+    Assert-True ($nativeError -match 'native\.nupkg!runtimes[\\/]win-x64[\\/]native[\\/]Unsigned\.dll is not validly Authenticode-signed') `
+        "An unsigned DLL under runtimes/ must be rejected. Got: [$nativeError]"
+    $empty = New-TestArchive 'empty.zip' @{ 'readme.txt' = $unsignedScript }
+    Assert-True ((Get-ContentsCheckError $empty) -match 'contains no files to verify') 'An archive with nothing to check must not pass vacuously.'
+    Assert-True (@(Get-ChildItem $tmp -Directory -Filter 'check-*').Count -eq 0) 'Assert-SignedContents must remove its extraction folders, also after a failure.'
+
+    # --- Get-NuGetAuthorSubject -----------------------------------------------------------------
+
+    # Shape of `dotnet nuget verify --all` output (en-US) for a drop package, before nuget.org adds
+    # its repository countersignature.
+    $verifyOutput = @"
+Verifying Microsoft.UI.Reactor.Devtools.0.1.0-preview.18
+Content hash: lrWonb9vk/UaaJg36H0LhOkN9BtddRq4Hyz+SZu/sqAwf8lAZ1FElSmrYeYEI8ghk9DTAeGSlSdvtXkyfB3INw==
+
+Signature type: Author
+  Subject Name: CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US
+  SHA256 hash: 9A1B131BEE0605433056A4EA3815478A8E177961A968C6C0027C1093D1FEB630
+  Valid from: 9/7/2026 5:00:00 PM to 12/3/2027 3:59:59 PM
+"@
+    Assert-True ((Get-NuGetAuthorSubject $verifyOutput) -eq 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US') `
+        'The author signature subject must be read from verify output.'
+    $repositoryOnly = $verifyOutput.Replace('Signature type: Author', 'Signature type: Repository')
+    Assert-True ($null -eq (Get-NuGetAuthorSubject $repositoryOnly)) 'A repository signature must not count as the author signature.'
+    Assert-True ($null -eq (Get-NuGetAuthorSubject 'Package signature validation failed.')) 'Output without a signature must give no subject.'
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

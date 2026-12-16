@@ -2,6 +2,8 @@
 #   - src/vs-reactor/VsProcessLib.ps1  (devenv /updateconfiguration timeout + tree kill)
 #   - src/vs-reactor/Reinstall-Vsix.ps1 + bootstrap.ps1 (the exit-code handshake)
 #   - tools/SignatureChecks.ps1 (the VSIX and package signature checks before a release)
+#   - tools/ReleaseChecks.ps1 (the version guard and package checks before signing)
+#   - tools/Publish-GitHubRelease.ps1 (which Official runs a GitHub release is made from)
 # No build, no dotnet, no Visual Studio — the "devenv" under test is a renamed
 # copy of cmd.exe. Runs on windows-latest because the process semantics being
 # tested (tree kill, taskkill, Get-Process by name, Win32_Process parentage) are
@@ -27,6 +29,8 @@ on:
       - 'tools/BootstrapFeedResolver.ps1'
       - 'tools/WindowsAppRuntimeId.ps1'
       - 'tools/SignatureChecks.ps1'
+      - 'tools/ReleaseChecks.ps1'
+      - 'tools/Publish-GitHubRelease.ps1'
       - 'src/vs-reactor/VsProcessLib.ps1'
       - 'src/vs-reactor/Reinstall-Vsix.ps1'
       - 'src/vs-reactor/Build-Vsix.ps1'
@@ -41,6 +45,8 @@ on:
       - 'tools/BootstrapFeedResolver.ps1'
       - 'tools/WindowsAppRuntimeId.ps1'
       - 'tools/SignatureChecks.ps1'
+      - 'tools/ReleaseChecks.ps1'
+      - 'tools/Publish-GitHubRelease.ps1'
       - 'src/vs-reactor/VsProcessLib.ps1'
       - 'src/vs-reactor/Reinstall-Vsix.ps1'
       - 'src/vs-reactor/Build-Vsix.ps1'
@@ -87,6 +93,14 @@ jobs:
       - name: Run VSIX signature check tests
         shell: pwsh
         run: ./tests/vs_reactor/ci/SignatureChecks.Tests.ps1
+
+      - name: Run release check tests
+        shell: pwsh
+        run: ./tests/vs_reactor/ci/ReleaseChecks.Tests.ps1
+
+      - name: Run release script tests
+        shell: pwsh
+        run: ./tests/vs_reactor/ci/PublishGitHubRelease.Tests.ps1
 
       # `shell: powershell` is Windows PowerShell 5.1 — the host `mur upgrade`
       # falls back to. Its Process type has no Kill(bool) and it has no

@@ -61,7 +61,7 @@ Download `Reactor.VsExtension.vsix` from
 [GitHub Releases](https://github.com/microsoft/microsoft-ui-reactor/releases),
 close Visual Studio, and double-click the file. It installs for your user
 account. Microsoft's release pipeline builds and signs it, so the installer
-shows Microsoft Corporation as the publisher. If you installed a build from
+shows a Microsoft Corporation digital signature. If you installed a build from
 `bootstrap.ps1` or `Reinstall-Vsix.ps1`, uninstall it first in
 **Extensions > Manage Extensions**: a source build has a higher version number,
 so Visual Studio won't replace it with the release.

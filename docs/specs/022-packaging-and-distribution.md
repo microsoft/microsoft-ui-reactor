@@ -506,7 +506,7 @@ Done:
 4. Add `.github/workflows/release.yml` (workflow name: **Package**) running on:
    - **PRs** (paths-ignore `docs/guide/**`) → MinVer-computed version, uploads x64 + arm64 artifacts (no Release).
    - **Push to `main`** → MinVer-computed version, uploads artifacts (no Release).
-   - **Tag push (`v*`)** → version from tag (no paths-ignore so tag pushes always run), uploads artifacts AND creates a GitHub Release with `.nupkg` + `.snupkg` + skill kit zip attached. *(Superseded 2026-12: the OneBranch official pipeline now creates the Release from its signed build; see the amendment at the top.)*
+   - **Tag push (`v*`)** → version from tag (no paths-ignore so tag pushes always run), uploads artifacts AND creates a GitHub Release with `.nupkg` + `.snupkg` + skill kit zip attached. *(Superseded 2026-12: `tools/Publish-GitHubRelease.ps1` now creates the Release from the OneBranch official pipeline's signed build; see the amendment at the top.)*
    - **Manual `workflow_dispatch`** → caller-supplied version, uploads artifacts (no Release).
 5. Add `tools/install-skill-kit.ps1` (shipped inside the kit zip).
 6. Update `skills/devtools.md` with the "Getting `mur` on your PATH" note covering both selfhost and kit modes.

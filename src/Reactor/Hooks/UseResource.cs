@@ -18,7 +18,14 @@ namespace Microsoft.UI.Reactor.Hooks;
 /// an in-flight request or start a new fetch. Include values that select
 /// different data in the key, for example <c>$"user:{userId}"</c>.
 /// </param>
-/// <param name="RefetchOnWindowFocus">Whether to opt into window-focus revalidation.</param>
+/// <param name="RefetchOnWindowFocus">
+/// Whether to opt into window-focus revalidation: once the entry is past
+/// <paramref name="StaleTime"/>, activating a <c>ReactorHost</c> window refetches it,
+/// at most once per <see cref="Core.FocusRevalidationService.ThrottleWindow"/>. Covers
+/// resources on the default <c>AppContexts.QueryCache</c>. An app that hosts Reactor in
+/// a <c>ReactorHostControl</c> forwards its window's <c>Activated</c> event to
+/// <see cref="Core.FocusRevalidationService.OnWindowActivated"/>.
+/// </param>
 public sealed record ResourceOptions(
     TimeSpan? StaleTime = null,
     TimeSpan? CacheTime = null,
