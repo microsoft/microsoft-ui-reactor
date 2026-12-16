@@ -40,9 +40,10 @@ internal static class FitParentFixtures
         public readonly List<FitParentBox> Boxes = new();
         public FitParentBox? Box => Boxes.Count > 0 ? Boxes[^1] : null;
 
-        public FitParentOptions Options(TimeSpan debounce, bool scale = true) => new()
+        public FitParentOptions Options(TimeSpan debounce, bool scale = true, TimeSpan throttle = default) => new()
         {
             Debounce = debounce,
+            Throttle = throttle,
             ScaleDuringResize = scale,
             TestBoxCreated = b => Boxes.Add(b),
         };
@@ -1965,6 +1966,287 @@ internal static class FitParentFixtures
                 await Harness.Render();
                 H.Check("FitParent_SlowCommit_ClearedAfterRebuild",
                     IsCleared(p.Host) && !box.IsTimerRunning, $"timer={box.IsTimerRunning} {DescribeTransform(p.Host)}");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+
+    /// <summary>
+    /// Drags the container wider one 20 px step every ~40 ms for ~600 ms, with a pass between steps,
+    /// and returns the sizes rendered during the drag and how long it took.
+    /// </summary>
+    private static async Task<(List<(double W, double H)> Sizes, long Ms)> DragWider(Rig rig, Probe p, int steps)
+    {
+        int before = p.Renders;
+        var sw = Stopwatch.StartNew();
+        for (int i = 1; i <= steps; i++)
+        {
+            Resize(rig.Box, 400.0 + 20.0 * i, 300);
+            await PumpFor(40);
+        }
+        return (p.Sizes.Skip(before).ToList(), sw.ElapsedMilliseconds);
+    }
+
+    /// <summary>
+    /// Throttle rebuilds during a continuous resize. A 600 ms drag with a 1 s debounce never rebuilds
+    /// without a throttle (the positive control: every step restarts the debounce), and rebuilds
+    /// several times with a 150 ms throttle, at sizes the drag passed through, in drag order, but not
+    /// on every step. Once the drag stops, the final size lands within the throttle window, well
+    /// before the debounce would have committed it, and the transient is cleared. Settling closes the
+    /// window: a single step after an idle pause is debounced again, not committed at once.
+    /// </summary>
+    internal sealed class ThrottleRebuildsDuringDrag(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            const int steps = 15;
+            var debounce = TimeSpan.FromSeconds(1);
+
+            var control = new Probe();
+            var controlRender = control.Render();
+            var controlOpts = control.Options(debounce);
+            var rig = Mount(H, _ => FitParent(controlRender, controlOpts));
+            try
+            {
+                H.Check("FitParent_ThrottleDrag_Control_InitialCommit", await CommitAt(rig, control, 400, 300), Describe(rig.Box, control));
+                var (during, _) = await DragWider(rig, control, steps);
+                H.Check("FitParent_ThrottleDrag_Control_NoRebuildWhileDragging", during.Count == 0,
+                    $"during=[{string.Join(",", during.Select(s => Name(s.W, s.H)))}] {Describe(rig.Box, control)}");
+            }
+            finally { await TearDown(H, rig); }
+
+            var p = new Probe();
+            var render = p.Render();
+            var opts = p.Options(debounce, throttle: TimeSpan.FromMilliseconds(150));
+            rig = Mount(H, _ => FitParent(render, opts));
+            try
+            {
+                H.Check("FitParent_ThrottleDrag_InitialCommit", await CommitAt(rig, p, 400, 300), Describe(rig.Box, p));
+                var (during, dragMs) = await DragWider(rig, p, steps);
+                var desc = $"during=[{string.Join(",", during.Select(s => Name(s.W, s.H)))}] dragMs={dragMs} {Describe(rig.Box, p)}";
+                Console.WriteLine($"# FitParent_ThrottleDrag: {during.Count} rebuilds during {steps} steps in {dragMs} ms");
+                H.Check("FitParent_ThrottleDrag_RebuildsWhileDragging", during.Count >= 2, desc);
+                // At most one rebuild per 150 ms window (plus the one the first window allows), so it
+                // holds on a slow machine too, while a rebuild on every step would still exceed it.
+                H.Check("FitParent_ThrottleDrag_NotEveryStep", during.Count <= dragMs / 150 + 1 && during.Count < steps, desc);
+                var widths = during.Select(s => s.W).ToList();
+                H.Check("FitParent_ThrottleDrag_DragSizesInOrder",
+                    during.All(s => Near(s.H, 300) && Math.Abs((s.W - 400) / 20 - Math.Round((s.W - 400) / 20)) < 1e-6)
+                        && widths.Zip(widths.Skip(1), (a, b) => b > a).All(x => x),
+                    desc);
+
+                var sw = Stopwatch.StartNew();
+                var landed = await CommitAt(rig, p, 400 + 20 * steps, 300);
+                var ms = sw.ElapsedMilliseconds;
+                Console.WriteLine($"# FitParent_ThrottleDrag: final size landed {ms} ms after the drag (debounce {debounce.TotalMilliseconds:0} ms)");
+                H.Check("FitParent_ThrottleDrag_FinalLandsWithinThrottle", landed && ms < 600, $"{ms} ms {Describe(rig.Box, p)}");
+                await Harness.Render();
+                H.Check("FitParent_ThrottleDrag_ClearedAfterFinal",
+                    IsCleared(p.Host) && p.Box is { IsTimerRunning: false }, $"timer={p.Box?.IsTimerRunning} {DescribeTransform(p.Host)}");
+
+                await PumpFor(400);
+                Resize(rig.Box, 420 + 20 * steps, 300);
+                await Harness.Render();
+                H.Check("FitParent_ThrottleDrag_WindowClosedAfterSettle",
+                    p.Box is { IsTimerRunning: true } && HasTransient(p.Host) && ProbeIs(rig.Box, 400 + 20 * steps, 300),
+                    $"timer={p.Box?.IsTimerRunning} {DescribeTransform(p.Host)} {Describe(rig.Box, p)}");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+
+    /// <summary>
+    /// The throttle window re-opens once a rebuild has finished, not when it was requested. Tick
+    /// queues 700×500, the resize continues to 800×550, and the 700×500 rebuild blocks for 300 ms,
+    /// longer than the 100 ms throttle: in <c>render</c>, in the content's mount (which runs after
+    /// FitParent's effect, in the same work item), or in its layout (a SizeChanged handler, which runs
+    /// in WinUI's layout pass after the render work item). After it the content stays scaled, and
+    /// 800×550 is rebuilt about one throttle later: not straight away (a window counted from the
+    /// request, the effect or the end of the render work item has already run out), and not after
+    /// the 2 s debounce (the positive control that the throttle drove it).
+    /// </summary>
+    internal sealed class ThrottleWindowOpensWhenRebuildFinishes(Harness h, string label) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var id = $"FitParent_ThrottleLands{label}";
+            var p = new Probe();
+            var opts = p.Options(TimeSpan.FromSeconds(2), throttle: TimeSpan.FromMilliseconds(100));
+            var clock = Stopwatch.StartNew();
+            long slowEndMs = -1, nextStartMs = -1;
+            void Slow()
+            {
+                Thread.Sleep(300);
+                slowEndMs = clock.ElapsedMilliseconds;
+            }
+            var render = p.Render((w, hh) =>
+            {
+                if (Near(w, 700))
+                {
+                    switch (label)
+                    {
+                        case "Render":
+                            Slow();
+                            return ProbeCanvas(w, hh);
+                        case "Mount":
+                            // A fresh key remounts the probe, so OnMount runs during this rebuild's reconcile.
+                            return ProbeCanvas(w, hh).WithKey("slow").OnMount(_ => Slow());
+                        default:
+                            return ProbeCanvas(w, hh).WithKey("slow").OnSizeChanged((_, _) => { if (slowEndMs < 0) Slow(); });
+                    }
+                }
+                if (Near(w, 800))
+                    nextStartMs = clock.ElapsedMilliseconds;
+                return ProbeCanvas(w, hh);
+            });
+            var rig = Mount(H, _ => FitParent(render, opts));
+            try
+            {
+                H.Check($"{id}_InitialCommit", await CommitAt(rig, p, 400, 300), Describe(rig.Box, p));
+                var box = p.Box!;
+
+                box.InvokeSizeChangedForTest(700, 500);
+                box.InvokeTickForTest();
+                box.InvokeSizeChangedForTest(800, 550);
+                var slowLanded = await Harness.WaitFor(() => box.Committed == (700, 500) && slowEndMs >= 0, 60, PerPassMs);
+                var scaled = HasTransient(p.Host) && box.IsTimerRunning;
+                H.Check($"{id}_SlowRebuildLanded", slowLanded, Describe(rig.Box, p));
+                H.Check($"{id}_TransientAndTimerAfterSlowRebuild", scaled,
+                    $"timer={box.IsTimerRunning} {DescribeTransform(p.Host)}");
+
+                var landed = await Harness.WaitFor(() => box.Committed == (800, 550) && nextStartMs >= 0, 100, PerPassMs);
+                var gap = nextStartMs - slowEndMs;
+                Console.WriteLine($"# {id}: next rebuild {gap} ms after the slow one ended (throttle 100 ms)");
+                H.Check($"{id}_PositiveControl_BeforeDebounce", landed && gap < 1000, $"gap={gap} ms {Describe(rig.Box, p)}");
+                H.Check($"{id}_WaitsAFullWindow", gap >= 70, $"gap={gap} ms");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+
+    /// <summary>
+    /// A rebuild that catches up with the pending size still holds the next window until it has been
+    /// laid out. 700×500 commits with nothing else pending, and its content's mount reports 800×550
+    /// and then blocks for 300 ms. 800×550 is rebuilt about one 100 ms throttle after that work, not
+    /// straight away (a window opened during the mount has already run out), and not after the 2 s
+    /// debounce (the positive control).
+    /// </summary>
+    internal sealed class ThrottleWindowWaitsForCaughtUpRebuild(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var p = new Probe();
+            var opts = p.Options(TimeSpan.FromSeconds(2), throttle: TimeSpan.FromMilliseconds(100));
+            var clock = Stopwatch.StartNew();
+            long slowEndMs = -1, nextStartMs = -1;
+            var render = p.Render((w, hh) =>
+            {
+                if (Near(w, 700))
+                {
+                    return ProbeCanvas(w, hh).WithKey("slow").OnMount(_ =>
+                    {
+                        p.Box!.InvokeSizeChangedForTest(800, 550);
+                        Thread.Sleep(300);
+                        slowEndMs = clock.ElapsedMilliseconds;
+                    });
+                }
+                if (Near(w, 800))
+                    nextStartMs = clock.ElapsedMilliseconds;
+                return ProbeCanvas(w, hh);
+            });
+            var rig = Mount(H, _ => FitParent(render, opts));
+            try
+            {
+                H.Check("FitParent_ThrottleCaughtUp_InitialCommit", await CommitAt(rig, p, 400, 300), Describe(rig.Box, p));
+                var box = p.Box!;
+
+                box.InvokeSizeChangedForTest(700, 500);
+                box.InvokeTickForTest();
+                var landed = await Harness.WaitFor(() => box.Committed == (800, 550) && nextStartMs >= 0, 100, PerPassMs);
+                var gap = nextStartMs - slowEndMs;
+                Console.WriteLine($"# FitParent_ThrottleCaughtUp: next rebuild {gap} ms after the slow mount ended (throttle 100 ms)");
+                H.Check("FitParent_ThrottleCaughtUp_PositiveControl_BeforeDebounce",
+                    landed && slowEndMs >= 0 && gap < 1000, $"gap={gap} ms {Describe(rig.Box, p)}");
+                H.Check("FitParent_ThrottleCaughtUp_WaitsAFullWindow", gap >= 70, $"gap={gap} ms");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+
+    /// <summary>
+    /// A size change that arrives after the throttle window has run out, with the timer unable to
+    /// tick in between (the UI thread is blocked), commits at once: 800×550 lands within a couple of
+    /// passes, as the only rebuild (no 700×500 render in between), and keeps the transient until it
+    /// lands.
+    /// </summary>
+    internal sealed class ThrottleExpiredStepCommitsNow(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var p = new Probe();
+            var opts = p.Options(TimeSpan.FromSeconds(2), throttle: TimeSpan.FromMilliseconds(100));
+            bool? transientDuringRebuild = null;
+            var render = p.Render((w, hh) =>
+            {
+                if (Near(w, 800))
+                    transientDuringRebuild = HasTransient(p.Host);
+                return ProbeCanvas(w, hh);
+            });
+            var rig = Mount(H, _ => FitParent(render, opts));
+            try
+            {
+                H.Check("FitParent_ThrottleExpired_InitialCommit", await CommitAt(rig, p, 400, 300), Describe(rig.Box, p));
+                var box = p.Box!;
+                int before = p.Renders;
+
+                box.InvokeSizeChangedForTest(700, 500);
+                H.Check("FitParent_ThrottleExpired_PositiveControl_FirstStepPending",
+                    box.IsTimerRunning && box.Committed == (400, 300), Describe(rig.Box, p));
+                Thread.Sleep(150);
+                box.InvokeSizeChangedForTest(800, 550);
+                var timerStopped = !box.IsTimerRunning;
+                var landed = await Harness.WaitFor(() => box.Committed == (800, 550), 3, PerPassMs);
+                var tail = p.Sizes.Skip(before).ToList();
+                var desc = $"tail=[{string.Join(",", tail.Select(s => Name(s.W, s.H)))}] {Describe(rig.Box, p)}";
+                H.Check("FitParent_ThrottleExpired_CommitsAtOnce", landed && timerStopped, $"timerStopped={timerStopped} {desc}");
+                H.Check("FitParent_ThrottleExpired_OnlyTheLatestSize", tail.SequenceEqual([(800.0, 550.0)]), desc);
+                H.Check("FitParent_ThrottleExpired_TransientUntilRebuild", transientDuringRebuild == true,
+                    $"transientDuringRebuild={transientDuringRebuild}");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+    /// <summary>
+    /// An options-only render that turns Throttle on part-way through a pending resize takes effect
+    /// at once: with a 2 s debounce, a resize 500 ms old commits within a few passes of switching a
+    /// 100 ms throttle on (its window opened with the resize), not at the 2 s deadline.
+    /// </summary>
+    internal sealed class OptionsOnlyThrottleOnCommits(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var debounce = TimeSpan.FromSeconds(2);
+            var p = new Probe();
+            var current = p.Options(debounce);
+            var render = p.Render();
+            var rig = Mount(H, _ => FitParent(render, current));
+            try
+            {
+                H.Check("FitParent_OptionsThrottle_InitialCommit", await CommitAt(rig, p, 400, 300), Describe(rig.Box, p));
+                var box = p.Box!;
+
+                Resize(rig.Box, 600, 450);
+                await PumpFor(500);
+                H.Check("FitParent_OptionsThrottle_PositiveControl_StillPending",
+                    box.IsTimerRunning && ProbeIs(rig.Box, 400, 300), Describe(rig.Box, p));
+
+                var sw = Stopwatch.StartNew();
+                current = p.Options(debounce, throttle: TimeSpan.FromMilliseconds(100));
+                rig.Host.RequestRender();
+                var landed = await Harness.WaitFor(() => ProbeIs(rig.Box, 600, 450), 100, PerPassMs);
+                var ms = sw.ElapsedMilliseconds;
+                Console.WriteLine($"# FitParent_OptionsThrottle: commit {ms} ms after Throttle was switched on");
+                H.Check("FitParent_OptionsThrottle_CommitsAtOnce", landed && ms < 700, $"{ms} ms {Describe(rig.Box, p)}");
             }
             finally { await TearDown(H, rig); }
         }

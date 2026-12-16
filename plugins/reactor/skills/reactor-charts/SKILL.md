@@ -105,11 +105,13 @@ LineChart(sales, d => d.Month, d => d.Revenue)
   `FitParent((w, h) => D3Canvas(w, h, ...))`.
 - Any `.Width`/`.Height` set on the builder is replaced by the slot size. To fix one
   axis, size the returned element instead: `.FitParent().Height(300)`.
-- Tune with `.FitParent(new FitParentOptions { Debounce = ..., ScaleDuringResize = ... })`.
-  `Debounce` is clamped to `[0, 10 s]`; `<= 0` commits immediately. By default
-  a commit requests a root render. `ScopedResize = true` lets an isolated resize
-  reuse the page. Other batched updates still render normally. Keep the debounce
-  for expensive charts because the chart itself still rebuilds.
+- Tune with `.FitParent(new FitParentOptions { Debounce = ..., Throttle = ..., ScaleDuringResize = ... })`.
+  `Debounce` is clamped to `[0, 10 s]`; `<= 0` commits immediately. To follow a
+  continuous drag, keep a positive debounce and set `Throttle = TimeSpan.FromMilliseconds(50)`
+  for about one rebuild per 50 ms (off by default).
+- By default a commit requests a root render. `ScopedResize = true` lets an isolated
+  resize reuse the page. Other batched updates still render normally. Keep the
+  debounce for expensive charts because the chart itself still rebuilds.
 - ForceGraph: `OnReady` fires once per resize commit (make it idempotent);
   the `ForceNode` list is mutated in place; a stable builder (a field or
   `UseMemo`, not an inline one inside `Memo`) re-centres free nodes, fixed
@@ -318,13 +320,15 @@ asks for one, push back with the alternative.
   Give that axis a size: `.FitParent().Height(320)`, `.Flex(grow: 1, basis: 0)`
   in a `FlexRow`/`FlexColumn`, or a Grid `*` track. Also: `.FitParent()` must
   be the last builder call — chart setters such as `.Title(...)` don't exist on
-  the `Element` it returns.
+  the `Element` it returns. `REACTOR_LAYOUT_001` flags a FitParent passed
+  directly to a `VStack`/`HStack` with no size on that axis.
 - **Axis `.Margin(l, t, r, b)` after `.FitParent()`.** On `LineChart`/`BarChart`/
   `AreaChart`, `.Margin(left, top, right, bottom)` is the chart's axis margin.
   After `.FitParent()` the call still compiles but binds to the generic layout
   `.Margin` on the wrapper `Element`: the outer margin changes and the axis
   margins silently revert to defaults. Put axis margins **before** `.FitParent()`:
-  `LineChart(...).Margin(60, 20, 20, 40).FitParent()`.
+  `LineChart(...).Margin(60, 20, 20, 40).FitParent()`. `REACTOR_CHART_001` flags it,
+  and its code fix moves the call.
 
 ## When to reach for `*View` (and when not to)
 

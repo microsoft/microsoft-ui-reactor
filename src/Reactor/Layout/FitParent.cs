@@ -14,16 +14,30 @@ namespace Microsoft.UI.Reactor;
 /// <summary>Options for <see cref="Factories.FitParent"/>.</summary>
 public sealed record FitParentOptions
 {
-    /// <summary>Shared default instance (Debounce 150 ms, ScaleDuringResize true).</summary>
+    /// <summary>Shared default instance (Debounce 150 ms, Throttle off, ScaleDuringResize true, ScopedResize false).</summary>
     public static FitParentOptions Default { get; } = new();
 
     /// <summary>
     /// Quiet period after the last size change before the content is rebuilt at the new size.
     /// Values &lt;= <see cref="TimeSpan.Zero"/> commit every usable change immediately (no
     /// transient scale). Values above 10 seconds are clamped to 10 seconds; nothing throws.
+    /// To follow a drag at a bounded cost, keep a positive debounce and set <see cref="Throttle"/>.
     /// By default each commit requests a root render. See <see cref="ScopedResize"/>.
     /// </summary>
     public TimeSpan Debounce { get; init; } = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>
+    /// Longest the content waits for a rebuild during a continuous resize. While the committed size
+    /// lags the host, the content is rebuilt at the latest size about once per
+    /// <see cref="Throttle"/>, counted from when the resize started or the previous rebuild finished,
+    /// even if the size never settles for <see cref="Debounce"/>. <see cref="TimeSpan.Zero"/> (the
+    /// default) turns it off, so a resize rebuilds only once it settles. Clamped to
+    /// <c>[0, 10 s]</c>; nothing throws. It needs a positive <see cref="Debounce"/>: with a zero
+    /// debounce every change already commits, so it is ignored. A throttle longer than the debounce
+    /// only matters for a drag that never pauses for the debounce. A 100 ms throttle allows
+    /// about ten rebuilds per second of continuous dragging, even with <see cref="ScopedResize"/>.
+    /// </summary>
+    public TimeSpan Throttle { get; init; } = TimeSpan.Zero;
 
     /// <summary>
     /// Scale the previously rendered content about its arranged centre while a resize is
@@ -68,12 +82,15 @@ public static partial class Factories
     /// so on an unsized axis (an unsized <c>VStack</c> child, including one inside a scroller, a
     /// Grid <c>Auto</c> track, a horizontal <c>StackPanel</c>) it measures 0 and stays an empty
     /// placeholder: <paramref name="render"/> is never called. Give that axis a size to fix it.
+    /// The <c>REACTOR_LAYOUT_001</c> analyzer flags a FitParent passed directly to a
+    /// <c>VStack</c> or <c>HStack</c> with no size on the stacking axis.
     /// </para>
     /// <para>
     /// The first usable size commits without a debounce (one empty placeholder frame). Later
     /// size changes scale the existing content (see <see cref="FitParentOptions.ScaleDuringResize"/>)
     /// and rebuild after <see cref="FitParentOptions.Debounce"/>, which is clamped to
-    /// <c>[0, 10 s]</c>. By default a rebuild requests a root render; see
+    /// <c>[0, 10 s]</c>. Set <see cref="FitParentOptions.Throttle"/> to also rebuild periodically
+    /// while a resize continues. By default a rebuild requests a root render; see
     /// <see cref="FitParentOptions.ScopedResize"/>. Changes of 0.5 DIP or less on both
     /// axes are ignored. Modifiers applied to the returned element (<c>.Flex</c>,
     /// <c>.Margin</c>, <c>.Width</c>, <c>.WithKey</c>, …) land on an outer wrapper, not on the
@@ -112,9 +129,10 @@ public static partial class Factories
 
         ctx.UseEffect(box.MountEffect);
         // The options are deps too: an options-only render must reconcile a pending resize (a new
-        // debounce reschedules or commits it, ScaleDuringResize = false drops the transient).
+        // debounce or throttle reschedules or commits it, ScaleDuringResize = false drops the transient).
         ctx.UseEffect(box.AfterCommitAction, committed,
-            FitParentMath.EffectiveDebounce(opts.Debounce), opts.ScaleDuringResize);
+            FitParentMath.EffectiveDebounce(opts.Debounce), FitParentMath.EffectiveThrottle(opts.Throttle),
+            opts.ScaleDuringResize);
 
         Element? child = null;
         if (FitParentMath.IsUsableSize(committed.W, committed.H) && render(committed.W, committed.H) is { } content)
@@ -166,11 +184,29 @@ internal sealed class FitParentBox
     // Environment.TickCount64 when _pending last took a usable size: the Debounce quiet period
     // counts from here.
     private long _pendingSinceMs;
+    // Throttle window: open while a resize is pending, anchored when the resize started and
+    // re-anchored once each rebuild has finished (not when it is requested, so a slow rebuild is
+    // followed by a full Throttle of idle rather than another rebuild straight away).
+    private bool _throttleOpen;
+    private long _throttleSinceMs;
+    // A rebuild landed and the window re-opens once it has been reconciled and laid out: on the
+    // host's next LayoutUpdated, which _layoutTarget is subscribed to until then. Until then only
+    // the debounce counts.
+    private bool _reopenQueued;
+    private readonly EventHandler<object> _onLayoutUpdated;
+    private FrameworkElement? _layoutTarget;
+    // Committed as of the last AfterCommit: a change means a rebuild has just landed.
+    private (double W, double H) _landed;
+    // When the armed timer is due; long.MaxValue while it is stopped. Ticks up to TimerSlackMs early
+    // count as on time.
+    private long _timerDueMs = long.MaxValue;
+    private const long TimerSlackMs = 15;
 
     internal FitParentBox()
     {
         _onTick = (_, _) => OnTick();
         _onLoaded = OnLoaded;
+        _onLayoutUpdated = OnLayoutUpdated;
         SizeChangedHandler = (_, e) => OnSizeChangedCore(e.NewSize.Width, e.NewSize.Height);
         AttachLoadedAction = AttachLoaded;
         HostUpdatedAction = OnHostUpdated;
@@ -226,7 +262,7 @@ internal sealed class FitParentBox
     internal bool IgnoreSizeChangedForTest { get; set; }
 
     /// <summary>Runs the real Tick handler body.</summary>
-    internal void InvokeTickForTest() => OnTick();
+    internal void InvokeTickForTest() => OnTick(force: true);
 
     /// <summary>Runs the real SizeChanged handler body.</summary>
     internal void InvokeSizeChangedForTest(double w, double h) => OnSizeChangedCore(w, h);
@@ -248,13 +284,29 @@ internal sealed class FitParentBox
         HandleSize(w, h);
     }
 
-    private void OnTick()
+    private void OnTick(bool force = false)
     {
         if (Disposed)
         {
             LateTickCount++;
             return;
         }
+        // A tick queued before the timer was stopped or re-armed (the UI thread was busy when it fell
+        // due) still runs, but it belongs to an older schedule: ignore it after a Stop, and re-arm
+        // for what is left of the live schedule otherwise.
+        if (!force)
+        {
+            var now = Environment.TickCount64;
+            if (_timerDueMs == long.MaxValue)
+                return;
+            if (now + TimerSlackMs < _timerDueMs)
+            {
+                if (_timer is { } live)
+                    ArmTimer(live, TimeSpan.FromMilliseconds(_timerDueMs - now));
+                return;
+            }
+        }
+        _timerDueMs = long.MaxValue;
         // A commit that landed while the timer ran may already match _pending to within jitter.
         if (FitParentMath.IsUsableSize(_pending.W, _pending.H)
             && FitParentMath.IsSignificantChange(Committed.W, Committed.H, _pending.W, _pending.H))
@@ -336,6 +388,7 @@ internal sealed class FitParentBox
             // _pending matters when a commit is already queued: otherwise AfterCommitCore would
             // see the last usable size as "the resize continued" and re-arm the timer for it.
             _pending = default;
+            CloseThrottleWindow();
             if (IsCommitted)
             {
                 StopTimer();
@@ -344,13 +397,15 @@ internal sealed class FitParentBox
             return;
         }
 
+        var now = Environment.TickCount64;
         _pending = (w, h);
-        _pendingSinceMs = Environment.TickCount64;
+        _pendingSinceMs = now;
         var significant = FitParentMath.IsSignificantChange(Committed.W, Committed.H, w, h);
         var debounce = FitParentMath.EffectiveDebounce(Options.Debounce);
 
         if (!IsCommitted || debounce == TimeSpan.Zero || EnsureTimer() is not { } timer)
         {
+            CloseThrottleWindow();
             StopTimer();
             if (significant)
                 RequestCommit((w, h));
@@ -364,16 +419,30 @@ internal sealed class FitParentBox
 
         if (!significant)
         {
+            CloseThrottleWindow();
             CancelQueuedCommit();
             StopTimer();
             ClearTransform();
             return;
         }
 
+        if (!_throttleOpen)
+        {
+            _throttleOpen = true;
+            _throttleSinceMs = now;
+        }
+        var delay = FitParentMath.NextCommitDelay(debounce, OpenThrottle(), 0, now - _throttleSinceMs);
         ApplyTransientOrClear(w, h);
-        timer.Stop();
-        timer.Interval = debounce;
-        timer.Start();
+        StopTimer();
+        if (delay == TimeSpan.Zero)
+        {
+            // The throttle window ran out while the resize continues. The transient stays until
+            // this commit's rebuild lands, which re-opens the window. A commit already queued just
+            // takes the newer size, so a fast drag costs no extra render.
+            RequestCommit((w, h));
+            return;
+        }
+        ArmTimer(timer, delay);
     }
 
     // Runs as an effect on every pass where the committed size or an option changed. Effects flush
@@ -385,19 +454,25 @@ internal sealed class FitParentBox
             return;
         if (IsCommitted)
             DetachLoaded();
+        var landed = Committed != _landed;
+        _landed = Committed;
         if (Host?.Current is null)
             return;
-        AfterCommitCore();
+        AfterCommitCore(landed);
         SyncClip();
     }
 
-    private void AfterCommitCore()
+    private void AfterCommitCore(bool landed)
     {
         if (!FitParentMath.IsSignificantChange(Committed.W, Committed.H, _pending.W, _pending.H)
             || !FitParentMath.IsUsableSize(_pending.W, _pending.H))
         {
             // The commit caught up with the pending size: a still-running debounce would only
-            // re-commit a jitter-sized change.
+            // re-commit a jitter-sized change. A size reported while this rebuild is still being
+            // reconciled or laid out opens its window only once that is done.
+            CloseThrottleWindow();
+            if (landed)
+                QueueReopen();
             StopTimer();
             ClearTransform();
             return;
@@ -405,15 +480,26 @@ internal sealed class FitParentBox
 
         // The resize continued while the commit render was queued, or only the options changed
         // while a resize is pending. Debounce is a quiet period after the last size change, so the
-        // timer gets only what is left of it, never a fresh full period.
+        // timer gets only what is left of it, never a fresh full period. A rebuild that has just
+        // landed re-opens the throttle window once its work item is done; an options-only pass keeps
+        // the current window.
+        var now = Environment.TickCount64;
+        if (landed || !_throttleOpen)
+        {
+            _throttleOpen = true;
+            _throttleSinceMs = now;
+            if (landed)
+                QueueReopen();
+        }
         var debounce = FitParentMath.EffectiveDebounce(Options.Debounce);
-        var remaining = FitParentMath.RemainingDebounce(debounce, Environment.TickCount64 - _pendingSinceMs);
+        var remaining = FitParentMath.NextCommitDelay(
+            debounce, OpenThrottle(), now - _pendingSinceMs, now - _throttleSinceMs);
         if (remaining == TimeSpan.Zero || EnsureTimer() is not { } timer)
         {
             // The pending size commits now, but its rebuild renders in a later pass. With a positive
-            // debounce (the quiet period ran out while this commit rendered) keep the content scaled
-            // to the pending size until then; that commit's own AfterCommit clears it. A zero
-            // debounce never scales.
+            // debounce (the quiet period or the throttle window ran out while this commit rendered)
+            // keep the content scaled to the pending size until then; that commit's own AfterCommit
+            // clears it. A zero debounce never scales.
             StopTimer();
             if (debounce > TimeSpan.Zero)
                 ApplyTransientOrClear(_pending.W, _pending.H);
@@ -423,9 +509,7 @@ internal sealed class FitParentBox
             return;
         }
         ApplyTransientOrClear(_pending.W, _pending.H);
-        timer.Stop();
-        timer.Interval = remaining;
-        timer.Start();
+        ArmTimer(timer, remaining);
     }
 
     private void RequestCommit((double W, double H) size)
@@ -440,6 +524,71 @@ internal sealed class FitParentBox
         t_committing = context;
         try { set?.Invoke(size); }
         finally { t_committing = previous; }
+    }
+
+    // The effective throttle while the window is open; zero while a landed rebuild's re-open is
+    // still queued, so only the debounce can fire before it.
+    private TimeSpan OpenThrottle() =>
+        _reopenQueued ? TimeSpan.Zero : FitParentMath.EffectiveThrottle(Options.Throttle);
+
+    private void CloseThrottleWindow()
+    {
+        _throttleOpen = false;
+        _reopenQueued = false;
+        DetachLayoutUpdated();
+    }
+
+    // AfterCommit runs before the child is reconciled, and WinUI lays it out after the render work
+    // item returns. A window counted from here would not include either cost, so a rebuild that
+    // takes longer than Throttle would be followed by another straight away. LayoutUpdated is raised
+    // once that layout pass is done. Like Loaded, at most one handler per box is attached, it removes
+    // itself when it fires, and closing the window or Dispose removes it.
+    private void QueueReopen()
+    {
+        if (_reopenQueued || FitParentMath.EffectiveThrottle(Options.Throttle) == TimeSpan.Zero
+            || Host?.Current is not { } host)
+            return;
+        DetachLayoutUpdated();
+        host.LayoutUpdated += _onLayoutUpdated;
+        _layoutTarget = host;
+        _reopenQueued = true;
+    }
+
+    private void DetachLayoutUpdated()
+    {
+        if (_layoutTarget is { } target)
+        {
+            target.LayoutUpdated -= _onLayoutUpdated;
+            _layoutTarget = null;
+        }
+    }
+
+    private void OnLayoutUpdated(object? sender, object e)
+    {
+        DetachLayoutUpdated();
+        ReopenThrottleWindow();
+    }
+
+    private void ReopenThrottleWindow()
+    {
+        if (Disposed || !_reopenQueued)
+            return;
+        _reopenQueued = false;
+        // Only a resize still waiting on the timer needs the window; anything else has closed it or
+        // already requested the next commit.
+        if (!_throttleOpen || _timer is not { IsRunning: true } timer)
+            return;
+        var now = Environment.TickCount64;
+        _throttleSinceMs = now;
+        var delay = FitParentMath.NextCommitDelay(
+            FitParentMath.EffectiveDebounce(Options.Debounce), OpenThrottle(), now - _pendingSinceMs, 0);
+        if (delay == TimeSpan.Zero)
+        {
+            StopTimer();
+            RequestCommit(_pending);
+            return;
+        }
+        ArmTimer(timer, delay);
     }
 
     // The host is back at the committed size while a commit for another size is still queued:
@@ -466,7 +615,19 @@ internal sealed class FitParentBox
         return timer;
     }
 
-    private void StopTimer() => _timer?.Stop();
+    private void StopTimer()
+    {
+        _timer?.Stop();
+        _timerDueMs = long.MaxValue;
+    }
+
+    private void ArmTimer(DispatcherQueueTimer timer, TimeSpan interval)
+    {
+        timer.Stop();
+        timer.Interval = interval;
+        _timerDueMs = Environment.TickCount64 + (long)interval.TotalMilliseconds;
+        timer.Start();
+    }
 
     private void ApplyTransientOrClear(double w, double h)
     {
@@ -532,9 +693,10 @@ internal sealed class FitParentBox
         }
     }
 
-    // Touches only the timer and this box's own Loaded delegate: the host may already have been
-    // returned to the pool and re-rented, so no other host state is written here. The transient
-    // RenderTransform and the stale-content Clip are both cleared by ElementPool.CleanElement.
+    // Touches only the timer and this box's own Loaded and LayoutUpdated delegates: the host may
+    // already have been returned to the pool and re-rented, so no other host state is written here.
+    // The transient RenderTransform and the stale-content Clip are both cleared by
+    // ElementPool.CleanElement.
     private void Dispose()
     {
         if (Disposed)
@@ -547,5 +709,6 @@ internal sealed class FitParentBox
             _timer = null;
         }
         DetachLoaded();
+        DetachLayoutUpdated();
     }
 }

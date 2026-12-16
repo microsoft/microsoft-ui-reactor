@@ -253,7 +253,9 @@ itself from its content. Placed directly inside a `ScrollView` (or
 track — it measures 0 on that axis and stays
 an empty placeholder: `render` is never called. There is no loop and no
 exception; the content is simply absent. Fix it by giving that axis a
-size: `FitParent(...).Height(240)`, Flex grow, or a Grid `*` track.
+size: `FitParent(...).Height(240)`, Flex grow, or a Grid `*` track. The
+[`REACTOR_LAYOUT_001`](analyzers.md#reactor_layout_001) analyzer flags a
+FitParent passed directly to a `VStack` or `HStack` with no size on that axis.
 
 **Modifiers land on the wrapper, not on the content.** FitParent renders
 two nested `Border`s. Modifiers you chain on the returned element
@@ -281,6 +283,7 @@ with the content instead.
 | Option | Default | Effect |
 |--------|---------|--------|
 | `Debounce` | 150 ms | Quiet period after the last size change before the rebuild. Clamped to `[0, 10 s]` (values above 10 s become 10 s; nothing throws). `<= TimeSpan.Zero` commits every usable change immediately, with no transient scale. |
+| `Throttle` | `TimeSpan.Zero` (off) | Also rebuild during a continuous resize, about once per `Throttle`, counted from when the resize started or the previous rebuild finished. The content is scaled in between, and the latest size lands within one window of the drag stopping. Clamped to `[0, 10 s]`. It needs a positive `Debounce` (a zero debounce already commits every change, so it is ignored); a throttle longer than the debounce only matters for a drag that never pauses for the debounce. |
 | `ScaleDuringResize` | `true` | Scale the previous content about its centre while a rebuild is pending. `false` shows the old content unscaled, clipped to the host, until the commit. |
 | `ScopedResize` | `false` | Allow a resize to reuse the surrounding page instead of rendering it again. |
 
@@ -295,6 +298,10 @@ tree down to the FitParent and rebuild its content. A normal state update,
 another FitParent committing in the same batch, or a resource refresh still
 requests a normal page render. Keep the debounce for expensive charts:
 scoping avoids rebuilding the page, not the chart itself.
+
+To follow a continuous drag, keep a positive `Debounce` and set `Throttle`
+to, for example, 50 ms. This limits how often the chart rebuilds, whether
+or not you enable `ScopedResize`.
 
 ### When to use Viewbox instead
 
@@ -501,8 +508,9 @@ A `VStack` measures its children with **infinite** height and arranges
 them at their desired height, so FitParent gets no height to fit — even
 when the `VStack` itself sits in a `ScrollView`. It does not loop or throw: it
 measures 0 on that axis, stays an empty placeholder, and never calls
-`render`, so the content silently disappears. There is no debug warning
-for this case. Give the unsized axis a size:
+`render`, so the content silently disappears. There is no runtime warning
+for this case, but the [`REACTOR_LAYOUT_001`](analyzers.md#reactor_layout_001)
+analyzer flags a FitParent passed directly to the stack. Give the unsized axis a size:
 
 ```csharp snippet="layout/fit-parent-scrollview-do"
 ```

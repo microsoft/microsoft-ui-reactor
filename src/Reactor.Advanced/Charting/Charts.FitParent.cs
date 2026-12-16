@@ -41,7 +41,8 @@ public static partial class Charts
     /// Set axis margins with <see cref="ChartElement{T}.Margin(double, double, double, double)"/>
     /// <b>before</b> calling this. Chained after it, <c>.Margin(l, t, r, b)</c> still compiles
     /// but binds to the generic layout margin on the returned wrapper, so the axis margins
-    /// silently revert to their defaults.
+    /// silently revert to their defaults. The <c>REACTOR_CHART_001</c> analyzer flags this,
+    /// and its code fix moves the call before <c>.FitParent()</c>.
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="chart"/> is null.</exception>
