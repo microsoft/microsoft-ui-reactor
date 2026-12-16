@@ -767,6 +767,17 @@ Conventions for contributors:
   `--devtools run`, instead of a `MissingMethodException`. The version check moved from
   the package into `Microsoft.UI.Reactor`, because an older package can fail before its own check runs.
 
+- **The source-map generator no longer slows down builds of projects that declare
+  `[GenerateReactorWrapper]` records (spec 010).** In such a project it checks that every DSL call
+  inside a lambda binds the same once the wrappers' generated code exists. That check walked the
+  same code again for every reference to an implicitly typed lambda parameter, because the
+  parameters of two lambdas passed to one call (`LineChart(data, d => d.X, d => d.Y)`) lead back
+  into each other and those answers were never cached. It also scanned every wrapper record for
+  every simple name. In the selftest host, which declares the Toolkit sample's wrappers, the
+  generator went from about 320 seconds per compile to about 35. A call that the repeated walk
+  gave up on at its depth bound, such as the second of two chained `TextBlock` tick views, is now
+  stamped like the first one.
+
 - **User text in any script survives Reactor's text paths, and search and sort follow the user's
   culture (Global Readiness, GB18030).**
   - `InputFormatter.MaxLength` no longer cuts a surrogate pair (emoji, CJK Extension B-G and other
