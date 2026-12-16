@@ -2,7 +2,7 @@
 #                               OneBranch Pipelines                             #
 # Official OneBranch pipeline for Microsoft.UI.Reactor (CrossPlat, docked).      #
 # Produces framework NuGet packages (Microsoft.UI.Reactor,                      #
-# Microsoft.UI.Reactor.Advanced, Microsoft.UI.Reactor.Devtools + Templates),    #
+# Microsoft.UI.Reactor.Advanced, Microsoft.UI.Reactor.Devtools),                #
 # the reactor skill kit (mur x64 + arm64) and the Visual Studio extension VSIX. #
 # Official builds run network-restricted: NuGet restore resolves from            #
 # build/pipelines/nuget.internal.config (a pre-seeded internal package feed).     #
@@ -182,6 +182,11 @@ extends:
           ob_sdl_binskim_enabled: true
           ob_sdl_binskim_break: true
           VsixPackageVersion: $[ dependencies.main.outputs['resolveVersion.PackageVersion'] ]
+          # Same symbol publishing as `main`, for the Reactor.VsExtension.pdb the template stages
+          # under out\symbols, so MSRC can debug the shipped extension assembly.
+          ${{ if or(startsWith(variables['Build.SourceBranch'], 'refs/tags/v'), eq(variables['Build.Reason'], 'Manual')) }}:
+            ob_symbolsPublishing_enabled: true
+            ob_symbolsPublishing_indexSources: false
         steps:
           - template: /build/pipelines/templates/reactor-vsix-steps.yml@self
             parameters:
@@ -190,7 +195,7 @@ extends:
               nugetConfig: '$(NuGetConfig)'
               version: '$(VsixPackageVersion)'
               sign: true
-              runTests: false # the CI pipeline runs the VSIX tests on every PR
+              runTests: false # GitHub's ci.yml runs the VSIX tests on every PR
 
     # ───────────────────────────────────────────────────────────────────────────────────
     # Publish stage — OneBranch "Deploy Box Products" (NonAzure) release pathway.

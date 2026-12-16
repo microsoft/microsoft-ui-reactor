@@ -69,13 +69,14 @@ steps:
         Configuration = '${{ parameters.configuration }}'
         NuGetConfig   = '${{ parameters.nugetConfig }}'
       }
-      $version = '${{ parameters.version }}'
+      $version = $env:VSIX_PACKAGE_VERSION
       if (-not [string]::IsNullOrWhiteSpace($version)) { $arguments.Version = $version.Trim() }
       & "$(Build.SourcesDirectory)\src\vs-reactor\Build-Vsix.ps1" @arguments
       if ($LASTEXITCODE -ne 0) { throw "Build-Vsix.ps1 failed (exit $LASTEXITCODE)." }
     displayName: 'Build VSIX (desktop MSBuild)'
     env:
       ReactorVsixInertMode: 'false'
+      VSIX_PACKAGE_VERSION: ${{ parameters.version }}
 
   # The structural VSIX that `dotnet build` makes has no compiled command table and no
   # manifest.json/catalog.json, so this fails if the desktop VSSDK targets didn't run. It also
@@ -86,7 +87,7 @@ steps:
       $bin = "$(Build.SourcesDirectory)\src\vs-reactor\Reactor.VsExtension\bin\${{ parameters.configuration }}"
       $vsix = Join-Path $bin 'Reactor.VsExtension.vsix'
       $dll = Join-Path $bin 'Reactor.VsExtension.dll'
-      $version = '${{ parameters.version }}'.Trim()
+      $version = "$env:VSIX_PACKAGE_VERSION".Trim()
       # A signed VSIX is a release asset, so it must carry the release version. An empty value
       # here means the version handoff from the job that resolved it broke.
       if ('${{ parameters.sign }}' -eq 'True' -and -not $version) { throw 'A signed VSIX build needs the version parameter.' }
@@ -137,7 +138,18 @@ steps:
       New-Item -ItemType Directory -Force -Path $out | Out-Null
       Copy-Item $vsix (Join-Path $out 'Reactor.VsExtension.vsix') -Force
       Write-Host "Staged $vsix to $out"
+
+      # Signed builds ship Reactor.VsExtension.dll, so stage its PDB where OneBranch symbol
+      # publishing (ob_symbolsPublishing_enabled on the job) picks it up for symweb.
+      if ('${{ parameters.sign }}' -eq 'True') {
+        $symbols = "${{ parameters.outputDirectory }}\symbols\Reactor.VsExtension"
+        New-Item -ItemType Directory -Force -Path $symbols | Out-Null
+        Copy-Item (Join-Path $bin 'Reactor.VsExtension.pdb') $symbols -Force
+        Write-Host "Staged Reactor.VsExtension.pdb to $symbols"
+      }
     displayName: 'Check and stage VSIX'
+    env:
+      VSIX_PACKAGE_VERSION: ${{ parameters.version }}
 
   - ${{ if eq(parameters.sign, true) }}:
     # The VSIX holds a copy of this exact file (checked above), so sign it here and then
@@ -167,24 +179,19 @@ steps:
         Write-Host "Replaced Reactor.VsExtension.dll in $vsix with the signed build."
       displayName: 'Put signed assembly into VSIX'
 
+    # Everything shipped in this VSIX must be Microsoft's: the assembly signed above, and the DLLs
+    # from NuGet packages, which are already Microsoft-signed. Same check tools/Publish-GitHubRelease.ps1
+    # runs before attaching the VSIX.
     - pwsh: |
         $ErrorActionPreference = 'Stop'
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $vsix = "${{ parameters.outputDirectory }}\vsix\Reactor.VsExtension.vsix"
-        $extract = Join-Path "$(Agent.TempDirectory)" 'vsix-signature-check'
-        Remove-Item -Recurse -Force $extract -ErrorAction SilentlyContinue
-        [System.IO.Compression.ZipFile]::ExtractToDirectory($vsix, $extract)
-        $dlls = @(Get-ChildItem $extract -Recurse -Filter *.dll -File)
-        if (-not ($dlls | Where-Object Name -eq 'Reactor.VsExtension.dll')) { throw "$vsix has no Reactor.VsExtension.dll." }
         . "$(Build.SourcesDirectory)\tools\SignatureChecks.ps1"
-        # Valid alone accepts any trusted publisher; everything shipped in this VSIX must be Microsoft's.
-        $unsigned = @($dlls | ForEach-Object { Get-AuthenticodeSignature $_.FullName } |
-          Where-Object { $_.Status -ne 'Valid' -or -not (Test-MicrosoftOrganization $_.SignerCertificate.SubjectName) })
-        Remove-Item -Recurse -Force $extract
-        if ($unsigned.Count -gt 0) {
-          throw "Assemblies in $vsix without a valid Microsoft Authenticode signature:`n$(($unsigned | ForEach-Object { "$(Split-Path $_.Path -Leaf): $($_.Status) $($_.SignerCertificate.Subject)" }) -join "`n")"
-        }
-        Write-Host "All $($dlls.Count) assemblies in $vsix have a valid Microsoft Authenticode signature."
+        $vsix = "${{ parameters.outputDirectory }}\vsix\Reactor.VsExtension.vsix"
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($vsix)
+        try { $hasDll = [bool]$zip.GetEntry('Reactor.VsExtension.dll') } finally { $zip.Dispose() }
+        if (-not $hasDll) { throw "$vsix has no Reactor.VsExtension.dll." }
+        $count = Assert-SignedContents $vsix "$(Agent.TempDirectory)"
+        Write-Host "All $count assemblies in $vsix have a valid Microsoft Authenticode signature."
       displayName: 'Check VSIX assemblies are signed'
 
     # VSIX (OPC) package signing: ESRP key code CP-233016, OpcSign with a SHA-256 digest, then

@@ -1,18 +1,19 @@
-#Requires -Version 7.0
+#Requires -Version 7.4
 <#
 .SYNOPSIS
-    Creates the GitHub release for a Reactor version from the signed OneBranch build.
+    Creates the draft GitHub release for a Reactor version from the signed OneBranch build.
 
 .DESCRIPTION
     GitHub releases carry only files the OneBranch Official pipeline (definition 1181 in
     github-private/microsoft) built and signed. The pipeline can't create the release itself:
     the microsoft org caps the personal access tokens a GitHub service connection would need at
     8 days. So a maintainer runs this script with their own `az` and `gh` logins after that
-    pipeline's run for the tag has succeeded (nuget.org publish included).
+    pipeline's run for the tag has succeeded, nuget.org publish included.
 
     The script:
-      1. Finds the succeeded Official run for the tag (or takes -BuildId) and checks it was built
-         from the tag's commit.
+      1. Finds the succeeded Official run for the tag (or takes -BuildId). It checks the run was
+         built from the tag's commit, with the version parameter left as 'auto', and that its
+         Production_PublishNuGet stage succeeded, so nothing is released before nuget.org has it.
       2. Downloads its drop_build_main and drop_build_vsix artifacts.
       3. Picks the release assets: the three .nupkg files, reactor-skill-kit-<version>.zip and
          Reactor.VsExtension.vsix.
@@ -20,11 +21,12 @@
       4. Verifies each asset is Microsoft-signed: the NuGet author signature on every .nupkg,
          Authenticode on every .dll/.exe inside the packages, the kit and the VSIX and on the
          kit's PowerShell scripts, and the VSIX's OPC package signature (covers every part,
-         Microsoft signer, trusted code-signing chain). A signer is Microsoft only when its certificate's
-         organization is exactly "Microsoft Corporation" (tools/SignatureChecks.ps1). Any
-         unsigned or non-Microsoft file stops the script.
+         Microsoft signer, trusted code-signing chain). A signer is Microsoft only when its
+         certificate's organization is exactly "Microsoft Corporation" (tools/SignatureChecks.ps1).
+         Any unsigned or non-Microsoft file stops the script.
       5. Creates a DRAFT GitHub release with those files and the notes from
-         tools/release-notes.template.md. Review it, then publish it (or pass -Publish).
+         tools/release-notes.template.md. It never publishes: the release owner reviews the
+         draft and publishes it with `gh release edit <tag> --draft=false`.
 
     Run with -WhatIf to do steps 1-4 without creating anything.
 
@@ -33,10 +35,23 @@
 
 .PARAMETER BuildId
     The Official pipeline run to take the files from. Defaults to the latest succeeded run for
-    the tag.
+    the tag. The same checks apply either way.
 
-.PARAMETER Publish
-    Publish the release instead of leaving it as a draft.
+.PARAMETER Repository
+    The GitHub repository to create the release in.
+
+.PARAMETER Organization
+    The Azure DevOps organization of the Official pipeline.
+
+.PARAMETER Project
+    The Azure DevOps project of the Official pipeline.
+
+.PARAMETER DefinitionId
+    The Official pipeline's definition id.
+
+.PARAMETER WorkDirectory
+    Parent folder for this run's downloads. Each run makes its own subfolder and deletes only
+    that, after creating the release. Defaults to the temp folder.
 
 .EXAMPLE
     pwsh tools/Publish-GitHubRelease.ps1 -Tag v0.1.0-preview.19 -WhatIf
@@ -52,13 +67,11 @@ param(
 
     [int] $BuildId,
 
-    [switch] $Publish,
-
     [string] $Repository = 'microsoft/microsoft-ui-reactor',
     [string] $Organization = 'github-private',
     [string] $Project = 'microsoft',
     [int] $DefinitionId = 1181,
-    [string] $WorkDirectory = (Join-Path ([System.IO.Path]::GetTempPath()) "reactor-release-$Tag")
+    [string] $WorkDirectory = [System.IO.Path]::GetTempPath()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,6 +79,7 @@ Set-StrictMode -Version Latest
 
 $version = $Tag.Substring(1)
 $packageIds = 'Microsoft.UI.Reactor', 'Microsoft.UI.Reactor.Advanced', 'Microsoft.UI.Reactor.Devtools'
+$publishStage = 'Production_PublishNuGet'
 . (Join-Path $PSScriptRoot 'SignatureChecks.ps1')
 
 function Assert-Tool([string] $name, [string] $hint) {
@@ -95,15 +109,38 @@ function Get-OfficialBuild($headers) {
         $query = "definitions=$DefinitionId&branchName=refs/tags/$Tag&statusFilter=completed&resultFilter=succeeded&queryOrder=finishTimeDescending&`$top=1&api-version=7.1"
         $build = (Invoke-RestMethod -Headers $headers "$($base)?$query").value | Select-Object -First 1
         if (-not $build) {
-            throw "No succeeded run of pipeline $DefinitionId for refs/tags/$Tag. Wait for the Official run (including Production_PublishNuGet) to succeed, or pass -BuildId."
+            throw "No succeeded run of pipeline $DefinitionId for refs/tags/$Tag. Wait for the Official run (including $publishStage) to succeed, or pass -BuildId."
         }
     }
+    Assert-OfficialBuild $build
+    $timeline = Invoke-RestMethod -Headers $headers "$base/$($build.id)/timeline?api-version=7.1"
+    Assert-PublishStageSucceeded $build $timeline
+    $build
+}
+
+# What makes a run releasable, apart from its commit. Separate from the REST calls so tests can
+# feed it recorded build records.
+function Assert-OfficialBuild($build) {
     if ($build.definition.id -ne $DefinitionId) { throw "Build $($build.id) is from pipeline $($build.definition.id), not the Official pipeline $DefinitionId." }
     if ($build.sourceBranch -ne "refs/tags/$Tag") { throw "Build $($build.id) ran on $($build.sourceBranch), not refs/tags/$Tag." }
     if ($build.status -ne 'completed' -or $build.result -ne 'succeeded') {
         throw "Build $($build.id) is $($build.status)/$($build.result). Only a succeeded Official run may be released."
     }
-    $build
+    # A queued run can override the version; a tag build must leave it as 'auto' so the packages
+    # carry the tag's version (the build's own guard checks this too).
+    $parameters = $build.PSObject.Properties['templateParameters']
+    $requested = if ($parameters -and $parameters.Value -and $parameters.Value.PSObject.Properties['version']) { "$($parameters.Value.version)".Trim() } else { '' }
+    if ($requested -and $requested -ne 'auto' -and $requested -ne $version) {
+        throw "Build $($build.id) was queued with version '$requested', not 'auto' or $version."
+    }
+}
+
+function Assert-PublishStageSucceeded($build, $timeline) {
+    $stage = @($timeline.records | Where-Object { $_.type -eq 'Stage' -and $_.identifier -eq $publishStage })
+    if ($stage.Count -ne 1) { throw "Build $($build.id) has no $publishStage stage, so nothing from it reached nuget.org." }
+    if ($stage[0].state -ne 'completed' -or $stage[0].result -ne 'succeeded') {
+        throw "Build $($build.id)'s $publishStage stage is $($stage[0].state)/$($stage[0].result). Release only after it succeeds."
+    }
 }
 
 function Get-TagCommit {
@@ -121,7 +158,8 @@ function Save-BuildArtifact($headers, $build, [string] $name, [string] $destinat
     $artifact = Invoke-RestMethod -Headers $headers $uri -SkipHttpErrorCheck -StatusCodeVariable status
     if ($status -ge 400 -and $status -ne 404) { throw "Reading the '$name' artifact of build $($build.id) failed (HTTP $status)." }
     if ($status -eq 404 -or -not $artifact.resource.downloadUrl) { throw "Build $($build.id) has no '$name' artifact." }
-    $zip = Join-Path $WorkDirectory "$name.zip"
+    $zip = Join-Path $destination "$name.zip"
+    New-Item -ItemType Directory -Force -Path $destination | Out-Null
     Write-Host "Downloading $name from build $($build.id)..."
     Invoke-WebRequest -Headers $headers -Uri $artifact.resource.downloadUrl -OutFile $zip
     Expand-Archive -Path $zip -DestinationPath $destination -Force
@@ -129,34 +167,6 @@ function Save-BuildArtifact($headers, $build, [string] $name, [string] $destinat
     $root = Join-Path $destination $name
     if (-not (Test-Path $root)) { throw "The '$name' artifact didn't extract to $root." }
     $root
-}
-
-function Assert-MicrosoftAuthenticode([string] $path, [string] $label) {
-    $signature = Get-AuthenticodeSignature -LiteralPath $path
-    if ($signature.Status -ne 'Valid') { throw "$label is not validly Authenticode-signed ($($signature.Status))." }
-    if (-not (Test-MicrosoftOrganization $signature.SignerCertificate.SubjectName)) {
-        throw "$label is signed by '$($signature.SignerCertificate.Subject)', not Microsoft."
-    }
-}
-
-# Checks every .dll/.exe inside a zip-based package (and its .ps1 files when -Scripts is set).
-function Assert-SignedContents([string] $archive, [switch] $Scripts) {
-    $extract = Join-Path $WorkDirectory ('check-' + [System.IO.Path]::GetFileNameWithoutExtension($archive))
-    if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
-    New-Item -ItemType Directory -Path $extract | Out-Null
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $extract)
-    $pattern = if ($Scripts) { '\.(dll|exe|ps1|psm1)$' } else { '\.(dll|exe)$' }
-    # RID-specific native files under runtimes/ come from third-party packages and aren't re-signed.
-    $files = @(Get-ChildItem $extract -Recurse -File | Where-Object {
-        $_.Name -match $pattern -and $_.FullName -notmatch '[\\/]runtimes[\\/]'
-    })
-    if ($files.Count -eq 0) { throw "$([System.IO.Path]::GetFileName($archive)) contains no files to verify." }
-    foreach ($file in $files) {
-        Assert-MicrosoftAuthenticode $file.FullName "$([System.IO.Path]::GetFileName($archive))!$([System.IO.Path]::GetRelativePath($extract, $file.FullName))"
-    }
-    Remove-Item -Recurse -Force $extract
-    $files.Count
 }
 
 function Get-ReleaseAssets([string] $drop, [string] $vsixDrop) {
@@ -175,23 +185,17 @@ function Get-ReleaseAssets([string] $drop, [string] $vsixDrop) {
     $assets
 }
 
-function Assert-ReleaseAssetsSigned([string[]] $assets) {
+function Assert-ReleaseAssetsSigned([string[]] $assets, [string] $scratch) {
     foreach ($asset in $assets) {
         $name = [System.IO.Path]::GetFileName($asset)
         if ($name -like '*.nupkg') {
-            $output = Invoke-Native dotnet @('nuget', 'verify', '--all', $asset)
-            # The drop holds packages before nuget.org adds its repository countersignature, so
-            # the author signature is the one that has to be Microsoft's.
-            $author = [regex]::Match($output, '(?m)^\s*Signature type: Author\s*\r?\n\s*Subject Name: (.+?)\s*$')
-            if (-not $author.Success -or -not (Test-MicrosoftOrganization ([System.Security.Cryptography.X509Certificates.X500DistinguishedName]::new($author.Groups[1].Value)))) {
-                throw "$name has a valid NuGet signature, but not a Microsoft author signature:`n$output"
-            }
-            $count = Assert-SignedContents $asset
+            Assert-MicrosoftNuGetAuthor $asset $name
+            $count = Assert-SignedContents $asset $scratch
         } elseif ($name -like '*.zip') {
-            $count = Assert-SignedContents $asset -Scripts
+            $count = Assert-SignedContents $asset $scratch -Scripts
         } elseif ($name -like '*.vsix') {
             Assert-MicrosoftOpcSignature $asset $name | ForEach-Object { Write-Host "  $_" }
-            $count = Assert-SignedContents $asset
+            $count = Assert-SignedContents $asset $scratch
         } else {
             throw "Don't know how to verify $name."
         }
@@ -199,60 +203,77 @@ function Assert-ReleaseAssetsSigned([string[]] $assets) {
     }
 }
 
-Assert-Tool az 'Install the Azure CLI and run az login.'
-Assert-Tool gh 'Install the GitHub CLI and run gh auth login.'
-Assert-Tool dotnet 'Install the .NET SDK (see global.json).'
-Assert-Tool powershell.exe 'Run this on Windows: the VSIX package signature check needs Windows PowerShell.'
-Invoke-Native gh @('auth', 'status') | Out-Null
-
-# -WhatIf only skips creating the release. Downloading and verifying always run.
-$dryRun = [bool] $WhatIfPreference
-$WhatIfPreference = $false
-
-if (Test-Path $WorkDirectory) { Remove-Item -Recurse -Force $WorkDirectory }
-New-Item -ItemType Directory -Path $WorkDirectory | Out-Null
-
-$headers = Get-AdoHeaders
-$build = Get-OfficialBuild $headers
-$tagCommit = Get-TagCommit
-if ($build.sourceVersion -ne $tagCommit) {
-    throw "Build $($build.id) built $($build.sourceVersion), but $Tag points at $tagCommit."
-}
-Write-Host "Using Official run $($build.id) ($($build._links.web.href)) for $Tag at $tagCommit."
-
-& gh release view $Tag --repo $Repository *> $null
-if ($LASTEXITCODE -eq 0) {
-    $message = "A GitHub release for $Tag already exists. Delete it first if it's incomplete."
-    if (-not $dryRun) { throw $message }
-    Write-Warning $message
+# 'draft' or 'published' when a release for the tag exists, else $null.
+function Get-ExistingReleaseState {
+    $json = & gh release view $Tag --repo $Repository --json isDraft 2>$null
+    if ($LASTEXITCODE -ne 0) { return $null }
+    if (($json | ConvertFrom-Json).isDraft) { 'draft' } else { 'published' }
 }
 
-$drop = Save-BuildArtifact $headers $build 'drop_build_main' (Join-Path $WorkDirectory 'artifacts')
-$vsixDrop = Save-BuildArtifact $headers $build 'drop_build_vsix' (Join-Path $WorkDirectory 'artifacts')
-$assets = @(Get-ReleaseAssets $drop $vsixDrop)
-Write-Host 'Verifying signatures:'
-Assert-ReleaseAssetsSigned $assets
+function Invoke-PublishGitHubRelease([bool] $dryRun) {
+    Assert-Tool az 'Install the Azure CLI and run az login.'
+    Assert-Tool gh 'Install the GitHub CLI and run gh auth login.'
+    Assert-Tool dotnet 'Install the .NET SDK (see global.json).'
+    Assert-Tool powershell.exe 'Run this on Windows: the VSIX package signature check needs Windows PowerShell.'
+    Invoke-Native gh @('auth', 'status', '--hostname', 'github.com', '--active') | Out-Null
 
-$template = Join-Path $PSScriptRoot 'release-notes.template.md'
-$notes = Join-Path $WorkDirectory 'release-notes.md'
-(Get-Content -Raw $template).Replace('{{VERSION}}', $version).Replace('{{TAG}}', $Tag) |
-    Set-Content -Path $notes -Encoding utf8NoBOM
+    $run = Join-Path $WorkDirectory "reactor-release-$Tag-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    New-Item -ItemType Directory -Path $run | Out-Null
 
-$arguments = @('release', 'create', $Tag, '--repo', $Repository, '--verify-tag',
-    '--title', "Reactor $version", '--notes-file', $notes, '--generate-notes')
-if ($version.Contains('-')) { $arguments += '--prerelease' }
-if (-not $Publish) { $arguments += '--draft' }
-$arguments += $assets
+    $headers = Get-AdoHeaders
+    $build = Get-OfficialBuild $headers
+    $tagCommit = Get-TagCommit
+    if ($build.sourceVersion -ne $tagCommit) {
+        throw "Build $($build.id) built $($build.sourceVersion), but $Tag points at $tagCommit."
+    }
+    Write-Host "Using Official run $($build.id) ($($build._links.web.href)) for $Tag at $tagCommit."
+    Write-Host "  Queued by $($build.requestedFor.displayName) ($($build.reason)); $publishStage succeeded."
 
-$what = if ($Publish) { 'published release' } else { 'draft release' }
-if ($dryRun) {
-    Write-Host "What if: would create a $what for $Repository $Tag with:"
-    $assets | ForEach-Object { Write-Host "  $([System.IO.Path]::GetFileName($_))" }
-    Write-Host "Release notes: $notes"
-} else {
-    $url = (Invoke-Native gh $arguments).Trim()
-    Write-Host "Created $($what): $url"
-    if (-not $Publish) {
+    $existing = Get-ExistingReleaseState
+    if ($existing) {
+        $message = if ($existing -eq 'draft') {
+            "A draft GitHub release for $Tag already exists. Delete it (gh release delete $Tag --repo $Repository) and run this again."
+        } else {
+            "$Tag is already published on GitHub. Don't delete a published release; ask the release owner what to do."
+        }
+        if (-not $dryRun) { throw $message }
+        Write-Warning $message
+    }
+
+    $artifacts = Join-Path $run 'artifacts'
+    $drop = Save-BuildArtifact $headers $build 'drop_build_main' $artifacts
+    $vsixDrop = Save-BuildArtifact $headers $build 'drop_build_vsix' $artifacts
+    $assets = @(Get-ReleaseAssets $drop $vsixDrop)
+    Write-Host 'Verifying signatures:'
+    Assert-ReleaseAssetsSigned $assets $run
+
+    $template = Join-Path $PSScriptRoot 'release-notes.template.md'
+    $notes = Join-Path $run 'release-notes.md'
+    (Get-Content -Raw $template).Replace('{{VERSION}}', $version).Replace('{{TAG}}', $Tag) |
+        Set-Content -Path $notes -Encoding utf8NoBOM
+
+    $arguments = @('release', 'create', $Tag, '--repo', $Repository, '--verify-tag', '--draft',
+        '--title', "Reactor $version", '--notes-file', $notes, '--generate-notes')
+    if ($version.Contains('-')) { $arguments += '--prerelease' }
+    $arguments += $assets
+
+    if ($dryRun) {
+        Write-Host "What if: would create a draft release for $Repository $Tag with:"
+        $assets | ForEach-Object { Write-Host "  $([System.IO.Path]::GetFileName($_))" }
+        Write-Host "Release notes and downloads kept in $run"
+    } elseif ($PSCmdlet.ShouldProcess("$Repository $Tag", 'Create draft GitHub release')) {
+        $url = (Invoke-Native gh $arguments).Trim()
+        Remove-Item -Recurse -Force $run
+        Write-Host "Created draft release: $url"
         Write-Host "Review it, then publish with: gh release edit $Tag --repo $Repository --draft=false"
     }
+}
+
+# Dot-sourcing (tests) loads the functions without running anything.
+if ($MyInvocation.InvocationName -ne '.') {
+    # -WhatIf only skips creating the release. Downloading and verifying always run. This has to
+    # be reset at script scope: the Archive module's cmdlets don't see a function-scope reset.
+    $dryRun = [bool] $WhatIfPreference
+    $WhatIfPreference = $false
+    Invoke-PublishGitHubRelease $dryRun
 }

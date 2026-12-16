@@ -326,6 +326,22 @@ try {
         }
         Assert-Equal 0 $stray "$([System.IO.Path]::GetFileName($file)): no carriage return outside a CRLF pair"
     }
+
+    # -- 7. Package version -> VSIX manifest version. --
+    # Visual Studio updates an installed extension only to a higher version, so a stable release
+    # must map above every prerelease of the same X.Y.Z, and build metadata must not leak in.
+    . $vsixVersionLib
+    Assert-Equal '0.1.0.19' (Convert-ToVsixVersion '0.1.0-preview.19') 'VsixVersion: a preview maps to its number'
+    Assert-Equal '0.1.0.5' (Convert-ToVsixVersion '0.1.0-preview.18.5+abc1234') 'VsixVersion: a MinVer height version maps to the height'
+    Assert-Equal '0.1.0.65535' (Convert-ToVsixVersion '0.1.0') 'VsixVersion: a stable release maps above every prerelease'
+    Assert-Equal '0.1.0.65535' (Convert-ToVsixVersion '0.1.0+abc1234') 'VsixVersion: build metadata on a stable release is ignored'
+    Assert-Equal '0.1.0.19' (Convert-ToVsixVersion '0.1.0-preview.19+sha.9') 'VsixVersion: build metadata on a preview is ignored'
+    Assert-Equal '1.2.3.4' (Convert-ToVsixVersion '1.2.3.4') 'VsixVersion: a 4-part version passes through'
+    foreach ($bad in @('nope', '0.1', '0.1.0-preview.70000')) {
+        $threw = $false
+        try { Convert-ToVsixVersion $bad | Out-Null } catch { $threw = $true }
+        Assert-True $threw "VsixVersion: '$bad' is rejected"
+    }
 }
 finally {
     $env:APPDATA = $originalAppData

@@ -17,6 +17,7 @@ public sealed class ReleaseWorkflowTests
     static readonly string BuildStepsPath = Path.Join("build", "pipelines", "templates", "reactor-build-steps.yml");
     static readonly string VsixStepsPath = Path.Join("build", "pipelines", "templates", "reactor-vsix-steps.yml");
     static readonly string PublishScriptPath = Path.Join("tools", "Publish-GitHubRelease.ps1");
+    static readonly string SignatureChecksPath = Path.Join("tools", "SignatureChecks.ps1");
 
     static string[] CodeLines(string text) => text.Replace("\r\n", "\n").Split('\n')
         .Where(l => !l.TrimStart().StartsWith('#'))
@@ -79,10 +80,14 @@ public sealed class ReleaseWorkflowTests
     public void Official_pipeline_publishes_signed_packages_and_holds_no_github_credential()
     {
         var (path, text) = VersionSingleSourceTests.ReadRepoFile(OfficialPipelinePath);
-        var trimmed = CodeLines(text).Select(l => l.Trim()).ToArray();
+        var lines = CodeLines(text);
+        var trimmed = lines.Select(l => l.Trim()).ToArray();
 
-        // The build stage signs what it packs, and the gated stage pushes that signed output.
-        Assert.Contains("sign: true", trimmed);
+        // The build stage's main job signs what it packs (the vsix job signs too, so look in
+        // main's own block), and the gated stage pushes that signed output.
+        int main = Array.FindIndex(lines, l => l.Trim() == "- job: main");
+        Assert.True(main >= 0, $"'{path}' has no `main` job.");
+        Assert.Contains("sign: true", Block(lines, main).Select(l => l.Trim()));
         int stage = Array.IndexOf(trimmed, "- stage: Production_PublishNuGet");
         int push = Array.IndexOf(trimmed, "- task: NuGetCommand@2");
         Assert.True(stage >= 0 && stage < push, $"'{path}' no longer pushes from the Production_PublishNuGet stage.");
@@ -100,32 +105,48 @@ public sealed class ReleaseWorkflowTests
         var (path, text) = VersionSingleSourceTests.ReadRepoFile(PublishScriptPath);
         var trimmed = CodeLines(text).Select(l => l.Trim()).ToArray();
 
-        // Only the Official pipeline's succeeded run for this tag, built from the tag's commit.
+        // Only the Official pipeline's succeeded run for this tag, built from the tag's commit,
+        // and only once its nuget.org publish stage has succeeded. Assert-OfficialBuild and
+        // Assert-PublishStageSucceeded are behaviour-tested in
+        // tests/vs_reactor/ci/PublishGitHubRelease.Tests.ps1.
         Assert.Contains("[int] $DefinitionId = 1181,", trimmed);
-        Assert.Contains(trimmed, l => l.StartsWith("if ($build.definition.id -ne $DefinitionId) { throw", StringComparison.Ordinal));
-        Assert.Contains(trimmed, l => l.StartsWith("if ($build.sourceBranch -ne \"refs/tags/$Tag\") { throw", StringComparison.Ordinal));
-        Assert.Contains(trimmed, l => l.StartsWith("if ($build.status -ne 'completed' -or $build.result -ne 'succeeded') {", StringComparison.Ordinal));
+        int get = Array.IndexOf(trimmed, "function Get-OfficialBuild($headers) {");
+        int getEnd = Array.IndexOf(trimmed, "function Assert-OfficialBuild($build) {");
+        Assert.True(get >= 0 && getEnd > get, $"'{path}' no longer has Get-OfficialBuild followed by Assert-OfficialBuild.");
+        Assert.Contains("Assert-OfficialBuild $build", trimmed[get..getEnd]);
+        Assert.Contains("Assert-PublishStageSucceeded $build $timeline", trimmed[get..getEnd]);
         Assert.Contains("if ($build.sourceVersion -ne $tagCommit) {", trimmed);
 
-        // Every asset is signature-checked before the release is created, and it starts as a draft.
-        int verify = Array.IndexOf(trimmed, "Assert-ReleaseAssetsSigned $assets");
+        // Every asset is signature-checked before the release is created, and it is always a draft.
+        int verify = Array.IndexOf(trimmed, "Assert-ReleaseAssetsSigned $assets $run");
         int create = Array.IndexOf(trimmed, "$url = (Invoke-Native gh $arguments).Trim()");
         Assert.True(verify >= 0 && create > verify, $"'{path}' must verify the assets before creating the release.");
-        Assert.Contains("if (-not $Publish) { $arguments += '--draft' }", trimmed);
-        Assert.Contains(trimmed, l => l.Contains("'nuget', 'verify', '--all'", StringComparison.Ordinal));
-        Assert.Contains("$signature = Get-AuthenticodeSignature -LiteralPath $path", trimmed);
+        Assert.Contains("$arguments = @('release', 'create', $Tag, '--repo', $Repository, '--verify-tag', '--draft',", trimmed);
+        Assert.DoesNotContain(trimmed, l => l.Contains("$Publish", StringComparison.Ordinal));
+        Assert.Contains("} elseif ($PSCmdlet.ShouldProcess(\"$Repository $Tag\", 'Create draft GitHub release')) {", trimmed);
         Assert.Contains(". (Join-Path $PSScriptRoot 'SignatureChecks.ps1')", trimmed);
-        Assert.Contains("if (-not (Test-MicrosoftOrganization $signature.SignerCertificate.SubjectName)) {", trimmed);
 
-        // The VSIX comes from the vsix job's drop and needs its OPC package signature checked,
-        // which Authenticode can't see, on top of the assemblies inside it. The checks
-        // themselves are behaviour-tested in tests/vs_reactor/ci/SignatureChecks.Tests.ps1.
-        Assert.Contains("$vsixDrop = Save-BuildArtifact $headers $build 'drop_build_vsix' (Join-Path $WorkDirectory 'artifacts')", trimmed);
+        // The packages, kit and VSIX each go through the shared checks in SignatureChecks.ps1,
+        // which are behaviour-tested in tests/vs_reactor/ci/SignatureChecks.Tests.ps1. The VSIX
+        // also needs its OPC package signature checked, which Authenticode can't see.
+        int nupkgBranch = Array.IndexOf(trimmed, "if ($name -like '*.nupkg') {");
+        Assert.True(nupkgBranch >= 0, $"'{path}' doesn't verify .nupkg assets.");
+        Assert.Equal("Assert-MicrosoftNuGetAuthor $asset $name", trimmed[nupkgBranch + 1]);
+        Assert.Equal("$count = Assert-SignedContents $asset $scratch", trimmed[nupkgBranch + 2]);
+        int zipBranch = Array.IndexOf(trimmed, "} elseif ($name -like '*.zip') {");
+        Assert.True(zipBranch >= 0, $"'{path}' doesn't verify .zip assets.");
+        Assert.Equal("$count = Assert-SignedContents $asset $scratch -Scripts", trimmed[zipBranch + 1]);
+        Assert.Contains("$vsixDrop = Save-BuildArtifact $headers $build 'drop_build_vsix' $artifacts", trimmed);
         Assert.Contains("$vsix = Join-Path $vsixDrop 'vsix/Reactor.VsExtension.vsix'", trimmed);
         int vsixBranch = Array.IndexOf(trimmed, "} elseif ($name -like '*.vsix') {");
         Assert.True(vsixBranch >= 0, $"'{path}' doesn't verify .vsix assets.");
         Assert.Equal("Assert-MicrosoftOpcSignature $asset $name | ForEach-Object { Write-Host \"  $_\" }", trimmed[vsixBranch + 1]);
-        Assert.Equal("$count = Assert-SignedContents $asset", trimmed[vsixBranch + 2]);
+        Assert.Equal("$count = Assert-SignedContents $asset $scratch", trimmed[vsixBranch + 2]);
+
+        // Every .dll/.exe in an archive is checked: no folder (such as runtimes/) is exempt.
+        var (checksPath, checks) = VersionSingleSourceTests.ReadRepoFile(SignatureChecksPath);
+        Assert.Contains("$files = @(Get-ChildItem $extract -Recurse -File | Where-Object { $_.Name -match $pattern })", CodeLines(checks).Select(l => l.Trim()));
+        Assert.DoesNotContain("runtimes", checks, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -140,18 +161,32 @@ public sealed class ReleaseWorkflowTests
         Assert.Contains(trimmed, l => l.Contains("variable=IsPrerelease;isOutput=true", StringComparison.Ordinal));
 
         // A tag build fails before publishing unless its version matches the tag and the docs.
-        Assert.Contains(trimmed, l => l.StartsWith("throw \"Package version '$version' does not match release tag version", StringComparison.Ordinal));
-        Assert.Contains(trimmed, l => l.StartsWith("throw \"Release tag version '$tagVersion' does not match ReactorPublicVersion", StringComparison.Ordinal));
+        // The guard is tools/ReleaseChecks.ps1, behaviour-tested in tests/vs_reactor/ci/ReleaseChecks.Tests.ps1.
+        Assert.Contains(". \"$env:BUILD_SOURCESDIRECTORY\\tools\\ReleaseChecks.ps1\"", trimmed);
+        Assert.Contains("$released = Assert-ReleaseVersion $env:BUILD_SOURCEBRANCH $version $channel (Join-Path $env:BUILD_SOURCESDIRECTORY 'Directory.Build.props')", trimmed);
+        // Queue-time parameters reach the script through env, never spliced into its text.
+        Assert.Contains("REACTOR_VERSION_PARAMETER: ${{ parameters.version }}", trimmed);
+        Assert.DoesNotContain(trimmed, l => l.Contains("'${{ parameters.version }}'", StringComparison.Ordinal));
 
         // The packages are checked, then signed; the kit's contents are signed before zipping.
-        int anyCpu = Array.IndexOf(trimmed, "displayName: 'Check packed assemblies are AnyCPU'");
-        int layout = Array.IndexOf(trimmed, "displayName: 'Check package lib/ layout'");
+        int checkStep = Array.IndexOf(trimmed, "displayName: 'Check packed assemblies and lib/ layout'");
+        int anyCpu = Array.IndexOf(trimmed, "$checked = Assert-PackagesAnyCpu $nupkgDir");
+        int layout = Array.IndexOf(trimmed, "$count = Assert-PackageLayout $nupkgDir");
         int signNupkg = Array.IndexOf(trimmed, "search_root: '${{ parameters.outputDirectory }}\\nupkg'");
         int signKit = Array.IndexOf(trimmed, "search_root: '${{ parameters.outputDirectory }}\\kit-stage'");
         int zipKit = Array.IndexOf(trimmed, "displayName: 'Zip skill kit'");
-        Assert.True(anyCpu >= 0 && layout >= 0, $"'{path}' no longer checks the packed assemblies and lib/ layout.");
-        Assert.True(signNupkg > anyCpu && signNupkg > layout, $"'{path}' must check the packages before NuGet-signing them.");
+        Assert.True(anyCpu >= 0 && layout >= 0 && checkStep > layout, $"'{path}' no longer checks the packed assemblies and lib/ layout.");
+        Assert.True(signNupkg > checkStep, $"'{path}' must check the packages before NuGet-signing them.");
         Assert.True(signKit >= 0 && signKit < zipKit, $"'{path}' must sign the skill-kit contents before zipping them.");
+
+        // The public validation build runs the same shared checks, so the two can't drift.
+        var (workflowPath, workflow) = VersionSingleSourceTests.ReadRepoFile(WorkflowPath);
+        var steps = CodeLines(workflow).Select(l => l.Trim()).ToArray();
+        int step = Array.IndexOf(steps, "- name: Check packed assemblies and lib/ layout");
+        Assert.True(step >= 0, $"'{workflowPath}' no longer checks the packed assemblies and lib/ layout.");
+        Assert.Contains(". ./tools/ReleaseChecks.ps1", steps[step..]);
+        Assert.Contains("$checked = Assert-PackagesAnyCpu artifacts/nupkg", steps[step..]);
+        Assert.Contains("$count = Assert-PackageLayout artifacts/nupkg", steps[step..]);
     }
 
     [Fact]
@@ -221,7 +256,9 @@ public sealed class ReleaseWorkflowTests
         Assert.Contains(". \"$(Build.SourcesDirectory)\\tools\\SignatureChecks.ps1\"", trimmed[signVsix..verify]);
         Assert.Contains("Assert-MicrosoftOpcSignature $vsix $vsix | ForEach-Object { Write-Host $_ }", trimmed[signVsix..verify]);
         Assert.Contains(". \"$(Build.SourcesDirectory)\\tools\\SignatureChecks.ps1\"", trimmed[putBack..checkDlls]);
-        Assert.Contains(trimmed[putBack..checkDlls], l => l.Contains("-not (Test-MicrosoftOrganization $_.SignerCertificate.SubjectName)", StringComparison.Ordinal));
+        Assert.Contains("$count = Assert-SignedContents $vsix \"$(Agent.TempDirectory)\"", trimmed[putBack..checkDlls]);
+        // The version parameter reaches the scripts through env, never spliced into their text.
+        Assert.DoesNotContain(trimmed, l => l.Contains("'${{ parameters.version }}'", StringComparison.Ordinal));
         // The stamped manifest version is compared exactly, with the conversion Build-Vsix.ps1 uses.
         Assert.Contains(". \"$(Build.SourcesDirectory)\\src\\vs-reactor\\VsixVersion.ps1\"", trimmed[build..check]);
         Assert.Contains("if ($stamped -ne $expected) { $problems.Add(\"The VSIX manifest version is '$stamped', expected '$expected' for package version '$version'.\") }", trimmed[build..check]);

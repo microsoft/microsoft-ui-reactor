@@ -144,9 +144,10 @@ Derived from: [`docs/specs/056-visual-studio-embedded-preview.md`](../056-visual
     version) (spec §6, §11, §12).
 16. `.github/workflows/release.yml` ships `Reactor.VsExtension.vsix`
     as a release asset; signing handled by the existing pipeline
-    (spec §11.3, §14.3). *(Superseded 2026-12: only the OneBranch
-    pipeline attaches release assets. Its `vsix` job builds and signs
-    the VSIX and the release job attaches it; see spec §11.3.)*
+    (spec §11.3, §14.3). *(Superseded 2026-12: release assets come only
+    from the OneBranch pipeline's signed build. Its `vsix` job builds and
+    signs the VSIX, and `tools/Publish-GitHubRelease.ps1` attaches it; see
+    spec §11.3.)*
 17. Full xunit + selftest + solution build green on Phase 1 exit.
 
 ---

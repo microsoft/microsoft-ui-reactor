@@ -8,7 +8,7 @@ Microsoft's release pipeline built and signed the files below from this tag. The
 | `Microsoft.UI.Reactor.Advanced.{{VERSION}}.nupkg` | Optional Win2D and advanced controls. [NuGet.org](https://www.nuget.org/packages/Microsoft.UI.Reactor.Advanced/{{VERSION}}) |
 | `Microsoft.UI.Reactor.Devtools.{{VERSION}}.nupkg` | Optional devtools host, referenced from Debug builds. [NuGet.org](https://www.nuget.org/packages/Microsoft.UI.Reactor.Devtools/{{VERSION}}) |
 | `reactor-skill-kit-{{VERSION}}.zip` | The agent skills and the `mur` CLI for x64 and Arm64. Extract it and run `.\install-skill-kit.ps1` from the `reactor` folder. Needs the .NET 10 runtime. |
-| `Reactor.VsExtension.vsix` | The Reactor Preview extension for Visual Studio 2026. Close Visual Studio and double-click the file to install it. See the [Extensions guide](https://github.com/microsoft/microsoft-ui-reactor/blob/{{TAG}}/docs/guide/vs-extension.md). |
+| `Reactor.VsExtension.vsix` | The Reactor Preview extension for Visual Studio 2026. It's the most experimental part of Reactor. Close Visual Studio and double-click the file to install it. See the [Extensions guide](https://github.com/microsoft/microsoft-ui-reactor/blob/{{TAG}}/docs/guide/vs-extension.md). |
 
 Most apps reference the package from NuGet.org:
 

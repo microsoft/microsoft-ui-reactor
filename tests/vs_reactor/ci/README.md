@@ -18,6 +18,9 @@ pins down.
 | `BootstrapExitCode.Tests.ps1` | Contract tests for the `bootstrap.ps1` ↔ `Reinstall-Vsix.ps1` exit-code handshake: the `$LASTEXITCODE` leak, the guarded `exit 1` / `exit 3` paths, and agreement between the code and both documented exit tables. |
 | `BootstrapFeedResolver.Tests.ps1` | Behavioural tests for user-scoped Microsoft npm/NuGet proxy discovery, public-default preservation, explicit overrides, and generated internal-only NuGet config. |
 | `VsixFeed.Tests.ps1` | Behavioural tests for the NuGet feed plumbing on the VSIX path (`bootstrap.ps1` → `Reinstall-Vsix.ps1` → `Build-Vsix.ps1` → MSBuild), driven through a stub MSBuild that records its own command line. |
+| `SignatureChecks.Tests.ps1` | Behavioural tests for `tools/SignatureChecks.ps1`, the Microsoft signature checks on a VSIX, a NuGet package and the files inside an archive. PowerShell 7 only. |
+| `ReleaseChecks.Tests.ps1` | Behavioural tests for `tools/ReleaseChecks.ps1`: the release version guard, and the AnyCPU and package layout checks, against packages built in the test. PowerShell 7 only. |
+| `PublishGitHubRelease.Tests.ps1` | Behavioural tests for which Official pipeline runs `tools/Publish-GitHubRelease.ps1` accepts, fed recorded-shape build and timeline records. PowerShell 7 only. |
 
 The Windows App Runtime identity rule (`tools/WindowsAppRuntimeId.ps1`) is guarded from
 C# instead, in `tests/Reactor.Tests/WinAppSDKReferenceGuardTests.cs`, because it is keyed
@@ -110,6 +113,7 @@ pwsh       -File tests/vs_reactor/ci/VsProcessLib.Tests.ps1
 pwsh       -File tests/vs_reactor/ci/BootstrapExitCode.Tests.ps1
 pwsh       -File tests/vs_reactor/ci/BootstrapFeedResolver.Tests.ps1
 pwsh       -File tests/vs_reactor/ci/VsixFeed.Tests.ps1
+pwsh       -File tests/vs_reactor/ci/SignatureChecks.Tests.ps1       -File tests/vs_reactor/ci/ReleaseChecks.Tests.ps1       -File tests/vs_reactor/ci/PublishGitHubRelease.Tests.ps1
 
 # ...and the host `mur upgrade` falls back to:
 powershell -File tests/vs_reactor/ci/VsProcessLib.Tests.ps1
@@ -129,9 +133,9 @@ with an explicit UTF-8 encoding.
 
 ## Workflow
 
-`.github/workflows/vs-reactor-lib-tests.yml` runs every suite under both hosts
+`.github/workflows/vs-reactor-lib-tests.yml` runs the install-script suites under both hosts, and the signature and release suites under `pwsh`,
 on `windows-latest`, triggered by changes to `bootstrap.ps1`, the
-`src/vs-reactor/` scripts, `tools/BootstrapFeedResolver.ps1`,
+`src/vs-reactor/` scripts, `tools/BootstrapFeedResolver.ps1`, the release scripts in `tools/`,
 `src/Reactor.Cli/Upgrade/UpgradeCommand.cs` (the third consumer of the
 exit-code contract), or anything under this directory.
 
