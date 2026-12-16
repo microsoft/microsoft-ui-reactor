@@ -112,9 +112,12 @@ resource lookup, a variable) is a text button and needs no extra name.
 These are the rules shipping out of
 [`src/Reactor.Analyzers/`](https://github.com/microsoft/reactor) today.
 Severity is the default; consumers can promote or suppress per project
-via `.editorconfig`. One entry — `REACTOR_DOC_001` — ships from the
-sibling `src/Reactor.Analyzers.Internal/` project instead; see
-[The doc-system analyzer](#the-doc-system-analyzer) for why.
+via `.editorconfig`. Contributor-only entries listed here —
+`REACTOR_DOC_001`, `REACTOR_FLYOUT_001` and `REACTOR_FLYOUT_002` — live in the sibling
+`src/Reactor.Analyzers.Internal/` project and are not shipped to consumers.
+See [The doc-system analyzer](#the-doc-system-analyzer) for the documentation rule.
+The flyout rules guard native placement writes and DP references in `src/Reactor`,
+and report missing native guard symbols.
 
 | Id | Severity | Title | Source |
 |---|---|---|---|
@@ -141,6 +144,8 @@ sibling `src/Reactor.Analyzers.Internal/` project instead; see
 | `REACTOR_DSL_004` | Info | Redundant .WithKey inside a ForEach over IReactorKeyed items; the factory already supplies that exact key | `MissingWithKeyAnalyzer.cs` |
 | `REACTOR_DOCK_001` | Warning | OnLiveLayoutChanged feeds the live layout back into state | `OnLiveLayoutRoundTripAnalyzer.cs` |
 | `REACTOR_DOC_001` | Warning | Public API missing XML doc summary | `XmlDocSummaryAnalyzer.cs` |
+| `REACTOR_FLYOUT_001` | Error | Route native flyout placement writes through FlyoutPlacement.Apply | `FlyoutPlacementWriteAnalyzer.cs` |
+| `REACTOR_FLYOUT_002` | Error | Resolve native flyout placement symbols | `FlyoutPlacementWriteAnalyzer.cs` |
 | `REACTOR_EVENT_001` | Warning | Event wired via .Set(+=/-=) re-subscribes every render; use a declarative On* modifier or .OnMountAdd/.OnUnmountAdd | `SetEventSubscriptionAnalyzer.cs` |
 | `REACTOR_ITEMS_001` | Warning | .Set(ItemsSource=...) on a Reactor-owned collection | `SetOwnedItemsSourceAnalyzer.cs` |
 | `REACTOR_ITEMS_002` | Warning | ItemsView viewBuilder returns a statically non-ItemContainer root (mount-time InvalidOperationException); wrap it with ItemContainer(...) | `ItemsViewContainerRootAnalyzer.cs` |
@@ -419,11 +424,27 @@ The doc analyzer registers a `SymbolAction` instead of a
 symbol-level callback is the cheaper and more accurate hook. It is not
 alone: `ComponentInpcAnalyzer` (`REACTOR_STATE_001`) and
 `StaticNavigationHandleAnalyzer` (`REACTOR_NAV_001`) register symbol
-actions too, for the same reason. Everything else uses
-the syntax-node pattern from the rule pipeline above. When you author a
-new analyzer, the question to ask first is "is this rule about a
-location in source, or about a thing in the type system" — the answer
-picks the registration kind.
+actions too, for the same reason. `FlyoutPlacementWriteAnalyzer` instead
+registers operation actions to identify native placement writes and all
+`FlyoutBase.PlacementProperty` references by symbol. Its Error diagnostic allows
+those writes and DP references only inside the exact `FlyoutPlacement.Apply`
+method. Even reads of the native DP must stay in that method, so aliases are
+rejected at their source without control-flow analysis. This covers tuples,
+heap storage, captured locals, parameters and helper returns as well as ordinary
+local aliases. Reads of the native `Placement` property and unrelated DP symbols
+remain allowed. If the current assembly defines `FlyoutPlacement` but a required
+native type or member cannot be resolved, `REACTOR_FLYOUT_002` reports an Error
+at the helper declaration and identifies the missing symbol. Unrelated
+compilations without that helper are not diagnosed for missing WinUI symbols.
+A missing matching `Apply` method still leaves native writes guarded by
+`REACTOR_FLYOUT_001`; it is not an initialization failure.
+Both flyout diagnostics are non-configurable Errors: `NoWarn`, editorconfig and
+`#pragma` suppression cannot disable them or lower their severity. An MSBuild wiring
+test checks that the actual core project includes and enables the internal analyzer;
+the normal core build runs it and enforces its diagnostics.
+The analyzer cannot detect a deleted call, so the positive routing test and per-branch
+live fixtures remain necessary. Choose syntax, symbol or operation callbacks
+according to the information the rule needs.
 
 ## Patterns
 
