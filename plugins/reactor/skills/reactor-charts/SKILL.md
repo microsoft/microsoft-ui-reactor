@@ -106,10 +106,12 @@ LineChart(sales, d => d.Month, d => d.Revenue)
 - Any `.Width`/`.Height` set on the builder is replaced by the slot size. To fix one
   axis, size the returned element instead: `.FitParent().Height(300)`.
 - Tune with `.FitParent(new FitParentOptions { Debounce = ..., Throttle = ..., ScaleDuringResize = ... })`.
-  `Debounce` is clamped to `[0, 10 s]`; `<= 0` means one root render per
-  pixel of drag — avoid. For a chart that follows a drag (a resize slider), set
-  `Throttle = TimeSpan.FromMilliseconds(50)` instead: about one rebuild per 50 ms while
-  the size keeps changing (off by default).
+  `Debounce` is clamped to `[0, 10 s]`; `<= 0` commits immediately. To follow a
+  continuous drag, keep a positive debounce and set `Throttle = TimeSpan.FromMilliseconds(50)`
+  for about one rebuild per 50 ms (off by default).
+- By default a commit requests a root render. `ScopedResize = true` lets an isolated
+  resize reuse the page. Other batched updates still render normally. Keep the
+  debounce for expensive charts because the chart itself still rebuilds.
 - ForceGraph: `OnReady` fires once per resize commit (make it idempotent);
   the `ForceNode` list is mutated in place; a stable builder (a field or
   `UseMemo`, not an inline one inside `Memo`) re-centres free nodes, fixed

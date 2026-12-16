@@ -469,6 +469,7 @@ public sealed partial class Reconciler : IDisposable
     /// </summary>
     internal void EndRootPass()
     {
+        _activeResize = null;
         if (!_resourceRefreshArmed) return;
         _resourceRefreshArmed = false;
         Interlocked.Exchange(ref _resourceRefreshPending, 1);
@@ -1205,6 +1206,9 @@ public sealed partial class Reconciler : IDisposable
             return;
         }
 
+        if (_activeResize is not null && TryReplayResizeAncestor(node, newEl, control, requestRerender))
+            return;
+
         // ── Memo check: skip render if props/context unchanged and not self-triggered ──
         bool selfTriggered = node.SelfTriggered;
         node.SelfTriggered = false;
@@ -1486,6 +1490,18 @@ public sealed partial class Reconciler : IDisposable
         if (traceRendered && !renderReported)
             EmitComponentRendered(node, control, newEl, renderedReason!, renderedStart);
 
+        ReconcileComponentChild(node, newEl, newChildElement, control, componentRerender);
+        node.Element = newEl;
+        // Store current props for next memo comparison
+        if (newEl is ComponentElement compEl2)
+            node.PreviousProps = compEl2.Props;
+        else if (newEl is MemoElement memoEl)
+            node.MemoDependencies = memoEl.Dependencies;
+    }
+
+    private void ReconcileComponentChild(ComponentNode node, Element newEl, Element? newChildElement,
+        UIElement control, Action componentRerender)
+    {
         // Dereference the Border wrapper to get the actual child control.
         // Each component is wrapped in a Border as an identity anchor, so we
         // reconcile the child inside the wrapper, not the wrapper itself.
@@ -1501,12 +1517,6 @@ public sealed partial class Reconciler : IDisposable
         }
 
         node.RenderedElement = newChildElement;
-        node.Element = newEl;
-        // Store current props for next memo comparison
-        if (newEl is ComponentElement compEl2)
-            node.PreviousProps = compEl2.Props;
-        else if (newEl is MemoElement memoEl)
-            node.MemoDependencies = memoEl.Dependencies;
     }
 
     /// <summary>
@@ -1549,7 +1559,7 @@ public sealed partial class Reconciler : IDisposable
                 uiDq.TryEnqueue(() =>
                 {
                     node.SelfTriggered = true;
-                    InvokeRerenderTracked(requestRerender, node);
+                    InvokeRerenderTracked(requestRerender, node, this);
                 });
                 return;
             }
@@ -1557,17 +1567,27 @@ public sealed partial class Reconciler : IDisposable
             // Either we're on the UI thread, or no UI DQ has been captured
             // (test/headless host) — run inline.
             node.SelfTriggered = true;
-            InvokeRerenderTracked(requestRerender, node);
+            InvokeRerenderTracked(requestRerender, node, this);
         };
     }
 
-    private static void InvokeRerenderTracked(Action requestRerender, ComponentNode requester)
+    private static void InvokeRerenderTracked(Action requestRerender, ComponentNode requester, Reconciler? resizeOwner = null)
     {
+        // Only the originating component counts. State in chart content bubbles through
+        // the very same FitParent wrapper, but must request an ordinary pass.
+        var previous = t_bubblingResize;
+        if (resizeOwner is not null && t_rerenderDepth == 0 && requester.Context is { } context
+            && FitParentBox.IsCommitting(context))
+            t_bubblingResize = new(resizeOwner, requester, requestRerender);
         t_rerenderDepth++;
         // The perf RenderPass names the component that asked: the innermost wrapper claims the
         // thread before the request climbs through its ancestors' wrappers to the host.
         try { Diagnostics.RenderPassRequests.InvokeAs(requester, requestRerender); }
-        finally { t_rerenderDepth--; }
+        finally
+        {
+            t_rerenderDepth--;
+            if (t_rerenderDepth == 0) t_bubblingResize = previous;
+        }
     }
 
     /// <summary>
@@ -2187,6 +2207,8 @@ public sealed partial class Reconciler : IDisposable
     /// </summary>
     internal global::System.Runtime.ExceptionServices.ExceptionDispatchInfo? DisposeCollectingPropagation()
     {
+        _pendingRender = null;
+        _activeResize = null;
         RetireContentDialogs();
         // Hosts dispose through here rather than Dispose(); a disposed reconciler's nodes are dead.
         _disposedForDiagnostics = true;

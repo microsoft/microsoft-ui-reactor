@@ -2,7 +2,9 @@ using System.Diagnostics;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Charting;
 using Microsoft.UI.Reactor.Charting.D3;
+using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -218,6 +220,266 @@ internal static class FitParentFixtures
 
     private static async Task<bool> CommitAt(Rig rig, Probe p, double w, double h, int maxPasses = 60) =>
         await Harness.WaitFor(() => ProbeIs(rig.Box, w, h), maxPasses, PerPassMs);
+
+    internal sealed class ScopedResize(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var p = new Probe();
+            var options = p.Options(TimeSpan.Zero) with { ScopedResize = true };
+            var label = new Context<string>("missing");
+            int roots = 0, ancestors = 0, siblings = 0, effects = 0;
+            Action<int>? setChild = null;
+            Action<string>? setLabel = null;
+            var rig = Mount(H, ctx =>
+            {
+                roots++;
+                var (value, set) = ctx.UseState("first");
+                setLabel = set;
+                ctx.UseEffect(() => { effects++; }, roots);
+                return Grid([GridSize.Star()], [GridSize.Star()],
+                    RenderEachTime(_ => { siblings++; return TextBlock(value); }),
+                    Memo(_ =>
+                    {
+                        ancestors++;
+                        return ErrorBoundary(FitParent(p.Render((w, _) =>
+                        {
+                            if (w >= 600) throw new InvalidOperationException("resize failed");
+                            return RenderEachTime(child =>
+                            {
+                                var (count, update) = child.UseState(0);
+                                setChild = update;
+                                return TextBlock($"{child.UseContext(label)}:{w:0}:{count}");
+                            });
+                        }), options), TextBlock("resize fallback"));
+                    })).Provide(label, value);
+            });
+            try
+            {
+                async Task<bool> Shows(string text) => await Harness.WaitFor(() => H.FindText(text) is not null, 60, PerPassMs);
+                H.Check("Scoped_Initial", await Shows("first:400:0")
+                    && (roots, ancestors, siblings, effects) == (1, 1, 1, 1));
+                var before = (roots, ancestors, siblings, effects);
+                Resize(rig.Box, 480, 300);
+                H.Check("Scoped_ThroughMemoAndProvider", await Shows("first:480:0"));
+                H.Check("Scoped_OnlyFitParent", (roots, ancestors, siblings, effects) == before);
+
+                setChild!(1);
+                H.Check("Scoped_ChildStillBubbles", await Shows("first:480:1")
+                    && roots > before.roots && ancestors > before.ancestors && siblings > before.siblings && effects > before.effects);
+                Resize(rig.Box, 500, 300);
+                setLabel!("second");
+                H.Check("Scoped_RootWinsAfterResize", await Shows("second:500:1"));
+                setLabel!("third");
+                Resize(rig.Box, 520, 300);
+                H.Check("Scoped_RootWinsBeforeResize", await Shows("third:520:1"));
+
+                int prior = roots;
+                Resize(rig.Box, 552, 300);
+                rig.Host.RequestRender(force: true);
+                H.Check("Scoped_ForceWins", await Shows("third:552:1") && roots > prior);
+                prior = roots;
+                Resize(rig.Box, 600, 300);
+                H.Check("Scoped_Boundary", await Shows("resize fallback") && roots == prior && p.Box is { Disposed: true });
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+
+    internal sealed class ScopedResizeHostControl(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            using var host = new ReactorHostControl { Width = 400, Height = 300 };
+            var left = new Probe();
+            var right = new Probe();
+            var a = left.Options(TimeSpan.Zero) with { ScopedResize = true };
+            var b = right.Options(TimeSpan.Zero) with { ScopedResize = true };
+            int renders = 0;
+            Action<bool>? show = null;
+            host.Mount(ctx =>
+            {
+                renders++;
+                var (visible, set) = ctx.UseState(true);
+                show = set;
+                return visible
+                    ? Grid([GridSize.Star(), GridSize.Px(100)], [GridSize.Star()],
+                        FitParent(left.Render(), a), FitParent(right.Render(), b).Grid(row: 0, column: 1))
+                    : TextBlock("removed");
+            });
+            H.SetContent(host);
+            try
+            {
+                H.Check("ScopedControl_Initial", await Harness.WaitFor(() =>
+                    left.Sizes.Count > 0 && right.Sizes.Count > 0, 60, PerPassMs));
+                int before = renders, other = right.Renders;
+                host.Width = 500;
+                host.UpdateLayout();
+                H.Check("ScopedControl_Single", await Harness.WaitFor(() => left.Sizes.LastOrDefault() == (400, 300), 60, PerPassMs)
+                    && renders == before && right.Renders == other);
+                host.Height = 352;
+                host.UpdateLayout();
+                static bool AtHost(Probe probe) => probe.Host is { } box && box.ActualHeight > 320
+                    && Near(probe.Sizes.LastOrDefault().W, box.ActualWidth)
+                    && Near(probe.Sizes.LastOrDefault().H, box.ActualHeight);
+                H.Check("ScopedControl_Multiple", await Harness.WaitFor(() =>
+                    AtHost(left) && AtHost(right), 60, PerPassMs)
+                    && renders > before);
+                int prior = left.Renders;
+                host.Width = 552;
+                host.UpdateLayout();
+                show!(false);
+                await host.WaitForIdleAsync();
+                H.Check("ScopedControl_Unmount", left.Box is { Disposed: true } && right.Box is { Disposed: true }
+                    && left.Renders == prior, $"disposed={left.Box?.Disposed},{right.Box?.Disposed} builds={prior}->{left.Renders}");
+                // Idle covers the Content write, not the ContentPresenter realizing its new child.
+                H.Check("ScopedControl_Replacement", await Harness.WaitFor(() => H.FindText("removed") is not null, 60, PerPassMs));
+            }
+            finally { H.SetContent(null); }
+        }
+    }
+
+    private sealed record RequestElement : Element;
+    private sealed class RequestHandler : IElementHandler<RequestElement, WinBorder>
+    {
+        internal Action? Request;
+        public WinBorder Mount(MountContext ctx, RequestElement element)
+        {
+            Request = ctx.RequestRerender;
+            return new WinBorder();
+        }
+
+        public void Update(UpdateContext ctx, RequestElement oldEl, RequestElement newEl, WinBorder control)
+            => Request = ctx.RequestRerender;
+    }
+
+    internal sealed class ScopedResizeHandler(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var handler = new RequestHandler();
+            var value = "old";
+            var p = new Probe();
+            var opts = p.Options(TimeSpan.Zero) with { ScopedResize = true };
+            var rig = Mount(H, _ => Grid([GridSize.Star()], [GridSize.Star()],
+                TextBlock(value), FitParent((_, _) => new RequestElement(), opts)));
+            try
+            {
+                rig.Host.Reconciler.RegisterHandler<RequestElement, WinBorder>(handler);
+                H.Check("ScopedHandler_Mounted", await Harness.WaitFor(() => handler.Request is not null, 60, PerPassMs));
+                value = "handler requested";
+                handler.Request!();
+                await rig.Host.WaitForIdleAsync();
+                H.Check("ScopedHandler_SiblingUpdated", H.FindText(value) is not null);
+                p.Box!.InvokeSizeChangedForTest(480, 300);
+                H.Check("ScopedHandler_Pending", !rig.Host.IsIdle);
+                rig.Host.Dispose();
+                H.Check("ScopedHandler_Disposed", p.Box.Disposed && !rig.Host.Reconciler.TryReuseRootForResize(true));
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+
+    internal sealed class ScopedResizeDetached(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var p = new Probe();
+            var opts = p.Options(TimeSpan.Zero) with { ScopedResize = true };
+            int roots = 0, passes = 0;
+            var rig = Mount(H, _ =>
+            {
+                roots++;
+                return Memo(_ => Border(TextBlock("carrier").WithFlyout(FitParent(p.Render(), opts))));
+            });
+            try
+            {
+                await rig.Host.WaitForIdleAsync();
+                int prior = roots;
+                rig.Host.OnRenderComplete = (_, _, _) => passes++;
+                // The closed flyout's content has no visual parent path to the carrier.
+                p.Box!.InvokeSizeChangedForTest(480, 300);
+                await rig.Host.WaitForIdleAsync();
+                H.Check("ScopedDetached_OneRetry", passes == 2 && roots == prior + 1
+                    && p.Renders == 1 && p.Sizes[0] == (480, 300),
+                    $"passes={passes} roots={roots - prior} builds={p.Renders}");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+
+    internal sealed class ScopedResizeValidation(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var form = new ValidationContext();
+            var p = new Probe();
+            var opts = p.Options(TimeSpan.Zero) with { ScopedResize = true };
+            int renders = 0;
+            Action<bool>? show = null;
+            // Provide without subscribing so an accidental withdrawal cannot heal itself
+            // by triggering another render that publishes the errors again.
+            var rig = Mount(H, _ => RenderEachTime(ctx =>
+            {
+                renders++;
+                var (visible, set) = ctx.UseState(true);
+                show = set;
+                return visible
+                    ? Border(FitParent(p.Render(), opts).Validate("chart", "", Validate.Required()))
+                        .Validate("container", "", Validate.Required())
+                    : TextBlock("fields removed");
+            }).Provide(ValidationContexts.Current, form), 0, 0);
+            try
+            {
+                H.Check("ScopedValidation_Mounted", form.HasError("chart") && form.HasError("container") && p.Renders == 0);
+                int before = renders;
+                Resize(rig.Box, 400, 300);
+                H.Check("ScopedValidation_Retained", await CommitAt(rig, p, 400, 300) && renders == before
+                    && form.HasError("chart") && form.HasError("container"),
+                    $"renders={renders} chart={form.HasError("chart")} container={form.HasError("container")}");
+                show!(false);
+                await rig.Host.WaitForIdleAsync();
+                H.Check("ScopedValidation_Withdrawn", p.Box is { Disposed: true }
+                    && !form.HasError("chart") && !form.HasError("container"));
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+
+    internal sealed class ScopedResizeFallback(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var p = new Probe();
+            var opts = p.Options(TimeSpan.Zero) with { ScopedResize = true };
+            bool fail = false;
+            var rig = Mount(H, _ =>
+            {
+                if (!fail) return TextBlock("healthy");
+                fail = false;
+                throw new InvalidOperationException("root failed");
+            });
+            try
+            {
+                rig.Host.RenderErrorHandler = _ => FitParent(p.Render(), opts);
+                fail = true;
+                rig.Host.RequestRender();
+                H.Check("ScopedFallback_Recovered", await Harness.WaitFor(() =>
+                    p.Box is { Disposed: true } && H.FindText("healthy") is not null, 60, PerPassMs));
+
+                var child = new Probe();
+                var childOptions = child.Options(TimeSpan.Zero) with { ScopedResize = true };
+                int attempts = 0;
+                rig.Host.RenderErrorHandler = _ => FitParent(child.Render(), childOptions);
+                rig.Host.Mount(_ => RenderEachTime(_ => ++attempts == 1
+                    ? throw new InvalidOperationException("child failed")
+                    : TextBlock("child recovered")));
+                H.Check("ScopedFallback_ChildRecovered", await Harness.WaitFor(() =>
+                    child.Box is { Disposed: true } && H.FindText("child recovered") is not null, 60, PerPassMs));
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
 
     // ════════════════════════════════════════════════════════════════════
 
