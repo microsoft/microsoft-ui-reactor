@@ -35,8 +35,8 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// the slot size. (<c>.Set</c> isn't available on the plain <c>Element</c> FitParent returns.) A stack
 /// whose own chain may override its orientation (<c>with { Orientation = … }</c>, a <c>.Set</c> or other
 /// callback, <c>.ApplyStyle</c>, or a user helper) is skipped, because its stacking axis may no longer
-/// be the one its name implies. Passing the stack to a Reactor factory (<c>Border(VStack(...))</c>)
-/// keeps it a candidate; passing it to any other method makes it opaque.
+/// be the one its name implies. Passing the stack to a method declared in Reactor's own assemblies
+/// (<c>Border(VStack(...))</c>) keeps it a candidate; passing it to any other method makes it opaque.
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
@@ -99,7 +99,7 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
             return;
 
         var vertical = stackName == "VStack";
-        if (MayOverrideOrientation(invocation, ctx.SemanticModel, extensions, ctx.CancellationToken))
+        if (MayOverrideOrientation(invocation, ctx.SemanticModel, factories, extensions, charts, ctx.CancellationToken))
             return;
         var unsized = invocation.ArgumentList.Arguments
             .Select(arg => TryGetUnsizedFitParent(arg.Expression, vertical, ctx.SemanticModel, factories, extensions, charts, ctx.CancellationToken))
@@ -176,7 +176,8 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
     /// the stacking axis, so the factory name no longer says which axis is unbounded.
     /// </summary>
     private static bool MayOverrideOrientation(
-        InvocationExpressionSyntax stack, SemanticModel model, INamedTypeSymbol extensions, CancellationToken ct)
+        InvocationExpressionSyntax stack, SemanticModel model,
+        INamedTypeSymbol factories, INamedTypeSymbol extensions, INamedTypeSymbol? charts, CancellationToken ct)
     {
         SyntaxNode node = stack;
         while (true)
@@ -211,22 +212,13 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
                         node = consumer;
                         continue;
                     }
-                    return !IsReactorType(target.ContainingType);
+                    // Reactor's own assemblies, by identity: an app's helper can share the namespace.
+                    return !SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, factories.ContainingAssembly)
+                        && !(charts is not null && SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, charts.ContainingAssembly));
                 default:
                     return false;
             }
         }
-    }
-
-    private static bool IsReactorType(INamedTypeSymbol type)
-    {
-        for (var ns = type.ContainingNamespace; ns is { IsGlobalNamespace: false }; ns = ns.ContainingNamespace)
-        {
-            if (ns.Name == "Reactor" && ns.ContainingNamespace is { Name: "UI" } ui
-                && ui.ContainingNamespace is { Name: "Microsoft", ContainingNamespace.IsGlobalNamespace: true })
-                return true;
-        }
-        return false;
     }
 
     /// <summary>

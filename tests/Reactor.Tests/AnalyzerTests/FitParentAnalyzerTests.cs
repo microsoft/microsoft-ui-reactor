@@ -15,7 +15,7 @@ namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
 /// </summary>
 public class FitParentAnalyzerTests
 {
-    private const string Stubs = """
+    private const string AllStubs = """
         #nullable enable
         namespace Microsoft.UI.Xaml
         {
@@ -116,6 +116,17 @@ public class FitParentAnalyzerTests
                 public object M() =>
         """;
 
+    // The Reactor stubs compile into their own referenced assembly, as the real Reactor does, so
+    // the analyzers' assembly-identity checks can tell Reactor APIs from the app's own helpers.
+    private static readonly string ReactorStubs = AllStubs.Substring(0, AllStubs.IndexOf("namespace App", global::System.StringComparison.Ordinal));
+    private static readonly string Stubs = "#nullable enable\n" + AllStubs.Substring(AllStubs.IndexOf("namespace App", global::System.StringComparison.Ordinal));
+
+    private static TTest WithReactor<TTest>(TTest test) where TTest : Microsoft.CodeAnalysis.Testing.AnalyzerTest<DefaultVerifier>
+    {
+        test.TestState.AdditionalProjects["Reactor"].Sources.Add(ReactorStubs);
+        test.TestState.AdditionalProjectReferences.Add("Reactor");
+        return test;
+    }
     private const string Tail = """
         ;
             }
@@ -123,23 +134,23 @@ public class FitParentAnalyzerTests
         """;
 
     private static Task VerifyMargin(string expression, string extraSource = "") =>
-        new CSharpAnalyzerTest<FitParentChartMarginAnalyzer, DefaultVerifier>
+        WithReactor(new CSharpAnalyzerTest<FitParentChartMarginAnalyzer, DefaultVerifier>
         {
             TestCode = Stubs + expression + Tail + extraSource,
-        }.RunAsync(TestContext.Current.CancellationToken);
+        }).RunAsync(TestContext.Current.CancellationToken);
 
     private static Task VerifyStack(string expression, string extraSource = "") =>
-        new CSharpAnalyzerTest<FitParentUnsizedStackAnalyzer, DefaultVerifier>
+        WithReactor(new CSharpAnalyzerTest<FitParentUnsizedStackAnalyzer, DefaultVerifier>
         {
             TestCode = Stubs + expression + Tail + extraSource,
-        }.RunAsync(TestContext.Current.CancellationToken);
+        }).RunAsync(TestContext.Current.CancellationToken);
 
     private static Task VerifyMarginFix(string before, string after) =>
-        new CSharpCodeFixTest<FitParentChartMarginAnalyzer, FitParentChartMarginCodeFix, DefaultVerifier>
+        WithReactor(new CSharpCodeFixTest<FitParentChartMarginAnalyzer, FitParentChartMarginCodeFix, DefaultVerifier>
         {
             TestCode = Stubs + before + Tail,
             FixedCode = Stubs + after + Tail,
-        }.RunAsync(TestContext.Current.CancellationToken);
+        }).RunAsync(TestContext.Current.CancellationToken);
 
     // User-defined look-alikes in their own namespace: an inner-scope extension and same-named
     // members bind ahead of the Reactor ones, so only the semantic gates keep these quiet.
@@ -199,7 +210,7 @@ public class FitParentAnalyzerTests
 
     [Fact]
     public Task Chart_Message_Elides_A_Literal_That_Spans_Lines() =>
-        new CSharpAnalyzerTest<FitParentChartMarginAnalyzer, DefaultVerifier>
+        WithReactor(new CSharpAnalyzerTest<FitParentChartMarginAnalyzer, DefaultVerifier>
         {
             TestCode = Stubs + "LineChart(d).FitParent().{|#0:Margin(double.Parse(@\"40\n\"), 10, 10, 30)|}" + Tail,
             ExpectedDiagnostics =
@@ -208,11 +219,11 @@ public class FitParentAnalyzerTests
                     .WithLocation(0)
                     .WithArguments(".Margin(..., 10, 10, 30)"),
             },
-        }.RunAsync(TestContext.Current.CancellationToken);
+        }).RunAsync(TestContext.Current.CancellationToken);
 
     [Fact]
     public Task Chart_Message_Quotes_A_Multi_Line_Call_On_One_Line() =>
-        new CSharpAnalyzerTest<FitParentChartMarginAnalyzer, DefaultVerifier>
+        WithReactor(new CSharpAnalyzerTest<FitParentChartMarginAnalyzer, DefaultVerifier>
         {
             TestCode = Stubs + "LineChart(d).FitParent().{|#0:Margin(40,\n                    10, 10, 30)|}" + Tail,
             ExpectedDiagnostics =
@@ -221,7 +232,7 @@ public class FitParentAnalyzerTests
                     .WithLocation(0)
                     .WithArguments(".Margin(40, 10, 10, 30)"),
             },
-        }.RunAsync(TestContext.Current.CancellationToken);
+        }).RunAsync(TestContext.Current.CancellationToken);
 
     [Theory]
     [InlineData("LineChart(d).Margin(40, 10, 10, 30).FitParent()")]
@@ -355,7 +366,7 @@ public class FitParentAnalyzerTests
 
     [Fact]
     public Task Stack_Message_Names_Stack_And_Axis() =>
-        new CSharpAnalyzerTest<FitParentUnsizedStackAnalyzer, DefaultVerifier>
+        WithReactor(new CSharpAnalyzerTest<FitParentUnsizedStackAnalyzer, DefaultVerifier>
         {
             TestCode = Stubs + "HStack({|#0:FitParent|}((w, h) => TextBlock(\"x\")))" + Tail,
             ExpectedDiagnostics =
@@ -364,7 +375,7 @@ public class FitParentAnalyzerTests
                     .WithLocation(0)
                     .WithArguments("HStack", "Width", "width"),
             },
-        }.RunAsync(TestContext.Current.CancellationToken);
+        }).RunAsync(TestContext.Current.CancellationToken);
 
     [Theory]
     [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\")).Height(240))")]
