@@ -31,6 +31,7 @@ public class FitParentAnalyzerTests
             public sealed record TextBlockElement : Element;
             public sealed record StackElement : Element { public int Orientation { get; init; } }
             public sealed record BorderElement : Element;
+            public sealed record SemanticElement : Element;
             // Stand-in for the WinUI StackPanel a `.Set(sp => sp.Orientation = …)` writes to.
             public sealed class StackPanelStub { public int Orientation; }
         }
@@ -64,6 +65,7 @@ public class FitParentAnalyzerTests
                 public static T OnMount<T>(this T el, Action<object> action) where T : Element => el;
                 public static T OnMountAdd<T>(this T el, Action<object> action) where T : Element => el;
                 public static T ApplyStyle<T>(this T el, string styleName) where T : Element => el;
+                public static SemanticElement Semantics<T>(this T el, string label) where T : Element => new();
                 public static StackElement Set(this StackElement el, Action<StackPanelStub> configure) => el;
             }
         }
@@ -233,6 +235,7 @@ public class FitParentAnalyzerTests
     [InlineData("ForceGraph().FitParent().Margin(1, 2, 3, 4)")]
     [InlineData("FitParent((w, h) => TextBlock(\"x\")).Margin(1, 2, 3, 4)")]
     [InlineData("Border(LineChart(d).FitParent()).Margin(1, 2, 3, 4)")]
+    [InlineData("LineChart(d).FitParent().Semantics(\"Revenue\").Margin(1, 2, 3, 4)")]
     [InlineData("TextBlock(\"x\").Margin(1, 2, 3, 4)")]
     public Task Chart_Silent_On_Valid_Code(string expression) => VerifyMargin(expression);
 
