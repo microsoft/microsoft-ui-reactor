@@ -131,11 +131,16 @@ PerMonitorV2 DPI awareness in its project file:</p>
 </li>
 </ul>
 <h3 id="install"><a class="blume-heading-anchor" href="#install">Install</a></h3>
-<p>Pick one of these:</p>
+<p>The extension is not published to the Visual Studio Marketplace. Pick one of
+these:</p>
 <blume-tabs data-border-bottom="true" data-default-tab-index="0" data-dropdown="false" data-hash="true" data-i18n-select-tab="Select tab" data-i18n-tab="Tab {n}" data-sync="true" class="my-6 block not-prose overflow-hidden rounded-blume border border-border bg-background"><div class="flex"><div class="min-w-0 grow overflow-x-auto"><div class="border-border border-b flex gap-4 px-3" data-blume-tablist role="tablist"></div></div><div class="flex shrink-0 items-center gap-2 ps-2 empty:hidden pe-3 border-border border-b" data-blume-tab-actions></div></div><div data-blume-tab-content><div class="px-4 py-3 [&amp;:has(>pre):not(:has(>:not(pre,template)))]:p-0 [&amp;>:first-child]:mt-0! [&amp;>:last-child]:mb-0!" data-blume-tab-panel data-tab-id="from-a-release" data-title="From a release" id="from-a-release"><p>Download <code>Reactor.VsExtension.vsix</code> from
 <a href="https://github.com/microsoft/microsoft-ui-reactor/releases">GitHub Releases</a>,
 close Visual Studio, and double-click the file. It installs for your user
-account. The file may be unsigned, so Visual Studio can show a warning.</p></div><div class="px-4 py-3 [&amp;:has(>pre):not(:has(>:not(pre,template)))]:p-0 [&amp;>:first-child]:mt-0! [&amp;>:last-child]:mb-0!" data-blume-tab-panel data-tab-id="with-bootstrapps1" data-title="With bootstrap.ps1" id="with-bootstrapps1"><p>In a source checkout, <code>bootstrap.ps1</code> builds the VSIX and installs it into the
+account. Microsoft’s release pipeline builds and signs it, so the installer
+shows a Microsoft Corporation digital signature. If you installed a build from
+<code>bootstrap.ps1</code> or <code>Reinstall-Vsix.ps1</code>, uninstall it first in
+<strong>Extensions &gt; Manage Extensions</strong>: a source build has a higher version number,
+so Visual Studio won’t replace it with the release.</p></div><div class="px-4 py-3 [&amp;:has(>pre):not(:has(>:not(pre,template)))]:p-0 [&amp;>:first-child]:mt-0! [&amp;>:last-child]:mb-0!" data-blume-tab-panel data-tab-id="with-bootstrapps1" data-title="With bootstrap.ps1" id="with-bootstrapps1"><p>In a source checkout, <code>bootstrap.ps1</code> builds the VSIX and installs it into the
 newest Visual Studio 2026 that has the <strong>Visual Studio extension development</strong>
 workload. If no such instance exists, it skips this step. Pass
 <code>-SkipVsExtension</code> to skip it on purpose. Later, <code>mur upgrade</code> refreshes the
