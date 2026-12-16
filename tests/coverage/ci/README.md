@@ -82,7 +82,7 @@ The base numbers are **cached**, not re-measured on every PR:
 - A **push to `main`** measures main and uploads a `coverage-baseline` artifact
   (numbers only, 90-day retention). Doc-only pushes are skipped — they don't move
   coverage, so the previous baseline stays valid.
-- A **PR** run measures only the head (a unit lane plus two selftest shards,
+- A **PR** run measures only the head (a unit lane plus three selftest shards,
   merged) and uploads `coverage-data`.
 - The poster reads the head from the triggering run and the base from the **newest
   successful push-to-main `coverage-baseline`** artifact, then renders `base | PR | Δ`.
@@ -100,7 +100,7 @@ comment body**:
 
 | Workflow | Trigger | Privilege | Job |
 |---|---|---|---|
-| `.github/workflows/coverage.yml` | `pull_request` + `push` (main) (+ manual `workflow_dispatch`) | read-only | On a PR: builds + instruments + measures the **head** and uploads `coverage-data`. On push to `main`: measures main and uploads the `coverage-baseline`. The measurement runs as three parallel lanes (unit, selftest 1/2, selftest 2/2) and a **Merged coverage** job that unions them. Runs untrusted PR build code (on PRs). |
+| `.github/workflows/coverage.yml` | `pull_request` + `push` (main) (+ manual `workflow_dispatch`) | read-only | On a PR: builds + instruments + measures the **head** and uploads `coverage-data`. On push to `main`: measures main and uploads the `coverage-baseline`. The measurement runs as four parallel lanes (unit, selftest 1/3, selftest 2/3, selftest 3/3) and a **Merged coverage** job that unions them. Runs untrusted PR build code (on PRs). |
 | `.github/workflows/coverage-comment.yml` | `workflow_run` | `pull-requests: write` | Checks out **trusted** default-branch code, downloads the head numbers + the cached `coverage-baseline`, validates both via `ConvertTo-SafeCoverageMetrics`, **renders** the comparison comment itself, and posts/updates it. Runs **no** PR code. Resolves the target PR from the trusted `workflow_run` head SHA, never an artifact. |
 | `.github/workflows/coverage-lib-tests.yml` | `pull_request` / `push` on `tests/coverage/ci/**` | read-only | Fast headless run of both `*.Tests.ps1` files. |
 
