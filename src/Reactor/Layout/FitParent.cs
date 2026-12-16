@@ -390,11 +390,19 @@ internal sealed class FitParentBox
         // The resize continued while the commit render was queued, or only the options changed
         // while a resize is pending. Debounce is a quiet period after the last size change, so the
         // timer gets only what is left of it, never a fresh full period.
-        var remaining = FitParentMath.RemainingDebounce(
-            FitParentMath.EffectiveDebounce(Options.Debounce), Environment.TickCount64 - _pendingSinceMs);
+        var debounce = FitParentMath.EffectiveDebounce(Options.Debounce);
+        var remaining = FitParentMath.RemainingDebounce(debounce, Environment.TickCount64 - _pendingSinceMs);
         if (remaining == TimeSpan.Zero || EnsureTimer() is not { } timer)
         {
-            ClearTransform();
+            // The pending size commits now, but its rebuild renders in a later pass. With a positive
+            // debounce (the quiet period ran out while this commit rendered) keep the content scaled
+            // to the pending size until then; that commit's own AfterCommit clears it. A zero
+            // debounce never scales.
+            StopTimer();
+            if (debounce > TimeSpan.Zero)
+                ApplyTransientOrClear(_pending.W, _pending.H);
+            else
+                ClearTransform();
             RequestCommit(_pending);
             return;
         }

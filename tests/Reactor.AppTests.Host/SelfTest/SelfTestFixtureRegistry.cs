@@ -2643,6 +2643,7 @@ internal static class SelfTestFixtureRegistry
         ("FitParent_TinySlotDrawsEmptyChart", static harness => new FitParentFixtures.TinySlotDrawsEmptyChart(harness)),
         ("FitParent_TransientClearsLeftoverOrigin", static harness => new FitParentFixtures.TransientClearsLeftoverOrigin(harness)),
         ("FitParent_OptionsOnlyChangeKeepsDebounceDeadline", static harness => new FitParentFixtures.OptionsOnlyChangeKeepsDebounceDeadline(harness)),
+        ("FitParent_SlowCommitKeepsTransientUntilRebuild", static harness => new FitParentFixtures.SlowCommitKeepsTransientUntilRebuild(harness)),
     ];
 
     public static readonly string[] AllFixtures = Registrations.Select(static entry => entry.Name).ToArray();

@@ -1656,4 +1656,55 @@ internal static class FitParentFixtures
             finally { await TearDown(H, rig); }
         }
     }
+
+    /// <summary>
+    /// A commit whose render outlasts what is left of the debounce: Tick queues 700×500, the resize
+    /// continues to 800×550, and the 700×500 render takes longer than the 200 ms debounce. The
+    /// follow-up 800×550 commit renders in a later pass, so until it does the 700×500 content must
+    /// stay scaled to the host (checked from inside the 800×550 render), never unscaled or clipped.
+    /// </summary>
+    internal sealed class SlowCommitKeepsTransientUntilRebuild(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var p = new Probe();
+            var opts = p.Options(TimeSpan.FromMilliseconds(200));
+            bool? transientDuringRebuild = null;
+            long slowRenderMs = 0;
+            var render = p.Render((w, hh) =>
+            {
+                if (w == 700)
+                {
+                    var sw = Stopwatch.StartNew();
+                    Thread.Sleep(350);
+                    slowRenderMs = sw.ElapsedMilliseconds;
+                }
+                else if (w == 800)
+                    transientDuringRebuild = HasTransient(p.Host);
+                return ProbeCanvas(w, hh);
+            });
+            var rig = Mount(H, _ => FitParent(render, opts));
+            try
+            {
+                H.Check("FitParent_SlowCommit_InitialCommit", await CommitAt(rig, p, 400, 300), Describe(rig.Box, p));
+                var box = p.Box!;
+                int before = p.Renders;
+
+                box.InvokeSizeChangedForTest(700, 500);
+                box.InvokeTickForTest();
+                box.InvokeSizeChangedForTest(800, 550);
+                var landed = await Harness.WaitFor(() => box.Committed == (800, 550) && transientDuringRebuild is not null, 60, PerPassMs);
+                var tail = p.Sizes.Skip(before).Distinct().ToList();
+                H.Check("FitParent_SlowCommit_PositiveControl_IntermediateRenderedSlowly",
+                    landed && tail.SequenceEqual([(700.0, 500.0), (800.0, 550.0)]) && slowRenderMs >= 200,
+                    $"tail=[{string.Join(",", tail.Select(t => Name(t.W, t.H)))}] slow={slowRenderMs} ms {Describe(rig.Box, p)}");
+                H.Check("FitParent_SlowCommit_TransientKeptUntilRebuild", transientDuringRebuild == true,
+                    $"transientDuringRebuild={transientDuringRebuild}");
+                await Harness.Render();
+                H.Check("FitParent_SlowCommit_ClearedAfterRebuild",
+                    IsCleared(p.Host) && !box.IsTimerRunning, $"timer={box.IsTimerRunning} {DescribeTransform(p.Host)}");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
 }
