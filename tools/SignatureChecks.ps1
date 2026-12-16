@@ -28,7 +28,9 @@ function Assert-MicrosoftAuthenticode([string] $Path, [string] $Label) {
 # scripts too when -Scripts is set, wherever they sit in the archive. Extracts into a new folder
 # under $WorkDirectory and removes it afterwards. Returns how many files were checked.
 function Assert-SignedContents([string] $Archive, [string] $WorkDirectory, [switch] $Scripts) {
-    $extract = Join-Path $WorkDirectory ('check-' + [guid]::NewGuid().ToString('N'))
+    # .NET resolves a relative path against the process directory, not PowerShell's location.
+    $Archive = Convert-Path -LiteralPath $Archive -ErrorAction Stop
+    $extract = Join-Path (Convert-Path -LiteralPath $WorkDirectory -ErrorAction Stop) ('check-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $extract | Out-Null
     try {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -94,6 +96,8 @@ function Assert-TrustedChain([System.Security.Cryptography.X509Certificates.X509
 # digests and that the signatures cover every part, and hands the signer certificates back for
 # the publisher and chain checks here. Returns one line per signer for the log.
 function Assert-MicrosoftOpcSignature([string] $Package, [string] $Label) {
+    # The reader opens it with .NET, which doesn't resolve a path against PowerShell's location.
+    $Package = Convert-Path -LiteralPath $Package -ErrorAction Stop
     $reader = @'
 param([string] $Path)
 $ErrorActionPreference = 'Stop'
