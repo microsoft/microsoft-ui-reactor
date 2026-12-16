@@ -220,16 +220,10 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
     private static AssignmentExpressionSyntax? FindScopedResizeAssignment(
         InitializerExpressionSyntax? initializer, SemanticModel model, KnownTypes types, CancellationToken ct)
     {
-        if (initializer is null)
-            return null;
-        foreach (var assignment in initializer.Expressions.OfType<AssignmentExpressionSyntax>())
-        {
-            if (assignment.Left is IdentifierNameSyntax { Identifier.ValueText: ScopedResizeName } left
-                && model.GetSymbolInfo(left, ct).Symbol is IPropertySymbol property
-                && SymbolEqualityComparer.Default.Equals(property.ContainingType, types.Options))
-                return assignment;
-        }
-        return null;
+        return initializer?.Expressions.OfType<AssignmentExpressionSyntax>().FirstOrDefault(assignment =>
+            assignment.Left is IdentifierNameSyntax { Identifier.ValueText: ScopedResizeName } left
+            && model.GetSymbolInfo(left, ct).Symbol is IPropertySymbol property
+            && SymbolEqualityComparer.Default.Equals(property.ContainingType, types.Options));
     }
 
     /// <summary>
@@ -260,10 +254,10 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
         // escape) can replace the initializer value. A name that doesn't bind counts as the member.
         foreach (var reference in member.ContainingType.DeclaringSyntaxReferences)
         {
-            foreach (var id in reference.GetSyntax(ct).DescendantNodes().OfType<IdentifierNameSyntax>())
+            var writes = reference.GetSyntax(ct).DescendantNodes().OfType<IdentifierNameSyntax>()
+                .Where(id => id.Identifier.ValueText == member.Name && LambdaCaptures.IsWrite(id));
+            foreach (var id in writes)
             {
-                if (id.Identifier.ValueText != member.Name || !LambdaCaptures.IsWrite(id))
-                    continue;
                 var bound = model.GetSymbolInfo(id, ct).Symbol;
                 if (bound is null || SymbolEqualityComparer.Default.Equals(bound.OriginalDefinition, member.OriginalDefinition))
                     return null;

@@ -35,14 +35,14 @@ internal static class LambdaCaptures
             return reads;
 
         // Data flow gives the set; one syntax pass finds each local's first read for the location.
-        foreach (var id in lambda.Body.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+        // Lazy, so each read sees the removals made for earlier ones.
+        var firstReads = lambda.Body.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
+            .Select(id => (id, local: model.GetSymbolInfo(id, ct).Symbol as ILocalSymbol))
+            .Where(r => r.local is not null && candidates.Contains(r.local) && !IsInsideNameof(r.id, model, ct));
+        foreach (var (id, local) in firstReads)
         {
-            if (model.GetSymbolInfo(id, ct).Symbol is not ILocalSymbol local
-                || !candidates.Contains(local)
-                || IsInsideNameof(id, model, ct))
-                continue;
-            candidates.Remove(local);
-            reads.Add((local, id));
+            candidates.Remove(local!);
+            reads.Add((local!, id));
         }
         return reads;
     }
@@ -67,11 +67,11 @@ internal static class LambdaCaptures
         if (declarator.Initializer is { } initializer)
             values.Add(initializer.Value);
 
-        foreach (var id in declaration.Parent.DescendantNodes().OfType<IdentifierNameSyntax>())
+        var references = declaration.Parent.DescendantNodes().OfType<IdentifierNameSyntax>()
+            .Where(id => id.Identifier.ValueText == local.Name
+                && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(id, ct).Symbol, local));
+        foreach (var id in references)
         {
-            if (id.Identifier.ValueText != local.Name
-                || !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(id, ct).Symbol, local))
-                continue;
             var kind = ClassifyWrite(id, out var assignment);
             if (kind == WriteKind.None)
                 continue;
