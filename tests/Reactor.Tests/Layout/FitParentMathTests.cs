@@ -272,8 +272,10 @@ public class FitParentMathTests
     // What is left of the debounce is shorter: the debounce wins.
     [InlineData(150, 100, 100, 0, 50)]
     [InlineData(1000, 200, 900, 50, 100)]
-    // A throttle at or above the debounce never fires first.
+    // A throttle above the debounce cannot fire before the first quiet period...
     [InlineData(150, 500, 0, 0, 150)]
+    // ...but still caps a drag that keeps restarting the debounce.
+    [InlineData(150, 500, 0, 400, 100)]
     // Debounce over (or zero): commit now regardless of the throttle.
     [InlineData(150, 100, 150, 0, 0)]
     [InlineData(0, 100, 0, 0, 0)]

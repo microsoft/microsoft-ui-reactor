@@ -22,19 +22,21 @@ public sealed record FitParentOptions
     /// Values &lt;= <see cref="TimeSpan.Zero"/> commit every usable change immediately (no
     /// transient scale). Values above 10 seconds are clamped to 10 seconds; nothing throws.
     /// Each commit is a root render pass (every <c>FuncElement</c> re-renders), so a zero
-    /// debounce costs one root render per pixel of a window drag.
+    /// debounce costs one root render per pixel of a window drag. To follow a drag at a bounded
+    /// cost, keep a positive debounce and set <see cref="Throttle"/> instead.
     /// </summary>
     public TimeSpan Debounce { get; init; } = TimeSpan.FromMilliseconds(150);
 
     /// <summary>
     /// Longest the content waits for a rebuild during a continuous resize. While the committed size
     /// lags the host, the content is rebuilt at the latest size about once per
-    /// <see cref="Throttle"/>, counted from when the resize started or the previous rebuild landed,
+    /// <see cref="Throttle"/>, counted from when the resize started or the previous rebuild finished,
     /// even if the size never settles for <see cref="Debounce"/>. <see cref="TimeSpan.Zero"/> (the
     /// default) turns it off, so a resize rebuilds only once it settles. Clamped to
-    /// <c>[0, 10 s]</c>; nothing throws. It has an effect only when it is shorter than a positive
-    /// <see cref="Debounce"/>. Each rebuild is a root render pass, so a 100 ms throttle costs up to
-    /// ten per second of dragging.
+    /// <c>[0, 10 s]</c>; nothing throws. It needs a positive <see cref="Debounce"/>: with a zero
+    /// debounce every change already commits, so it is ignored. A throttle longer than the debounce
+    /// only matters for a drag that never pauses for the debounce. Each rebuild is a root render
+    /// pass, so a 100 ms throttle costs up to ten per second of dragging.
     /// </summary>
     public TimeSpan Throttle { get; init; } = TimeSpan.Zero;
 
@@ -172,10 +174,15 @@ internal sealed class FitParentBox
     // counts from here.
     private long _pendingSinceMs;
     // Throttle window: open while a resize is pending, anchored when the resize started and
-    // re-anchored each time a rebuild lands (not when it is requested, so a slow rebuild is
+    // re-anchored once each rebuild has finished (not when it is requested, so a slow rebuild is
     // followed by a full Throttle of idle rather than another rebuild straight away).
     private bool _throttleOpen;
     private long _throttleSinceMs;
+    // A rebuild landed and the window re-opens once its dispatcher work item (the child's
+    // reconcile and layout, which run after AfterCommit) has finished. Until then only the
+    // debounce counts.
+    private bool _reopenQueued;
+    private readonly DispatcherQueueHandler _onReopen;
     // Committed as of the last AfterCommit: a change means a rebuild has just landed.
     private (double W, double H) _landed;
 
@@ -183,6 +190,7 @@ internal sealed class FitParentBox
     {
         _onTick = (_, _) => OnTick();
         _onLoaded = OnLoaded;
+        _onReopen = ReopenThrottleWindow;
         SizeChangedHandler = (_, e) => OnSizeChangedCore(e.NewSize.Width, e.NewSize.Height);
         AttachLoadedAction = AttachLoaded;
         HostUpdatedAction = OnHostUpdated;
@@ -341,7 +349,7 @@ internal sealed class FitParentBox
             // _pending matters when a commit is already queued: otherwise AfterCommitCore would
             // see the last usable size as "the resize continued" and re-arm the timer for it.
             _pending = default;
-            _throttleOpen = false;
+            CloseThrottleWindow();
             if (IsCommitted)
             {
                 StopTimer();
@@ -358,7 +366,7 @@ internal sealed class FitParentBox
 
         if (!IsCommitted || debounce == TimeSpan.Zero || EnsureTimer() is not { } timer)
         {
-            _throttleOpen = false;
+            CloseThrottleWindow();
             StopTimer();
             if (significant)
                 RequestCommit((w, h));
@@ -372,7 +380,7 @@ internal sealed class FitParentBox
 
         if (!significant)
         {
-            _throttleOpen = false;
+            CloseThrottleWindow();
             CancelQueuedCommit();
             StopTimer();
             ClearTransform();
@@ -384,15 +392,14 @@ internal sealed class FitParentBox
             _throttleOpen = true;
             _throttleSinceMs = now;
         }
-        var delay = FitParentMath.NextCommitDelay(
-            debounce, FitParentMath.EffectiveThrottle(Options.Throttle), 0, now - _throttleSinceMs);
+        var delay = FitParentMath.NextCommitDelay(debounce, OpenThrottle(), 0, now - _throttleSinceMs);
         ApplyTransientOrClear(w, h);
         timer.Stop();
         if (delay == TimeSpan.Zero)
         {
             // The throttle window ran out while the resize continues. The transient stays until
-            // this commit's rebuild lands; its AfterCommit re-anchors the window. A commit already
-            // queued just takes the newer size, so a fast drag costs no extra render.
+            // this commit's rebuild lands, which re-opens the window. A commit already queued just
+            // takes the newer size, so a fast drag costs no extra render.
             RequestCommit((w, h));
             return;
         }
@@ -424,7 +431,7 @@ internal sealed class FitParentBox
         {
             // The commit caught up with the pending size: a still-running debounce would only
             // re-commit a jitter-sized change.
-            _throttleOpen = false;
+            CloseThrottleWindow();
             StopTimer();
             ClearTransform();
             return;
@@ -433,17 +440,19 @@ internal sealed class FitParentBox
         // The resize continued while the commit render was queued, or only the options changed
         // while a resize is pending. Debounce is a quiet period after the last size change, so the
         // timer gets only what is left of it, never a fresh full period. A rebuild that has just
-        // landed opens a fresh throttle window; an options-only pass keeps the current one.
+        // landed re-opens the throttle window once its work item is done; an options-only pass keeps
+        // the current window.
         var now = Environment.TickCount64;
         if (landed || !_throttleOpen)
         {
             _throttleOpen = true;
             _throttleSinceMs = now;
+            if (landed)
+                QueueReopen();
         }
         var debounce = FitParentMath.EffectiveDebounce(Options.Debounce);
         var remaining = FitParentMath.NextCommitDelay(
-            debounce, FitParentMath.EffectiveThrottle(Options.Throttle),
-            now - _pendingSinceMs, now - _throttleSinceMs);
+            debounce, OpenThrottle(), now - _pendingSinceMs, now - _throttleSinceMs);
         if (remaining == TimeSpan.Zero || EnsureTimer() is not { } timer)
         {
             // The pending size commits now, but its rebuild renders in a later pass. With a positive
@@ -468,6 +477,50 @@ internal sealed class FitParentBox
     {
         _requested = size;
         SetCommitted?.Invoke(size);
+    }
+
+    // The effective throttle while the window is open; zero while a landed rebuild's re-open is
+    // still queued, so only the debounce can fire before it.
+    private TimeSpan OpenThrottle() =>
+        _reopenQueued ? TimeSpan.Zero : FitParentMath.EffectiveThrottle(Options.Throttle);
+
+    private void CloseThrottleWindow()
+    {
+        _throttleOpen = false;
+        _reopenQueued = false;
+    }
+
+    // AfterCommit runs before the child is reconciled and laid out, in the same work item. A window
+    // counted from here would not include that cost, so a rebuild that takes longer than Throttle
+    // would be followed by another straight away. A Normal-priority item runs after the current one.
+    private void QueueReopen()
+    {
+        if (_reopenQueued || FitParentMath.EffectiveThrottle(Options.Throttle) == TimeSpan.Zero)
+            return;
+        _reopenQueued = DispatcherQueue.GetForCurrentThread()?.TryEnqueue(DispatcherQueuePriority.Normal, _onReopen) == true;
+    }
+
+    private void ReopenThrottleWindow()
+    {
+        if (Disposed || !_reopenQueued)
+            return;
+        _reopenQueued = false;
+        // Only a resize still waiting on the timer needs the window; anything else has closed it or
+        // already requested the next commit.
+        if (!_throttleOpen || _timer is not { IsRunning: true } timer)
+            return;
+        var now = Environment.TickCount64;
+        _throttleSinceMs = now;
+        var delay = FitParentMath.NextCommitDelay(
+            FitParentMath.EffectiveDebounce(Options.Debounce), OpenThrottle(), now - _pendingSinceMs, 0);
+        timer.Stop();
+        if (delay == TimeSpan.Zero)
+        {
+            RequestCommit(_pending);
+            return;
+        }
+        timer.Interval = delay;
+        timer.Start();
     }
 
     // The host is back at the committed size while a commit for another size is still queued:

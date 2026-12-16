@@ -2645,7 +2645,9 @@ internal static class SelfTestFixtureRegistry
         ("FitParent_OptionsOnlyChangeKeepsDebounceDeadline", static harness => new FitParentFixtures.OptionsOnlyChangeKeepsDebounceDeadline(harness)),
         ("FitParent_SlowCommitKeepsTransientUntilRebuild", static harness => new FitParentFixtures.SlowCommitKeepsTransientUntilRebuild(harness)),
         ("FitParent_ThrottleRebuildsDuringDrag", static harness => new FitParentFixtures.ThrottleRebuildsDuringDrag(harness)),
-        ("FitParent_ThrottleWindowOpensWhenRebuildLands", static harness => new FitParentFixtures.ThrottleWindowOpensWhenRebuildLands(harness)),
+        ("FitParent_ThrottleWindowOpensWhenRebuildFinishes_Render", static harness => new FitParentFixtures.ThrottleWindowOpensWhenRebuildFinishes(harness, slowInMount: false, label: "Render")),
+            ("FitParent_ThrottleWindowOpensWhenRebuildFinishes_Mount", static harness => new FitParentFixtures.ThrottleWindowOpensWhenRebuildFinishes(harness, slowInMount: true, label: "Mount")),
+            ("FitParent_ThrottleExpiredStepCommitsNow", static harness => new FitParentFixtures.ThrottleExpiredStepCommitsNow(harness)),
         ("FitParent_OptionsOnlyThrottleOnCommits", static harness => new FitParentFixtures.OptionsOnlyThrottleOnCommits(harness)),
     ];
 
