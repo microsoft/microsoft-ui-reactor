@@ -461,6 +461,21 @@ class FitParentD3Demo : Component
         // </snippet:fit-parent-d3>
 }
 
+class FitParentForceGraphDemo : Component
+{
+    public override Element Render()
+    {
+        // <snippet:fit-parent-forcegraph>
+        // Held in UseMemo, the builder survives re-renders, so a resize re-centres the existing
+        // simulation instead of re-seeding it.
+        var graph = UseMemo(() => ForceGraph(
+            Enumerable.Range(0, 6).Select(i => new ForceNode { Label = $"n{i}" }).ToList(),
+            [new(0, 1), new(1, 2), new(2, 3), new(3, 4), new(4, 5), new(5, 0)]));
+        return graph.FitParent().Height(320);
+        // </snippet:fit-parent-forcegraph>
+    }
+}
+
 class ChartingApp : Component
 {
     public override Element Render()

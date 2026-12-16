@@ -20,7 +20,7 @@ public static partial class Charts
     public static Element FitParent<T>(this PieChartElement<T> chart, FitParentOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(chart);
-        return Factories.FitParent((w, h) => (Element)chart.Width(w).Height(h), options);
+        return WithScannerHint(Factories.FitParent((w, h) => (Element)chart.Width(w).Height(h), options), chart.ScannerCanvas());
     }
 
     /// <summary>
@@ -44,7 +44,7 @@ public static partial class Charts
     public static Element FitParent<T>(this ChartElement<T> chart, FitParentOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(chart);
-        return Factories.FitParent((w, h) => (Element)chart.Width(w).Height(h), options);
+        return WithScannerHint(Factories.FitParent((w, h) => (Element)chart.Width(w).Height(h), options), chart.ScannerCanvas());
     }
 
     /// <summary>
@@ -60,7 +60,7 @@ public static partial class Charts
     public static Element FitParent<T>(this TreeChartElement<T> chart, FitParentOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(chart);
-        return Factories.FitParent((w, h) => (Element)chart.Width(w).Height(h), options);
+        return WithScannerHint(Factories.FitParent((w, h) => (Element)chart.Width(w).Height(h), options), chart.ScannerCanvas());
     }
 
     /// <summary>
@@ -89,5 +89,16 @@ public static partial class Charts
         ArgumentNullException.ThrowIfNull(chart);
         chart.RecenterOnResize = true;
         return Factories.FitParent((w, h) => (Element)chart.Width(w).Height(h), options);
+    }
+
+    // The accessibility scanner walks element trees statically and cannot see inside the
+    // FitParent FuncElement, so the chart rules (A11Y_CHART_*) would go silent. Attach the same
+    // ChartScannerHint the keyboard-navigator wrapper uses, pointing at a geometry-free canvas
+    // that carries the chart's metadata, and register the chart rules now: the implicit
+    // conversion that normally does that only runs once a size is committed.
+    private static Element WithScannerHint(Element fitParent, Core.CanvasElement scannerCanvas)
+    {
+        ChartingRuntime.Activate();
+        return fitParent.SetAttached(new Accessibility.ChartScannerHint(scannerCanvas));
     }
 }

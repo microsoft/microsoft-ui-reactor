@@ -1414,4 +1414,86 @@ internal static class FitParentFixtures
             finally { await TearDown(H, rig); }
         }
     }
+
+    // ── Review of #1476: queued commits and the continued-resize transient ──
+
+    private static double? ScaleOf(UIElement? e) =>
+        e?.RenderTransform is CompositeTransform t && Near(t.ScaleX, t.ScaleY) ? t.ScaleX : null;
+
+    /// <summary>
+    /// Tick queues a commit at 600×450, then the host goes back to the committed 400×300 before
+    /// that commit renders. The queued commit must be cancelled: nothing renders at 600×450, and
+    /// no timer or transient is left to rebuild back to 400×300 a debounce later.
+    /// </summary>
+    internal sealed class QueuedCommitCancelledOnReturn(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var p = new Probe();
+            var opts = p.Options(TimeSpan.FromSeconds(2));
+            var render = p.Render();
+            var rig = Mount(H, _ => FitParent(render, opts));
+            try
+            {
+                H.Check("FitParent_QueuedReturn_InitialCommit", await CommitAt(rig, p, 400, 300), Describe(rig.Box, p));
+                var box = p.Box!;
+                int before = p.Renders;
+
+                box.InvokeSizeChangedForTest(600, 450);
+                H.Check("FitParent_QueuedReturn_PositiveControl_PendingWithTransient",
+                    box.IsTimerRunning && HasTransient(p.Host), DescribeTransform(p.Host));
+                box.InvokeTickForTest();
+                box.InvokeSizeChangedForTest(400, 300);
+
+                await PumpFor(300);
+                var tail = p.Sizes.Skip(before).ToList();
+                H.Check("FitParent_QueuedReturn_NoRenderAtObsoleteSize",
+                    box.Committed == (400, 300) && tail.All(s => s == (400, 300)) && ProbeIs(rig.Box, 400, 300),
+                    $"committed={box.Committed} {Describe(rig.Box, p)}");
+                H.Check("FitParent_QueuedReturn_NoTimerNoTransformNoClip",
+                    !box.IsTimerRunning && IsCleared(p.Host) && p.Host is { Clip: null },
+                    $"timer={box.IsTimerRunning} {DescribeTransform(p.Host)} {DescribeClip(p.Host)}");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
+
+    /// <summary>
+    /// Scaling on: Tick queues a commit at 700×500 and the resize continues to 800×550 before it
+    /// renders. When the commit lands, the transient must be recomputed against the new committed
+    /// size (min(800/700, 550/500) = 1.1), not kept from the old one (min(800/400, 550/300) ≈ 1.833),
+    /// and the debounce must stay armed for 800×550.
+    /// </summary>
+    internal sealed class ContinuedResizeRecomputesTransient(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var p = new Probe();
+            var opts = p.Options(TimeSpan.FromSeconds(2));
+            var render = p.Render();
+            var rig = Mount(H, _ => FitParent(render, opts));
+            try
+            {
+                H.Check("FitParent_ContinuedResize_InitialCommit", await CommitAt(rig, p, 400, 300), Describe(rig.Box, p));
+                var box = p.Box!;
+
+                box.InvokeSizeChangedForTest(700, 500);
+                box.InvokeTickForTest();
+                box.InvokeSizeChangedForTest(800, 550);
+                var oldScale = ScaleOf(p.Host);
+                H.Check("FitParent_ContinuedResize_PositiveControl_ScaleAgainstOldCommit",
+                    box.Committed == (400, 300) && oldScale is { } s0 && Near(s0, 550.0 / 300),
+                    $"committed={box.Committed} scale={oldScale}");
+
+                var landed = await Harness.WaitFor(() => box.Committed == (700, 500), 5, PerPassMs);
+                var newScale = ScaleOf(p.Host);
+                H.Check("FitParent_ContinuedResize_CommitLanded", landed && ProbeIs(rig.Box, 700, 500), Describe(rig.Box, p));
+                H.Check("FitParent_ContinuedResize_TransientRecomputed",
+                    HasTransient(p.Host) && newScale is { } s1 && Near(s1, 1.1),
+                    $"scale={newScale} {DescribeTransform(p.Host)}");
+                H.Check("FitParent_ContinuedResize_DebounceRearmed", box.IsTimerRunning, $"timer={box.IsTimerRunning}");
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
 }

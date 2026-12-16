@@ -271,6 +271,17 @@ builder instance between two FitParents is unsupported.
   can fire once per resize commit. Keep it idempotent — capture the
   handle; don't stack timers or event handlers.
 
+A stable ForceGraph builder under `.FitParent()`:
+
+```csharp
+// Held in UseMemo, the builder survives re-renders, so a resize re-centres the existing
+// simulation instead of re-seeding it.
+var graph = UseMemo(() => ForceGraph(
+    Enumerable.Range(0, 6).Select(i => new ForceNode { Label = $"n{i}" }).ToList(),
+    [new(0, 1), new(1, 2), new(2, 3), new(3, 4), new(4, 5), new(5, 0)]));
+return graph.FitParent().Height(320);
+```
+
 **D3 canvases.** `D3Canvas` content has no `.FitParent()` builder — you
 compute its children from the size yourself — so call the core factory
 directly (`D3Canvas` and the `D3*` shapes come from

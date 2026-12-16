@@ -2637,6 +2637,8 @@ internal static class SelfTestFixtureRegistry
         ("FitParent_DebounceNegativeCommitsImmediately", static harness => new FitParentFixtures.ImmediateDebounceCommits(harness, TimeSpan.FromMilliseconds(-250), "Negative")),
         ("FitParent_OptionsOnlyDebounceZeroCommits", static harness => new FitParentFixtures.OptionsOnlyDebounceZeroCommits(harness)),
         ("FitParent_OptionsOnlyScaleOffClearsTransient", static harness => new FitParentFixtures.OptionsOnlyScaleOffClearsTransient(harness)),
+        ("FitParent_QueuedCommitCancelledOnReturn", static harness => new FitParentFixtures.QueuedCommitCancelledOnReturn(harness)),
+        ("FitParent_ContinuedResizeRecomputesTransient", static harness => new FitParentFixtures.ContinuedResizeRecomputesTransient(harness)),
     ];
 
     public static readonly string[] AllFixtures = Registrations.Select(static entry => entry.Name).ToArray();

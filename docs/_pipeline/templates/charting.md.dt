@@ -169,6 +169,11 @@ builder instance between two FitParents is unsupported.
   can fire once per resize commit. Keep it idempotent — capture the
   handle; don't stack timers or event handlers.
 
+A stable ForceGraph builder under `.FitParent()`:
+
+```csharp snippet="charting/fit-parent-forcegraph"
+```
+
 **D3 canvases.** `D3Canvas` content has no `.FitParent()` builder — you
 compute its children from the size yourself — so call the core factory
 directly (`D3Canvas` and the `D3*` shapes come from

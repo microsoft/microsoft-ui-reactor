@@ -395,9 +395,13 @@ two nested `Border`s. Modifiers you chain on the returned element
 `.Key`) apply to the outer wrapper; FitParent's own inner host fills that
 wrapper and does the resize tracking, so the two never collide. That
 makes `FitParent(...).Width(800)` mean "the slot is 800 wide", and
-`render` is called with `w == 800`. The content is not clipped, so
-anything it draws outside `w × h` overflows exactly as it would without
-FitParent. FitParent's state follows ordinary positional/key identity:
+`render` is called with `w == 800`. At steady state the content is not
+clipped, so anything it draws outside `w × h` overflows exactly as it
+would without FitParent. While the host no longer matches the committed
+size and nothing is scaling the content (a pending resize with
+`ScaleDuringResize = false`, or a host that shrank to zero), FitParent
+clips the old content to the host so it can't draw over its neighbours.
+FitParent's state follows ordinary positional/key identity:
 an unkeyed reorder remounts it (one placeholder frame, then a fresh
 first commit).
 
@@ -416,7 +420,7 @@ FitParent(
 | Option | Default | Effect |
 |--------|---------|--------|
 | `Debounce` | 150 ms | Quiet period after the last size change before the rebuild. Clamped to `[0, 10 s]` (values above 10 s become 10 s; nothing throws). `<= TimeSpan.Zero` commits every usable change immediately, with no transient scale. |
-| `ScaleDuringResize` | `true` | Scale the previous content about its centre while a rebuild is pending. `false` shows the old content unscaled until the commit. |
+| `ScaleDuringResize` | `true` | Scale the previous content about its centre while a rebuild is pending. `false` shows the old content unscaled, clipped to the host, until the commit. |
 
 **Each commit costs a root render.** A FitParent commit is a state change
 that runs a root render pass, in which every function element (every

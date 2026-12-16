@@ -394,6 +394,13 @@ public sealed class ChartElement<T> : IChartAccessibilityData
     // which constructs a SolidColorBrush and therefore needs WinUI COM.
     internal Core.CanvasElement AttachChartDataForTest(Core.CanvasElement canvas) => AttachChartData(canvas);
 
+    /// <summary>
+    /// A childless canvas carrying this chart's accessibility metadata, for the
+    /// <see cref="Accessibility.ChartScannerHint"/> that <c>.FitParent()</c> attaches. Builds no
+    /// geometry, so it needs neither the committed size nor WinUI.
+    /// </summary>
+    internal Core.CanvasElement ScannerCanvas() => AttachChartData(new Core.CanvasElement([]));
+
     private Element[] RenderData(IReadOnlyList<T> data, LinearScale xScale, LinearScale yScale,
         double plotLeft, double plotTop, double plotWidth, double plotHeight)
     {
@@ -811,6 +818,9 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
     // tests can pin PieChartElement<T>'s own .ChartBackground(...) → ChartA11yData wiring without
     // building the chart's D3Canvas, which constructs a SolidColorBrush and therefore needs WinUI COM.
     internal Core.CanvasElement AttachChartDataForTest(Core.CanvasElement canvas) => AttachChartData(canvas);
+
+    /// <inheritdoc cref="ChartElement{T}.ScannerCanvas"/>
+    internal Core.CanvasElement ScannerCanvas() => AttachChartData(new Core.CanvasElement([]));
 
     // Non-finite offsets would propagate NaN/Infinity into Canvas.Left/Top and
     // can crash WinUI layout — treat them as 0 to match how Width/Height/InnerRadius

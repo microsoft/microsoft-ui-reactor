@@ -145,6 +145,10 @@ public sealed class TreeChartElement<T> : IChartAccessibilityData
         return canvas.SetAttached(new Accessibility.ChartA11yData(this));
     }
 
+    /// <inheritdoc cref="ChartElement{T}.ScannerCanvas"/>
+    internal Core.CanvasElement ScannerCanvas() =>
+        (Core.CanvasElement)new Core.CanvasElement([]).SetAttached(new Accessibility.ChartA11yData(this));
+
     // ── IChartAccessibilityData ──────────────────────────────────────
 
     string? IChartAccessibilityData.Name => _title;

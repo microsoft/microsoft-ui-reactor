@@ -141,6 +141,8 @@ internal sealed class FitParentBox
     private (double W, double H) _pending;
     // Last host size seen by HandleSize, usable or not; drives the stale-content clip.
     private (double W, double H) _observed;
+    // Last size handed to SetCommitted. It differs from Committed while that commit is queued.
+    private (double W, double H) _requested;
 
     internal FitParentBox()
     {
@@ -226,7 +228,7 @@ internal sealed class FitParentBox
         // A commit that landed while the timer ran may already match _pending to within jitter.
         if (FitParentMath.IsUsableSize(_pending.W, _pending.H)
             && FitParentMath.IsSignificantChange(Committed.W, Committed.H, _pending.W, _pending.H))
-            SetCommitted?.Invoke(_pending);
+            RequestCommit(_pending);
     }
 
     // Subscribing Loaded per mount departs from the "subscribe once through a trampoline" rule
@@ -320,14 +322,18 @@ internal sealed class FitParentBox
         {
             StopTimer();
             if (significant)
-                SetCommitted?.Invoke((w, h));
+                RequestCommit((w, h));
             else
+            {
+                CancelQueuedCommit();
                 ClearTransform();
+            }
             return;
         }
 
         if (!significant)
         {
+            CancelQueuedCommit();
             StopTimer();
             ClearTransform();
             return;
@@ -371,13 +377,29 @@ internal sealed class FitParentBox
         if (debounce == TimeSpan.Zero || EnsureTimer() is not { } timer)
         {
             ClearTransform();
-            SetCommitted?.Invoke(_pending);
+            RequestCommit(_pending);
             return;
         }
         ApplyTransientOrClear(_pending.W, _pending.H);
         timer.Stop();
         timer.Interval = debounce;
         timer.Start();
+    }
+
+    private void RequestCommit((double W, double H) size)
+    {
+        _requested = size;
+        SetCommitted?.Invoke(size);
+    }
+
+    // The host is back at the committed size while a commit for another size is still queued:
+    // writing the committed size back makes the queued render a no-op, instead of letting it
+    // rebuild at an obsolete size and then debounce back. The setter stores the value at once,
+    // so this wins even though the queued render pass is already requested.
+    private void CancelQueuedCommit()
+    {
+        if (IsCommitted && _requested != Committed)
+            RequestCommit(Committed);
     }
 
     private DispatcherQueueTimer? EnsureTimer()
