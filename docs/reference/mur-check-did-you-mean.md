@@ -110,8 +110,8 @@ mur check <path>
    │             fuzzy-match against the real Reactor API surface.
    │
    │   Tier 3 — induced + vocabulary rules   (SHIPPED in part, Phase 3)
-   │             Small symbol-bound rewriters. Eight rules live today
-   │             (4 Class-A + 2 Class-B + 2 analyzer mirrors).
+   │             Small symbol-bound rewriters. Ten rules live today
+   │             (4 Class-A + 2 Class-B + 4 analyzer mirrors).
    │             Rules can cover diagnostic codes Tier-2 doesn't
    │             (e.g. CS1955). Rules WIN over Tier-2 when both match.
    │
@@ -165,11 +165,11 @@ Tier 3 handles mistakes Tier 2 can't reach because they cross either an **AST-sh
 - **AST-shape.** Agent writes `Button("Save").OnClick(handler)` — chained on the factory. Tier 2 sees CS1061 on `.OnClick`. The actual fix isn't a rename; it's moving the lambda *into the parent factory's argument list* as `onClick: handler`. Tier 3's `ButtonOnClickFactoryMoveRule` knows that shape and emits exactly the right rewrite.
 - **Vocabulary-distance.** Agent writes `GridSize.Auto()` (extra parens). The fix is `GridSize.Auto` (no parens, because `Auto` is a property, not a method). JaroWinkler can't help here — there's no edit-distance gradient; the typo is *structural*. Tier 3's `GridSizeFactoryParensRule` matches the exact symbol shape and proposes the parens-removal rewrite. 146 events in the cross-corpus mining data, top single bucket.
 
-Each rule is a small file under `src/Reactor.Cli/Check/Rules/`, registered into `RuleRegistry.Default` by reflection on assembly load. Rules MUST bind their target types and members through `RuleSymbolResolver` — Roslyn `ISymbol` lookup against the live `Compilation`, never raw string-matching against `MemberAccess.Name.ValueText`. When Reactor renames an API in a future minor release, a string-matched rule silently breaks; a symbol-bound rule fails resolution explicitly, self-disables, and surfaces in `--list-rules` as `self-disabled (unresolved: <target>)`. The CI gate at `RuleTargetResolutionTests` runs every registered rule's `DeclaredTargets` through the live Reactor compilation on every build, so a missed rename breaks CI loudly.
+Each rule is a small file under `src/Reactor.Cli/Check/Rules/`, listed explicitly in `RuleRegistry.BuiltInRules()` (trim/AOT-clean; `RuleRegistryCompletenessTests` fails on a rule file that isn't listed). Rules MUST bind their target types and members through `RuleSymbolResolver` — Roslyn `ISymbol` lookup against the live `Compilation`, never raw string-matching against `MemberAccess.Name.ValueText`. When Reactor renames an API in a future minor release, a string-matched rule silently breaks; a symbol-bound rule fails resolution explicitly, self-disables, and surfaces in `--list-rules` as `self-disabled (unresolved: <target>)`. The CI gate at `RuleTargetResolutionTests` runs every registered rule's `DeclaredTargets` through the live Reactor compilation on every build, so a missed rename breaks CI loudly.
 
 Each rule passes a six-bar **Validation Gate** before merge (frequency, cross-agent reproducibility, positive fixtures, negative counter-examples, independent reviewer signoff, kill-switch). The gate exists because a bad rule is worse than no rule — it contaminates every downstream agent session. Class-B (vocabulary-translation) rules waive bar #1 (frequency) — their justification is the documented prior-framework citation rather than a corpus cluster. The audit at `docs/specs/tasks/038-tuning-reports/2026-05-11-cross-agent-audit.md` is where bar #2 (cross-agent) gets formally cleared per cluster.
 
-**Eight rules shipped to date** (four Class-A induced + two Class-B vocabulary + two analyzer mirrors):
+**Ten rules shipped to date** (four Class-A induced + two Class-B vocabulary + four analyzer mirrors):
 
 | Rule | Class | Code(s) | Receiver | What it suggests | Cross-agent events |
 |---|---|---|---|---|---|
@@ -181,6 +181,8 @@ Each rule passes a six-bar **Validation Gate** before merge (frequency, cross-ag
 | `ThemeRawResourceKeyRule` | A | CS0117 | `Theme` | real `Theme.*` aliases (`Theme.LayerFill`, `Theme.Accent`, …) for WinUI `<X>FillColor<Y>` ThemeResource key names | run5 opus-4.7 only; bar #2 partial |
 | `ColorStringLiteralRule` | analyzer mirror | `REACTOR_DYM_006` | `BrushHelper` / `ResourceBuilder` / `ElementExtensions` | the hex for an unparseable constant color string (`"orange"` → `"#FFA500"`, `"#888"` → `"#888888"`), or `new FontFamily("…")` under a `*FontFamily` resource key when that `ResourceBuilder.Set` overload exists. **First rule anchored on an analyzer ID**: the mistake compiles, so there is no CS code to hang it on (issue #1375); the rewrite is read from the analyzer's message | n/a — mirrors the in-build analyzer |
 | `OverlappingModifierRule` | analyzer mirror | `REACTOR_MOD_004` | `ElementExtensions` | `remove .Width(100)` for a property modifier a later call replaces, with the winning call (or the flyout / keyed `Memo` wrapper whose declaration wins on the shared control) as evidence; on a keyed `Memo` it also says to move the wrapper's call into the factory (issue #1784). It never suggests removing the winner, which can set more than the overlap. Read from the analyzer's message, so the action survives `mur check`'s 100-character message cut. The analyzer is Info, which command-line builds don't print, so the rule sees it only when a project raises it to a warning in `.editorconfig` | n/a — mirrors the in-build analyzer |
+| `FitParentChartMarginRule` | analyzer mirror | `REACTOR_CHART_001` | `ElementExtensions` | `move .Margin(40, 10, 10, 30) before .FitParent()` for an axis margin chained after a line/bar/area chart's `.FitParent()`, where it binds to the wrapper's layout margin instead (issue #174). The call is read from the analyzer's message (quoted on one line, so it survives a multi-line argument list), and matches the move the IDE code fix makes for the `.FitParent()` extension call | n/a — mirrors the in-build analyzer |
+| `FitParentUnsizedStackRule` | analyzer mirror | `REACTOR_LAYOUT_001` | `Factories` | `add .Height(...) after FitParent` (`.Width` for an `HStack`) for a FitParent passed directly to a stack with no size on the stacking axis, which stays an empty placeholder (issue #174). It names the modifier, not a value, because there is no correct default size | n/a — mirrors the in-build analyzer |
 
 ### Suggest-gate carve-out for Tier-3 rules
 
@@ -502,7 +504,7 @@ Branch: `eval/spec-038-ec3-2026-05-11` at commit `2b7090f`. Six rules + the two 
 **Infrastructure** in `src/Reactor.Cli/Check/Rules/`:
 
 - `IRulePattern.cs` — interface: `Name`, `Provenance`, `DiagnosticCodes`, `DeclaredTargets`, `TryMatch(in RuleContext) → RuleSuggestion`. `RuleContext` bundles the `SyntaxNode`, `Diagnostic`, `ITypeSymbol? Receiver`, `SemanticModel`, `CSharpCompilation`, and `RuleSymbolResolver` so rules never re-discover the per-compilation cache.
-- `RuleRegistry.cs` — reflection-based discovery on assembly load (Reactor.Cli only; no plugin loading from disk). Duplicate `Name`s throw at registry construction. `BestMatch` returns the highest-confidence match across enabled rules; pre-flight `TargetsResolve` short-circuits rules whose targets don't exist in the current compilation (self-skip via `onSelfDisabled` callback).
+- `RuleRegistry.cs` — explicit registration in `BuiltInRules()` (Reactor.Cli only; no plugin loading from disk). Duplicate `Name`s throw at registry construction. `BestMatch` returns the highest-confidence match across enabled rules; pre-flight `TargetsResolve` short-circuits rules whose targets don't exist in the current compilation (self-skip via `onSelfDisabled` callback).
 - `RuleSymbolResolver.cs` — `ResolveType(string)`, `ResolveMethod(INamedTypeSymbol, string)`, `ResolveMember(INamedTypeSymbol, string)`. Cached via `ConditionalWeakTable<CSharpCompilation, _>` so two callers with the same compilation reference share caches; per-compilation resolver identity is test-locked.
 - CLI: `--disable-rule <Name>` (repeatable), `--list-rules` (prints name/provenance/status table; short-circuits before `dotnet build` runs). Unknown `--disable-rule` names warn instead of error.
 

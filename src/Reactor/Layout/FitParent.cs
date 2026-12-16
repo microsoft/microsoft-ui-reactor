@@ -61,6 +61,8 @@ public static partial class Factories
     /// so on an unsized axis (an unsized <c>VStack</c> child, including one inside a scroller, a
     /// Grid <c>Auto</c> track, a horizontal <c>StackPanel</c>) it measures 0 and stays an empty
     /// placeholder: <paramref name="render"/> is never called. Give that axis a size to fix it.
+    /// The <c>REACTOR_LAYOUT_001</c> analyzer flags a FitParent passed directly to a
+    /// <c>VStack</c> or <c>HStack</c> with no size on the stacking axis.
     /// </para>
     /// <para>
     /// The first usable size commits without a debounce (one empty placeholder frame). Later

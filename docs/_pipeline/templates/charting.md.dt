@@ -145,13 +145,18 @@ FitParent wrapper.
 > compiles, but it resolves to the generic layout `.Margin` on the wrapper
 > `Element` — the outer margin changes and the axis margins silently revert to
 > their defaults. Write `LineChart(...).Margin(60, 20, 20, 40).FitParent()`.
+> The [`REACTOR_CHART_001`](analyzers.md#reactor_chart_001) analyzer flags the
+> misplaced call and its code fix moves it before `.FitParent()`.
 
 The parent must give the chart a finite size on both
 axes — a FitParent chart as a plain `VStack` child (even inside a
 `ScrollView`) gets no height and renders nothing, while one placed
 directly inside a `ScrollView` fills the viewport (see
 [layout](layout.md#fitparent-size-baked-content) for the rule, the
-debounce options, and when `Viewbox` is the cheaper choice). Sharing one
+debounce options, and when `Viewbox` is the cheaper choice). The
+[`REACTOR_LAYOUT_001`](analyzers.md#reactor_layout_001) analyzer flags a
+FitParent chart passed directly to a `VStack` or `HStack` with no size on that
+axis. Sharing one
 builder instance between two FitParents is unsupported. Any `.Width` or
 `.Height` you set on the builder is replaced by the slot's size; to fix one
 axis, size the returned element instead, as in `.FitParent().Height(300)`.
