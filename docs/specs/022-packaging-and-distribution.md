@@ -12,12 +12,13 @@
 > keeps its output as workflow artifacts. The OneBranch official pipeline
 > (`build/pipelines/OneBranch.Official.Reactor.yml`) signs the packages and pushes them to
 > nuget.org behind an approval gate. After that run succeeds, a maintainer runs
-> `tools/Publish-GitHubRelease.ps1`, which downloads the run's signed `.nupkg` files and
-> `reactor-skill-kit-<version>.zip`, verifies their signatures, and creates the GitHub Release
-> with them. The pipeline can't create the release itself, because the microsoft org caps the
-> GitHub tokens a service connection would need at 8 days. The VSIX is not attached, because
-> OneBranch doesn't build it. Like `microsoft/winappCli`, only signed pipeline output is
-> attached. The sections below are kept as the original design record.
+> `tools/Publish-GitHubRelease.ps1`, which downloads the run's signed `.nupkg` files,
+> `reactor-skill-kit-<version>.zip` and `Reactor.VsExtension.vsix`, verifies their signatures,
+> and creates the GitHub Release with them. The VSIX is built in a separate `vsix` job in the
+> Visual Studio 2026 image, because it needs desktop MSBuild. The pipeline can't create the
+> release itself, because the microsoft org caps the GitHub tokens a service connection would
+> need at 8 days. Like `microsoft/winappCli`, only signed pipeline output is attached. The
+> sections below are kept as the original design record.
 
 ---
 

@@ -51,6 +51,7 @@ function Get-Utf8Text {
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $bootstrap = Join-Path $repoRoot 'bootstrap.ps1'
 $buildVsix = Join-Path $repoRoot 'src\vs-reactor\Build-Vsix.ps1'
+$vsixVersionLib = Join-Path $repoRoot 'src\vs-reactor\VsixVersion.ps1'
 $reinstall = Join-Path $repoRoot 'src\vs-reactor\Reinstall-Vsix.ps1'
 $vsProcessLib = Join-Path $repoRoot 'src\vs-reactor\VsProcessLib.ps1'
 
@@ -317,7 +318,7 @@ try {
     # These files are CRLF. An edit that inserts a bare LF leaves a mid-line CR,
     # which merges the following statement onto the brace line — still valid
     # PowerShell, so it survives a parse check and every assertion above.
-    foreach ($file in @($bootstrap, $buildVsix, $reinstall)) {
+    foreach ($file in @($bootstrap, $buildVsix, $vsixVersionLib, $reinstall)) {
         $bytes = [System.IO.File]::ReadAllBytes($file)
         $stray = 0
         for ($i = 0; $i -lt $bytes.Length; $i++) {

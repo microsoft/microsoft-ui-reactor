@@ -13,12 +13,16 @@
     The script:
       1. Finds the succeeded Official run for the tag (or takes -BuildId) and checks it was built
          from the tag's commit.
-      2. Downloads its drop_build_main artifact.
-      3. Picks the release assets: the three .nupkg files and reactor-skill-kit-<version>.zip.
+      2. Downloads its drop_build_main and drop_build_vsix artifacts.
+      3. Picks the release assets: the three .nupkg files, reactor-skill-kit-<version>.zip and
+         Reactor.VsExtension.vsix.
          .snupkg symbol packages are not attached (they go to nuget.org with the push).
-      4. Verifies each asset is Microsoft-signed: the NuGet package signature on every .nupkg,
-         and Authenticode on every .dll/.exe inside the packages and the kit and on the kit's
-         PowerShell scripts. Any unsigned or non-Microsoft file stops the script.
+      4. Verifies each asset is Microsoft-signed: the NuGet author signature on every .nupkg,
+         Authenticode on every .dll/.exe inside the packages, the kit and the VSIX and on the
+         kit's PowerShell scripts, and the VSIX's OPC package signature (covers every part,
+         Microsoft signer, trusted code-signing chain). A signer is Microsoft only when its certificate's
+         organization is exactly "Microsoft Corporation" (tools/SignatureChecks.ps1). Any
+         unsigned or non-Microsoft file stops the script.
       5. Creates a DRAFT GitHub release with those files and the notes from
          tools/release-notes.template.md. Review it, then publish it (or pass -Publish).
 
@@ -62,7 +66,7 @@ Set-StrictMode -Version Latest
 
 $version = $Tag.Substring(1)
 $packageIds = 'Microsoft.UI.Reactor', 'Microsoft.UI.Reactor.Advanced', 'Microsoft.UI.Reactor.Devtools'
-$microsoftSigner = 'O=Microsoft Corporation'
+. (Join-Path $PSScriptRoot 'SignatureChecks.ps1')
 
 function Assert-Tool([string] $name, [string] $hint) {
     if (-not (Get-Command $name -ErrorAction SilentlyContinue)) { throw "'$name' is not on PATH. $hint" }
@@ -113,8 +117,10 @@ function Get-TagCommit {
 }
 
 function Save-BuildArtifact($headers, $build, [string] $name, [string] $destination) {
-    $artifact = Invoke-RestMethod -Headers $headers "https://dev.azure.com/$Organization/$Project/_apis/build/builds/$($build.id)/artifacts?artifactName=$name&api-version=7.1"
-    if (-not $artifact.resource.downloadUrl) { throw "Build $($build.id) has no '$name' artifact." }
+    $uri = "https://dev.azure.com/$Organization/$Project/_apis/build/builds/$($build.id)/artifacts?artifactName=$name&api-version=7.1"
+    $artifact = Invoke-RestMethod -Headers $headers $uri -SkipHttpErrorCheck -StatusCodeVariable status
+    if ($status -ge 400 -and $status -ne 404) { throw "Reading the '$name' artifact of build $($build.id) failed (HTTP $status)." }
+    if ($status -eq 404 -or -not $artifact.resource.downloadUrl) { throw "Build $($build.id) has no '$name' artifact." }
     $zip = Join-Path $WorkDirectory "$name.zip"
     Write-Host "Downloading $name from build $($build.id)..."
     Invoke-WebRequest -Headers $headers -Uri $artifact.resource.downloadUrl -OutFile $zip
@@ -128,7 +134,7 @@ function Save-BuildArtifact($headers, $build, [string] $name, [string] $destinat
 function Assert-MicrosoftAuthenticode([string] $path, [string] $label) {
     $signature = Get-AuthenticodeSignature -LiteralPath $path
     if ($signature.Status -ne 'Valid') { throw "$label is not validly Authenticode-signed ($($signature.Status))." }
-    if ($signature.SignerCertificate.Subject -notmatch [regex]::Escape($microsoftSigner)) {
+    if (-not (Test-MicrosoftOrganization $signature.SignerCertificate.SubjectName)) {
         throw "$label is signed by '$($signature.SignerCertificate.Subject)', not Microsoft."
     }
 }
@@ -153,7 +159,7 @@ function Assert-SignedContents([string] $archive, [switch] $Scripts) {
     $files.Count
 }
 
-function Get-ReleaseAssets([string] $drop) {
+function Get-ReleaseAssets([string] $drop, [string] $vsixDrop) {
     $assets = [System.Collections.Generic.List[string]]::new()
     foreach ($id in $packageIds) {
         $package = Join-Path $drop "nupkg/$id.$version.nupkg"
@@ -163,6 +169,9 @@ function Get-ReleaseAssets([string] $drop) {
     $kit = Join-Path $drop "kit/reactor-skill-kit-$version.zip"
     if (-not (Test-Path $kit)) { throw "Missing reactor-skill-kit-$version.zip in drop_build_main/kit." }
     $assets.Add($kit)
+    $vsix = Join-Path $vsixDrop 'vsix/Reactor.VsExtension.vsix'
+    if (-not (Test-Path $vsix)) { throw 'Missing Reactor.VsExtension.vsix in drop_build_vsix/vsix.' }
+    $assets.Add($vsix)
     $assets
 }
 
@@ -171,10 +180,18 @@ function Assert-ReleaseAssetsSigned([string[]] $assets) {
         $name = [System.IO.Path]::GetFileName($asset)
         if ($name -like '*.nupkg') {
             $output = Invoke-Native dotnet @('nuget', 'verify', '--all', $asset)
-            if ($output -notmatch [regex]::Escape($microsoftSigner)) { throw "$name has a valid NuGet signature, but not from Microsoft:`n$output" }
+            # The drop holds packages before nuget.org adds its repository countersignature, so
+            # the author signature is the one that has to be Microsoft's.
+            $author = [regex]::Match($output, '(?m)^\s*Signature type: Author\s*\r?\n\s*Subject Name: (.+?)\s*$')
+            if (-not $author.Success -or -not (Test-MicrosoftOrganization ([System.Security.Cryptography.X509Certificates.X500DistinguishedName]::new($author.Groups[1].Value)))) {
+                throw "$name has a valid NuGet signature, but not a Microsoft author signature:`n$output"
+            }
             $count = Assert-SignedContents $asset
         } elseif ($name -like '*.zip') {
             $count = Assert-SignedContents $asset -Scripts
+        } elseif ($name -like '*.vsix') {
+            Assert-MicrosoftOpcSignature $asset $name | ForEach-Object { Write-Host "  $_" }
+            $count = Assert-SignedContents $asset
         } else {
             throw "Don't know how to verify $name."
         }
@@ -185,6 +202,7 @@ function Assert-ReleaseAssetsSigned([string[]] $assets) {
 Assert-Tool az 'Install the Azure CLI and run az login.'
 Assert-Tool gh 'Install the GitHub CLI and run gh auth login.'
 Assert-Tool dotnet 'Install the .NET SDK (see global.json).'
+Assert-Tool powershell.exe 'Run this on Windows: the VSIX package signature check needs Windows PowerShell.'
 Invoke-Native gh @('auth', 'status') | Out-Null
 
 # -WhatIf only skips creating the release. Downloading and verifying always run.
@@ -210,7 +228,8 @@ if ($LASTEXITCODE -eq 0) {
 }
 
 $drop = Save-BuildArtifact $headers $build 'drop_build_main' (Join-Path $WorkDirectory 'artifacts')
-$assets = @(Get-ReleaseAssets $drop)
+$vsixDrop = Save-BuildArtifact $headers $build 'drop_build_vsix' (Join-Path $WorkDirectory 'artifacts')
+$assets = @(Get-ReleaseAssets $drop $vsixDrop)
 Write-Host 'Verifying signatures:'
 Assert-ReleaseAssetsSigned $assets
 

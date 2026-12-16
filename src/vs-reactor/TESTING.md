@@ -2,7 +2,7 @@
 
 > ⚠️ **Roughest experimental surface.** The VSIX is intentionally the least mature part of this repo right now. Passing this checklist means "acceptable for experimental feedback", not "stable daily-driver quality".
 
-**Must pass before the VSIX ships.** GitHub releases don't include the VSIX today, because only files the signed OneBranch pipeline builds are attached and it doesn't build the VSIX yet. Run this checklist on a release-candidate VSIX for changes to the extension, and before every release once the VSIX is a release asset again, and attach the results to the PR description.
+**Must pass before every release.** GitHub releases attach the VSIX that the OneBranch official pipeline builds and signs. Release engineers should check every item below on a release-candidate VSIX and attach the results to the release PR description.
 
 ## Setup
 

@@ -2,8 +2,9 @@
 #                               OneBranch Pipelines                             #
 # NonOfficial CI pipeline for Microsoft.UI.Reactor (CrossPlat, docked).          #
 # Builds the .slnx solution and runs headless unit tests (tests/Reactor.Tests)   #
-# on PRs. Shares build logic with the Official pipeline via                      #
-# build/pipelines/templates/reactor-build-steps.yml.                             #
+# on PRs, and builds the VSIX and runs its tests in a VS 2026 container (`vsix`).#
+# Shares build logic with the Official pipeline via                              #
+# build/pipelines/templates/reactor-build-steps.yml and reactor-vsix-steps.yml.  #
 # Documentation:  https://aka.ms/obpipelines                                    #
 # Yaml Schema:    https://aka.ms/obpipelines/yaml/schema                        #
 # Retail Tasks:   https://aka.ms/obpipelines/tasks                              #
@@ -107,6 +108,29 @@ extends:
               nugetConfig: '$(NuGetConfig)'
               runTests: true # headless unit tests (tests/Reactor.Tests)
               pack: false # CI validates; packaging happens in the Official pipeline
+
+      # Real (non-inert) VSIX build and the VSIX Tier A + Tier B tests (issue #599), in the VS 2026
+      # image the Official `vsix` job signs from. Same job shape as there, without signing; see the
+      # comments on that job and in reactor-vsix-steps.yml.
+      - job: vsix
+        pool:
+          type: windows
+          hostVersion:  # ltsc2025 image => 2025 host (process isolation)
+            Version: 2025
+        variables:
+          WindowsContainerImage: 'onebranch.azurecr.io/windows/ltsc2025/vse2026:latest'
+          ob_outputDirectory: '$(Build.SourcesDirectory)\out'
+          ob_sdl_binskim_enabled: true
+          ob_sdl_binskim_break: true
+          ob_sdl_binskim_scanOutputDirectoryOnly: true
+        steps:
+          - template: /build/pipelines/templates/reactor-vsix-steps.yml@self
+            parameters:
+              outputDirectory: '$(Build.SourcesDirectory)\out'
+              configuration: '$(BuildConfiguration)'
+              nugetConfig: '$(NuGetConfig)'
+              sign: false
+              runTests: true
 # https://aka.ms/obpipelines/cloudtest
 # uncomment this section and edit parameters to enable CloudTest
     # - stage: cloudtest

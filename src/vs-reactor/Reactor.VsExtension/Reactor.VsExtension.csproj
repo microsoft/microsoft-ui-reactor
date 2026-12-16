@@ -1,29 +1,33 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <!--
-      Azure DevOps / OneBranch guard. The governed OneBranch pipeline restores and
-      builds Reactor.slnx against the internal-only NuGet feed and has no desktop VSIX
-      tooling (VSSDK / vswhere / the VS extension-dev workload). The VSSDK packages this
-      project references are not on that feed, and the VSIX is only built by GitHub
-      Actions (release.yml, as an unsigned workflow artifact) and locally — it is never
-      published to nuget.org. So under TF_BUILD we
-      retarget to net10.0 and compile nothing, leaving GitHub Actions and local dev
-      (which build the real net472 VSIX) completely untouched.
+      Inert mode for the OneBranch solution build. OneBranch's main job builds Reactor.slnx
+      with the dotnet CLI in a VS 2022 container. The dotnet CLI can only make the
+      structural VSIX, the real one needs desktop MSBuild 18 from VS 2026, and restoring the
+      VSSDK packages there has failed with NU1101 before. In inert mode the project
+      retargets to net10.0 and compiles nothing, so that build skips it.
+
+      ReactorVsixInertMode defaults to true under TF_BUILD (any Azure DevOps job) and to
+      false everywhere else, so GitHub Actions and local builds build the real VSIX. The
+      OneBranch `vsix` job (build/pipelines/templates/reactor-vsix-steps.yml) sets it to
+      false and builds and signs the VSIX the GitHub release attaches. The two test projects
+      under Tests\ follow the same property.
     -->
-    <TargetFramework Condition="'$(TF_BUILD)' != 'true'">net472</TargetFramework>
-    <TargetFramework Condition="'$(TF_BUILD)' == 'true'">net10.0</TargetFramework>
-    <UseWPF Condition="'$(TF_BUILD)' != 'true'">true</UseWPF>
-    <EnableDefaultItems Condition="'$(TF_BUILD)' == 'true'">false</EnableDefaultItems>
-    <EnableDefaultCompileItems Condition="'$(TF_BUILD)' == 'true'">false</EnableDefaultCompileItems>
-    <EnableDefaultPageItems Condition="'$(TF_BUILD)' == 'true'">false</EnableDefaultPageItems>
-    <IsPackable Condition="'$(TF_BUILD)' == 'true'">false</IsPackable>
+    <ReactorVsixInertMode Condition="'$(ReactorVsixInertMode)' == '' and '$(TF_BUILD)' == 'true'">true</ReactorVsixInertMode>
+    <TargetFramework Condition="'$(ReactorVsixInertMode)' != 'true'">net472</TargetFramework>
+    <TargetFramework Condition="'$(ReactorVsixInertMode)' == 'true'">net10.0</TargetFramework>
+    <UseWPF Condition="'$(ReactorVsixInertMode)' != 'true'">true</UseWPF>
+    <EnableDefaultItems Condition="'$(ReactorVsixInertMode)' == 'true'">false</EnableDefaultItems>
+    <EnableDefaultCompileItems Condition="'$(ReactorVsixInertMode)' == 'true'">false</EnableDefaultCompileItems>
+    <EnableDefaultPageItems Condition="'$(ReactorVsixInertMode)' == 'true'">false</EnableDefaultPageItems>
+    <IsPackable Condition="'$(ReactorVsixInertMode)' == 'true'">false</IsPackable>
     <LangVersion>latest</LangVersion>
     <RootNamespace>Microsoft.UI.Reactor.VsExtension</RootNamespace>
     <AssemblyName>Reactor.VsExtension</AssemblyName>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <GeneratePkgDefFile>false</GeneratePkgDefFile>
-    <CreateVsixContainer Condition="'$(TF_BUILD)' != 'true'">true</CreateVsixContainer>
-    <DeployExtension Condition="'$(TF_BUILD)' != 'true'">true</DeployExtension>
+    <CreateVsixContainer Condition="'$(ReactorVsixInertMode)' != 'true'">true</CreateVsixContainer>
+    <DeployExtension Condition="'$(ReactorVsixInertMode)' != 'true'">true</DeployExtension>
     <IsAotCompatible>false</IsAotCompatible>
     <NoWarn>$(NoWarn);IL2026;IL3050;IL2104;IL2118;VSTHRD002;VSTHRD012;VSTHRD109;RS0030;CS2008</NoWarn>
     <CompatibilitySeverity></CompatibilitySeverity>
@@ -47,7 +51,7 @@
     <CreatePkgDefAssemblyToProcess Condition="'$(DotnetVsixBuild)' != 'true' and '$(CreatePkgDefAssemblyToProcess)' == ''">$(MSBuildProjectDirectory)\bin\$(Configuration)\$(AssemblyName).dll</CreatePkgDefAssemblyToProcess>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(TF_BUILD)' != 'true'">
+  <ItemGroup Condition="'$(ReactorVsixInertMode)' != 'true'">
     <PackageReference Include="Microsoft.VisualStudio.SDK" />
     <PackageReference Include="Microsoft.VSSDK.BuildTools" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" PrivateAssets="all" />
@@ -71,7 +75,7 @@
     <PackageReference Include="MessagePack" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(TF_BUILD)' != 'true'">
+  <ItemGroup Condition="'$(ReactorVsixInertMode)' != 'true'">
     <VSCTCompile Include="PackageCommands.vsct" />
     <EmbeddedResource Remove="Resources\Resources.resx" />
     <!-- Keep MergeWithCTO=true so the .ctmenu is also keyed inside VSPackage.resources
