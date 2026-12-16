@@ -113,7 +113,9 @@ pwsh       -File tests/vs_reactor/ci/VsProcessLib.Tests.ps1
 pwsh       -File tests/vs_reactor/ci/BootstrapExitCode.Tests.ps1
 pwsh       -File tests/vs_reactor/ci/BootstrapFeedResolver.Tests.ps1
 pwsh       -File tests/vs_reactor/ci/VsixFeed.Tests.ps1
-pwsh       -File tests/vs_reactor/ci/SignatureChecks.Tests.ps1       -File tests/vs_reactor/ci/ReleaseChecks.Tests.ps1       -File tests/vs_reactor/ci/PublishGitHubRelease.Tests.ps1
+pwsh       -File tests/vs_reactor/ci/SignatureChecks.Tests.ps1
+pwsh       -File tests/vs_reactor/ci/ReleaseChecks.Tests.ps1
+pwsh       -File tests/vs_reactor/ci/PublishGitHubRelease.Tests.ps1
 
 # ...and the host `mur upgrade` falls back to:
 powershell -File tests/vs_reactor/ci/VsProcessLib.Tests.ps1
