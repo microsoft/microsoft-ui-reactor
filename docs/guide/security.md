@@ -202,11 +202,8 @@ misleading order, but other directional marks are left alone. See
 Install Reactor from nuget.org. Microsoft builds those packages in its
 official release pipeline. The assemblies inside them are Authenticode-signed,
 each package carries a Microsoft author signature, and nuget.org adds its own
-repository signature. To check a downloaded package, run
-`dotnet nuget verify --all <package>.nupkg` and confirm that the author
-signature's `Subject Name` includes `O=Microsoft Corporation`. A valid
-signature from anyone else passes the command too, so the name is what
-matters.
+repository signature. See [Check a file yourself](#check-a-file-yourself)
+below for how to confirm them.
 
 Releases made from that signed build also attach files to their GitHub
 release:
@@ -228,30 +225,47 @@ nuget.org is the only signed source. Packages you build yourself with
 `mur pack-local` are unsigned too. Use unsigned files only for testing.
 
 A maintainer creates each signed release with a script that checks all of
-these signatures before it attaches anything. To check the files yourself:
+these signatures before it attaches anything.
 
-- **Skill kit.** Extract the zip, then run `Get-AuthenticodeSignature` on
-  `install-skill-kit.ps1` and on every `.dll` and `.exe` before you run the
-  installer.   Each should show `Valid` with a Microsoft Corporation signer. The skill
-  files and `.json` files aren't signed, so this can't tell you whether they
-  changed.
-- **Visual Studio extension.** The VSIX package signature isn't Authenticode,
-  so `Get-AuthenticodeSignature` can't read the `.vsix` itself. Check it in
-  Windows PowerShell 5.1:
+### Check a file yourself
+
+A valid signature only proves the file hasn't changed since someone signed
+it. To know that someone is Microsoft, the signer's certificate must have
+exactly one organization, and it must be `Microsoft Corporation`. Text that
+merely contains it, such as `O=Microsoft Corporation Services`, doesn't count.
+The repository's
+[`tools/SignatureChecks.ps1`](https://github.com/microsoft/microsoft-ui-reactor/blob/main/tools/SignatureChecks.ps1)
+makes those checks for you. It's the same code the release script uses. Load
+it in PowerShell 7 on Windows:
+
+```powershell
+. .\SignatureChecks.ps1
+```
+
+- **Packages.** `dotnet nuget verify --all <package>.nupkg` must succeed, and
+  the `Subject Name` of its author signature must have that one organization.
+- **Skill kit.** Extract the zip. Before you run the installer, check
+  `install-skill-kit.ps1` and every `.dll` and `.exe` in it:
 
   ```powershell
-  Add-Type -AssemblyName WindowsBase
-  $p = [System.IO.Packaging.Package]::Open("$PWD\Reactor.VsExtension.vsix", 'Open', 'Read')
-  $m = New-Object System.IO.Packaging.PackageDigitalSignatureManager($p)
-  $m.IsSigned; $m.VerifySignatures($false); $m.Signatures | ForEach-Object { $_.Signer.Subject }
-  $p.Close()
+  $s = Get-AuthenticodeSignature .\install-skill-kit.ps1
+  $s.Status -eq 'Valid' -and (Test-MicrosoftOrganization $s.SignerCertificate.SubjectName)
   ```
 
-  Expect `True`, `Success` and a subject that includes
-  `O=Microsoft Corporation`. This shows the signed parts haven't changed. To
-  check the DLLs too, copy the `.vsix` to a `.zip`, extract it, and run
-  `Get-AuthenticodeSignature` on each `.dll`.
+  Each should print `True`. The skill files and `mur`'s `.json` files aren't
+  signed, so no check can tell you whether they changed.
+- **Visual Studio extension.** The VSIX package signature isn't Authenticode,
+  so `Get-AuthenticodeSignature` can't read the `.vsix` itself:
 
+  ```powershell
+  Assert-MicrosoftOpcSignature .\Reactor.VsExtension.vsix 'Reactor.VsExtension.vsix'
+  ```
+
+  It throws unless the package signature verifies, covers every part of the
+  package, and comes from a Microsoft certificate that chains to a trusted
+  code-signing root. On success it prints the signer chain. To check the DLLs
+  inside too, copy the `.vsix` to a `.zip`, extract it, and check each `.dll`
+  the way you check the skill kit's files.
 ## Report a vulnerability
 
 Don't report security vulnerabilities in public GitHub issues. Follow
