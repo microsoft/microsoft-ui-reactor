@@ -22734,7 +22734,11 @@ This includes the first usable size. Reactor can then follow the existing
 tree down to the FitParent and rebuild its content. A normal state update,
 another FitParent committing in the same batch, or a resource refresh still
 requests a normal page render. Keep the debounce for expensive charts:
-scoping avoids rebuilding the page, not the chart itself.
+scoping avoids rebuilding the page, not the chart itself. Read the size from
+the builder's `w` and `h` arguments, not from a local the page computed from
+`ActualWidth` or `ActualHeight`, which keeps its old value on a scoped resize.
+The [`REACTOR_LAYOUT_002`](/microsoft-ui-reactor/main/tools/analyzers#reactor_layout_002) analyzer suggests
+this.
 
 To follow a continuous drag, keep a positive `Debounce` and set `Throttle`
 to, for example, 50 ms. This limits how often the chart rebuilds, whether
@@ -31563,6 +31567,7 @@ and report missing native guard symbols.
 | `REACTOR_MOD_004` | Info | A later declaration of a property modifier replaces this one, in the same chain (`.Width(100).Width(50)`) or on a flyout or keyed `Memo` wrapper that shares the control (`Flyout(TextBlock(t).Width(100), menu).Width(50)`). The layered slots and the modifier-to-slot map (each slot's `FluentNames`, inverted) come from `ModifierSchema`, and a test checks that map against the `ElementExtensions` source. Ships a removal fix. | `OverlappingModifierAnalyzer.cs` |
 | `REACTOR_MEDIA_001` | Info | WebView2 is a direct child of an auto-layout stack (HStack/VStack/FlexRow/FlexColumn) without explicit .Width/.Height | `UnsizedWebViewInStackAnalyzer.cs` |
 | `REACTOR_LAYOUT_001` | Warning | `FitParent(...)` or a chart's `.FitParent()` is a direct child of `VStack`/`HStack` with no `.Height`/`.Width` on the stacking axis after it, so it measures 0 and never renders. The stack and the FitParent root bind through the semantic model, and opaque children (variables, calls, wrappers) are skipped | `FitParentUnsizedStackAnalyzer.cs` |
+| `REACTOR_LAYOUT_002` | Info | A `FitParent` builder whose options provably set `ScopedResize = true` reads an outer local computed from `ActualWidth`/`ActualHeight`/`ActualSize`/`RenderSize`. A scoped resize reruns only the builder, so the local is stale. Locals are followed through their initializers and assignments; options are resolved through object creation, `with`, locals and same-file readonly members, and anything unknown stays quiet. No code fix | `FitParentScopedResizeCaptureAnalyzer.cs`, `LambdaCaptures.cs` |
 | `REACTOR_CHART_001` | Warning | Four-argument `.Margin(l, t, r, b)` chained after the `ChartElement<T>` overload of `Charts.FitParent` (directly or through generic layout modifiers) binds to the generic layout margin on the wrapper, so the axis margins revert to their defaults. Quiet when the builder chain already calls `ChartElement<T>.Margin`. Ships a fix that moves the call before `.FitParent()`, offered only when the move can't reorder side effects | `FitParentChartMarginAnalyzer.cs` |
 | `REACTOR_ANIM_003` | Warning | async lambda to WithAnimation loses the ThreadStatic scope after await | `AnimationScopeAsyncAnalyzer.cs` |
 | `REACTOR_ANIM_004` | Warning | `.Set` writes a `UIElement` transform facade (`Rotation`, `Scale`, `CenterPoint`, `RotationAxis`, `TransformMatrix`, the `*Transition` properties) or calls `StartAnimation` on an element whose chain uses a modifier that takes the composition visual (`ModifierTable.VisualOwningModifiers`), so WinUI rejects the write. Since spec 066 layer 4 that includes a non-identity `.Scale`/`.Rotation`/`.Translation`/`.CenterPoint`, and since layer 5 a `.TransformOrigin` other than `(0, 0)` (a constant identity value doesn't take the visual, unless the `.Set` writes the same facade); also flags a `.Set` `Translation` write that conflicts with `.Translation(...)` (#1642). Ships a fix to `.Rotation`/`.Scale`/`.CenterPoint` and to the `.XxxTransition()` modifiers, which run on the visual since spec 066 layer 2 (spec 066 §9.1) | `FacadeTransformSetAnalyzer.cs` |
@@ -104339,6 +104344,7 @@ which rules have a code fix. Select an ID to read more about it.
 | [REACTOR_ITEMS_001](#reactor_items_001) | Reactor.Collections | Warning | | `.Set` writes `ItemsSource` on a collection that Reactor owns. |
 | [REACTOR_ITEMS_002](#reactor_items_002) | Reactor.Collections | Warning | Yes | An `ItemsView` view builder does not return an `ItemContainer`. |
 | [REACTOR_LAYOUT_001](#reactor_layout_001) | Reactor.Layout | Warning | | A `FitParent` in a `VStack` or `HStack` has no size on the stacking axis, so it never renders. |
+| [REACTOR_LAYOUT_002](#reactor_layout_002) | Reactor.Layout | Info | | A `ScopedResize` FitParent builder reads a local measured outside it, which keeps its old value on a resize. |
 | [REACTOR_LIFECYCLE_002](#reactor_lifecycle_002) | Reactor.Lifecycle | Warning | | A `UseEffect` creates a long-lived resource and never cleans it up. |
 | [REACTOR_LIFECYCLE_003](#reactor_lifecycle_003) | Reactor.Lifecycle | Warning | Yes | A custom handler calls `Reconciler.UpdateChild` and can leave a replaced control mounted. |
 | [REACTOR_MEDIA_001](#reactor_media_001) | Reactor.Layout | Info | | A `WebView2` in a stack has no fixed size. |
@@ -104493,13 +104499,14 @@ rules. It changes how the results are shown:
 - For compiler errors such as `CS0103` and `CS1061`, it suggests the Reactor
   name you probably meant (`→ try: ...`). These suggestions cover mistakes
   that the analyzers can't see, because the code does not compile.
-- It has ten rules of its own for common mistakes. Four of them mirror
+- It has eleven rules of its own for common mistakes. Five of them mirror
   analyzers: one turns `REACTOR_DYM_006` into the hex value for an unknown
   color name, one turns `REACTOR_MOD_004` into the call to remove, one turns
   `REACTOR_CHART_001` into the margin call to move, and one turns
-  `REACTOR_LAYOUT_001` into the size modifier to add. The `REACTOR_MOD_004`
-  rule is Info, which the build doesn't print, so it shows only when a project
-  raises it to a warning in `.editorconfig`.
+  `REACTOR_LAYOUT_001` into the size modifier to add, and one turns
+  `REACTOR_LAYOUT_002` into the builder argument to use. The `REACTOR_MOD_004`
+  and `REACTOR_LAYOUT_002` rules are Info, which the build doesn't print, so
+  they show only when a project raises them to a warning in `.editorconfig`.
 
 The
 [`mur check` design notes](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/reference/mur-check-did-you-mean.md)
@@ -104903,6 +104910,20 @@ renders its content. Chain `.Height(...)` (for a `VStack`) or `.Width(...)`
 (for an `HStack`) after the FitParent, or put it in a Grid `*` track or a
 Flex child with grow. A `.OnMount(...)` callback or `.ApplyStyle(...)` after it
 also silences the rule, because either can set the size. See [Layout](/microsoft-ui-reactor/main/guides/layout#fitparent-inside-an-unsized-vstack).
+
+#### REACTOR_LAYOUT_002 [#reactor_layout_002]
+
+A `FitParent` builder reads a local that the surrounding render computed from
+`ActualWidth`, `ActualHeight`, `ActualSize` or `RenderSize`, and its options set
+`ScopedResize = true`. A scoped resize calls the existing builder with the new
+size without running the surrounding render again, so the local keeps the value
+it had at the last page render. For example, `bool wide = panel.ActualWidth > 450;`
+followed by `FitParent((w, h) => wide ? Wide() : Compact(), new FitParentOptions { ScopedResize = true })`
+keeps choosing the layout from the old width. If the local should measure this
+slot, use the builder's `w` or `h` argument instead. There is no code fix,
+because the measured element might intentionally be a different one. The rule
+stays quiet unless the options provably turn `ScopedResize` on, and it ignores
+captures that aren't measurements. See [Layout](/microsoft-ui-reactor/main/guides/layout#fitparent-size-baked-content).
 
 #### REACTOR_CHART_001 [#reactor_chart_001]
 

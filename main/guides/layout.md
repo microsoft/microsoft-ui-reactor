@@ -439,7 +439,11 @@ This includes the first usable size. Reactor can then follow the existing
 tree down to the FitParent and rebuild its content. A normal state update,
 another FitParent committing in the same batch, or a resource refresh still
 requests a normal page render. Keep the debounce for expensive charts:
-scoping avoids rebuilding the page, not the chart itself.
+scoping avoids rebuilding the page, not the chart itself. Read the size from
+the builder's `w` and `h` arguments, not from a local the page computed from
+`ActualWidth` or `ActualHeight`, which keeps its old value on a scoped resize.
+The [`REACTOR_LAYOUT_002`](/microsoft-ui-reactor/main/tools/analyzers#reactor_layout_002) analyzer suggests
+this.
 
 To follow a continuous drag, keep a positive `Debounce` and set `Throttle`
 to, for example, 50 ms. This limits how often the chart rebuilds, whether

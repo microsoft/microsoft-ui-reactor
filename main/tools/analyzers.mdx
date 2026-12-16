@@ -72,6 +72,7 @@ which rules have a code fix. Select an ID to read more about it.
 | [REACTOR_ITEMS_001](#reactor_items_001) | Reactor.Collections | Warning | | `.Set` writes `ItemsSource` on a collection that Reactor owns. |
 | [REACTOR_ITEMS_002](#reactor_items_002) | Reactor.Collections | Warning | Yes | An `ItemsView` view builder does not return an `ItemContainer`. |
 | [REACTOR_LAYOUT_001](#reactor_layout_001) | Reactor.Layout | Warning | | A `FitParent` in a `VStack` or `HStack` has no size on the stacking axis, so it never renders. |
+| [REACTOR_LAYOUT_002](#reactor_layout_002) | Reactor.Layout | Info | | A `ScopedResize` FitParent builder reads a local measured outside it, which keeps its old value on a resize. |
 | [REACTOR_LIFECYCLE_002](#reactor_lifecycle_002) | Reactor.Lifecycle | Warning | | A `UseEffect` creates a long-lived resource and never cleans it up. |
 | [REACTOR_LIFECYCLE_003](#reactor_lifecycle_003) | Reactor.Lifecycle | Warning | Yes | A custom handler calls `Reconciler.UpdateChild` and can leave a replaced control mounted. |
 | [REACTOR_MEDIA_001](#reactor_media_001) | Reactor.Layout | Info | | A `WebView2` in a stack has no fixed size. |
@@ -226,13 +227,14 @@ rules. It changes how the results are shown:
 - For compiler errors such as `CS0103` and `CS1061`, it suggests the Reactor
   name you probably meant (`→ try: ...`). These suggestions cover mistakes
   that the analyzers can't see, because the code does not compile.
-- It has ten rules of its own for common mistakes. Four of them mirror
+- It has eleven rules of its own for common mistakes. Five of them mirror
   analyzers: one turns `REACTOR_DYM_006` into the hex value for an unknown
   color name, one turns `REACTOR_MOD_004` into the call to remove, one turns
   `REACTOR_CHART_001` into the margin call to move, and one turns
-  `REACTOR_LAYOUT_001` into the size modifier to add. The `REACTOR_MOD_004`
-  rule is Info, which the build doesn't print, so it shows only when a project
-  raises it to a warning in `.editorconfig`.
+  `REACTOR_LAYOUT_001` into the size modifier to add, and one turns
+  `REACTOR_LAYOUT_002` into the builder argument to use. The `REACTOR_MOD_004`
+  and `REACTOR_LAYOUT_002` rules are Info, which the build doesn't print, so
+  they show only when a project raises them to a warning in `.editorconfig`.
 
 The
 [`mur check` design notes](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/reference/mur-check-did-you-mean.md)
@@ -636,6 +638,20 @@ renders its content. Chain `.Height(...)` (for a `VStack`) or `.Width(...)`
 (for an `HStack`) after the FitParent, or put it in a Grid `*` track or a
 Flex child with grow. A `.OnMount(...)` callback or `.ApplyStyle(...)` after it
 also silences the rule, because either can set the size. See [Layout](/microsoft-ui-reactor/main/guides/layout#fitparent-inside-an-unsized-vstack).
+
+#### REACTOR_LAYOUT_002 [#reactor_layout_002]
+
+A `FitParent` builder reads a local that the surrounding render computed from
+`ActualWidth`, `ActualHeight`, `ActualSize` or `RenderSize`, and its options set
+`ScopedResize = true`. A scoped resize calls the existing builder with the new
+size without running the surrounding render again, so the local keeps the value
+it had at the last page render. For example, `bool wide = panel.ActualWidth > 450;`
+followed by `FitParent((w, h) => wide ? Wide() : Compact(), new FitParentOptions { ScopedResize = true })`
+keeps choosing the layout from the old width. If the local should measure this
+slot, use the builder's `w` or `h` argument instead. There is no code fix,
+because the measured element might intentionally be a different one. The rule
+stays quiet unless the options provably turn `ScopedResize` on, and it ignores
+captures that aren't measurements. See [Layout](/microsoft-ui-reactor/main/guides/layout#fitparent-size-baked-content).
 
 #### REACTOR_CHART_001 [#reactor_chart_001]
 

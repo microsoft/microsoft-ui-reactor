@@ -565,6 +565,12 @@ and report missing native guard symbols.</p>
 <td><code>FitParentUnsizedStackAnalyzer.cs</code></td>
 </tr>
 <tr>
+<td><code>REACTOR_LAYOUT_002</code></td>
+<td>Info</td>
+<td>A <code>FitParent</code> builder whose options provably set <code>ScopedResize = true</code> reads an outer local computed from <code>ActualWidth</code>/<code>ActualHeight</code>/<code>ActualSize</code>/<code>RenderSize</code>. A scoped resize reruns only the builder, so the local is stale. Locals are followed through their initializers and assignments; options are resolved through object creation, <code>with</code>, locals and same-file readonly members, and anything unknown stays quiet. No code fix</td>
+<td><code>FitParentScopedResizeCaptureAnalyzer.cs</code>, <code>LambdaCaptures.cs</code></td>
+</tr>
+<tr>
 <td><code>REACTOR_CHART_001</code></td>
 <td>Warning</td>
 <td>Four-argument <code>.Margin(l, t, r, b)</code> chained after the <code>ChartElement&lt;T&gt;</code> overload of <code>Charts.FitParent</code> (directly or through generic layout modifiers) binds to the generic layout margin on the wrapper, so the axis margins revert to their defaults. Quiet when the builder chain already calls <code>ChartElement&lt;T&gt;.Margin</code>. Ships a fix that moves the call before <code>.FitParent()</code>, offered only when the move can’t reorder side effects</td>
