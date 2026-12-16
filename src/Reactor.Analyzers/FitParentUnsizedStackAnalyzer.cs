@@ -35,7 +35,8 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// the slot size. (<c>.Set</c> isn't available on the plain <c>Element</c> FitParent returns.) A stack
 /// whose own chain may override its orientation (<c>with { Orientation = … }</c>, a <c>.Set</c> or other
 /// callback, <c>.ApplyStyle</c>, or a user helper) is skipped, because its stacking axis may no longer
-/// be the one its name implies.
+/// be the one its name implies. Passing the stack to a Reactor factory (<c>Border(VStack(...))</c>)
+/// keeps it a candidate; passing it to any other method makes it opaque.
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
@@ -197,18 +198,35 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
                         return true;
                     node = call;
                     continue;
-                // The static form of an extension call: `ElementExtensions.Set(VStack(...), sp => ...)`.
-                case ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax staticCall } list } argument
-                    when list.Arguments.IndexOf(argument) == 0
-                        && model.GetSymbolInfo(staticCall, ct).Symbol is IMethodSymbol { IsExtensionMethod: true, ReducedFrom: null } extension:
-                    if (MayChangeStack(staticCall, extension.Name, model, extensions, ct))
+                // The stack passed to a call: a Reactor factory (Border(VStack(...))) leaves its
+                // orientation alone; a static extension call is checked like the fluent form, whatever
+                // the argument's position or name; any other method (a user helper) is opaque.
+                case ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax consumer } }:
+                    if (model.GetSymbolInfo(consumer, ct).Symbol is not IMethodSymbol target)
                         return true;
-                    node = staticCall;
-                    continue;
+                    if (target.IsExtensionMethod && target.ReducedFrom is null)
+                    {
+                        if (MayChangeStack(consumer, target.Name, model, extensions, ct))
+                            return true;
+                        node = consumer;
+                        continue;
+                    }
+                    return !IsReactorType(target.ContainingType);
                 default:
                     return false;
             }
         }
+    }
+
+    private static bool IsReactorType(INamedTypeSymbol type)
+    {
+        for (var ns = type.ContainingNamespace; ns is { IsGlobalNamespace: false }; ns = ns.ContainingNamespace)
+        {
+            if (ns.Name == "Reactor" && ns.ContainingNamespace is { Name: "UI" } ui
+                && ui.ContainingNamespace is { Name: "Microsoft", ContainingNamespace.IsGlobalNamespace: true })
+                return true;
+        }
+        return false;
     }
 
     /// <summary>

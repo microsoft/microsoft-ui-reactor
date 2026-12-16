@@ -169,6 +169,8 @@ public class FitParentAnalyzerTests
                 public object UserWrapper() => Factories.VStack(Factories.FitParent((w, h) => Factories.TextBlock("x")).InSizedBorder());
                 public object UserStackHelper() => Factories.VStack(Factories.FitParent((w, h) => Factories.TextBlock("x"))).Horizontal();
                 public object UserStaticStackHelper() => UserExtensions.Horizontal(Factories.VStack(Factories.FitParent((w, h) => Factories.TextBlock("x"))));
+                private static StackElement MakeHorizontal(StackElement stack) => stack with { Orientation = 1 };
+                public object UserPlainHelper() => MakeHorizontal(Factories.VStack(Factories.FitParent((w, h) => Factories.TextBlock("x"))));
             }
         }
         """;
@@ -348,6 +350,10 @@ public class FitParentAnalyzerTests
         VerifyStack("ElementExtensions.Margin(VStack({|REACTOR_LAYOUT_001:FitParent|}((w, h) => TextBlock(\"x\"))), 4)");
 
     [Fact]
+    public Task Stack_Fires_When_A_Reactor_Factory_Consumes_The_Stack() =>
+        VerifyStack("Border(VStack({|REACTOR_LAYOUT_001:FitParent|}((w, h) => TextBlock(\"x\"))))");
+
+    [Fact]
     public Task Stack_Message_Names_Stack_And_Axis() =>
         new CSharpAnalyzerTest<FitParentUnsizedStackAnalyzer, DefaultVerifier>
         {
@@ -382,6 +388,7 @@ public class FitParentAnalyzerTests
     [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\"))).OnMount(fe => { })")]
     [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\"))).ApplyStyle(\"Horizontal\")")]
     [InlineData("ElementExtensions.Set(VStack(FitParent((w, h) => TextBlock(\"x\"))), sp => sp.Orientation = 1)")]
+    [InlineData("ElementExtensions.Set(configure: sp => sp.Orientation = 1, el: VStack(FitParent((w, h) => TextBlock(\"x\"))))")]
     public Task Stack_Silent_On_Valid_Or_Opaque_Code(string expression) => VerifyStack(expression);
 
     [Fact]
