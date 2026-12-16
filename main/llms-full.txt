@@ -22663,6 +22663,7 @@ FitParent(
 | Option | Default | Effect |
 |--------|---------|--------|
 | `Debounce` | 150 ms | Quiet period after the last size change before the rebuild. Clamped to `[0, 10 s]` (values above 10 s become 10 s; nothing throws). `<= TimeSpan.Zero` commits every usable change immediately, with no transient scale. |
+| `Throttle` | `TimeSpan.Zero` (off) | Also rebuild during a continuous resize, about once per `Throttle`, counted from when the resize started or the previous rebuild finished. The content is scaled in between, and the latest size lands within one window of the drag stopping. Clamped to `[0, 10 s]`. It needs a positive `Debounce` (a zero debounce already commits every change, so it is ignored); a throttle longer than the debounce only matters for a drag that never pauses for the debounce. |
 | `ScaleDuringResize` | `true` | Scale the previous content about its centre while a rebuild is pending. `false` shows the old content unscaled, clipped to the host, until the commit. |
 
 **Each commit costs a root render.** A FitParent commit is a state change
@@ -22671,6 +22672,9 @@ that runs a root render pass, in which every function element (every
 debounce that is one root render per resize gesture. With
 `Debounce <= TimeSpan.Zero` it is one root render **per pixel** of a
 window drag — keep the debounce unless the content is trivially cheap.
+To keep content near-live while the user drags, set a `Throttle` instead
+(for example 50 ms): it bounds the cost to about one root render per
+window, however fast the size changes.
 
 ### When to use Viewbox instead [#when-to-use-viewbox-instead]
 
@@ -73897,13 +73901,13 @@ Element FitParent(Func<double, double, Element> render, FitParentOptions? option
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `render` | `Func<double, double, Element>` |  | Builds the content for a width and height. It only ever receives finite values greater than zero, and is called again whenever the committed size changes (and on every render of the enclosing component). |
-| `options` | [`FitParentOptions?`](/microsoft-ui-reactor/main/reference/layout/fit-parent#fitparentoptions) | `null` | Debounce and transient-scale options; `null` uses [`FitParentOptions.Default`](/microsoft-ui-reactor/main/reference/layout/fit-parent#default). |
+| `options` | [`FitParentOptions?`](/microsoft-ui-reactor/main/reference/layout/fit-parent#fitparentoptions) | `null` | Debounce, throttle and transient-scale options; `null` uses [`FitParentOptions.Default`](/microsoft-ui-reactor/main/reference/layout/fit-parent#default). |
 
 **Remarks**
 
 FitParent must receive a **finite** size from its parent on **both** axes: a Flex child with grow, a Grid `*` track, the window root, or an explicit `.Width(n)`/`.Height(n)`. Placed directly inside a `ScrollView` or `ScrollViewer`, it fills the viewport. Its content sits in a zero-desired-size layer, so on an unsized axis (an unsized `VStack` child, including one inside a scroller, a Grid `Auto` track, a horizontal `StackPanel`) it measures 0 and stays an empty placeholder: `render` is never called. Give that axis a size to fix it. The `REACTOR_LAYOUT_001` analyzer flags a FitParent passed directly to a `VStack` or `HStack` with no size on the stacking axis.
 
-The first usable size commits without a debounce (one empty placeholder frame). Later size changes scale the existing content (see [`FitParentOptions.ScaleDuringResize`](/microsoft-ui-reactor/main/reference/layout/fit-parent#scaleduringresize)) and rebuild after [`FitParentOptions.Debounce`](/microsoft-ui-reactor/main/reference/layout/fit-parent#debounce), which is clamped to `[0, 10 s]`. Each rebuild is a root render pass. Changes of 0.5 DIP or less on both axes are ignored. Modifiers applied to the returned element (`.Flex`, `.Margin`, `.Width`, `.WithKey`, …) land on an outer wrapper, not on the content.
+The first usable size commits without a debounce (one empty placeholder frame). Later size changes scale the existing content (see [`FitParentOptions.ScaleDuringResize`](/microsoft-ui-reactor/main/reference/layout/fit-parent#scaleduringresize)) and rebuild after [`FitParentOptions.Debounce`](/microsoft-ui-reactor/main/reference/layout/fit-parent#debounce), which is clamped to `[0, 10 s]`. Set [`FitParentOptions.Throttle`](/microsoft-ui-reactor/main/reference/layout/fit-parent#throttle) to also rebuild periodically while a resize continues. Each rebuild is a root render pass. Changes of 0.5 DIP or less on both axes are ignored. Modifiers applied to the returned element (`.Flex`, `.Margin`, `.Width`, `.WithKey`, …) land on an outer wrapper, not on the content.
 
 Prefer `Viewbox` when stretching strokes and text is acceptable: it costs no re-render.
 
@@ -86212,7 +86216,7 @@ public FitParentOptions()
 
 #### `Debounce` [#debounce]
 
-Quiet period after the last size change before the content is rebuilt at the new size. Values \<= [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) commit every usable change immediately (no transient scale). Values above 10 seconds are clamped to 10 seconds; nothing throws. Each commit is a root render pass (every `FuncElement` re-renders), so a zero debounce costs one root render per pixel of a window drag.
+Quiet period after the last size change before the content is rebuilt at the new size. Values \<= [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) commit every usable change immediately (no transient scale). Values above 10 seconds are clamped to 10 seconds; nothing throws. Each commit is a root render pass (every `FuncElement` re-renders), so a zero debounce costs one root render per pixel of a window drag. To follow a drag at a bounded cost, keep a positive debounce and set [`FitParentOptions.Throttle`](#throttle) instead.
 
 ```csharp
 public TimeSpan Debounce  // get, init
@@ -86220,7 +86224,7 @@ public TimeSpan Debounce  // get, init
 
 #### `Default` [#default]
 
-Shared default instance (Debounce 150 ms, ScaleDuringResize true).
+Shared default instance (Debounce 150 ms, Throttle off, ScaleDuringResize true).
 
 ```csharp
 public static FitParentOptions Default  // get
@@ -86232,6 +86236,14 @@ Scale the previously rendered content about its arranged centre while a resize i
 
 ```csharp
 public bool ScaleDuringResize  // get, init
+```
+
+#### `Throttle` [#throttle]
+
+Longest the content waits for a rebuild during a continuous resize. While the committed size lags the host, the content is rebuilt at the latest size about once per [`FitParentOptions.Throttle`](#throttle), counted from when the resize started or the previous rebuild finished, even if the size never settles for [`FitParentOptions.Debounce`](#debounce). [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) (the default) turns it off, so a resize rebuilds only once it settles. Clamped to `[0, 10 s]`; nothing throws. It needs a positive [`FitParentOptions.Debounce`](#debounce): with a zero debounce every change already commits, so it is ignored. A throttle longer than the debounce only matters for a drag that never pauses for the debounce. Each rebuild is a root render pass, so a 100 ms throttle costs up to ten per second of dragging.
+
+```csharp
+public TimeSpan Throttle  // get, init
 ```
 
 ---

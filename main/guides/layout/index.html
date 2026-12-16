@@ -520,6 +520,11 @@ with the content instead.</p>
 <td>Quiet period after the last size change before the rebuild. Clamped to <code>[0, 10 s]</code> (values above 10 s become 10 s; nothing throws). <code>&lt;= TimeSpan.Zero</code> commits every usable change immediately, with no transient scale.</td>
 </tr>
 <tr>
+<td><code>Throttle</code></td>
+<td><code>TimeSpan.Zero</code> (off)</td>
+<td>Also rebuild during a continuous resize, about once per <code>Throttle</code>, counted from when the resize started or the previous rebuild finished. The content is scaled in between, and the latest size lands within one window of the drag stopping. Clamped to <code>[0, 10 s]</code>. It needs a positive <code>Debounce</code> (a zero debounce already commits every change, so it is ignored); a throttle longer than the debounce only matters for a drag that never pauses for the debounce.</td>
+</tr>
+<tr>
 <td><code>ScaleDuringResize</code></td>
 <td><code>true</code></td>
 <td>Scale the previous content about its centre while a rebuild is pending. <code>false</code> shows the old content unscaled, clipped to the host, until the commit.</td>
@@ -531,7 +536,10 @@ that runs a root render pass, in which every function element (every
 <code>FitParent</code>, <code>RenderEachTime</code>, and so on) re-renders. With the default
 debounce that is one root render per resize gesture. With
 <code>Debounce &lt;= TimeSpan.Zero</code> it is one root render <strong>per pixel</strong> of a
-window drag — keep the debounce unless the content is trivially cheap.</p>
+window drag — keep the debounce unless the content is trivially cheap.
+To keep content near-live while the user drags, set a <code>Throttle</code> instead
+(for example 50 ms): it bounds the cost to about one root render per
+window, however fast the size changes.</p>
 <h3 id="when-to-use-viewbox-instead"><a class="blume-heading-anchor" href="#when-to-use-viewbox-instead">When to use Viewbox instead</a></h3>
 <p><code>Viewbox(child)</code> scales a fixed-size child to fit its slot. It costs
 nothing — no re-render, no rebuild — but it scales <em>everything</em>: stroke
