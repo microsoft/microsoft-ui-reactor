@@ -258,7 +258,7 @@ size: `FitParent(...).Height(240)`, Flex grow, or a Grid `*` track.
 **Modifiers land on the wrapper, not on the content.** FitParent renders
 two nested `Border`s. Modifiers you chain on the returned element
 (`.Width`, `.Height`, `.Margin`, `.Flex`, `.Grid`, `.OnSizeChanged`,
-`.Key`) apply to the outer wrapper; FitParent's own inner host fills that
+`.WithKey`) apply to the outer wrapper; FitParent's own inner host fills that
 wrapper and does the resize tracking, so the two never collide. That
 makes `FitParent(...).Width(800)` mean "the slot is 800 wide", and
 `render` is called with `w == 800`. At steady state the content is not

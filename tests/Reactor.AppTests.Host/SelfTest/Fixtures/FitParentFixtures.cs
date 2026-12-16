@@ -1496,4 +1496,46 @@ internal static class FitParentFixtures
             finally { await TearDown(H, rig); }
         }
     }
+
+    /// <summary>
+    /// An unkeyed slot that switches between another function element (here one that starts with
+    /// UseState, like an interactive chart's keyboard navigator) and FitParent. The reconciler
+    /// matches elements by exact type and key, so FitParent must not update in place from the other
+    /// element and inherit its hook slots: each switch remounts, in both directions, with no
+    /// render error.
+    /// </summary>
+    internal sealed class SwitchWithOtherFuncElementRemounts(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var p = new Probe();
+            var opts = p.Options(Debounce60);
+            var render = p.Render();
+            bool fit = false;
+            Rig rig = null!;
+            Element Other() => new FuncElement(c =>
+            {
+                var (n, _) = c.UseState(7);
+                return TextBlock($"other {n}").AutomationName("other");
+            });
+            bool OtherShown() => FindDescendant<Microsoft.UI.Xaml.Controls.TextBlock>(
+                rig.Box, t => t.Text == "other 7") is not null;
+            rig = Mount(H, _ => fit ? FitParent(render, opts) : Other());
+            try
+            {
+                await Harness.Render();
+                H.Check("FitParent_SwitchFunc_PositiveControl_OtherShown", OtherShown(), Describe(rig.Box, p));
+
+                fit = true;
+                rig.Host.RequestRender();
+                H.Check("FitParent_SwitchFunc_ToFitParentCommits", await CommitAt(rig, p, 400, 300), Describe(rig.Box, p));
+
+                fit = false;
+                rig.Host.RequestRender();
+                var back = await Harness.WaitFor(OtherShown, 10, PerPassMs);
+                H.Check("FitParent_SwitchFunc_BackToOtherShown", back && p.Box is { Disposed: true }, Describe(rig.Box, p));
+            }
+            finally { await TearDown(H, rig); }
+        }
+    }
 }

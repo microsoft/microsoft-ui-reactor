@@ -87,12 +87,12 @@ public class ForceGraphRecenterTests
     public void StableBuilder_WithoutFitParent_ResizeLeavesNodesAndCentre()
     {
         var chart = Charts.ForceGraph(SixNodes(), Ring()).Width(400).Height(300);
-        var sim = chart.EnsureSimulation();
+        var sim = chart.EnsureSimulation(recenterOnResize: false);
         sim.Center(123, 45); // a centre configured by the caller through the handle
         var before = sim.Nodes.Select(n => (n.X, n.Y)).ToList();
 
         chart.Width(600).Height(450);
-        var after = chart.EnsureSimulation();
+        var after = chart.EnsureSimulation(recenterOnResize: false);
 
         Assert.Same(sim, after);
         Assert.Equal(before, after.Nodes.Select(n => (n.X, n.Y)).ToList());
@@ -103,12 +103,11 @@ public class ForceGraphRecenterTests
     public void StableBuilder_UnderFitParent_ResizeRecentres()
     {
         var chart = Charts.ForceGraph(SixNodes(), Ring()).Width(400).Height(300);
-        _ = chart.FitParent();
-        var sim = chart.EnsureSimulation();
+        var sim = chart.EnsureSimulation(recenterOnResize: true);
         double mx0 = sim.Nodes.Average(n => n.X), my0 = sim.Nodes.Average(n => n.Y);
 
         chart.Width(600).Height(450);
-        var after = chart.EnsureSimulation();
+        var after = chart.EnsureSimulation(recenterOnResize: true);
 
         Assert.Same(sim, after);
         Assert.Equal(100, after.Nodes.Average(n => n.X) - mx0, Tol);

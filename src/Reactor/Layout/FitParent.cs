@@ -33,7 +33,7 @@ public sealed record FitParentOptions
     /// </summary>
     public bool ScaleDuringResize { get; init; } = true;
 
-    // Test-only, per-instance seam (design rev 3, R2-3). Not public API.
+    // Test-only, per-instance seam. Not public API.
     internal Action<FitParentBox>? TestBoxCreated { get; init; }
 }
 
@@ -68,7 +68,7 @@ public static partial class Factories
     /// and rebuild after <see cref="FitParentOptions.Debounce"/>, which is clamped to
     /// <c>[0, 10 s]</c>. Each rebuild is a root render pass. Changes of 0.5 DIP or less on both
     /// axes are ignored. Modifiers applied to the returned element (<c>.Flex</c>,
-    /// <c>.Margin</c>, <c>.Width</c>, <c>.Key</c>, …) land on an outer wrapper, not on the
+    /// <c>.Margin</c>, <c>.Width</c>, <c>.WithKey</c>, …) land on an outer wrapper, not on the
     /// content.
     /// </para>
     /// <para>
@@ -80,7 +80,7 @@ public static partial class Factories
     public static Element FitParent(Func<double, double, Element> render, FitParentOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(render);
-        return new FuncElement(ctx => RenderFitParent(ctx, render, options));
+        return new FitParentElement(ctx => RenderFitParent(ctx, render, options));
     }
 
     private static Element RenderFitParent(RenderContext ctx, Func<double, double, Element> render, FitParentOptions? options)
@@ -123,6 +123,17 @@ public static partial class Factories
             .OnMount(box.AttachLoadedAction)
             .OnUpdateAdd(box.HostUpdatedAction);
     }
+}
+
+/// <summary>
+/// The element <see cref="Factories.FitParent"/> returns. It renders exactly like a
+/// <see cref="FuncElement"/>, but its own type keeps the reconciler (which matches elements by
+/// exact type and key) from updating it in place from another <see cref="FuncElement"/>, such as
+/// an interactive chart's keyboard navigator, whose hook slots it would otherwise inherit.
+/// </summary>
+internal sealed record FitParentElement : FuncElement
+{
+    internal FitParentElement(Func<RenderContext, Element> renderFunc) : base(renderFunc) { }
 }
 
 /// <summary>
@@ -170,7 +181,7 @@ internal sealed class FitParentBox
     internal ElementRef<WinBorder>? Host { get; set; }
     internal bool Announced { get; set; }
 
-    // ── Test seam (design §4.6) ─────────────────────────────────────
+    // ── Test seam ───────────────────────────────────────────────────
 
     /// <summary>The debounce timer exists and is running.</summary>
     internal bool IsTimerRunning => _timer is { IsRunning: true };

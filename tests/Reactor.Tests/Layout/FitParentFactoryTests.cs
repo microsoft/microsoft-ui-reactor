@@ -32,7 +32,8 @@ public class FitParentFactoryTests
     {
         var calls = 0;
         var el = FitParent((w, h) => { calls++; return Empty(); });
-        Assert.IsType<FuncElement>(el);
+        Assert.IsType<FitParentElement>(el);
+        Assert.IsAssignableFrom<FuncElement>(el);
         Assert.Equal(0, calls);
     }
 }

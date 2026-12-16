@@ -262,9 +262,16 @@ public sealed class ForceGraphElement : IChartAccessibilityData
     /// </remarks>
     public ForceGraphElement OnReady(Action<ForceGraphHandle> callback) { _onReady = callback; return this; }
 
-    public Element ToElement()
+    public Element ToElement() => ToElement(recenterOnResize: false);
+
+    // The re-centre flag is captured per element rather than stored on the builder, so only the
+    // elements .FitParent() builds re-centre on resize. A fixed-size render of the same builder,
+    // before or after, leaves the nodes and any caller-configured centre alone.
+    internal Element ToElement(bool recenterOnResize)
     {
-        Element chart = new XamlHostElement(BuildCanvas, UpdateCanvas) { TypeKey = "ChartingD3Force" };
+        Element chart = new XamlHostElement(
+            () => BuildCanvas(recenterOnResize),
+            fe => UpdateCanvas(fe, recenterOnResize)) { TypeKey = "ChartingD3Force" };
         if (_alternateView is { } alt)
             chart = Accessibility.ChartAlternateViewWrapper.Wrap(chart, alt);
         return chart;
@@ -294,7 +301,7 @@ public sealed class ForceGraphElement : IChartAccessibilityData
         }
     }
 
-    private FrameworkElement BuildCanvas()
+    private FrameworkElement BuildCanvas(bool recenterOnResize)
     {
         var canvas = new Canvas
         {
@@ -302,34 +309,30 @@ public sealed class ForceGraphElement : IChartAccessibilityData
             Height = _height,
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
         };
-        RenderForceGraph(canvas);
+        RenderForceGraph(canvas, recenterOnResize);
         return canvas;
     }
 
-    private void UpdateCanvas(FrameworkElement fe)
+    private void UpdateCanvas(FrameworkElement fe, bool recenterOnResize)
     {
         if (fe is Canvas canvas)
         {
             canvas.Children.Clear();
             canvas.Width = _width;
             canvas.Height = _height;
-            RenderForceGraph(canvas);
+            RenderForceGraph(canvas, recenterOnResize);
         }
     }
 
     /// <summary>
-    /// Set by <see cref="Charts.FitParent(ForceGraphElement, FitParentOptions?)"/>: a size change on
-    /// a stable builder then re-centres the existing simulation. Without it, a size change leaves
-    /// the nodes and any caller-configured centre untouched, as before FitParent existed.
-    /// </summary>
-    internal bool RecenterOnResize { get; set; }
-
-    /// <summary>
     /// Seeds the simulation on first use. On a later size change, re-centres it only when
-    /// <see cref="RecenterOnResize"/> is set. Pure; no WinUI types.
+    /// <paramref name="recenterOnResize"/> is set, which only the elements built by
+    /// <see cref="Charts.FitParent(ForceGraphElement, FitParentOptions?)"/> pass. Otherwise a size
+    /// change leaves the nodes and any caller-configured centre untouched, as before FitParent
+    /// existed. Pure; no WinUI types.
     /// </summary>
     [MemberNotNull(nameof(_sim))]
-    internal ForceSimulation EnsureSimulation()
+    internal ForceSimulation EnsureSimulation(bool recenterOnResize)
     {
         if (_sim == null)
         {
@@ -347,7 +350,7 @@ public sealed class ForceGraphElement : IChartAccessibilityData
         }
         else if (_width != _seededWidth || _height != _seededHeight)
         {
-            if (RecenterOnResize)
+            if (recenterOnResize)
             {
                 RecenterNodes(_sim.Nodes, (_width - _seededWidth) / 2, (_height - _seededHeight) / 2);
                 _sim.Center(_width / 2, _height / 2);
@@ -358,11 +361,11 @@ public sealed class ForceGraphElement : IChartAccessibilityData
         return _sim;
     }
 
-    private void RenderForceGraph(Canvas canvas)
+    private void RenderForceGraph(Canvas canvas, bool recenterOnResize)
     {
         if (InputNodes.Count == 0) return;
 
-        EnsureSimulation();
+        EnsureSimulation(recenterOnResize);
 
         var linkBrush = ChartElement<object>.ColorToBrush(_linkColor);
         var palette = D3Color.Category10;

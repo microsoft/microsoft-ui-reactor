@@ -14,7 +14,9 @@ public static partial class Charts
     /// <remarks>
     /// Must be the <b>last</b> builder call, because it returns <see cref="Element"/>.
     /// The parent must give a finite size on both axes. Sharing one builder instance
-    /// between two FitParents is unsupported.
+    /// between two FitParents is unsupported. Any <c>.Width</c>/<c>.Height</c> set on the
+    /// builder is replaced by the parent's size; to fix one axis, size the returned element
+    /// instead, for example <c>.FitParent().Height(300)</c>.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="chart"/> is null.</exception>
     public static Element FitParent<T>(this PieChartElement<T> chart, FitParentOptions? options = null)
@@ -31,7 +33,9 @@ public static partial class Charts
     /// <para>
     /// Must be the <b>last</b> builder call, because it returns <see cref="Element"/>.
     /// The parent must give a finite size on both axes. Sharing one builder instance
-    /// between two FitParents is unsupported.
+    /// between two FitParents is unsupported. Any <c>.Width</c>/<c>.Height</c> set on the
+    /// builder is replaced by the parent's size; to fix one axis, size the returned element
+    /// instead, for example <c>.FitParent().Height(300)</c>.
     /// </para>
     /// <para>
     /// Set axis margins with <see cref="ChartElement{T}.Margin(double, double, double, double)"/>
@@ -54,7 +58,9 @@ public static partial class Charts
     /// <remarks>
     /// Must be the <b>last</b> builder call, because it returns <see cref="Element"/>.
     /// The parent must give a finite size on both axes. Sharing one builder instance
-    /// between two FitParents is unsupported.
+    /// between two FitParents is unsupported. Any <c>.Width</c>/<c>.Height</c> set on the
+    /// builder is replaced by the parent's size; to fix one axis, size the returned element
+    /// instead, for example <c>.FitParent().Height(300)</c>.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="chart"/> is null.</exception>
     public static Element FitParent<T>(this TreeChartElement<T> chart, FitParentOptions? options = null)
@@ -71,7 +77,9 @@ public static partial class Charts
     /// <para>
     /// Must be the <b>last</b> builder call, because it returns <see cref="Element"/>.
     /// The parent must give a finite size on both axes. Sharing one builder instance
-    /// between two FitParents is unsupported.
+    /// between two FitParents is unsupported. Any <c>.Width</c>/<c>.Height</c> set on the
+    /// builder is replaced by the parent's size; to fix one axis, size the returned element
+    /// instead, for example <c>.FitParent().Height(300)</c>.
     /// </para>
     /// <para>
     /// <see cref="ForceGraphElement.OnReady(Action{ForceGraphHandle})"/> runs on every
@@ -87,8 +95,11 @@ public static partial class Charts
     public static Element FitParent(this ForceGraphElement chart, FitParentOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(chart);
-        chart.RecenterOnResize = true;
-        return Factories.FitParent((w, h) => (Element)chart.Width(w).Height(h), options);
+        return Factories.FitParent((w, h) =>
+        {
+            ChartingRuntime.Activate();
+            return chart.Width(w).Height(h).ToElement(recenterOnResize: true);
+        }, options);
     }
 
     // The accessibility scanner walks element trees statically and cannot see inside the

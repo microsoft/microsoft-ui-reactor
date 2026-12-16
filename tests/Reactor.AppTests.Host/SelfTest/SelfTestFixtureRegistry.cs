@@ -2639,6 +2639,7 @@ internal static class SelfTestFixtureRegistry
         ("FitParent_OptionsOnlyScaleOffClearsTransient", static harness => new FitParentFixtures.OptionsOnlyScaleOffClearsTransient(harness)),
         ("FitParent_QueuedCommitCancelledOnReturn", static harness => new FitParentFixtures.QueuedCommitCancelledOnReturn(harness)),
         ("FitParent_ContinuedResizeRecomputesTransient", static harness => new FitParentFixtures.ContinuedResizeRecomputesTransient(harness)),
+        ("FitParent_SwitchWithOtherFuncElementRemounts", static harness => new FitParentFixtures.SwitchWithOtherFuncElementRemounts(harness)),
     ];
 
     public static readonly string[] AllFixtures = Registrations.Select(static entry => entry.Name).ToArray();

@@ -152,7 +152,9 @@ axes — a FitParent chart as a plain `VStack` child (even inside a
 directly inside a `ScrollView` fills the viewport (see
 [layout](layout.md#fitparent-size-baked-content) for the rule, the
 debounce options, and when `Viewbox` is the cheaper choice). Sharing one
-builder instance between two FitParents is unsupported.
+builder instance between two FitParents is unsupported. Any `.Width` or
+`.Height` you set on the builder is replaced by the slot's size; to fix one
+axis, size the returned element instead, as in `.FitParent().Height(300)`.
 
 **ForceGraph notes.**
 

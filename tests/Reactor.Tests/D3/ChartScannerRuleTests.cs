@@ -985,6 +985,8 @@ public class ChartScannerRuleTests
     // ── .FitParent() keeps the chart rules visible (issue #174) ─────
     // FitParent returns an opaque FuncElement and only builds the chart once a size is committed,
     // so these scan the element tree statically, exactly as the scanner does before any render.
+    // They pin the ChartScannerHint, not the ChartingRuntime.Activate() call next to it: the
+    // checker registration is a process-wide latch that this class's static constructor sets.
 
     private sealed record TreeNode(string Name, TreeNode[] Kids);
 

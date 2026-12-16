@@ -383,9 +383,9 @@ class FitParentDemo : Component
             TextBlock("Throughput").Bold(),
             FitParent((w, h) => BuildSparkline(samples, w, h))   // your size-baked builder
                 .Flex(grow: 1, basis: 0)
-        )
+        ).Height(200)   // a finite height for the column, so the grow child gets one too
         // </snippet:fit-parent-flex>
-        .Height(200),
+        ,
         // <snippet:fit-parent-options>
         FitParent(
             (w, h) => BuildHeatmap(cells, w, h),
@@ -394,8 +394,9 @@ class FitParentDemo : Component
                 Debounce = TimeSpan.FromMilliseconds(250),
                 ScaleDuringResize = false,
             })
+            .Height(200)
         // </snippet:fit-parent-options>
-        .Height(200),
+        ,
         // <snippet:fit-parent-scrollview-do>
         // Do:
         ScrollView(VStack(16,

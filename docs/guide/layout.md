@@ -364,7 +364,7 @@ FlexColumn(
     TextBlock("Throughput").Bold(),
     FitParent((w, h) => BuildSparkline(samples, w, h))   // your size-baked builder
         .Flex(grow: 1, basis: 0)
-)
+).Height(200)   // a finite height for the column, so the grow child gets one too
 ```
 
 `render` only ever receives finite sizes greater than zero. It runs again
@@ -392,7 +392,7 @@ size: `FitParent(...).Height(240)`, Flex grow, or a Grid `*` track.
 **Modifiers land on the wrapper, not on the content.** FitParent renders
 two nested `Border`s. Modifiers you chain on the returned element
 (`.Width`, `.Height`, `.Margin`, `.Flex`, `.Grid`, `.OnSizeChanged`,
-`.Key`) apply to the outer wrapper; FitParent's own inner host fills that
+`.WithKey`) apply to the outer wrapper; FitParent's own inner host fills that
 wrapper and does the resize tracking, so the two never collide. That
 makes `FitParent(...).Width(800)` mean "the slot is 800 wide", and
 `render` is called with `w == 800`. At steady state the content is not
@@ -415,6 +415,7 @@ FitParent(
         Debounce = TimeSpan.FromMilliseconds(250),
         ScaleDuringResize = false,
     })
+    .Height(200)
 ```
 
 | Option | Default | Effect |

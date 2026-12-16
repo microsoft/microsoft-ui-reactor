@@ -86,9 +86,11 @@ Charts bake their geometry at build time from `.Width(n)`/`.Height(n)`
 (default 400×300), so they do **not** stretch with their container. To fill
 the container, end the builder with `.FitParent()` — it rebuilds the chart
 at the parent's size after a resize settles (150 ms debounce by default,
-scaled smoothly in between). It needs only the chart DSL import:
+scaled smoothly in between). `.FitParent()` comes with the chart DSL import, while
+`FitParentOptions` and layout modifiers such as `.Flex` live in `Microsoft.UI.Reactor`:
 
 ```csharp
+using Microsoft.UI.Reactor;
 using static Microsoft.UI.Reactor.Charting.Charts;
 
 LineChart(sales, d => d.Month, d => d.Revenue)
@@ -101,6 +103,8 @@ LineChart(sales, d => d.Month, d => d.Revenue)
 - Available on `PieChart`, `LineChart`/`BarChart`/`AreaChart`, `TreeChart`,
   `ForceGraph`. For `D3Canvas`, call the core factory:
   `FitParent((w, h) => D3Canvas(w, h, ...))`.
+- Any `.Width`/`.Height` set on the builder is replaced by the slot size. To fix one
+  axis, size the returned element instead: `.FitParent().Height(300)`.
 - Tune with `.FitParent(new FitParentOptions { Debounce = ..., ScaleDuringResize = ... })`.
   `Debounce` is clamped to `[0, 10 s]`; `<= 0` means one root render per
   pixel of drag — avoid.
