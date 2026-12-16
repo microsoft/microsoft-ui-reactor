@@ -25,7 +25,7 @@ internal static class CiTestCommand
         "--no-build", "--no-restore", "--no-banner", "--report-trx", "--hangdump", "--no-ansi",
     };
 
-    internal static bool TryGetTarget(string run, out string target, out string reason)
+    internal static bool TryGetTarget(string run, string? shell, out string target, out string reason)
     {
         target = "";
         reason = "";
@@ -33,22 +33,24 @@ internal static class CiTestCommand
         var continued = false;
         foreach (var line in run.Split('\n'))
         {
-            var text = line.Trim();
-            if (text.Length == 0 || text.StartsWith('#')) continue;
+            var text = line.TrimEnd('\r');
+            if (string.IsNullOrWhiteSpace(text) || text.TrimStart().StartsWith('#')) continue;
             if (command.Length != 0 && !continued)
             {
                 reason = "multiple commands can hide the test exit code";
                 return false;
             }
-            continued = text.EndsWith('`') || text.EndsWith('\\');
-            command.Append(continued ? text[..^1] : text).Append(' ');
+            continued = text.EndsWith(shell is "pwsh" or "powershell" ? '`' : '\\');
+            // A continuation removes the newline without adding an argument separator.
+            // Keep existing whitespace so indentation still separates unquoted arguments.
+            command.Append(continued ? text[..^1] : text);
         }
         if (continued)
         {
             reason = "unfinished command line continuation";
             return false;
         }
-        if (!TryTokenize(command.ToString().Trim(), out var tokens))
+        if (!TryTokenize(command.ToString().Trim(), shell, out var tokens))
         {
             reason = "unsupported shell syntax or unmatched quoting";
             return false;
@@ -115,20 +117,23 @@ internal static class CiTestCommand
         return false;
     }
 
-    private static bool TryTokenize(string text, out List<string> tokens)
+    private static bool TryTokenize(string text, string? shell, out List<string> tokens)
     {
         tokens = [];
         if (text.StartsWith("& ", StringComparison.Ordinal)) text = text[2..].TrimStart();
+        var powerShell = shell is "pwsh" or "powershell";
         // Continuations are already removed; remaining escapes and smart quotes
         // have shell-specific rules that can hide command operators.
         if (text.IndexOfAny(['`', '\u2018', '\u2019', '\u201C', '\u201D']) >= 0
-            || text.Contains("$(", StringComparison.Ordinal)
-            || text.Contains("\\\"", StringComparison.Ordinal)
-            || text.Contains("\\'", StringComparison.Ordinal)) return false;
+            || text.Contains("$(", StringComparison.Ordinal)) return false;
+        if (!powerShell && text.Contains("$'", StringComparison.Ordinal)) return false;
         var token = new StringBuilder();
         char quote = '\0';
         foreach (var ch in text)
         {
+            // In Bash/sh only single-quoted backslashes are accepted literally.
+            // PowerShell keeps ordinary Windows path separators unchanged.
+            if (!powerShell && ch == '\\' && quote != '\'') return false;
             if (quote != '\0')
             {
                 if (ch == quote) quote = '\0';

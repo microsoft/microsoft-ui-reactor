@@ -96,7 +96,8 @@ internal static class CiTestProjectCoverage
                 {
                     stepNumber++;
                     if (Scalar(step, "run") is not { } run) continue;
-                    var parsed = CiTestCommand.TryGetTarget(run, out var argument, out var reason);
+                    var shell = Scalar(step, "shell") ?? DefaultRunSetting(job, "shell") ?? DefaultRunSetting(workflow, "shell") ?? DefaultShell(job);
+                    var parsed = CiTestCommand.TryGetTarget(run, shell, out var argument, out var reason);
                     // Mentions only select diagnostic candidates; they never establish coverage.
                     if (!parsed)
                     {
@@ -112,14 +113,18 @@ internal static class CiTestProjectCoverage
                         Reject($"workflow or command mentions {CiTestCommand.ExitCodeIgnoreVariable}; exit-code suppression is not accepted");
                         continue;
                     }
+                    if (shell is null)
+                    {
+                        Reject("default shell cannot be determined from runs-on; declare a literal shell or defaults.run.shell");
+                        continue;
+                    }
                     if (!parsed) { Reject(reason); continue; }
                     if (!supportsPR) { Reject("workflow has no unrestricted pull_request trigger"); continue; }
                     // Registration remains independent of job/step if expressions and needs.
                     if (IgnoresFailures(job)) { Reject("job continue-on-error must be absent or false"); continue; }
                     if (IgnoresFailures(step)) { Reject("step continue-on-error must be absent or false"); continue; }
-                    var shell = Scalar(step, "shell") ?? DefaultRunSetting(job, "shell") ?? DefaultRunSetting(workflow, "shell");
                     // cmd has different quoting rules from the command tokenizer.
-                    if (shell is not (null or "bash" or "sh" or "pwsh" or "powershell"))
+                    if (shell is not ("bash" or "sh" or "pwsh" or "powershell"))
                     {
                         Reject($"shell '{shell}' is not a supported built-in shell (bash, sh, pwsh, powershell)");
                         continue;
@@ -175,6 +180,48 @@ internal static class CiTestProjectCoverage
         var value = Scalar(node, key)?.Trim();
         return value?.StartsWith("${{", StringComparison.Ordinal) == true && value.EndsWith("}}", StringComparison.Ordinal)
             ? value[3..^2].Trim() : value;
+    }
+
+    // Read literal OS labels only; expressions and group names do not establish a default.
+    private static string? DefaultShell(YamlMappingNode job)
+    {
+        if (!job.Children.TryGetValue("runs-on", out var runner)) return null;
+        var hostedImage = runner switch
+        {
+            YamlScalarNode scalar => scalar.Value,
+            YamlSequenceNode { Children: [YamlScalarNode scalar] } => scalar.Value,
+            _ => null,
+        };
+        if (runner is YamlMappingNode mapping)
+        {
+            if (!mapping.Children.TryGetValue("labels", out var labelsNode)) return null;
+            runner = labelsNode;
+        }
+        IEnumerable<YamlScalarNode> labels = runner switch
+        {
+            YamlScalarNode scalar => [scalar],
+            YamlSequenceNode sequence => sequence.Children.OfType<YamlScalarNode>(),
+            _ => [],
+        };
+        string? os = null;
+        foreach (var label in labels)
+        {
+            var value = label.Value;
+            if (value is null
+                || !(value.Equals("windows", StringComparison.OrdinalIgnoreCase)
+                    || value.Equals("linux", StringComparison.OrdinalIgnoreCase)
+                    || value.Equals("macOS", StringComparison.OrdinalIgnoreCase))) continue;
+            if (os is not null && !os.Equals(value, StringComparison.OrdinalIgnoreCase)) return null;
+            os = value;
+        }
+        if (os is not null) return os.Equals("windows", StringComparison.OrdinalIgnoreCase) ? "pwsh" : "bash";
+        // Only a scalar or single-item runs-on array can establish a hosted image.
+        const string images = @"\A(?:windows-(?:latest|\d+(?:-vs\d+)?)(?:-arm)?|"
+            + @"ubuntu-(?:latest|slim|\d+\.\d+)(?:-arm)?|"
+            + @"macos-(?:latest|\d+)(?:-(?:intel|large|xlarge))?)\z";
+        if (hostedImage is not null && Regex.IsMatch(hostedImage, images, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            return hostedImage.StartsWith("windows-", StringComparison.OrdinalIgnoreCase) ? "pwsh" : "bash";
+        return null;
     }
 
     private static string? DefaultRunSetting(YamlMappingNode node, string key) =>
