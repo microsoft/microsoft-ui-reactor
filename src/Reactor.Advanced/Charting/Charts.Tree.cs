@@ -2,6 +2,7 @@ using Microsoft.UI.Reactor.Charting.Accessibility;
 using Microsoft.UI.Reactor.Charting.D3;
 // Tree and Force Graph chart factories for Reactor integration
 
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI;
@@ -94,6 +95,18 @@ public sealed class TreeChartElement<T> : IChartAccessibilityData
 
     private Element BuildElement(T rootData)
     {
+        // Too small for the layout's margins on either side: the node positions would be reversed
+        // or fall outside the canvas, so draw an empty canvas instead (as PieChart does). Written
+        // as "has room" so a NaN size takes the empty path too.
+        bool hasRoom = _width > 2 * TreeLayout.Margin && _height > 2 * TreeLayout.Margin;
+        if (!hasRoom)
+        {
+            var empty = D3Canvas(Math.Max(0, _width), Math.Max(0, _height));
+            if (_onReady is { } onReady)
+                empty = empty.Set(c => onReady(new TreeChartHandle(c)));
+            return empty.SetAttached(new Accessibility.ChartA11yData(this));
+        }
+
         var layout = TreeLayout.Create<T>().Size(_width, _height);
         var root = layout.Hierarchy(rootData, ChildrenAccessor);
         layout.Layout(root);
@@ -143,6 +156,10 @@ public sealed class TreeChartElement<T> : IChartAccessibilityData
 
         return canvas.SetAttached(new Accessibility.ChartA11yData(this));
     }
+
+    /// <inheritdoc cref="ChartElement{T}.ScannerCanvas"/>
+    internal Core.CanvasElement ScannerCanvas() =>
+        (Core.CanvasElement)new Core.CanvasElement([]).SetAttached(new Accessibility.ChartA11yData(this));
 
     // ── IChartAccessibilityData ──────────────────────────────────────
 
@@ -233,11 +250,41 @@ public sealed class ForceGraphElement : IChartAccessibilityData
     /// WinUI elements, and a <c>SyncPositions</c> method. Use this to wire up
     /// drag behaviour, animation timers, or anything else from the call site.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The callback runs on <b>every</b> render of the graph, not once. Under
+    /// <c>.FitParent()</c> it can therefore fire once per resize commit, so it must be
+    /// idempotent (for example, capture the handle; don't stack timers or event handlers).
+    /// </para>
+    /// <para>
+    /// The <see cref="ForceNode"/> list passed to <c>ForceGraph(nodes, links)</c> is
+    /// caller-owned and is mutated in place by the simulation and by the resize
+    /// re-centre. Fixed nodes (<see cref="ForceNode.Fx"/>/<see cref="ForceNode.Fy"/> set)
+    /// keep their absolute positions on the fixed axis.
+    /// </para>
+    /// <para>
+    /// The resize re-centre (free nodes shifted by half the size change, the same
+    /// <see cref="ForceGraphHandle.Simulation"/> instance kept) happens only under
+    /// <c>.FitParent()</c> and only for a stable builder instance, hoisted to a field or held
+    /// in <c>UseMemo</c>. Each resize commit re-renders the components and <c>Memo</c>s around
+    /// the FitParent, so an inline builder, even one inside a <c>Memo</c>, is re-created and
+    /// simply re-seeds the simulation centred at the new size. Without
+    /// <c>.FitParent()</c>, changing <c>.Width</c>/<c>.Height</c> on a stable builder leaves the
+    /// nodes and the simulation's centre as they are.
+    /// </para>
+    /// </remarks>
     public ForceGraphElement OnReady(Action<ForceGraphHandle> callback) { _onReady = callback; return this; }
 
-    public Element ToElement()
+    public Element ToElement() => ToElement(recenterOnResize: false);
+
+    // The re-centre flag is captured per element rather than stored on the builder, so only the
+    // elements .FitParent() builds re-centre on resize. A fixed-size render of the same builder,
+    // before or after, leaves the nodes and any caller-configured centre alone.
+    internal Element ToElement(bool recenterOnResize)
     {
-        Element chart = new XamlHostElement(BuildCanvas, UpdateCanvas) { TypeKey = "ChartingD3Force" };
+        Element chart = new XamlHostElement(
+            () => BuildCanvas(recenterOnResize),
+            fe => UpdateCanvas(fe, recenterOnResize)) { TypeKey = "ChartingD3Force" };
         if (_alternateView is { } alt)
             chart = Accessibility.ChartAlternateViewWrapper.Wrap(chart, alt);
         return chart;
@@ -249,8 +296,25 @@ public sealed class ForceGraphElement : IChartAccessibilityData
     }
 
     private ForceSimulation? _sim;
+    private double _seededWidth;
+    private double _seededHeight;
 
-    private FrameworkElement BuildCanvas()
+    /// <summary>
+    /// Shifts free nodes by (<paramref name="dx"/>, <paramref name="dy"/>), per axis:
+    /// X moves only when <see cref="ForceNode.Fx"/> is null, Y only when
+    /// <see cref="ForceNode.Fy"/> is null. Pure; no WinUI types.
+    /// </summary>
+    internal static void RecenterNodes(IReadOnlyList<ForceNode> nodes, double dx, double dy)
+    {
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var node = nodes[i];
+            if (node.Fx is null) node.X += dx;
+            if (node.Fy is null) node.Y += dy;
+        }
+    }
+
+    private FrameworkElement BuildCanvas(bool recenterOnResize)
     {
         var canvas = new Canvas
         {
@@ -258,25 +322,31 @@ public sealed class ForceGraphElement : IChartAccessibilityData
             Height = _height,
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
         };
-        RenderForceGraph(canvas);
+        RenderForceGraph(canvas, recenterOnResize);
         return canvas;
     }
 
-    private void UpdateCanvas(FrameworkElement fe)
+    private void UpdateCanvas(FrameworkElement fe, bool recenterOnResize)
     {
         if (fe is Canvas canvas)
         {
             canvas.Children.Clear();
             canvas.Width = _width;
             canvas.Height = _height;
-            RenderForceGraph(canvas);
+            RenderForceGraph(canvas, recenterOnResize);
         }
     }
 
-    private void RenderForceGraph(Canvas canvas)
+    /// <summary>
+    /// Seeds the simulation on first use. On a later size change, re-centres it only when
+    /// <paramref name="recenterOnResize"/> is set, which only the elements built by
+    /// <see cref="Charts.FitParent(ForceGraphElement, FitParentOptions?)"/> pass. Otherwise a size
+    /// change leaves the nodes and any caller-configured centre untouched, as before FitParent
+    /// existed. Pure; no WinUI types.
+    /// </summary>
+    [MemberNotNull(nameof(_sim))]
+    internal ForceSimulation EnsureSimulation(bool recenterOnResize)
     {
-        if (InputNodes.Count == 0) return;
-
         if (_sim == null)
         {
             _sim = new ForceSimulation()
@@ -288,7 +358,26 @@ public sealed class ForceGraphElement : IChartAccessibilityData
                 .CollisionRadius(12)
                 .InitializePositions()
                 .Run(_iterations);
+            _seededWidth = _width;
+            _seededHeight = _height;
         }
+        // The baseline is the size the simulation is centred for, so it moves only with a re-centre:
+        // a fixed-size render in between leaves both the nodes and the baseline alone.
+        else if (recenterOnResize && (_width != _seededWidth || _height != _seededHeight))
+        {
+            RecenterNodes(_sim.Nodes, (_width - _seededWidth) / 2, (_height - _seededHeight) / 2);
+            _sim.Center(_width / 2, _height / 2);
+            _seededWidth = _width;
+            _seededHeight = _height;
+        }
+        return _sim;
+    }
+
+    private void RenderForceGraph(Canvas canvas, bool recenterOnResize)
+    {
+        if (InputNodes.Count == 0) return;
+
+        EnsureSimulation(recenterOnResize);
 
         var linkBrush = ChartElement<object>.ColorToBrush(_linkColor);
         var palette = D3Color.Category10;

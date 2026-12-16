@@ -332,13 +332,25 @@ public sealed class ChartElement<T> : IChartAccessibilityData
     {
         var chartName = _title ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
         var structuralName = _title is null ? chartName : null;
+        double plotLeft = _marginLeft, plotTop = _marginTop;
+        double plotWidth = _width - _marginLeft - _marginRight;
+        double plotHeight = _height - _marginTop - _marginBottom;
+
         if (data.Count == 0)
             return AttachChartData(D3Canvas(_width, _height), structuralName)
                 .AutomationName(chartName);
 
-        double plotLeft = _marginLeft, plotTop = _marginTop;
-        double plotWidth = _width - _marginLeft - _marginRight;
-        double plotHeight = _height - _marginTop - _marginBottom;
+        // No room left for a plot inside the axis margins (a small .FitParent() slot, or a size at
+        // or below the margins): an empty canvas rather than reversed or overflowing geometry, still
+        // handed to OnReady. Written as "has room" so a NaN size takes the empty path too.
+        bool hasPlot = plotWidth > 0 && plotHeight > 0;
+        if (!hasPlot)
+        {
+            var empty = D3Canvas(Math.Max(0, _width), Math.Max(0, _height));
+            if (_onReady is { } onReady)
+                empty = empty.Set(c => onReady(new ChartHandle<T>(c)));
+            return AttachChartData(empty, structuralName).AutomationName(chartName);
+        }
 
         var (xMin, xMax) = FiniteExtent(data, XAccessor);
         var (yMin, yMax) = FiniteExtent(data, YAccessor);
@@ -393,6 +405,13 @@ public sealed class ChartElement<T> : IChartAccessibilityData
     // metadata flow (e.g. .ChartBackground(...)) without building the chart's D3Canvas,
     // which constructs a SolidColorBrush and therefore needs WinUI COM.
     internal Core.CanvasElement AttachChartDataForTest(Core.CanvasElement canvas) => AttachChartData(canvas);
+
+    /// <summary>
+    /// A childless canvas carrying this chart's accessibility metadata, for the
+    /// <see cref="Accessibility.ChartScannerHint"/> that <c>.FitParent()</c> attaches. Builds no
+    /// geometry, so it needs neither the committed size nor WinUI.
+    /// </summary>
+    internal Core.CanvasElement ScannerCanvas() => AttachChartData(new Core.CanvasElement([]));
 
     private Element[] RenderData(IReadOnlyList<T> data, LinearScale xScale, LinearScale yScale,
         double plotLeft, double plotTop, double plotWidth, double plotHeight)
@@ -766,8 +785,12 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
         // caller passed bogus dimensions): emit an empty canvas rather than feeding
         // non-positive radii into ArcGenerator and tripping Path.Data validation.
         if (outerRadius <= 0 || innerRadius >= outerRadius)
-            return AttachChartData(D3Canvas(w, h), structuralName)
-                .AutomationName(chartName);
+        {
+            var empty = D3Canvas(w, h);
+            if (_onReady is { } onReady)
+                empty = empty.Set(c => onReady(new PieChartHandle<T>(c)));
+            return AttachChartData(empty, structuralName).AutomationName(chartName);
+        }
 
         var whiteBrush = new SolidColorBrush(Microsoft.UI.Colors.White);
 
@@ -811,6 +834,9 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
     // tests can pin PieChartElement<T>'s own .ChartBackground(...) → ChartA11yData wiring without
     // building the chart's D3Canvas, which constructs a SolidColorBrush and therefore needs WinUI COM.
     internal Core.CanvasElement AttachChartDataForTest(Core.CanvasElement canvas) => AttachChartData(canvas);
+
+    /// <inheritdoc cref="ChartElement{T}.ScannerCanvas"/>
+    internal Core.CanvasElement ScannerCanvas() => AttachChartData(new Core.CanvasElement([]));
 
     // Non-finite offsets would propagate NaN/Infinity into Canvas.Left/Top and
     // can crash WinUI layout — treat them as 0 to match how Width/Height/InnerRadius

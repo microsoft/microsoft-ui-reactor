@@ -650,6 +650,7 @@ or are porting from existing StackPanel code.
 | Grow/shrink, wrapping, or `justify-content` distribution | `Flex(children)` with `.Flex(grow/shrink/basis)` on children | Complex nested stacks |
 | Positional row/column layout | `Grid(columns, rows, children)` | Canvas or absolute positioning |
 | Text that needs trimming | `Grid` with `"*"` column | `HStack` / `FlexRow` (children get unbounded main-axis width) |
+| Content baked at an explicit size (charts, `D3Canvas`, shape paths) that should fill its slot | `FitParent((w, h) => ...)` (or a chart's `.FitParent()`), with Flex grow, a Grid `*` track or an explicit size | A guessed `.Width(n)`, or a plain `VStack`/`HStack` child, where the unsized axis measures 0 and nothing renders |
 
 Remove wrapper containers (`Border`, `Grid`, `FlexColumn`, `VStack`) that exist only for nesting without contributing layout, styling, or semantic purpose.
 

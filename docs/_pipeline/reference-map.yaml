@@ -216,6 +216,10 @@ categories:
         title: Flex enums
         summary: "Enums that control the flex layout."
         match: ["Flex*"]
+      - id: fit-parent
+        title: FitParent options
+        summary: "Options for the FitParent factory, which re-renders size-baked content at its parent's size."
+        match: ["FitParentOptions"]
 
   - id: input
     title: Input and commands
@@ -521,7 +525,7 @@ areas:
     summary: "Panels, stacks, grids, scrolling and other containers."
     elements: ["Border", "Canvas", "Flex", "Grid", "RelativePanel", "Stack", "Viewbox", "WrapGrid", "ScrollView", "ScrollViewer",
                "ParallaxView", "AnnotatedScrollBar", "Expander", "SplitView"]
-    factories: ["VStack", "HStack", "FlexRow", "FlexColumn", "UniformGrid", "InterspersedGrid", "Card", "Thick"]
+    factories: ["VStack", "HStack", "FlexRow", "FlexColumn", "UniformGrid", "InterspersedGrid", "Card", "Thick", "FitParent"]
     guide-pages: [layout, flex-layout]
   - id: text
     title: Text
@@ -884,6 +888,9 @@ defaults:
     category: layout
     guide-pages: [layout]
   - match: "Microsoft.UI.Reactor.Core.GridDefinition"
+    category: layout
+    guide-pages: [layout]
+  - match: "Microsoft.UI.Reactor.FitParentOptions"
     category: layout
     guide-pages: [layout]
 

@@ -136,6 +136,14 @@ public ForceGraphElement OnReady(Action<ForceGraphHandle> callback)
 | --- | --- | --- |
 | `callback` | `Action<ForceGraphHandle>` |  |
 
+**Remarks**
+
+The callback runs on **every** render of the graph, not once. Under `.FitParent()` it can therefore fire once per resize commit, so it must be idempotent (for example, capture the handle; don't stack timers or event handlers).
+
+The [`ForceNode`](d3-layouts.md#forcenode) list passed to `ForceGraph(nodes, links)` is caller-owned and is mutated in place by the simulation and by the resize re-centre. Fixed nodes ([`ForceNode.Fx`](d3-layouts.md#fx)/[`ForceNode.Fy`](d3-layouts.md#fy) set) keep their absolute positions on the fixed axis.
+
+The resize re-centre (free nodes shifted by half the size change, the same [`ForceGraphHandle.Simulation`](ForceGraphHandle.md#simulation) instance kept) happens only under `.FitParent()` and only for a stable builder instance, hoisted to a field or held in `UseMemo`. Each resize commit re-renders the components and `Memo`s around the FitParent, so an inline builder, even one inside a `Memo`, is re-created and simply re-seeds the simulation centred at the new size. Without `.FitParent()`, changing `.Width`/`.Height` on a stable builder leaves the nodes and the simulation's centre as they are.
+
 ### `Title`
 
 Sets visible title + accessible name for the graph.
