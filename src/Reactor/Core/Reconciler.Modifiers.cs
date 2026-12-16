@@ -100,16 +100,9 @@ public sealed partial class Reconciler
 
     private static bool HasRestorableModifier(Element target, List<(Element Parent, Element Target)>? targets)
     {
-        static bool Declares(ElementModifiers? modifiers) => modifiers?.Visual is { } v
-            && (v.Opacity.HasValue || v.Scale.HasValue || v.Rotation.HasValue
-                || v.Translation.HasValue || v.CenterPoint.HasValue || v.TransformOrigin.HasValue);
-
-        while (target is ModifiedElement wrapped)
-        {
-            if (Declares(wrapped.Modifiers) || Declares(wrapped.WrappedModifiers)) return true;
-            target = wrapped.Inner;
-        }
-        if (Declares(target.Modifiers)) return true;
+        // DeclaresRestorableModifier is generated from the schema's RestorableOwner slots
+        // (Reconciler.Pooling.Generated.cs, spec 067 §6.2).
+        if (DeclaresRestorableModifier(target.Modifiers)) return true;
         if (targets is not null)
             foreach (var entry in targets)
                 if (ReferenceEquals(entry.Parent, target)) return true;
@@ -122,8 +115,7 @@ public sealed partial class Reconciler
             || (_v1Handlers.TryGet(newElement.GetType(), out var entry) && entry is IV1SourceTargetResolver))) return false;
         if (control.GetValue(ReactorAttached.StateProperty) is not ReactorState { ModifierTargets: { } targets }) return false;
         // A Memo resource refresh passes a fresh element as both old and new.
-        // Rebind using the previously recorded target, including through legacy wrappers.
-        while (oldElement is ModifiedElement wrapped) oldElement = wrapped.Inner;
+        // Rebind using the previously recorded target.
         for (int i = 0; i < targets.Count; i++)
         {
             if (!ReferenceEquals(targets[i].Parent, oldElement)) continue;
@@ -136,17 +128,11 @@ public sealed partial class Reconciler
     internal (Element Source, ElementModifiers Modifiers)? FindRemainingModifierOwner(Func<ElementModifiers, bool> declares)
     {
         // During target recursion the mounted decorator still describes the old tree.
-        // Resolve one property: outer decorators win; inner legacy declarations override outer ones.
+        // Resolve one property: outer decorators win over their targets.
         var root = ModifierUpdate.Root;
         for (var depth = 0; root is not null && depth <= ReactorSourceMap.MaxDecoratorDepth; depth++)
         {
             var modifiers = ReferenceEquals(root, ModifierUpdate.Root) ? ModifierUpdate.Modifiers : null;
-            if (root is ModifiedElement && modifiers is null) modifiers = root.Modifiers;
-            while (root is ModifiedElement wrapped && depth++ <= ReactorSourceMap.MaxDecoratorDepth)
-            {
-                if (declares(wrapped.WrappedModifiers)) modifiers = wrapped.WrappedModifiers;
-                root = wrapped.Inner;
-            }
             if (root.Modifiers is { } inner && declares(inner)) return (root, inner);
             if (modifiers is not null && declares(modifiers)) return (root, modifiers);
             // Match Mount and Update dispatch: a per-host handler can shadow a global decorator.
@@ -165,6 +151,367 @@ public sealed partial class Reconciler
         return null;
     }
 
+    // Issue #1784, spec 067 §6.3: a shared target (a flyout decorator or keyed Memo over the control
+    // it wraps) has several layers declaring modifiers on one control. The outer layer applies last
+    // at mount, so its value wins. On update each layer applies its bags without the property fields
+    // a layer above declares in either render, a layer above rewrites (and never clears) a field an
+    // inner layer declares, and a layer whose wrapper dropped a field declines the shallow skip so
+    // the declaration underneath is written. Only a layer, or an element that may wrap one on its control
+    // (anything but a control-owning handler), publishes this state; an ordinary control's update leaves it alone.
+    // The element whose layer state is published. A layer reads it only when this is its parent on the
+    // control, so a parent that published nothing can't hand it an enclosing layer's state.
+    private Element? _sharedLayerHost;
+    private (ElementModifiers? Old, ElementModifiers? New) _sharedLayersAbove;
+    // The current layer's own old and new modifiers, merged into the above set only when a layer under it reads it.
+    private (ElementModifiers? Old, ElementModifiers? New) _sharedLayerOwn;
+    // What the layers below declared in this update's new and old renders.
+    private ElementModifiers? _sharedLayersBelow;
+    private ElementModifiers? _sharedLayersBelowOld;
+    // The properties a built-in descriptor under this layer wrote this update from its record (or its
+    // own unmasked modifier), outside the masked modifiers, so the layer above that declares one
+    // writes its own again.
+    private DescriptorWrites _sharedWrittenBelow;
+
+    [Flags]
+    private enum DescriptorWrites : byte { None = 0, Background = 1, BorderBrush = 2, Foreground = 4, FontFamily = 8 }
+
+    // Mirrors the built-in descriptors (issues #1780, #1781, spec 067 Q5): Border's Background pairs
+    // its record with its modifier; Border's BorderBrush and Canvas's Background write, take over or
+    // clear the record while no modifier is declared (RecordModifierBrush.Update); TextBlock's
+    // FontFamily writes or clears the record while no modifier is declared; RichTextBlock writes its
+    // typed Foreground. A custom handler for the same element writes nothing here.
+    private static DescriptorWrites DescriptorWritesOf(IV1HandlerEntry entry, Element oldEl, Element newEl)
+    {
+        // A conservative superset of RecordModifierBrush.Update's writes: an extra flag only costs the
+        // layer above a write it would have made before spec 067 Q5.
+        static bool RecordWritten(Brush? oldRecord, Brush? oldModifier, Brush? newRecord, Brush? newModifier)
+            => newModifier is null && (oldModifier is not null ? newRecord is not null : !Equals(oldRecord, newRecord));
+
+        return (oldEl, newEl) switch
+        {
+            (BorderElement o, BorderElement n) when IsBuiltIn(entry, BorderElement.Descriptor) =>
+                (!RecordModifierBrush.EffectiveComparer.Instance.Equals((o.Background, o.Modifiers?.Background), (n.Background, n.Modifiers?.Background))
+                    ? DescriptorWrites.Background : DescriptorWrites.None)
+                | (RecordWritten(o.BorderBrush, o.Modifiers?.BorderBrush, n.BorderBrush, n.Modifiers?.BorderBrush)
+                    ? DescriptorWrites.BorderBrush : DescriptorWrites.None),
+            (CanvasElement o, CanvasElement n) when IsBuiltIn(entry, CanvasElement.Descriptor) =>
+                RecordWritten(o.Background, o.Modifiers?.Background, n.Background, n.Modifiers?.Background)
+                    ? DescriptorWrites.Background : DescriptorWrites.None,
+            (RichTextBlockElement o, RichTextBlockElement n) when IsBuiltIn(entry, RichTextBlockElement.Descriptor) =>
+                !ReferenceEquals(o.Foreground, n.Foreground) ? DescriptorWrites.Foreground : DescriptorWrites.None,
+            (TextBlockElement o, TextBlockElement n) when IsBuiltIn(entry, TextBlockElement.Descriptor) =>
+                !ReferenceEquals(o.Modifiers?.FontFamily is null ? o.FontFamily : null, n.Modifiers?.FontFamily is null ? n.FontFamily : null)
+                    ? DescriptorWrites.FontFamily : DescriptorWrites.None,
+            _ => DescriptorWrites.None,
+        };
+    }
+
+    private static bool IsBuiltIn<TElement, TControl>(IV1HandlerEntry entry, V1Protocol.Descriptor.ControlDescriptor<TElement, TControl> descriptor)
+        where TElement : Element where TControl : FrameworkElement, new()
+        => entry is V1Protocol.V1HandlerAdapter<TElement, TControl> adapter && adapter.IsBackedByDescriptor(descriptor);
+
+    // A layer above on this shared target dropped a property this element's record declares, with no
+    // modifier of its own here (whose arm takes it over, issue #1784). The descriptor writes a record
+    // only when it changes, so write it here, or make it what a showing state restores, and tell the
+    // layer above, which then leaves the property alone instead of clearing it.
+    private static DescriptorWrites RestoreRecordsDroppedAbove(IV1HandlerEntry entry, UIElement control, Element el,
+        ElementModifiers aboveOld, ElementModifiers? aboveNew, bool foregroundStatesEnding)
+    {
+        static bool Dropped(object? before, object? after) => before is not null && after is null;
+
+        var restored = DescriptorWrites.None;
+        switch (el)
+        {
+            case BorderElement b when control is WinUI.Border border && IsBuiltIn(entry, BorderElement.Descriptor):
+                if (Dropped(aboveOld.Background, aboveNew?.Background) && b.Modifiers?.Background is null && b.Background is { } background)
+                {
+                    if (InteractionStateApplier.ShowsInteractionBackground(border))
+                        InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(border, background);
+                    else border.Background = background;
+                    restored |= DescriptorWrites.Background;
+                }
+                if (Dropped(aboveOld.BorderBrush, aboveNew?.BorderBrush) && b.Modifiers?.BorderBrush is null && b.BorderBrush is { } borderBrush)
+                {
+                    if (InteractionStateApplier.ShowsInteractionBorderBrush(border))
+                        InteractionStateApplier.UpdateInteractionBorderBrushRestoreValue(border, borderBrush);
+                    else border.BorderBrush = borderBrush;
+                    restored |= DescriptorWrites.BorderBrush;
+                }
+                break;
+            case CanvasElement c when control is WinUI.Canvas canvas && IsBuiltIn(entry, CanvasElement.Descriptor):
+                if (Dropped(aboveOld.Background, aboveNew?.Background) && c.Modifiers?.Background is null && c.Background is { } canvasBackground)
+                {
+                    if (InteractionStateApplier.ShowsInteractionBackground(canvas))
+                        InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(canvas, canvasBackground);
+                    else canvas.Background = canvasBackground;
+                    restored |= DescriptorWrites.Background;
+                }
+                break;
+            case TextBlockElement t when control is WinUI.TextBlock text && IsBuiltIn(entry, TextBlockElement.Descriptor):
+                if (Dropped(aboveOld.FontFamily, aboveNew?.FontFamily) && t.Modifiers?.FontFamily is null && t.FontFamily is { } family)
+                {
+                    text.FontFamily = family;
+                    restored |= DescriptorWrites.FontFamily;
+                }
+                break;
+            case RichTextBlockElement r when control is WinUI.RichTextBlock rich && IsBuiltIn(entry, RichTextBlockElement.Descriptor):
+                if (Dropped(aboveOld.Foreground, aboveNew?.Foreground) && r.Modifiers?.Foreground is null && r.Foreground is { } foreground)
+                {
+                    // A showing state's foreground stays and the record becomes what it restores, as a
+                    // dropped common foreground does under a flyout's hover. When the showing state's
+                    // foreground goes away too, its release expects a normal write, so the record is
+                    // written now.
+                    if (!foregroundStatesEnding && InteractionStateApplier.ShowsInteractionForeground(rich))
+                        InteractionStateApplier.UpdateInteractionForegroundRestoreValue(rich, foreground);
+                    else
+                    {
+                        if (InteractionStateApplier.AnyTrackers)
+                            InteractionStateApplier.UpdateInteractionForegroundRestoreValue(rich, foreground);
+                        rich.Foreground = foreground;
+                    }
+                    restored |= DescriptorWrites.Foreground;
+                }
+                break;
+        }
+        return restored;
+    }
+
+    // A property a descriptor below wrote no longer holds this layer's old value, so this layer's arm
+    // writes its declaration again (or leaves the record when it dropped its own).
+    private static ElementModifiers WithoutWrittenBelow(ElementModifiers old, DescriptorWrites written, ref DescriptorWrites rewritten)
+    {
+        if (old.Visual is { } visual)
+        {
+            var updated = visual;
+            if ((written & DescriptorWrites.Background) != 0 && updated.Background is not null)
+            {
+                updated = updated with { Background = null };
+                rewritten |= DescriptorWrites.Background;
+            }
+            if ((written & DescriptorWrites.BorderBrush) != 0 && updated.BorderBrush is not null)
+            {
+                updated = updated with { BorderBrush = null };
+                rewritten |= DescriptorWrites.BorderBrush;
+            }
+            if ((written & DescriptorWrites.Foreground) != 0 && updated.Foreground is not null)
+                updated = updated with { Foreground = null };
+            if (!ReferenceEquals(updated, visual)) old = old with { Visual = updated };
+        }
+        if ((written & DescriptorWrites.FontFamily) != 0 && old.FontFamily is not null)
+            old = old with { FontFamily = null };
+        return old;
+    }
+    // The composite families a skipped layer underneath declares (ReportSkippedSharedLayer).
+    private ModifierFamilies _sharedFamiliesSkippedBelow;
+    // The enclosing layer state saved by EnterSharedLayer, kept off Update's frame (its shallow-skip path is the
+    // reconciler's hottest, and pays for every local the method declares).
+    private SharedLayerFrame[] _sharedLayerFrames = new SharedLayerFrame[8];
+    private int _sharedLayerFrameCount;
+
+    private struct SharedLayerFrame
+    {
+        public Element? Host;
+        public (ElementModifiers? Old, ElementModifiers? New) Above;
+        public (ElementModifiers? Old, ElementModifiers? New) Own;
+        public ElementModifiers? Below;
+        public ElementModifiers? BelowOld;
+        public DescriptorWrites WrittenBelow;
+        public ModifierFamilies FamiliesSkippedBelow;
+    }
+
+    // Publishes the layer state of an element that is a layer or may wrap one, saving the enclosing state.
+    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private void EnterSharedLayer(Element host, (ElementModifiers? Old, ElementModifiers? New) above,
+        ElementModifiers? oldModifiers, ElementModifiers? modifiers)
+    {
+        if (_sharedLayerFrameCount == _sharedLayerFrames.Length)
+            Array.Resize(ref _sharedLayerFrames, _sharedLayerFrames.Length * 2);
+        _sharedLayerFrames[_sharedLayerFrameCount++] = new SharedLayerFrame
+        {
+            Host = _sharedLayerHost, Above = _sharedLayersAbove, Own = _sharedLayerOwn, Below = _sharedLayersBelow,
+            BelowOld = _sharedLayersBelowOld, WrittenBelow = _sharedWrittenBelow,
+            FamiliesSkippedBelow = _sharedFamiliesSkippedBelow,
+        };
+        _sharedLayerHost = host;
+        // Merged only when a layer under this one reads it (SharedLayersDeclared).
+        _sharedLayersAbove = above;
+        _sharedLayerOwn = (oldModifiers, modifiers);
+        _sharedLayersBelow = null;
+        _sharedLayersBelowOld = null;
+        _sharedWrittenBelow = DescriptorWrites.None;
+        _sharedFamiliesSkippedBelow = ModifierFamilies.None;
+    }
+
+    // Restores the enclosing layer state. A layer reports its declarations, and those below it, to the layer above
+    // on the same control.
+    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private void ExitSharedLayer(bool sharedLayer, Element oldEl, Element newEl, ElementModifiers? oldModifiers,
+        ElementModifiers? modifiers, DescriptorWrites descriptorWrites)
+    {
+        ref var saved = ref _sharedLayerFrames[--_sharedLayerFrameCount];
+        var declaredBelow = _sharedLayersBelow;
+        var declaredBelowOld = _sharedLayersBelowOld;
+        _sharedLayerHost = saved.Host;
+        _sharedLayersAbove = saved.Above;
+        _sharedLayerOwn = saved.Own;
+        _sharedLayersBelow = !sharedLayer ? saved.Below
+            : UnionDeclared(saved.Below, UnionDeclared(declaredBelow, DeclaredWithRecordBackground(newEl, modifiers)));
+        _sharedLayersBelowOld = !sharedLayer ? saved.BelowOld
+            : UnionDeclared(saved.BelowOld, UnionDeclared(declaredBelowOld, DeclaredWithRecordBackground(oldEl, oldModifiers)));
+        _sharedFamiliesSkippedBelow = !sharedLayer ? saved.FamiliesSkippedBelow
+            : saved.FamiliesSkippedBelow | _sharedFamiliesSkippedBelow;
+        // A built-in descriptor writes some brushes and the font family from its record, outside the masked modifiers.
+        _sharedWrittenBelow = !sharedLayer ? saved.WrittenBelow
+            : saved.WrittenBelow | _sharedWrittenBelow | descriptorWrites;
+        saved = default;
+    }
+
+    // Steady-state renders declare equal bags in both renders, so the merge usually costs nothing.
+    private static ElementModifiers? UnionDeclared(ElementModifiers? a, ElementModifiers? b) =>
+        a is null ? b : b is null ? a : ReferenceEquals(a, b) || a.Equals(b) ? b : a.Merge(b);
+
+    // What the current layer and every layer above it on this shared target declare.
+    private (ElementModifiers? Old, ElementModifiers? New) SharedLayersDeclared() =>
+        (UnionDeclared(_sharedLayersAbove.Old, _sharedLayerOwn.Old), UnionDeclared(_sharedLayersAbove.New, _sharedLayerOwn.New));
+
+    // Whether a layer above the one being updated dropped a property it declared, which a declaration here (or
+    // below) takes over. Out of line so the shallow-skip path carries none of it.
+    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private bool SharedLayerAboveDroppedProperty() =>
+        SharedLayersDeclared() is { Old: { } releasedFrom } above && releasedFrom.DeclaresPropertiesNotIn(above.New);
+
+    // A Border's record Background writes the same property as a Background modifier (its descriptor writes
+    // the record, else the modifier), so the layer above counts it as declared underneath and never clears it.
+    private static ElementModifiers? DeclaredWithRecordBackground(Element element, ElementModifiers? modifiers) =>
+        element is BorderElement { Background: { } record } && modifiers?.Background is null
+            ? (modifiers ?? s_noModifiers) with { Background = record }
+            : modifiers;
+
+    /// <summary>
+    /// A shared layer that took the shallow skip still reports the composite families it declares, and
+    /// those of every layer it wraps on the same control (a decorator's target, or a keyed Memo's body
+    /// through its recorded edge; none of them is visited either), to the layer above, whose family
+    /// release depends on whether any layer underneath still declares the family. Only families: any
+    /// other field a layer above dropped declines the skip, except the restorable composition fields,
+    /// which the remaining-owner walk restores from the layer above.
+    /// </summary>
+    private void ReportSkippedSharedLayer(Element newEl, ElementModifiers? modifiers, UIElement control)
+    {
+        var families = modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
+        var layer = SharedTargetOf(newEl, control);
+        for (var depth = 0; layer is not null && depth <= ReactorSourceMap.MaxDecoratorDepth; depth++)
+        {
+            families |= layer.Modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
+            layer = SharedTargetOf(layer, control);
+        }
+        _sharedFamiliesSkippedBelow |= families;
+    }
+
+    // The element a shared layer wraps on its control, resolved as FindRemainingModifierOwner does: the
+    // per-host handler's resolver, a built-in decorator's target, else a recorded shared edge (a keyed Memo's body).
+    private Element? SharedTargetOf(Element layer, UIElement control)
+    {
+        var type = layer.GetType();
+        Element? next = null;
+        if (_v1Handlers.TryGet(type, out var handler))
+            next = (handler as IV1SourceTargetResolver)?.GetSourceTarget(layer);
+        else if (!_typeRegistry.ContainsKey(type))
+            next = ReactorSourceMap.DecoratorTarget(layer);
+        if (next is null && _hasModifierTargets
+            && control.GetValue(ReactorAttached.StateProperty) is ReactorState { ModifierTargets: { } targets })
+            foreach (var target in targets)
+                if (ReferenceEquals(target.Parent, layer)) { next = target.Target; break; }
+        return next;
+    }
+
+    /// <summary>
+    /// The old and new modifiers this layer applies on a shared target (issue #1784), the composite
+    /// families it releases before applying them, and the brushes it writes again only because a
+    /// descriptor below wrote over them.
+    /// </summary>
+    private (ElementModifiers? Old, ElementModifiers? New, ModifierFamilies Release, DescriptorWrites Rewritten) LayeredModifiers(ElementModifiers? oldModifiers,
+        ElementModifiers? modifiers, (ElementModifiers? Old, ElementModifiers? New) layersAbove)
+    {
+        var above = UnionDeclared(layersAbove.Old, layersAbove.New);
+        var belowNew = _sharedLayersBelow;
+        var belowOld = _sharedLayersBelowOld;
+        if (above is null && belowNew is null && belowOld is null && _sharedWrittenBelow == DescriptorWrites.None
+            && _sharedFamiliesSkippedBelow == ModifierFamilies.None)
+            return (oldModifiers, modifiers, ModifierFamilies.None, DescriptorWrites.None);
+
+        var release = ModifierFamilies.None;
+        var rewritten = DescriptorWrites.None;
+        // The families this layer declares before any masking: a wrapper can mask the only field this
+        // layer has in a family it still has to rebuild.
+        var ownFamilies = modifiers?.DeclaredFamilies() ?? ModifierFamilies.None;
+        // Families a layer underneath still declares, including one that skipped, keep their value: no release.
+        var keptBelow = (belowNew?.DeclaredFamilies() ?? ModifierFamilies.None) | _sharedFamiliesSkippedBelow;
+        // A field a layer above declares in either render is that layer's to write or clear. When this
+        // layer's bags and the layers above are unchanged, one mask serves both renders (no family a layer
+        // above dropped needs rebuilding). Masking still matters then: an arm can write an unchanged value
+        // (a NaN size compares unequal to itself), and a masked field must not be written at all.
+        bool steady = above is not null && ReferenceEquals(above, layersAbove.New)
+            && oldModifiers is not null && modifiers is not null && oldModifiers.Equals(modifiers);
+        if (steady)
+            oldModifiers = modifiers = modifiers!.WithoutPropertiesOf(above!);
+        else if (above is not null)
+        {
+            if (oldModifiers is not null) oldModifiers = oldModifiers.WithoutPropertiesOf(above);
+            if (layersAbove.New is { } aboveNew && modifiers is not null) modifiers = modifiers.WithoutPropertiesOf(aboveNew);
+            // A composite family's inline edge overlays whatever base is on the control (issue #965), so
+            // a wrapper that drops part of a family this layer declares leaves its value under or over
+            // this layer's. This layer writes its whole declaration again, after releasing the family
+            // as dropping its modifier would when it declares only inline edges and is the deepest.
+            if (modifiers is not null && layersAbove.Old is { } aboveOld
+                && (aboveOld.FamiliesNotCoveredBy(layersAbove.New) & ownFamilies) is var rebuild
+                && rebuild != ModifierFamilies.None)
+            {
+                if (oldModifiers is not null) oldModifiers = oldModifiers.WithoutFamilies(rebuild);
+                release = rebuild & ~modifiers.PhysicalFamilies() & ~keptBelow;
+            }
+        }
+        // A field an inner layer declares is kept when this layer dropped it. A field this layer still
+        // declares was masked underneath, so no inner arm wrote it and this layer leaves it (and any
+        // interaction override on it) alone, except a property a built-in descriptor below wrote from its record. A
+        // composite family counts as a whole, since an inner write of any field rewrites the native
+        // property, and so does a family an inner layer dropped this update while this layer still
+        // declares it.
+        if (oldModifiers is not null)
+        {
+            var belowFamilies = belowNew?.DeclaredFamilies() ?? ModifierFamilies.None;
+            var families = belowFamilies;
+            // Only a field this layer stopped writing is handed back, so a layer that dropped nothing skips it.
+            if (belowNew is not null && (modifiers is null || !oldModifiers.Equals(modifiers)))
+                oldModifiers = oldModifiers.WithoutPropertiesOf(modifiers is null ? belowNew : belowNew.WithoutPropertiesOf(modifiers));
+            if (_sharedWrittenBelow != DescriptorWrites.None)
+                oldModifiers = WithoutWrittenBelow(oldModifiers, _sharedWrittenBelow, ref rewritten);
+            if (belowOld is not null && modifiers is not null)
+            {
+                var dropped = belowOld.DeclaredFamilies() & modifiers.DeclaredFamilies();
+                families |= dropped;
+                // No layer below declares the family any more, and the inner removal may have been masked,
+                // so nothing cleared this layer's departed fields: release the family before rewriting it.
+                release |= dropped & ~keptBelow & ~modifiers.PhysicalFamilies();
+            }
+            oldModifiers = oldModifiers.WithoutFamilies(families);
+        }
+        return (oldModifiers, modifiers, release, rewritten);
+    }
+
+    private static readonly ElementModifiers s_noModifiers = new();
+    private static readonly ElementModifiers s_paddingDeclared = new() { Padding = default(Thickness) };
+    private static readonly ElementModifiers s_borderThicknessDeclared = new() { BorderThickness = default(Thickness) };
+
+    // Releases each family through the arm's own removal path, as dropping its modifier would.
+    private static void ReleaseModifierFamilies(FrameworkElement fe, ModifierFamilies families)
+    {
+        if ((families & ModifierFamilies.Margin) != 0) fe.ClearValue(FrameworkElement.MarginProperty);
+        if ((families & ModifierFamilies.Padding) != 0)
+            ApplyResolvedPaddingModifier(fe, s_paddingDeclared, s_noModifiers, null, false);
+        if ((families & ModifierFamilies.Border) != 0)
+            ApplyResolvedBorderThicknessModifier(fe, s_borderThicknessDeclared, s_noModifiers, null, false);
+    }
+
     private Func<UIElement, AnimateProperty, AnimationConfig?>? _channelAnimationLookup;
 
     // Passed to AnimationHelper so a modifier write resolves its channel's .Animate() declaration
@@ -174,7 +521,7 @@ public sealed partial class Reconciler
     /// <summary>
     /// The outermost <c>.Animate()</c> declaration in the shared-target chain updating
     /// <paramref name="control"/> whose properties include <paramref name="channel"/>, walked the way
-    /// <see cref="FindRemainingModifierOwner"/> walks it: legacy wrappers, a handler's source target,
+    /// <see cref="FindRemainingModifierOwner"/> walks it: a handler's source target,
     /// a decorator target, then the recorded shared-control edges. Null outside that update.
     /// </summary>
     private AnimationConfig? FindChannelAnimation(UIElement control, AnimateProperty channel)
@@ -183,12 +530,7 @@ public sealed partial class Reconciler
         var root = ModifierUpdate.Root;
         for (var depth = 0; root is not null && depth <= ReactorSourceMap.MaxDecoratorDepth; depth++)
         {
-            while (true)
-            {
-                if (root.AnimationConfig is { } config && (config.Properties & channel) != 0) return config;
-                if (root is not ModifiedElement wrapped || depth++ > ReactorSourceMap.MaxDecoratorDepth) break;
-                root = wrapped.Inner;
-            }
+            if (root.AnimationConfig is { } config && (config.Properties & channel) != 0) return config;
             var type = root.GetType();
             Element? next = null;
             if (_v1Handlers.TryGet(type, out var handler))
@@ -231,11 +573,35 @@ public sealed partial class Reconciler
             TransformOriginBinding.Deactivate(control);
     }
 
+    private void ApplyDeclaredOpacity(FrameworkElement element, float value, Element? source)
+    {
+        var state = GetOrCreateReactorState(element);
+        bool defer = ShouldDeferOpacityWrite(element, state);
+        var previous = state.DeclaredOpacity;
+        state.DeclaredOpacity = (value, defer && (previous.Deferred || previous.Value != value));
+        if (state.Composition is { } composition) composition.DeferredModifierResets &= ~AnimateProperty.Opacity;
+
+        // XAML pushes a changed local value to the visual on its next frame (#1669).
+        // Hold the declaration until the keyframe releases opacity to preserve its controller.
+        if (!defer)
+            AnimationHelper.SetOrAnimate(element, "Opacity", value, source, ChannelAnimationLookup);
+    }
+
+    private static bool ShouldDeferOpacityWrite(UIElement element, ReactorState state)
+    {
+        if (state.OpacityKeyframe is not { ReplayedWithoutOpacity: false } playback) return false;
+        var current = ElementCompositionPreview.GetElementVisual(element).TryGetAnimationController("Opacity");
+        return Equals(current, playback.Controller)
+            || (current is null && Equals(state.Composition?.OpacityRestart?.Controller, playback.Controller));
+    }
+
     // ownsControl: true when `fe` was created for the element `m` belongs to, as opposed to a
     // flyout decorator or keyed memo layered over another element's control. Only the owner's
     // inline overlays are recorded (issue #965).
     internal void ApplyModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, Action requestRerender,
-        bool keepRemovedBackground = false, bool ownsControl = false)
+        bool keepRemovedBackground = false, bool ownsControl = false,
+        ForegroundModifier.UpdateAction foregroundUpdate = ForegroundModifier.UpdateAction.None,
+        bool preserveInteractionBrushes = false, bool keepRemovedBorderBrush = false)
     {
         // Guard each property: only call into WinUI when the value actually changed.
         // Each WinUI property set is a managed→native interop call, so avoiding
@@ -248,15 +614,23 @@ public sealed partial class Reconciler
         // arms to the helper for its family, or add a new `Apply…Modifier(s)(fe, oldM, m, …)`
         // helper at the point in the sequence where its writes belong. The source gates in
         // Reactor.Tests scan every helper with that name and signature (ReconcilerSource.ApplyModifiersFamily).
+        // A helper listed in ModifierEmitter.GeneratedHelpers (spec 067 layer 3) lives in
+        // Reconciler.Modifiers.Generated.cs: add the field's ModifierSchema slot and run
+        // tools/Reactor.ModifierGen instead of editing it.
         ApplyRequestedThemeModifier(fe, oldM, m);
         ApplyMarginModifiers(fe, oldM, m, ownsControl);
         ApplyPaddingModifiers(fe, oldM, m, ownsControl);
         ApplySizeAndAlignmentModifiers(fe, oldM, m);
-        ApplyOpacityTransformAndVisibilityModifiers(fe, oldM, m);
-        ApplyToolTipAndFlyoutModifiers(fe, oldM, m, requestRerender);
-        ApplyIsEnabledModifier(fe, oldM, m);
-        ApplyBorderModifiers(fe, oldM, m, ownsControl);
-        ApplyBackgroundAndForegroundModifiers(fe, oldM, m, keepRemovedBackground);
+        ApplyOpacityAndTransformModifiers(fe, oldM, m);
+        ApplyVisibilityModifier(fe, oldM, m);
+        ApplyToolTipModifiers(fe, oldM, m, requestRerender);
+        ApplyToolTipPlacementModifier(fe, oldM, m);
+        ApplyFlyoutModifiers(fe, oldM, m, ownsControl, requestRerender);
+        ApplyIsEnabledAndCornerRadiusModifiers(fe, oldM, m);
+        ApplyBorderModifiers(fe, oldM, m, ownsControl, preserveInteractionBrushes, keepRemovedBorderBrush);
+        // Outer Flyout layers can also write common foreground on the shared target.
+        ApplyBackgroundAndForegroundModifiers(fe, oldM, m, keepRemovedBackground, foregroundUpdate,
+            preserveInteractionBrushes || _retainsFlyoutInteractionStates);
         ApplyAutomationAndFocusModifiers(fe, oldM, m);
 
         // ── Accessibility — Tier 2/3 (lazy sub-record) ─────────────
@@ -343,33 +717,20 @@ public sealed partial class Reconciler
     {
         // Apply physical padding, then overlay logical (BiDi-aware) inline padding.
         //
-        // `resolvedPadding` falls back to the OLD padding so the inline overlay has a base for
-        // the edges it does not own. That fallback is not evidence the author still wants
-        // padding this render, so the reset arm below cannot test it: `m.Padding ?? oldM?.Padding`
-        // is null only when oldM had no padding either, which made the old
-        // `!resolvedPadding.HasValue && oldM?.Padding.HasValue == true` guard a contradiction —
-        // dead code that left a dropped `.Padding(...)` stuck on the control forever. `wantsPadding`
-        // is the honest question, and `hadPadding` covers the inline-only case (oldM.Padding null
-        // but an overlay was written) that `oldM?.Padding.HasValue` missed.
-        var wantsPadding = m.Padding.HasValue || m.PaddingInlineStart.HasValue || m.PaddingInlineEnd.HasValue;
-        var hadPadding = oldM is not null && (oldM.Padding.HasValue || oldM.PaddingInlineStart.HasValue || oldM.PaddingInlineEnd.HasValue);
-        var resolvedPadding = m.Padding ?? oldM?.Padding;
+        // Same shape as Margin: resolve from the new bag only, and carry the previous render's
+        // physical padding forward solely as the inline overlay's *base*. Folding it into
+        // `resolvedPadding` made the value non-null whenever the last render had padding, so a
+        // render that dropped `.Padding(x)` and an inline edge together took the write arm (the
+        // inline edge changed) and wrote `x` back, and the release never ran (#1749). The release
+        // in ApplyResolvedPaddingModifier tests the bag, as Margin's reset does.
+        var resolvedPadding = m.Padding;
         InlineOverlay? prevPadOverlay = null;
         if (m.PaddingInlineStart.HasValue || m.PaddingInlineEnd.HasValue)
         {
             var isRtl = fe.FlowDirection == FlowDirection.RightToLeft;
             if (ownsControl && oldM is { } oldPads && (oldPads.PaddingInlineStart.HasValue || oldPads.PaddingInlineEnd.HasValue))
                 prevPadOverlay = GetInlineOverlays(fe)?.Padding;
-            var basePad = resolvedPadding ?? UnoverlaidBase(fe switch
-            {
-                WinUI.Control pc => pc.Padding,
-                WinUI.Border pb => pb.Padding,
-                WinUI.StackPanel psp => psp.Padding,
-                WinUI.Grid pg => pg.Padding,
-                WinUI.RelativePanel prp => prp.Padding,
-                WinUI.TextBlock ptb => ptb.Padding,
-                _ => new Thickness(),
-            }, prevPadOverlay);
+            var basePad = resolvedPadding ?? oldM?.Padding ?? UnoverlaidBase(ReadPadding(fe), prevPadOverlay);
             var left = isRtl ? (m.PaddingInlineEnd ?? basePad.Left) : (m.PaddingInlineStart ?? basePad.Left);
             var right = isRtl ? (m.PaddingInlineStart ?? basePad.Right) : (m.PaddingInlineEnd ?? basePad.Right);
             resolvedPadding = new Thickness(left, basePad.Top, right, basePad.Bottom);
@@ -377,80 +738,24 @@ public sealed partial class Reconciler
             if (ownsControl && prevPadOverlay != padOverlay)
                 GetOrCreateInlineOverlays(fe).Padding = padOverlay;
         }
-        // Same inline-delta rule as Margin (ApplyMarginModifiers).
-        var paddingInlineChanged = m.PaddingInlineStart != oldM?.PaddingInlineStart
-            || m.PaddingInlineEnd != oldM?.PaddingInlineEnd
-            || (prevPadOverlay is { } pp && pp.Written != resolvedPadding);
-        if (resolvedPadding.HasValue && (resolvedPadding != oldM?.Padding || paddingInlineChanged))
-        {
-            if (fe is WinUI.Control padCtrl) padCtrl.Padding = resolvedPadding.Value;
-            else if (fe is WinUI.Border padBdr) padBdr.Padding = resolvedPadding.Value;
-            else if (fe is WinUI.StackPanel padSp) padSp.Padding = resolvedPadding.Value;
-            else if (fe is WinUI.Grid padGrid) padGrid.Padding = resolvedPadding.Value;
-            else if (fe is WinUI.RelativePanel padRelative) padRelative.Padding = resolvedPadding.Value;
-            else if (fe is WinUI.TextBlock padTb) padTb.Padding = resolvedPadding.Value;
-        }
-        else if (!wantsPadding && hadPadding)
-        {
-            // Clear rather than write a local `new Thickness(0)`: a zero local wins over the
-            // control's style/template, so a Button that dropped `.Padding(...)` would flush to
-            // nothing instead of returning to its themed padding. This is the `Padding` half of
-            // issue #952; the sizing/alignment arms (ApplySizeAndAlignmentModifiers) follow the same rule.
-            if (fe is WinUI.Control padCtrl) padCtrl.ClearValue(WinUI.Control.PaddingProperty);
-            else if (fe is WinUI.Border padBdr) padBdr.ClearValue(WinUI.Border.PaddingProperty);
-            else if (fe is WinUI.StackPanel padSp) padSp.ClearValue(WinUI.StackPanel.PaddingProperty);
-            else if (fe is WinUI.Grid padGrid) padGrid.ClearValue(WinUI.Grid.PaddingProperty);
-            else if (fe is WinUI.RelativePanel padRelative) padRelative.ClearValue(WinUI.RelativePanel.PaddingProperty);
-            else if (fe is WinUI.TextBlock padTb) padTb.ClearValue(WinUI.TextBlock.PaddingProperty);
-        }
+        // Same inline-delta rule as Margin (ApplyMarginModifiers): the generated write also fires
+        // when an inline edge changed or the previous overlay wrote something else.
+        ApplyResolvedPaddingModifier(fe, oldM, m, resolvedPadding, prevPadOverlay is { } pp && pp.Written != resolvedPadding);
     }
 
-    /// <summary>Width/Height, Min/Max sizes, and the (content) alignments.</summary>
-    private static void ApplySizeAndAlignmentModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m)
-    {
-        if (m.Width.HasValue && m.Width != oldM?.Width) fe.Width = m.Width.Value;
-        else if (!m.Width.HasValue && oldM?.Width.HasValue == true) fe.ClearValue(FrameworkElement.WidthProperty);
-        if (m.Height.HasValue && m.Height != oldM?.Height) fe.Height = m.Height.Value;
-        else if (!m.Height.HasValue && oldM?.Height.HasValue == true) fe.ClearValue(FrameworkElement.HeightProperty);
-        if (m.MinWidth.HasValue && m.MinWidth != oldM?.MinWidth) fe.MinWidth = m.MinWidth.Value;
-        else if (!m.MinWidth.HasValue && oldM?.MinWidth.HasValue == true) fe.ClearValue(FrameworkElement.MinWidthProperty);
-        if (m.MinHeight.HasValue && m.MinHeight != oldM?.MinHeight) fe.MinHeight = m.MinHeight.Value;
-        else if (!m.MinHeight.HasValue && oldM?.MinHeight.HasValue == true) fe.ClearValue(FrameworkElement.MinHeightProperty);
-        if (m.MaxWidth.HasValue && m.MaxWidth != oldM?.MaxWidth) fe.MaxWidth = m.MaxWidth.Value;
-        else if (!m.MaxWidth.HasValue && oldM?.MaxWidth.HasValue == true) fe.ClearValue(FrameworkElement.MaxWidthProperty);
-        if (m.MaxHeight.HasValue && m.MaxHeight != oldM?.MaxHeight) fe.MaxHeight = m.MaxHeight.Value;
-        else if (!m.MaxHeight.HasValue && oldM?.MaxHeight.HasValue == true) fe.ClearValue(FrameworkElement.MaxHeightProperty);
-        if (m.HorizontalAlignment.HasValue && m.HorizontalAlignment != oldM?.HorizontalAlignment) fe.HorizontalAlignment = m.HorizontalAlignment.Value;
-        else if (!m.HorizontalAlignment.HasValue && oldM?.HorizontalAlignment.HasValue == true) fe.ClearValue(FrameworkElement.HorizontalAlignmentProperty);
-        if (m.VerticalAlignment.HasValue && m.VerticalAlignment != oldM?.VerticalAlignment) fe.VerticalAlignment = m.VerticalAlignment.Value;
-        else if (!m.VerticalAlignment.HasValue && oldM?.VerticalAlignment.HasValue == true) fe.ClearValue(FrameworkElement.VerticalAlignmentProperty);
-        if (fe is WinUI.Control contentAlignmentControl)
-        {
-            if (m.HorizontalContentAlignment.HasValue && m.HorizontalContentAlignment != oldM?.HorizontalContentAlignment)
-                contentAlignmentControl.HorizontalContentAlignment = m.HorizontalContentAlignment.Value;
-            else if (!m.HorizontalContentAlignment.HasValue && oldM?.HorizontalContentAlignment.HasValue == true)
-                contentAlignmentControl.ClearValue(WinUI.Control.HorizontalContentAlignmentProperty);
-
-            if (m.VerticalContentAlignment.HasValue && m.VerticalContentAlignment != oldM?.VerticalContentAlignment)
-                contentAlignmentControl.VerticalContentAlignment = m.VerticalContentAlignment.Value;
-            else if (!m.VerticalContentAlignment.HasValue && oldM?.VerticalContentAlignment.HasValue == true)
-                contentAlignmentControl.ClearValue(WinUI.Control.VerticalContentAlignmentProperty);
-        }
-    }
-
-    /// <summary>Opacity, the facade transforms (Scale, Rotation, Translation, TransformOrigin, CenterPoint), and IsVisible.</summary>
-    private void ApplyOpacityTransformAndVisibilityModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m)
+    /// <summary>Opacity and the facade transforms (Scale, Rotation, Translation, TransformOrigin, CenterPoint).</summary>
+    private void ApplyOpacityAndTransformModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m)
     {
         if (m.Opacity.HasValue && m.Opacity != oldM?.Opacity)
-            AnimationHelper.SetOrAnimate(fe, "Opacity", (float)m.Opacity.Value, GetModifierAnimationSource(fe), ChannelAnimationLookup);
+            ApplyDeclaredOpacity(fe, (float)m.Opacity.Value, GetModifierAnimationSource(fe));
         else if (!m.Opacity.HasValue && oldM?.Opacity.HasValue == true)
         {
             if (FindRemainingModifierOwner(static m => m.Opacity.HasValue) is { } owner)
-                AnimationHelper.SetOrAnimate(fe, "Opacity", (float)owner.Modifiers.Opacity!.Value, GetRetainedModifierAnimationSource(fe, owner.Source), ChannelAnimationLookup);
+                ApplyDeclaredOpacity(fe, (float)owner.Modifiers.Opacity!.Value, GetRetainedModifierAnimationSource(fe, owner.Source));
             else
             {
                 fe.ClearValue(UIElement.OpacityProperty);
-                AnimationHelper.ResetCompositionModifier(fe, "Opacity");
+                AnimationHelper.ResetCompositionModifier(fe, "Opacity", removeOpacityDeclaration: true);
                 StopPendingEnterFade(fe);
             }
         }
@@ -493,14 +798,10 @@ public sealed partial class Reconciler
             if (FindRemainingModifierOwner(static m => m.CenterPoint.HasValue) is { } owner)
                 AnimationHelper.SetOrAnimateVector3(fe, "CenterPoint", owner.Modifiers.CenterPoint!.Value, GetRetainedModifierAnimationSource(fe, owner.Source), ChannelAnimationLookup);
         }
-        if (m.IsVisible.HasValue && m.IsVisible != oldM?.IsVisible)
-            fe.Visibility = m.IsVisible.Value ? Visibility.Visible : Visibility.Collapsed;
-        else if (!m.IsVisible.HasValue && oldM?.IsVisible.HasValue == true)
-            fe.ClearValue(UIElement.VisibilityProperty);
     }
 
-    /// <summary>ToolTip/RichToolTip, ToolTipPlacement, AttachedFlyout, and ContextFlyout.</summary>
-    private void ApplyToolTipAndFlyoutModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, Action requestRerender)
+    /// <summary>ToolTip and RichToolTip.</summary>
+    private void ApplyToolTipModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, Action requestRerender)
     {
         if (m.RichToolTip is not null)
         {
@@ -521,14 +822,19 @@ public sealed partial class Reconciler
             WinUI.ToolTipService.SetToolTip(fe, m.ToolTip);
         else if (m.RichToolTip is null && m.ToolTip is null && (oldM?.RichToolTip is not null || oldM?.ToolTip is not null))
             fe.ClearValue(WinUI.ToolTipService.ToolTipProperty);
+    }
 
-        if (m.ToolTipPlacement.HasValue && m.ToolTipPlacement != oldM?.ToolTipPlacement)
-            WinUI.ToolTipService.SetPlacement(fe, m.ToolTipPlacement.Value);
-        else if (!m.ToolTipPlacement.HasValue && oldM?.ToolTipPlacement.HasValue == true)
-            fe.ClearValue(WinUI.ToolTipService.PlacementProperty);
-
+    /// <summary>AttachedFlyout and ContextFlyout.</summary>
+    private void ApplyFlyoutModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, bool ownsControl, Action requestRerender)
+    {
         if (m.AttachedFlyout is not null)
-            ApplyFlyoutAttachment(fe, oldM?.AttachedFlyout, m.AttachedFlyout, requestRerender);
+            ApplyFlyoutAttachment(fe, oldM?.AttachedFlyout, m.AttachedFlyout, ownsControl, requestRerender);
+        else if (oldM?.AttachedFlyout is not null && UnmountFlyoutAttachmentContent(fe, oldM.AttachedFlyout, ownsControl, out var displaced))
+        {
+            fe.ClearValue(FlyoutSlotProperty(fe));
+            // A button's own flyout: argument the modifier displaced takes the slot back.
+            if (displaced is not null) SetFlyoutOnControl(fe, displaced);
+        }
 
         if (m.ContextFlyout is not null)
         {
@@ -542,48 +848,39 @@ public sealed partial class Reconciler
             fe.ClearValue(UIElement.ContextFlyoutProperty);
     }
 
-    /// <summary>IsEnabled.</summary>
-    private static void ApplyIsEnabledModifier(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m)
+    /// <summary>BorderBrush and BorderThickness with its BiDi-aware inline overlay (BorderInlineStart).</summary>
+    private void ApplyBorderModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, bool ownsControl, bool preserveInteractionBrushes,
+        bool keepRemovedBorderBrush)
     {
-        // IsEnabled (on Control)
-        if (m.IsEnabled.HasValue && m.IsEnabled != oldM?.IsEnabled && fe is WinUI.Control enCtrl)
-            enCtrl.IsEnabled = m.IsEnabled.Value;
-        else if (!m.IsEnabled.HasValue && oldM?.IsEnabled.HasValue == true && fe is WinUI.Control enCtrl2)
-            enCtrl2.ClearValue(WinUI.Control.IsEnabledProperty);
-    }
-
-    /// <summary>CornerRadius, BorderBrush, and BorderThickness with its BiDi-aware inline overlay (BorderInlineStart).</summary>
-    private void ApplyBorderModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, bool ownsControl)
-    {
-        // CornerRadius (on Control, Border, Grid, StackPanel, and RelativePanel)
-        if (m.CornerRadius.HasValue && m.CornerRadius != oldM?.CornerRadius)
-        {
-            if (fe is WinUI.Control crCtrl) crCtrl.CornerRadius = m.CornerRadius.Value;
-            else if (fe is WinUI.Border crBdr) crBdr.CornerRadius = m.CornerRadius.Value;
-            else if (fe is WinUI.Grid crGrid) crGrid.CornerRadius = m.CornerRadius.Value;
-            else if (fe is WinUI.StackPanel crStack) crStack.CornerRadius = m.CornerRadius.Value;
-            else if (fe is WinUI.RelativePanel crRelative) crRelative.CornerRadius = m.CornerRadius.Value;
-        }
-        else if (!m.CornerRadius.HasValue && oldM?.CornerRadius.HasValue == true)
-        {
-            if (fe is WinUI.Control crCtrl) crCtrl.ClearValue(WinUI.Control.CornerRadiusProperty);
-            else if (fe is WinUI.Border crBdr) crBdr.ClearValue(WinUI.Border.CornerRadiusProperty);
-            else if (fe is WinUI.Grid crGrid) crGrid.ClearValue(WinUI.Grid.CornerRadiusProperty);
-            else if (fe is WinUI.StackPanel crStack) crStack.ClearValue(WinUI.StackPanel.CornerRadiusProperty);
-            else if (fe is WinUI.RelativePanel crRelative) crRelative.ClearValue(WinUI.RelativePanel.CornerRadiusProperty);
-        }
-
         // BorderBrush / BorderThickness (Control, Border, and concrete panels)
-        if (!ReferenceEquals(m.BorderBrush, oldM?.BorderBrush)
-            && _reconcilingElement?.InteractionStates is not null
-            && GetCompositionState(fe)?.InteractionTracker is { } borderTracker
-            && borderTracker.BorderBrushOverrideApplied)
+        bool borderBrushChanged = !BrushHelper.BrushesEqual(m.BorderBrush, oldM?.BorderBrush);
+        var borderTracker = borderBrushChanged ? GetCompositionState(fe)?.InteractionTracker : null;
+        bool hasInteractionStates = _reconcilingElement?.InteractionStates is not null || preserveInteractionBrushes;
+        bool keepBorderBrush = false;
+        if (borderTracker is { BorderBrushOverrideApplied: true }
+            && (hasInteractionStates || borderTracker.PreserveUpdatedBorderBrush))
         {
-            // Keep the active interaction brush while updating what hover-out restores.
+            keepBorderBrush = hasInteractionStates
+                && (!(preserveInteractionBrushes || borderTracker.PreserveUpdatedBorderBrush)
+                    || InteractionStateApplier.OwnsInteractionBorderBrush(fe, borderTracker.ActiveBorderBrush));
+            // Even a native write after setters must replace the old restore value: the
+            // new normal brush can be the same object as the active interaction brush. A removal
+            // the descriptor handled already set the record brush as the restore value.
+            if (!keepRemovedBorderBrush)
+            {
+                borderTracker.NormalBorderBrush = m.BorderBrush;
+                borderTracker.NormalBorderBrushHasLocalValue = m.BorderBrush is not null;
+                borderTracker.BorderBrushRestorePrepared = keepBorderBrush;
+            }
+        }
+        else if (borderTracker is { BorderBrushOverrideApplied: true } && !keepRemovedBorderBrush)
+        {
+            // Issue #1814: a layer that doesn't own the states (a flyout over its target) writes a new brush over the
+            // state's. That brush is the normal one now, so leaving the state must not bring the old one back.
             borderTracker.NormalBorderBrush = m.BorderBrush;
             borderTracker.NormalBorderBrushHasLocalValue = m.BorderBrush is not null;
         }
-        else if (m.BorderBrush is not null && !ReferenceEquals(m.BorderBrush, oldM?.BorderBrush))
+        if (!keepBorderBrush && m.BorderBrush is not null && borderBrushChanged)
         {
             if (fe is WinUI.Control bbCtrl) bbCtrl.BorderBrush = m.BorderBrush;
             else if (fe is WinUI.Border bbBdr) bbBdr.BorderBrush = m.BorderBrush;
@@ -591,7 +888,7 @@ public sealed partial class Reconciler
             else if (fe is WinUI.StackPanel bbStack) bbStack.BorderBrush = m.BorderBrush;
             else if (fe is WinUI.RelativePanel bbRelative) bbRelative.BorderBrush = m.BorderBrush;
         }
-        else if (m.BorderBrush is null && oldM?.BorderBrush is not null)
+        else if (!keepBorderBrush && !keepRemovedBorderBrush && m.BorderBrush is null && oldM?.BorderBrush is not null)
         {
             if (fe is WinUI.Control bbCtrl) bbCtrl.ClearValue(WinUI.Control.BorderBrushProperty);
             else if (fe is WinUI.Border bbBdr) bbBdr.ClearValue(WinUI.Border.BorderBrushProperty);
@@ -609,15 +906,7 @@ public sealed partial class Reconciler
                 prevBorderOverlay = GetInlineOverlays(fe)?.Border;
             // Same base rule as Margin/Padding: the previous render's physical thickness, else the
             // control's value minus the previous inline overlay (issue #965).
-            var baseBorder = resolvedBorder ?? oldM?.BorderThickness ?? UnoverlaidBase(fe switch
-            {
-                WinUI.Control c => c.BorderThickness,
-                WinUI.Border b => b.BorderThickness,
-                WinUI.Grid g => g.BorderThickness,
-                WinUI.StackPanel s => s.BorderThickness,
-                WinUI.RelativePanel r => r.BorderThickness,
-                _ => new Thickness(),
-            }, prevBorderOverlay);
+            var baseBorder = resolvedBorder ?? oldM?.BorderThickness ?? UnoverlaidBase(ReadBorderThickness(fe), prevBorderOverlay);
             var inlineStartThickness = m.BorderInlineStart.Value;
             if (isRtl)
                 resolvedBorder = new Thickness(baseBorder.Left, baseBorder.Top, inlineStartThickness.Left, baseBorder.Bottom);
@@ -627,156 +916,50 @@ public sealed partial class Reconciler
             if (ownsControl && prevBorderOverlay != borderOverlay)
                 GetOrCreateInlineOverlays(fe).Border = borderOverlay;
         }
-        // Same inline-delta rule as Margin/Padding; the reset arm likewise has to fire
-        // when the old bag carried only an inline border, or that edge is never released.
-        var borderInlineChanged = m.BorderInlineStart != oldM?.BorderInlineStart
-            || (prevBorderOverlay is { } pb2 && pb2.Written != resolvedBorder);
-        if (resolvedBorder.HasValue && (resolvedBorder != oldM?.BorderThickness || borderInlineChanged))
-        {
-            if (fe is WinUI.Control btCtrl) btCtrl.BorderThickness = resolvedBorder.Value;
-            else if (fe is WinUI.Border btBdr) btBdr.BorderThickness = resolvedBorder.Value;
-            else if (fe is WinUI.Grid btGrid) btGrid.BorderThickness = resolvedBorder.Value;
-            else if (fe is WinUI.StackPanel btStack) btStack.BorderThickness = resolvedBorder.Value;
-            else if (fe is WinUI.RelativePanel btRelative) btRelative.BorderThickness = resolvedBorder.Value;
-        }
-        else if (!resolvedBorder.HasValue && (oldM?.BorderThickness.HasValue == true || oldM?.BorderInlineStart.HasValue == true))
-        {
-            if (fe is WinUI.Control btCtrl) btCtrl.ClearValue(WinUI.Control.BorderThicknessProperty);
-            else if (fe is WinUI.Border btBdr) btBdr.ClearValue(WinUI.Border.BorderThicknessProperty);
-            else if (fe is WinUI.Grid btGrid) btGrid.ClearValue(WinUI.Grid.BorderThicknessProperty);
-            else if (fe is WinUI.StackPanel btStack) btStack.ClearValue(WinUI.StackPanel.BorderThicknessProperty);
-            else if (fe is WinUI.RelativePanel btRelative) btRelative.ClearValue(WinUI.RelativePanel.BorderThicknessProperty);
-        }
+        // Same inline-delta rule as Margin/Padding: the generated write also fires when the inline
+        // edge changed or the previous overlay wrote something else, and the release fires when
+        // the old bag carried only an inline border too, or that edge would never be released.
+        ApplyResolvedBorderThicknessModifier(fe, oldM, m, resolvedBorder, prevBorderOverlay is { } pb2 && pb2.Written != resolvedBorder);
     }
 
     /// <summary>Background and Foreground.</summary>
-    private static void ApplyBackgroundAndForegroundModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, bool keepRemovedBackground)
+    private void ApplyBackgroundAndForegroundModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, bool keepRemovedBackground,
+        ForegroundModifier.UpdateAction foregroundUpdate, bool preserveInteractionBrushes)
     {
         // Background (Panel, Control, or Border)
-        if (m.Background is not null && !ReferenceEquals(m.Background, oldM?.Background))
+        if (m.Background is not null && !BrushHelper.BrushesEqual(m.Background, oldM?.Background))
         {
+            if (preserveInteractionBrushes || InteractionStateApplier.AnyTrackers)
+                InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(fe, m.Background);
             if (fe is WinUI.Panel panel) panel.Background = m.Background;
             else if (fe is WinUI.Control ctrl2) ctrl2.Background = m.Background;
             else if (fe is WinUI.Border bdr) bdr.Background = m.Background;
         }
         else if (m.Background is null && oldM?.Background is not null && !keepRemovedBackground)
         {
+            if (preserveInteractionBrushes || InteractionStateApplier.AnyTrackers)
+                InteractionStateApplier.UpdateInteractionBackgroundRestoreValue(fe, DependencyProperty.UnsetValue);
             if (fe is WinUI.Panel panel) panel.ClearValue(WinUI.Panel.BackgroundProperty);
             else if (fe is WinUI.Control ctrl2) ctrl2.ClearValue(WinUI.Control.BackgroundProperty);
             else if (fe is WinUI.Border bdr) bdr.ClearValue(WinUI.Border.BackgroundProperty);
         }
 
-        // Foreground (Control or TextBlock)
-        if (m.Foreground is not null && !ReferenceEquals(m.Foreground, oldM?.Foreground))
-        {
-            if (fe is WinUI.Control fgCtrl) fgCtrl.Foreground = m.Foreground;
-            else if (fe is TextBlock fgTb) fgTb.Foreground = m.Foreground;
-        }
-        else if (m.Foreground is null && oldM?.Foreground is not null)
-        {
-            if (fe is WinUI.Control fgCtrl) fgCtrl.ClearValue(WinUI.Control.ForegroundProperty);
-            else if (fe is TextBlock fgTb) fgTb.ClearValue(TextBlock.ForegroundProperty);
-        }
+        ForegroundModifier.Apply(fe, oldM, m, foregroundUpdate, this, preserveInteractionBrushes);
     }
 
-    /// <summary>AutomationName/Id, IsDragRegion, ElementSoundMode, and the Tier 1 accessibility and focus properties.</summary>
-    private static void ApplyAutomationAndFocusModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m)
+    internal InteractionStatesConfig? FindUpdatingInteractionStates(FrameworkElement fe)
     {
-        // AutomationProperties.Name
-        if (m.AutomationName is not null && m.AutomationName != oldM?.AutomationName)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe, m.AutomationName);
-        else if (m.AutomationName is null && oldM?.AutomationName is not null)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.NameProperty);
-
-        // AutomationProperties.AutomationId
-        if (m.AutomationId is not null && m.AutomationId != oldM?.AutomationId)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fe, m.AutomationId);
-        else if (m.AutomationId is null && oldM?.AutomationId is not null)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.AutomationIdProperty);
-
-        // TitleBar.IsDragRegion (attached; inert outside a TitleBar). WinApp SDK ≥ 2.1.3.
-        if (m.IsDragRegion.HasValue && m.IsDragRegion != oldM?.IsDragRegion)
-            WinUI.TitleBar.SetIsDragRegion(fe, m.IsDragRegion.Value);
-        else if (!m.IsDragRegion.HasValue && oldM?.IsDragRegion.HasValue == true)
-            fe.ClearValue(WinUI.TitleBar.IsDragRegionProperty);
-
-        // ElementSoundMode (on Control, not FrameworkElement)
-        // The reset arm re-tests `fe is Control` under its own pattern variable rather than
-        // reusing `ctrl`: reaching the `else` only proves the whole set condition was false,
-        // which a non-Control satisfies while still having the modifier set. Without the
-        // re-test a Border that carries `.SoundMode(...)` would take the reset branch and
-        // clear a property it never had. Same shape as IsEnabled (ApplyIsEnabledModifier, issue #986).
-        if (m.ElementSoundMode.HasValue && m.ElementSoundMode != oldM?.ElementSoundMode && fe is WinUI.Control ctrl)
-            ctrl.ElementSoundMode = m.ElementSoundMode.Value;
-        else if (!m.ElementSoundMode.HasValue && oldM?.ElementSoundMode.HasValue == true && fe is WinUI.Control ctrlSnd)
-            ctrlSnd.ClearValue(WinUI.Control.ElementSoundModeProperty);
-
-        // ── Accessibility — Tier 1 (inline properties) ──────────────
-        if (m.HeadingLevel.HasValue && m.HeadingLevel != oldM?.HeadingLevel)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHeadingLevel(fe, m.HeadingLevel.Value);
-        else if (!m.HeadingLevel.HasValue && oldM?.HeadingLevel.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.HeadingLevelProperty);
-
-        if (m.IsTabStop.HasValue && m.IsTabStop != oldM?.IsTabStop)
-            fe.IsTabStop = m.IsTabStop.Value;
-        else if (!m.IsTabStop.HasValue && oldM?.IsTabStop.HasValue == true)
-            fe.ClearValue(UIElement.IsTabStopProperty);
-
-        if (m.IsHitTestVisible.HasValue && m.IsHitTestVisible != oldM?.IsHitTestVisible)
-            fe.IsHitTestVisible = m.IsHitTestVisible.Value;
-        else if (!m.IsHitTestVisible.HasValue && oldM?.IsHitTestVisible.HasValue == true)
-            fe.ClearValue(UIElement.IsHitTestVisibleProperty);
-
-        if (m.TabIndex.HasValue && m.TabIndex != oldM?.TabIndex && fe is WinUI.Control tabIdxCtrl)
-            tabIdxCtrl.TabIndex = m.TabIndex.Value;
-        else if (!m.TabIndex.HasValue && oldM?.TabIndex.HasValue == true && fe is WinUI.Control tabIdxCtrl2)
-            tabIdxCtrl2.ClearValue(WinUI.Control.TabIndexProperty);
-
-        if (m.AccessKey is not null && m.AccessKey != oldM?.AccessKey)
-            fe.AccessKey = m.AccessKey;
-        else if (m.AccessKey is null && oldM?.AccessKey is not null)
-            fe.ClearValue(UIElement.AccessKeyProperty);
-
-        if (m.XYFocusKeyboardNavigation.HasValue && m.XYFocusKeyboardNavigation != oldM?.XYFocusKeyboardNavigation)
-            fe.XYFocusKeyboardNavigation = m.XYFocusKeyboardNavigation.Value;
-        else if (!m.XYFocusKeyboardNavigation.HasValue && oldM?.XYFocusKeyboardNavigation.HasValue == true)
-            fe.ClearValue(UIElement.XYFocusKeyboardNavigationProperty);
-    }
-
-    /// <summary>FontFamily, FontSize, and FontWeight.</summary>
-    private static void ApplyTypographyModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m)
-    {
-        // ── Typography (FontFamily, FontSize, FontWeight) ──────────
-        if (m.FontFamily is not null && !ReferenceEquals(m.FontFamily, oldM?.FontFamily))
-        {
-            if (fe is WinUI.Control ffCtrl) ffCtrl.FontFamily = m.FontFamily;
-            else if (fe is TextBlock ffTb) ffTb.FontFamily = m.FontFamily;
-        }
-        else if (m.FontFamily is null && oldM?.FontFamily is not null)
-        {
-            if (fe is WinUI.Control ffCtrl) ffCtrl.ClearValue(WinUI.Control.FontFamilyProperty);
-            else if (fe is TextBlock ffTb) ffTb.ClearValue(TextBlock.FontFamilyProperty);
-        }
-        if (m.FontSize.HasValue && m.FontSize != oldM?.FontSize)
-        {
-            if (fe is WinUI.Control fsCtrl) fsCtrl.FontSize = m.FontSize.Value;
-            else if (fe is TextBlock fsTb) fsTb.FontSize = m.FontSize.Value;
-        }
-        else if (!m.FontSize.HasValue && oldM?.FontSize.HasValue == true)
-        {
-            if (fe is WinUI.Control fsCtrl) fsCtrl.ClearValue(WinUI.Control.FontSizeProperty);
-            else if (fe is TextBlock fsTb) fsTb.ClearValue(TextBlock.FontSizeProperty);
-        }
-        if (m.FontWeight.HasValue && m.FontWeight != oldM?.FontWeight)
-        {
-            if (fe is WinUI.Control fwCtrl) fwCtrl.FontWeight = m.FontWeight.Value;
-            else if (fe is TextBlock fwTb) fwTb.FontWeight = m.FontWeight.Value;
-        }
-        else if (!m.FontWeight.HasValue && oldM?.FontWeight.HasValue == true)
-        {
-            if (fe is WinUI.Control fwCtrl) fwCtrl.ClearValue(WinUI.Control.FontWeightProperty);
-            else if (fe is TextBlock fwTb) fwTb.ClearValue(TextBlock.FontWeightProperty);
-        }
+        if (ReferenceEquals(ModifierUpdate.Control, fe) && ModifierUpdate.ClearsInteractionStates) return null;
+        // Use the new shared-target chain so removing interaction states still writes the
+        // normal foreground. A resource-refreshed Memo exposes its rebuilt Flyout during recursion.
+        var source = ReferenceEquals(ModifierUpdate.Control, fe) ? ModifierUpdate.Root : _reconcilingElement;
+        var interactionStates = FindMountedElementValue(fe, static e => e.InteractionStates, source)
+            ?? (ReferenceEquals(UpdatingFlyout.Target, fe)
+                ? FindMountedElementValue(fe, static e => e.InteractionStates, UpdatingFlyout.Decorator) : null);
+        // A keyed Memo has no declarative target; its inner update has already installed it.
+        if (interactionStates is null && _reconcilingElement is KeyedMemoElement)
+            interactionStates = FindMountedElementValue(fe, static e => e.InteractionStates);
+        return interactionStates;
     }
 
     /// <summary>OnMount, OnUpdate, and OnUnmount callbacks.</summary>

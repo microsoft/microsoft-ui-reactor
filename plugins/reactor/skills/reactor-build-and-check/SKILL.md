@@ -1,25 +1,27 @@
 ---
 name: reactor-build-and-check
-description: "Building Reactor apps and reading diagnostics — `mur check <path>` is the build (same exit code as `dotnet build`, never re-run to confirm) with one-line diagnostics, skill pointers, and `→ try:` did-you-mean suggestions to use verbatim. Covers iteration vs `--final` workflow, the common-build-errors cheat table mapping `REACTOR_HOOKS_*` / `REACTOR_DSL_*` / `REACTOR_THEME_*` / `REACTOR_A11Y_*` / `REACTOR_OPT_*` / `CS*` IDs to fixes, when single-file vs `.csproj` matters for analyzer coverage, build prerequisites. Use when a build fails, you see an analyzer warning, or you want a structured diagnostic stream instead of raw MSBuild output."
+description: "Building Reactor apps and reading diagnostics. Prefer `mur check <path>` when available. It runs `dotnet build`, preserves its exit code, and adds one-line diagnostics, skill pointers, and `→ try:` did-you-mean suggestions to use verbatim. Use `dotnet build` when `mur` is unavailable. Covers iteration vs `--final` workflow, the common-build-errors cheat table mapping `REACTOR_HOOKS_*` / `REACTOR_DSL_*` / `REACTOR_THEME_*` / `REACTOR_A11Y_*` / `REACTOR_OPT_*` / `CS*` IDs to fixes, when single-file vs `.csproj` matters for analyzer coverage, build prerequisites. Use when a build fails, you see an analyzer warning, or you want a structured diagnostic stream instead of raw MSBuild output."
 ---
 
 ## Build & verify
 
-Run after every non-trivial edit. **Read the output** — `dotnet run` exits with code 1 on build failure; silent ≠ success.
+Build after every non-trivial edit. Prefer `mur check` when it is on PATH. If it is unavailable, use the `dotnet build` commands below and read the diagnostics directly.
 
 ### Single-file `.cs` (default for new apps)
 
 ```powershell
-dotnet run App.cs
+dotnet build App.cs
 ```
+
+Use `dotnet run App.cs` to build and launch the app.
 
 The file header needs `#:package Microsoft.Windows.SDK.BuildTools.WinApp@0.7.0`,
 which launches the app packaged (needs Developer Mode), or
 `#:property WindowsPackageType=None`, which runs it unpackaged. With neither,
-the app builds, then dies at startup with `REGDB_E_CLASSNOTREG`. No
-`-p:Platform` is needed — only a self-contained app
-(`#:property WindowsAppSDKSelfContained=true`) needs an architecture. The
-[Getting Started guide](https://microsoft.github.io/microsoft-ui-reactor/getting-started/#one-file-no-project)
+the app builds, then dies at startup with `REGDB_E_CLASSNOTREG`. The framework-dependent build needs no platform flag. For a self-contained
+file (`#:property WindowsAppSDKSelfContained=true`), add `-r win-x64` or
+`-r win-arm64` to the `dotnet build App.cs` command. The
+[Installation guide](https://microsoft.github.io/microsoft-ui-reactor/latest/get-started/install/#one-file-no-project)
 documents the packaged header.
 
 Don't name the file after a Reactor assembly (`microsoft.ui.reactor.cs`, `Microsoft.UI.Reactor.Advanced.cs`; on
@@ -31,8 +33,11 @@ Single-file builds **do not load analyzers**. You'll catch CS errors but not the
 
 ### `.csproj` (multi-file, analyzer coverage)
 
+Pass the platform that matches the app's target architecture.
+
 ```powershell
-dotnet build MyApp.csproj -p:Platform=ARM64
+dotnet build MyApp.csproj -p:Platform=x64    # x64
+dotnet build MyApp.csproj -p:Platform=ARM64  # Arm64
 ```
 
 Analyzers are bundled in the `Microsoft.UI.Reactor` package and load automatically.
@@ -44,7 +49,7 @@ mur check MyApp.csproj                       # iteration mode (default)
 mur check --final MyApp.csproj               # once iteration is clean — pre-merge sweep
 ```
 
-**`mur check` is the build, not a separate check step.** It runs `dotnet build` under the hood and returns the same exit code. When `mur check` exits 0, the build is green — **do not re-run `dotnet build` to confirm**. They're the same compilation; a redundant `dotnet build` after a green `mur check` is wasted work.
+`mur check` runs `dotnet build` and returns its exit code. An exit code of 0 verifies the build.
 
 Two enrichments over raw `dotnet build`:
 
@@ -59,8 +64,6 @@ C:\path\Program.cs:34:16  E  CS1061  'ButtonElement' does not contain a definiti
 ```
 
 `<path>` defaults to `.` and accepts a `.csproj`, a directory, or a single `.cs` file. Skill pointers fire only for known `REACTOR_*` IDs — vanilla `CS` errors come through with severity + code + message, plus the `→ try:` suggestion when the suggester has a high-confidence candidate.
-
-If `mur` isn't on PATH, fall back to `dotnet build` and read the output directly. Don't spelunk the package cache for it — `mur` is published with the framework but is a separate install.
 
 #### `→ try:` suggestions — trust them
 
@@ -109,6 +112,7 @@ Additional flags:
 | `REACTOR_DSL_002` | info | `.WithKey(...)` keyed off the list index or a per-render value (`Guid.NewGuid()`, `DateTime.Now`/`UtcNow`, `Random`, `Environment.TickCount`) | Key off the item's stable id: `items.Select((i, idx) => Row(i).WithKey(i.Id))`. An index / per-render key re-mounts rows on insert/reorder, exactly like no key. |
 | `REACTOR_GRID_001` | warning | A declared `Grid` column/row that no child is placed in (unused track) | Remove the leftover `GridSize` track, or place a child there with `.Grid(row:, column:)`. Only fires when every child's placement is statically visible. |
 | `REACTOR_MOD_001` | info | Same atomic-placement modifier twice in one chain (`.Grid(row: 1).Grid(column: 2)`) — atomic-replace, so `row` resets to 0 | Merge into one call: `.Grid(row: 1, column: 2)`. Applies to `.Grid`/`.Canvas`/`.RelativePanel`/`.Flex`. |
+| `REACTOR_MOD_004` | info | A later declaration replaces a property modifier's value: `TextBlock(t).Width(100).Width(50)`, or `Flyout(TextBlock(t).Width(100), menu).Width(50)`, where a flyout or keyed `Memo(key, …)` wrapper applies its modifiers last on the same control | Delete the earlier call (the code fix does it); on a keyed `Memo`, also move the wrapper's call into the factory (`REACTOR_MEMO_001`). Reported only when every value the call sets is replaced; a `.MarginInlineStart(...)` laid over a `.Margin(...)` (or `Padding`/`BorderThickness` and their inline edges) is fine, and a later `null` replaces nothing. Handlers, `.Ref()`, reference modifiers and `.WithToolTip()`/`.WithFlyout()` content are never reported. |
 | `REACTOR_DSL_003` | warning | Typed collection (`ListView<T>`/`GridView<T>`/`LazyVStack<T>`/…) `keySelector` returns a constant/null or ignores its item | Key by a stable, unique item property: `ListView(items, i => i.Id, (i, _) => Row(i))`. A constant key collides every row → keyed-diff bailout → full list re-realization. |
 | `REACTOR_DSL_004` | info | `.WithKey(item)` or `.WithKey(item.Key)` inside a `ForEach` whose items implement `IReactorKeyed` — the factory already assigns that exact key | Usually just delete the call. No auto-fix: if the receiver picks up a key inside a called factory, the call is an override and removing it would change the key. Only these two spellings are reported; `.WithKey(item.Id)` or any other expression is left alone. |
 | `REACTOR_THEME_001` | warning | Hardcoded color on a themed surface | Use `Theme.*` tokens (e.g. `Theme.PrimaryText`, `Theme.CardBackground`). See `reactor-design`. |
@@ -129,9 +133,8 @@ Additional flags:
 | `REACTOR_CTRL_001` | warning | `.Set(x => x.SelectedItem/SelectedValue = ...)` on a selector that also sets `SelectedIndex` | Delete the `.Set(...)` — controlled `SelectedIndex` is the authority. Don't drive selection from two places. |
 | `REACTOR_VIS_001` | warning | Imperative `.Set(c => c.Visibility = Visibility.Collapsed)` | Use `.IsVisible(false)` / `.IsVisible(true)` (or conditional inclusion `cond ? el : null`). `.Set` writes aren't reconciled. |
 | `REACTOR_EVENT_001` | warning | Event subscription via `.Set(c => c.Event += h)` (re-subscribes every render) | Use the declarative `.On<Event>(h)` modifier where one exists, else `.OnMountAdd(c => ((TControl)c).Event += h).OnUnmountAdd(c => ((TControl)c).Event -= h)` with a stable `h` (static method or field). |
-| `REACTOR_MOD_002` | info | `.Set(c => c.Prop = v)` where a first-class `.Prop(v)` modifier exists — **or** an attached setter `.Set(c => Owner.SetProp(c, v))` whose receiver is a type `ElementPool` never holds, which reports `MOD_002` rather than `POOL_001` | Use the modifier. `.Set` setters re-run every render, are never unwound when a later render drops them, and `Element.SettersEqual` pins the element to the reconciler's update path. The fix rewrites the whole `.Set` — including multi-statement bodies — into a modifier chain. |
-| `REACTOR_MOD_003` | warning | A generic modifier overload the reconciler cannot apply to the mounted control (`.Background(...)` on a `Rectangle`, `.Padding(...)` on a `Canvas` or a `FlexRow`, `.CornerRadius(...)` on an `Image`) | The call compiles and is silently discarded. On a shape use the paint modifier (`.Fill(...)` / `.Stroke(...)` / `.StrokeThickness(...)` — the fix does the rewrite); on a `Flex`/`FlexRow`/`FlexColumn` use `.FlexPadding(...)`; otherwise host the element in a control that supports it. The `Gates` clause lists receivers for direct writes through `ApplyModifiers`. Gates: `Background` → Panel/Control/Border; `Foreground` and fonts → Control/TextBlock; `Padding` → Control/Border/Grid/StackPanel/RelativePanel/TextBlock; `CornerRadius` → Control/Border/Grid/StackPanel/RelativePanel; `BorderBrush`/`BorderThickness` → Control/Border/Grid/StackPanel/RelativePanel. For modifiers in `Gates` with a `ThemeRef` overload, use the same receiver list unless a separate entry appears under `ThemeRef gates`. ThemeRef gates: `Foreground` → Control/TextBlock/RichTextBlock. |
-| `REACTOR_POOL_001` | warning | `.Set` writes a property that `ModifierTable` classifies as pool-reset and `ElementPool.CleanElement` clears on pool return — either an instance write `c.Prop = v` (layout/appearance: `Margin`, `Width`/`Height`, `Min`/`Max` sizes, `HorizontalAlignment`/`VerticalAlignment`, `Opacity`, `AccessKey`, `IsTabStop`, plus `IsEnabled` on `Control` receivers and `Padding`, `CornerRadius`, `BorderThickness`, `BorderBrush`, `Background` on their supported receivers) or an attached setter `Owner.SetProp(c, v)` (`AutomationProperties.*`, `ToolTipService.*`, `TitleBar.IsDragRegion`, `FlexPanel.*`). For instance properties, `poolReset: true` is required; `IsHitTestVisible`, `HorizontalContentAlignment`, `VerticalContentAlignment`, `Foreground`, and the font properties deliberately remain `MOD_002` per #1195 despite being cleared. **Receiver-aware in two independent ways:** the `.Set` lambda parameter's *exact* type must be one `ElementPool` recycles — `TextBlock`, `RichTextBlock`, `StackPanel`, `Grid`, `Border`, `ScrollViewer`, `Canvas`, `Viewbox`, `ProgressBar`, `ProgressRing`, `Image`, `InfoBadge`, `Button`, `TextBox`, `ToggleSwitch` — *and* `CleanElement` must clear that particular property on that receiver, which is narrower for the receiver-gated rows above. Anything failing either test reports `REACTOR_MOD_002` instead — same modifier advice, minus the pool-return claim: the write lands and is never unwound, so what it costs is the element's structural skip (`Element.SettersEqual`), not the value. | Use the surviving modifier — the value is stored on `Element.Modifiers` and re-applied every render. Most map 1:1 and ship a fix (`.Padding(...)`, `.Background(...)`, `AutomationProperties.SetName` → `.AutomationName(...)`, `ToolTipService.SetToolTip` → `.ToolTip(...)`); the rest are diagnostic-only because the modifier's shape differs — `.PositionInSet(position, size)`, `.Required()`, `.Flex(grow: ...)`. |
+| `REACTOR_MOD_002` | info | `.Set` writes a property that has a first-class modifier — either an instance write `c.Prop = v` (`Margin`, `Width`/`Height`, `Min`/`Max` sizes, alignments, `Opacity`, `IsEnabled`, `IsTabStop`, `Padding`, `CornerRadius`, `Border*`, `Background`, fonts and the type-specific text properties, each on the receivers the modifier reaches) or an attached setter `.Set(c => Owner.SetProp(c, v))` (`AutomationProperties.*`, `ToolTipService.*`, `TitleBar.IsDragRegion`, `FlyoutBase.AttachedFlyout` except on Button-family receivers, where `.WithFlyout` fills `Button.Flyout`, `FlexPanel.*`). It replaces the retired `REACTOR_POOL_001`: returning a control to the pool does not lose a `.Set` write, because the next mount runs the callback again. | Use the modifier. `.Set(...)` callbacks run during mount and update. Dropping the callback alone leaves its writes in place. A declarative modifier can still overwrite or clear the same property. The fix rewrites the whole `.Set` — including multi-statement bodies — into a modifier chain (`.Padding(...)`, `AutomationProperties.SetName` → `.AutomationName(...)`, `ToolTipService.SetToolTip` → `.ToolTip(...)`); the rest are diagnostic-only because the modifier's shape differs — `.PositionInSet(position, size)`, `.Required()`, `.Flex(grow: ...)`, `.WithFlyout(element)`. |
+| `REACTOR_MOD_003` | warning | A generic modifier overload the reconciler cannot apply to the mounted control (`.Background(...)` on a `Rectangle`, `.Padding(...)` on a `Canvas` or a `FlexRow`, `.CornerRadius(...)` on an `Image`) | The call compiles and is silently discarded. On a shape use the paint modifier (`.Fill(...)` / `.Stroke(...)` / `.StrokeThickness(...)` — the fix does the rewrite); on a `Flex`/`FlexRow`/`FlexColumn` use `.FlexPadding(...)`; otherwise host the element in a control that supports it. The `Gates` clause lists receivers for direct modifier writes and their common `ThemeRef` overloads. Gates: `Background` → Panel/Control/Border; `Foreground` → Control/TextBlock/RichTextBlock/IconElement; fonts → Control/TextBlock; `Padding` → Control/Border/Grid/StackPanel/RelativePanel/TextBlock; `CornerRadius` → Control/Border/Grid/StackPanel/RelativePanel; `BorderBrush`/`BorderThickness` → Control/Border/Grid/StackPanel/RelativePanel. |
 | `REACTOR_A11Y_004` | warning | Clickable container (`Border`/`Grid`/`Canvas`/`Rectangle`/`Ellipse`/`VStack`/`HStack`) has `.OnTapped` but is not keyboard-reachable | Add `.IsTabStop(true)` and pair with `.OnKeyDown` for Enter/Space activation. |
 | `REACTOR_INPUT_001` | warning | Ctrl/Alt chord tested inside a `.OnKeyDown` lambda (focus-scoped, fires only while the element has focus) | Register it app-wide as a `Command` accelerator: `new Command { …, Accelerator = Accelerator(VirtualKey.S, VirtualKeyModifiers.Control) }`, then drop the `.OnKeyDown` chord. |
 | `REACTOR_ANIM_002` | info | `.Keyframes(name, trigger, …)` trigger changes every render (`DateTime.Now`, `Guid.NewGuid()`, a fresh allocation) | Pass a stable trigger — a `UseState`/`UseReducer` counter you increment only when you mean to retrigger. Recomputed values restart the animation each reconcile (flicker). |
@@ -163,10 +166,9 @@ If a `REACTOR_*` ID isn't in this table, the bundled analyzer DLL has more docs.
 
 ## Iteration discipline
 
-- **`mur check` is the build.** Same exit code as `dotnet build`. Don't re-run `dotnet build` to confirm a green `mur check` — it's redundant work on the same compilation.
 - **Trust `→ try:` suggestions directly.** They're precomputed against the actual Reactor surface for the exact diagnostic. Use the suggested name verbatim; don't grep adjacent or sibling names. If it's wrong, the next `mur check` will say so — that's the self-correcting loop.
 - **Batch fixes.** Read every error/warning in one pass, fix them all, then re-build. Don't re-build after each single fix.
-- **`mur check` in the loop. When it exits 0, you are done.** Iteration mode suppresses cosmetic noise so the real blocker doesn't scroll off attention. `mur check --final` is an optional pre-merge sweep for human review / CI gates — not a task-completion requirement; skipping it is fine.
+- **Use `mur check` in the loop when available.** Iteration mode suppresses cosmetic noise so the real blocker doesn't scroll off attention. `mur check --final` is an optional pre-merge sweep for human review / CI gates — not a task-completion requirement; skipping it is fine.
 - **Don't introspect via `[System.Reflection]`.** Enumerating Reactor types or members at runtime to "discover" the API is unnecessary and slow. This cheat table plus `mur check`'s did-you-mean suggestions plus `reactor-dsl/references/reactor.api.txt` cover the surface.
 - **Trust the analyzer over your memory.** If `REACTOR_DSL_001` says "missing `.WithKey`", add `.WithKey(...)` — the analyzer is right.
 - **Don't bypass.** Avoid `#pragma warning disable REACTOR_*` unless you have a specific known reason. The analyzers exist because the runtime symptoms are subtle (focus loss, identity drift, refetch storms).
@@ -180,11 +182,12 @@ Consumer-facing MSBuild properties the package honours.
 | `ReactorSourceMap` | `true` in Debug, unset in Release | Runs the source-map interceptor generator, which stamps each DSL call site's file, line and column (`SourceLocation.ColumnNumber`, 1-based; `ToString()` stays `file:line`) onto `Element.CallSite`. Read it back with `ReactorSourceMap.GetSource(uiElement)`. Follows the build configuration by default, mirroring WPF's `XamlDebuggingInformation`, but the generator is gated on this property alone — setting it `true` in Release does generate interceptors and embeds mapped source paths in the binary, so only do that for a build you do not distribute. Locations populate only while the runtime flag `ReactorSourceMap.Enabled` is on: the devtools verb sets it automatically, and a host with its own inspector can assign it directly or start the process with `REACTOR_SOURCEMAP=1`. A Debug build that never turns it on does no stamping and no extra cloning, so source mapping adds no allocation of its own (while it is on, each `Component`/`Func`/`Memo` boundary additionally keeps one element tag so inspectors can find it — per component, never per leaf); the one always-on cost is that `ElementExtras` carries a 24-byte `CallSite` field whenever an element allocates that bucket at all, flag or no flag (a leaf with no behavioral extras still allocates no bucket — see `ElementExtrasAllocationTests`). Costs roughly 0.5–0.6 ms per intercepted call site at build time — set it to `false` on a very large app if the edit loop matters more than element attribution. Setting it also implies the `InterceptorsNamespaces` entry the generator needs (see `CS9137` above). |
 | `Reactor.DevtoolsSupport` | `true` in Debug (through `ReactorDiagnostics`), `false` otherwise | Build-time capability gate for the devtools subsystem; without it, devtools is trimmed out of AOT publishes. Set it with `ReactorDiagnostics` (below), or directly via `<RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport" Value="true" Trim="true" />`; a project-declared value wins over the Debug default. |
 | `ReactorDiagnostics` | `true` in Debug, unset otherwise | Inspector diagnostics. `true` turns `Reactor.DevtoolsSupport` on and implies `ReactorSourceMap=true`; an explicit value always wins (`-p:ReactorDiagnostics=false` opts a Debug build out even over a project-declared `Reactor.DevtoolsSupport` item, `-p:ReactorDiagnostics=true` opts a Release / Native AOT build in). Nothing is published until the app is launched with `REACTOR_DIAGNOSTICS=1`; then every control carries `ReactorDiagnostics.SourceProperty` (`.ReactorSource`), readable by out-of-process inspectors with no managed agent. |
+| `ReactorRenderErrorDetails` | `true` in Debug, `false` otherwise | Writes the trimmable `Reactor.RenderErrorDetails` switch. When on, the built-in render-error fallback (no `RenderErrorHandler`, or one returning `null`) shows the exception text and stack trace; when off it shows "Something went wrong." unless a debugger is attached. An explicit value wins in either direction. Don't ship a build made with `true`. See the `reactor-windowing` skill's "Render errors" section. |
 
 ## Prerequisites
 
 | Requirement | Minimum | Install |
 |---|---|---|
 | .NET SDK | 10.0 | `winget install Microsoft.DotNet.SDK.10` |
-| `mur` (optional) | latest | Build from source: `dotnet build src/Reactor.Cli`. Selfhost only today. |
-| Microsoft.UI.Reactor | 0.0.0-local (selfhost) or a published version | Selfhost: `mur pack-local`. Consumer: `<PackageReference>` in `.csproj`. |
+| `mur` (optional) | — | [Release kit installation](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/guide/mur-cli.md#install-mur) or [contributor setup](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout). |
+| Microsoft.UI.Reactor | 0.0.0-local (selfhost) or a published version | In a Reactor checkout, refresh local framework packages with `mur pack-local` after initial setup. In a consumer project, add a `<PackageReference>` in the `.csproj` or a `#:package` directive in a single-file app. |

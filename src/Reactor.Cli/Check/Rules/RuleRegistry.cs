@@ -153,6 +153,7 @@ internal sealed class RuleRegistry
         new ColorStringLiteralRule(),
         new GridSizeFactoryParensRule(),
         new GridSizePxRenameRule(),
+        new OverlappingModifierRule(),
         new TextBlockStyleHintRule(),
         new ThemeBackgroundSuffixRule(),
         new ThemeRawResourceKeyRule(),

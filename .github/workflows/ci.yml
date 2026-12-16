@@ -29,6 +29,7 @@ jobs:
       compiled-docs: ${{ steps.filter.outputs.compiled-docs }}
       devtools-trim: ${{ steps.filter.outputs.devtools-trim }}
       audit-ledger: ${{ steps.filter.outputs.audit-ledger }}
+      ci-build-docs: ${{ steps.filter.outputs.ci-build-docs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,12 +45,13 @@ jobs:
         run: |
           set +e
           ZERO_SHA="0000000000000000000000000000000000000000"
+          # Include both paths of a rename so a moved file still triggers its old path's gate.
           if [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
             # Three-dot mirrors GitHub's PR diff (merge-base..head).
-            files=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+            files=$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
             rc=$?
           elif [ -n "$PUSH_BEFORE" ] && [ -n "$PUSH_SHA" ] && [ "$PUSH_BEFORE" != "$ZERO_SHA" ]; then
-            files=$(git diff --name-only "$PUSH_BEFORE" "$PUSH_SHA")
+            files=$(git diff --no-renames --name-only "$PUSH_BEFORE" "$PUSH_SHA")
             rc=$?
           else
             echo "No valid diff range; defaulting all change filters to true"
@@ -58,6 +60,7 @@ jobs:
             echo "compiled-docs=true" >> "$GITHUB_OUTPUT"
             echo "devtools-trim=true" >> "$GITHUB_OUTPUT"
             echo "audit-ledger=true" >> "$GITHUB_OUTPUT"
+            echo "ci-build-docs=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$rc" -ne 0 ]; then
@@ -67,6 +70,7 @@ jobs:
             echo "compiled-docs=true" >> "$GITHUB_OUTPUT"
             echo "devtools-trim=true" >> "$GITHUB_OUTPUT"
             echo "audit-ledger=true" >> "$GITHUB_OUTPUT"
+            echo "ci-build-docs=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "Changed files:"
@@ -95,7 +99,10 @@ jobs:
           # drift it catches is to hand-edit a generated page under docs/guide —
           # and that edit is pure .md, so it sets non-md=false and skips the one
           # job that would have caught it. Same shape as audit-ledger below.
-          if echo "$files" | grep -qE '^docs/guide/'; then
+          # CHANGELOG.md is here for the same reason: the docs site builds its
+          # /changelog pages from it, and `npm run site` below rejects a release
+          # section it cannot parse or a link it cannot resolve.
+          if echo "$files" | grep -qE '^(docs/guide/|CHANGELOG\.md$)'; then
             echo "compiled-docs=true" >> "$GITHUB_OUTPUT"
           else
             echo "compiled-docs=false" >> "$GITHUB_OUTPUT"
@@ -103,12 +110,19 @@ jobs:
           # Issue #959: the spec 044 swallowed-error audit is a Markdown file
           # whose summary table is derived from its own rows and gated by
           # Reactor.Tests. An audit-only edit is pure .md, so it sets
-          # non-md=false and would skip every test job above — skipping the one
-          # gate that change type exists for. This output re-arms it.
+          # non-md=false and would skip unit-tests. This output re-arms the audit
+          # check in md-doc-gates.
           if echo "$files" | grep -qE '^docs/specs/044/swallowed-error-audit\.md$'; then
             echo "audit-ledger=true" >> "$GITHUB_OUTPUT"
           else
             echo "audit-ledger=false" >> "$GITHUB_OUTPUT"
+          fi
+          # Issue #1167: edits to the CI build instructions can be Markdown-only
+          # and skip unit-tests. Run the reproduction check in md-doc-gates.
+          if echo "$files" | grep -qE '^(\.github/PULL_REQUEST_TEMPLATE|CONTRIBUTING|AGENTS)\.md$'; then
+            echo "ci-build-docs=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ci-build-docs=false" >> "$GITHUB_OUTPUT"
           fi
 
   unit-tests:
@@ -197,12 +211,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet test tests/ToolkitCompatibility.HeadlessTests/ToolkitCompatibility.HeadlessTests.csproj --no-restore
 
-  audit-ledger:
-    name: Audit ledger gate
+  md-doc-gates:
+    name: Markdown-only docs gates
     needs: changes
-    # Only when the audit doc changed *and* the full unit-test job was skipped
-    # for being Markdown-only — otherwise unit-tests already ran these facts.
-    if: needs.changes.outputs.audit-ledger == 'true' && needs.changes.outputs.non-md == 'false'
+    # The full unit-test job already runs both checks on non-Markdown changes.
+    if: >-
+      needs.changes.outputs.non-md == 'false' &&
+      (needs.changes.outputs.audit-ledger == 'true' || needs.changes.outputs.ci-build-docs == 'true')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -217,8 +232,18 @@ jobs:
       - name: Restore
         run: dotnet restore tests/Reactor.Tests/Reactor.Tests.csproj -p:Platform=x64
 
+      - name: Build test project
+        id: build
+        run: dotnet build tests/Reactor.Tests/Reactor.Tests.csproj --no-restore -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true
+
       - name: Test (swallowed-error audit ledger)
-        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-restore -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true --filter-class "*SwallowedErrorAudit*"
+        if: needs.changes.outputs.audit-ledger == 'true'
+        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-build -p:Platform=x64 --filter-class "*SwallowedErrorAudit*"
+
+      - name: Test (CI build reproduction docs)
+        # An audit test failure should still let this check report its result.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.ci-build-docs == 'true' }}
+        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-build -p:Platform=x64 --filter-class "*CiBuildReproductionTests*"
 
   integration-tests:
     name: Integration Tests
@@ -343,7 +368,19 @@ jobs:
           New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 2 -Force | Out-Null
 
       - name: Test
+        # Issue #1718: the host dumps itself if its loopback warm-up stalls; the step after
+        # this one prints the stacks.
+        env:
+          REACTOR_SELFTEST_DIAG_DIR: ${{ runner.temp }}\loopback-stall-dumps
         run: dotnet test tests/Reactor.PackagedTests/Reactor.PackagedTests.csproj --no-restore -p:Platform=x64
+
+      # Diagnostic only, and the dump never leaves the runner (see the step above).
+      - name: Print loopback stall stacks
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./tests/Reactor.AppTests.Host/Show-LoopbackStallDumps.ps1 -DumpDir (Join-Path $env:RUNNER_TEMP 'loopback-stall-dumps')
 
       # Diagnostic only: it cannot change the job's result, and a missing debugger or a symbol
       # server outage just leaves a warning. `!analyze -v` follows a stowed exception
@@ -1284,7 +1321,7 @@ jobs:
 
       # Compiled-output freshness gate (issue #1052). The compile above
       # regenerates every generated file under docs/guide — 72 topic pages,
-      # README.md, and ~117 pages under reference/. Until this gate existed, CI
+      # README.md, and the API reference under reference/. Until this gate existed, CI
       # did all of that work and then checked exactly two of those files, so a
       # source edit that changed a `snippet="source:..."` region left the
       # published page stale and the job stayed green. The evidence was being
@@ -1317,7 +1354,7 @@ jobs:
       # so it fails here instead.
       #
       # The other class — Phase 5.7 bailing on a missing Microsoft.UI.Reactor.xml or
-      # reference-map.yaml and leaving ~117 reference pages unwritten — used to
+      # reference-map.yaml and leaving the reference pages unwritten — used to
       # be checked here too, by grepping stdout for those two "not found"
       # strings. That was the wrong owner and the wrong direction of failure: a
       # reword in CompileCommand.cs would have made the check silently stop
@@ -1368,6 +1405,19 @@ jobs:
             exit 1
           }
 
+      # Before the doc-pipeline tests: DocsSiteScriptsTests runs the docs site's
+      # node suites, and they should run on the Node the site is built with.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # docs/_website's engines floor; Blume does not run on older Node.
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: docs/_website/package-lock.json
+
+      - name: Install the docs site builder
+        working-directory: docs/_website
+        run: npm ci
+
       # tests/Reactor.DocPipeline.Tests is in Reactor.slnx but ran in no
       # workflow, so every assertion in it was a gate that could not fail.
       # It covers the doc-pipeline internals this job exercises (template
@@ -1376,20 +1426,17 @@ jobs:
       - name: Doc-pipeline tests
         run: dotnet test tests/Reactor.DocPipeline.Tests/Reactor.DocPipeline.Tests.csproj -p:Platform=x64 --no-banner
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: docs/requirements.txt
-
-      - name: Install MkDocs
-        run: pip install -r docs/requirements.txt
-
       # Strict link/anchor check against the docs just compiled above,
       # mirroring the Pages publish workflow (.github/workflows/docs.yml).
-      # `--strict` turns a broken cross-link or missing nav file into a
-      # failure, so it fails the PR instead of the post-merge publish (the
-      # only place --strict ran before). Folded into this job so there is a
-      # single docs build.
-      - name: mkdocs build --strict
-        run: python -m mkdocs build --strict
+      # Blume builds strictly by default, so a broken cross-link, a page
+      # missing from nav.json or a dead anchor fails the PR instead of the
+      # post-merge publish. Folded into this job so there is a single docs
+      # build. Two steps, because a multi-line pwsh `run` only fails on its
+      # last command's exit code.
+      - name: Build the docs site strictly
+        working-directory: docs/_website
+        run: npm run site
+
+      - name: Validate the docs site
+        working-directory: docs/_website
+        run: npm run validate

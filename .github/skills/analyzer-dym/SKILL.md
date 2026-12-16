@@ -43,8 +43,8 @@ directly).
   rule *file*, do not hand-edit a registry list.
 - **Compare what a `ModifierTable` gate contains, not what it is called.** The gate group
   names in `ModifierTable.cs` are their receiver lists concatenated, so a wider gate
-  *necessarily* has a name containing the narrower one (`ControlBorder` ⊏
-  `ControlBorderGridStack` ⊏ …). Read `ModifierInfo.ControlGate` / `PoolResetGate` and
+  *necessarily* has a name containing the narrower one (`ControlBorderGridStackRelative` ⊏
+  `ControlBorderGridStackRelativeText`). Read `ModifierInfo.ControlGate` and
   compare type **sets** — prose gates name receiver *types*, so a doc-parity check compares
   sets too (see `ModifierGateProseParityTests`). Only when no typed property is reachable
   should you match the table as text, and then anchor it: `SLOT:\s*NAME\s*[,)]`. A bare

@@ -31,14 +31,7 @@ yourself (curl, custom client).
 
 ## Getting `mur` on your PATH
 
-`mur` resolves from PATH in both modes:
-- **Skill kit (deployed):** `install-skill-kit.ps1` (shipped with the kit zip)
-  prepends `<install>/bin/<arch>` to your user PATH.
-- **Cloned repo (selfhost):** `dotnet build` of `src/Reactor.Cli` automatically
-  mirrors the output to `<repo>/bin/<arch>/` (architecture is determined from
-  `RuntimeIdentifier`). Add that directory to your PATH once.
-
-If `mur --version` doesn't resolve, neither path was set up; commands below assume it does.
+Follow the [release kit installation](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/guide/mur-cli.md#install-mur) for an app built with Reactor, or the [contributor setup](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout) for a source checkout. Run `mur --version` before using the commands below.
 
 ## Attaching to a running app
 

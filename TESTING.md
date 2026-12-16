@@ -196,6 +196,23 @@ including the CI solution build, fail on malformed XML (`CS1570`) or unresolved
 remaining documentation diagnostics. Missing member documentation (`CS1591`)
 is permitted. See [issue #1053](https://github.com/microsoft/microsoft-ui-reactor/issues/1053).
 
+### Committed index generation and verification
+
+Run generation and verification separately. `ApiIndexGeneratorTests.Index_IsUpToDate`
+compares both the primary API index and the plugin copy.
+The API and Search index tests only compare the committed files and never rewrite them.
+
+From the repo root, generate with `mur --regen-api` (both API copies) or
+`dotnet run --project tools/Reactor.SearchIndex` (the Gallery search index), then verify:
+
+```powershell
+dotnet test tests/Reactor.Tests -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true --filter-class "*Tooling.ApiIndexGeneratorTests" --filter-method "*Index_IsUpToDate"
+dotnet run --project tools/Reactor.SearchIndex -- --check
+```
+
+Use `-p:Platform=ARM64` for the API test on ARM64. Keep both `Skip*` build properties:
+without them, the build can regenerate an API index before the test gets to compare it.
+
 ### Console-mutating tests need collection isolation
 
 Tests that write to `Console.Out`/`Console.Error` must be grouped with `[Collection("ConsoleTests")]` to prevent cross-test interference.
@@ -618,6 +635,9 @@ Fixtures with no result are reported **Skipped (`Assert.Inconclusive`)**, not pa
 | `REACTOR_SELFTEST_HANG_TIMEOUT_SECONDS` | 60 | Host off-dispatcher hang watchdog. **`0` or negative disables it entirely** (useful when attaching a debugger, which also auto-disables it); malformed values fall back to 60. |
 | `REACTOR_SELFTEST_VIZ_PACING` | unset | Set to `1` to restore the human-observable pacing in the docking visual-demo fixtures. |
 | `REACTOR_SELFTEST_SHARD` | unset | `<k>/<n>` runs one shard of the corpus (see [Sharding](#sharding-the-corpus-across-runners)). Read by both wrappers. Malformed values fail discovery rather than falling back. |
+| `REACTOR_SELFTEST_DIAG_DIR` | unset | Directory for the Host's one loopback stall dump (see the note below). Unset means no dump. CI sets it in the Coverage and Packaged lanes. |
+
+> **The loopback warm-up (issue #1718).** Before the first fixture, the Host starts one loopback `HttpListener`, sends it one request and closes it, off the UI thread. In the JIT lanes the first use of that path has stalled for tens of seconds, and before the warm-up it landed inside whichever network fixture (`Devtools_*`, `Hosting_PreviewCaptureServerEndpoints`) ran first. Every run prints `# Loopback warm-up: <ms> ms` with process counters (`cpu`, `jit`, `asm`, `gc`, `tp`), plus a per-step line when it took a second or more. A warm-up that fails or runs past 120 s is reported, and on GitHub Actions also emitted as a `::warning`, but never fails the run. Those network fixtures still start their servers off the UI thread within a 25 s budget (`SelfTest/LoopbackHttp.cs`), so a stall there is one `_CRASH`, not a shard abort. With `REACTOR_SELFTEST_DIAG_DIR` set, a warm-up still running after 10 s makes the Host ask its own runtime for a heap dump and print `# Loopback stall: ... dump written to <path>`. The "Print loopback stall stacks" steps in `ci.yml` and `coverage.yml` run `tests/Reactor.AppTests.Host/Show-LoopbackStallDumps.ps1`, which prints the managed (`dotnet-dump`) and native (`cdb`) stacks on the runner. As with the packaged host's crash dumps, the dump itself is never uploaded. The same script reads a dump locally: `pwsh tests/Reactor.AppTests.Host/Show-LoopbackStallDumps.ps1 -DumpDir <dir>`.
 
 **Keeping the margin.** The Host emits `# Suite elapsed: <seconds>` and `# Fixture time: <name> <ms>` as TAP comments (inert to `ParseTap` and to CI's `^not ok ` greps), and `SelfTestBatch.SuiteDuration_WithinBudget` reports elapsed / budget / % every run. Above `SuiteDurationWarnSeconds` it also reports Inconclusive — deliberately not a failure, since duration depends on runner speed and a hard gate here would itself be a flake. If you see that warning, trim suite time or raise the budget **deliberately**, rather than discovering the cap in an unrelated red PR.
 
@@ -711,9 +731,9 @@ default and the repository's SDK injection is absent:
 # $consumer is the full path to the copied Reactor.WrapperMetadata.csproj.
 # Use the current central values from Directory.Build.props / Directory.Packages.props.
 dotnet add $consumer package Microsoft.WindowsAppSDK --version 2.2.0 --no-restore
-dotnet add $consumer package CommunityToolkit.WinUI.Controls.SettingsControls --version 8.3.260402-preview2 --no-restore
-dotnet add $consumer package CommunityToolkit.WinUI.Controls.HeaderedControls --version 8.3.260402-preview2 --no-restore
-dotnet add $consumer package CommunityToolkit.WinUI.Controls.RadialGauge --version 8.3.260402-preview2 --no-restore
+dotnet add $consumer package CommunityToolkit.WinUI.Controls.SettingsControls --version 8.3.261208 --no-restore
+dotnet add $consumer package CommunityToolkit.WinUI.Controls.HeaderedControls --version 8.3.261208 --no-restore
+dotnet add $consumer package CommunityToolkit.WinUI.Controls.RadialGauge --version 8.3.261208 --no-restore
 ```
 
 Then run the same build/publish commands against the external project with

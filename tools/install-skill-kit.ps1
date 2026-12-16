@@ -50,7 +50,7 @@ if (-not $has10) {
 }
 
 # Safety guards - `Remove-Item -Recurse -Force` is destructive enough that a
-# typo'd -Path could nuke real data. Refuse anything that would obviously be
+# typo'd -Path could wipe out real data. Refuse anything that would obviously be
 # wrong (kit's own dir, a drive root, profile root, system dirs) before we
 # touch anything.
 $absPath = [System.IO.Path]::GetFullPath($Path)

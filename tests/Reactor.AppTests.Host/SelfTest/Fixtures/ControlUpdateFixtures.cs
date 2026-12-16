@@ -499,15 +499,14 @@ internal static class ControlUpdateFixtures
     }
 
     // ════════════════════════════════════════════════════════════════════
-    //  ModifiedElement wrapping during update
+    //  Inline modifiers during update
     // ════════════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// Tests the ModifiedElement unwrapping path in Update() (lines 16-28).
-    /// When an element is wrapped with fluent modifiers (.Width(), .Margin(), etc.),
-    /// the reconciler must unwrap ModifiedElement before dispatching to UpdateXxx.
+    /// Fluent modifiers (.Width(), .Margin(), etc.) change across an update and the
+    /// reconciler applies the new values to the existing control.
     /// </summary>
-    internal class ModifiedElementUnwrap(Harness h) : SelfTestFixtureBase(h)
+    internal class InlineModifierUpdate(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {

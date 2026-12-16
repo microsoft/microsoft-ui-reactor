@@ -16,6 +16,11 @@
     <Nullable>enable</Nullable>
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
+    <!-- No Reactor calls to map. Opts out of the source-map generator that
+         samples/Directory.Build.targets wires for every sample: in Debug this project
+         sees Reactor through the Reactor.Devtools reference samples/Directory.Build.props
+         adds, and the generator would add a module initializer that loads Reactor. -->
+    <ReactorSourceMap>false</ReactorSourceMap>
   </PropertyGroup>
 
 </Project>

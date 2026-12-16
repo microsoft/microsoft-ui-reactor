@@ -181,7 +181,7 @@ public class TestSession
         }
     }
 
-    private static string FindHostExe()
+    internal static string FindHostExe()
     {
         var dir = AppContext.BaseDirectory;
         while (dir != null && !File.Exists(Path.Combine(dir, "Reactor.slnx")))

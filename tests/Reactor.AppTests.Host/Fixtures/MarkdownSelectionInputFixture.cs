@@ -19,6 +19,8 @@ internal sealed class MarkdownSelectionInputFixture : Component
     private Border? _membershipBorder;
     private Border? _layoutProbe;
     private MarkdownSelectionHost? _membershipHost;
+    private ItemsView? _timeline;
+    private int _timelineResets;
     private int _clicks;
     private int _blankClicks;
     private int _customClicks;
@@ -86,7 +88,8 @@ internal sealed class MarkdownSelectionInputFixture : Component
                     VStack(Md(string.Join("\n\n", Enumerable.Range(0, 70).Select(i => $"drag paragraph {i:D2}")), _longOptions))
                         .Set(TracePointerRouting))
                     .AutomationId("SelectionLong")))
-                    .Height(180).AutomationId("SelectionTimeline"),
+                    .Height(180).AutomationId("SelectionTimeline")
+                    .OnMountAdd(fe => _timeline = (ItemsView)fe),
             Border(TextBlock("\u00A0").AutomationId("SelectionBlank").AutomationName("Blank chat"))
                     .Height(48).Background("#00000000")
                     .OnMountAdd(fe => ((Border)fe).Tapped += OnBlankTapped)
@@ -104,7 +107,31 @@ internal sealed class MarkdownSelectionInputFixture : Component
             MarkdownTextSelection.Scope(_membershipOptions, VStack(members.ToArray()))
                 .AutomationId("SelectionMembership")
                 .OnMountAdd(fe => _membershipHost = (MarkdownSelectionHost)fe),
+            Button("Reset timeline scroll").AutomationId("SelectionTimelineReset")
+                .OnMountAdd(fe => ((Button)fe).Click += OnTimelineResetClick)
+                .OnUnmountAdd(fe => ((Button)fe).Click -= OnTimelineResetClick),
             Border(null).Height(1).OnMountAdd(fe => _layoutProbe = (Border)fe)).Width(450);
+    }
+
+    // UIA ScrollPattern.SetScrollPercent applies its offset immediately, ahead of the selection
+    // autoscroll's ScrollBy, which ScrollPresenter queues for a few render ticks. A step issued just
+    // before the drag's release would then land after the reset, relative to 0. ScrollTo joins that
+    // same queue, so it runs after any pending step, and its ScrollCompleted means none is left.
+    private void OnTimelineResetClick(object sender, RoutedEventArgs args)
+    {
+        var button = (Button)sender;
+        var scroll = _timeline?.ScrollView ?? throw new InvalidOperationException("Missing timeline ScrollView.");
+        int reset = ++_timelineResets;
+        int correlationId = 0;
+        void OnCompleted(ScrollView view, ScrollingScrollCompletedEventArgs completed)
+        {
+            if (completed.CorrelationId != correlationId) return;
+            view.ScrollCompleted -= OnCompleted;
+            AutomationProperties.SetHelpText(button, $"Timeline reset {reset} offset={view.VerticalOffset}");
+        }
+        scroll.ScrollCompleted += OnCompleted;
+        correlationId = scroll.ScrollTo(0, 0,
+            new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
     }
 
     private void ProbeIdle()

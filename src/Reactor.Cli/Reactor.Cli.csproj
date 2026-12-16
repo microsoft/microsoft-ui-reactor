@@ -31,6 +31,9 @@
        below remains for legacy PATH-based installs. -->
   <PropertyGroup>
     <PackAsTool>true</PackAsTool>
+    <!-- Preserve the Copilot runtime's dot-files (including plugin metadata)
+         instead of dropping them with NU5119 during tool packing (issue #1507). -->
+    <NoDefaultExcludes>true</NoDefaultExcludes>
     <ToolCommandName>mur</ToolCommandName>
     <PackageId>Microsoft.UI.Reactor.Cli</PackageId>
     <Description>Microsoft.UI.Reactor CLI — scaffolding, find, check, localization, devtools supervisor, and Roslyn analyzer host.</Description>
@@ -67,6 +70,10 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Reactor.Tests" />
+    <!-- The Copilot runtime version GitHub.Copilot.SDK bundles (its build props set
+         CopilotCliVersion), so `mur loc translate` can name the version it needs when
+         it falls back to an installed Copilot CLI (Loc/CopilotRuntimeLocator.cs). -->
+    <AssemblyMetadata Include="CopilotCliVersion" Value="$(CopilotCliVersion)" Condition="'$(CopilotCliVersion)' != ''" />
     <!-- Spec 038 §8 guardrail tool re-uses PolicyTable so the two sources
          can never drift. The guardrail is offline / CI-only; no runtime
          dependency on it from the CLI itself. -->
@@ -86,6 +93,10 @@
          `mur check` died at startup with FileNotFoundException. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>
+
+  <!-- Must stay in the project body: its targets need to be declared before
+       GitHub.Copilot.SDK's, which nuget.g.targets imports after the body. -->
+  <Import Project="CopilotRuntime.targets" />
 
   <ItemGroup>
     <None Include="..\..\assets\Icon.png" Pack="true" PackagePath="" Visible="false" />

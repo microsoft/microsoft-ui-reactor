@@ -847,7 +847,7 @@
         {
           "header": "Two-pane list / detail",
           "language": "csharp",
-          "code": "new DockManager\n{\n    Layout = new DockSplit(Orientation.Horizontal,\n    [\n        new DockTabGroup([ new DockableContent(\n            Title: \"Items\", Content: ListBox(Items, selected, setSelected), Key: \"items\", CanClose: true) ], Width: 200),\n        new DockTabGroup([ new DockableContent(\n            Title: \"Detail\", Content: VStack(8, TextBlock(Items[selected]).FontSize(22).SemiBold()), Key: \"detail\", CanClose: true) ]),\n    ]),\n}.WithKey($\"dock-{layoutKey}\").Height(360)\n// Re-key the DockManager to reset the user's drag-modified layout."
+          "code": "new DockManager\n{\n    Layout = new DockSplit(Orientation.Horizontal,\n    [\n        new DockTabGroup([ new Document {\n            Title = \"Items\", Content = ListBox(Items, selected, setSelected), Key = \"items\" } ], Width: 200),\n        new DockTabGroup([ new Document {\n            Title = \"Detail\", Content = VStack(8, TextBlock(Items[selected]).FontSize(22).SemiBold()), Key = \"detail\" } ]),\n    ]),\n}.WithKey($\"dock-{layoutKey}\").Height(360)\n// Re-key the DockManager to reset the user's drag-modified layout."
         }
       ]
     },
@@ -1054,8 +1054,8 @@
       "galleryRoute": "file-pickers",
       "docs": [
         {
-          "title": "Windows guide: Pickers",
-          "uri": "https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/guide/windows.md#pickers"
+          "title": "Desktop integration guide: File and folder pickers",
+          "uri": "https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/guide/desktop-integration.md#file-and-folder-pickers"
         }
       ],
       "samples": [
@@ -1774,6 +1774,11 @@
           "header": "Links and lists",
           "language": "csharp",
           "code": "var markdown = @\"Learn more about [Reactor](https://github.com/microsoft/microsoft-ui-reactor).\n\n1. Write elements\n2. Render native WinUI controls\n3. Update with state\";\n\nMarkdown(markdown)"
+        },
+        {
+          "header": "GitHub alerts",
+          "language": "csharp",
+          "code": "var markdown = @\"> [!NOTE]\n> Useful information users should know.\n\n> [!TIP]\n> Helpful advice for doing things better.\n\n> [!IMPORTANT]\n> Key information users need to know.\n\n> [!WARNING]\n> Urgent info that needs immediate attention.\n\n> [!CAUTION]\n> Advises about risks or negative outcomes.\";\n\nMarkdown(markdown)"
         }
       ]
     },

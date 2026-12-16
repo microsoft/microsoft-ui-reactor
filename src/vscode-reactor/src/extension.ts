@@ -4,6 +4,7 @@ import * as path from "path";
 import * as fs from "fs";
 import * as http from "http";
 import * as crypto from "crypto";
+import * as readline from "readline";
 
 let previewProcess: cp.ChildProcess | undefined;
 let capturePort: number | undefined;
@@ -18,7 +19,7 @@ let currentComponents: string[] = [];
 let currentComponentName: string | undefined;
 let currentFilePath: string | undefined;
 let isLaunching = false;
-let legacyPreviewArgs = false;
+let launchGeneration = 0;
 
 let extensionContext: vscode.ExtensionContext | undefined;
 
@@ -85,7 +86,7 @@ async function startAutoPreview(context: vscode.ExtensionContext) {
   await launchPreviewProcess(context, csprojPath);
 
   // Watch for editor changes to switch components via HTTP
-  if (!editorChangeDisposable) {
+  if (previewProcess && !editorChangeDisposable) {
     editorChangeDisposable = vscode.window.onDidChangeActiveTextEditor(
       async (newEditor) => {
         if (!newEditor || newEditor.document.languageId !== "csharp") return;
@@ -170,7 +171,9 @@ async function launchPreviewProcess(
   }
 
   isLaunching = true;
+  const generation = ++launchGeneration;
   await killPreviewProcess();
+  if (generation !== launchGeneration) return;
   capturePort = undefined;
   captureToken = undefined;
 
@@ -179,10 +182,7 @@ async function launchPreviewProcess(
     path.dirname(csprojPath);
 
   // Launch with --devtools run (no component name = default to first) and --vscode.
-  // Reactor packages older than the devtools rename only expose --preview. We probe
-  // stdout: a `[preview]` prefix means the target Reactor is pre-rename, so we kill
-  // and relaunch with the legacy args. telemetry_event_name is kept for one release.
-  const args = buildDevtoolsArgs(csprojPath, legacyPreviewArgs);
+  const args = buildDevtoolsArgs(csprojPath);
 
   // SECURITY (TASK-027): resolve `dotnet` to an absolute path **outside** the
   // workspace before spawning. CreateProcessW on Windows searches the CWD before
@@ -199,9 +199,9 @@ async function launchPreviewProcess(
   }
 
   outputChannel.appendLine(`[reactor] Launching: ${dotnetExe} ${args.join(" ")}`);
-  logTelemetry(legacyPreviewArgs ? "reactor_preview_launch" : "reactor_devtools_launch");
+  logTelemetry("reactor_devtools_launch");
 
-  previewProcess = cp.spawn(dotnetExe, args, {
+  const proc = cp.spawn(dotnetExe, args, {
     cwd: workspaceRoot,
     stdio: ["ignore", "pipe", "pipe"],
     env: {
@@ -211,31 +211,16 @@ async function launchPreviewProcess(
       NoDefaultCurrentDirectoryInExePath: "1",
     },
   });
+  previewProcess = proc;
 
   statusBarItem.text = `$(loading~spin) Reactor: Starting...`;
+  statusBarItem.tooltip = undefined;
   statusBarItem.show();
 
-  let sniffedPrefix = false;
-
-  previewProcess.stdout?.on("data", (data: Buffer) => {
+  proc.stdout?.on("data", (data: Buffer) => {
     const text = data.toString();
     outputChannel.append(text);
-
-    if (!sniffedPrefix && !legacyPreviewArgs && !capturePort) {
-      if (/^\s*\[preview\]/m.test(text) && !/\[devtools\]/.test(text)) {
-        sniffedPrefix = true;
-        outputChannel.appendLine(
-          `[reactor] Target Reactor is pre-devtools — falling back to --preview --vscode`
-        );
-        legacyPreviewArgs = true;
-        killPreviewProcess().then(() => {
-          isLaunching = false;
-          launchPreviewProcess(context, csprojPath);
-        });
-        return;
-      }
-      if (/\[devtools\]/.test(text)) sniffedPrefix = true;
-    }
+    if (previewProcess !== proc) return;
 
     const match = text.match(/CAPTURE_PORT=(\d+)/);
     if (match) {
@@ -257,18 +242,42 @@ async function launchPreviewProcess(
     }
   });
 
-  previewProcess.stderr?.on("data", (data: Buffer) => {
-    outputChannel.append(data.toString());
-  });
+  if (proc.stderr) {
+    readline.createInterface({ input: proc.stderr, crlfDelay: Infinity }).on("line", (line) => {
+      outputChannel.appendLine(line);
+      if (previewProcess !== proc) return;
 
-  previewProcess.on("exit", (code) => {
-    isLaunching = false;
+      const conflict = /^\[devtools\] another session for this project is active at (stdio|http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):([0-9]{1,5})\/mcp) \(pid ([0-9]+)\); stop it first$/.exec(line);
+      if (!conflict) return;
+
+      const [, endpoint, portText, pid] = conflict;
+      const port = Number(portText);
+      if (portText !== undefined && (port < 1 || port > 65535)) return;
+
+      isLaunching = true;
+      panel?.dispose();
+      panel = undefined;
+      statusBarItem.text = "$(error) Reactor Preview: Session conflict";
+      void vscode.window.showErrorMessage(
+        `A DevTools session is already active at ${endpoint} (PID ${pid}). Close that session before starting the preview.`
+      );
+      // dotnet watch can keep running after the preview child exits with code 3.
+      void killPreviewProcess().finally(() => {
+        if (generation === launchGeneration) isLaunching = false;
+      });
+    });
+  }
+
+  // Drain stderr before clearing the launch so a final conflict line is still shown.
+  proc.on("close", (code) => {
     outputChannel.appendLine(
       `[reactor] Preview process exited with code ${code}`
     );
+    if (previewProcess !== proc) return;
+    isLaunching = false;
     statusBarItem.text = "$(circle-slash) Reactor Preview: Stopped";
     setTimeout(() => {
-      if (!previewProcess) statusBarItem.hide();
+      if (generation === launchGeneration && !previewProcess) statusBarItem.hide();
     }, 5000);
     previewProcess = undefined;
     capturePort = undefined;
@@ -325,15 +334,13 @@ export function resolveDotnet(workspaceRoot: string): string | null {
   return null;
 }
 
-function buildDevtoolsArgs(csprojPath: string, legacy: boolean): string[] {
-  const tail = legacy ? ["--preview", "--vscode"] : ["--devtools", "run", "--vscode"];
-  return ["watch", "run", "--project", csprojPath, "--", ...tail];
+function buildDevtoolsArgs(csprojPath: string): string[] {
+  return ["watch", "run", "--project", csprojPath, "--", "--devtools", "run", "--vscode"];
 }
 
 function logTelemetry(eventName: string) {
   // Telemetry transport not wired here; the extension's upstream harness reads the
-  // output channel in dev. The duplicated event name keeps legacy aggregators working
-  // for one release while the devtools name becomes primary.
+  // output channel in dev.
   outputChannel.appendLine(`[reactor] telemetry: ${eventName}`);
 }
 
@@ -342,13 +349,16 @@ function logTelemetry(eventName: string) {
  * then show the preview panel.
  */
 async function fetchComponentsAndShow(context: vscode.ExtensionContext) {
-  if (!capturePort) return;
+  const port = capturePort;
+  const token = captureToken;
+  if (!port) return;
 
   try {
     const data = await httpGetJson<{
       components: string[];
       current: string | null;
-    }>(`http://localhost:${capturePort}/components`);
+    }>(`http://localhost:${port}/components`);
+    if (capturePort !== port || captureToken !== token) return;
 
     currentComponents = data.components;
     currentComponentName = data.current ?? data.components[0];
@@ -358,6 +368,7 @@ async function fetchComponentsAndShow(context: vscode.ExtensionContext) {
 
     showPreviewPanel(context, currentComponentName);
   } catch (err) {
+    if (capturePort !== port || captureToken !== token) return;
     outputChannel.appendLine(`[reactor] Failed to fetch components: ${err}`);
     // Show panel anyway with whatever we have
     showPreviewPanel(context, "Preview");
@@ -367,14 +378,17 @@ async function fetchComponentsAndShow(context: vscode.ExtensionContext) {
 // -- Component Switching (HTTP, no restart) ----------------------------------
 
 async function switchComponentViaHttp(componentName: string) {
-  if (!capturePort) return;
+  const port = capturePort;
+  const token = captureToken;
+  if (!port) return;
   if (componentName === currentComponentName) return;
 
   try {
     const result = await httpPostJson<{ ok: boolean; error?: string }>(
-      `http://localhost:${capturePort}/preview`,
+      `http://localhost:${port}/preview`,
       { component: componentName }
     );
+    if (capturePort !== port || captureToken !== token) return;
 
     if (result.ok) {
       currentComponentName = componentName;
@@ -413,7 +427,7 @@ async function killPreviewProcess() {
     capturePort = undefined;
     captureToken = undefined;
 
-    if (pid) {
+    if (pid && proc.exitCode === null && proc.signalCode === null) {
       try {
         cp.execFileSync("taskkill", ["/T", "/F", "/PID", pid.toString()], { stdio: "ignore" });
       } catch {
@@ -515,8 +529,9 @@ function showPreviewPanel(
     }
   );
 
-  panel.onDidDispose(() => {
-    panel = undefined;
+  const shownPanel = panel;
+  shownPanel.onDidDispose(() => {
+    if (panel === shownPanel) panel = undefined;
   });
 
   panel.webview.onDidReceiveMessage(async (msg) => {
@@ -924,9 +939,16 @@ function getWebviewHtml(
 // -- Commands ----------------------------------------------------------------
 
 async function stopPreview() {
+  const generation = ++launchGeneration;
+  isLaunching = true;
   editorChangeDisposable?.dispose();
   editorChangeDisposable = undefined;
-  await killPreviewProcess();
+  try {
+    await killPreviewProcess();
+  } finally {
+    if (generation === launchGeneration) isLaunching = false;
+  }
+  if (generation !== launchGeneration) return;
   currentCsprojPath = undefined;
   currentComponents = [];
   currentComponentName = undefined;

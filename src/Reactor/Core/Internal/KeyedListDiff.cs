@@ -9,14 +9,8 @@ namespace Microsoft.UI.Reactor.Core.Internal;
 /// </summary>
 internal readonly record struct KeyedListAttribution(string? ComponentName, SourceLocation? CallSite)
 {
-    /// <summary>An element's call site, looking through modifier wrappers.</summary>
-    internal static SourceLocation? CallSiteOf(Element? element)
-    {
-        var site = element?.CallSite;
-        for (var e = element; site is null && e is ModifiedElement modified; e = modified.Inner)
-            site = modified.Inner.CallSite;
-        return site;
-    }
+    /// <summary>An element's call site.</summary>
+    internal static SourceLocation? CallSiteOf(Element? element) => element?.CallSite;
 }
 
 /// <summary>

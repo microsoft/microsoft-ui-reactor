@@ -615,7 +615,7 @@ public static partial class AccessibilityScanner
     }
 
     private static string Truncate(string text, int maxLen) =>
-        text.Length <= maxLen ? text : text[..(maxLen - 3)] + "...";
+        text.Length <= maxLen ? text : Internal.TextElements.Truncate(text, maxLen - 3) + "...";
 
     private static string[] GetSiblingTexts(ScanContext ctx) =>
         ctx.CurrentSiblingTexts.ToArray();

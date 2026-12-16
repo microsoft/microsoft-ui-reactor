@@ -8,6 +8,9 @@ namespace Microsoft.UI.Reactor.Cli.Loc;
 /// </summary>
 internal static class PruneCommand
 {
+    /// <summary>The .resw file Reactor reads its built-in strings from (<c>ReactorStrings.ResourceNamespace</c>).</summary>
+    internal const string ReactorBuiltInNamespace = "Reactor";
+
     // Matches Loc.Namespace.Key or Loc.Key (flat layout)
     private static readonly Regex LocRefPattern = new(
         @"Loc\.(\w+)\.(\w+)|Loc\.(\w+)",
@@ -61,13 +64,18 @@ internal static class PruneCommand
         // 1. Scan all .cs files for Loc.X.Y references
         var referencedKeys = ScanSourceReferences(sourcePath);
 
-        // 2. Load all keys from .resw files in the resources directory
-        var reswFiles = ReswReader.ReadLocale(resourcesPath);
-        if (reswFiles.Count == 0)
+        // 2. Load all keys from .resw files in the resources directory. Reactor.resw translates
+        // Reactor's own built-in strings, which the framework reads at runtime rather than
+        // through Loc.* references, so none of its keys is ever "unused".
+        var allReswFiles = ReswReader.ReadLocale(resourcesPath);
+        if (allReswFiles.Count == 0)
         {
             Console.Error.WriteLine($"Error: No .resw files found in '{resourcesPath}'.");
             return 1;
         }
+        var reswFiles = allReswFiles
+            .Where(f => !f.Namespace.Equals(ReactorBuiltInNamespace, StringComparison.OrdinalIgnoreCase))
+            .ToList();
 
         // Determine if flat layout (single Resources.resw)
         bool isFlatLayout = reswFiles.Count == 1 &&

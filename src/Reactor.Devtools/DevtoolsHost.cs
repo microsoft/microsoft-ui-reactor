@@ -52,9 +52,6 @@ internal sealed class DevtoolsHost : IReactorDevtoolsHost
             LogCaptureInstall.Install(capBytes, forwardConsole: forwardOut);
         }
 
-        if (options.UsedDeprecatedPreview)
-            Console.Error.WriteLine("[reactor] '--preview' is deprecated; use '--devtools run'.");
-
         var embedValidationError = GetOptionalStringProperty(options, "EmbedValidationError");
         if (!string.IsNullOrEmpty(embedValidationError))
         {
@@ -234,6 +231,14 @@ internal sealed class DevtoolsHost : IReactorDevtoolsHost
         var initialComponentType = componentType;
         var initialComponentName = componentName;
 
+        // Installed before the first render so an error in the initial component is seen too.
+        var renderErrors = vscodeMode ? PreviewRenderErrorRecorder.Install() : null;
+
+        // The preview is a developer surface, sometimes run from a Release / Native AOT build
+        // (winapp passes -p:ReactorDiagnostics=true) without a debugger: keep the built-in
+        // render-error fallback detailed here. The scope lives for the whole process.
+        ErrorFallback.OverrideDetails(true);
+
         ReactorApp.RunOnSta(() =>
         {
             ReactorApp.InitProcess();
@@ -255,9 +260,14 @@ internal sealed class DevtoolsHost : IReactorDevtoolsHost
                     var type = FindComponentType(name);
                     if (type == null) return false;
 
+                    // Pending before /preview answers, so a status read can't see the
+                    // previous component's state as this switch's.
+                    var switchGeneration = renderErrors?.Reset() ?? 0;
                     host.Window.DispatcherQueue.TryEnqueue(() =>
                     {
                         var instance = (Component)Activator.CreateInstance(type)!;
+                        // A later switch superseded this one; its callback may have run first.
+                        if (renderErrors?.Arm(switchGeneration) == false) return;
                         host.Mount(instance);
                         host.Window.Title = $"Preview — {name}";
                     });
@@ -265,6 +275,16 @@ internal sealed class DevtoolsHost : IReactorDevtoolsHost
                     initialComponentName = name;
                     Console.WriteLine($"[devtools] Switched to {type.FullName}");
                     return true;
+                }
+
+                // Reject duplicates before the preview server announces its capture port.
+                var projectId = options.ProjectIdentifier ?? DeriveProjectIdentifier();
+                if (projectId is not null && DevtoolsMcpServer.IsAnotherSessionActive(projectId, out var existing))
+                {
+                    Console.Error.WriteLine(
+                        $"[devtools] another session for this project is active at {existing!.Endpoint} (pid {existing.Pid}); stop it first");
+                    Environment.Exit(3);
+                    return;
                 }
 
                 if (vscodeMode)
@@ -277,6 +297,16 @@ internal sealed class DevtoolsHost : IReactorDevtoolsHost
                     server.GetComponents = () => FindAllComponentNames().ToList();
                     server.GetCurrentComponent = () => initialComponentName;
                     server.SwitchComponent = SwitchComponentCore;
+                    if (renderErrors is not null)
+                    {
+                        renderErrors.AttachTo(server);
+                        var previousRenderComplete = host.OnRenderComplete;
+                        host.OnRenderComplete = (tree, reconcile, effects) =>
+                        {
+                            previousRenderComplete?.Invoke(tree, reconcile, effects);
+                            renderErrors.Settle();
+                        };
+                    }
 
                     if (options.EmbedRequested)
                     {
@@ -302,14 +332,6 @@ internal sealed class DevtoolsHost : IReactorDevtoolsHost
                     DevtoolsLogger.DefaultDirectory(),
                     global::System.Diagnostics.Process.GetCurrentProcess().Id,
                     DevtoolsLogger.ParseLevel(options.LogLevel));
-                var projectId = options.ProjectIdentifier ?? DeriveProjectIdentifier();
-                if (projectId is not null && DevtoolsMcpServer.IsAnotherSessionActive(projectId, out var existing))
-                {
-                    Console.Error.WriteLine(
-                        $"[devtools] another session for this project is active at {existing!.Endpoint} (pid {existing.Pid}); stop it first");
-                    Environment.Exit(3);
-                    return;
-                }
 
                 var mcp = new DevtoolsMcpServer(
                     host.Window.DispatcherQueue,

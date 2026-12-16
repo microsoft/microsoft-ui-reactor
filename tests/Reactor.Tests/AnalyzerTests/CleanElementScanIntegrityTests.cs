@@ -8,7 +8,7 @@ using Xunit;
 namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
 
 /// <summary>
-/// Instrument checks for <see cref="CleanElementScan"/>. Every REACTOR_POOL_001 consistency
+/// Instrument checks for <see cref="CleanElementScan"/>. Every pool-reset consistency
 /// invariant is stated over what this scan returns, and all of them are absence-shaped: they
 /// report the offenders found. A scan that quietly returns <em>less</em> therefore cannot fail
 /// any of them — a smaller set holds fewer offenders — and that is exactly the failure mode
@@ -23,28 +23,30 @@ public class CleanElementScanIntegrityTests
     /// <summary>
     /// The receiver/property pairs this scan exists to see, one per structural feature it has to
     /// get right. Each was measured to disappear from <see cref="CleanElementScan.Resets"/> when
-    /// its line is deleted from <c>ElementPool.CleanElement</c>.
+    /// its line is deleted from <c>ElementPool.CleanElement</c> or, since spec 067 layer 5, from the
+    /// generated helper it calls.
     /// </summary>
     [Theory]
     // Method scope, ClearValue — the shape the old FE-common-only scan already saw.
     [InlineData("FrameworkElement", "Margin")]
     // Method scope, direct assignment. The old scan matched assignments too, but only here.
     [InlineData("FrameworkElement", "Tag")]
-    // Braceless single-statement `if (fe is Control c) c.ClearValue(...)` — the shape a
-    // region-parsing scan gets wrong. IsEnabled is now the only property clearing this way.
+    // A generated helper's `if (fe is WinUI.Control poolControl)` block, reached only by splicing
+    // the helper in at its call (spec 067 layer 5).
     [InlineData("Control", "IsEnabled")]
-    // Ungated clears for the two properties #162 added. IsTabStop moved OUT of the `is Control`
-    // arm as part of this change (a pooled TextBlock was keeping a stale tab stop), so
+    // Ungated clears for the two properties #162 added. IsTabStop is cleared on the element, not
+    // under an `is Control` test (a pooled TextBlock was keeping a stale tab stop), so
     // FrameworkElement — not Control — is the receiver that must be found.
     [InlineData("FrameworkElement", "IsHitTestVisible")]
     [InlineData("FrameworkElement", "IsTabStop")]
-    // `else if` arm of the FE-common narrowing chain.
+    // A typed block of its own in the generated helper.
     [InlineData("Border", "BorderBrush")]
-    // Nested `if` inside the Panel arm — two levels of pattern binding.
+    // Grid and StackPanel blocks that follow the Panel block, each bound to its own type.
     [InlineData("Grid", "Padding")]
     [InlineData("StackPanel", "CornerRadius")]
     // Past the `switch (fe)` boundary the old scan stopped at. These seven are issue #1193's
-    // headline misses: every one is reset here and none was visible to any invariant.
+    // headline misses: every one is reset there and none was visible to any invariant. The two
+    // TextBlock fonts are now reset by generated helpers called inside the TextBlock arm.
     [InlineData("TextBlock", "FontFamily")]
     [InlineData("TextBlock", "FontSize")]
     [InlineData("TextBlock", "TextWrapping")]
@@ -63,9 +65,9 @@ public class CleanElementScanIntegrityTests
         Assert.True(
             found,
             $"CleanElementScan did not find a reset of '{property}' on '{receiver}', which " +
-            "ElementPool.CleanElement performs. Either the reset was removed — in which case the " +
-            "ModifierTable row claiming REACTOR_POOL_001 for it is now false and must go too — or " +
-            "the scan has stopped matching that shape, which silently empties every REACTOR_POOL_001 " +
+            "ElementPool.CleanElement performs. Either the reset was removed — in which case a " +
+            "recycled control now leaks that property to its next renter — or the scan has stopped " +
+            "matching that shape, which silently empties every pool-reset " +
             $"consistency invariant for it. Scanned {CleanElementScan.Resets.Count} reset(s) across " +
             $"{CleanElementScan.Resets.Select(r => r.Receiver).Distinct().Count()} receiver(s).");
     }
@@ -98,7 +100,7 @@ public class CleanElementScanIntegrityTests
             dispatch > 0,
             "The scan found no reset inside CleanElement's `switch (fe)` arms. That is issue #1193 " +
             "restored: the TextBlock font/text resets, the TextBox arm and the Viewbox arm become " +
-            "invisible, so REACTOR_POOL_001 silently under-reports every property only reset there " +
+            "invisible, so every pool-reset invariant silently skips the properties only reset there " +
             "and no consistency test objects. Do not 'fix' this by moving the clears — extend the " +
             "scan.");
     }
@@ -109,7 +111,7 @@ public class CleanElementScanIntegrityTests
     /// <remarks>
     /// Stronger than the population check above, which one surviving arm would satisfy. An arm the
     /// scan parses the label of but none of the body of is the same silent under-report, narrowed
-    /// to one receiver — and that is the granularity <c>poolResetGate</c> is written at.
+    /// to one receiver — and that is the granularity the receiver-level pool-reset invariants check.
     /// </remarks>
     [Fact]
     public void Every_Switch_Arm_Contributes_At_Least_One_Reset()
@@ -134,7 +136,7 @@ public class CleanElementScanIntegrityTests
             $"These `case` arms of CleanElement contribute no reset the scan can see: [{string.Join(", ", silent)}]. " +
             "Either the arm genuinely resets nothing — in which case remove this receiver from the " +
             "expectation — or its resets are written in a shape the scan does not match, which " +
-            "silently exempts them from every REACTOR_POOL_001 consistency invariant.");
+            "silently exempts them from every pool-reset consistency invariant.");
     }
 
     /// <summary>
@@ -144,9 +146,9 @@ public class CleanElementScanIntegrityTests
     /// The scan resolves a receiver through the local-to-type map and <em>drops</em> anything
     /// unresolved rather than defaulting it to <see cref="CleanElementScan.RootReceiver"/>.
     /// Defaulting would be the dangerous repair: a renamed pattern variable would re-attribute a
-    /// whole arm's resets to <c>FrameworkElement</c>, which widens every derived
-    /// <c>poolResetGate</c> and turns MOD_002 rows into false POOL_001 Warnings — a build break
-    /// under TreatWarningsAsErrors. Dropping is safe but silent, so it is reported here.
+    /// whole arm's resets to <c>FrameworkElement</c>, crediting clears to receivers they never run
+    /// on, so the receiver-level pool-reset invariants would accept a missing clear. Dropping is
+    /// safe but silent, so it is reported here.
     /// </remarks>
     [Fact]
     public void Every_Reset_Receiver_Resolves_To_A_Bound_Type()
@@ -155,7 +157,7 @@ public class CleanElementScanIntegrityTests
             CleanElementScan.UnresolvedReceivers.Count == 0,
             "These receivers appear in a reset in ElementPool.CleanElement but are bound by no " +
             $"parameter, `is` pattern or `case` label the scan recognizes: [{string.Join(", ", CleanElementScan.UnresolvedReceivers)}]. " +
-            "Their resets were dropped, which exempts those properties from every REACTOR_POOL_001 " +
+            "Their resets were dropped, which exempts those properties from every pool-reset " +
             "consistency invariant. Bind the receiver in one of those three shapes, or teach the " +
             $"scan the new one. Known bindings: [{string.Join(", ", CleanElementScan.BoundReceivers.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}:{pair.Value}"))}].");
     }
@@ -182,7 +184,7 @@ public class CleanElementScanIntegrityTests
             $"CleanElement contains {CleanElementScan.TotalClearValueCalls} ClearValue call(s) but " +
             $"the scan recognizes {CleanElementScan.RecognizedClearValueCalls}. A reset written in a " +
             "shape the regex does not match (a local dependency-property alias, a helper method) is " +
-            "silently excluded from the REACTOR_POOL_001 consistency invariants. Either write it as " +
+            "silently excluded from the pool-reset consistency invariants. Either write it as " +
             "'receiver.ClearValue(Owner.PropProperty)', or teach CleanElementScan the new shape.");
     }
 
@@ -191,11 +193,11 @@ public class CleanElementScanIntegrityTests
     /// bound for it, not to the enclosing arm.
     /// </summary>
     /// <remarks>
-    /// <c>Grid</c> and <c>StackPanel</c> are bound inside the <c>else if (fe is Panel resetPanel)</c>
-    /// arm, so their clears sit two pattern-bindings deep. Attributing them to <c>Panel</c> would
-    /// widen <c>Padding</c>'s and <c>CornerRadius</c>'s derived <c>poolResetGate</c> to every panel
-    /// — including <c>Canvas</c>, which is poolable and declares neither property — and turn a
-    /// correct MOD_002 into a false POOL_001 Warning. The <c>Panel</c> row is the control: it must
+    /// <c>Grid</c> and <c>StackPanel</c> get their own blocks next to the <c>Panel</c> block in the
+    /// generated <c>ResetStateModifiers</c>, and a <c>Grid</c> passes both tests. Attributing them to <c>Panel</c> would
+    /// credit <c>Padding</c> and <c>CornerRadius</c> clears to every panel — including <c>Canvas</c>,
+    /// which is poolable and declares neither property — so the receiver-level pool-reset
+    /// invariants would measure the wrong receivers. The <c>Panel</c> row is the control: it must
     /// stay attributed to <c>Panel</c>, since <c>Background</c> really is cleared for every panel.
     /// </remarks>
     [Theory]
@@ -218,9 +220,8 @@ public class CleanElementScanIntegrityTests
         Assert.False(
             receivers.Contains(mustNotBeAttributedTo, StringComparer.Ordinal),
             $"The scan attributed a '{property}' reset to '{mustNotBeAttributedTo}', which does not " +
-            "clear it. A widened attribution widens the derived poolResetGate, which turns a " +
-            "correct REACTOR_MOD_002 into a false REACTOR_POOL_001 Warning — a build break under " +
-            "TreatWarningsAsErrors.");
+            "clear it. A widened attribution credits the clear to receivers it never runs on, so " +
+            "the receiver-level pool-reset invariants measure the wrong receivers.");
     }
 
     /// <summary>
@@ -236,21 +237,21 @@ public class CleanElementScanIntegrityTests
             CleanElementScan.Resets.Count >= 60,
             $"CleanElementScan found only {CleanElementScan.Resets.Count} reset(s). CleanElement " +
             "performs substantially more, so the scan has partly stopped matching and the " +
-            "REACTOR_POOL_001 invariants are running over a truncated set.");
+            "pool-reset invariants are running over a truncated set.");
 
         Assert.True(
             receivers >= 12,
             $"CleanElementScan attributed its resets to only {receivers} distinct receiver(s). " +
-            "poolResetGate is derived per receiver, so a collapsed receiver set silently widens or " +
-            "empties the gates the analyzer is checked against.");
+            "The pool-reset invariants are checked per receiver, so a collapsed receiver set " +
+            "silently widens or empties what they measure.");
     }
 
     /// <summary>
     /// The attached/instance split must produce a non-empty population on both sides.
     /// </summary>
     /// <remarks>
-    /// The two halves are consumed by different invariants — instance resets derive
-    /// <c>poolResetGate</c>, attached ones drive <c>Every_Reset_Attached_Property_Is_Classified</c>
+    /// The two halves are consumed by different invariants — instance resets drive
+    /// <c>Every_Reset_Property_With_Matching_Modifier_Is_Classified</c>, attached ones drive <c>Every_Reset_Attached_Property_Is_Classified</c>
     /// — and each is absence-shaped over its own half. An empty half is therefore a silent pass
     /// for a whole invariant, not a visible failure.
     /// </remarks>

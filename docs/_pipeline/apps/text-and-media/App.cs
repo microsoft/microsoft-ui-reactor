@@ -157,6 +157,34 @@ class ReviewedLinksDemo : Component
 }
 // </snippet:markdown-link-builder>
 
+// <snippet:markdown-alerts>
+class MarkdownAlertsDemo : Component
+{
+    const string Notes = """
+        > [!NOTE]
+        > Settings sync across devices signed in to the same account.
+
+        > [!WARNING]
+        > Resetting the cache **cannot be undone**.
+        """;
+
+    public override Element Render() => VStack(16,
+        // Default rendering: themed border, icon, and title per alert type.
+        Markdown(Notes),
+        // Override: render warnings as a non-closable InfoBar around the parsed body.
+        Markdown(Notes, new MarkdownOptions
+        {
+            Admonition = alert => alert.Type == MarkdownAdmonitionType.Warning
+                ? InfoBar(alert.Title)
+                    .Severity(Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning)
+                    .IsClosable(false)
+                    .Content(alert.Content)
+                : alert.DefaultElement,
+        })
+    ).Padding(24);
+}
+// </snippet:markdown-alerts>
+
 // <snippet:image>
 class ImageDemo : Component
 {

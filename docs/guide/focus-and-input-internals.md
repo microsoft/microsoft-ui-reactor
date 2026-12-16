@@ -1,4 +1,9 @@
 
+# Focus and Input Internals
+
+This page covers the input subsystem from the routed-event boundary through
+the Reactor hooks that observe it.
+
 Microsoft.UI.Reactor (Reactor)'s focus and input surfaces are thin wrappers over WinUI's
 routed-event system — every pointer event, every key press, every
 gesture starts in WinUI's hit-test, walks the visual tree as a routed
@@ -16,11 +21,7 @@ focus, and the request loses to anything else competing on the same
 dispatcher tick. Route programmatic focus through `FocusManager` so
 the request runs at the right point in the lifecycle.
 
-# Focus and Input Internals
-
-This page covers the input subsystem from the routed-event boundary
-through the Reactor hooks that observe it. User-facing API is on
-[Input and Gestures](input-and-gestures.md) and
+User-facing API is on [Input and Gestures](input-and-gestures.md) and
 [Accessibility](accessibility.md); this is the internals view.
 
 ## The event flow
@@ -290,6 +291,15 @@ storm of refetches across every enrolled resource — without it, an
 app open in five windows during a normal alt-tab cycle would refetch
 every resource in every window each time the user crossed any of
 them.
+
+`ReactorHost` runs the sweep from its window's `Activated` event, so a
+Reactor app needs nothing beyond `RefetchOnWindowFocus = true` for
+resources on the default `QueryCache`. The default service only sees that
+cache, so a subtree that provides its own cache also provides a
+`FocusRevalidationService` built with it and calls `RevalidateNow()`
+itself. A `ReactorHostControl` embedded in an existing XAML window doesn't
+own that window, so the app forwards the window's `Activated` event to
+`AppContexts.FocusRevalidation.DefaultValue?.OnWindowActivated(args.WindowActivationState)`.
 
 ## Patterns
 

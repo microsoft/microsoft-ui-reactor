@@ -25,7 +25,7 @@ This document is the high-level threat model for the Microsoft.UI.Reactor framew
 
 Reactor is a managed-only C# framework for building WinUI 3 desktop apps. **It has no production network surface, no privilege boundary, no cross-machine reach, no kernel surface, and no secret handling.** It runs inside the consuming app's process at the consuming app's trust level.
 
-The only sockets the framework ever opens are two **opt-in, loopback-only, bearer-token-gated dev-time HTTP servers** (`PreviewCaptureServer`, `DevtoolsMcpServer`) plus a stdio MCP variant. These are off by default in production builds; a consuming app must explicitly pass `--preview` or `--devtools` to expose them, they bind to `127.0.0.1` only, and every request is authenticated by a 256-bit per-launch random token. The dev CLI (`mur`) is developer-invoked.
+The only sockets the framework ever opens are two **opt-in, loopback-only, bearer-token-gated dev-time HTTP servers** (`PreviewCaptureServer`, `DevtoolsMcpServer`) plus a stdio MCP variant. These are off by default in production builds; a consuming app must explicitly pass `--devtools` to expose them, they bind to `127.0.0.1` only, and every request is authenticated by a 256-bit per-launch random token. The dev CLI (`mur`) is developer-invoked.
 
 There is no auto-updater, no telemetry endpoint, no license check, no crypto stored at rest, no key management, and no PKI implementation. `System.Security.Cryptography.RandomNumberGenerator` is used exclusively to generate the per-launch bearer tokens above.
 
@@ -53,7 +53,7 @@ Developer machine
 |  |  |   .Generator    |   | - font/glyph rendering        | |  |
 |  |  +-----------------+   +-------------------------------+ |  |
 |  |          |                                               |  |
-|  |          |  (--preview / --devtools, opt-in)             |  |
+|  |          |  (--devtools, opt-in)                         |  |
 |  |          v                                                |  |
 |  |  +----------------------------------------------------+  |  |
 |  |  | PreviewCaptureServer  |  DevtoolsMcpServer         |  |  |
@@ -75,7 +75,7 @@ Developer machine
 Three things to notice:
 
 1. **Microsoft.UI.Reactor.dll runs inside the consuming app's process.** It has no separate process, no service, no daemon.
-2. The dev-time HTTP servers and the `mur` CLI are *not* shipped to end users. They are developer-loop tooling; in a production app build the developer simply doesn't pass `--preview` / `--devtools` and the servers never instantiate.
+2. The dev-time HTTP servers and the `mur` CLI are *not* shipped to end users. They are developer-loop tooling; in a production app build the developer simply doesn't pass `--devtools` and the servers never instantiate.
 3. There is no arrow leaving the box. **There is no Reactor process that talks to the network or to another machine.**
 
 ### 4.1 Artifacts produced
@@ -144,14 +144,14 @@ Same shape as Boundary A: loopback-only HTTP (`http://127.0.0.1:<port>/mcp`) wit
 
 ### 7.1 Preview capture server
 
-**File:** `src/Reactor/Hosting/PreviewCaptureServer.cs`
-**Activation:** opt-in via `--preview` flag on the consuming app or via `mur preview`.
+**File:** `src/Reactor.Devtools/PreviewCaptureServer.cs`
+**Activation:** opt-in via `--devtools run` with `--vscode` (how the VS Code extension and the docs screenshot pipeline launch it) or with `--embed`, which turns `--vscode` on (how the Visual Studio embedded preview launches it).
 **Surface:** loopback HTTP listener at `http://127.0.0.1:<random port>`.
 
 **Endpoints:**
 
 - `GET /frame` — returns the latest JPEG-encoded screenshot of the WinUI window (captured via `PrintWindow`).
-- `GET /status` — fps/port introspection.
+- `GET /status` — fps/port introspection, plus `renderError`: the source, component name, exception type and message of the first render error that replaced content since the last component switch (no stack trace). This includes errors whose text an app's `RenderErrorHandler` keeps off screen; like every endpoint here it needs the per-launch bearer token on loopback.
 - `GET /components` — list of registered preview components.
 - `POST /focus` — brings the developer's app window to foreground.
 - `POST /preview` — switches the previewed component by name.
@@ -280,6 +280,23 @@ Same shape as Boundary A: loopback-only HTTP (`http://127.0.0.1:<port>/mcp`) wit
 - An element **key** can be data-derived (for example a list keyed by an email address). In diagnostics mode it is readable by any same-user XamlDiagnostics client, just as it is visible in-process. Keys that are user data should not be inspected on shared machines.
 - `-p:ReactorDiagnostics=true` in a Release build embeds the source-map tables (relative names and lines, plus the absolute project directory used to relativize) in the binary. Do not distribute a build made with it.
 
+### 7.8 Built-in render-error fallback
+
+**Files:** `src/Reactor/Core/ErrorFallback.cs`, `RenderErrorDispatch.cs`; `src/Reactor/Hosting/ReactorFeatures.cs`; `build/Reactor.targets` (`$(ReactorRenderErrorDetails)`); `src/Reactor.Advanced/Controls/DataGrid/DataGridComponent.cs` (`RenderDefaultError`).
+**Behavior:** when a render throws outside an `ErrorBoundary` and the app has no `RenderErrorHandler` (or the handler returns `null`), Reactor draws its own fallback. The detailed form shows `Exception.ToString()`: type, message, stack trace and inner exceptions, which can carry paths, server or account names and data. The DataGrid's default load-error placeholder (it has no app-supplied template) follows the same rule for the exception type and message.
+**Activation of the detailed form:** the `Reactor.RenderErrorDetails` feature switch, which `$(ReactorRenderErrorDetails)` defaults on in the app's Debug configuration and off otherwise (an explicit value wins), or an attached debugger. Otherwise the fallback is the neutral "Something went wrong." The `--devtools run` preview forces the detailed form on.
+
+**Mitigations:**
+
+- A Release build shows no exception text unless a debugger is attached. With `Trim="true"` a trimmed / Native AOT Release publish folds the switch to off.
+- A configured `RenderErrorHandler` replaces the fallback; if it throws, the result is the neutral message, never the detailed form.
+- `RenderErrorFallbackCallSiteTests` pins, from IL, that only the two gated dispatch methods build the detailed form and that only the devtools preview calls the override seam.
+
+**Residual risk:**
+
+- A Debug build, or a Release build made with `-p:ReactorRenderErrorDetails=true`, shows exception text to whoever uses it. Do not distribute either.
+- The exception is logged only when the app configures `ReactorApp.AppLogger` or a host logger; the ETW `RenderError` event carries the exception type, not the message.
+
 ## 8. Threat enumeration against the internal security-review intake
 
 The Microsoft-internal security-review intake form gave succinct answers about Reactor's security posture. This section expands each answer with evidence:
@@ -330,8 +347,8 @@ Microsoft's internal Security Assessment policy lists six trust-boundary trigger
 - [`AGENTS.md`](../../AGENTS.md) — repo conventions, test tiers, AOT posture
 - [`SECURITY.md`](../../SECURITY.md) — Microsoft vulnerability reporting policy
 - [`ThirdPartyNoticeText.txt`](../../ThirdPartyNoticeText.txt) — OSS attributions for Yoga / md4c / D3 / WinUIEx and NuGet deps
-- [`src/Reactor/Hosting/PreviewCaptureServer.cs`](../../src/Reactor/Hosting/PreviewCaptureServer.cs) — dev preview server
-- [`src/Reactor/Hosting/Devtools/DevtoolsMcpServer.cs`](../../src/Reactor/Hosting/Devtools/DevtoolsMcpServer.cs) — devtools MCP server
+- [`src/Reactor.Devtools/PreviewCaptureServer.cs`](../../src/Reactor.Devtools/PreviewCaptureServer.cs) — dev preview server
+- [`src/Reactor.Devtools/DevtoolsMcpServer.cs`](../../src/Reactor.Devtools/DevtoolsMcpServer.cs) — devtools MCP server
 - [`src/Reactor.Advanced/Markdown/MarkdownBuilder.cs`](../../src/Reactor.Advanced/Markdown/MarkdownBuilder.cs) — native `Markdown()` renderer + URL allow-list (`IsSafeUri`)
 - [`tests/Reactor.Markdown.TestRenderer/MarkdownHtml.cs`](../../tests/Reactor.Markdown.TestRenderer/MarkdownHtml.cs) — test-only CommonMark/spec HTML renderer + URL sanitizer
 - [`tools/install-skill-kit.ps1`](../../tools/install-skill-kit.ps1) — installer with guard-rails
@@ -345,3 +362,4 @@ Microsoft's internal Security Assessment policy lists six trust-boundary trigger
 | 2026-05-21 | Chris Anderson | Initial draft for internal security-review intake. Captures runtime baseline at commit `2335e75f`. |
 | 2026-10-02 | Copilot (for the WinUI DevTools effort) | §7.7: inspector diagnostics published on controls (`ReactorSource`); XAML source-info parity (gating, relative paths). |
 | 2026-11-19 | Copilot | §2, §7.5, §11, §12: `PathDataParser` removed; path markup goes to WinUI's native converter instead of `XamlReader`/Reactor parsing; its fuzz target is gone. |
+| 2026-12-14 | Copilot | §7.8: built-in render-error fallback and the DataGrid's default load-error placeholder show exception details only in Debug builds (`$(ReactorRenderErrorDetails)`) or under a debugger (issue #1291). |

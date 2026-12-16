@@ -141,6 +141,64 @@ public class FocusRevalidationTests
     }
 
     // ════════════════════════════════════════════════════════════════════
+    //  Window activation (what ReactorHost runs from Window.Activated)
+    // ════════════════════════════════════════════════════════════════════
+
+    private static (QueryCache cache, FocusRevalidationService svc, Action<TimeSpan> advance) NewActivationService()
+    {
+        var cache = new QueryCache();
+        var t = new DateTime(2025, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        cache.UtcNow = () => t;
+        cache.Set("k", 1, TimeSpan.Zero, TimeSpan.FromMinutes(5));
+        var svc = new FocusRevalidationService(cache)
+        {
+            ThrottleWindow = TimeSpan.FromSeconds(30),
+            UtcNow = () => t,
+        };
+        svc.Enroll("k");
+        return (cache, svc, d => t += d);
+    }
+
+    [Theory]
+    [InlineData(Microsoft.UI.Xaml.WindowActivationState.CodeActivated)]
+    [InlineData(Microsoft.UI.Xaml.WindowActivationState.PointerActivated)]
+    public void OnWindowActivated_Activation_Invalidates_Stale_Enrolled_Entry(
+        Microsoft.UI.Xaml.WindowActivationState state)
+    {
+        var (cache, svc, _) = NewActivationService();
+
+        Assert.Equal(new[] { "k" }, svc.OnWindowActivated(state));
+        Assert.False(cache.TryGet<int>("k", out _));
+    }
+
+    [Fact]
+    public void OnWindowActivated_Deactivation_Does_Not_Sweep_Or_Use_The_Throttle()
+    {
+        var (cache, svc, _) = NewActivationService();
+
+        Assert.Empty(svc.OnWindowActivated(Microsoft.UI.Xaml.WindowActivationState.Deactivated));
+        Assert.True(cache.TryGet<int>("k", out _));
+
+        // Coming back right after leaving still sweeps: the deactivation didn't start a throttle window.
+        Assert.Single(svc.OnWindowActivated(Microsoft.UI.Xaml.WindowActivationState.CodeActivated));
+    }
+
+    [Fact]
+    public void OnWindowActivated_Is_Throttled()
+    {
+        var (cache, svc, advance) = NewActivationService();
+        Assert.Single(svc.OnWindowActivated(Microsoft.UI.Xaml.WindowActivationState.CodeActivated));
+
+        cache.Set("k", 2, TimeSpan.Zero, TimeSpan.FromMinutes(5));
+        advance(TimeSpan.FromSeconds(5));
+        Assert.Empty(svc.OnWindowActivated(Microsoft.UI.Xaml.WindowActivationState.PointerActivated));
+        Assert.True(cache.TryGet<int>("k", out _));
+
+        advance(TimeSpan.FromSeconds(30));
+        Assert.Single(svc.OnWindowActivated(Microsoft.UI.Xaml.WindowActivationState.PointerActivated));
+    }
+
+    // ════════════════════════════════════════════════════════════════════
     //  Integration with UseResource via ResourceOptions.RefetchOnWindowFocus
     // ════════════════════════════════════════════════════════════════════
 

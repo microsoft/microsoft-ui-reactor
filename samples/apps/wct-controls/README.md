@@ -20,12 +20,12 @@ Each page root has the automation ID `Page.<ControlName>`.
 
 ## What it demonstrates
 
-The point of the sample is the **wrapper generator**. Each `[GenerateReactorWrapper(typeof(...))]` partial record in [`WctControls.cs`](WctControls.cs) names a concrete WCT control type (e.g. `typeof(CommunityToolkit.WinUI.Controls.SettingsCard)`) and is filled in by the source generator with one init-property per surfaced control property, child/items slots, `On{Event}` callbacks, a `ControlDescriptor`, Pattern-A registration, and a parameterized factory method named after the control. The interesting controls each highlight a different wrapper annotation:
+The point of the sample is the **wrapper generator**. Each `[GenerateReactorWrapper(typeof(...))]` partial record in [`WctControls.cs`](WctControls.cs) names a concrete WCT control type (e.g. `typeof(CommunityToolkit.WinUI.Controls.SettingsCard)`) and is filled in by the source generator with one init-property per surfaced control property, child/items slots, `On{Event}` callbacks, a `ControlDescriptor`, Pattern-A registration, a parameterized factory method named after the control, and fluent modifiers such as `.Click(...)` in a generated `{Element}Extensions` class. The interesting controls each highlight a different wrapper annotation:
 
 | Control | Annotation shown | Why |
 | --- | --- | --- |
-| `SettingsCard` | `[WrapElementSlot]` on `Description`, `HeaderIcon`; `[WrapManual]` for rich/text header precedence | reconcile rich header/description/icon Elements alongside the main content child |
-| `SettingsExpander` | `[WrapElementSlot]` on `Description`, `Content`, `HeaderIcon`; manual rich/text header; `[WrapControlled]` for `IsExpanded` | reconcile header children alongside items and keep expansion state in the parent via `Expanded` / `Collapsed` |
+| `SettingsCard` | none beyond `Exclude = { "CommandParameter" }` and `[WrapCommand(Label = "Header", Description = "Description", Icon = "HeaderIcon")]` | everything is inferred: text-or-element `header:`/`headerContent:` and `description:`/`descriptionContent:`, `IconData` icon slots (`headerIcon: FontIcon(...)`, `actionIcon:`), `onClick` turning on `IsClickEnabled`, a Reactor `command:`, and fluent modifiers (`.ActionIcon(...)`, `.ContentAlignment(...)`). See [Settings cards](#settings-cards) |
+| `SettingsExpander` | `[WrapControlled]` for `IsExpanded` | inferred text-or-element header and description, `IconData` header icon, `Content` / `ItemsHeader` / `ItemsFooter` slots alongside the items; expansion state stays in the parent via `Expanded` / `Collapsed` |
 | `Segmented` | `[WrapControlled("SelectedIndex", ChangedEvent = "SelectionChanged")]` | two-way bind a value whose change event doesn't follow the `{Prop}Changed` convention |
 | `CameraPreview` | `[WrapLifecycle]` + `[WrapEvent("PreviewFailed", Arg = "Error")]` | start after `Loaded`, serialize stop/capture cleanup with startup, and project failures into a callback |
 | `TokenizingTextBox`, `RichSuggestBox` | `Exclude = new[]{ "Items" }` | opt out of the auto items slot for an internally-managed collection |
@@ -37,32 +37,36 @@ The point of the sample is the **wrapper generator**. Each `[GenerateReactorWrap
 
 See the comments in [`WctControls.cs`](WctControls.cs) for the full rationale on every wrapped control.
 
-Object-valued properties are raw native values unless mapped with `[WrapElementSlot]`.
-Passing a Reactor `Element` to an unmapped `object` property does **not** mount it.
-The Settings wrappers provide string-header overloads that retain a native string
-`Header` (stored as `HeaderText` on the element). That preserves the Toolkit's own
-accessible naming, including its non-clickable group versus clickable button
-behavior, rather than blanket-naming every root and child. An Element `Header`
-takes precedence over `HeaderText`. Rich-header callers must provide appropriate
-`.AutomationName(...)` values and label interactive content; custom names are
-never replaced by the helpers.
+Content-like `object` properties (`Header`, `Description`, `Footer`, or any with a `{Prop}Template`)
+are inferred as text-or-element pairs (`header:` / `headerContent:`), and `UIElement` properties as
+element slots. Other `object` properties (`ItemsSource`, `CommandParameter`) are raw native values:
+passing a Reactor `Element` to one does **not** mount it.
 Omitted `isExpanded` and `isClickEnabled` remain `Optional<bool>.Unset`, not
 explicit `false`: the Toolkit owns omitted expansion state, and styles can
-provide an omitted click-enabled value.
+provide an omitted click-enabled value. The exception is `onClick` (or a `command:`
+with an action): while it is set, the generated wrapper writes `IsClickEnabled = true`
+unless `isClickEnabled` is supplied.
 
-The shared native `Header` property has one lifecycle owner in `Customize`, using
-the public mount/reconcile/unmount methods. It is intentionally not also a
-generated slot: a generated header slot and a separate string writer would race
-when switching from a rich header back to text.
-An unrelated update leaves a native/style/imperative header alone when both
-header inputs remain unset. Only a previous Reactor `Header` supplies a child to
-reconcile; removing a previously supplied rich or text header releases its value.
-Ownership is stored on the native control independently of its current `Header`.
-If native code replaces or clears that property, a later rich-header update
-reconciles the original child without losing its state. Removal and teardown
-unmount only that owned child, once, and clear the native property only if it
-still holds the owned value. Native replacements, including those installed by
-`.OnUnmount(...)`, are left alone.
+### Settings cards
+
+`SettingsCard` and `SettingsExpander` are bare generated wrappers. A string `header:` or
+`description:` stays a native string, so the Toolkit keeps its own accessible naming: a
+non-clickable card is an unnamed group whose content is named after the header, and a
+clickable card is a button named after it. Both records declare `[NamesContentFrom("Header")]`,
+which tells the `REACTOR_A11Y_003` analyzer about that naming, so a toggle passed as a card's
+`content:` with a string header isn't reported as unlabeled. `headerContent:` / `descriptionContent:` take rich
+content instead; give such a card, and its interactive content, `.AutomationName(...)`.
+Each slot owns only the value it wrote: a header set by native code, `.Set(...)` or
+`.OnUnmount(...)` is never reconciled or unmounted, and releasing a slot puts back the
+control's own default (the Toolkit's action-icon chevron, a styled header).
+
+The one piece of hand-written code is `WctControls.SettingsCard`, the card type the wrapper
+targets. The Toolkit's automation peer reports the UI Automation Invoke pattern on a clickable
+card but does not implement it (CommunityToolkit/Windows#391), so Narrator and UI Automation
+clients can't invoke the card. The subclass adds that, and reports the Toolkit's runtime class
+name (`[WinRTRuntimeClassName]`) so the Toolkit's style still applies. It shares the Toolkit's
+name so the generated factory stays `SettingsCardElement.SettingsCard(...)`. Drop it once the
+Toolkit fix ships.
 
 ## Pointer-controlled range scenario
 
@@ -73,7 +77,7 @@ the thumb returns to the parent's value. The other endpoint's callback count mus
 not increase.
 
 **Keyboard control is not supported by this mapping.** In the pinned Toolkit
-`8.3.260402-preview2`, the [thumb key handlers](https://github.com/CommunityToolkit/Windows/blob/39c45efed2601b22170b9f6258c9cbe7e51031d1/components/RangeSelector/src/RangeSelector.Input.Key.cs)
+`8.3.261208`, the [thumb key handlers](https://github.com/CommunityToolkit/Windows/blob/32904d10b9718a0f68bf2468465793c89a153088/components/RangeSelector/src/RangeSelector.Input.Key.cs)
 write `RangeStart`/`RangeEnd` without raising `ValueChanged`. Arrow keys can
 therefore move the native thumbs without updating the parent or callback counts.
 A later parent update reasserts the supplied values, but rejection is not immediate.

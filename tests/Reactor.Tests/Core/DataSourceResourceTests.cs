@@ -103,6 +103,34 @@ public class DataSourceResourceTests
         Assert.Equal(2, source.CallCount);
     }
 
+    [Fact]
+    public void Culture_Only_Change_Restarts_Pagination()
+    {
+        var cache = new QueryCache();
+        var source = new InMemorySource(total: 50, pageSize: 10);
+        var ctx = new RenderContext();
+        var zh = global::System.Globalization.CultureInfo.GetCultureInfo("zh-CN");
+        var en = global::System.Globalization.CultureInfo.GetCultureInfo("en-US");
+
+        ctx.BeginRender(() => { });
+        var first = ctx.UseDataSource(source, new DataRequest { PageSize = 10, Culture = zh }, cache,
+            new InfiniteResourceOptions(PageSize: 10), new InlineDispatcher());
+        first.FetchNext();
+        Assert.Equal(2, source.CallCount);
+
+        ctx.BeginRender(() => { });
+        var restarted = ctx.UseDataSource(source, new DataRequest { PageSize = 10, Culture = en }, cache,
+            new InfiniteResourceOptions(PageSize: 10), new InlineDispatcher());
+
+        // Pages loaded in one culture must not be mixed with pages fetched in another.
+        Assert.NotSame(first, restarted);
+        Assert.Equal(3, source.CallCount);
+
+        ctx.BeginRender(() => { });
+        Assert.Same(restarted, ctx.UseDataSource(source, new DataRequest { PageSize = 10, Culture = en }, cache,
+            new InfiniteResourceOptions(PageSize: 10), new InlineDispatcher()));
+    }
+
     [Theory]
     [InlineData(10, null, 10)]
     [InlineData(10, 20, 20)]

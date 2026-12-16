@@ -87,6 +87,8 @@ Branch convention: `feat/046-docking-content-types`. One feature branch, can be 
 
 ### 2.1 Category detection
 
+> **Update (#1819):** `DockableContent` is now abstract, so the `Untyped` category and the untyped rows below no longer exist. Every pane is a `Document` or a `ToolWindow`.
+
 - [ ] Add private helper in `DockLayoutMutator`: `CategoryOf(DockableContent) → enum DockContentCategory { Document, ToolWindow, Untyped }`. Uses pattern match on subclass; base `DockableContent` → `Untyped`.
 - [ ] Add private helper `AcceptsCategory(DockGroupRole, DockContentCategory) → bool` implementing the acceptance table from spec 046 §6.3.
 - [ ] Add private helper `PreferredFor(DockGroupRole, DockContentCategory) → bool` for first-pass preference (Document↔DocumentArea, ToolWindow↔ToolWindowStrip).

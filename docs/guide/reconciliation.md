@@ -1,4 +1,11 @@
 
+# Reconciliation
+
+This page absorbs the legacy `docs/reference/reconciliation.md`. The
+goal is one place to learn how Reactor diffs trees — the same
+information, in the structure the rest of the guide uses, plus the
+source pointers that let you verify it.
+
 The reconciler is the only thing in Microsoft.UI.Reactor (Reactor) that writes to WinUI.
 Every visual change you see on screen — a property update on a Button,
 a new row in a list, a TabView item that just animated in — passes
@@ -15,13 +22,6 @@ in close to the theoretical minimum number of moves. Read this page
 before any of the others in the Under-the-hood track that mention
 "the reconciler" — and read it once, end-to-end, before reaching
 for a debugger when something rerenders incorrectly.
-
-# Reconciliation
-
-This page absorbs the legacy `docs/reference/reconciliation.md`. The
-goal is one place to learn how Reactor diffs trees — the same
-information, in the structure the rest of the guide uses, plus the
-source pointers that let you verify it.
 
 ## Tri-state dispatch
 
@@ -184,19 +184,10 @@ reads these.
 ```csharp
 public UIElement? Mount(Element element, Action requestRerender)
 {
-    var modifierTarget = element;
-    // Unwrap legacy ModifiedElement (backward compat)
     ElementModifiers? modifiers = element.Modifiers;
-    if (element is ModifiedElement mod)
-    {
-        modifiers = mod.WrappedModifiers;
-        if (mod.Inner.Modifiers is not null)
-            modifiers = modifiers.Merge(mod.Inner.Modifiers);
-        element = mod.Inner;
-    }
 ```
 
-`Mount` unwraps modifiers, enters the context/theme scopes, and then
+`Mount` reads the element's modifiers, enters the context/theme scopes, and then
 resolves the element through four dispatch arms: per-host `_v1Handlers`,
 per-host `_typeRegistry`, the global `ControlRegistry`, and finally a
 small switch for composition primitives. Built-in and custom WinUI

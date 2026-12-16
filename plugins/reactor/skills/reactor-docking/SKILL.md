@@ -115,7 +115,8 @@ new DockSplit(Orientation.Vertical, new DockNode[] {
 ```
 
 - `Document` (closable, not pinnable) vs `ToolWindow` (hideable, side-pinnable,
-  `AllowedSides` mask). Both reconcile through `DockableContent`.
+  `AllowedSides` mask). Both derive from the abstract `DockableContent`; every
+  pane is one or the other.
 - **Roles** (spec 046): `DocumentArea` is the preferred `Dock(Center)` target and
   **survives empty** (the well stays a visible drop target). `ToolWindowStrip` is
   the preferred target for tool-window drops. Use object-initializer syntax for

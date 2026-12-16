@@ -8,7 +8,7 @@ using Xunit;
 namespace Microsoft.UI.Reactor.Cli.Docs.Tests;
 
 /// <summary>
-/// Ties the file-based-app header documented in the Getting Started guide to the framework's
+/// Ties the file-based-app header documented in the Installation guide to the framework's
 /// own target framework.
 /// </summary>
 /// <remarks>
@@ -16,7 +16,7 @@ namespace Microsoft.UI.Reactor.Cli.Docs.Tests;
 /// <b>Why this needs a test at all.</b> A .NET file-based app is defined by having no
 /// <c>.csproj</c>, so the guide's <c>#:</c> header cannot be a compiled doc-app snippet the way
 /// every other C# block on that page is — it is ledgered in
-/// <c>InlineSnippetLedgerTests.AllowedInlineExamples</c> instead. That buys a hole: nothing
+/// <c>InlineSnippetLedgerTests.AllowedInlineExamples</c> instead. That buys a gap: nothing
 /// compiles those six lines, and the page renders them identically to the verified blocks around
 /// them.
 /// </para>
@@ -41,7 +41,7 @@ namespace Microsoft.UI.Reactor.Cli.Docs.Tests;
 /// </remarks>
 public class SingleFileGuideHeaderTests
 {
-    private const string GuideTemplate = "docs/_pipeline/templates/getting-started.md.dt";
+    private const string GuideTemplate = "docs/_pipeline/templates/install.md.dt";
     private const string FrameworkProject = "src/Reactor/Reactor.csproj";
 
     /// <summary>

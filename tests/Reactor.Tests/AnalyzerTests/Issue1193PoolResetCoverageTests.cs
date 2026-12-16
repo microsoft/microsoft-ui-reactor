@@ -19,7 +19,7 @@ namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
 /// about — a classification nothing reports is indistinguishable from no classification.
 /// </para>
 /// <para>
-/// <b>Why MOD_002 and not POOL_001.</b> The report originally suspected a lost value on pool
+/// <b>Why MOD_002.</b> The report originally suspected a lost value on pool
 /// reuse. It is not: <c>CleanElement</c> runs on pool <em>return</em>, and the next mount
 /// re-applies setters — <c>DescriptorHandler.Mount</c> rents the control and ends in
 /// <c>ApplySetters</c>, and <c>Element.SettersEqual</c> keeps any element carrying setters on the
@@ -28,7 +28,8 @@ namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
 /// <c>ApplySetters</c>; the <c>Issue950TextBlockPaddingFixture.ModifierResetOutranksASetterWrite</c>
 /// selftest pins that and names MOD_002 as its diagnostic. So the fix here is that these
 /// properties are <em>reported at all</em> — several produced no diagnostic whatsoever — not that
-/// they were reported at the wrong severity.
+/// they were reported at the wrong severity. The same reasoning later retired
+/// <c>REACTOR_POOL_001</c> altogether (spec 067 §13 Q4).
 /// </para>
 /// </remarks>
 public class Issue1193PoolResetCoverageTests
@@ -234,28 +235,24 @@ class C
     }
 
     /// <summary>
-    /// The false positive the #1193 derivation exposed — repaired in the pool rather than in the
-    /// analyzer, so both receivers report `POOL_001`.
+    /// <c>IsTabStop</c> is reported on a non-Control receiver as well as a Control.
     /// </summary>
     /// <remarks>
-    /// <c>CleanElement</c> used to clear <c>IsTabStop</c> only under
-    /// <c>if (fe is Control tabStopControl)</c>, but WinUI 3 declares the property on
-    /// <c>UIElement</c> and <c>ApplyModifiers</c> writes it ungated — so <c>.IsTabStop(false)</c>
-    /// reached a pooled <c>TextBlock</c> that the pool then never reset, and the diagnostic's
-    /// promise was false there. Narrowing the gate to <c>Control</c> would have made the
-    /// diagnostic honest while leaving the leak; clearing on <c>fe</c> closes the leak and keeps
-    /// the unrestricted claim true. Both arms therefore assert <c>POOL_001</c>, and the
-    /// <c>TextBlock</c> arm is the one that regresses if the clear is narrowed again.
+    /// WinUI 3 declares the property on <c>UIElement</c> and <c>ApplyModifiers</c> writes it
+    /// ungated, so <c>.IsTabStop(false)</c> reaches a <c>TextBlock</c> as well as a <c>Button</c>.
+    /// The #1193 derivation also exposed that <c>CleanElement</c> only cleared it under
+    /// <c>if (fe is Control …)</c>, leaking it on a pooled <c>TextBlock</c>; it is now cleared on
+    /// <c>fe</c>, which <c>CleanElementScanIntegrityTests.Scan_Finds_The_Reset_It_Must_Find</c> pins.
     /// </remarks>
     [Fact]
     public async Task Reports_IsTabStop_On_Pooled_Control_And_Non_Control_Receivers()
     {
         await VerifyAsync(@"
         var text = new Microsoft.UI.Reactor.TextBlockElement();
-        {|REACTOR_POOL_001:text.Set(tb => tb.IsTabStop = false)|};
+        {|REACTOR_MOD_002:text.Set(tb => tb.IsTabStop = false)|};
 
         var button = new Microsoft.UI.Reactor.ButtonElement();
-        {|REACTOR_POOL_001:button.Set(b => b.IsTabStop = false)|};");
+        {|REACTOR_MOD_002:button.Set(b => b.IsTabStop = false)|};");
     }
 
     /// <summary>

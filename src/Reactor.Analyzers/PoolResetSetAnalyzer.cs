@@ -9,122 +9,65 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Microsoft.UI.Reactor.Analyzers;
 
 /// <summary>
-/// REACTOR_POOL_001: Detects <c>.Set(fe =&gt; fe.PROP = ...)</c> and
-/// <c>.Set(fe =&gt; Owner.SetPROP(fe, ...))</c> patterns where <c>PROP</c> is a property
-/// <c>ElementPool.CleanElement</c> resets on pool return (or that the reconciler clears
-/// between renders), and a Reactor modifier exists that survives the reset. Suggests the
-/// fluent modifier.
+/// REACTOR_MOD_002: Detects <c>.Set(fe =&gt; fe.PROP = ...)</c> and
+/// <c>.Set(fe =&gt; Owner.SetPROP(fe, ...))</c> patterns where a Reactor fluent modifier
+/// exists for <c>PROP</c>, and suggests the modifier.
 /// Also reports REACTOR_VIS_001 for the closely-related imperative
 /// <c>.Set(c =&gt; c.Visibility = ...)</c> case (see <see cref="VisibilityDiagnosticId"/>).
 /// </summary>
 /// <remarks>
 /// <para>
-/// The pool reset is intentional — it's how Reactor guarantees a clean rental.
-/// But it makes <c>.Set(...)</c> writes to these properties silently disappear
-/// on re-render. The modifier path (stored on <c>Element.Modifiers</c>) is
-/// re-applied by the reconciler every render and so survives pool reuse.
-/// </para>
-/// <para>
 /// Two syntactic shapes, one id. An instance-property write is an assignment
 /// (<c>fe.Margin = …</c>); an attached-property write is a static call
-/// (<c>AutomationProperties.SetName(fe, …)</c>). The failure is identical — the value is
-/// cleared on pool return — so they share <see cref="DiagnosticId"/> and differ only in how
-/// they are matched and in whether a mechanical rewrite exists
-/// (<see cref="AttachedModifierInfo.AutoFix"/>).
+/// (<c>AutomationProperties.SetName(fe, …)</c>). They share
+/// <see cref="ModifierAvailableDiagnosticId"/> and differ only in how they are matched and
+/// in whether a mechanical rewrite exists (<see cref="AttachedModifierInfo.AutoFix"/>).
+/// </para>
+/// <para>
+/// The class keeps its historical name. It used to report the pool-reset subset as
+/// <c>REACTOR_POOL_001</c> (Warning), claiming a <c>.Set</c> write is lost on pool reuse.
+/// That claim does not hold, so the id is retired (spec 067 §13 Q4, issues #1193/#1195):
+/// <c>ElementPool.CleanElement</c> clears on pool <em>return</em>, every mount path re-runs
+/// <c>ApplySetters</c>, and <c>Element.SettersEqual</c> keeps an element carrying setters on
+/// the update path, which ends in <c>ApplySetters</c> too. The one place a <c>.Set</c> write
+/// is discarded is a modifier set → unset transition (the Issue950 selftest
+/// <c>ModifierResetOutranksASetterWrite</c>), which this rule's advice already steers
+/// callers away from.
 /// </para>
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
 {
-    public const string DiagnosticId = "REACTOR_POOL_001";
-
     /// <summary>
     /// REACTOR_VIS_001: an imperative <c>.Set(c =&gt; c.Visibility = Visibility.X)</c>
-    /// that should be the declarative <c>.IsVisible(bool)</c> modifier. This is the same
-    /// failure mode as POOL_001 — an un-reconciled imperative write lost on re-render /
-    /// pool reuse — but <c>Visibility</c> is deliberately kept out of
-    /// <see cref="TrappedProperties"/> because its modifier has a different signature
-    /// (enum property vs. <c>bool</c> modifier), so it needs its own descriptor and a
-    /// dedicated bool-translating code fix (<c>SetVisibilityCodeFix</c>).
+    /// that should be the declarative <c>.IsVisible(bool)</c> modifier. <c>Visibility</c>
+    /// is deliberately kept out of <see cref="ModifierTable.Properties"/> because its
+    /// modifier has a different signature (enum property vs. <c>bool</c> modifier), so it
+    /// needs its own descriptor and a dedicated bool-translating code fix
+    /// (<c>SetVisibilityCodeFix</c>).
     /// </summary>
     public const string VisibilityDiagnosticId = "REACTOR_VIS_001";
 
     /// <summary>
-    /// REACTOR_MOD_002: a fluent modifier exists for this property, but it is not
-    /// pool-reset — the value is written correctly, it just costs the element its
-    /// structural skip (<c>Element.SettersEqual</c>) and is never unwound when a later
-    /// render drops it. A preference rather than a bug, hence Info rather than Warning.
+    /// REACTOR_MOD_002: a fluent modifier exists for this property. The <c>.Set</c> value is
+    /// written correctly; it just costs the element its structural skip
+    /// (<c>Element.SettersEqual</c>) and is never unwound when a later render drops it. A
+    /// preference rather than a bug, hence Info.
     /// </summary>
     public const string ModifierAvailableDiagnosticId = "REACTOR_MOD_002";
-
-    /// <summary>
-    /// Property → modifier name for the pool-reset subset, preserved as a public surface
-    /// for callers that only care about that group. The authoritative table, including the
-    /// non-pool-reset properties and the receiver gating, is <see cref="ModifierTable"/>.
-    /// </summary>
-    public static readonly IReadOnlyDictionary<string, string> TrappedProperties =
-        BuildTrappedProperties();
-
-    private static IReadOnlyDictionary<string, string> BuildTrappedProperties()
-    {
-        var map = new Dictionary<string, string>(System.StringComparer.Ordinal);
-        foreach (var pair in ModifierTable.Properties.Where(pair => pair.Value.PoolReset))
-            map[pair.Key] = pair.Value.Modifier;
-        return map;
-    }
-
-    /// <summary>
-    /// <c>Owner.Property</c> → modifier name for the attached half of the pool-reset set, the
-    /// attached counterpart of <see cref="TrappedProperties"/>. Every entry is pool-reset by
-    /// construction; the authoritative table, including the setter names and which entries
-    /// have a mechanical rewrite, is <see cref="ModifierTable.AttachedProperties"/>.
-    /// </summary>
-    public static readonly IReadOnlyDictionary<string, string> TrappedAttachedProperties =
-        BuildTrappedAttachedProperties();
-
-    private static IReadOnlyDictionary<string, string> BuildTrappedAttachedProperties()
-    {
-        var map = new Dictionary<string, string>(
-            ModifierTable.AttachedProperties.Count, System.StringComparer.Ordinal);
-        foreach (var pair in ModifierTable.AttachedProperties)
-            map[pair.Key] = pair.Value.Modifier;
-        return map;
-    }
-
-    private static readonly LocalizableString Title =
-        "Use modifier instead of .Set for pool-reset property";
-
-    private static readonly LocalizableString MessageFormat =
-        "'{0}' is reset on pool return; '.Set(...)' writes to it are lost on re-render. Use the '{1}' modifier instead.";
-
-    private static readonly LocalizableString Description =
-        "The element pool clears these FrameworkElement properties when a control is " +
-        "returned for reuse, and the reconciler re-applies the modifier chain on every " +
-        "render. Imperative '.Set(...)' assignments to these properties survive the " +
-        "first render but disappear on the next reconcile. Use the corresponding " +
-        "fluent modifier (stored on Element.Modifiers) so the value survives pool reuse.";
-
-    private static readonly DiagnosticDescriptor Rule = new(
-        DiagnosticId,
-        Title,
-        MessageFormat,
-        "Reactor.Pool",
-        DiagnosticSeverity.Warning,
-        isEnabledByDefault: true,
-        description: Description);
 
     private static readonly LocalizableString VisibilityTitle =
         "Use .IsVisible(...) modifier instead of imperative .Set(Visibility = ...)";
 
     private static readonly LocalizableString VisibilityMessageFormat =
-        "'.Set(c => c.Visibility = ...)' is imperative and not reconciled; the value is lost on the next render or on pool reuse. Use the '.IsVisible(bool)' modifier instead.";
+        "'.Set(c => c.Visibility = ...)' is imperative and not reconciled; removing the callback does not undo the write, and '.IsVisible(...)' can overwrite it. Use the '.IsVisible(bool)' modifier instead.";
 
     private static readonly LocalizableString VisibilityDescription =
-        "Setting Visibility through '.Set(...)' bypasses the declarative modifier chain " +
-        "the reconciler re-applies each render, so — like the pool-reset properties — the " +
-        "value survives the first render but disappears on the next reconcile or when the " +
-        "pooled control is reused. Use the '.IsVisible(bool)' modifier (or conditional " +
-        "inclusion) so visibility is reconciled every render.";
+        "Setting Visibility through '.Set(...)' bypasses the declarative modifier chain. " +
+        "The callback writes on mount and on updates, but removing it does not undo the " +
+        "write, and a declarative '.IsVisible(...)' can overwrite or clear the value. Use the " +
+        "'.IsVisible(bool)' modifier (or conditional inclusion) so visibility is reconciled " +
+        "every render.";
 
     private static readonly DiagnosticDescriptor VisibilityRule = new(
         VisibilityDiagnosticId,
@@ -178,15 +121,15 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
         "Use the Reactor modifier instead of .Set";
 
     private static readonly LocalizableString ModifierAvailableMessageFormat =
-        "A '{1}' modifier exists for '{0}'. Prefer it over '.Set(...)', which re-runs every render, is never unwound, and keeps the element on the reconciler's update path.";
+        "A '{1}' modifier exists for '{0}'. Prefer it over '.Set(...)', whose imperative callbacks run on mount and updates that are not structurally skipped. Removing the callback alone leaves its previous writes in place.";
 
     private static readonly LocalizableString ModifierAvailableDescription =
-        "Reactor exposes a fluent modifier for this property. Modifier values are stored on " +
-        "Element.Modifiers, structurally diffed, and cleared when removed, whereas '.Set(...)' " +
-        "setters are imperative writes the reconciler cannot diff — Element.SettersEqual only " +
-        "treats setter arrays as equal when they are the same instance or both empty, so any " +
-        "element carrying setters re-runs them on every reconcile. Unlike the pool-reset " +
-        "properties this is a preference rather than a correctness bug, so it reports as Info.";
+        "Reactor exposes a fluent modifier for this property. Modifier values participate in " +
+        "property diffing and removal handling, whereas '.Set(...)' callbacks make imperative " +
+        "writes on mount and updates that are not structurally skipped. Fresh setter arrays " +
+        "normally prevent skipping; reusing the same element or setter array can allow skipping. " +
+        "Removing the callback alone does not undo its previous writes. This is a preference " +
+        "rather than a correctness bug, so it reports as Info.";
 
     private static readonly DiagnosticDescriptor ModifierAvailableRule = new(
         ModifierAvailableDiagnosticId,
@@ -198,7 +141,7 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
         description: ModifierAvailableDescription);
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        ImmutableArray.Create(Rule, VisibilityRule, ModifierAvailableRule);
+        ImmutableArray.Create(VisibilityRule, ModifierAvailableRule);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -218,18 +161,11 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
 
         // Both arms require the write's target to be the .Set lambda's own parameter
         // ('fe.X = v' / 'Owner.SetX(fe, v)', not 'captured.X = v') so the modifier rewrite
-        // applies to the pooled control the .Set configures rather than some other object.
+        // applies to the control the .Set configures rather than some other object.
         var lambdaParam = SetLambdaHelpers.GetSingleLambdaParameter(lambdaExpr);
         if (lambdaParam is null)
             return;
         var paramName = lambdaParam.Identifier.Text;
-
-        // Both write paths — instance assignment and attached setter call — are gated to the
-        // lambda parameter itself, so whether the pool recycles the receiver is one fact about
-        // the whole body. Computing it once here keeps the two halves of REACTOR_POOL_001 from
-        // disagreeing about the same control: a mixed body on an unpooled receiver used to
-        // report an instance write as MOD_002 and an attached write as POOL_001.
-        var receiverIsPooled = IsPooledReceiver(context, lambdaParam);
 
         // Detection considers every write in the body, not just a lone one: a modifier-backed
         // write is no less wrong for sharing a block with other statements. This is
@@ -268,7 +204,7 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
         // diagnostic with the complete reported set. The code fix needs the whole set to decide
         // whether a block body is convertible in full, and cannot rely on being handed its
         // siblings (see ReportedPropertiesKey).
-        var reportable = new List<(int Position, string Id, string Subject, string Modifier, bool PoolReset)>();
+        var reportable = new List<(int Position, string Id, string Subject, string Modifier)>();
 
         // Ids the fix must not rewrite. Both bags are keyed by property/setter name, not by
         // occurrence, so one write can disqualify a same-named sibling — and it must:
@@ -297,10 +233,7 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
             {
                 reportable.Add((
                     assignment.SpanStart, hit.PropName, hit.PropName,
-                    "." + hit.Info.Modifier + "(...)",
-                    hit.Info.PoolReset
-                        && receiverIsPooled
-                        && PassesPoolResetGate(context, hit.Info, leftAccess)));
+                    "." + hit.Info.Modifier + "(...)"));
             }
             else
             {
@@ -320,6 +253,12 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
             if (!ModifierTable.AttachedBySetter.TryGetValue(id, out var info))
                 continue;
 
+            if (info.ExcludedReceivers is { } excluded && IsExcludedReceiver(context, lambdaParam, excluded))
+            {
+                unfixableIds.Add(id);
+                continue;
+            }
+
             if (!IsReactorSet())
                 return;
 
@@ -332,7 +271,7 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
             if (!fixable)
                 unfixableIds.Add(id);
 
-            reportable.Add((attachedCall.SpanStart, id, info.Key, info.ModifierUsage, PoolReset: receiverIsPooled));
+            reportable.Add((attachedCall.SpanStart, id, info.Key, info.ModifierUsage));
         }
 
         if (reportable.Count == 0)
@@ -347,10 +286,10 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
                 ",",
                 reportable.Select(r => r.Id).Where(id => !unfixableIds.Contains(id)).Distinct(System.StringComparer.Ordinal)));
 
-        foreach (var (_, _, subject, modifierUsage, poolReset) in reportable)
+        foreach (var (_, _, subject, modifierUsage) in reportable)
         {
             context.ReportDiagnostic(Diagnostic.Create(
-                poolReset ? Rule : ModifierAvailableRule,
+                ModifierAvailableRule,
                 invocation.GetLocation(),
                 properties: reportedProperties,
                 subject,
@@ -415,7 +354,7 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
     /// </summary>
     /// <remarks>
     /// REACTOR_VIS_001 is reported inline here and returns <c>null</c>: it has its own
-    /// descriptor and its own code fix, so it must not join a REACTOR_POOL_001/MOD_002
+    /// descriptor and its own code fix, so it must not join a REACTOR_MOD_002
     /// modifier chain.
     /// </remarks>
     private static (string PropName, ModifierInfo Info)? ClassifyAssignment(
@@ -427,8 +366,8 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
     {
         var propName = leftAccess.Name.Identifier.Text;
 
-        // REACTOR_VIS_001 — imperative Visibility toggling. Handled here as a POOL_001
-        // extension: 'Visibility' is intentionally NOT in the modifier table (its modifier,
+        // REACTOR_VIS_001 — imperative Visibility toggling. Handled here as a MOD_002
+        // sibling: 'Visibility' is intentionally NOT in the modifier table (its modifier,
         // .IsVisible(bool), has a different signature than the enum property), so it gets a
         // distinct descriptor and its own bool-translating code fix. The receiver must derive
         // from UIElement so the '.IsVisible(...)' rewrite is always sound.
@@ -473,75 +412,22 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// True when <c>ElementPool</c> recycles the receiver's own type, so it can carry a stale
-    /// local value into its next renter at all.
+    /// True when the <c>.Set</c> lambda's parameter is one of <paramref name="excluded"/>'s
+    /// <c>Microsoft.UI.Xaml.Controls</c> types or derives from one (see
+    /// <see cref="AttachedModifierInfo.ExcludedReceivers"/>).
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// This is the first of the two facts <c>REACTOR_POOL_001</c> needs, and it is the one a
-    /// control gate cannot supply. A gate names the base type an <c>ApplyModifiers</c> arm
-    /// dispatches on and is matched down the base chain, so <c>Control</c> admits <c>CheckBox</c>
-    /// and <c>Panel</c> admits <c>RelativePanel</c> — neither of which the pool recycles. The
-    /// pool keys on <c>element.GetType()</c>, so this matches the receiver's own type and not its
-    /// base chain, deliberately: it is a mirror of the pool's own membership test, and a
-    /// subclass of a poolable type is no more poolable than an unrelated one.
-    /// </para>
-    /// <para>
-    /// An unresolved receiver falls to <c>REACTOR_MOD_002</c>. That is the safe direction — the
-    /// modifier suggestion stays, only the claim about pool return is dropped.
-    /// </para>
-    /// <para>
-    /// Resolved from the lambda parameter's declared type rather than from each write's
-    /// receiver expression: both write paths are already gated to that parameter, so this is
-    /// one fact per <c>.Set</c> body and the instance and attached halves cannot disagree.
-    /// </para>
-    /// </remarks>
-    private static bool IsPooledReceiver(
+    private static bool IsExcludedReceiver(
         SyntaxNodeAnalysisContext context,
-        ParameterSyntax lambdaParam)
+        ParameterSyntax lambdaParam,
+        string[] excluded)
     {
-        var controlType = context.SemanticModel
-            .GetDeclaredSymbol(lambdaParam, context.CancellationToken)?.Type;
-
-        return controlType is not null
-            && ModifierTable.IsPoolableTypeName(controlType.Name)
-            && controlType.ContainingNamespace?.ToDisplayString() == "Microsoft.UI.Xaml.Controls";
-    }
-
-    /// <summary>
-    /// True when <c>CleanElement</c> clears this particular property on this receiver, once
-    /// <see cref="IsPooledReceiver"/> has established the receiver is recycled at all.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// This is the second of <c>REACTOR_POOL_001</c>'s two facts, and it is independent of the
-    /// first: being recycled does not mean every gated property is cleared for you.
-    /// <c>CleanElement</c>'s <c>Panel</c> arm clears only <c>Background</c>; <c>Padding</c> and
-    /// <c>CornerRadius</c> are cleared for <c>Grid</c> and <c>StackPanel</c> specifically,
-    /// because <c>Panel</c> declares neither. A poolable panel added to one of those gates
-    /// without a matching arm would be recycled and still not cleared — so this is matched down
-    /// the base chain, mirroring how <c>CleanElement</c> dispatches with <c>is</c>.
-    /// </para>
-    /// <para>
-    /// No gate means no receiver restriction — the reset applies wherever the property is
-    /// written — so the absence of a list is a pass here, unlike
-    /// <see cref="PassesControlGate"/> where absence means "not applicable" and must fail.
-    /// The two read alike and mean opposite things, which is why they are separate methods.
-    /// </para>
-    /// </remarks>
-    private static bool PassesPoolResetGate(
-        SyntaxNodeAnalysisContext context,
-        ModifierInfo info,
-        MemberAccessExpressionSyntax leftAccess)
-    {
-        if (info.PoolResetGate is not { } gate)
-            return true;
-
-        var controlType = context.SemanticModel
-            .GetTypeInfo(leftAccess.Expression, context.CancellationToken).Type;
-
-        return gate.Any(allowed =>
-            SetLambdaHelpers.InheritsFrom(controlType, allowed, "Microsoft.UI.Xaml.Controls"));
+        var type = context.SemanticModel.GetDeclaredSymbol(lambdaParam, context.CancellationToken)?.Type;
+        foreach (var name in excluded)
+        {
+            if (SetLambdaHelpers.InheritsFrom(type, name, "Microsoft.UI.Xaml.Controls"))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>

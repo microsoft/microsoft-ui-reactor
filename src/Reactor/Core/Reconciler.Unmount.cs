@@ -134,6 +134,8 @@ public sealed partial class Reconciler
             TryGetReactorState(unmountFe, out unmountState);
 
         var unmountElement = unmountState?.DecoratorElement ?? unmountState?.Element;
+        // Issue #1753: a .WithFlyout(...) flyout's content is unmounted with its host.
+        if (unmountState?.ModifierFlyout is not null) ReleaseFlyoutAttachment((FrameworkElement)control);
         // Finish the saved flyout decorator before the existing target dispatch.
         if (unmountState?.DecoratorElement is { } decoratorElement
             && _v1Handlers.TryGet(decoratorElement.GetType(), out var decoratorEntry)
@@ -289,7 +291,7 @@ public sealed partial class Reconciler
         // A control kept out of the pool isn't reused, and a connected-animation source keeps its
         // hover brushes for the snapshot WinUI takes on the next frame.
         if (element?.InteractionStates is not null)
-            ClearInteractionStates(control,
+            InteractionStateApplier.ClearInteractionStates(control,
                 restoreBrushes: control.GetValue(ReactorAttached.StateProperty) is not ReactorState { PoolExcluded: true });
         if (element?.KeyframeAnimations is not null)
             ClearKeyframeAnimations(control, element.KeyframeAnimations);
@@ -627,6 +629,8 @@ public sealed partial class Reconciler
         if (control is FrameworkElement unmountFe)
             TryGetReactorState(unmountFe, out unmountState);
         var unmountElement = unmountState?.DecoratorElement ?? unmountState?.Element;
+        // Issue #1753: a .WithFlyout(...) flyout's content is unmounted with its host.
+        if (unmountState?.ModifierFlyout is not null) ReleaseFlyoutAttachment((FrameworkElement)control);
         // Finish the saved flyout decorator before the existing target dispatch.
         if (unmountState?.DecoratorElement is { } decoratorElement
             && _v1Handlers.TryGet(decoratorElement.GetType(), out var decoratorEntry)

@@ -18,35 +18,22 @@
   <!--
     Spec 010 — NOTE WHAT IS *NOT* HERE.
 
-    This app sets no source-map property at all. ReactorSourceMap defaults to
-    true in Debug (see src/Reactor/build/Reactor.targets), so a plain
+    This app sets no source-map property and wires no generator. ReactorSourceMap
+    defaults to true in Debug (see src/Reactor/build/Reactor.targets), so a plain
     `dotnet run` gets per-element file:line with zero configuration — which is
     the whole point of the feature and the thing this sample exists to prove.
+
+    A package consumer gets the generator from the Microsoft.UI.Reactor package,
+    which ships it at buildTransitive/sourcemap and adds it as an <Analyzer> only
+    when ReactorSourceMap is true. Samples consume Reactor by project reference,
+    so samples/Directory.Build.targets wires it for every sample instead.
 
     Build it -c Release and every location reports "(none)": the interceptors
     are not generated, and no source paths ship in the binary.
   -->
 
-  <!-- Spec 010 - the constant travels WITH the generator reference: it means
-       "interceptors are compiled into this assembly", so it must never be
-       defined where the generator is not actually wired. -->
-  <PropertyGroup Condition="'$(ReactorSourceMap)' == 'true'">
-    <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.UI.Reactor.Generated</InterceptorsNamespaces>
-    <DefineConstants>$(DefineConstants);REACTOR_SOURCEMAP</DefineConstants>
-  </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\Reactor\Reactor.csproj" />
-    <!--
-      In-repo projects consume Reactor by project reference, so they wire the
-      generator up by hand. A real consumer gets it from the Microsoft.UI.Reactor
-      package, which ships it at buildTransitive/sourcemap and adds it as an <Analyzer> only
-      when ReactorSourceMap is true — so it is not loaded in a Release build.
-    -->
-    <ProjectReference Include="..\..\..\src\Reactor.SourceMap.Generator\Reactor.SourceMap.Generator.csproj"
-                      OutputItemType="Analyzer"
-                      ReferenceOutputAssembly="false"
-                      Condition="'$(ReactorSourceMap)' == 'true'" />
   </ItemGroup>
 
 </Project>

@@ -1,6 +1,8 @@
 # Spec 067 — Table-driven common modifiers
 
-> Status: **proposed** (2026-11-25). Design only. No product code changes with this spec.
+> Status: **implemented** (2026-11-30). Accepted with #1708. Every §11 layer is in: 0 (#1711, #1726,
+> the §14 fix #1719, and #1732), 1 (#1734, #1736), 2 (#1737, #1738), 3 (#1744–#1748), 4 (#1750,
+> #1752), 5 (#1756–#1758), 6 (#1765, #1768) and 7 (#1772).
 > Builds on #1706, which moved `ApplyModifiers` into `src/Reactor/Core/Reconciler.Modifiers.cs`.
 > File and line references are to `main` @ `4df0f6feb` unless noted.
 > Related: spec 034 (modifier buckets), spec 047 / 048 (control descriptors), spec 058 (wrapper
@@ -147,10 +149,11 @@ Rows A–D are 29 of the property-writing modifiers on the main bag, and all of 
 Row E is mechanical around one hand-written resolver per family. Row F is not mechanical and this
 spec does not pretend it is.
 
-Two row A/D members carry exceptions the schema has to state, not derive. `RequestedTheme` has a
-set and an unset arm but `CleanElement` never clears it on pool return, and `AutomationName` on a
+One row A/D member carries an exception the schema has to state, not derive. `AutomationName` on a
 captioned control is replaced by a caption-derived local name right after `ApplyModifiers` runs
 (`Reconciler.Update.cs:523-529`), so "unset leaves no local value" is not true for it.
+(`RequestedTheme` used to be a second one: it had a set and an unset arm but `CleanElement` never
+cleared it on pool return. Issue #1717 added the clear.)
 
 ---
 
@@ -227,8 +230,8 @@ internal enum SkipEquality
     NotCompared,       // requires a reason
 }
 
-// How the apply arm decides a field changed. Brushes and FontFamily are compared by reference
-// here today but by value in the skip gate (§6.6), and the schema has to say both.
+// How the apply arm decides a field changed. Value uses the skip gate's comparison (BrushesEqual,
+// FontFamiliesEqual, or !=); Reference is for callback, flyout and reference-edge slots (§6.6).
 internal enum WriteEquality { Value, Reference }
 
 // What CleanElement does for one (slot, poolable receiver arm). Declared, never derived (§6.2).
@@ -282,7 +285,8 @@ internal sealed class ModifierSlot
     // Analyzer editorial facts (§4.5). Not derived from Receivers.
     public string[] AnalyzerControlGate;       // null where the analyzer deliberately has no gate
     public string GateOnlyInReconcilerReason;  // non-null puts the slot in GateOnlyInReconciler
-    public string[] AnalyzerPoolResetGate;     // today's assignability-derived list, pinned (§4.5)
+    public string[] AnalyzerPoolResetGate;     // today's assignability-derived list, pinned (§4.5);
+                                               // removed with REACTOR_POOL_001 (§13 Q4)
     // Composition metadata (spec 066). Two independent facts, see §6.2.
     public bool RestorableOwner;               // HasRestorableModifier: presence records a shared edge
     public bool TakesVisualAtMount;            // DeclaresTransform, and the five transform rows of
@@ -296,7 +300,7 @@ internal static partial class ModifierSchema
     internal static readonly ModifierSlot[] Slots =
     {
         Simple("RequestedTheme", Layout, "Microsoft.UI.Xaml.ElementTheme", Family.Theme)
-            .OnFrameworkElement(pool: NotReset("not cleared by CleanElement today")),
+            .OnFrameworkElement(pool: ClearValue),
         // One composite family = one apply call, fed by several slots, each with full metadata.
         CompositeFamily("Margin", target: "Margin", method: "ApplyMarginFamily").OnFrameworkElement(),
         Composite("Margin", Layout, Thickness, Family.Box, family: "Margin"),
@@ -325,7 +329,7 @@ internal static partial class ModifierSchema
             .On(Control, TextBlock, roles: Apply | Theme | Pool) // plain write, ThemeRef, ClearValue
             .Theme(RichTextBlock)                                // Theme only, no plain write
             .Pool(RichTextBlock, ClearValue)                     // Pool only (ElementPool.cs:618)
-            .Equality(skip: BrushValue, write: Reference),
+            .Equality(skip: BrushValue),                         // Write = Value (§6.6)
         Attached("AutomationName", Root, "string", Family.Automation,
             owner: "Microsoft.UI.Xaml.Automation.AutomationProperties", property: "Name"),
         // … AutomationId, IsDragRegion, ElementSoundMode (fluent "SoundMode"), HeadingLevel, …
@@ -365,9 +369,10 @@ Rules the schema enforces about itself (unit tests over the data, §10.1):
 | `src/Reactor/Core/Reconciler.Modifiers.Generated.cs` | rows A–D arms of `ApplyModifiers` at their current positions, and the call sites of rows E–F | 3 |
 | `src/Reactor/Core/Element.Modifiers.Generated.cs` | `ModifiersEqualCore`, `VisualModifiersEqual`, the three `Merge` bodies | 2 |
 | `src/Reactor/Core/Diagnostics/AppliedModifierMap.Generated.cs` | `AppliedModifierMap.Entries` and its owner helpers | 2 |
-| `src/Reactor/Core/Reconciler.ThemeBindings.Generated.cs` | `GetDependencyPropertyName` | 2 |
+| `src/Reactor/Core/ThemeBindingApplier.Generated.cs` | the common-modifier rows of `GetDependencyPropertyName` (`GetModifierDependencyPropertyName`); `PaneBackground` stays hand-written | 2 |
 | `src/Reactor/Core/ElementPool.Generated.cs` | a `CleanModifierBackedProperties(fe)` helper that `CleanElement` calls, emitted from each receiver's declared `PoolReset` (§6.2) | 5 |
 | `src/Reactor/Core/Reconciler.Pooling.Generated.cs` | `DeclaresTransform` (from `TakesVisualAtMount`) and `HasRestorableModifier`'s field list (from `RestorableOwner`) | 6 |
+| `src/Reactor/Core/AccessibilityApplier.Generated.cs` | the Simple and Attached arms of `ApplyAccessibilityModifiers` (`ApplyAccessibilityPropertyModifiers`); `LabeledBy` stays hand-written | 7 |
 
 The emitter writes the code a careful human writes today. For a row A slot:
 
@@ -422,15 +427,18 @@ in `ElementPool.cs` (`CleanElementScan.cs:371-379`), so layer 5 widens it to fol
   lifecycle callbacks. The generated `ApplyModifiers` calls them at their declared positions.
 - **`ClearRemovedTransformModifiers`.** It runs before handlers, not inside `ApplyModifiers`
   (`Reconciler.Update.cs:316-317`), and its order is load-bearing (TransformOrigin after
-  CenterPoint, `Reconciler.Modifiers.cs:229-232`). Its field list can be generated in layer 6; its
-  body stays.
+  CenterPoint, `Reconciler.Modifiers.cs:229-232`). Its field list could be generated in layer 6,
+  but that order is the reverse of schema order, so layer 6 keeps it hand-written and a
+  `ModifierSchemaTests` parity check pins its field set to the `TakesVisualAtMount` slots.
 
 ### §4.5 The analyzer reads the same data
 
 `ModifierTable` keeps its editorial content: `DeliberatelyExcluded` with reasons, the attached
-table, the type-specific `elementTypes` rows, and the `poolReset` severity choice, which is an
-editorial claim and not a derived fact (`ModifierTable.cs:466-482` documents why `IsHitTestVisible`
-and the fonts stay `REACTOR_MOD_002` per #1195 even though `CleanElement` clears them).
+table and the type-specific `elementTypes` rows. It also kept the `poolReset` severity choice while
+this spec was implemented, as an editorial claim rather than a derived fact
+(`ModifierTable.cs:466-482` documented why `IsHitTestVisible` and the fonts stay `REACTOR_MOD_002`
+per #1195 even though `CleanElement` clears them). §13 Q4 later settled it the same way for every
+row: `REACTOR_POOL_001` is retired, so the flag and `PoolResetGate` are gone.
 
 The analyzer's gates are *not* a function of the apply receivers, and this spec does not pretend
 they are. Four examples from today's table:
@@ -444,7 +452,7 @@ they are. Four examples from today's table:
   *deliberately absent* from `GateOnlyInReconciler`, because the gate reader cannot attribute a
   bare `if (fe is Control …)` to a property and the converse check requires every row to name a gate
   the reader finds (`ModifierTable.cs:598-611`).
-- `PoolResetGate` is an assignability fact, not a name intersection. The pool recycles `Button`,
+- `PoolResetGate` (removed with `REACTOR_POOL_001`, §13 Q4) was an assignability fact, not a name intersection. The pool recycles `Button`,
   `TextBox` and `ToggleSwitch` but not `Control`, while `CleanElement` clears through a `Control`
   arm. `ModifierUnsetClearValueTests.cs:882-889` and `:1053-1067` derive the gate from the
   receivers `CleanElementScan` finds resetting, closed under assignability. A string intersection
@@ -460,7 +468,7 @@ copied in verbatim. What changes is where they live, not how they are computed:
 | `ModifierInfo.ControlGate` | `AnalyzerControlGate` on the slot | `Every_ControlGate_Matches_The_Types_ApplyModifiers_Writes_To`, now reading the slot |
 | `ModifierTable.GateOnlyInReconciler` | slots with a `GateOnlyInReconcilerReason` | `Every_ApplyModifiers_ControlGate_Is_Declared_Or_Explicitly_Recorded`, both directions |
 | `ModifierInfo.ThemeControlGate` | receivers with the `Theme` role | `GetDependencyPropertyName_Agrees_With_ApplyModifiers_And_The_Table` until layer 2 |
-| `ModifierInfo.PoolResetGate` | `AnalyzerPoolResetGate` | `Every_Pool_Reset_Gate_Matches_The_Poolable_Intersection`, unchanged, kept through every layer |
+| `ModifierInfo.PoolResetGate` | `AnalyzerPoolResetGate` | `Every_Pool_Reset_Gate_Matches_The_Poolable_Intersection`, kept through every layer, then removed with both in §13 Q4 |
 | `ModifierTable.PoolableTypeNames` | a schema list | `Analyzer_Poolable_Type_Mirror_Matches_ElementPool` until layer 5 generates `PoolableTypes` from it |
 
 Layer 1 also adds a literal snapshot test of every derived gate array and of the
@@ -523,8 +531,9 @@ themselves, and they do **not** share one contract today:
   analyzer exception: `NoOpModifierAnalyzer.DescriptorAppliedModifiers` lists only
   `RichTextBlockElement|Padding` (`NoOpModifierAnalyzer.cs:159-163`), yet
   `AppliedModifierMap.PaddingOwner` still returns null for `RichTextBlock`.
-- `BorderElement`'s descriptor coordinates the `Background` *removal* with `ApplyModifiers`
-  (`MarkBackgroundRemovalHandled`, `keepRemovedBackground`). That is apply-path coordination only.
+- The `BorderElement` and `CanvasElement` descriptors coordinate a `Background` or `BorderBrush`
+  *removal* with `ApplyModifiers` (`MarkModifierRemovalHandled`, `keepRemovedBackground`,
+  `keepRemovedBorderBrush`, issue #1781). That is apply-path coordination only.
   The descriptor-hook scan deliberately excludes Border's record-owned `Background`
   (`ModifierTableIntegrityTests.cs:1046-1080`), and no analyzer exception exists for it.
 
@@ -547,7 +556,6 @@ must not generate it as if it were. Today's `CleanElement` has deliberate except
 
 - `TextBlock.FontSize` is reset with `tb.FontSize = 14`, not `ClearValue`, because the DP inherits
   and a clear would let a recycled `TextBlock` pick up an ancestor's size (`ElementPool.cs:587-601`).
-- `RequestedTheme` has a set and an unset arm in `ApplyModifiers` but no clear in `CleanElement`.
 - Resets run through base-type arms (`Control`, `Panel`) while the pool recycles exact types
   (`Button`, `Grid`, …), so which receivers are reset is an assignability fact
   (`ModifierUnsetClearValueTests.cs:882-889`).
@@ -557,16 +565,18 @@ So each receiver declares its `PoolReset` (`ClearValue`, `WriteDefault` with the
 declarations into a `CleanModifierBackedProperties(fe)` helper that `CleanElement` calls at the
 point its modifier clears sit today, and widens `CleanElementScan` to follow that call (§4.3). The
 non-modifier resets in `CleanElement` (tag, refresh snapshots, event handlers, theme bindings,
-facades, transitions, `Clip`, `FlowDirection`, `RenderTransform`) stay hand-written. Whether
-`RequestedTheme` *should* be reset on pool return is a behaviour question for its own issue, not
-for this migration.
+facades, transitions, `Clip`, `FlowDirection`, `RenderTransform`) stay hand-written.
+`RequestedTheme` was once a third exception, set and unset by `ApplyModifiers` but never cleared on
+pool return. Issue #1717 settled that as a bug and added the clear, so it now declares `ClearValue`
+like its row A siblings.
 
 Event wiring on poolable controls goes through the one-time trampoline and
 `ReactorState.ControlEventState` survives rent and return (issue #114). Row G slots are declared
 for merge and equality only. Their apply code is untouched.
 
 The visual lane (spec 066 §7) and the remaining-owner bookkeeping read **different** field sets,
-and the schema keeps them apart:
+and the schema keeps them apart (line references are from before layer 6, which moved both lists
+into `Reconciler.Pooling.Generated.cs`):
 
 - `DeclaresTransform` (`Reconciler.Pooling.cs:128-133`) asks whether a transform takes the visual
   at mount: five fields, each compared with its identity value. `Opacity` is not one of them.
@@ -586,16 +596,70 @@ a behaviour change. Layer 6 generates each list from its own flag.
 
 Decorators, keyed memos and flyout decorators can share one control. Composition modifiers
 resolve the surviving declaration across that chain (`FindRemainingModifierOwner`,
-`Reconciler.Modifiers.cs:136`, spec 066 §6). This is row F logic and stays hand-coded. Rows A–D
-have no remaining-owner semantics today, and the generated arms keep it that way. Giving them
-remaining-owner semantics would be a behaviour change.
+`Reconciler.Modifiers.cs:136`, spec 066 §6). This is row F logic and stays hand-coded.
+
+Every property field follows the same rule since issue #1784: the outermost layer that declares a
+field owns it, as it does at mount, where it applies last. On update, each layer applies its old
+and new bags without the property fields a layer above declares in either render
+(`WithoutPropertiesOf`, generated from the schema for every slot but behaviours, callbacks,
+reference edges and the presence-compared rich tooltip and flyout slots). A composite family's
+physical field (`Margin`, `Padding`, `BorderThickness`) also covers the inline edges underneath it,
+since at mount it replaces them. A layer above strips from its old bag every field it dropped that
+an inner layer declares (inner layers report their declarations upward), so it never clears one. A
+field it still declares was masked in every layer underneath, so no inner arm wrote it and the layer
+above leaves it alone, along with any interaction-state brush showing over it. The exceptions are a
+Border's `Background` and `BorderBrush` and a Canvas's `Background`, which their descriptors write
+from the record (a Border's `Background` also from its own modifier) themselves: when that write
+happens, the element reports it upward and the layer above writes its brush again. If an
+interaction state's brush was showing on that property, it goes back on and the layer's brush
+becomes the one leaving the state restores, whichever layer on the control owns the states
+(issue #1814). A layer whose layer above dropped a field declines the shallow skip, so the declaration
+underneath is written (`DeclaresPropertiesNotIn`), and a same-key keyed Memo under such a drop, its
+own or a layer's above it, reconciles the element it wraps for the same reason. It uses its
+recorded shared edge when it has one and runs the factory once more otherwise, and either way the
+wrapped element's setters run again. The layering helpers return the bag they were given when
+nothing overlaps, so a shared target whose layers declare different fields allocates nothing for
+it. The composition fields are layered too; the remaining-owner walk above still releases a
+departing value before handlers and setters run, and restores the declaration underneath, so they
+don't decline the skip.
+
+A composite family is different, because an inline edge overlays whatever base is already on the
+control (issue #965): `Flyout(Button().Margin(2), …).MarginInlineStart(8)` mounts as `8,2,2,2`.
+While both layers keep their declarations the field rules give the mount result, with the outer
+layer writing its family again over every inner write (the family counts as a whole in the layer
+below's report). When a wrapper drops part of a family the layer underneath declares, the old
+composition can't be undone field by field, so that layer writes its whole declaration again
+(`FamiliesNotCoveredBy`, `WithoutFamilies`), planned from its declaration before masking. If it
+declares only inline edges and no deeper layer declares the family, it first releases the family
+through the arm's removal path, as dropping its own modifier would, so its edges land on the
+property's released value. The same release runs in a wrapper that still declares a family every
+layer underneath just dropped, since those inner removals were masked and nothing else clears the
+wrapper's departed fields. A layer that takes the shallow skip still reports the families it and
+every layer it wraps on the control declare (a decorator's target through its handler's resolver, a
+keyed Memo's body through its recorded edge), so no layer above releases a family it holds.
+
+One mixed case is not resolved. A text `ToolTip` and a `RichToolTip` on different layers both write
+`ToolTipService.ToolTip`, but the rich tooltip is per-layer content.
+
+Two composite-family cases behave as they did before #1784. An inline edge is resolved against the
+live property, and only the owning layer records the overlay it wrote (issue #965), so when two
+layers declare the same inline edge, flipping `FlowDirection` leaves the old edge on the other side.
+And the release in the drop transition clears the property as a single-layer removal does, so a
+Border record thickness written in that same update is lost with it (issue #1781).
+
+One Memo case is not resolved either. A keyed Memo that keeps its body (same key, no dropped field
+of its own) does not report that body's families to the drop transition above it unless it took the
+shallow skip with a recorded edge: in `Flyout(Memo(key, () => TextBlock().Margin(2)).MarginInlineStart(3), …).MarginInlineStart(8)`,
+dropping the outer edge rebuilds the Memo layer's edge over a released `Margin` (`3,0,0,0`, where a
+fresh mount gives `3,2,2,2`). Reaching the body would mean re-running the factory on every such
+update.
 
 ### §6.4 Theme bindings
 
 The `ThemeRef` overloads of `Background`, `Foreground` and `BorderBrush` go through
 `GetDependencyPropertyName` (`Reconciler.ThemeBindings.cs:568-580`), not `ApplyModifiers`, and
 their reach differs: `Foreground` reaches `RichTextBlock` on the theme path but not on the plain
-brush path. The analyzer models this as `ThemeControlGate` (`ModifierTable.cs:304-305`). In the
+brush path. The analyzer models this as `ThemeControlGate` (`ModifierTable.cs:304-305` at `4df0f6feb`). Since #1687 the plain write and the `ThemeRef` path reach the same receivers (layer 2 generates the `ThemeRef` rows from the `Theme` receivers, and `GetDependencyPropertyName_Agrees_With_ApplyModifiers_And_The_Table` checks them against `ForegroundModifier.GetProperty`), so no slot has a separate theme gate today; `ModifierTable.ThemeGate` still derives one from `Theme`-role receivers if they ever differ. In the
 schema that is a receiver row with the `Theme` role but not the `Apply` role, so it never widens
 the plain write, and layer 2 generates `GetDependencyPropertyName`'s modifier rows from the
 `Theme`-role rows. The pool reach is a third, separate set (`RichTextBlock.Foreground` is cleared
@@ -618,11 +682,44 @@ this slot (§10.2).
 
 The skip gate compares brushes by colour and opacity (`BrushesEqual`, `Element.cs:1197`) and
 font families by value (`FontFamiliesEqual`, `Element.cs:1221`), because fluent helpers allocate a fresh brush per
-render. The apply arms compare the same fields by reference
-(`Reconciler.Modifiers.cs:575, 589, 667`). So when something else forces an update, a value-equal
-but fresh brush is rewritten. That is a harmless extra write, but it is a real difference between
-two seams, and the schema records it as `Skip = BrushValue, Write = Reference` instead of leaving
-it implicit. Unifying them is a perf question for a later change (§13, Q5).
+render. The apply arms used to compare the same fields by reference, so when something else forced
+an update a value-equal but fresh brush was written again, and WinUI marked the control for redraw.
+The schema recorded that as `Skip = BrushValue, Write = Reference`.
+
+Since Q5 (§13) the `Background`, `BorderBrush`, `Foreground` and `FontFamily` slots write by value
+too (`Write = Value`, the schema default), so the generated and hand-coded arms skip a fresh brush
+or font family that equals the previous one. One exception stays by reference: `Foreground` on a
+control with an interaction tracker (`ForegroundModifier.Unchanged`). The tracker's override and
+restore bookkeeping keys on the declared instance. Value compare there broke 134 interaction
+selftests before the #1780 fix, and still breaks `FlyoutRebuiltForeground_ExitRestoresRebuiltBrush`
+and its repeated-rebuild twin after it. Writing by value first needed the latent bugs it exposed fixed: a cached brush already
+compared equal by reference, so issue #1780 (hover brushes left behind, a Border record background
+beating its modifier) and issue #1784 (shared-target precedence) reproduced on main with a shared
+brush instance.
+
+Two more cases surfaced in review. A `TextBlock`'s record `FontFamily` overlaps the `FontFamily`
+modifier, and the record write landed before an equal modifier's skipped write, so the record
+won. A cached instance (the string overload's) already lost that way. `TextBlockElement`'s
+descriptor now writes the record only while no `FontFamily` modifier is declared, as Border's does
+for its brushes (issue #1781). On a shared target the same record write can come from a layer
+below the one declaring the modifier. Issue #1784 already made a Border's descriptor `Background`
+write tell the layer above to write its own again. That signal (`DescriptorWritesOf`) now covers
+every built-in descriptor write that overlaps a value-compared slot: Border's `BorderBrush`,
+Canvas's `Background`, RichTextBlock's `Foreground` and TextBlock's `FontFamily`, computed from the
+elements the handler saw and only when the handler is that built-in descriptor. When a layer above
+drops a modifier that one of those records also declares, the target writes its record again (or
+makes it the restore value of a showing state) and reports it, so the layer above doesn't clear
+the property. Border's paired
+`Background` entry compares the brush it shows by value too, except that adding or removing its
+modifier always rewrites. A showing state whose `Background` or `BorderBrush` an update changes or
+withdraws now applies that change at once, since an equal normal brush no longer gets rewritten
+over it. A showing state whose `Foreground` the update withdraws puts the normal foreground back at
+once too (issue #1821): before the control's handler, a decorator's own code or a same-key Memo's
+callbacks run, so a setter's or callback's brush stands. A
+changed state `Foreground` still keeps its instance compare until the next transition. And a layer that
+tells a flyout's deferred hover release it writes its foreground after setters forces that write
+(`UpdateAction.Reapply`), because a nested update can remove the tracker first, which would turn
+its instance compare into a value compare.
 
 ---
 
@@ -646,7 +743,8 @@ Requirements on every layer:
 
 - **No new allocations, delegates, closures or boxing on `ApplyModifiers`.** The generated arms
   use the field types directly (`Thickness?`, `double?`, enums), so `EqualityComparer<T>` is never
-  involved. Brush and string arms keep their existing `ReferenceEquals` / `==`.
+  involved. Brush and font-family arms compare by value (`BrushesEqual` / `FontFamiliesEqual`),
+  which costs a colour read but no allocation (§13 Q5). String arms keep `==`.
 - **Same shape as today.** The generated code for a migrated family is reviewed side by side with
   the hand-written arms it replaces in the same PR. The diff for that file is the review artifact.
 - **Measured, not argued.** Each layer from 2 on runs the `perf-compare` skill
@@ -672,7 +770,7 @@ m.Layout)` skips the whole layout block), passing the already computed skip-gate
   §10.1), which already suppresses trim warnings, and in the generator tool, which never ships.
 - The analyzer only gains a data file. No `netstandard2.0` restriction is touched: no
   `FrozenDictionary`, no newer BCL APIs. The analyzer already compiles collection expressions
-  (`ModifierTable.cs:304-305`), so the shared file can use the same syntax.
+  (`ModifierTable.cs:304-305` at `4df0f6feb`), so the shared file can use the same syntax. Layer 1's `ModifierSchema.cs` uses plain array initializers.
 - Headless tests cannot touch WinUI objects, and reading `FrameworkElement.MarginProperty`
   activates a WinUI factory. The schema therefore names DPs as strings, never as
   `DependencyProperty` values, so it is constructible in every consumer. Only the generated code
@@ -699,8 +797,8 @@ it can.
 | `Every_Unset_Arm_Actually_Resets_Something`, `Every_Diff_Guarded_Modifier_Has_An_Unset_Arm` | **Kept**, same reason. The per-method floors (`ModifierUnsetClearValueTests.cs:60-63`) are re-read from the assertion message as arms move between methods, as the file's own comment instructs. |
 | `ModifierTableIntegrityTests.ReadApplyModifierControlGates` (reads only the method named `ApplyModifiers`) and the global `pairs >= 24` / `actualGates.Count >= 8` floors | **Retargeted in layer 0** to the extracted per-family methods, with a population check (§10.1) so a later method is never silently unscanned. |
 | `Every_Type_Gated_Write_Has_A_Matching_Type_Gated_Clear` | Redundant for rows A–D once generated. Kept for rows E–F. |
-| `CleanElement_Releases_Every_Modifier_Backed_Dependency_Property`, `Every_Poolable_Gated_Receiver_Is_Released_By_CleanElement`, `Every_Pool_Reset_Modifier_Is_Cleared_By_CleanElement`, `PoolResetSetConsistencyTests`, `Issue1193PoolResetCoverageTests` | **Kept through every layer.** They read `CleanElementScan`, which layer 5 widens to follow the generated helper in the same PR (§4.3). They stay the independent check that the declared `PoolReset` values match what the pool really does. |
-| `Every_Pool_Reset_Gate_Matches_The_Poolable_Intersection` | **Kept, unchanged.** It is the assignability oracle for `AnalyzerPoolResetGate` (§4.5). |
+| `CleanElement_Releases_Every_Modifier_Backed_Dependency_Property`, `Every_Poolable_Gated_Receiver_Is_Released_By_CleanElement`, `Every_Pool_Reset_Modifier_Is_Cleared_By_CleanElement`, `PoolResetSetConsistencyTests`, `Issue1193PoolResetCoverageTests` | **Kept through every layer.** They read `CleanElementScan`, which layer 5 widens to follow the generated helper in the same PR (§4.3). They stay the independent check that the declared `PoolReset` values match what the pool really does. When §13 Q4 removed the analyzer's `poolReset` flag, the ones that ranged over its 18 rows were retargeted to every common-modifier row in `ModifierTable`, a superset. |
+| `Every_Pool_Reset_Gate_Matches_The_Poolable_Intersection` | **Kept, unchanged,** as the assignability oracle for `AnalyzerPoolResetGate` (§4.5). Deleted with that field and `REACTOR_POOL_001` in §13 Q4, together with `ModifierPoolResetTests.Analyzer_Pool_Reset_Gates_Match_The_Declared_Resets`. |
 | `Analyzer_Poolable_Type_Mirror_Matches_ElementPool` | Deleted in layer 5, when `ElementPool.PoolableTypes` and `ModifierTable.PoolableTypeNames` are both generated from the schema list. |
 | `GetDependencyPropertyName_Agrees_With_ApplyModifiers_And_The_Table` | Deleted in layer 2, when both sides are generated from the `Theme`-role receivers. |
 | `AppliedModifierMap_*` owner-resolution tests (`tests/Reactor.Tests/Diagnostics/ReactorDiagnosticsComponentsTests.cs:689-886`) | **Kept** as tests of the generated map, including the `RichToolTip`-shadows-`ToolTip` and transform-facade cases (`:768-803`) that `ReportSuppressedBy` and `ReportTarget` must reproduce. |
@@ -794,8 +892,8 @@ For every (slot, receiver) the fixture mounts a representative concrete control 
    `tests/Reactor.AppTests.Host/SelfTest/Fixtures/ModifierEventFixtures.cs:784`);
 5. on a poolable receiver, a rented control matches the matrix's expected pool reset: no local
    value for `ClearValue`, the declared value for `WriteDefault` (`TextBlock.FontSize` = 14), and
-   the previous renter's value for `NotReset` (`RequestedTheme`). The last one is a known gap
-   pinned on purpose, not endorsed (the `ModifierPoolClearValueOnRent` shape, `:999`);
+   the previous renter's value for any `NotReset` row (none today; `RequestedTheme` was one until
+   issue #1717) (the `ModifierPoolClearValueOnRent` shape, `:999`);
 6. for gated slots **that have a qualifying control**, on a non-receiver control that declares a
    DP of the same name the modifier deliberately does not reach (for example
    `ContentPresenter.Padding` / `CornerRadius` / `Foreground`, or `RichTextBlock.Foreground` on the
@@ -832,16 +930,224 @@ revertible on its own.
 | 0 | Behaviour-preserving extraction of `ApplyModifiers` into per-family private methods in today's order (proposed separately). Retarget the gate reader and `ScannedMethods` to the extracted methods, with the scan-population check. Freeze today's arm order as a literal list. Merge round-trip and two-way skip-equality tests against the hand-written records. Fix §14 in its own PR. | refactor only, plus the §14 fix | existing suites, new headless tests |
 | 1 | Add `ModifierSchema.cs` and the generator tool, emitting only the typed probe table. Schema invariant tests. Retarget `Every_ControlGate_Matches_…` to the slots' `AnalyzerControlGate`. Add the §10.2 matrix selftest against hand-written code and mutation-check it. Analyzer builds `ControlGate`, `ThemeControlGate`, `GateOnlyInReconciler` and `PoolResetGate` from the slots' declared values, proven identical by the literal parity snapshot. | analyzer only | parity snapshot, analyzer tests unchanged, new selftest green |
 | 2 | Generate the cold consumers: `ModifiersEqual(Core)`, `VisualModifiersEqual`, the three `Merge` bodies, `AppliedModifierMap`, `GetDependencyPropertyName`'s modifier rows. Records become `partial`. | `Element.cs`, diagnostics, theme bindings | freshness test, two-way skip-equality test, perf-compare |
-| 3a–3e | Generate rows A–D one family per PR, each arm at its existing position: sizing and alignment; automation, focus and tier-1 accessibility; typography; control state (`IsEnabled`, `ElementSoundMode`, `TabIndex`, content alignment, `CornerRadius`, `Foreground`); visibility and tooltip placement. | `Reconciler.Modifiers.cs` | §10.2 selftest, unset-arm scans, perf-compare |
+| 3a–3e | Generate rows A–D one family per PR, each arm at its existing position: sizing and alignment (including content alignment, which shares that helper); automation, focus and tier-1 accessibility; typography; control state (`IsEnabled`, `ElementSoundMode`, `TabIndex`, `CornerRadius`; `Foreground` is hand-coded since #1687); visibility and tooltip placement. | `Reconciler.Modifiers.cs` | §10.2 selftest, unset-arm scans, perf-compare |
 | 4 | Composite families: the generated `ApplyModifiers` calls the hand-written resolvers. Only their receivers move to the schema. | `Reconciler.Modifiers.cs` | same |
 | 5 | Generate `PoolableTypes` and a `CleanModifierBackedProperties` helper from each receiver's declared `PoolReset`. `ElementPool` becomes `partial`, and `CleanElementScan` follows the helper in the same PR. | `ElementPool.cs` | pool selftests, every `CleanElementScan` consumer unchanged and green |
 | 6 | Composition metadata: generate `DeclaresTransform` and the five transform rows of `VisualOwningModifiers` from `TakesVisualAtMount` (the other rows stay hand-written, guarded by a full key-set snapshot added first), and `HasRestorableModifier`'s field list from `RestorableOwner`. Apply stays hand-coded. | `Reconciler.Pooling.cs`, `Reconciler.Modifiers.cs`, analyzer | `ModifierTransform_*`, visual-lane selftests, `VisualOwningModifiers` snapshot |
 | 7 | `AccessibilityModifiers` / `ApplyAccessibilityModifiers` get the layer 2–3 treatment for their 11 mechanical fields. `LabeledBy` and the ref fields stay hand-coded. | `Reconciler.Accessibility.cs` | same as 3 |
 
+**Progress.** Layer 0 has landed: #1711 extracted the per-family helpers and the scan-population
+guard, #1719 fixed §14, and the contract tests are `ModifierFieldContractTests` (completeness,
+merge, two-way skip equality, NaN per bucket), `ModifierApplyOrderTests` (frozen arm order for
+`ApplyModifiers` and `ApplyAccessibilityModifiers`, plus the §5 constraints) and the
+`ModifierFieldContract_BrushAndFont` selftest for the fields that can't run headless.
+
+Layer 1 is split in two PRs. The first adds `ModifierSchema` (`src/Reactor.Analyzers/Modifiers/`),
+moves the analyzer's common-modifier gates, `GateOnlyInReconciler` and poolable mirror onto it
+(`ModifierTableParitySnapshotTests` pins every `ModifierInfo` from before the move), points
+`ModifierFieldContractTests` and the `ControlGate` drift test at it, and adds
+`ModifierSchemaTests` (receivers and DPs exist and match `ApplyModifiers` and the `ThemeRef`
+path, slot order matches the frozen apply order, composition flags, fluent names).
+`ModifierGateSource` reads gate arguments from both files. The second adds
+`tools/Reactor.ModifierGen`, which emits the typed probe table
+(`tests/Reactor.AppTests.Host/SelfTest/ModifierMatrix/ModifierProbes.Generated.cs`), and the
+§10.2 matrix selftests `ModifierMatrix_*`, which run the probes against the hand-written frozen
+`ModifierMatrixExpectations`. Unset `AutomationName` runs twice: on a captionless Border it
+releases the local value, and on a captioned TextBlock with no Style it falls back to the caption
+(§10.2 step 3's exception; a Style-provided name would stop that fallback). The negatives use a
+test-only `ContentPresenter` carrier for `CornerRadius` and both content alignments, with
+`Width` as a positive control that modifiers reach the carrier at all. Hand-coded slots
+(composition, brushes including `Foreground` since #1687, tooltips, flyouts, `LabeledBy`) are
+listed in `Excluded` with a reason. The pool step reads the carrier while it sits in the pool (that is
+`CleanElement` alone) and then checks only that a bare renter of the same instance does not get
+the previous value, because a renter's own mount can write the DP (Button's `IsEnabled`, a
+TextBlock's caption-derived name). On TextBlock the descriptor's `ClearValueOnUnset` (#522) also
+clears an unset `FontSize` at mount, so the pool's `FontSize = 14`, written to stop a recycled
+TextBlock inheriting an ancestor's size, never reaches a `TextBlockElement` renter. Layer 5 should decide that
+reset with this in view.
+`ModifierMatrixSchemaAgreementTests` checks headlessly that the probes and the matrix list the
+same (slot, receiver, DP) set, that carriers are receivers and negatives are not, that every gated
+slot has a negative or a recorded reason, that every hand-coded slot is excluded with a reason, and
+that the generated file is fresh.
+
+Layer 2 is split in two PRs. The first generates the skip equality and the four `Merge` bodies
+into `src/Reactor/Core/Element.Modifiers.Generated.cs`. The comparison moved out of `Element` into
+`internal static partial class ModifierEquality` (`ModifierEquality.cs` keeps the declarations
+and the rationale), so `Element` and its doc snippet are untouched, and the four modifier records
+became `partial` with `partial` `Merge` declarations. The emitted shape is today's: Layout and
+Accessibility compare by record `Equals`, Visual and root fields one by one, the routed handlers
+through `ModifierCallbacksEqual`. The emitter throws on a declaration that shape cannot express
+(for example a Layout slot that is not `Value`) instead of emitting different code. Because
+`ModifierFieldContractTests` reads the skip policy from the same schema, a frozen literal
+(`ModifierSkipPolicySnapshotTests`), captured while that test still checked the hand-written
+comparison, is the independent oracle. The second PR generates `AppliedModifierMap.Entries` and
+its owner helpers (`AppliedModifierMap.Generated.cs`) and the common-modifier rows of
+`GetDependencyPropertyName` (`ThemeBindingApplier.Generated.cs`, read by the gate reader through
+`ReconcilerSource.HelperFiles`). Slots gained `ReportTarget` (the transform facades),
+`ReportSuppressedBy` (ToolTip under RichToolTip) and `ReportHandWritten` (AttachedFlyout's
+flyout-slot owner stays hand-written). A gated receiver reports as `<Receiver>.<Property>`, not
+`<DpOwner>.<Property>` as §4.2 sketched, because `TabIndex` reports `Control.TabIndex` today. The
+report order is pinned by `ModifierSchema.AppliedReportOrder`, so the diagnostics output kept its
+order, and `AppliedModifierMapSnapshotTests` freezes the map captured from the hand-written code.
+`GetDependencyPropertyName_Agrees_With_ApplyModifiers_And_The_Table` is kept, not deleted as §9
+planned: the brush apply arms stay hand-coded, so it still compares two independent sources.
+
+Layer 3 generates whole family helpers, one family per PR, listed in
+`ModifierEmitter.GeneratedHelpers` and emitted into `Reconciler.Modifiers.Generated.cs` under their
+existing names, so each keeps its call site and the apply order does not move. `ApplyModifiers`
+itself and its call sequence stay hand-written (this replaces §4.3's plan to generate the E–F call
+sites). A helper names its slots as an explicit `First`..`Last` range of `ModifierSchema.Slots`,
+because families are labels that cross helpers (`IsEnabled` and `ElementSoundMode` are both
+control state but live in different helpers). 3a generates `ApplySizeAndAlignmentModifiers`
+(sizing, alignment and the content alignments, which share that helper today). 3a emitted only an
+ungated value-typed set/unset pair and a declared `SharedGate` run of slots gated on one receiver
+type inside one `if (fe is T x)` block, and the generated method was token-identical to the
+hand-written one it replaced. For generated helpers the source gates read generated code, so the
+independent oracle is the frozen §10.2 matrix. 3b generates `ApplyAutomationAndFocusModifiers`,
+which adds three declared shapes: attached setters (`AutomationProperties.SetName`,
+`TitleBar.SetIsDragRegion`), value-compared `string` arms, and `InlineGates` (`ElementSoundMode`,
+`TabIndex`: `… && fe is WinUI.Control x`, with the reset re-testing the type under its own variable,
+issue #986). `IsEnabled`'s inline-gated form is expressible the same way and is generated in 3d.
+At 3b, converted slots, receiver chains and reference-compared (`WriteEquality.Reference`) fields
+still threw. Every arm is laid out on two lines with a blank line between arms, so 3b re-lays out 3a's
+one-line arms (whitespace only). 3b's output is
+token-identical to the removed method once comments are ignored; the emitter writes one fixed #986
+comment above each inline-gated arm in place of the hand-written prose. `InlineGates` declares the
+pattern-variable names, instead of deriving them, to keep that token identity as a review aid. 3c
+generates `ApplyTypographyModifiers` (`FontFamily`, `FontSize`, `FontWeight`), which adds declared
+`ReceiverChains` (one pattern variable per Apply receiver, tried in schema order inside the set and
+the reset arm, `Control` then `TextBlock`) and reference-compared guards (`!ReferenceEquals`, for
+`FontFamily`). Its output is token-identical to the removed method once comments are ignored and
+`TextBlock` is read as `WinUI.TextBlock`, the generated file's only spelling for that namespace.
+Converted and hand-coded slots still throw. Three arms left for 3d and 3e sit in helpers that also
+hold hand-coded arms: `CornerRadius` opens `ApplyBorderModifiers`, `IsVisible` closes the composition
+helper `ApplyOpacityTransformAndVisibilityModifiers`, and `ToolTipPlacement` sits inside
+`ApplyToolTipAndFlyoutModifiers`. Whole-helper generation reaches them only once each is moved into a
+helper of its own at the same point in the call sequence, so the apply order does not move. Each of
+those PRs makes that extraction first. 3d moves the `CornerRadius` arm out of `ApplyBorderModifiers`
+into the helper that held `IsEnabled`, which is called just before it and whose slot precedes it in
+schema order, and generates that helper whole as `ApplyIsEnabledAndCornerRadiusModifiers`
+(`IsEnabled` through `InlineGates`, `CornerRadius` as a five-receiver chain). The apply order does
+not move, and the generated method is token-identical to the two removed arms once comments are
+ignored. `Foreground` is hand-coded (#1687) and stays in `ApplyBackgroundAndForegroundModifiers`.
+3e finishes rows A–D. `IsVisible` moves out of the composition helper (renamed
+`ApplyOpacityAndTransformModifiers`) into a generated `ApplyVisibilityModifier` called right after it,
+and `ToolTipPlacement` into a generated `ApplyToolTipPlacementModifier`, with the tooltip helper split
+around it into `ApplyToolTipModifiers` and `ApplyFlyoutModifiers`. The calls run in the old statement
+order, so the apply order does not move, and the schema's `.Method` owners follow the renames. Row C
+is emitted for an ungated slot only: the value goes through its `Converter`, a static method in the
+new `ModifierConverters` class (`ToVisibility`), in place of the inline ternary. That is the one
+arm whose tokens change; the write is the same.
+
+Layer 4 keeps the composite families' BiDi resolvers hand-written, as planned, but `ApplyModifiers`
+stays hand-written too, so nothing generated calls them. What moves to the schema is the part
+that lists receivers: the write and release of the resolved value over the physical slot's
+Apply receivers, and the reader the resolver uses for its overlay base. Each family is declared
+in `ModifierEmitter.GeneratedComposites` and gets an `ApplyResolved<X>Modifier` helper, which the
+resolver calls with the resolved value and whether the previous overlay wrote something else, and
+a `Read<X>` reader. The write fires when the resolved value differs from the previous physical
+value, an inline slot changed, or the overlay is stale; the release fires when no slot of the
+family is set and one was, and the write didn't fire. Those are the hand-written conditions,
+rewritten over the bag. Because the release is the write's else branch, a resolver must not hand
+back a value for a family the bag no longer sets; the Padding resolver did when an inline edge was
+dropped with the physical padding, until #1751 resolved it from the bag like Margin (issue #1749).
+`ModifierApplyOrderTests` dedupes a nested helper's reads against its caller's, so the generated
+helper doesn't repeat the resolver's fields in the frozen order. 4a generates `Padding` and 4b
+`BorderThickness` (with `BorderInlineStart`, inside `ApplyBorderModifiers`, whose `BorderBrush` arm
+stays hand-coded). `Margin` has the single `FrameworkElement` receiver, so it has no receiver list
+to move, and that finishes layer 4.
+
+Layer 5a adds the pool facts to the schema before anything is generated from them. A
+`ModifierReceiver` now says how `CleanElement` resets it: `ClearValue` (the default),
+`WriteDefault` with the literal it writes back (TextBlock `FontSize`, which inherits, so it's
+reset to `14`), or `NotReset` with a reason (receivers on types the pool never recycles,
+like RelativePanel's box DPs and `IconElement.Foreground`). The facts live on the existing Apply
+receivers rather than in the `Pool` role and `None` value §4.2 sketched, because every pooled reset
+already has a matching Apply receiver. Two oracles pin the current hand-written reset.
+`ModifierPoolResetTests` reads `CleanElement` through `CleanElementScan` and checks every
+declaration against it. The `ModifierPoolReset` selftest uses its own frozen
+`PoolResetExpectations`, which doesn't read the schema: 82 declared (receiver, DP) resets, 77 reset
+and 5 not reset. It sets every DP the schema declares a receiver for on a fresh control of each of
+the 15 pooled types, runs `CleanElement`, and checks what each DP is left with. A headless fact keeps
+those expectations equal to the schema's declarations, so dropping any one reset fails both oracles.
+The fixture starts a ProgressRing with `IsIndeterminate` false, the state `CleanElement` leaves
+it in. Otherwise the pool's own `IsIndeterminate` write makes WinUI set `AccessibilityView`
+itself, and that check would pass with or without the clear. `WithFlyout`'s
+`FlyoutBase.AttachedFlyout` has no schema receiver, and `CleanElement` doesn't reset it on
+non-Button pooled types today. A headless fact pins that gap until issue #1753 adds the clear to
+the hand-written `CleanElement`. That change gives the slot a receiver and its expectations row, so
+layer 5b generates the reset with no behaviour change.
+
+Layer 5b generates the reset. `ModifierEmitter.EmitElementPool` writes one helper per
+`ModifierEmitter.PoolResetPhases` entry into `ElementPool.Generated.cs`, and `ElementPool` is now
+`partial`. Every declared receiver that isn't `NotReset` must be placed in exactly one phase, so the
+generator fails on a new receiver until it is placed. A run of resets on one receiver type shares an
+`if (fe is T poolT)` block, a `FrameworkElement` receiver is reset on the element through the DP's
+declaring type, and a DP several slots write (a physical slot and its BiDi edges) is reset once.
+`CleanElement` calls each helper where its resets used to be hand-written: `ResetLayoutModifiers`
+before the visual reset, `ResetThemeAndFlyoutModifiers` after the `FlowDirection` clear,
+`ResetStateModifiers` after the themed `Style` clear, and three small helpers inside the TextBlock
+and RichTextBlock arms. Each phase keeps the hand-written order too. The review cross-check pointed
+out why that matters: a reset can make the control write another DP through a property-changed
+callback (the case `ForegroundAppliedAfterBackgroundCallback` pins for the apply path), so clearing
+`Foreground` before the old Style is removed, or `IsEnabled` before `Background`, could leave the
+callback's write on the next renter. `Pool_Resets_Keep_The_Hand_Written_Order` checks the scanned
+order against `PoolResetExpectations`, which lists the resets in the hand-written order, plus
+anchors against the hand-written steps between the phases. What stays hand-written resets things
+no common modifier writes: `Tag`, the facades and `RenderTransform`, `FlowDirection`, `Clip`, the
+themed `Style`, the `FlexPanel` attached properties, the transitions, and each type's content and
+state. `CleanElementScan` splices each helper's body in right after its call, and fails unless
+`CleanElement` calls each helper exactly once as a statement, so every `CleanElementScan` consumer
+keeps running unchanged. `Every_Declared_Pool_Reset_Matches_CleanElement` now requires exactly one
+reset per declared (receiver, DP), so a hand-written duplicate of a generated reset fails. The
+TextBlock `FontSize` reset stays `= 14`, not a clear. A `TextBlockElement` renter clears it at mount
+anyway (#522), but another TextBlock renter whose mount doesn't clear it would otherwise inherit an
+ancestor's size, so changing it is a behaviour change for another PR. Generating `PoolableTypes`
+from the schema list, which deletes `Analyzer_Poolable_Type_Mirror_Matches_ElementPool`, is a
+separate step, and the full `AGENTS.md` field-note rewrite and the guide note below land with it.
+
+Layer 5c finishes layer 5. `ModifierEmitter.EmitElementPool` also writes `ElementPool.PoolableTypes`
+from `ModifierSchema.PoolableTypeNames`, the list the analyzer already reads through
+`ModifierTable.PoolableTypeNames`, so the two are one list and
+`Analyzer_Poolable_Type_Mirror_Matches_ElementPool` is deleted. The tests that read the pool's
+types by reflection keep doing so, now from the generated field. The `AGENTS.md` field note is
+rewritten as the schema-first recipe below, and `extending-reactor-controls` gains its "common
+modifiers" tip, in its template and its compiled page.
+
+Layer 6 generates the composition metadata. `ModifierEmitter.EmitReconcilerPooling` writes
+`Reconciler.Pooling.Generated.cs` with `DeclaresTransform`, from the `TakesVisualAtMount` slots and
+their `IdentityValue`, and `DeclaresRestorableModifier`, from the `RestorableOwner` slots. The
+hand-written `HasRestorableModifier` keeps its wrapper walk and calls the generated predicate for each
+modifier set it visits. The analyzer adds the five transform rows of `VisualOwningModifiers` from
+the same `TakesVisualAtMount` slots, keyed by fluent name. Each row's reason is now an editorial fact
+on its slot (`VisualOwningReason`), copied verbatim from the old rows, and the other eleven rows stay
+hand-written. Layer 6a added the literal key-set snapshot (`VisualOwningModifierKeys`) first, as §6.2
+requires. Once both sides come from the schema, the old reconciler-vs-schema check would only compare
+the schema with itself, so `Composition_Flags_Match_The_Frozen_Sets` now pins the field sets the
+generated predicates read. `ElementPoolLaneTests.Opacity_is_not_demand` pins the two-flag split.
+`ClearRemovedTransformModifiers` stays hand-written, against §4.4's "can be generated": it releases
+`TransformOrigin` after `CenterPoint`, the reverse of schema order, so `ModifierSchemaTests` checks
+that its field set equals the `TakesVisualAtMount` slots rather than emitting it. Apply stays
+hand-coded.
+
+Layer 7 generates the accessibility arms, which settles §13 Q2. `ModifierEmitter.EmitAccessibilityApplier`
+writes `AccessibilityApplier.Generated.cs` with `ApplyAccessibilityPropertyModifiers`: one arm per
+Simple or Attached slot of the accessibility bucket (HelpText through TabFocusNavigation, eleven), in
+schema order. Each arm is null-tolerant on the bag, as the hand-written ones were (#986), and the
+output is token-identical to the arms it replaces. `ApplyAccessibilityModifiers` calls it first and
+keeps `LabeledBy` (row F) hand-written; the reference-edge slots never lived there. The bucket's
+storage, equality and `Merge` were already generated in layer 2. Any other shape in the bucket makes
+the generator throw. `ReconcilerSource.ApplyAccessibilityFamily` follows the call, the same way
+`ApplyModifiersFamily` does, so the frozen accessibility order, the unset-arm scans and the
+write-equality check read the generated arms where they run.
+
 After layer 3, the `AGENTS.md:343` field note changes from "touches every seam" to "add a schema
 row, add the bucket property and its root shim, add the fluent overload, run
 `tools/Reactor.ModifierGen`". The contributor guide `extending-reactor-controls.md` gains a short
-"common modifiers" note at the same time, edited in its `docs/_pipeline/templates` source.
+"common modifiers" note at the same time, edited in its `docs/_pipeline/templates` source. 3e
+updates the field note's apply-arm part only (rows A–D are generated; place the slot in a
+`GeneratedHelpers` range). The full rewrite and the guide note wait for the end of layer 5, because the pool
+reset in `CleanElement` is still hand-written until then and the short recipe would leave it out.
 
 **Stop points.** Layers 0 and 1 are worth landing even if nothing after them does: layer 0 closes
 the §14 bug class, and layer 1 gives the analyzer one source and adds the behavioural selftest.
@@ -917,31 +1223,70 @@ bucket design that keeps the common case to one or two small records.
 
 ## §13 Open questions
 
-1. **Schema location.** `src/Reactor.Analyzers/Modifiers/` (owned by the strictest consumer, as
-   proposed) or a separate small `netstandard2.0` data project the analyzer references and packs.
-   The second avoids `InternalsVisibleTo` for the tool but adds a DLL to the analyzer package.
-2. **Accessibility in scope for v1?** Layer 7 is optional. Its 11 mechanical fields have the same
-   shapes as rows A and D, so it is cheap, but the spec can ship without it.
-3. **Descriptor target DPs.** Descriptors do not expose the DP a `PropEntry` writes. Exposing it
-   would let a schema test prove that no modifier targets a controlled prop (§6.1). Worth a small
-   descriptor change, or is the current invariant documented enough?
-4. **`poolReset` severity.** It stays editorial here. Whether the 18 existing `REACTOR_POOL_001`
-   rows should keep the stronger claim is open on #1193, and the schema should not decide it.
+1. **Schema location.** *Resolved.* `src/Reactor.Analyzers/Modifiers/`, owned by the strictest
+   consumer, as proposed. The alternative was a separate small `netstandard2.0` data project the
+   analyzer references and packs, which avoids `InternalsVisibleTo` for the tool but adds a DLL to
+   the analyzer package.
+2. **Accessibility in scope for v1?** *Resolved.* Layer 7 generates the 11 mechanical arms
+   (`ApplyAccessibilityPropertyModifiers`); `LabeledBy` and the reference-edge slots stay hand-written.
+3. **Descriptor target DPs.** *Resolved: skipped.* Descriptors do not expose the DP a `PropEntry`
+   writes. Exposing it would let a schema test prove that no modifier targets a controlled prop
+   (§6.1). It is not part of this spec; follow-up issue #1716 tracks the descriptor change.
+4. **`poolReset` severity.** *Resolved: `REACTOR_POOL_001` is retired.* It stayed editorial while
+   this spec was implemented. The 18 rows that kept the stronger claim now report
+   `REACTOR_MOD_002`, as #1193 and #1195 had already done for `IsHitTestVisible`, the
+   content-alignment pair and the fonts. The claim was that the pool loses a `.Set` write, and it
+   doesn't: `CleanElement` runs on pool *return*, every mount path re-runs `ApplySetters`, and
+   `Element.SettersEqual` keeps a setter-carrying element on the update path, which ends in
+   `ApplySetters` too. The one place a `.Set` write is discarded is a modifier set → unset
+   transition (the Issue950 selftest `ModifierResetOutranksASetterWrite`), which `REACTOR_MOD_002`
+   already covers. `ModifierInfo.PoolReset`, `ModifierInfo.PoolResetGate`,
+   `ModifierSlot.AnalyzerPoolResetGate` and `ModifierTable.IsPoolableTypeName` went with it, since
+   nothing else read them. The pool-reset oracles (`PoolResetExpectations`,
+   `ModifierPoolResetFixture`, `ModifierPoolResetTests`, the `CleanElementScan` checks) are
+   unchanged.
 5. **Skip vs write equality for brushes and fonts** (§6.6). Comparing by value on the apply side
-   too would remove redundant writes but adds a colour read per brush arm. Needs perf data.
-6. **Generator invocation.** A dedicated `tools/Reactor.ModifierGen`, or a `mur` subcommand next to
-   `mur --regen-api`.
-7. **Interaction with the parallel `ApplyModifiers` extraction.** Layer 0 assumes that refactor
-   lands first, or is folded into layer 0. The schema's method names for rows E–F should match
-   whatever names it picks.
-8. **Pool reset gaps.** `RequestedTheme` is not cleared on pool return today (§6.2). The matrix
-   pins it as-is. Should it get its own issue?
+   too would remove redundant writes but adds a colour read per brush arm. *Resolved: value
+   compare, except `Foreground` on a control with an interaction tracker* (§6.6). Measured with
+   `tests/perf_bench/PerfBench.BrushWrite` (4,800 TextBlocks with a fluent `.Foreground()`, every
+   update forced by a changed text or automation id) on a hosted runner, interleaved paired reps,
+   against the #1780, #1781 and #1784 fixes as the base. A probe counts `Foreground` property
+   changes per update: 4,800 (every cell) on the base in every mode, and with value compare 0 when
+   the colours are equal and 2,400 when half are.
+
+   | Mode | Updates/s, base → value compare | Δ (95% CI) |
+   |---|---|---|
+   | Equal colours, text change | 1.95 → 2.05 | +5.1% [+3.5, +6.7] |
+   | Equal colours, id change | 2.41 → 6.17 | +156% [+151, +161] |
+   | Half equal, text change | 1.91 → 1.97 | +3.2% [+1.4, +5.1] |
+   | Half equal, id change | 2.42 → 3.24 | +34.0% [+31.8, +36.3] |
+   | Different colours, text change | 1.92 → 1.93 | +0.2% [−0.9, +1.3] |
+   | Different colours, id change | 2.41 → 2.42 | +0.5% [−1.0, +2.1] |
+
+   The table is from 12 paired reps on the final, restacked code (run 47063475435: the #1791
+   head against the stack base of the #1780, #1781 and #1784 fixes on `main`), so it includes
+   every review-round fix. An earlier 16-rep run on the first version of the change (run
+   46950250021) had an A/A control, the base against a copy of itself, which stayed within ±0.6%.
+   An 8-rep run before it had shown the different-colour modes at −4% to −6%, but neither the
+   re-runs nor the cost model supports it: on the UI thread a colour compare on a changed brush
+   takes 0.14 to 0.3 µs and the brush write it precedes 1.3 µs, so the extra read is about 1 ms of
+   a 400 to 550 ms update. Reusing the skip gate's comparison to avoid the read was weighed and
+   dropped for that reason. The standard stress harness (StocksGrid, skip floor, keyed list, Flex,
+   DataGrid, 12 paired reps) was within noise on every metric in the final run.
+6. **Generator invocation.** *Resolved.* A dedicated `tools/Reactor.ModifierGen` rather than a
+   `mur` subcommand next to `mur --regen-api`.
+7. **Interaction with the parallel `ApplyModifiers` extraction.** *Resolved.* The extraction
+   landed first (#1711), and layer 0 built on the method names it picked.
+8. **Pool reset gaps.** *Resolved.* `RequestedTheme` was not cleared on pool return (§6.2). It got
+   its own issue, #1717, which added the clear.
 
 ---
 
 ## §14 Defects found while writing this spec
 
-1. **`XYFocusKeyboardNavigation` does not block the shallow skip.** It is a root field on
+1. **`XYFocusKeyboardNavigation` does not block the shallow skip.** *Fixed: `ModifiersEqualCore`
+   now compares it, with regression test
+   `ElementModifiersCoverageTests.ModifiersEqual_DistinguishesXYFocusKeyboardNavigation`.* It is a root field on
    `ElementModifiers` (`Element.cs:2413`), merged (`:2503`) and applied with a set and an unset arm
    (`Reconciler.Modifiers.cs:655-658`), but `ModifiersEqualCore` (`Element.cs:1280-1390`) never
    compares it and it is not in a bucket the record equality covers. An element whose only change

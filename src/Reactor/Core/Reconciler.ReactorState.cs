@@ -58,7 +58,7 @@ public sealed partial class Reconciler
         // Shared-control child roots with transform or opacity declarations to restore.
         internal List<(Element Parent, Element Target)>? ModifierTargets;
         // The .Ref cells the modifiers pointed at this control, whichever layer declared them: a
-        // layer that mounts no control (a keyed Memo, a ModifiedElement) isn't on the element
+        // layer that mounts no control (a keyed Memo, a flyout decorator) isn't on the element
         // chain unmount walks, so unmount clears these instead (#1659). An ElementRef, or a
         // List<ElementRef> when layers declare different refs.
         internal object? ProducerRefs;
@@ -73,9 +73,23 @@ public sealed partial class Reconciler
         internal bool MemoWrapsDecorator;
         // Nested flyout updates share their target control. Only the outermost patches its native flyout.
         internal int ActiveFlyoutUpdates;
+        // The flyout a .WithFlyout(...) modifier installed, whichever element layer declared it, so a
+        // drop or unmount releases that flyout and not one another writer put in the slot (#1753).
+        internal WinPrim.FlyoutBase? ModifierFlyout;
+        // The identity of the element layer that installed ModifierFlyout (see Reconciler.FlyoutLayer).
+        // A drop or update from any other layer on the control leaves the flyout alone.
+        internal object? ModifierFlyoutLayer;
+        // What ModifierFlyout replaced in the slot, put back when the modifier is released.
+        internal WinPrim.FlyoutBase? ModifierDisplacedFlyout;
         // Composition and animation bookkeeping, allocated by the first composition feature the
         // control uses and never replaced (see CompositionState).
         internal CompositionState? Composition;
+        // A replay can drop the opacity track and leave the previous loop playing. Keep its
+        // controller for removal, while letting new opacity writes go through.
+        internal (AnimationController Controller, bool Loops, bool ReplayedWithoutOpacity)? OpacityKeyframe;
+        // The latest .Opacity() declaration. Deferred marks a value held until release. Kept here
+        // rather than on Composition so declaring opacity doesn't allocate composition state.
+        internal (float? Value, bool Deferred) DeclaredOpacity;
         // A navigation transition's completion can still reach the control after it leaves the tree.
         internal bool PoolExcluded;
         // A connected-animation source: an excluded return still drops the element it hosted.
@@ -368,6 +382,7 @@ public sealed partial class Reconciler
             && CallSiteChangedOnSkip(oldElement, newElement))
             PublishSourceOnSkip(control, newElement);
         GestureDispatch.RefreshGestureDragStateOnSkip(control, oldElement.Modifiers, newElement.Modifiers);
+        RetargetKeyframeOwnersOnSkip(control, oldElement, newElement);
     }
 
     /// <summary>
@@ -716,17 +731,16 @@ public sealed partial class Reconciler
             state.MemoWrapsDecorator = false;
             if (state.Composition?.ImplicitClaims is not null) Animation.ImplicitAnimationSlots.ReleaseAll(fe);
         }
-        ClearPublishedSource(fe);
+        ClearDetachedProperties(fe);
     }
 
     /// <summary>
-    /// A control that leaves Reactor's ownership (pool return, recycle, detach) stops
-    /// describing the element it no longer hosts: the published <c>ReactorSource</c> goes with
-    /// the element pointer, so neither an inspector nor <c>GetSource</c>'s published-value
-    /// fallback reports stale attribution. Applies to controls without a ReactorState too.
+    /// Drops the published source and modifier ownership attached to a native control when it
+    /// leaves Reactor's ownership (pool return, recycle, detach), even without a ReactorState.
     /// </summary>
-    private static void ClearPublishedSource(FrameworkElement fe)
+    private static void ClearDetachedProperties(FrameworkElement fe)
     {
+        ForegroundModifier.ClearApplied(fe);
         if (global::Microsoft.UI.Reactor.Hosting.ReactorFeatures.DevtoolsSupported && Diagnostics.ReactorSourcePublisher.IsEnabled)
             fe.ClearValue(Diagnostics.ReactorDiagnostics.SourceProperty);
     }
@@ -771,6 +785,11 @@ public sealed partial class Reconciler
             // the host's ElementFactory aliases the same instance.
             state.ContextCapture?.Clear();
             state.ContextCapture = null;
+            // The unmount walk released it already; a control pooled without one must not hand
+            // the previous renter's flyout to the next renter's unmount (#1753).
+            state.ModifierFlyout = null;
+            state.ModifierDisplacedFlyout = null;
+            state.ModifierFlyoutLayer = null;
         }
     }
 
@@ -789,7 +808,7 @@ public sealed partial class Reconciler
     /// </summary>
     public static void DetachReactorState(FrameworkElement fe)
     {
-        ClearPublishedSource(fe);
+        ClearDetachedProperties(fe);
         if (fe.GetValue(ReactorAttached.StateProperty) is not ReactorState state)
             return;
         if (state.DecoratorElement is not null) V1Protocol.OverlayLifecycle.ForgetFlyoutOwner(fe);
@@ -804,9 +823,15 @@ public sealed partial class Reconciler
         state.ModifierTargets = null;
         state.MemoTransition = null;
         state.MemoWrapsDecorator = false;
+        state.OpacityKeyframe = null;
+        state.DeclaredOpacity = default;
+        state.ModifierFlyout = null;
+        state.ModifierDisplacedFlyout = null;
+        state.ModifierFlyoutLayer = null;
         if (state.Composition is { } composition)
         {
             if (composition.ImplicitClaims is not null) Animation.ImplicitAnimationSlots.ReleaseAll(fe);
+            composition.DeferredModifierResets &= ~AnimateProperty.Opacity;
             // A pending opacity restart holds a layout handler and its reconciler (#1669).
             CancelOpacityRestart(composition);
         }

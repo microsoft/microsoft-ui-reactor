@@ -27,9 +27,9 @@ internal sealed partial class ChartAxisProvider : AutomationPeer, IRangeValuePro
 
     protected override string GetNameCore()
     {
-        var prefix = _axis.AxisType == ChartAxisType.X ? "X axis" : "Y axis";
+        var prefix = Localization.ReactorStrings.Get(_axis.AxisType == ChartAxisType.X ? Localization.ReactorStringKeys.ChartAxisX : Localization.ReactorStringKeys.ChartAxisY);
         if (!string.IsNullOrWhiteSpace(_axis.Label))
-            return $"{prefix}: {_axis.Label}";
+            return Localization.ReactorStrings.Format(Localization.ReactorStringKeys.ChartAxisLabeled, ("axis", prefix), ("label", _axis.Label));
         return prefix;
     }
 

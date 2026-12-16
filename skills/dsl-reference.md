@@ -225,7 +225,7 @@ Required: `using Microsoft.UI.Reactor.Layout;`
 
 | Factory | Signature |
 |---------|-----------|
-| `ContentDialog(title, content, primaryButtonText?)` | `(string, Element, string)` |
+| `ContentDialog(title, content, primaryButtonText?)` | `(string, Element, string?)` |
 | `Flyout(target, flyoutContent)` | `(Element, Element)` |
 | `TeachingTip(title, subtitle?)` | `(string, string?)` |
 | `ContentFlyout(content, placement?)` | `(Element, FlyoutPlacementMode)` |
@@ -291,6 +291,13 @@ signatures.
 | `Hyperlink(text, navigateUri)` | `(string, Uri)` |
 | `Markdown(markdown)` | `string → Element` |
 | `Markdown(markdown, options)` | `(string, MarkdownOptions) → Element` |
+
+GitHub alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) render
+as styled callouts by default because `MarkdownParserFlags.DialectGitHub` includes
+`Admonitions`. Customize them with `MarkdownOptions.Admonition` (gets a `MarkdownAdmonition`
+with `Type`, `Title`, `Content`, `DefaultElement`). Titles are built-in strings
+(`ReactorStringKeys.MarkdownAlert*`), translated like other Reactor strings through
+`Reactor.resw` or `ReactorStrings.Resolver`. Clear the flag to keep plain block-quote rendering.
 
 Cross-block selection (Advanced, `Microsoft.UI.Reactor.Markdown`) needs **one**
 `MarkdownTextSelection.Scope(options, content)` around the complete message.
@@ -431,8 +438,10 @@ TextBlock("Hello").Set(tb => tb.IsTextScaleFactorEnabled = false)
 ```
 
 The lambda parameter is the real WinUI control — full IntelliSense.
-Reach for `.Set()` only when no modifier exists: it re-runs on every update,
-is never unwound, and keeps the element on the reconciler's update path.
+Reach for `.Set()` only when no modifier exists. Callbacks run during mount
+and update. Reusing an element or its setter array can still allow structural
+skipping. Removing the callback alone leaves its previous writes in place.
+A declarative modifier can still overwrite or clear the same property.
 Properties like `FontFamily`, `FontSize`, `TextWrapping`, `TextTrimming` and
 `MaxLines` all have first-class modifiers — prefer those.
 

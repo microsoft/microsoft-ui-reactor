@@ -191,7 +191,7 @@ internal sealed class TransformsMatrixRecorder(Border caseHost, Border freshHost
         if (d.Transition) e = WithTransition(e);
         if (d.Feature) e = WithFeature(e);
         if (d.Plain || _case.Wrapper != WrapperAxis.Decorator) return WithTransform(e, d.Transform, d.Second);
-        return new ModifiedElement(e, WithTransform(TextBlock(""), d.Transform, d.Second).Modifiers ?? new ElementModifiers());
+        return WithTransform(Flyout(e, TextBlock("")), d.Transform, d.Second);
     }
 
     private static Element WithTransform(Element e, TransformAxis axis, bool second)
@@ -377,10 +377,10 @@ internal sealed class TransformsMatrixRecorder(Border caseHost, Border freshHost
 
         if (_case.Feature == FeatureAxis.InteractionStates)
         {
-            Reconciler.SimulatePointerOverForTests(t, isOver: true);
+            InteractionStateApplier.SimulatePointerOverForTests(t, isOver: true);
             await Settle();
             f["active"] = await Pose(pose, step, name);
-            Reconciler.SimulatePointerOverForTests(t, isOver: false);
+            InteractionStateApplier.SimulatePointerOverForTests(t, isOver: false);
             await Settle();
             return;
         }

@@ -1,4 +1,10 @@
 
+# Commanding
+
+A `Command` bundles an action with its metadata. Define it once and use it
+across buttons, menus, toolbars, and dialogs — the metadata stays consistent
+everywhere.
+
 A Microsoft.UI.Reactor (Reactor) `Command` is the unit of "what the user can do" in a Reactor
 app. It bundles the action, its label, icon, keyboard accelerator,
 description, and enabled state into a single immutable record that you
@@ -15,12 +21,6 @@ place (toolbar + menu + keyboard), when you need async tracking with
 disable-while-running semantics, or when you're wiring a
 [dialog's primary button](dialogs-and-flyouts.md) to a real action
 rather than an inline lambda.
-
-# Commanding
-
-A `Command` bundles an action with its metadata. Define it once and use it
-across buttons, menus, toolbars, and dialogs — the metadata stays consistent
-everywhere.
 
 ## Defining a Command
 
@@ -252,6 +252,15 @@ so a bare `new SplitButtonElement(cmd.Label) { Command = cmd }` dispatches and
 disables exactly like the `SplitButton(cmd)` factory. (The `.Command()`
 modifier is the convenience for the clickable-content subset above; the typed
 property covers the split buttons too.)
+
+A control wrapped with `[GenerateReactorWrapper]` that derives from `ButtonBase`,
+such as the Toolkit `SettingsCard`, gets the same typed `Command` property and a
+`command:` factory parameter: a click runs it, the control is disabled while the
+command can't run, and `.IsEnabled(...)` follows the same rules as on `Button`.
+`[WrapCommand]` decides where the label, description and icon appear; see the
+`reactor-wrapping` skill. A hand-written descriptor gets the same behaviour from
+the public `CommandBindings` helpers (see
+[Extending Reactor controls](extending-reactor-controls.md)).
 
 One precedence rule applies when both a command and an explicit callback are
 present on the same element:
@@ -660,8 +669,13 @@ See [dialogs and flyouts](dialogs-and-flyouts.md) for the full pattern.
 
 ### Localized commands
 
-`StandardCommand` presets ship with English labels. Override per render
-using the `with { ... }` expression on the returned record:
+`StandardCommand` presets ship with English labels that your app can
+translate: a `StandardCommand.*` key in `Strings/<locale>/Reactor.resw`
+relabels that preset everywhere (see
+[Translating Reactor's Built-in Strings](localization.md#translating-reactors-built-in-strings)).
+A label is resolved when the command is created, so a memoized command needs
+the locale in its dependencies to follow a locale switch. To relabel a single
+command, use the `with { ... }` expression on the returned record:
 
 ```csharp
 class LocalizedCommandExample : Component

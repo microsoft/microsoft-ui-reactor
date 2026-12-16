@@ -1,4 +1,9 @@
 
+# Architecture Overview
+
+This page maps Reactor's runtime end-to-end so the rest of the
+Under-the-hood track has a shared diagram to point at.
+
 Microsoft.UI.Reactor (Reactor) is a declarative shell over WinUI. You write a `Component` whose
 `Render()` method returns an immutable tree of element records — value
 types that describe what you want on screen, not the WinUI controls that
@@ -14,14 +19,10 @@ reading this page as "Reactor wraps XAML" — the element tree is not a
 shadow XAML graph, it is a new authoring surface that happens to
 materialize WinUI.
 
-# Architecture Overview
-
-This page maps Reactor's runtime end-to-end so the rest of the
-Under-the-hood track has a shared diagram to point at. Read it once,
-then jump to the section you care about: [Reactivity
-Model](reactivity-model.md), [Reconciliation](reconciliation.md),
-[Hooks Internals](hooks-internals.md), or
-[Effects Scheduling](effects-scheduling.md).
+Read it once, then jump to the section you care about: [Reactivity
+Model](reactivity-model.md), [Reconciliation](reconciliation.md), [Hooks
+Internals](hooks-internals.md), or [Effects
+Scheduling](effects-scheduling.md).
 
 ## The render loop
 
@@ -373,9 +374,9 @@ each have their own `Reconciler.<Topic>.cs` partial (`Modifiers`, `Unmount`,
 `Keyframes`, `Transitions`, `ReactorState`, …), while `Reconciler.cs` keeps the
 orchestration. Helpers that need none of the reconciler's private state
 (`ThemeBindingApplier`, `AccessibilityApplier`, `ModifierEvents`,
-`ReferenceEdgeWiring`, `GestureDispatch`, `DragDropDispatch`) are separate
-`internal static` classes. There is one reconciler instance per host; component
-recursion shares the dispatch.
+`ReferenceEdgeWiring`, `GestureDispatch`, `DragDropDispatch`,
+`InteractionStateApplier`) are separate `internal static` classes. There is
+one reconciler instance per host; component recursion shares the dispatch.
 
 ## Hooks — slot table per RenderContext
 
@@ -501,8 +502,9 @@ or diagnostics.
 implementation in `Reconciler.cs` itself — the dispatch lives there,
 the handlers live in `Reconciler.Mount.cs`. Same for Update, and for
 modifiers, unmount and animations, which each have their own
-`Reconciler.<Topic>.cs`. Events, gestures and drag-drop live in
-`ModifierEvents.cs`, `GestureDispatch.cs` and `DragDropDispatch.cs`.
+`Reconciler.<Topic>.cs`. Events, gestures, drag-drop and interaction states
+live in `ModifierEvents.cs`, `GestureDispatch.cs`, `DragDropDispatch.cs` and
+`InteractionStateApplier.cs`.
 
 **The element pool is opt-in by type.** If a custom control needs
 pooling, the type must be in `ElementPool.PoolableTypes` and survive a
@@ -514,7 +516,7 @@ the current set.
 
 ## Next Steps
 
-- **[Reactor vs XAML](reactor-vs-xaml.md)** — Same diagram, but mapped onto the XAML concepts you already know.
+- **[Coming from XAML](xaml-developers.md)** — The XAML concepts you already know, mapped onto Reactor.
 - **[Reactivity Model](reactivity-model.md)** — Zooms into the state-setter → re-render arrow.
 - **[Reconciliation](reconciliation.md)** — Zooms into the diff box.
 - **[Hooks Internals](hooks-internals.md)** — Zooms into the slot table.

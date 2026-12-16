@@ -19,7 +19,9 @@
 //   6. The Windows App SDK `dotnet new` template pack is registered, which is
 //      what provides `dotnet new reactor` (always runs — does not depend on
 //      the repo checkout being found)
-//   7. Claude plugin at ~/.claude/plugins/reactor (informational only; not
+//   7. The Copilot runtime `mur loc translate` will use (warn-only — release
+//      builds of mur don't bundle it, and it falls back to an installed CLI)
+//   8. Claude plugin at ~/.claude/plugins/reactor (informational only; not
 //      every developer uses Claude Code)
 
 using System.Diagnostics;
@@ -176,7 +178,22 @@ public static class DoctorCommand
             }
         }
 
-        // 5. Claude plugin (informational only — many devs don't use it)
+        // 5. Copilot runtime for `mur loc translate`. Release builds of mur (and ones built
+        //    offline) have none bundled, and only that command needs one — so this is a
+        //    warning, never a failure (issue #1133).
+        var (runtimeOk, runtimeDetail) = TranslateRuntimeCheck(
+            Loc.CopilotRuntimeLocator.Resolve(), Loc.CopilotRuntimeLocator.ExpectedVersion);
+        if (runtimeOk)
+        {
+            Pass("loc translate runtime", runtimeDetail);
+        }
+        else
+        {
+            Warn("loc translate runtime", runtimeDetail);
+            warnings++;
+        }
+
+        // 6. Claude plugin (informational only — many devs don't use it)
         var claudePluginDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             ".claude", "plugins", "reactor");
@@ -206,6 +223,22 @@ public static class DoctorCommand
         }
         Console.WriteLine($"  All checks passed. You're ready to `dotnet new {WinAppSdkTemplates.BlankShortName} -n MyApp`.");
         return 0;
+    }
+
+    /// <summary>The <c>loc translate runtime</c> line: PASS with where the runtime comes from, or WARN with a fix.</summary>
+    internal static (bool Ok, string Detail) TranslateRuntimeCheck(Loc.CopilotRuntimeResolution runtime, string? expectedVersion)
+    {
+        var variable = Loc.CopilotRuntimeLocator.EnvironmentVariable;
+        if (runtime.Source == Loc.CopilotRuntimeSource.Missing)
+        {
+            return (false, runtime.Problem is not null
+                ? $"{runtime.Problem} `mur loc translate` will not run; set it to the full path of a copilot.exe, or unset it."
+                : "no Copilot runtime bundled with mur and no Copilot CLI installed, so `mur loc translate` will not run. " +
+                  $"Install one with `winget install GitHub.Copilot`, or set {variable} to the full path of a copilot.exe.");
+        }
+        return (true, runtime.Source == Loc.CopilotRuntimeSource.Bundled || expectedVersion is null
+            ? runtime.Describe()
+            : $"{runtime.Describe()}; this mur was built for Copilot runtime {expectedVersion}");
     }
 
     // -----------------------------------------------------------------------

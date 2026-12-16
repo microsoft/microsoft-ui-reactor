@@ -1,4 +1,9 @@
 
+# Modifier System
+
+This page is the runtime view of the same fluent chain that Styling
+introduces from the surface.
+
 A modifier in Microsoft.UI.Reactor (Reactor) is not an operation — it is a value-bearing
 function `T -> T` that returns a new [`Element`](components.md) record
 with its `Modifiers` slot replaced. `.Bold().Margin(8).Background(Theme.Accent)`
@@ -17,12 +22,9 @@ expecting `.Padding().Background()` to paint differently than
 `.Background().Padding()`; in Reactor it doesn't, because both end up
 in the same merged `Padding` / `Background` slots.
 
-# Modifier System
-
-This page is the runtime view of the same fluent chain
-[Styling](styling.md) introduces from the surface. Both ride on top of
-`ElementExtensions` in `src/Reactor/Elements/`; the difference is which
-half of the call you care about — the API or the fold.
+[Styling](styling.md) covers the API. Both ride on top of
+`ElementExtensions` in `src/Reactor/Elements/`; the difference is which half
+of the call you care about — the API or the fold.
 
 ## Modifiers are flat records, not nested wrappers
 
@@ -145,6 +147,22 @@ style. Render a themed `Button` with `.Padding(24)` and then without
 > reset the whole control. Restoring that value respects the configuration's
 > selected property flags; an explicit ambient `WithAnimation` scope still takes
 > precedence.
+
+### Modifiers on a shared target
+
+A flyout decorator or keyed `Memo` puts its own modifiers on the control of the
+element it wraps, so both layers can declare the same property. The wrapper's
+value wins, at mount and on every update: in
+`Flyout(TextBlock(t).Width(100), menu).Width(50)` the width stays 50 when only
+the inner `Width` changes, and dropping the wrapper's `.Width(50)` brings back
+100. Within a composite family the result matches mount too: a wrapper's `.Margin()`
+replaces the target's `.MarginInlineStart()`, and a wrapper's `.MarginInlineStart(8)` lays
+its edge over the target's `.Margin(2)` (`8,2,2,2`). The same goes for `Padding` and
+`.BorderThickness()` with `.BorderInlineStart()`.
+Handlers, gestures, lifecycle callbacks, `.Ref()`, reference edges, and
+`.WithToolTip()`, `.WithFlyout()` and `.WithContextFlyout()` content apply on
+every layer. A text `.ToolTip()` follows the wrapper-wins rule, but mixing it
+with `.WithToolTip()` across layers isn't resolved.
 
 Reference modifiers are the exception to "just write this value" in the
 implementation, but not in the authoring model. `.Ref(cell)` binds the

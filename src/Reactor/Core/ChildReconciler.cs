@@ -373,7 +373,8 @@ internal static class ChildReconciler
                         || Reconciler.IsFlyoutDecorator(newEl)
                         || GestureDispatch.HasGestureOrDragSlots(newEl.Modifiers)
                         || GestureDispatch.HasGestureOrDragSlots(oldEl.Modifiers)
-                        || Reconciler.CallSiteChangedOnSkip(oldEl, newEl))
+                        || Reconciler.CallSiteChangedOnSkip(oldEl, newEl)
+                        || Reconciler.KeyframesRebuiltOnSkip(oldEl, newEl))
                     && (existingControl ??= children.Get(i)) is FrameworkElement fe)
                 {
                     reconciler.RefreshSkippedChildState(fe, oldEl, newEl);
@@ -390,7 +391,7 @@ internal static class ChildReconciler
             {
                 // Child type changed at runtime — replace in place
                 if (!unmountedByUpdate) reconciler.UnmountChild(existingControl);
-                children.Replace(i, replacement);
+                children.ReplaceUnmounted(i, existingControl, replacement);
             }
             return false;
         }
@@ -660,7 +661,8 @@ internal static class ChildReconciler
                         || Reconciler.IsFlyoutDecorator(newEl)
                         || GestureDispatch.HasGestureOrDragSlots(newEl.Modifiers)
                         || GestureDispatch.HasGestureOrDragSlots(oldEl.Modifiers)
-                        || Reconciler.CallSiteChangedOnSkip(oldEl, newEl))
+                        || Reconciler.CallSiteChangedOnSkip(oldEl, newEl)
+                        || Reconciler.KeyframesRebuiltOnSkip(oldEl, newEl))
                     && map.At(prefixLen) < childCount
                     && (existingControl ??= map.ControlAt(prefixLen)) is FrameworkElement fe)
                 {
@@ -679,7 +681,7 @@ internal static class ChildReconciler
                 if (replacement is not null)
                 {
                     if (!unmountedByUpdate) reconciler.UnmountChild(existingControl);
-                    children.Replace(panelIdx, replacement);
+                    children.ReplaceUnmounted(panelIdx, existingControl, replacement);
                 }
             }
             prefixLen++;
@@ -714,7 +716,8 @@ internal static class ChildReconciler
                         || Reconciler.IsFlyoutDecorator(newEl)
                         || GestureDispatch.HasGestureOrDragSlots(newEl.Modifiers)
                         || GestureDispatch.HasGestureOrDragSlots(oldEl.Modifiers)
-                        || Reconciler.CallSiteChangedOnSkip(oldEl, newEl))
+                        || Reconciler.CallSiteChangedOnSkip(oldEl, newEl)
+                        || Reconciler.KeyframesRebuiltOnSkip(oldEl, newEl))
                     && map.At(oldIdx) >= 0
                     && map.At(oldIdx) < childCount
                     && (existingControl ??= map.ControlAt(oldIdx)) is FrameworkElement fe)
@@ -733,7 +736,7 @@ internal static class ChildReconciler
                 if (replacement is not null)
                 {
                     if (!unmountedByUpdate) reconciler.UnmountChild(existingControl);
-                    children.Replace(panelIdx, replacement);
+                    children.ReplaceUnmounted(panelIdx, existingControl, replacement);
                 }
             }
             suffixLen++;
@@ -1135,7 +1138,7 @@ internal static class ChildReconciler
             if (replacement is not null)
             {
                 if (!unmountedByUpdate) _reconciler.UnmountChild(existing);
-                _children.Replace(panelIdx, replacement);
+                _children.ReplaceUnmounted(panelIdx, existing, replacement);
             }
         }
     }

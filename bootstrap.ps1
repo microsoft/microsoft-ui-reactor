@@ -59,10 +59,12 @@
     CopilotCliBinaryPath at a pre-downloaded binary.
 
 .PARAMETER NuGetConfig
-    Use an explicit NuGet.Config for bootstrap restores. When omitted, bootstrap
-    uses a packagefeedproxy.microsoft.io source already present in the user's
-    NuGet.Config if it is reachable; otherwise the repo's public config remains
-    in effect.
+    Use an explicit NuGet.Config for bootstrap restores and the Windows App SDK
+    template install. When omitted, bootstrap uses a packagefeedproxy.microsoft.io
+    source already present in the user's NuGet.Config if it is reachable;
+    otherwise the repo's public config remains in effect. With either feed, the
+    template install runs from a temporary folder outside the repo, which holds a
+    copy of this config and is deleted afterwards.
 
 .PARAMETER WinAppSdkTemplatesVersion
     Pin the Windows App SDK template pack to an explicit version, passed through
@@ -538,6 +540,20 @@ Invoke-ReactorWithRestoreEnvironment `
 if ($cliPackExit -ne 0) { Fail 'dotnet pack failed for Reactor.Cli' }
 Write-Ok "Packed Microsoft.UI.Reactor.Cli -> $feed"
 
+# When the Copilot runtime download fails, the pack still succeeds with warning
+# REACTORCLI001 (issue #1133). Say so here, where it can't scroll past unnoticed.
+$cliPackage = Join-Path $feed "Microsoft.UI.Reactor.Cli.$cliLocalVersion.nupkg"
+if (Test-Path -LiteralPath $cliPackage) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($cliPackage)
+    try { $hasRuntime = [bool]($zip.Entries.FullName -match '/runtimes/[^/]+/native/copilot\.exe$') } finally { $zip.Dispose() }
+    if (-not $hasRuntime) {
+        Write-Host '    [warn] mur was packed without the Copilot runtime (see REACTORCLI001 above).' -ForegroundColor Yellow
+        Write-Host '           `mur loc translate` will use COPILOT_CLI_PATH or an installed Copilot CLI' -ForegroundColor Yellow
+        Write-Host '           (winget install GitHub.Copilot); rerun bootstrap with network access to bundle it.' -ForegroundColor Yellow
+    }
+}
+
 # ---------------------------------------------------------------------------
 # 3. Install / update the global tool
 # ---------------------------------------------------------------------------
@@ -725,9 +741,21 @@ if ($SkipTemplates) {
         # Invoke the resolved path, not a bare `winapp`: Get-WinAppCliPath also
         # accepts the app-execution alias, which exists on disk without always
         # being resolvable through this process's PATH.
-        Write-Dbg "$winAppExe $($winAppNewArgs -join ' ')"
-        & $winAppExe @winAppNewArgs | Out-Null
-        $templatesExit = $LASTEXITCODE
+        #
+        # `dotnet new install` (run by winapp) reads NuGet config from its working
+        # directory, so from the repo root it would use the repo nuget.config and
+        # ignore the selected feed (issue #1508). With a selected feed, run it from
+        # a folder outside the repo whose nuget.config names that feed.
+        Invoke-ReactorInTemplateInstallDirectory `
+            -NuGetConfig $effectiveNuGetConfig `
+            -NuGetSource $effectiveNuGetSource `
+            -SourceKey $(if ($nugetSelection) { $nugetSelection.SourceKey } else { $null }) `
+            -GlobalJson (Join-Path $repoRoot 'global.json') `
+            -ExitCode ([ref]$templatesExit) `
+            -Action {
+            Write-Dbg "$winAppExe $($winAppNewArgs -join ' ') (in $((Get-Location).Path))"
+            & $winAppExe @winAppNewArgs | Out-Null
+        }
     }
     # Exit 2 is bootstrap's own "winapp unavailable" marker above. Treat it the
     # same way as an installed-but-unusable pack: not an install failure, because

@@ -262,12 +262,7 @@ public static class DockLayoutSerializer
     {
         Title = leaf.Title,
         Key   = leaf.Key?.ToString(),
-        Role  = leaf switch
-        {
-            ToolWindow => "toolWindow",
-            Document   => "document",
-            _          => "dockableContent",
-        },
+        Role  = leaf is ToolWindow ? "toolWindow" : "document",
         State = leaf.PersistenceState,
         // Only emit overrides when they diverge from the role default. Keep
         // the file small + the round-trip clean.
@@ -311,23 +306,14 @@ public static class DockLayoutSerializer
     // role default. Avoids redundant fields in the JSON.
     private static bool? ShouldEmitCanClose(DockableContent leaf)
     {
-        bool roleDefault = leaf switch
-        {
-            Document   => true,    // documents close by default
-            ToolWindow => false,   // tool windows hide by default
-            _          => false,   // P1 base default
-        };
+        // Documents close by default; tool windows hide by default.
+        bool roleDefault = leaf is not ToolWindow;
         return leaf.CanClose == roleDefault ? null : leaf.CanClose;
     }
 
     private static bool? ShouldEmitCanPin(DockableContent leaf)
     {
-        bool roleDefault = leaf switch
-        {
-            Document   => false,
-            ToolWindow => true,
-            _          => false,
-        };
+        bool roleDefault = leaf is ToolWindow;
         return leaf.CanPin == roleDefault ? null : leaf.CanPin;
     }
 
@@ -401,32 +387,27 @@ public static class DockLayoutSerializer
     private static DockableContent ConvertPaneBackAsLeaf(DockLayoutPane pane) =>
         pane.Role switch
         {
-            "document" => new Document
-            {
-                Title = pane.Title,
-                Key = pane.Key,
-                CanClose = pane.CanClose ?? true,
-                CanPin   = pane.CanPin   ?? false,
-                CanFloat = pane.CanFloat ?? true,
-                CanMove  = pane.CanMove  ?? true,
-                CanDockAsToolWindow = pane.CanDockAsToolWindow ?? false,
-                PersistenceState = pane.State,
-                Width = pane.Width, Height = pane.Height,
-            },
+            "document" => ConvertPaneBackAsDocument(pane, canCloseDefault: true),
             "toolWindow" => ConvertPaneBackAsToolWindow(pane),
-            _ => new DockableContent(
-                Title: pane.Title,
-                Key: pane.Key,
-                CanClose: pane.CanClose ?? false,
-                CanPin: pane.CanPin ?? false,
-                Width: pane.Width,
-                Height: pane.Height,
-                PersistenceState: pane.State)
-            {
-                CanFloat = pane.CanFloat ?? true,
-                CanMove  = pane.CanMove  ?? true,
-            },
+            // "dockableContent" is the role older files wrote for the
+            // retired plain-pane shape (#1819). It loads as a Document
+            // that keeps that shape's not-closable default; an unknown
+            // (newer) role loads the same way rather than failing.
+            _ => ConvertPaneBackAsDocument(pane, canCloseDefault: false),
         };
+
+    private static Document ConvertPaneBackAsDocument(DockLayoutPane pane, bool canCloseDefault) => new()
+    {
+        Title = pane.Title,
+        Key = pane.Key,
+        CanClose = pane.CanClose ?? canCloseDefault,
+        CanPin   = pane.CanPin   ?? false,
+        CanFloat = pane.CanFloat ?? true,
+        CanMove  = pane.CanMove  ?? true,
+        CanDockAsToolWindow = pane.CanDockAsToolWindow ?? false,
+        PersistenceState = pane.State,
+        Width = pane.Width, Height = pane.Height,
+    };
 
     private static ToolWindow ConvertPaneBackAsToolWindow(DockLayoutPane pane) => new()
     {

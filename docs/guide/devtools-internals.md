@@ -1,4 +1,10 @@
 
+# DevTools Internals
+
+This page covers the internals of Reactor's devtools — the MCP server that
+external agents talk to, the in-app dev menu, the runtime overlays, and the
+gate that keeps the whole subsystem out of retail.
+
 The Microsoft.UI.Reactor (Reactor) devtools surface is two subsystems that share a single
 gate. The MCP server speaks JSON-RPC over either HTTP loopback or
 stdio, exposing a fixed inventory of tools (`tools/list`, `tools/call`)
@@ -15,13 +21,8 @@ factory and contributes nothing visual, but the code path still
 allocates whatever the surrounding component constructed to pass to
 it. Gate the construction, not just the rendering.
 
-# DevTools Internals
-
-This page covers the internals of Reactor's devtools — the MCP server
-that external agents talk to, the in-app dev menu, the runtime
-overlays, and the gate that keeps the whole subsystem out of retail.
-[Dev Tooling](dev-tooling.md) is the user-facing companion; this is
-the internals view.
+[Dev Tooling](dev-tooling.md) is the user-facing companion; this is the
+internals view.
 
 ## The MCP loop
 
@@ -95,7 +96,7 @@ internal sealed class McpCliClient : IDisposable
     {
         _endpoint = endpoint;
         _token = token;
-        _http = new HttpClient { Timeout = timeout ?? TimeSpan.FromSeconds(30) };
+        _http = LoopbackHttpClient.Create(timeout ?? TimeSpan.FromSeconds(30));
         if (!string.IsNullOrEmpty(token))
         {
             _http.DefaultRequestHeaders.Authorization =
@@ -122,20 +123,18 @@ running as other users can't.
 The lockfile under `%TEMP%/reactor-devtools/<hash>.json` carries the
 endpoint URL, the per-launch bearer token, the pid (for liveness
 probing), the build tag, the transport (`http` or `stdio`), and the
-project path. The path hash is a truncated SHA-256 of the
-canonicalized `.csproj` path — `C:\foo\bar.csproj` and
-`c:/foo/bar.csproj` collide deliberately, so re-launching the same
-project from a different shell finds the existing session rather
-than starting a second one. The `mur devtools` supervisor
-checks for a live lockfile before binding a new port; if one exists
-and the process is still alive, the second invocation exits with the
-running session's information instead of starting a new server.
+project identifier. The path hash is a truncated SHA-256 of that identifier
+after path normalization. `mur devtools` passes the full `.csproj` path,
+and standard IDE previews fall back to the entry assembly path. A second
+launch that resolves to a live lockfile reports the existing endpoint and
+PID, exits with code `3`, and preserves the first session's lockfile.
+The check runs before the MCP listener and the preview capture server start.
 
-A lockfile is *stale* when the recorded pid doesn't match a running
-process. The CLI deletes stale lockfiles on read; the running server
-doesn't proactively re-write its lockfile, but it also doesn't need
-to — the file's `pid` field is the only check that matters, and the
-pid doesn't change for the life of the session.
+An HTTP lockfile is live when its PID belongs to a running process and
+`GET /mcp` returns the expected schema tag. The probe sends the
+lockfile's token as `Authorization: Bearer <token>`. The application
+uses PID liveness alone for stdio sessions. A failed check marks the
+lockfile as stale so startup can clear it and continue.
 
 ## Tool dispatch — the UI-thread hop
 

@@ -60,7 +60,7 @@ public static partial class ElementExtensions
         el.Margin(new Thickness(left, top, right, bottom));
 
     // The struct overload exists so a `.Set(fe => fe.Margin = someThickness)` — the exact
-    // shape REACTOR_POOL_001 flags — is a lift-and-shift rather than a rewrite: the value
+    // shape REACTOR_MOD_002 flags — is a lift-and-shift rather than a rewrite: the value
     // moves across untouched, with no need to decompose it into four doubles or re-type
     // the local holding it. Mirrors the BorderThickness(Thickness) overload below. The
     // double overloads stay the ergonomic default.
@@ -222,11 +222,6 @@ public static partial class ElementExtensions
         WithLayout(el, el.Modifiers?.Layout is { } layout
             ? layout with { IsVisible = isVisible }
             : new LayoutModifiers { IsVisible = isVisible });
-
-    /// <inheritdoc cref="IsVisible{T}(T, bool)"/>
-    [Obsolete("Use IsVisible() — aligns with WinUI boolean modifier naming (see #268).")]
-    public static T Visible<T>(this T el, bool isVisible) where T : Element =>
-        el.IsVisible(isVisible);
 
     public static T Opacity<T>(this T el, double opacity) where T : Element =>
         ModifyVisual(el, new VisualModifiers { Opacity = opacity });
@@ -864,11 +859,6 @@ public static partial class ElementExtensions
     public static TextBlockElement IsTextSelectionEnabled(this TextBlockElement el, bool enabled = true) =>
         el with { IsTextSelectionEnabled = enabled };
 
-    /// <inheritdoc cref="IsTextSelectionEnabled"/>
-    [Obsolete("Use IsTextSelectionEnabled() — aligns with WinUI naming (see #268).")]
-    public static TextBlockElement Selectable(this TextBlockElement el, bool selectable = true) =>
-        el.IsTextSelectionEnabled(selectable);
-
     public static TextBlockElement FontFamily(this TextBlockElement el, string family) =>
         el with { FontFamily = WinRTCache.GetFontFamily(family) };
 
@@ -1144,11 +1134,6 @@ public static partial class ElementExtensions
     public static TextBoxElement IsReadOnly(this TextBoxElement el, bool readOnly = true) =>
         el with { IsReadOnly = readOnly };
 
-    /// <inheritdoc cref="IsReadOnly(TextBoxElement, bool)"/>
-    [Obsolete("Use IsReadOnly() — aligns with WinUI naming (see #268).")]
-    public static TextBoxElement ReadOnly(this TextBoxElement el, bool readOnly = true) =>
-        el.IsReadOnly(readOnly);
-
     public static TextBoxElement AcceptsReturn(this TextBoxElement el, bool accepts = true) =>
         el with { AcceptsReturn = accepts };
 
@@ -1262,11 +1247,6 @@ public static partial class ElementExtensions
     public static T IsEnabled<T>(this T el, bool enabled = true) where T : Element =>
         Modify(el, new ElementModifiers { IsEnabled = enabled });
 
-    /// <inheritdoc cref="IsEnabled{T}(T, bool)"/>
-    [Obsolete("Use IsEnabled(false) — aligns with WinUI naming (see #268).")]
-    public static T Disabled<T>(this T el, bool disabled = true) where T : Element =>
-        el.IsEnabled(!disabled);
-
     /// <summary>
     /// Keeps the button keyboard-focusable while presenting it as disabled
     /// (visually dimmed, click suppressed). Use for submit buttons gated on
@@ -1280,11 +1260,6 @@ public static partial class ElementExtensions
     /// </summary>
     public static ButtonElement IsDisabledFocusable(this ButtonElement el, bool disabled = true) =>
         el with { IsDisabledFocusable = disabled };
-
-    /// <inheritdoc cref="IsDisabledFocusable"/>
-    [Obsolete("Use IsDisabledFocusable() — aligns with WinUI naming (see #268).")]
-    public static ButtonElement DisabledFocusable(this ButtonElement el, bool disabled = true) =>
-        el.IsDisabledFocusable(disabled);
 
     // ── Command binding (.Command) — issue #133 ────────────────────
     //
@@ -1404,7 +1379,7 @@ public static partial class ElementExtensions
 
     /// <summary>
     /// Sets the foreground from a WinUI theme resource on <see cref="WinUI.Control"/>,
-    /// <see cref="WinUI.TextBlock"/>, or <see cref="WinUI.RichTextBlock"/>.
+    /// <see cref="WinUI.TextBlock"/>, <see cref="WinUI.RichTextBlock"/>, or <see cref="WinUI.IconElement"/>.
     /// WinUI updates the brush when the element's effective theme changes.
     /// For example, <c>RichTextBlock("Hello").Foreground(Theme.PrimaryText)</c>.
     /// </summary>
@@ -1564,11 +1539,6 @@ public static partial class ElementExtensions
     /// <summary>Sets whether the ComboBox is editable.</summary>
     public static ComboBoxElement IsEditable(this ComboBoxElement el, bool editable = true) =>
         el with { IsEditable = editable };
-
-    /// <inheritdoc cref="IsEditable"/>
-    [Obsolete("Use IsEditable() — aligns with WinUI naming (see #268).")]
-    public static ComboBoxElement Editable(this ComboBoxElement el, bool editable = true) =>
-        el.IsEditable(editable);
 
     public static ComboBoxElement Header(this ComboBoxElement el, string header) =>
         el with { Header = header };
@@ -1805,10 +1775,6 @@ public static partial class ElementExtensions
     public static ColorPickerElement ValueRange(this ColorPickerElement el, int minValue, int maxValue) =>
         el with { MinValue = minValue, MaxValue = maxValue };
 
-    /// <inheritdoc cref="IsReadOnly(RatingControlElement, bool)"/>
-    [Obsolete("Use IsReadOnly() — aligns with WinUI naming (see #268).")]
-    public static RatingControlElement ReadOnly(this RatingControlElement el, bool readOnly = true) =>
-        el.IsReadOnly(readOnly);
     // ── InfoBar sugar ───────────────────────────────────────────────
 
     public static InfoBarElement Severity(this InfoBarElement el, InfoBarSeverity severity) =>
@@ -1965,10 +1931,6 @@ public static partial class ElementExtensions
             ColumnSpan: existing?.ColumnSpan ?? 1));
     }
 
-    /// <inheritdoc cref="IsClosable"/>
-    [Obsolete("Use IsClosable() — aligns with WinUI naming (see #268).")]
-    public static InfoBarElement Closable(this InfoBarElement el, bool closable = true) =>
-        el.IsClosable(closable);
     // ── NavigationView sugar ────────────────────────────────────────
 
     public static NavigationViewElement PaneDisplayMode(this NavigationViewElement el, NavigationViewPaneDisplayMode mode) =>
@@ -2288,11 +2250,6 @@ public static partial class ElementExtensions
     public static ProgressRingElement IsActive(this ProgressRingElement el, bool active = true) =>
         el with { IsActive = active };
 
-    /// <inheritdoc cref="IsActive"/>
-    [Obsolete("Use IsActive() — aligns with WinUI naming (see #268).")]
-    public static ProgressRingElement Active(this ProgressRingElement el, bool active = true) =>
-        el.IsActive(active);
-
     // ── PersonPicture sugar ─────────────────────────────────────────
 
     public static PersonPictureElement DisplayName(this PersonPictureElement el, string name) =>
@@ -2368,15 +2325,6 @@ public static partial class ElementExtensions
     public static TabViewElement FillContentArea(this TabViewElement el, bool fill = true) =>
         el with { FillContentArea = fill };
 
-    /// <inheritdoc cref="IsAddTabButtonVisible"/>
-    [Obsolete("Use IsAddTabButtonVisible() — aligns with WinUI naming (see #268).")]
-    public static TabViewElement IsAddButtonVisible(this TabViewElement el, bool visible = true) =>
-        el.IsAddTabButtonVisible(visible);
-
-    /// <inheritdoc cref="IsAddTabButtonVisible"/>
-    [Obsolete("Use IsAddTabButtonVisible() — aligns with WinUI naming (see #268).")]
-    public static TabViewElement ShowAddButton(this TabViewElement el, bool visible = true) =>
-        el.IsAddTabButtonVisible(visible);
     // ── Key ─────────────────────────────────────────────────────────
 
     /// <summary>
@@ -2700,6 +2648,9 @@ public static partial class ElementExtensions
     public static TemplatedFlipViewElement<T> Set<T>(this TemplatedFlipViewElement<T> el, Action<WinUI.FlipView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
+    public static TemplatedTreeViewElement<T> Set<T>(this TemplatedTreeViewElement<T> el, Action<WinUI.TreeView> configure) =>
+        el with { Setters = [.. el.Setters, configure] };
+
     // ── Shape convenience modifiers ─────────────────────────────────
 
     public static RectangleElement Fill(this RectangleElement el, Brush brush) =>
@@ -2728,11 +2679,6 @@ public static partial class ElementExtensions
     /// <summary>Sets whether the Popup closes on outside interaction.</summary>
     public static PopupElement IsLightDismissEnabled(this PopupElement el, bool enabled = true) =>
         el with { IsLightDismissEnabled = enabled };
-
-    /// <inheritdoc cref="IsLightDismissEnabled"/>
-    [Obsolete("Use IsLightDismissEnabled() — aligns with WinUI naming (see #268).")]
-    public static PopupElement LightDismiss(this PopupElement el, bool enabled = true) =>
-        el.IsLightDismissEnabled(enabled);
 
     public static PopupElement Offset(this PopupElement el, double horizontal, double vertical) =>
         el with { HorizontalOffset = horizontal, VerticalOffset = vertical };
@@ -3116,16 +3062,6 @@ public static partial class ElementExtensions
     /// </summary>
     public static T OnAccessKeyDisplayRequested<T>(this T el, Action<UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnAccessKeyDisplayRequested = handler });
-
-    /// <inheritdoc cref="OnAccessKeyDisplayRequested{T}(T, Action)"/>
-    [Obsolete("Use OnAccessKeyDisplayRequested. See #260.")]
-    public static T AccessKeyDisplayRequested<T>(this T el, Action handler) where T : Element =>
-        OnAccessKeyDisplayRequested(el, handler);
-
-    /// <inheritdoc cref="OnAccessKeyDisplayRequested{T}(T, Action{UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs})"/>
-    [Obsolete("Use OnAccessKeyDisplayRequested. See #260.")]
-    public static T AccessKeyDisplayRequested<T>(this T el, Action<UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs> handler) where T : Element =>
-        OnAccessKeyDisplayRequested(el, handler);
 
     /// <summary>
     /// Binds this element to an imperative <see cref="Microsoft.UI.Reactor.Input.ElementRef"/>.

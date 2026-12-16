@@ -51,7 +51,7 @@ CommandBarFlyout(Element target, AppBarItemBase[] primaryCommands = null, AppBar
 CommandHost(Command[] commands, Element child) → CommandHostElement
 Component<T, TProps>(TProps props) → ComponentElement<TProps>
 Component<T>() → ComponentElement
-ContentDialog(string title, Element content, string primaryButtonText = "OK") → ContentDialogElement
+ContentDialog(string title, Element content, string primaryButtonText = null) → ContentDialogElement
 ContentFlyout(Element content, FlyoutPlacementMode placement = FlyoutPlacementMode.Auto) → ContentFlyoutElement
 DatePicker(Optional<DateTimeOffset> date = default, Action<DateTimeOffset> onDateChanged = null) → DatePickerElement
 DevtoolsMenu(Func<IEnumerable<MenuFlyoutItemBase>> items = null, string glyph = "⚡", string toolTip = "Devtools", string automationId = null) → Element
@@ -803,6 +803,7 @@ TemplatedListViewElement<T>.SelectionChanged<T>(Action<IReadOnlyList<T>> handler
 TemplatedListViewElement<T>.Set<T>(Action<ListView> configure) → TemplatedListViewElement<T>
 TemplatedTreeViewElement<T>.Expanding<T>(Action<T> handler) → TemplatedTreeViewElement<T>
 TemplatedTreeViewElement<T>.ItemInvoked<T>(Action<T> handler) → TemplatedTreeViewElement<T>
+TemplatedTreeViewElement<T>.Set<T>(Action<TreeView> configure) → TemplatedTreeViewElement<T>
 TextBlockElement.Bold() → TextBlockElement
 TextBlockElement.CharacterSpacing(int spacing) → TextBlockElement
 TextBlockElement.FontFamily(FontFamily family) → TextBlockElement
@@ -1038,7 +1039,6 @@ PersistedScope { Window, Application }
 RenderErrorSource { RootRender, ComponentRender, Reconcile, Effects, Cleanup }
 TemplatedControlKind { ListView, GridView, FlipView }
 V1UnmountDisposition { CollectSelf, ContinueDefaultTraversal, SkipPool }
-BlockStatus { Loading, Loaded, Failed }
 DataSourceCapabilities { None, ServerSort, ServerFilter, ServerSearch, ServerCount, ServerSelect, Mutate, Refresh }
 FilterOperator { Equals, NotEquals, Contains, StartsWith, EndsWith, GreaterThan, GreaterThanOrEqual, LessThan, LessThanOrEqual, Between, In, IsNull, IsNotNull }
 PinPosition { None, Left, Right }
@@ -1459,19 +1459,6 @@ Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
 
-### record CacheBlock<T>
-new(int BlockIndex, IReadOnlyList<T> Items, BlockStatus Status, string Error = null)
-BlockStatus Status { get; init; }
-IReadOnlyList<T> Items { get; init; }
-int BlockIndex { get; init; }
-string Error { get; init; }
-Deconstruct(ref int BlockIndex, ref IReadOnlyList<T> Items, ref BlockStatus Status, ref string Error) → void
-Equals(CacheBlock<T> other) → bool
-Equals(object obj) → bool
-GetHashCode() → int
-LoadingBlock(int index) → CacheBlock<T>
-ToString() → string
-
 ### class CacheDiagnosticEvent
 new(object route)
 object Route { get; }
@@ -1723,6 +1710,11 @@ Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
 
+### static class CommandBindings
+ControlDescriptor<TElement, TControl>.BindCommand<TElement, TControl>(Func<TElement, Command> getCommand, bool applyDescription = true) → ControlDescriptor<TElement, TControl>
+EffectiveCallback(Delegate userCallback, Command cmd) → Delegate
+Invoke(Command cmd) → void
+
 ### record CommandHostElement
 new(Command[] Commands, Element Child)
 Command[] Commands { get; init; }
@@ -1886,26 +1878,9 @@ Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
 
-### class DataPageCache<T>
-new(IDataSource<T> source, int blockSize = 50, int maxBlocks = 20)
-DataRequest CurrentState { get; }
-int BlockSize { get; }
-int CachedBlockCount { get; }
-int MaxBlocks { get; }
-int? TotalCount { get; }
-GetBlock(int blockIndex) → CacheBlock<T>
-GetBlockAsync(int blockIndex, CancellationToken cancellationToken = default) → ValueTask<CacheBlock<T>>
-GetBlockStatus(int blockIndex) → BlockStatus
-GetItem(int rowIndex) → T
-Invalidate() → void
-IsLoaded(int rowIndex) → bool
-PeekItem(int rowIndex) → T
-RequestBlock(int blockIndex) → void
-SetState(DataRequest state) → void
-event Action<int> BlockLoaded
-
 ### record DataRequest
 new()
+CultureInfo Culture { get; init; }
 IReadOnlyList<FilterDescriptor> Filters { get; init; }
 IReadOnlyList<SortDescriptor> Sort { get; init; }
 IReadOnlyList<string> Select { get; init; }
@@ -1970,15 +1945,13 @@ Unmount(UnmountContext ctx, TControl control) → void
 Update(UpdateContext ctx, TElement oldEl, TElement newEl, TControl ctrl) → void
 
 ### record DevtoolsCliOptions
-new(DevtoolsSubverb? Subverb, string ComponentName, bool VsCodeMode, int Fps, string ListOutputPath, string ScreenshotOutputPath, int? McpPort, string LogLevel, McpTransport Transport, bool UsedDeprecatedPreview, bool PreviewAndDevtoolsConflict, string ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
+new(DevtoolsSubverb? Subverb, string ComponentName, bool VsCodeMode, int Fps, string ListOutputPath, string ScreenshotOutputPath, int? McpPort, string LogLevel, McpTransport Transport, string ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
 DevtoolsSubverb? Subverb { get; init; }
 McpTransport Transport { get; init; }
 WindowEmbedStyle EmbedStyle { get; init; }
 bool EmbedAutoEnabledVsCode { get; init; }
 bool EmbedRequested { get; init; }
 bool LogsDisabled { get; init; }
-bool PreviewAndDevtoolsConflict { get; init; }
-bool UsedDeprecatedPreview { get; init; }
 bool VsCodeMode { get; init; }
 double? WindowHeight { get; init; }
 double? WindowWidth { get; init; }
@@ -1994,7 +1967,7 @@ string ListOutputPath { get; init; }
 string LogLevel { get; init; }
 string ProjectIdentifier { get; init; }
 string ScreenshotOutputPath { get; init; }
-Deconstruct(ref DevtoolsSubverb? Subverb, ref string ComponentName, ref bool VsCodeMode, ref int Fps, ref string ListOutputPath, ref string ScreenshotOutputPath, ref int? McpPort, ref string LogLevel, ref McpTransport Transport, ref bool UsedDeprecatedPreview, ref bool PreviewAndDevtoolsConflict, ref string ProjectIdentifier, ref bool LogsDisabled, ref int? LogsCapacityMb, ref bool EmbedRequested, ref WindowEmbedStyle EmbedStyle, ref int? EmbedHostPid, ref string EmbedValidationError, ref bool EmbedAutoEnabledVsCode, ref double? WindowWidth, ref double? WindowHeight, ref double? WindowX, ref double? WindowY) → void
+Deconstruct(ref DevtoolsSubverb? Subverb, ref string ComponentName, ref bool VsCodeMode, ref int Fps, ref string ListOutputPath, ref string ScreenshotOutputPath, ref int? McpPort, ref string LogLevel, ref McpTransport Transport, ref string ProjectIdentifier, ref bool LogsDisabled, ref int? LogsCapacityMb, ref bool EmbedRequested, ref WindowEmbedStyle EmbedStyle, ref int? EmbedHostPid, ref string EmbedValidationError, ref bool EmbedAutoEnabledVsCode, ref double? WindowWidth, ref double? WindowHeight, ref double? WindowX, ref double? WindowY) → void
 Equals(DevtoolsCliOptions other) → bool
 Equals(object obj) → bool
 GetHashCode() → int
@@ -2754,6 +2727,7 @@ Func<DateTime> UtcNow { get; set; }
 TimeSpan ThrottleWindow { get; set; }
 int EnrolledCount { get; }
 Enroll(string key) → void
+OnWindowActivated(WindowActivationState state) → IReadOnlyList<string>
 RevalidateNow() → IReadOnlyList<string>
 RevalidateNowForce() → IReadOnlyList<string>
 Unenroll(string key) → void
@@ -3226,13 +3200,6 @@ Func<object, object, bool> ItemEquals { get; init; }
 Deconstruct(ref Func<TElement, IReadOnlyList<object>> GetItems, ref Func<TControl, IList<object>> GetCollection) → void
 Equals(ChildrenStrategy<TElement, TControl> other) → bool
 Equals(ItemsHost<TElement, TControl> other) → bool
-Equals(object obj) → bool
-GetHashCode() → int
-ToString() → string
-
-### record ItemsHostOptions
-new()
-Equals(ItemsHostOptions other) → bool
 Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
@@ -3833,17 +3800,6 @@ string Key { get; init; }
 string Namespace { get; init; }
 Deconstruct(ref string Namespace, ref string Key) → void
 Equals(MessageKey other) → bool
-Equals(object obj) → bool
-GetHashCode() → int
-ToString() → string
-
-### record ModifiedElement
-new(Element Inner, ElementModifiers WrappedModifiers)
-Element Inner { get; init; }
-ElementModifiers WrappedModifiers { get; init; }
-Deconstruct(ref Element Inner, ref ElementModifiers WrappedModifiers) → void
-Equals(Element other) → bool
-Equals(ModifiedElement other) → bool
 Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
@@ -4692,9 +4648,7 @@ GetHashCode() → int
 ToString() → string
 
 ### static class ReactorFeatureFlags
-bool FocusRevalidation { get; set; }
 bool HighlightReconcileChanges { get; set; }
-bool UseHookBasedPaging { get; set; }
 bool WarnLayoutFootguns { get; set; }
 
 ### class ReactorHost
@@ -4749,6 +4703,15 @@ GetSource(UIElement control) → SourceLocation?
 ### class ReactorSourceTransparentAttribute
 new()
 
+### static class ReactorStrings
+Func<string, string, string> Resolver { get; set; }
+IReadOnlyDictionary<string, string> Defaults { get; }
+Format(string key, IntlAccessor intl, ReadOnlySpan<ValueTuple<string, string>> args) → string
+Format(string key, ReadOnlySpan<ValueTuple<string, string>> args) → string
+Get(string key) → string
+Get(string key, IntlAccessor intl) → string
+Get(string key, string englishDefault) → string
+
 ### static class ReactorTrace
 GetComponentControl(long componentId) → UIElement
 Subscribe(Action<ReactorEvent> onEvent, EventLevel level = EventLevel.Verbose, EventKeywords keywords = EventKeywords.All) → IDisposable
@@ -4774,8 +4737,6 @@ event EventHandler RightClick
 AppWindow AppWindow { get; }
 ReactorHost Host { get; }
 TaskbarItem TaskbarItem { get; }
-TaskbarOverlay Overlay { get; }
-TaskbarProgress Progress { get; }
 ValueTuple<double, double> Position { get; }
 Window NativeWindow { get; }
 WindowKey? Key { get; }
@@ -4790,7 +4751,6 @@ uint Dpi { get; }
 Activate() → void
 BeginDragMove() → void
 CenterOnScreen() → void
-ClearThumbnailToolbar() → void
 Close() → void
 Dispose() → void
 Hide() → void
@@ -4803,7 +4763,6 @@ SetNoActivate(bool noActivate) → void
 SetOpacity(double opacity) → void
 SetPosition(double x, double y) → void
 SetSize(double width, double height) → void
-SetThumbnailToolbar(IReadOnlyList<ThumbnailToolbarButton> buttons) → void
 Show() → void
 Update(WindowSpec next) → void
 event EventHandler Activated
@@ -6700,9 +6659,10 @@ DockSides { None, Left, Top, Right, Bottom, All }
 DockTarget { Center, SplitLeft, SplitTop, SplitRight, SplitBottom, DockLeft, DockTop, DockRight, DockBottom }
 TabChrome { Win11, Flat, TitleBar }
 TabPosition { Top, Bottom }
+MarkdownAdmonitionType { Note, Tip, Important, Warning, Caution }
 MarkdownAlign { Default, Left, Center, Right }
-MarkdownBlockType { Doc, Quote, Ul, Ol, Li, Hr, H, Code, Html, P, Table, Thead, Tbody, Tr, Th, Td }
-MarkdownParserFlags { None, DialectCommonMark, CollapseWhitespace, PermissiveAtxHeaders, PermissiveUrlAutolinks, PermissiveEmailAutolinks, NoIndentedCodeBlocks, NoHtmlBlocks, NoHtmlSpans, NoHtml, Tables, Strikethrough, PermissiveWwwAutolinks, PermissiveAutolinks, TaskLists, DialectGitHub, LatexMathSpans, WikiLinks, Underline, HardSoftBreaks }
+MarkdownBlockType { Doc, Quote, Ul, Ol, Li, Hr, H, Code, Html, P, Table, Thead, Tbody, Tr, Th, Td, Admonition }
+MarkdownParserFlags { None, DialectCommonMark, CollapseWhitespace, PermissiveAtxHeaders, PermissiveUrlAutolinks, PermissiveEmailAutolinks, NoIndentedCodeBlocks, NoHtmlBlocks, NoHtmlSpans, NoHtml, Tables, Strikethrough, PermissiveWwwAutolinks, PermissiveAutolinks, TaskLists, LatexMathSpans, WikiLinks, Underline, HardSoftBreaks, Admonitions, DialectGitHub }
 MarkdownSpanType { Em, Strong, A, Img, Code, Del, LatexMath, LatexMathDisplay, WikiLink, U }
 MarkdownTextType { Normal, NullChar, Br, SoftBr, Entity, Code, Html, LatexMath }
 
@@ -7196,7 +7156,6 @@ ToString() → string
 ### class DataGridState<T>
 new(IDataSource<T> source, IReadOnlyList<FieldDescriptor> columns, SelectionMode selectionMode, int blockSize = 0)
 Action<RowKey, T, T> CommitDispatcher { get; set; }
-DataPageCache<T> PageCache { get; }
 IReadOnlyList<FieldDescriptor> AllColumns { get; }
 IReadOnlyList<FieldDescriptor> Columns { get; }
 IReadOnlyList<FilterDescriptor> Filters { get; }
@@ -7205,7 +7164,7 @@ IReadOnlyList<T> LoadedItems { get; }
 IReadOnlySet<RowKey> ExpandedRows { get; }
 IReadOnlySet<RowKey> SelectedKeys { get; }
 IReadOnlySet<string> HiddenColumns { get; }
-InfiniteResource<T> HookResource { get; }
+InfiniteResource<T> RowsResource { get; }
 RowKey? AnchorKey { get; }
 RowKey? EditingRowKey { get; }
 RowKey? FocusedKey { get; }
@@ -7226,7 +7185,6 @@ int? TotalCount { get; }
 object EditingValue { get; }
 string EditingColumnName { get; }
 string SearchQuery { get; }
-string[] RowKeyCache { get; }
 BeginAsyncCommit(RowKey key, T originalItem) → void
 BeginEdit() → bool
 BeginEdit(int rowIndex, int colIndex) → bool
@@ -7281,7 +7239,6 @@ SelectAll(IReadOnlyList<RowKey> allKeys) → void
 SelectRange(RowKey from, RowKey to, IReadOnlyList<RowKey> visibleOrder) → void
 SetFilter(FilterDescriptor filter) → void
 SetFocus(int rowIndex, int colIndex) → void
-SetHookResource(InfiniteResource<T> resource) → void
 SetSearchQuery(string query) → void
 SetSelectionMode(SelectionMode mode) → void
 ShowColumn(string columnName) → void
@@ -7698,7 +7655,6 @@ DockableContent ToolWindow { get; init; }
 DockableContent ToolWindow { get; init; }
 
 ### record DockableContent
-new(string Title, Element Content = null, object Key = null, bool CanClose = false, bool CanPin = false, double? Width = null, double? Height = null, string PersistenceState = null)
 Element Content { get; init; }
 bool CanClose { get; init; }
 bool CanFloat { get; init; }
@@ -7955,6 +7911,16 @@ SetDomain(double[] domain) → LogScale
 SetRange(double[] range) → LogScale
 Ticks(int count = 10) → double[]
 
+### record MarkdownAdmonition
+Element Content { get; init; }
+Element DefaultElement { get; init; }
+MarkdownAdmonitionType Type { get; init; }
+string Title { get; init; }
+Equals(MarkdownAdmonition other) → bool
+Equals(object obj) → bool
+GetHashCode() → int
+ToString() → string
+
 ### struct MarkdownAttribute
 new(string text, MarkdownTextType[] substrTypes, int[] substrOffsets)
 Simple(string text) → MarkdownAttribute
@@ -7976,6 +7942,7 @@ Func<Element, Element> Paragraph { get; init; }
 Func<Element> ThematicBreak { get; init; }
 Func<Element[], Element> UnorderedList { get; init; }
 Func<Element[], MarkdownAlign[], Element> Table { get; init; }
+Func<MarkdownAdmonition, Element> Admonition { get; init; }
 Func<MarkdownLink, Element> LinkBuilder { get; init; }
 Func<int, Element, Element> Heading { get; init; }
 Func<int, Element[], Element> OrderedList { get; init; }

@@ -124,12 +124,7 @@ public static class DockSnapshotBuilder
         new(
             Key: pane.Key?.ToString(),
             Title: pane.Title ?? string.Empty,
-            Role: pane switch
-            {
-                Document => "document",
-                ToolWindow => "toolwindow",
-                _ => "content",
-            },
+            Role: pane is ToolWindow ? "toolwindow" : "document",
             CanClose: pane.CanClose,
             CanFloat: pane.CanFloat,
             CanMove: pane.CanMove);

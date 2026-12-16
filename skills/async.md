@@ -74,7 +74,7 @@ defaults to `data` so stale values stay visible.
 | `CacheTime` | `5m` | Keep entry in cache this long after zero subscribers. |
 | `RetryCount` | `0` | Exponential backoff: 100 × 2^attempt ms. |
 | `RefetchOnMount` | `true` | Refetch even on cache hit. |
-| `RefetchOnWindowFocus` | `false` | Invalidate stale entries on window activation. |
+| `RefetchOnWindowFocus` | `false` | Invalidate stale entries when a `ReactorHost` window is activated (30 s throttle, default `QueryCache` only). Under a `ReactorHostControl`, forward your window's `Activated` to `AppContexts.FocusRevalidation.DefaultValue?.OnWindowActivated(...)`. |
 | `CacheKey` | `null` | Override auto-key. Default: `"{hookId}/{hash(deps)}"`. |
 
 ## 2. UseMutation — writes with optimistic updates

@@ -3,8 +3,10 @@ using System.ComponentModel;
 using System.Collections.Specialized;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.Internal;
 using Microsoft.UI.Reactor.Data;
 using Microsoft.UI.Reactor.Layout;
+using Microsoft.UI.Reactor.Localization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using static Microsoft.UI.Reactor.Factories;
@@ -18,6 +20,9 @@ namespace Microsoft.UI.Reactor.Controls;
 /// </summary>
 public class PropertyGridComponent : Component<PropertyGridElement>
 {
+    /// <summary>The group a property without a category joins; its header is translated.</summary>
+    private const string DefaultCategory = "General";
+
     static ButtonElement BlankButton(Element content, Action onClick)
         => Button(content, onClick)
             .Background("#00000000")
@@ -29,6 +34,8 @@ public class PropertyGridComponent : Component<PropertyGridElement>
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Object.GetType() does not carry DynamicallyAccessedMembers; PropertyGrid resolves types at runtime.")]
     public override Element Render()
     {
+        // Subscribes to the LocaleProvider so the grid's built-in strings follow a locale switch.
+        UseIntl();
         var el = Props;
         var target = el.Target;
         var registry = el.Registry;
@@ -48,7 +55,7 @@ public class PropertyGridComponent : Component<PropertyGridElement>
 
         var meta = registry.Resolve(target.GetType());
         if (meta.Decompose is null)
-            return TextBlock("No properties to display");
+            return TextBlock(ReactorStrings.Get(ReactorStringKeys.PropertyGridEmpty));
 
         var allDescriptors = meta.Decompose(target);
 
@@ -84,14 +91,15 @@ public class PropertyGridComponent : Component<PropertyGridElement>
         {
             var query = searchText;
             descriptors = descriptors
-                .Where(d => (d.DisplayName ?? d.Name)
-                    .Contains(query, StringComparison.OrdinalIgnoreCase))
+                .Where(d => CultureTextComparison.Contains(d.DisplayName ?? d.Name, query))
                 .ToList();
         }
 
+        // Grouped and keyed (expand state) by the stable "General" identity; only the header shown
+        // for that group is translated, so a locale switch keeps it collapsed or expanded.
         var groups = descriptors
-            .GroupBy(d => d.Category ?? "General")
-            .OrderBy(g => g.Key == "General" ? "" : g.Key)
+            .GroupBy(d => d.Category ?? DefaultCategory)
+            .OrderBy(g => g.Key == DefaultCategory ? "" : g.Key)
             .ToList();
 
         var rowTemplate = el.PropertyRowTemplate ?? PropertyGridDefaults.PropertyRowTemplate;
@@ -114,11 +122,14 @@ public class PropertyGridComponent : Component<PropertyGridElement>
 
             // Category header — entire row is clickable
             var catName = categoryName;
+            var catHeader = categoryName == DefaultCategory
+                ? ReactorStrings.Get(ReactorStringKeys.PropertyGridGeneralCategory)
+                : categoryName;
             var catExp = isExpanded;
             rows.Add(
                 BlankButton(
                     FlexRow(
-                        TextBlock(categoryName).SemiBold().Flex(shrink: 0),
+                        TextBlock(catHeader).SemiBold().Flex(shrink: 0),
                         TextBlock(" ").Flex(grow: 1),
                         TextBlock(catExp ? "\u25BC" : "\u25B6").Flex(shrink: 0).Opacity(0.6)
                     ),
@@ -146,7 +157,7 @@ public class PropertyGridComponent : Component<PropertyGridElement>
         if (el.ShowSearch)
         {
             return FlexColumn(
-                TextBox(searchText, setSearchText, placeholderText: "Filter properties...")
+                TextBox(searchText, setSearchText, placeholderText: ReactorStrings.Get(ReactorStringKeys.PropertyGridFilterPlaceholder))
                     .Width(300),
                 content.Flex(grow: 1)
             ) with { RowGap = 8 };
@@ -256,8 +267,8 @@ public class PropertyGridComponent : Component<PropertyGridElement>
                 editor.Flex(grow: 1),
                 Button("\u2026", () => { })
                     .Width(28).Height(28)
-                    .ToolTip("Expand editor")
-                    .AutomationName($"Expand {descriptor.DisplayName ?? descriptor.Name}")
+                    .ToolTip(ReactorStrings.Get(ReactorStringKeys.PropertyGridExpandEditorTooltip))
+                    .AutomationName(ReactorStrings.Format(ReactorStringKeys.PropertyGridExpandEditorName, ("name", descriptor.DisplayName ?? descriptor.Name)))
                     .WithFlyout(ContentFlyout(
                         fullEditorContent,
                         placement: Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom))
@@ -482,7 +493,7 @@ public class PropertyGridComponent : Component<PropertyGridElement>
         return new FieldDescriptor
         {
             Name = $"[{index}]",
-            DisplayName = "Value",
+            DisplayName = ReactorStrings.Get(ReactorStringKeys.PropertyGridArrayItemValue),
             FieldType = elementType,
             GetValue = owner => ArrayOperations.GetItem(owner, index),
             SetValue = canEdit

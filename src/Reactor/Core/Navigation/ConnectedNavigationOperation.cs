@@ -172,6 +172,7 @@ internal sealed class ConnectedNavigationOperation : IDisposable
     private void OnRendering(object? sender, object args)
     {
         if (_finished || _started) return;
+        CompositionScopedBatch? pageBatch = null;
         try
         {
             // Re-resolve while waiting: Loaded/effects can create or replace the
@@ -204,8 +205,7 @@ internal sealed class ConnectedNavigationOperation : IDisposable
                 // Disposal can run reentrantly from native event handlers.
                 if (_finished) return;
                 // The app selects page motion independently of the shared card.
-                StartPageAnimation();
-                return;
+                pageBatch = StartPageAnimation();
             }
         }
         catch (Exception ex) when (ex is COMException or ArgumentException)
@@ -213,10 +213,12 @@ internal sealed class ConnectedNavigationOperation : IDisposable
             Core.Diagnostics.DiagnosticLog.SwallowedError(
                 Core.Diagnostics.LogCategory.Navigation, "ConnectedNavigation.TryStart", ex);
         }
+        if (pageBatch is not null && EndPageAnimation(pageBatch)) return;
         if (--_framesRemaining == 0) Finish(fallback: true);
     }
 
-    private void StartPageAnimation()
+    // Returns the page-motion batch still open; OnRendering ends it through EndPageAnimation.
+    private CompositionScopedBatch StartPageAnimation()
     {
         var outgoing = global::Microsoft.UI.Reactor.Animation.AnimationHelper.GetElementVisual(_outgoing);
         var incoming = global::Microsoft.UI.Reactor.Animation.AnimationHelper.GetElementVisual(_incoming);
@@ -228,7 +230,31 @@ internal sealed class ConnectedNavigationOperation : IDisposable
         _pageAnimationBatch = batch;
         batch.Completed += OnPageAnimationCompleted;
         TransitionEngine.StartTransitionAnimations(incoming.Compositor, outgoing, incoming, _pageTransition, _mode);
-        batch.End();
+        return batch;
+    }
+
+    // The test-only start hook runs while the batch is still open: with no page motion the
+    // batch is empty and can complete, finishing the operation, as soon as it ends. It runs
+    // outside OnRendering's catch so a failing hook can't fall into the frame countdown.
+    // Returns false when End fails, which OnRendering treats like a failed start frame.
+    private bool EndPageAnimation(CompositionScopedBatch batch)
+    {
+        var ended = false;
+        try { _reconciler.ConnectedNavigationStartedForTests?.Invoke(); }
+        finally
+        {
+            try
+            {
+                batch.End();
+                ended = true;
+            }
+            catch (Exception ex) when (ex is COMException or ArgumentException)
+            {
+                Core.Diagnostics.DiagnosticLog.SwallowedError(
+                    Core.Diagnostics.LogCategory.Navigation, "ConnectedNavigation.TryStart", ex);
+            }
+        }
+        return ended;
     }
 
     private void OnPageAnimationCompleted(object sender, CompositionBatchCompletedEventArgs args)

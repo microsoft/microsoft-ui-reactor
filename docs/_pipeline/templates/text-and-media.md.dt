@@ -15,6 +15,11 @@ tier: comprehensive
 winui-ref: https://learn.microsoft.com/en-us/windows/apps/design/controls/text-controls
 ---
 
+# Text and Media
+
+This page covers display text, inline rich text, rich-text editing, and
+media controls in Reactor.
+
 Text and media controls are the display, rich-text, and media half of the Microsoft.UI.Reactor (Reactor)
 catalog: surfaces that show content the user is reading, watching, or
 inspecting, plus `RichEditBox` for rich-text editing. Most of them are thin wrappers over the
@@ -32,11 +37,8 @@ toward composition: rich layouts come from many small text elements in a
 manually-tuned `Inline` records. Skim the modifier tables before the
 prose, then jump to the control you need.
 
-# Text and Media
-
-This page covers display text, inline rich text, rich-text editing, and media controls in
-Reactor. For single-line input controls (`TextBox`, `PasswordBox`),
-see [Forms](forms.md). For data-bound collections, see
+For single-line input controls (`TextBox`, `PasswordBox`), see
+[Forms](forms.md). For data-bound collections, see
 [Collections](collections.md).
 
 ## Text variants
@@ -298,6 +300,9 @@ Ctrl+C; keyboard navigation includes fully clipped blocks. Modern `ScrollView`
 clipping, bring-into-view and drag autoscroll. Drag autoscroll starts beyond the
 visible scroll viewport's top or bottom, not at an individual message boundary,
 and stops when the pointer returns inside the viewport or the drag ends.
+If a nested scroller reaches its limit or declines the request, an enclosing
+scroller takes over only if the pointer is past its own visible edge. Dragging
+past a short inner scroller while still inside the outer viewport does not scroll the page.
 Offsets are UTF-16; horizontal
 caret movement follows grapheme boundaries. Streaming updates preserve
 selection endpoints against surviving surface identities where possible.
@@ -359,11 +364,38 @@ target is rejected by the URI policy, the entire label stays plain text;
 a safe-looking URL in the label does not become a separate link. These
 nesting rules describe the callback path, not changes to the default renderer.
 
+### GitHub alerts
+
+The default `DialectGitHub` parser flags include `MarkdownParserFlags.Admonitions`,
+so a block quote whose first line is exactly `[!NOTE]`, `[!TIP]`,
+`[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` (case-insensitive) renders as
+a styled alert instead of a quote with literal marker text. Each type gets
+an icon, a bold title and an inline-start border colored with theme brushes,
+so it follows the app's theme. The marker must sit alone on the line that
+opens the quote. `> [!NOTE] text` or a marker on a later line stays an
+ordinary block quote. Clear the flag to keep the old quote rendering.
+
+`MarkdownOptions.Admonition` overrides the rendering. It receives a
+`MarkdownAdmonition` with the `Type`, the default `Title`, the parsed body as
+`Content`, and the `DefaultElement` Reactor would render, so an app can put
+the body in its own chrome or keep the default for some types:
+
+```csharp snippet="text-and-media/markdown-alerts"
+```
+
+The default element doesn't add an accessible name of its own: screen readers
+read the visible title text, and the icon is hidden from UI Automation. With
+`TextSelection` on, the title is a selection surface, so copied text keeps it
+ahead of the body. Titles are built-in strings with English defaults
+(`ReactorStringKeys.MarkdownAlertNote` and siblings), so they translate the
+same way as Reactor's other strings, through `Reactor.resw` or
+`ReactorStrings.Resolver` (see the Localization guide).
+
 The trade-off vs. [WebView2](#webview2) is fidelity: `Markdown` does not
 support arbitrary HTML, embedded `<script>`, or CSS. It supports paragraphs,
 headings (h1–h6), lists (bullet, ordered, nested), inline code, fenced code
 blocks with optional language, links, images, bold, italic, strikethrough,
-blockquotes, hard line breaks, and tables. Anything beyond that — embedded
+blockquotes, GitHub alerts, hard line breaks, and tables. Anything beyond that — embedded
 videos, custom layouts, syntax-highlighted code with theming — falls back to
 WebView2 with an HTML-rendered fallback or a separate viewer.
 

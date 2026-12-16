@@ -160,7 +160,7 @@ public class PerfDiffSkipPathTests
             Assert.False(Element.ModifiersEqual(empty, a), $"{name}: removing handler ⇒ must Update");
         }
 
-        // Tracks the routed-handler slot count in Element.ModifierCallbacksEqual;
+        // Tracks the routed-handler slot count in ModifierEquality.ModifierCallbacksEqual;
         // bump both together. Gesture / drag-drop slots are intentionally excluded —
         // see ModifierCallbacksEqual_Ignores_Gesture_And_DragDrop_Slots_To_Match_Main.
         Assert.Equal(21, cases.Length);
@@ -223,25 +223,6 @@ public class PerfDiffSkipPathTests
         Assert.True(GestureDispatch.HasGestureOrDragSlots(new ElementModifiers { LongPress = new(_ => { }) }));
         Assert.True(GestureDispatch.HasGestureOrDragSlots(new ElementModifiers { DragSource = new(() => default!) }));
         Assert.True(GestureDispatch.HasGestureOrDragSlots(new ElementModifiers { DropTarget = new() }));
-    }
-
-    [Fact]
-    public void CanSkipUpdate_False_For_ModifiedElement_So_Wrapper_Gesture_Cannot_Strand()
-    {
-        // #721 MEDIUM — a gesture/drag carried via a ModifiedElement WRAPPER
-        // (WrappedModifiers) is not seen by the child skip arms' direct
-        // HasGestureOrDragSlots(newEl.Modifiers) probe. That hole is UNREACHABLE: the
-        // main ShallowEquals has no ModifiedElement arm → default false, so CanSkipUpdate
-        // is false for any ModifiedElement pair and such a child never enters a child skip
-        // arm. It goes through the full Update path, which unwraps WrappedModifiers and
-        // applies gesture/drag correctly. (Production never constructs ModifiedElement;
-        // it's a test/legacy-only wrapper.) Lock the invariant so the child-skip probe
-        // staying on newEl.Modifiers can never silently strand a wrapped gesture.
-        var inner = TextBlock("x");
-        var a = new ModifiedElement(inner, new ElementModifiers { Pan = new(_ => { }) });
-        var b = new ModifiedElement(inner, new ElementModifiers { Pan = new(_ => { }) });
-        Assert.False(Element.ShallowEquals(a, b));
-        Assert.False(Element.CanSkipUpdate(a, b));
     }
 
     [Fact]

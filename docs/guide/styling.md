@@ -1,4 +1,9 @@
-> **WinUI reference:** For the full property surface and design guidance, see [Style](https://learn.microsoft.com/en-us/windows/apps/design/style/).
+
+# Styling and Theming
+
+Color and style your UI with theme tokens, named-style modifiers, and
+resource overrides that follow the Light, Dark, and high-contrast themes
+automatically.
 
 Styling in Microsoft.UI.Reactor (Reactor) is a layered modifier chain. The bottom layer is the
 WinUI theme system — every visible color is ultimately a brush resource
@@ -21,11 +26,7 @@ property writes — both are theme-frozen by construction and are the
 right tool only for brand colors that should stay constant regardless
 of mode.
 
-# Styling and Theming
-
-> **WinUI reference:** For the underlying brush resources, the Fluent
-> design language, and the full styling surface, see
-> [Design Windows apps overview on Microsoft Learn](https://learn.microsoft.com/en-us/windows/apps/design/style/).
+> **WinUI reference:** For the full property surface and design guidance, see [Style](https://learn.microsoft.com/en-us/windows/apps/design/style/).
 
 ## At-a-glance reference
 
@@ -148,11 +149,12 @@ class ColorModifiersExample : Component
 Tokens are the right default. Reserve hex and `Brush` for brand colors
 that should stay constant regardless of mode.
 
-On `Border`, `with { Background = brush }` overrides `.Background(Theme.X)`.
-Changing that record value back to `null` restores the themed brush, including
-on reused controls, or restores a still-present `.Background(brush)` modifier.
-Likewise, removing a `.Background(brush)` modifier restores a record brush that
-is still set.
+On `Border`, a concrete `.Background(brush)` modifier wins over the record
+`with { Background = brush }`, which in turn overrides `.Background(Theme.X)`.
+`Border`'s `BorderBrush` and `Canvas`'s `Background` follow the same order.
+That order holds on mount and on every update. Removing the modifier restores a
+record brush that is still set, and changing the record value back to `null`
+restores the themed brush, including on reused controls.
 A native `.Set(b => b.Background = brush)` also overrides the themed brush.
 
 ## Signal colors
@@ -601,8 +603,9 @@ Button("Save", onSave).Set(c => c.RequestedTheme = ElementTheme.Dark);
 
 The `.RequestedTheme(...)` modifier participates in property diffing —
 the next render that removes the modifier walks the property back to
-default. `.Set` is imperative and one-way; the next render won't undo
-it. The `REACTOR_THEME_003` analyzer catches this specific case with a
+default. Dropping a `.Set(...)` callback alone leaves its write in place.
+The modifier can still overwrite or clear the same property. The
+`REACTOR_THEME_003` analyzer catches this specific case with a
 code-fix to the modifier. See [advanced](advanced.md) for the broader
 `.Set` discussion.
 
