@@ -569,9 +569,10 @@ compilations without that helper are not diagnosed for missing WinUI symbols.
 A missing matching `Apply` method still leaves native writes guarded by
 `REACTOR_FLYOUT_001`; it is not an initialization failure.
 Both flyout diagnostics are non-configurable Errors: `NoWarn`, editorconfig and
-`#pragma` suppression cannot disable them or lower their severity. The compilation
-test for the actual core project still verifies that the analyzer is attached and running.
-It cannot detect a deleted call, so the positive routing test and per-branch
+`#pragma` suppression cannot disable them or lower their severity. An MSBuild wiring
+test checks that the actual core project includes and enables the internal analyzer;
+the normal core build runs it and enforces its diagnostics.
+The analyzer cannot detect a deleted call, so the positive routing test and per-branch
 live fixtures remain necessary. Choose syntax, symbol or operation callbacks
 according to the information the rule needs.
 
