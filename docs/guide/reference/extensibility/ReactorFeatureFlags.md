@@ -1,6 +1,6 @@
 # ReactorFeatureFlags
 
-Process-wide feature flags that gate risky or in-progress behavior. Each flag is a plain mutable boolean so apps can flip it on startup; the defaults are chosen to preserve existing behavior.
+Process-wide switches for opt-in diagnostics. Each flag is a plain mutable boolean so apps can flip it on startup, and each defaults to `false`.
 
 ```csharp
 public static class ReactorFeatureFlags
@@ -10,23 +10,11 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 
 ## Remarks
 
-A flag lives here only while its feature is rolling out. Once a flag's default flips to `true` and has soaked for a release, the flag is removed along with the legacy code path it was gating — leaving permanent config knobs here would slow future refactors.
+A flag that gates an in-progress feature lives here only while that feature is rolling out. Once its default flips to `true` and has soaked for a release, the flag is removed along with the legacy code path it was gating. Leaving permanent feature switches here would slow future refactors.
 
 Flags are read lazily — changes after a feature has already initialized are not guaranteed to take effect. Tests that need to toggle a flag should save and restore the value around the scope that depends on it.
 
 ## Properties
-
-### `FocusRevalidation`
-
-When true, stale `UseResource` entries refetch on window activation / app resume events. Per-resource opt-out is exposed through `ResourceOptions.RefetchOnWindowFocus` (default `false`).
-
-```csharp
-public static bool FocusRevalidation  // get, set
-```
-
-**Remarks**
-
-Default: `false`. This mirrors TanStack Query's opt-in posture — window-focus revalidation is surprising in desktop apps where Alt-Tab is a common idiom.
 
 ### `HighlightReconcileChanges`
 

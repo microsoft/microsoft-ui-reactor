@@ -23,5 +23,5 @@ Use these types to add your own controls to Reactor or to change how built-in co
 | [`PropEntry<TElement, TControl>`](PropEntry.md) | Spec 047 §6 / §14 Phase 2 (Q1 spike) — base class for descriptor entries declared on a `ControlDescriptor<TElement, TControl>`. |
 | [`ReactorBinding`](ReactorBinding.md) | Spec 047 §14 Phase 1 (1.4) — public author-facing surface for the echo suppression primitive (§13 Q19). |
 | [`ReactorBinding<TElement>`](ReactorBinding-1.md) | Spec 047 §9 / §14 Phase 1 (1.6) — per-binding event helper. |
-| [`ReactorFeatureFlags`](ReactorFeatureFlags.md) | Process-wide feature flags that gate risky or in-progress behavior. |
+| [`ReactorFeatureFlags`](ReactorFeatureFlags.md) | Process-wide switches for opt-in diagnostics. |
 | [`Reconciler`](Reconciler.md) | The reconciler diffs old and new element trees and patches the real WinUI control tree. |
