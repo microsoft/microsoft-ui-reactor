@@ -139,6 +139,8 @@ public class FitParentAnalyzerTests
             public static class UserExtensions
             {
                 public static Element Margin(this Element e, double l, double t, double r, double b) => e;
+                // A fluent wrapper that supplies the missing size: Border(child).Height(240) in real code.
+                public static Element InSizedBorder(this Element child) => Factories.Border(child).Height(240);
             }
             public class D
             {
@@ -148,6 +150,7 @@ public class FitParentAnalyzerTests
                 public object UserMargin() => LineChart(d).FitParent().Margin(1, 2, 3, 4);
                 public object UserStack() => VStack(Factories.FitParent((w, h) => Factories.TextBlock("x")));
                 public object UserFitParent() => Factories.VStack(FitParent((w, h) => Factories.TextBlock("x")));
+                public object UserWrapper() => Factories.VStack(Factories.FitParent((w, h) => Factories.TextBlock("x")).InSizedBorder());
             }
         }
         """;
@@ -240,6 +243,14 @@ public class FitParentAnalyzerTests
     }
 
     [Fact]
+    public Task Chart_No_Fix_For_An_Explicit_Generic_Margin()
+    {
+        // ChartElement<T>.Margin is not generic, so the moved call would not compile.
+        const string code = "LineChart(d).FitParent().{|REACTOR_CHART_001:Margin<Element>(40, 10, 10, 30)|}";
+        return VerifyMarginFix(code, code);
+    }
+
+    [Fact]
     public Task Chart_No_Fix_When_The_Move_Could_Reorder_Evaluation()
     {
         // `left` is assigned by the FitParent options call. Moved ahead of it, the margin would read
@@ -304,5 +315,5 @@ public class FitParentAnalyzerTests
     public Task Stack_Silent_On_Valid_Or_Opaque_Code(string expression) => VerifyStack(expression);
 
     [Fact]
-    public Task Stack_Silent_On_User_VStack_And_FitParent_Look_Alikes() => VerifyStack("null", LookAlikes);
+    public Task Stack_Silent_On_User_Look_Alikes_And_Opaque_Extensions() => VerifyStack("null", LookAlikes);
 }

@@ -18,8 +18,9 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// <remarks>
 /// Only the extension-call form is rewritten. The call segments move as text, which keeps the
 /// line breaks and indentation of a multi-line chain. A static <c>Charts.FitParent(chart)</c>
-/// call gets no fix, and neither does a move that could reorder side effects: it needs every
-/// margin argument, or every argument it moves ahead of, to be a constant.
+/// call gets no fix, and neither does an explicit-generic <c>Margin&lt;T&gt;(...)</c> or a move that could
+/// reorder side effects: it needs every margin argument, or every argument it moves ahead of, to
+/// be a constant.
 /// </remarks>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(FitParentChartMarginCodeFix))]
 [Shared]
@@ -47,6 +48,8 @@ public sealed class FitParentChartMarginCodeFix : CodeFixProvider
                 .AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault();
             if (margin is null
                 || margin.Expression is not MemberAccessExpressionSyntax marginAccess
+                // An explicit `Margin<Element>(...)` has no generic counterpart on ChartElement<T>.
+                || marginAccess.Name is GenericNameSyntax
                 || FitParentChartMarginAnalyzer.Match(margin, model, symbols, context.CancellationToken) is not { } fitParent
                 || fitParent.Expression is not MemberAccessExpressionSyntax fitParentAccess
                 || model.GetSymbolInfo(fitParent, context.CancellationToken).Symbol is not IMethodSymbol { ReducedFrom: not null })

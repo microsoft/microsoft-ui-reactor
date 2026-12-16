@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -21,8 +22,9 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// Kept conservative so it stays quiet on valid code. It only looks at <em>direct positional
 /// arguments</em> of <c>Factories.VStack</c>/<c>Factories.HStack</c> (bound through the semantic
 /// model) whose fluent chain roots at a call bound to <c>Factories.FitParent</c> or any
-/// <c>Charts.FitParent</c> overload. Variables, method calls, conditionals and wrapper elements
-/// such as <c>Border(FitParent(...))</c> are opaque and skipped. <c>FlexRow</c>/<c>FlexColumn</c>
+/// <c>Charts.FitParent</c> overload. Variables, method calls, conditionals, wrapper elements such
+/// as <c>Border(FitParent(...))</c>, and modifiers other than Reactor's own <c>ElementExtensions</c>
+/// (a user extension can wrap and size the element) are opaque and skipped. <c>FlexRow</c>/<c>FlexColumn</c>
 /// are skipped too, because a grow factor gives the child a definite size.
 ///
 /// A <c>.Height</c>, <c>.MinHeight</c> or <c>.Size</c> chained <em>after</em> the FitParent root
@@ -37,6 +39,7 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
 
     private const string FactoriesTypeName = "Microsoft.UI.Reactor.Factories";
     private const string ChartsTypeName = "Microsoft.UI.Reactor.Charting.Charts";
+    private const string ElementExtensionsTypeName = "Microsoft.UI.Reactor.ElementExtensions";
 
     private static readonly HashSet<string> VerticalSizeModifiers = new(System.StringComparer.Ordinal) { "Height", "MinHeight", "Size" };
     private static readonly HashSet<string> HorizontalSizeModifiers = new(System.StringComparer.Ordinal) { "Width", "MinWidth", "Size" };
@@ -65,12 +68,15 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
             var factories = start.Compilation.GetTypeByMetadataName(FactoriesTypeName);
             if (factories is null)
                 return;
+            var extensions = start.Compilation.GetTypeByMetadataName(ElementExtensionsTypeName);
+            if (extensions is null)
+                return;
             var charts = start.Compilation.GetTypeByMetadataName(ChartsTypeName);
-            start.RegisterSyntaxNodeAction(ctx => Analyze(ctx, factories, charts), SyntaxKind.InvocationExpression);
+            start.RegisterSyntaxNodeAction(ctx => Analyze(ctx, factories, extensions, charts), SyntaxKind.InvocationExpression);
         });
     }
 
-    private static void Analyze(SyntaxNodeAnalysisContext ctx, INamedTypeSymbol factories, INamedTypeSymbol? charts)
+    private static void Analyze(SyntaxNodeAnalysisContext ctx, INamedTypeSymbol factories, INamedTypeSymbol extensions, INamedTypeSymbol? charts)
     {
         var invocation = (InvocationExpressionSyntax)ctx.Node;
         var stackName = invocation.Expression switch
@@ -87,15 +93,15 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
             return;
 
         var vertical = stackName == "VStack";
-        foreach (var arg in invocation.ArgumentList.Arguments)
+        var unsized = invocation.ArgumentList.Arguments
+            .Select(arg => TryGetUnsizedFitParent(arg.Expression, vertical, ctx.SemanticModel, factories, extensions, charts, ctx.CancellationToken))
+            .Where(fitParent => fitParent is not null);
+        foreach (var fitParent in unsized)
         {
-            if (TryGetUnsizedFitParent(arg.Expression, vertical, ctx.SemanticModel, factories, charts, ctx.CancellationToken) is { } fitParent)
-            {
-                // Underline the FitParent name, not a render lambda that can span many lines.
-                var name = fitParent.Expression is MemberAccessExpressionSyntax member ? (SyntaxNode)member.Name : fitParent.Expression;
-                ctx.ReportDiagnostic(Diagnostic.Create(
-                    Rule, name.GetLocation(), stackName, vertical ? "Height" : "Width", vertical ? "height" : "width"));
-            }
+            // Underline the FitParent name, not a render lambda that can span many lines.
+            var name = fitParent!.Expression is MemberAccessExpressionSyntax member ? (SyntaxNode)member.Name : fitParent.Expression;
+            ctx.ReportDiagnostic(Diagnostic.Create(
+                Rule, name.GetLocation(), stackName, vertical ? "Height" : "Width", vertical ? "height" : "width"));
         }
     }
 
@@ -106,7 +112,7 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
     /// </summary>
     private static InvocationExpressionSyntax? TryGetUnsizedFitParent(
         ExpressionSyntax expr, bool vertical, SemanticModel model,
-        INamedTypeSymbol factories, INamedTypeSymbol? charts, CancellationToken ct)
+        INamedTypeSymbol factories, INamedTypeSymbol extensions, INamedTypeSymbol? charts, CancellationToken ct)
     {
         var sizeModifiers = vertical ? VerticalSizeModifiers : HorizontalSizeModifiers;
         var current = expr;
@@ -137,6 +143,12 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
                 return null;
 
             if (sizeModifiers.Contains(name))
+                return null;
+
+            // Look through Reactor's own element-preserving modifiers only. A user extension can wrap
+            // the element (and size the wrapper), so any other call makes the child opaque.
+            if (model.GetSymbolInfo(invocation, ct).Symbol is not IMethodSymbol { ReducedFrom: { } modifier }
+                || !SymbolEqualityComparer.Default.Equals(modifier.ContainingType, extensions))
                 return null;
 
             current = access.Expression;
