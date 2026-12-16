@@ -2645,9 +2645,10 @@ internal static class SelfTestFixtureRegistry
         ("FitParent_OptionsOnlyChangeKeepsDebounceDeadline", static harness => new FitParentFixtures.OptionsOnlyChangeKeepsDebounceDeadline(harness)),
         ("FitParent_SlowCommitKeepsTransientUntilRebuild", static harness => new FitParentFixtures.SlowCommitKeepsTransientUntilRebuild(harness)),
         ("FitParent_ThrottleRebuildsDuringDrag", static harness => new FitParentFixtures.ThrottleRebuildsDuringDrag(harness)),
-        ("FitParent_ThrottleWindowOpensWhenRebuildFinishes_Render", static harness => new FitParentFixtures.ThrottleWindowOpensWhenRebuildFinishes(harness, slowInMount: false, label: "Render")),
-            ("FitParent_ThrottleWindowOpensWhenRebuildFinishes_Mount", static harness => new FitParentFixtures.ThrottleWindowOpensWhenRebuildFinishes(harness, slowInMount: true, label: "Mount")),
-            ("FitParent_ThrottleExpiredStepCommitsNow", static harness => new FitParentFixtures.ThrottleExpiredStepCommitsNow(harness)),
+        ("FitParent_ThrottleWindowOpensWhenRebuildFinishes_Render", static harness => new FitParentFixtures.ThrottleWindowOpensWhenRebuildFinishes(harness, "Render")),
+        ("FitParent_ThrottleWindowOpensWhenRebuildFinishes_Mount", static harness => new FitParentFixtures.ThrottleWindowOpensWhenRebuildFinishes(harness, "Mount")),
+        ("FitParent_ThrottleWindowOpensWhenRebuildFinishes_Layout", static harness => new FitParentFixtures.ThrottleWindowOpensWhenRebuildFinishes(harness, "Layout")),
+        ("FitParent_ThrottleExpiredStepCommitsNow", static harness => new FitParentFixtures.ThrottleExpiredStepCommitsNow(harness)),
         ("FitParent_OptionsOnlyThrottleOnCommits", static harness => new FitParentFixtures.OptionsOnlyThrottleOnCommits(harness)),
     ];
 

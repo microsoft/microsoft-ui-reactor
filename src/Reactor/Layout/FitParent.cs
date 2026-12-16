@@ -178,19 +178,24 @@ internal sealed class FitParentBox
     // followed by a full Throttle of idle rather than another rebuild straight away).
     private bool _throttleOpen;
     private long _throttleSinceMs;
-    // A rebuild landed and the window re-opens once its dispatcher work item (the child's
-    // reconcile and layout, which run after AfterCommit) has finished. Until then only the
-    // debounce counts.
+    // A rebuild landed and the window re-opens once it has been reconciled and laid out: on the
+    // host's next LayoutUpdated, which _layoutTarget is subscribed to until then. Until then only
+    // the debounce counts.
     private bool _reopenQueued;
-    private readonly DispatcherQueueHandler _onReopen;
+    private readonly EventHandler<object> _onLayoutUpdated;
+    private FrameworkElement? _layoutTarget;
     // Committed as of the last AfterCommit: a change means a rebuild has just landed.
     private (double W, double H) _landed;
+    // When the armed timer is due; long.MaxValue while it is stopped. Ticks up to TimerSlackMs early
+    // count as on time.
+    private long _timerDueMs = long.MaxValue;
+    private const long TimerSlackMs = 15;
 
     internal FitParentBox()
     {
         _onTick = (_, _) => OnTick();
         _onLoaded = OnLoaded;
-        _onReopen = ReopenThrottleWindow;
+        _onLayoutUpdated = OnLayoutUpdated;
         SizeChangedHandler = (_, e) => OnSizeChangedCore(e.NewSize.Width, e.NewSize.Height);
         AttachLoadedAction = AttachLoaded;
         HostUpdatedAction = OnHostUpdated;
@@ -239,7 +244,7 @@ internal sealed class FitParentBox
     internal bool IgnoreSizeChangedForTest { get; set; }
 
     /// <summary>Runs the real Tick handler body.</summary>
-    internal void InvokeTickForTest() => OnTick();
+    internal void InvokeTickForTest() => OnTick(force: true);
 
     /// <summary>Runs the real SizeChanged handler body.</summary>
     internal void InvokeSizeChangedForTest(double w, double h) => OnSizeChangedCore(w, h);
@@ -261,13 +266,29 @@ internal sealed class FitParentBox
         HandleSize(w, h);
     }
 
-    private void OnTick()
+    private void OnTick(bool force = false)
     {
         if (Disposed)
         {
             LateTickCount++;
             return;
         }
+        // A tick queued before the timer was stopped or re-armed (the UI thread was busy when it fell
+        // due) still runs, but it belongs to an older schedule: ignore it after a Stop, and re-arm
+        // for what is left of the live schedule otherwise.
+        if (!force)
+        {
+            var now = Environment.TickCount64;
+            if (_timerDueMs == long.MaxValue)
+                return;
+            if (now + TimerSlackMs < _timerDueMs)
+            {
+                if (_timer is { } live)
+                    ArmTimer(live, TimeSpan.FromMilliseconds(_timerDueMs - now));
+                return;
+            }
+        }
+        _timerDueMs = long.MaxValue;
         // A commit that landed while the timer ran may already match _pending to within jitter.
         if (FitParentMath.IsUsableSize(_pending.W, _pending.H)
             && FitParentMath.IsSignificantChange(Committed.W, Committed.H, _pending.W, _pending.H))
@@ -394,7 +415,7 @@ internal sealed class FitParentBox
         }
         var delay = FitParentMath.NextCommitDelay(debounce, OpenThrottle(), 0, now - _throttleSinceMs);
         ApplyTransientOrClear(w, h);
-        timer.Stop();
+        StopTimer();
         if (delay == TimeSpan.Zero)
         {
             // The throttle window ran out while the resize continues. The transient stays until
@@ -403,8 +424,7 @@ internal sealed class FitParentBox
             RequestCommit((w, h));
             return;
         }
-        timer.Interval = delay;
-        timer.Start();
+        ArmTimer(timer, delay);
     }
 
     // Runs as an effect on every pass where the committed size or an option changed. Effects flush
@@ -468,9 +488,7 @@ internal sealed class FitParentBox
             return;
         }
         ApplyTransientOrClear(_pending.W, _pending.H);
-        timer.Stop();
-        timer.Interval = remaining;
-        timer.Start();
+        ArmTimer(timer, remaining);
     }
 
     private void RequestCommit((double W, double H) size)
@@ -488,16 +506,38 @@ internal sealed class FitParentBox
     {
         _throttleOpen = false;
         _reopenQueued = false;
+        DetachLayoutUpdated();
     }
 
-    // AfterCommit runs before the child is reconciled and laid out, in the same work item. A window
-    // counted from here would not include that cost, so a rebuild that takes longer than Throttle
-    // would be followed by another straight away. A Normal-priority item runs after the current one.
+    // AfterCommit runs before the child is reconciled, and WinUI lays it out after the render work
+    // item returns. A window counted from here would not include either cost, so a rebuild that
+    // takes longer than Throttle would be followed by another straight away. LayoutUpdated is raised
+    // once that layout pass is done. Like Loaded, at most one handler per box is attached, it removes
+    // itself when it fires, and closing the window or Dispose removes it.
     private void QueueReopen()
     {
-        if (_reopenQueued || FitParentMath.EffectiveThrottle(Options.Throttle) == TimeSpan.Zero)
+        if (_reopenQueued || FitParentMath.EffectiveThrottle(Options.Throttle) == TimeSpan.Zero
+            || Host?.Current is not { } host)
             return;
-        _reopenQueued = DispatcherQueue.GetForCurrentThread()?.TryEnqueue(DispatcherQueuePriority.Normal, _onReopen) == true;
+        DetachLayoutUpdated();
+        host.LayoutUpdated += _onLayoutUpdated;
+        _layoutTarget = host;
+        _reopenQueued = true;
+    }
+
+    private void DetachLayoutUpdated()
+    {
+        if (_layoutTarget is { } target)
+        {
+            target.LayoutUpdated -= _onLayoutUpdated;
+            _layoutTarget = null;
+        }
+    }
+
+    private void OnLayoutUpdated(object? sender, object e)
+    {
+        DetachLayoutUpdated();
+        ReopenThrottleWindow();
     }
 
     private void ReopenThrottleWindow()
@@ -513,14 +553,13 @@ internal sealed class FitParentBox
         _throttleSinceMs = now;
         var delay = FitParentMath.NextCommitDelay(
             FitParentMath.EffectiveDebounce(Options.Debounce), OpenThrottle(), now - _pendingSinceMs, 0);
-        timer.Stop();
         if (delay == TimeSpan.Zero)
         {
+            StopTimer();
             RequestCommit(_pending);
             return;
         }
-        timer.Interval = delay;
-        timer.Start();
+        ArmTimer(timer, delay);
     }
 
     // The host is back at the committed size while a commit for another size is still queued:
@@ -547,7 +586,19 @@ internal sealed class FitParentBox
         return timer;
     }
 
-    private void StopTimer() => _timer?.Stop();
+    private void StopTimer()
+    {
+        _timer?.Stop();
+        _timerDueMs = long.MaxValue;
+    }
+
+    private void ArmTimer(DispatcherQueueTimer timer, TimeSpan interval)
+    {
+        timer.Stop();
+        timer.Interval = interval;
+        _timerDueMs = Environment.TickCount64 + (long)interval.TotalMilliseconds;
+        timer.Start();
+    }
 
     private void ApplyTransientOrClear(double w, double h)
     {
@@ -613,9 +664,10 @@ internal sealed class FitParentBox
         }
     }
 
-    // Touches only the timer and this box's own Loaded delegate: the host may already have been
-    // returned to the pool and re-rented, so no other host state is written here. The transient
-    // RenderTransform and the stale-content Clip are both cleared by ElementPool.CleanElement.
+    // Touches only the timer and this box's own Loaded and LayoutUpdated delegates: the host may
+    // already have been returned to the pool and re-rented, so no other host state is written here.
+    // The transient RenderTransform and the stale-content Clip are both cleared by
+    // ElementPool.CleanElement.
     private void Dispose()
     {
         if (Disposed)
@@ -628,5 +680,6 @@ internal sealed class FitParentBox
             _timer = null;
         }
         DetachLoaded();
+        DetachLayoutUpdated();
     }
 }

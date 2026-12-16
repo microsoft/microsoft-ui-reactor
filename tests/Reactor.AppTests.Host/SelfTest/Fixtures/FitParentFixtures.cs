@@ -1719,7 +1719,7 @@ internal static class FitParentFixtures
         var sw = Stopwatch.StartNew();
         for (int i = 1; i <= steps; i++)
         {
-            Resize(rig.Box, 400 + 20 * i, 300);
+            Resize(rig.Box, 400.0 + 20.0 * i, 300);
             await PumpFor(40);
         }
         return (p.Sizes.Skip(before).ToList(), sw.ElapsedMilliseconds);
@@ -1796,13 +1796,14 @@ internal static class FitParentFixtures
     /// <summary>
     /// The throttle window re-opens once a rebuild has finished, not when it was requested. Tick
     /// queues 700×500, the resize continues to 800×550, and the 700×500 rebuild blocks for 300 ms,
-    /// longer than the 100 ms throttle: in <c>render</c>, or (<paramref name="slowInMount"/>) in the
-    /// content's mount, which runs after FitParent's effect, in the same work item. After it the
-    /// content stays scaled, and 800×550 is rebuilt about one throttle later: not straight away (a
-    /// window counted from the request, or from the effect, has already run out), and not after the
-    /// 2 s debounce (the positive control that the throttle drove it).
+    /// longer than the 100 ms throttle: in <c>render</c>, in the content's mount (which runs after
+    /// FitParent's effect, in the same work item), or in its layout (a SizeChanged handler, which runs
+    /// in WinUI's layout pass after the render work item). After it the content stays scaled, and
+    /// 800×550 is rebuilt about one throttle later: not straight away (a window counted from the
+    /// request, the effect or the end of the render work item has already run out), and not after
+    /// the 2 s debounce (the positive control that the throttle drove it).
     /// </summary>
-    internal sealed class ThrottleWindowOpensWhenRebuildFinishes(Harness h, bool slowInMount, string label) : SelfTestFixtureBase(h)
+    internal sealed class ThrottleWindowOpensWhenRebuildFinishes(Harness h, string label) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
@@ -1820,13 +1821,17 @@ internal static class FitParentFixtures
             {
                 if (Near(w, 700))
                 {
-                    if (!slowInMount)
+                    switch (label)
                     {
-                        Slow();
-                        return ProbeCanvas(w, hh);
+                        case "Render":
+                            Slow();
+                            return ProbeCanvas(w, hh);
+                        case "Mount":
+                            // A fresh key remounts the probe, so OnMount runs during this rebuild's reconcile.
+                            return ProbeCanvas(w, hh).WithKey("slow").OnMount(_ => Slow());
+                        default:
+                            return ProbeCanvas(w, hh).WithKey("slow").OnSizeChanged((_, _) => { if (slowEndMs < 0) Slow(); });
                     }
-                    // A fresh key remounts the probe, so OnMount runs during this rebuild's reconcile.
-                    return ProbeCanvas(w, hh).WithKey("slow").OnMount(_ => Slow());
                 }
                 if (Near(w, 800))
                     nextStartMs = clock.ElapsedMilliseconds;
