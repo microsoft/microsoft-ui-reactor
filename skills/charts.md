@@ -330,13 +330,15 @@ asks for one, push back with the alternative.
   Give that axis a size: `.FitParent().Height(320)`, `.Flex(grow: 1, basis: 0)`
   in a `FlexRow`/`FlexColumn`, or a Grid `*` track. Also: `.FitParent()` must
   be the last builder call — chart setters such as `.Title(...)` don't exist on
-  the `Element` it returns.
+  the `Element` it returns. `REACTOR_LAYOUT_001` flags a FitParent passed
+  directly to a `VStack`/`HStack` with no size on that axis.
 - **Axis `.Margin(l, t, r, b)` after `.FitParent()`.** On `LineChart`/`BarChart`/
   `AreaChart`, `.Margin(left, top, right, bottom)` is the chart's axis margin.
   After `.FitParent()` the call still compiles but binds to the generic layout
   `.Margin` on the wrapper `Element`: the outer margin changes and the axis
   margins silently revert to defaults. Put axis margins **before** `.FitParent()`:
-  `LineChart(...).Margin(60, 20, 20, 40).FitParent()`.
+  `LineChart(...).Margin(60, 20, 20, 40).FitParent()`. `REACTOR_CHART_001` flags it,
+  and its code fix moves the call.
 
 ## When to reach for `*View` (and when not to)
 

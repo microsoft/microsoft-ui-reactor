@@ -247,6 +247,8 @@ FitParent wrapper.
 > compiles, but it resolves to the generic layout `.Margin` on the wrapper
 > `Element` — the outer margin changes and the axis margins silently revert to
 > their defaults. Write `LineChart(...).Margin(60, 20, 20, 40).FitParent()`.
+> The [`REACTOR_CHART_001`](analyzers.md#reactor_chart_001) analyzer flags the
+> misplaced call and its code fix moves it before `.FitParent()`.
 
 The parent must give the chart a finite size on both
 axes — a FitParent chart as a plain `VStack` child (even inside a

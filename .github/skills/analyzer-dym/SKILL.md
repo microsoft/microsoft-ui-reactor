@@ -39,8 +39,9 @@ directly).
 - Gate analysis to Reactor code with `CommandDebounceAnalyzer.IsReactorNamespace` (or the
   equivalent guard in the closest analyzer) and drive matching off `context.SemanticModel`
   / `GetSymbolInfo` — never off raw syntax text.
-- `mur check` rules are **reflection-discovered** in `RuleRegistry.cs`: add or remove the
-  rule *file*, do not hand-edit a registry list.
+- `mur check` rules are listed explicitly in `RuleRegistry.BuiltInRules()` (trim/AOT-clean):
+  add or remove the rule *file* **and** its entry there. `RuleRegistryCompletenessTests` fails on a
+  rule file that isn't listed.
 - **Compare what a `ModifierTable` gate contains, not what it is called.** The gate group
   names in `ModifierTable.cs` are their receiver lists concatenated, so a wider gate
   *necessarily* has a name containing the narrower one (`ControlBorderGridStackRelative` ⊏

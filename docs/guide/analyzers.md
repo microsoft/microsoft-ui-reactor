@@ -38,6 +38,7 @@ which rules have a code fix. Select an ID to read more about it.
 | [REACTOR_ANIM_002](#reactor_anim_002) | Reactor.Animation | Info | | A `.Keyframes` trigger changes on every render, so the animation restarts. |
 | [REACTOR_ANIM_003](#reactor_anim_003) | Reactor.Animation | Warning | | An async lambda passed to `WithAnimation` stops animating after the first `await`. |
 | [REACTOR_ANIM_004](#reactor_anim_004) | Reactor.Animation | Warning | Yes | `.Set` writes a transform property on an element whose modifiers own its composition visual, so WinUI rejects it. |
+| [REACTOR_CHART_001](#reactor_chart_001) | Reactor.Charting | Warning | Yes | An axis `.Margin(l, t, r, b)` comes after a chart's `.FitParent()`, so the axis margins revert to their defaults. |
 | [REACTOR_CMD_001](#reactor_cmd_001) | Reactor.Commanding | Info | Yes | An element sets both `Command` and its own callback. The callback wins. |
 | [REACTOR_CTRL_001](#reactor_ctrl_001) | Reactor.Controls | Warning | Yes | `.Set` writes `SelectedItem` on a control whose selection is controlled by `SelectedIndex`. |
 | [REACTOR_CTX_001](#reactor_ctx_001) | Reactor.Context | Info | Yes | A context value is a new object on every render. |
@@ -74,6 +75,7 @@ which rules have a code fix. Select an ID to read more about it.
 | [REACTOR_INPUT_002](#reactor_input_002) | Reactor.Input | Warning | Yes | A drop handler uses `TryGetFiles` instead of `TryGetSafeLocalFiles`. |
 | [REACTOR_ITEMS_001](#reactor_items_001) | Reactor.Collections | Warning | | `.Set` writes `ItemsSource` on a collection that Reactor owns. |
 | [REACTOR_ITEMS_002](#reactor_items_002) | Reactor.Collections | Warning | Yes | An `ItemsView` view builder does not return an `ItemContainer`. |
+| [REACTOR_LAYOUT_001](#reactor_layout_001) | Reactor.Layout | Warning | | A `FitParent` in a `VStack` or `HStack` has no size on the stacking axis, so it never renders. |
 | [REACTOR_LIFECYCLE_002](#reactor_lifecycle_002) | Reactor.Lifecycle | Warning | | A `UseEffect` creates a long-lived resource and never cleans it up. |
 | [REACTOR_LIFECYCLE_003](#reactor_lifecycle_003) | Reactor.Lifecycle | Warning | Yes | A custom handler calls `Reconciler.UpdateChild` and can leave a replaced control mounted. |
 | [REACTOR_MEDIA_001](#reactor_media_001) | Reactor.Layout | Info | | A `WebView2` in a stack has no fixed size. |
@@ -228,9 +230,11 @@ rules. It changes how the results are shown:
 - For compiler errors such as `CS0103` and `CS1061`, it suggests the Reactor
   name you probably meant (`→ try: ...`). These suggestions cover mistakes
   that the analyzers can't see, because the code does not compile.
-- It has eight rules of its own for common mistakes. Two of them mirror
+- It has ten rules of its own for common mistakes. Four of them mirror
   analyzers: one turns `REACTOR_DYM_006` into the hex value for an unknown
-  color name, and one turns `REACTOR_MOD_004` into the call to remove. That
+  color name, one turns `REACTOR_MOD_004` into the call to remove, one turns
+  `REACTOR_CHART_001` into the margin call to move, and one turns
+  `REACTOR_LAYOUT_001` into the size modifier to add. The `REACTOR_MOD_004`
   rule is Info, which the build doesn't print, so it shows only when a project
   raises it to a warning in `.editorconfig`.
 
@@ -626,6 +630,23 @@ track, or place a child in it. See [Layout](layout.md).
 A `WebView2` is a direct child of a stack and has no `.Width` and
 `.Height`. It sizes itself to the page and keeps changing size. Set
 `.Width` and `.Height`, or put it in a fixed-size grid cell.
+
+#### REACTOR_LAYOUT_001
+
+A `FitParent(...)`, or a chart's `.FitParent()`, is a direct child of a
+`VStack` or `HStack` and has no size on the stacking axis. The stack gives it
+unbounded space on that axis, so it stays an empty placeholder and never
+renders its content. Chain `.Height(...)` (for a `VStack`) or `.Width(...)`
+(for an `HStack`) after the FitParent, or put it in a Grid `*` track or a
+Flex child with grow. See [Layout](layout.md#fitparent-inside-an-unsized-vstack).
+
+#### REACTOR_CHART_001
+
+A `.Margin(left, top, right, bottom)` comes after a line, bar or area chart's
+`.FitParent()`. There it sets the layout margin of the FitParent wrapper, and
+the chart's axis margins revert to their defaults. The code fix moves the call
+before `.FitParent()`. If you meant a layout margin, use
+`.Margin(new Thickness(...))`. See [Charting](charting.md).
 
 ### Lifecycle and threading
 
