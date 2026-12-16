@@ -12,13 +12,14 @@ using Microsoft.CodeAnalysis.Text;
 namespace Microsoft.UI.Reactor.Analyzers;
 
 /// <summary>
-/// Fix for <c>REACTOR_CHART_001</c>: swaps <c>chart.FitParent(o).Margin(l, t, r, b)</c> into
-/// <c>chart.Margin(l, t, r, b).FitParent(o)</c>, so the call reaches the builder's axis margin.
+/// Fix for <c>REACTOR_CHART_001</c>: moves <c>chart.FitParent(o)[.Height(h)].Margin(l, t, r, b)</c> to
+/// <c>chart.Margin(l, t, r, b).FitParent(o)[.Height(h)]</c>, so the call reaches the builder's axis margin.
 /// </summary>
 /// <remarks>
-/// Only the extension-call form is rewritten. The two call segments swap as text, which keeps
-/// the line breaks and indentation of a multi-line chain. A static <c>Charts.FitParent(chart)</c>
-/// call gets no fix.
+/// Only the extension-call form is rewritten. The call segments move as text, which keeps the
+/// line breaks and indentation of a multi-line chain. A static <c>Charts.FitParent(chart)</c>
+/// call gets no fix, and neither does a move that could reorder side effects: it needs every
+/// margin argument, or every argument it moves ahead of, to be a constant.
 /// </remarks>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(FitParentChartMarginCodeFix))]
 [Shared]
@@ -51,14 +52,20 @@ public sealed class FitParentChartMarginCodeFix : CodeFixProvider
                 || model.GetSymbolInfo(fitParent, context.CancellationToken).Symbol is not IMethodSymbol { ReducedFrom: not null })
                 continue;
 
-            // `<receiver>.FitParent(o)<gap>.Margin(...)` -> `<receiver>.Margin(...)<gap>.FitParent(o)`.
-            var fitParentSegment = text.ToString(TextSpan.FromBounds(fitParentAccess.OperatorToken.SpanStart, fitParent.Span.End));
-            var gap = text.ToString(TextSpan.FromBounds(fitParent.Span.End, marginAccess.OperatorToken.SpanStart));
-            var marginSegment = text.ToString(TextSpan.FromBounds(marginAccess.OperatorToken.SpanStart, margin.Span.End));
-            var change = new TextChange(
-                TextSpan.FromBounds(fitParentAccess.OperatorToken.SpanStart, margin.Span.End),
-                marginSegment + gap + fitParentSegment);
+            // Moving `.Margin(...)` ahead of `.FitParent(o)` (and any layout modifiers after it) changes
+            // which arguments evaluate first, so only do it when that can't matter: every margin
+            // argument is a constant, or every argument it moves ahead of is.
+            if (!AllConstant(margin.ArgumentList, model, context)
+                && !AllConstant(SkippedArgumentLists(marginAccess, fitParent), model, context))
+                continue;
 
+            // `<receiver>.FitParent(o)<calls><gap>.Margin(...)` -> `<receiver>.Margin(...)<gap>.FitParent(o)<calls>`.
+            var start = fitParentAccess.OperatorToken.SpanStart;
+            var previousEnd = marginAccess.Expression.Span.End;
+            var skipped = text.ToString(TextSpan.FromBounds(start, previousEnd));
+            var gap = text.ToString(TextSpan.FromBounds(previousEnd, marginAccess.OperatorToken.SpanStart));
+            var marginSegment = text.ToString(TextSpan.FromBounds(marginAccess.OperatorToken.SpanStart, margin.Span.End));
+            var change = new TextChange(TextSpan.FromBounds(start, margin.Span.End), marginSegment + gap + skipped);
             context.RegisterCodeFix(
                 CodeAction.Create(
                     Title,
@@ -67,4 +74,24 @@ public sealed class FitParentChartMarginCodeFix : CodeFixProvider
                 diagnostic);
         }
     }
+
+    /// <summary>The argument lists of <c>.FitParent(o)</c> and of each call between it and <c>.Margin</c>.</summary>
+    private static System.Collections.Generic.IEnumerable<ArgumentListSyntax> SkippedArgumentLists(
+        MemberAccessExpressionSyntax marginAccess, InvocationExpressionSyntax fitParent)
+    {
+        var current = marginAccess.Expression;
+        while (current is InvocationExpressionSyntax call)
+        {
+            yield return call.ArgumentList;
+            if (call == fitParent || call.Expression is not MemberAccessExpressionSyntax access)
+                yield break;
+            current = access.Expression;
+        }
+    }
+
+    private static bool AllConstant(ArgumentListSyntax list, SemanticModel model, CodeFixContext context) =>
+        list.Arguments.All(a => model.GetConstantValue(a.Expression, context.CancellationToken).HasValue);
+
+    private static bool AllConstant(System.Collections.Generic.IEnumerable<ArgumentListSyntax> lists, SemanticModel model, CodeFixContext context) =>
+        lists.All(list => AllConstant(list, model, context));
 }

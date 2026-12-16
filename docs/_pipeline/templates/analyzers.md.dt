@@ -621,10 +621,13 @@ Flex child with grow. See [Layout](layout.md#fitparent-inside-an-unsized-vstack)
 #### REACTOR_CHART_001
 
 A `.Margin(left, top, right, bottom)` comes after a line, bar or area chart's
-`.FitParent()`. There it sets the layout margin of the FitParent wrapper, and
-the chart's axis margins revert to their defaults. The code fix moves the call
-before `.FitParent()`. If you meant a layout margin, use
-`.Margin(new Thickness(...))`. See [Charting](charting.md).
+`.FitParent()`, directly or after layout modifiers such as `.Height(...)`. There it
+sets the layout margin of the FitParent wrapper, and the chart's axis margins revert
+to their defaults. For the `.FitParent()` extension call, the code fix moves the
+call before `.FitParent()` when that can't reorder side effects (it needs constant
+margin values, or constant arguments on the calls it moves ahead of). If you meant a
+layout margin, use `.Margin(new Thickness(...))`. The rule stays quiet when the
+builder already sets its axis margins before `.FitParent()`. See [Charting](charting.md).
 
 ### Lifecycle and threading
 

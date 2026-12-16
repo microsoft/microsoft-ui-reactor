@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -21,12 +22,16 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// and the axis margins silently revert to their defaults.
 ///
 /// Matching is semantic and narrow: the margin call must bind to that four-double layout
-/// overload with exactly four arguments, and its receiver must directly be a call bound to
-/// the <c>ChartElement&lt;T&gt;</c> overload of <c>Charts.FitParent</c>. The other chart
+/// overload with exactly four arguments, and its receiver chain must reach a call bound to the
+/// <c>ChartElement&lt;T&gt;</c> overload of <c>Charts.FitParent</c> through generic layout
+/// modifiers only (so <c>.FitParent().Height(300).Margin(...)</c> fires too). The other chart
 /// builders have no axis margin, and the one- and two-argument and <c>Thickness</c> overloads
-/// can't be the builder call, so none of them fire. An author who wants an outer layout margin
-/// with four values can say so with <c>.Margin(new Thickness(l, t, r, b))</c>.
-/// <see cref="FitParentChartMarginCodeFix"/> moves the call before <c>.FitParent()</c>.
+/// can't be the builder call, so none of them fire. When the builder chain before
+/// <c>.FitParent()</c> already sets <c>ChartElement&lt;T&gt;.Margin</c>, the axis margins don't
+/// revert and the later call reads as a deliberate layout margin, so that stays quiet too. An
+/// author who wants an outer layout margin with four values can say so with
+/// <c>.Margin(new Thickness(l, t, r, b))</c>. <see cref="FitParentChartMarginCodeFix"/> moves
+/// the call before <c>.FitParent()</c>.
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class FitParentChartMarginAnalyzer : DiagnosticAnalyzer
@@ -71,8 +76,7 @@ public sealed class FitParentChartMarginAnalyzer : DiagnosticAnalyzer
                 var access = (MemberAccessExpressionSyntax)invocation.Expression;
                 var location = Location.Create(
                     invocation.SyntaxTree, TextSpan.FromBounds(access.Name.SpanStart, invocation.Span.End));
-                var callText = ".Margin" + invocation.ArgumentList.ToString();
-                ctx.ReportDiagnostic(Diagnostic.Create(Rule, location, callText));
+                ctx.ReportDiagnostic(Diagnostic.Create(Rule, location, CallText(invocation)));
             }, SyntaxKind.InvocationExpression);
         });
     }
@@ -102,9 +106,9 @@ public sealed class FitParentChartMarginAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Returns the <c>.FitParent()</c> receiver call when <paramref name="invocation"/> is a
-    /// four-argument layout <c>.Margin</c> chained directly on a line/bar/area
-    /// <c>Charts.FitParent</c>; otherwise <see langword="null"/>.
+    /// Returns the <c>.FitParent()</c> call when <paramref name="invocation"/> is a four-argument
+    /// layout <c>.Margin</c> chained on a line/bar/area <c>Charts.FitParent</c> (directly, or through
+    /// generic layout modifiers) whose builder sets no axis margin; otherwise <see langword="null"/>.
     /// </summary>
     internal static InvocationExpressionSyntax? Match(
         InvocationExpressionSyntax invocation, SemanticModel model, Symbols symbols, CancellationToken ct)
@@ -112,7 +116,7 @@ public sealed class FitParentChartMarginAnalyzer : DiagnosticAnalyzer
         // Cheap syntactic gate first: `<receiver call>.Margin(a, b, c, d)`.
         if (invocation.Expression is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Margin" } access
             || invocation.ArgumentList.Arguments.Count != 4
-            || access.Expression is not InvocationExpressionSyntax receiver)
+            || access.Expression is not InvocationExpressionSyntax)
             return null;
 
         if (model.GetSymbolInfo(invocation, ct).Symbol is not IMethodSymbol margin
@@ -126,8 +130,28 @@ public sealed class FitParentChartMarginAnalyzer : DiagnosticAnalyzer
                 return null;
         }
 
-        return IsChartFitParent(receiver, model, symbols, ct) ? receiver : null;
+        // Walk back through generic layout modifiers (`.Height(300)`, `.Flex(...)`, …) to the call
+        // that produced the wrapper. Anything else in between makes the receiver opaque.
+        var current = access.Expression;
+        while (current is InvocationExpressionSyntax call)
+        {
+            if (IsChartFitParent(call, model, symbols, ct))
+                return SetsAxisMargin(BuilderOf(call, model, ct), model, symbols, ct) ? null : call;
+
+            if (call.Expression is not MemberAccessExpressionSyntax inner
+                || model.GetSymbolInfo(call, ct).Symbol is not IMethodSymbol modifier
+                || modifier.ReducedFrom is not { } modifierDefinition
+                || !SymbolEqualityComparer.Default.Equals(modifierDefinition.ContainingType, symbols.ElementExtensions))
+                return null;
+            current = inner.Expression;
+        }
+
+        return null;
     }
+
+    /// <summary>The message's <c>{0}</c>: the call on one line, so <c>mur check</c> can parse it from build output.</summary>
+    internal static string CallText(InvocationExpressionSyntax invocation) =>
+        ".Margin(" + string.Join(", ", invocation.ArgumentList.Arguments.Select(OverlappingModifierAnalyzer.OneLine)) + ")";
 
     private static bool IsChartFitParent(
         InvocationExpressionSyntax call, SemanticModel model, Symbols symbols, CancellationToken ct)
@@ -139,5 +163,36 @@ public sealed class FitParentChartMarginAnalyzer : DiagnosticAnalyzer
             && SymbolEqualityComparer.Default.Equals(definition.ContainingType, symbols.Charts)
             && definition.Parameters.Length > 0
             && SymbolEqualityComparer.Default.Equals(definition.Parameters[0].Type.OriginalDefinition, symbols.ChartElement);
+    }
+
+    /// <summary>The chart builder expression a <c>FitParent</c> call wraps, in either call form.</summary>
+    private static ExpressionSyntax? BuilderOf(InvocationExpressionSyntax fitParent, SemanticModel model, CancellationToken ct)
+    {
+        if (model.GetSymbolInfo(fitParent, ct).Symbol is IMethodSymbol { ReducedFrom: not null }
+            && fitParent.Expression is MemberAccessExpressionSyntax access)
+            return access.Expression;
+
+        // Static `Charts.FitParent(chart, …)`: the argument bound to `chart`, named or first positional.
+        var arguments = fitParent.ArgumentList.Arguments;
+        return arguments.FirstOrDefault(a => a.NameColon?.Name.Identifier.ValueText == "chart")?.Expression
+            ?? (arguments.Count > 0 && arguments[0].NameColon is null ? arguments[0].Expression : null);
+    }
+    /// <summary>
+    /// True when the visible builder chain calls <c>ChartElement&lt;T&gt;.Margin</c>, so the axis
+    /// margins are set and a later layout margin is deliberate.
+    /// </summary>
+    private static bool SetsAxisMargin(ExpressionSyntax? builder, SemanticModel model, Symbols symbols, CancellationToken ct)
+    {
+        var current = builder;
+        while (current is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } call)
+        {
+            if (access.Name.Identifier.ValueText == "Margin"
+                && model.GetSymbolInfo(call, ct).Symbol is IMethodSymbol method
+                && method.ReducedFrom is null
+                && SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, symbols.ChartElement))
+                return true;
+            current = access.Expression;
+        }
+        return false;
     }
 }

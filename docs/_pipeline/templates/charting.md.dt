@@ -153,7 +153,10 @@ axes — a FitParent chart as a plain `VStack` child (even inside a
 `ScrollView`) gets no height and renders nothing, while one placed
 directly inside a `ScrollView` fills the viewport (see
 [layout](layout.md#fitparent-size-baked-content) for the rule, the
-debounce options, and when `Viewbox` is the cheaper choice). Sharing one
+debounce options, and when `Viewbox` is the cheaper choice). The
+[`REACTOR_LAYOUT_001`](analyzers.md#reactor_layout_001) analyzer flags a
+FitParent chart passed directly to a `VStack` or `HStack` with no size on that
+axis. Sharing one
 builder instance between two FitParents is unsupported. Any `.Width` or
 `.Height` you set on the builder is replaced by the slot's size; to fix one
 axis, size the returned element instead, as in `.FitParent().Height(300)`.

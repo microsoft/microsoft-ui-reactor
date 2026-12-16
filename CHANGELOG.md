@@ -42,7 +42,9 @@ Conventions for contributors:
   size on the stacking axis, where it stays an empty placeholder and never renders.
   `REACTOR_CHART_001` warns when an axis `.Margin(l, t, r, b)` is chained after a line/bar/area
   chart's `.FitParent()`, where it binds to the wrapper's layout margin and the axis margins
-  revert to their defaults. A code fix moves the call before `.FitParent()`. `mur check` mirrors
+  revert to their defaults (also through layout modifiers such as `.FitParent().Height(300)`; quiet when the
+  builder already sets axis margins). For the `.FitParent()` extension call, a code fix moves the call before
+  `.FitParent()` when that can't reorder side effects. `mur check` mirrors
   both with `FitParentUnsizedStackRule` and `FitParentChartMarginRule`.
 
 - **`REACTOR_MOD_004` flags a property modifier that a later declaration replaces (issue #1784).**

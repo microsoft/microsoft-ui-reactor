@@ -91,8 +91,10 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
         {
             if (TryGetUnsizedFitParent(arg.Expression, vertical, ctx.SemanticModel, factories, charts, ctx.CancellationToken) is { } fitParent)
             {
+                // Underline the FitParent name, not a render lambda that can span many lines.
+                var name = fitParent.Expression is MemberAccessExpressionSyntax member ? (SyntaxNode)member.Name : fitParent.Expression;
                 ctx.ReportDiagnostic(Diagnostic.Create(
-                    Rule, fitParent.GetLocation(), stackName, vertical ? "Height" : "Width", vertical ? "height" : "width"));
+                    Rule, name.GetLocation(), stackName, vertical ? "Height" : "Width", vertical ? "height" : "width"));
             }
         }
     }

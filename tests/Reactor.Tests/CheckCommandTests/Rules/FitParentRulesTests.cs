@@ -1,7 +1,8 @@
 // Tests for FitParentChartMarginRule and FitParentUnsizedStackRule, the `mur check` mirrors of
 // REACTOR_CHART_001 and REACTOR_LAYOUT_001 (issue #174). The diagnostics come from the real
-// analyzers over the live Reactor and Reactor.Advanced assemblies, so each rule is checked against
-// the messages it will actually parse.
+// analyzers over the live Reactor and Reactor.Advanced assemblies, and reach the rules the way
+// `mur check` reads them: printed as MSBuild output lines and parsed back with
+// CheckCommand.ParseDiagnostics. So each rule is checked against the messages it will actually parse.
 
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
@@ -29,6 +30,14 @@ public class FitParentRulesTests
         Assert.True(s.IsRule);
         Assert.Equal("move .Margin(40, 10, 10, 30) before .FitParent()", s.Text);
         Assert.Contains("analyzer:REACTOR_CHART_001", s.Evidence, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Chart_margin_rule_survives_a_multi_line_argument_list()
+    {
+        var (diags, c) = await AnalyzeAsync("LineChart(Data, p => p.X, p => p.Y).FitParent().Margin(40,\n            10, 10, 30)");
+        var s = RunRule(Assert.Single(diags), c);
+        Assert.Equal("move .Margin(40, 10, 10, 30) before .FitParent()", s!.Text);
     }
 
     [Theory]
@@ -105,12 +114,15 @@ static class Probe
         var analyzers = ImmutableArray.Create<DiagnosticAnalyzer>(new FitParentChartMarginAnalyzer(), new FitParentUnsizedStackAnalyzer());
         var diagnostics = await compilation.WithAnalyzers(analyzers)
             .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
-        return (diagnostics.Select(d =>
+        // The shape csc prints: `file(line,col): warning ID: message [project]`, one per line.
+        var output = string.Join("\n", diagnostics.Select(d =>
         {
             var span = d.Location.GetLineSpan();
-            return new CheckCommand.Diag(
-                span.Path, span.StartLinePosition.Line + 1, span.StartLinePosition.Character + 1,
-                "warning", d.Id, d.GetMessage(global::System.Globalization.CultureInfo.InvariantCulture));
-        }).ToArray(), compilation);
+            return $"{span.Path}({span.StartLinePosition.Line + 1},{span.StartLinePosition.Character + 1}): warning {d.Id}: " +
+                d.GetMessage(global::System.Globalization.CultureInfo.InvariantCulture) + " [C:\\app\\App.csproj]";
+        }));
+        var parsed = CheckCommand.ParseDiagnostics(output).ToArray();
+        Assert.Equal(diagnostics.Length, parsed.Length);
+        return (parsed, compilation);
     }
 }

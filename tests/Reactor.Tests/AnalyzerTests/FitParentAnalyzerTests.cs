@@ -10,7 +10,8 @@ namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
 /// and <see cref="FitParentUnsizedStackAnalyzer"/> (<c>REACTOR_LAYOUT_001</c>), issue #174.
 /// Both analyzers bind through the semantic model, so the stubs reproduce the real namespaces,
 /// type names and overload shapes: the generic layout <c>Margin</c> overloads next to the
-/// builder's own four-double <c>ChartElement&lt;T&gt;.Margin</c>, and every FitParent overload.
+/// builder's own four-double <c>ChartElement&lt;T&gt;.Margin</c>, and every FitParent overload (core, line/bar/area,
+/// pie, tree and force graph).
 /// </summary>
 public class FitParentAnalyzerTests
 {
@@ -71,12 +72,18 @@ public class FitParentAnalyzerTests
             {
                 public PieChartElement<T> Width(double width) => this;
             }
+            public sealed class TreeChartElement<T> { }
+            public sealed class ForceGraphElement { }
             public static class Charts
             {
                 public static ChartElement<T> LineChart<T>(T[] data) => new();
                 public static PieChartElement<T> PieChart<T>(T[] data) => new();
+                public static TreeChartElement<T> TreeChart<T>(T root) => new();
+                public static ForceGraphElement ForceGraph() => new();
                 public static Element FitParent<T>(this ChartElement<T> chart, FitParentOptions? options = null) => new TextBlockElement();
                 public static Element FitParent<T>(this PieChartElement<T> chart, FitParentOptions? options = null) => new TextBlockElement();
+                public static Element FitParent<T>(this TreeChartElement<T> chart, FitParentOptions? options = null) => new TextBlockElement();
+                public static Element FitParent(this ForceGraphElement chart, FitParentOptions? options = null) => new TextBlockElement();
             }
         }
         namespace App
@@ -91,6 +98,7 @@ public class FitParentAnalyzerTests
                 private readonly int[] d = { 1, 2, 3 };
                 private readonly Element field = new TextBlockElement();
                 private Element Make() => FitParent((w, h) => TextBlock("x"));
+                private static FitParentOptions Opts(out double value) { value = 40; return new FitParentOptions(); }
                 public object M() =>
         """;
 
@@ -100,16 +108,16 @@ public class FitParentAnalyzerTests
         }
         """;
 
-    private static Task VerifyMargin(string expression) =>
+    private static Task VerifyMargin(string expression, string extraSource = "") =>
         new CSharpAnalyzerTest<FitParentChartMarginAnalyzer, DefaultVerifier>
         {
-            TestCode = Stubs + expression + Tail,
+            TestCode = Stubs + expression + Tail + extraSource,
         }.RunAsync(TestContext.Current.CancellationToken);
 
-    private static Task VerifyStack(string expression) =>
+    private static Task VerifyStack(string expression, string extraSource = "") =>
         new CSharpAnalyzerTest<FitParentUnsizedStackAnalyzer, DefaultVerifier>
         {
-            TestCode = Stubs + expression + Tail,
+            TestCode = Stubs + expression + Tail + extraSource,
         }.RunAsync(TestContext.Current.CancellationToken);
 
     private static Task VerifyMarginFix(string before, string after) =>
@@ -118,6 +126,31 @@ public class FitParentAnalyzerTests
             TestCode = Stubs + before + Tail,
             FixedCode = Stubs + after + Tail,
         }.RunAsync(TestContext.Current.CancellationToken);
+
+    // User-defined look-alikes in their own namespace: an inner-scope extension and same-named
+    // members bind ahead of the Reactor ones, so only the semantic gates keep these quiet.
+    private const string LookAlikes = """
+
+        namespace App.LookAlike
+        {
+            using Microsoft.UI.Reactor;
+            using Microsoft.UI.Reactor.Core;
+            using static Microsoft.UI.Reactor.Charting.Charts;
+            public static class UserExtensions
+            {
+                public static Element Margin(this Element e, double l, double t, double r, double b) => e;
+            }
+            public class D
+            {
+                private readonly int[] d = { 1 };
+                private static Element VStack(params Element?[] children) => new TextBlockElement();
+                private static Element FitParent(System.Func<double, double, Element> render) => render(1, 1);
+                public object UserMargin() => LineChart(d).FitParent().Margin(1, 2, 3, 4);
+                public object UserStack() => VStack(Factories.FitParent((w, h) => Factories.TextBlock("x")));
+                public object UserFitParent() => Factories.VStack(FitParent((w, h) => Factories.TextBlock("x")));
+            }
+        }
+        """;
 
     // ── REACTOR_CHART_001 ──────────────────────────────────────────────────
 
@@ -133,17 +166,41 @@ public class FitParentAnalyzerTests
     public Task Chart_Fires_For_Static_FitParent_Call() =>
         VerifyMargin("Charts.FitParent(LineChart(d)).{|REACTOR_CHART_001:Margin(40, 10, 10, 30)|}");
 
+    [Fact]
+    public Task Chart_Fires_Through_Layout_Modifiers_After_FitParent() =>
+        VerifyMargin("LineChart(d).FitParent().Height(300).{|REACTOR_CHART_001:Margin(40, 10, 10, 30)|}");
+
+    [Fact]
+    public Task Chart_Message_Quotes_A_Multi_Line_Call_On_One_Line() =>
+        new CSharpAnalyzerTest<FitParentChartMarginAnalyzer, DefaultVerifier>
+        {
+            TestCode = Stubs + "LineChart(d).FitParent().{|#0:Margin(40,\n                    10, 10, 30)|}" + Tail,
+            ExpectedDiagnostics =
+            {
+                new DiagnosticResult(FitParentChartMarginAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                    .WithLocation(0)
+                    .WithArguments(".Margin(40, 10, 10, 30)"),
+            },
+        }.RunAsync(TestContext.Current.CancellationToken);
+
     [Theory]
     [InlineData("LineChart(d).Margin(40, 10, 10, 30).FitParent()")]
+    [InlineData("LineChart(d).Margin(60, 20, 20, 40).FitParent().Margin(4, 8, 12, 16)")]
+    [InlineData("Charts.FitParent(LineChart(d).Margin(60, 20, 20, 40)).Margin(4, 8, 12, 16)")]
     [InlineData("LineChart(d).FitParent().Margin(8)")]
     [InlineData("LineChart(d).FitParent().Margin(8, 4)")]
     [InlineData("LineChart(d).FitParent().Margin(1, 2, 3)")]
     [InlineData("LineChart(d).FitParent().Margin(new Microsoft.UI.Xaml.Thickness(1, 2, 3, 4))")]
-    [InlineData("LineChart(d).FitParent().Height(300).Margin(1, 2, 3, 4)")]
     [InlineData("PieChart(d).FitParent().Margin(1, 2, 3, 4)")]
+    [InlineData("TreeChart(1).FitParent().Margin(1, 2, 3, 4)")]
+    [InlineData("ForceGraph().FitParent().Margin(1, 2, 3, 4)")]
     [InlineData("FitParent((w, h) => TextBlock(\"x\")).Margin(1, 2, 3, 4)")]
+    [InlineData("Border(LineChart(d).FitParent()).Margin(1, 2, 3, 4)")]
     [InlineData("TextBlock(\"x\").Margin(1, 2, 3, 4)")]
     public Task Chart_Silent_On_Valid_Code(string expression) => VerifyMargin(expression);
+
+    [Fact]
+    public Task Chart_Silent_On_A_User_Margin_Extension() => VerifyMargin("null", LookAlikes);
 
     [Fact]
     public Task Chart_Fix_Moves_Margin_Before_FitParent() =>
@@ -152,12 +209,19 @@ public class FitParentAnalyzerTests
             "LineChart(d).Title(\"t\").Margin(40, 10, 10, 30).FitParent(new FitParentOptions())");
 
     [Fact]
+    public Task Chart_Fix_Moves_Margin_Past_Layout_Modifiers() =>
+        VerifyMarginFix(
+            "LineChart(d).FitParent().Height(300).{|REACTOR_CHART_001:Margin(40, 10, 10, 30)|}",
+            "LineChart(d).Margin(40, 10, 10, 30).FitParent().Height(300)");
+
+    [Fact]
     public Task Chart_Fix_Keeps_Multi_Line_Chain_Layout() =>
         VerifyMarginFix(
             """
             LineChart(d)
                             .Title("t")
                             .FitParent()
+                            .Height(300)
                             .{|REACTOR_CHART_001:Margin(40, 10, 10, 30)|}
             """,
             """
@@ -165,6 +229,7 @@ public class FitParentAnalyzerTests
                             .Title("t")
                             .Margin(40, 10, 10, 30)
                             .FitParent()
+                            .Height(300)
             """);
 
     [Fact]
@@ -174,33 +239,46 @@ public class FitParentAnalyzerTests
         return VerifyMarginFix(code, code);
     }
 
+    [Fact]
+    public Task Chart_No_Fix_When_The_Move_Could_Reorder_Evaluation()
+    {
+        // `left` is assigned by the FitParent options call. Moved ahead of it, the margin would read
+        // the variable before its declaration.
+        const string code = "LineChart(d).FitParent(Opts(out var left)).{|REACTOR_CHART_001:Margin(left, 10, 10, 30)|}";
+        return VerifyMarginFix(code, code);
+    }
+
     // ── REACTOR_LAYOUT_001 ─────────────────────────────────────────────────
 
     [Fact]
     public Task Stack_Fires_For_Core_FitParent_In_VStack() =>
-        VerifyStack("VStack(TextBlock(\"t\"), {|REACTOR_LAYOUT_001:FitParent((w, h) => TextBlock(\"x\"))|})");
+        VerifyStack("VStack(TextBlock(\"t\"), {|REACTOR_LAYOUT_001:FitParent|}((w, h) => TextBlock(\"x\")))");
 
     [Fact]
     public Task Stack_Fires_For_HStack_With_Only_A_Cross_Axis_Size() =>
-        VerifyStack("HStack(8, {|REACTOR_LAYOUT_001:FitParent((w, h) => TextBlock(\"x\"))|}.Height(100))");
+        VerifyStack("HStack(8, {|REACTOR_LAYOUT_001:FitParent|}((w, h) => TextBlock(\"x\")).Height(100))");
 
     [Fact]
     public Task Stack_Fires_For_Qualified_VStack() =>
-        VerifyStack("Factories.VStack({|REACTOR_LAYOUT_001:Factories.FitParent((w, h) => TextBlock(\"x\"))|})");
+        VerifyStack("Factories.VStack(Factories.{|REACTOR_LAYOUT_001:FitParent|}((w, h) => TextBlock(\"x\")))");
 
     [Fact]
     public Task Stack_Fires_For_Chart_FitParent_Sized_Only_On_The_Builder() =>
-        VerifyStack("VStack({|REACTOR_LAYOUT_001:LineChart(d).Height(200).FitParent()|})");
+        VerifyStack("VStack(LineChart(d).Height(200).{|REACTOR_LAYOUT_001:FitParent|}())");
 
     [Fact]
     public Task Stack_Fires_For_Chart_FitParent_With_Unrelated_Modifiers() =>
-        VerifyStack("VStack({|REACTOR_LAYOUT_001:PieChart(d).FitParent()|}.Width(300).Margin(4))");
+        VerifyStack("VStack(PieChart(d).{|REACTOR_LAYOUT_001:FitParent|}().Width(300).Margin(4))");
+
+    [Fact]
+    public Task Stack_Fires_For_Tree_And_Force_Graph_FitParent() =>
+        VerifyStack("VStack(TreeChart(1).{|REACTOR_LAYOUT_001:FitParent|}(), ForceGraph().{|REACTOR_LAYOUT_001:FitParent|}())");
 
     [Fact]
     public Task Stack_Message_Names_Stack_And_Axis() =>
         new CSharpAnalyzerTest<FitParentUnsizedStackAnalyzer, DefaultVerifier>
         {
-            TestCode = Stubs + "HStack({|#0:FitParent((w, h) => TextBlock(\"x\"))|})" + Tail,
+            TestCode = Stubs + "HStack({|#0:FitParent|}((w, h) => TextBlock(\"x\")))" + Tail,
             ExpectedDiagnostics =
             {
                 new DiagnosticResult(FitParentUnsizedStackAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
@@ -224,4 +302,7 @@ public class FitParentAnalyzerTests
     [InlineData("Border(FitParent((w, h) => TextBlock(\"x\")))")]
     [InlineData("VStack(TextBlock(\"t\"), Border(TextBlock(\"u\")).Height(10))")]
     public Task Stack_Silent_On_Valid_Or_Opaque_Code(string expression) => VerifyStack(expression);
+
+    [Fact]
+    public Task Stack_Silent_On_User_VStack_And_FitParent_Look_Alikes() => VerifyStack("null", LookAlikes);
 }
