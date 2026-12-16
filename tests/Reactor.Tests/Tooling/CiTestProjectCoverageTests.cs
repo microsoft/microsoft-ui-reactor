@@ -338,6 +338,8 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
     [InlineData("--environment=TESTINGPLATFORM_EXITCODE_IGNORE=")]
     [InlineData("-e TESTINGPLATFORM_EXITCODE_IGNORE=8 -e TESTINGPLATFORM_EXITCODE_IGNORE=")]
     [InlineData("-e testingplatform_exitcode_ignore=8")]
+    [InlineData("-e TESTINGPLATFORM_EXITCODE_\"IGNORE\"=8")]
+    [InlineData("--environment=TESTINGPLATFORM_EXITCODE_'IGNORE'=")]
     public void Exit_code_ignore_mentions_in_commands_reject_test_wiring(string options)
     {
         using var repo = ProofRepository();
@@ -383,6 +385,7 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
     [Theory]
     [InlineData("-e OTHER=8")]
     [InlineData("-e TESTINGPLATFORM_EXITCODE_IGNORE_EXTRA=8")]
+    [InlineData("-e TESTINGPLATFORM_EXITCODE_\"IGNORE\"_EXTRA=8")]
     public void Unrelated_environment_variables_do_not_reject_test_wiring(string options)
     {
         using var repo = ProofRepository();
@@ -479,6 +482,114 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --filter=Name\\\" || true #\\\"")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --filter=Name\\' || true #\\'")]
+    public void Escaped_quotes_cannot_hide_shell_operators(string command)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow(command, stepOption: "shell: bash");
+        var rejected = new List<string>();
+        Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
+        Assert.Contains("shell syntax", Assert.Single(rejected), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("--filter=\"Name=`\"\"; cmd /c exit 0 #\"")]
+    [InlineData("--filter='Name=A\u2018; cmd /c exit 0 #'")]
+    [InlineData("--filter='Name=A\u2019; cmd /c exit 0 #'")]
+    [InlineData("--filter=\"Name=A\u201C; cmd /c exit 0 #\"")]
+    [InlineData("--filter=\"Name=A\u201D; cmd /c exit 0 #\"")]
+    [InlineData("--filter=\"Name=A`B\"")]
+    public void Unsupported_PowerShell_quoting_rejects_test_wiring(string options)
+    {
+        using var repo = ProofRepository();
+        foreach (var shell in new[] { "pwsh", "powershell" })
+        {
+            repo.Workflow($"dotnet test tests/Proof/Proof.csproj {options}", stepOption: "shell: " + shell);
+            var rejected = new List<string>();
+            Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
+            Assert.Contains("shell syntax", Assert.Single(rejected), StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("bash")]
+    [InlineData("sh")]
+    [InlineData("pwsh")]
+    [InlineData("powershell")]
+    public void Built_in_shells_register_direct_test_commands(string? shell)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", stepOption: shell is null ? "" : "shell: " + shell);
+        Assert.Empty(repo.Unwired());
+    }
+
+    [Theory]
+    [InlineData("bash -c true {0}")]
+    [InlineData("pwsh -Command {0}")]
+    [InlineData("${{ matrix.shell }}")]
+    [InlineData("python")]
+    [InlineData("cmd")]
+    public void Unsupported_shells_are_rejected_at_every_default_scope(string shell)
+    {
+        using var repo = ProofRepository();
+        foreach (var scope in new[] { "step", "job", "workflow" })
+        {
+            repo.Workflow("dotnet test tests/Proof/Proof.csproj",
+                stepOption: scope == "step" ? "shell: " + shell : "",
+                jobOption: scope == "job" ? $"defaults: {{ run: {{ shell: '{shell}' }} }}" : "",
+                workflowOption: scope == "workflow" ? $"defaults: {{ run: {{ shell: '{shell}' }} }}" : "");
+            var rejected = new List<string>();
+            Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
+            var diagnostic = Assert.Single(rejected);
+            Assert.Contains(shell, diagnostic, StringComparison.Ordinal);
+            Assert.Contains("supported built-in shell", diagnostic, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData("step")]
+    [InlineData("job")]
+    [InlineData("workflow")]
+    public void Cmd_single_quotes_cannot_hide_shell_operators_at_any_scope(string scope)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj --filter='Name=A & exit /b 0 & rem '",
+            stepOption: scope == "step" ? "shell: cmd" : "",
+            jobOption: scope == "job" ? "defaults: { run: { shell: cmd } }" : "",
+            workflowOption: scope == "workflow" ? "defaults: { run: { shell: cmd } }" : "");
+        var rejected = new List<string>();
+        Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
+        var diagnostic = Assert.Single(rejected);
+        Assert.Contains("shell 'cmd'", diagnostic, StringComparison.Ordinal);
+        Assert.Contains("supported built-in shell", diagnostic, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("bash", null, null, true)]
+    [InlineData("cmd", "pwsh", null, true)]
+    [InlineData("bash", "cmd", "pwsh", true)]
+    [InlineData("bash -c true {0}", "pwsh", null, true)]
+    [InlineData("bash -c true {0}", null, "bash", true)]
+    [InlineData("bash -c true {0}", "pwsh", "sh", true)]
+    [InlineData("bash", "bash -c true {0}", "pwsh", true)]
+    [InlineData("bash", null, "bash -c true {0}", false)]
+    [InlineData("bash", "bash -c true {0}", null, false)]
+    public void The_effective_shell_respects_step_job_and_workflow_defaults(string workflow, string? job, string? step, bool supported)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj",
+            workflowOption: $"defaults: {{ run: {{ shell: '{workflow}' }} }}",
+            jobOption: job is null ? "" : $"defaults: {{ run: {{ shell: '{job}' }} }}",
+            stepOption: step is null ? "" : "shell: " + step);
+        var rejected = new List<string>();
+        Assert.Equal(supported ? Array.Empty<string>() : ["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
+        if (supported) Assert.Empty(rejected);
+        else Assert.Contains("supported built-in shell", Assert.Single(rejected), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("tests/Proof")]
     [InlineData("\"tests\\Proof\\Proof.csproj\"")]
     [InlineData("--project tests/Proof/Proof.csproj")]
@@ -505,11 +616,17 @@ public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
         Assert.Empty(repo.Unwired());
     }
 
-    [Fact]
-    public void A_continued_command_and_quoted_filter_are_one_invocation()
+    [Theory]
+    [InlineData(null, "`", "\"Name=A|Name=B\"")]
+    [InlineData("pwsh", "`", "\"Name=A|Name=B\"")]
+    [InlineData("powershell", "`", "'Name=A|Name=B'")]
+    [InlineData("bash", "\\", "\"Name=A|Name=B\"")]
+    [InlineData("sh", "\\", "'Name=A|Name=B'")]
+    public void A_continued_command_and_quoted_filter_are_one_invocation(string? shell, string continuation, string filter)
     {
         using var repo = ProofRepository();
-        repo.Workflow("# test invocation\ndotnet test --no-restore `\n --project tests/Proof/Proof.csproj --filter \"Name=A|Name=B\"");
+        repo.Workflow($"# test invocation\ndotnet test --no-restore {continuation}\n --project tests/Proof/Proof.csproj --filter {filter}",
+            stepOption: shell is null ? "" : "shell: " + shell);
         Assert.Empty(repo.Unwired());
     }
 

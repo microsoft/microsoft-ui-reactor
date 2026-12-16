@@ -1,10 +1,16 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Microsoft.UI.Reactor.Tests.Tooling;
 
 /// <summary>Recognize one direct test invocation, never a matching line inside an arbitrary script.</summary>
 internal static class CiTestCommand
 {
+    internal const string ExitCodeIgnoreVariable = "TESTINGPLATFORM_EXITCODE_IGNORE";
+
+    internal static bool MentionsExitCodeIgnore(string text) =>
+        Regex.IsMatch(text, $@"\b{ExitCodeIgnoreVariable}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
         "--project", "--solution", "-c", "--configuration", "-f", "--framework", "-r", "--runtime",
@@ -98,6 +104,12 @@ internal static class CiTestCommand
             }
         }
         target = selector ?? ".";
+        // Tokenization joins quoted fragments, so inspect the resulting arguments too.
+        if (tokens.Any(MentionsExitCodeIgnore))
+        {
+            reason = $"command arguments mention {ExitCodeIgnoreVariable}; exit-code suppression is not accepted";
+            return false;
+        }
         if (!target.Contains('$')) return true;
         reason = "project/solution selector is dynamic";
         return false;
@@ -107,7 +119,12 @@ internal static class CiTestCommand
     {
         tokens = [];
         if (text.StartsWith("& ", StringComparison.Ordinal)) text = text[2..].TrimStart();
-        if (text.Contains("$(", StringComparison.Ordinal)) return false;
+        // Continuations are already removed; remaining escapes and smart quotes
+        // have shell-specific rules that can hide command operators.
+        if (text.IndexOfAny(['`', '\u2018', '\u2019', '\u201C', '\u201D']) >= 0
+            || text.Contains("$(", StringComparison.Ordinal)
+            || text.Contains("\\\"", StringComparison.Ordinal)
+            || text.Contains("\\'", StringComparison.Ordinal)) return false;
         var token = new StringBuilder();
         char quote = '\0';
         foreach (var ch in text)

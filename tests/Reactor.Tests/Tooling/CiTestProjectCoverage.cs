@@ -12,8 +12,6 @@ namespace Microsoft.UI.Reactor.Tests.Tooling;
 /// </summary>
 internal static class CiTestProjectCoverage
 {
-    private const string ExitCodeIgnoreVariable = "TESTINGPLATFORM_EXITCODE_IGNORE";
-
     private static readonly HashSet<string> Frameworks = new(StringComparer.OrdinalIgnoreCase)
     {
         "xunit", "xunit.v3", "xunit.v3.core", "xunit.v3.mtp-v1", "xunit.v3.mtp-v2", "MSTest.TestFramework", "NUnit",
@@ -85,9 +83,9 @@ internal static class CiTestProjectCoverage
             stream.Load(reader);
             var document = stream.Documents.Single();
             var workflow = (YamlMappingNode)document.RootNode;
-            var mentionsExitCodeIgnore = MentionsExitCodeIgnore(workflowText)
+            var mentionsExitCodeIgnore = CiTestCommand.MentionsExitCodeIgnore(workflowText)
                 || document.AllNodes.OfType<YamlScalarNode>()
-                    .Any(node => MentionsExitCodeIgnore(node.Value ?? ""));
+                    .Any(node => CiTestCommand.MentionsExitCodeIgnore(node.Value ?? ""));
             var supportsPR = HasPullRequestTrigger(workflow);
             var jobs = (YamlMappingNode)workflow["jobs"];
             foreach (var entry in jobs.Children)
@@ -111,7 +109,7 @@ internal static class CiTestProjectCoverage
                         $"{context}: {rejection}\n  target: {(argument.Length == 0 ? "<unresolved>" : argument)}\n  command: {run.ReplaceLineEndings(" ").Trim()}");
                     if (mentionsExitCodeIgnore)
                     {
-                        Reject($"workflow or command mentions {ExitCodeIgnoreVariable}; exit-code suppression is not accepted");
+                        Reject($"workflow or command mentions {CiTestCommand.ExitCodeIgnoreVariable}; exit-code suppression is not accepted");
                         continue;
                     }
                     if (!parsed) { Reject(reason); continue; }
@@ -119,7 +117,14 @@ internal static class CiTestProjectCoverage
                     // Registration remains independent of job/step if expressions and needs.
                     if (IgnoresFailures(job)) { Reject("job continue-on-error must be absent or false"); continue; }
                     if (IgnoresFailures(step)) { Reject("step continue-on-error must be absent or false"); continue; }
-                    var cwd = Scalar(step, "working-directory") ?? DefaultDirectory(job) ?? DefaultDirectory(workflow) ?? ".";
+                    var shell = Scalar(step, "shell") ?? DefaultRunSetting(job, "shell") ?? DefaultRunSetting(workflow, "shell");
+                    // cmd has different quoting rules from the command tokenizer.
+                    if (shell is not (null or "bash" or "sh" or "pwsh" or "powershell"))
+                    {
+                        Reject($"shell '{shell}' is not a supported built-in shell (bash, sh, pwsh, powershell)");
+                        continue;
+                    }
+                    var cwd = Scalar(step, "working-directory") ?? DefaultRunSetting(job, "working-directory") ?? DefaultRunSetting(workflow, "working-directory") ?? ".";
                     if (cwd.Contains('$')) { Reject($"working-directory is dynamic: {cwd}"); continue; }
                     var directory = FullPath(root, cwd);
                     var target = FullPath(directory, argument);
@@ -162,9 +167,6 @@ internal static class CiTestProjectCoverage
             _ => false,
         });
 
-    private static bool MentionsExitCodeIgnore(string text) =>
-        Regex.IsMatch(text, $@"\b{ExitCodeIgnoreVariable}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
     private static bool IgnoresFailures(YamlMappingNode node) =>
         Literal(node, "continue-on-error") is not (null or "false");
 
@@ -175,10 +177,10 @@ internal static class CiTestProjectCoverage
             ? value[3..^2].Trim() : value;
     }
 
-    private static string? DefaultDirectory(YamlMappingNode node) =>
+    private static string? DefaultRunSetting(YamlMappingNode node, string key) =>
         node.Children.TryGetValue("defaults", out var defaults)
         && ((YamlMappingNode)defaults).Children.TryGetValue("run", out var run)
-            ? Scalar((YamlMappingNode)run, "working-directory") : null;
+            ? Scalar((YamlMappingNode)run, key) : null;
 
     private static string? Scalar(YamlMappingNode node, string key) =>
         node.Children.TryGetValue(key, out var value) ? (value as YamlScalarNode)?.Value : null;
