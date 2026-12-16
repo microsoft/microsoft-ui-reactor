@@ -1575,7 +1575,8 @@ public sealed partial class Reconciler : IDisposable
     {
         // Only the originating component counts. State in chart content bubbles through
         // the very same FitParent wrapper, but must request an ordinary pass.
-        bool resize = allowResize && t_rerenderDepth == 0 && requester.Element is FitParentElement { ScopedResize: true };
+        bool resize = allowResize && t_rerenderDepth == 0 && requester.Context is { } context
+            && FitParentBox.IsCommitting(context);
         if (resize) t_bubblingResize = new(this, requester, requestRerender);
         t_rerenderDepth++;
         // The perf RenderPass names the component that asked: the innermost wrapper claims the
@@ -2205,6 +2206,8 @@ public sealed partial class Reconciler : IDisposable
     /// </summary>
     internal global::System.Runtime.ExceptionServices.ExceptionDispatchInfo? DisposeCollectingPropagation()
     {
+        _pendingRender = null;
+        _activeResize = null;
         RetireContentDialogs();
         // Hosts dispose through here rather than Dispose(); a disposed reconciler's nodes are dead.
         _disposedForDiagnostics = true;

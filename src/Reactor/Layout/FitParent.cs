@@ -88,10 +88,7 @@ public static partial class Factories
     public static Element FitParent(Func<double, double, Element> render, FitParentOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(render);
-        return new FitParentElement(ctx => RenderFitParent(ctx, render, options))
-        {
-            ScopedResize = options?.ScopedResize == true,
-        };
+        return new FitParentElement(ctx => RenderFitParent(ctx, render, options));
     }
 
     private static Element RenderFitParent(RenderContext ctx, Func<double, double, Element> render, FitParentOptions? options)
@@ -110,6 +107,7 @@ public static partial class Factories
         box.Options = opts;
         box.Committed = committed;
         box.SetCommitted = setCommitted;
+        box.ScopedContext = opts.ScopedResize ? ctx : null;
         box.Host = hostRef;
 
         ctx.UseEffect(box.MountEffect);
@@ -145,7 +143,6 @@ public static partial class Factories
 internal sealed record FitParentElement : FuncElement
 {
     internal FitParentElement(Func<RenderContext, Element> renderFunc) : base(renderFunc) { }
-    internal bool ScopedResize { get; init; }
 }
 
 /// <summary>
@@ -193,6 +190,13 @@ internal sealed class FitParentBox
     internal FitParentOptions Options { get; set; } = FitParentOptions.Default;
     internal (double W, double H) Committed { get; set; }
     internal Action<(double W, double H)>? SetCommitted { get; set; }
+    internal RenderContext? ScopedContext { get; set; }
+
+    // A child handler can call the same rerender delegate without committing a size.
+    // Tag only the synchronous setter call, and only for its own hook context.
+    [ThreadStatic]
+    private static RenderContext? t_committing;
+    internal static bool IsCommitting(RenderContext context) => t_committing == context;
     internal ElementRef<WinBorder>? Host { get; set; }
     internal bool Announced { get; set; }
 
@@ -427,7 +431,10 @@ internal sealed class FitParentBox
     private void RequestCommit((double W, double H) size)
     {
         _requested = size;
-        SetCommitted?.Invoke(size);
+        var previous = t_committing;
+        t_committing = ScopedContext;
+        try { SetCommitted?.Invoke(size); }
+        finally { t_committing = previous; }
     }
 
     // The host is back at the committed size while a commit for another size is still queued:
