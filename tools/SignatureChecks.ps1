@@ -15,11 +15,14 @@ function Test-MicrosoftOrganization([System.Security.Cryptography.X509Certificat
     $organizations.Count -eq 1 -and $organizations[0] -ceq 'Microsoft Corporation'
 }
 
-# Throws unless the certificate chains to a trusted root. Revocation servers the build network
-# can't reach don't count against it.
+# Throws unless the certificate chains to a trusted root and is valid for code signing (EKU
+# 1.3.6.1.5.5.7.3.3). Without the usage check, a trusted certificate issued only for TLS or
+# client authentication would pass. Revocation servers the build network can't reach don't count
+# against it.
 function Assert-TrustedChain([System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate, [string] $Label) {
     $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
     $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::Online
+    [void]$chain.ChainPolicy.ApplicationPolicy.Add([System.Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))
     [void]$chain.Build($Certificate)
     $offline = [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::RevocationStatusUnknown -bor
         [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::OfflineRevocation

@@ -20,7 +20,7 @@
       4. Verifies each asset is Microsoft-signed: the NuGet author signature on every .nupkg,
          Authenticode on every .dll/.exe inside the packages, the kit and the VSIX and on the
          kit's PowerShell scripts, and the VSIX's OPC package signature (covers every part,
-         Microsoft signer, trusted chain). A signer is Microsoft only when its certificate's
+         Microsoft signer, trusted code-signing chain). A signer is Microsoft only when its certificate's
          organization is exactly "Microsoft Corporation" (tools/SignatureChecks.ps1). Any
          unsigned or non-Microsoft file stops the script.
       5. Creates a DRAFT GitHub release with those files and the notes from

@@ -72,11 +72,15 @@ Assert-True (-not (Test-MicrosoftOrganization $parsed)) `
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('signature-checks-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
-    function New-TestCertificate([string] $Subject, [string] $Name) {
+    # Code signing EKU by default, like the certificates ESRP signs VSIX packages with.
+    function New-TestCertificate([string] $Subject, [string] $Name, [string] $Eku = '1.3.6.1.5.5.7.3.3') {
         $rsa = [System.Security.Cryptography.RSA]::Create(2048)
         $request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
             $Subject, $rsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256,
             [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        $usages = [System.Security.Cryptography.OidCollection]::new()
+        [void]$usages.Add([System.Security.Cryptography.Oid]::new($Eku))
+        $request.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]::new($usages, $false))
         $certificate = $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddDays(1))
         $path = Join-Path $tmp "$Name.pfx"
         [System.IO.File]::WriteAllBytes($path, $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, 'test'))
@@ -137,11 +141,20 @@ if ($AddFakeCertificatePart) {
 
     $microsoftPfx = New-TestCertificate 'CN=Test Signer, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' 'microsoft'
     $contosoPfx = New-TestCertificate 'CN=Test Signer, O=Contoso' 'contoso'
+    $tlsPfx = New-TestCertificate 'CN=Test Signer, O=Microsoft Corporation' 'tls' '1.3.6.1.5.5.7.3.1'
 
     # Positive control: everything holds except the chain, so the chain is what must fail.
     $signed = Get-OpcCheckError (New-TestVsix 'signed' $microsoftPfx)
     Assert-True ($signed -match "doesn't chain to a trusted root") `
         "A fully signed package must pass the digest, coverage and publisher checks and stop only at the chain. Got: [$signed]"
+    Assert-True ($signed -notmatch 'NotValidForUsage') `
+        "A code-signing certificate must not be rejected for its usage. Got: [$signed]"
+
+    # A certificate that is only valid for TLS server authentication isn't a code-signing
+    # certificate, however trusted it is. The positive control above shows the usage error is
+    # specific to this one.
+    $tls = Get-OpcCheckError (New-TestVsix 'tls' $tlsPfx)
+    Assert-True ($tls -match 'NotValidForUsage') "A TLS-only certificate must be rejected for its usage. Got: [$tls]"
 
     $unsignedPart = Get-OpcCheckError (New-TestVsix 'unsigned-part' $microsoftPfx -AddUnsignedPart)
     Assert-True ($unsignedPart -match "doesn't cover /extra/readme\.txt") `
