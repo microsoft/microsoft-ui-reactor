@@ -85,11 +85,17 @@ internal static class LambdaCaptures
 
     private enum WriteKind { None, Assignment, Increment, Opaque }
 
+    /// <summary>
+    /// Whether <paramref name="id"/> is written where it appears: assigned (also through
+    /// parentheses or <c>this.</c>), incremented, deconstructed into, or passed by <c>ref</c>/<c>out</c>.
+    /// </summary>
+    public static bool IsWrite(IdentifierNameSyntax id) => ClassifyWrite(id, out _) != WriteKind.None;
+
     private static WriteKind ClassifyWrite(IdentifierNameSyntax id, out AssignmentExpressionSyntax? assignmentTarget)
     {
         assignmentTarget = null;
-        // `(x) = …` and `(x)++` write x too.
-        ExpressionSyntax node = id;
+        // `(x) = …` and `(x)++` write x too, as does `this.x = …`.
+        ExpressionSyntax node = id.Parent is MemberAccessExpressionSyntax access && access.Name == id ? access : id;
         while (node.Parent is ParenthesizedExpressionSyntax parenthesized)
             node = parenthesized;
         switch (node.Parent)
@@ -132,7 +138,8 @@ internal static class LambdaCaptures
         return false;
     }
 
-    private static bool IsInsideNameof(SyntaxNode node, SemanticModel model, CancellationToken ct)
+    /// <summary>Whether <paramref name="node"/> sits inside a <c>nameof</c> operand, which is never evaluated.</summary>
+    public static bool IsInsideNameof(SyntaxNode node, SemanticModel model, CancellationToken ct)
     {
         for (var current = node.Parent; current is not null; current = current.Parent)
         {

@@ -48,6 +48,7 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
     private const string FactoriesTypeName = "Microsoft.UI.Reactor.Factories";
     private const string OptionsTypeName = "Microsoft.UI.Reactor.FitParentOptions";
     private const string UIElementTypeName = "Microsoft.UI.Xaml.UIElement";
+    private const string FrameworkElementTypeName = "Microsoft.UI.Xaml.FrameworkElement";
     private const string ScopedResizeName = "ScopedResize";
     private const int MaxDepth = 4;
 
@@ -75,25 +76,28 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
             var factories = start.Compilation.GetTypeByMetadataName(FactoriesTypeName);
             var options = start.Compilation.GetTypeByMetadataName(OptionsTypeName);
             var uiElement = start.Compilation.GetTypeByMetadataName(UIElementTypeName);
-            if (factories is null || options is null || uiElement is null)
+            var frameworkElement = start.Compilation.GetTypeByMetadataName(FrameworkElementTypeName);
+            if (factories is null || options is null || uiElement is null || frameworkElement is null)
                 return;
-            var types = new KnownTypes(factories, options, uiElement);
+            var types = new KnownTypes(factories, options, uiElement, frameworkElement);
             start.RegisterSyntaxNodeAction(ctx => Analyze(ctx, types), SyntaxKind.InvocationExpression);
         });
     }
 
     private sealed class KnownTypes
     {
-        public KnownTypes(INamedTypeSymbol factories, INamedTypeSymbol options, INamedTypeSymbol uiElement)
+        public KnownTypes(INamedTypeSymbol factories, INamedTypeSymbol options, INamedTypeSymbol uiElement, INamedTypeSymbol frameworkElement)
         {
             Factories = factories;
             Options = options;
             UIElement = uiElement;
+            FrameworkElement = frameworkElement;
         }
 
         public INamedTypeSymbol Factories { get; }
         public INamedTypeSymbol Options { get; }
         public INamedTypeSymbol UIElement { get; }
+        public INamedTypeSymbol FrameworkElement { get; }
     }
 
     private static void Analyze(SyntaxNodeAnalysisContext ctx, KnownTypes types)
@@ -252,12 +256,16 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
         if (value is null)
             return null;
 
+        // Any write in the declaring type (a constructor assignment, a deconstruction, a ref/out
+        // escape) can replace the initializer value. A name that doesn't bind counts as the member.
         foreach (var reference in member.ContainingType.DeclaringSyntaxReferences)
         {
-            foreach (var assignment in reference.GetSyntax(ct).DescendantNodes().OfType<AssignmentExpressionSyntax>())
+            foreach (var id in reference.GetSyntax(ct).DescendantNodes().OfType<IdentifierNameSyntax>())
             {
-                var target = assignment.Left is MemberAccessExpressionSyntax access ? access.Name : assignment.Left;
-                if (target is IdentifierNameSyntax id && id.Identifier.ValueText == member.Name)
+                if (id.Identifier.ValueText != member.Name || !LambdaCaptures.IsWrite(id))
+                    continue;
+                var bound = model.GetSymbolInfo(id, ct).Symbol;
+                if (bound is null || SymbolEqualityComparer.Default.Equals(bound.OriginalDefinition, member.OriginalDefinition))
                     return null;
             }
         }
@@ -340,7 +348,8 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
         {
             switch (model.GetSymbolInfo(id, ct).Symbol)
             {
-                case IPropertySymbol property when !property.IsStatic && DerivesFrom(property.ContainingType, types.UIElement):
+                case IPropertySymbol property when !property.IsStatic && IsWinUIMeasurementOwner(property.ContainingType, types)
+                    && !LambdaCaptures.IsInsideNameof(id, model, ct):
                     switch (property.Name)
                     {
                         case "ActualWidth":
@@ -393,13 +402,9 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static bool DerivesFrom(INamedTypeSymbol? type, INamedTypeSymbol baseType)
-    {
-        for (var current = type; current is not null; current = current.BaseType)
-        {
-            if (SymbolEqualityComparer.Default.Equals(current, baseType))
-                return true;
-        }
-        return false;
-    }
+    // WinUI declares these properties on UIElement and FrameworkElement themselves. A same-named
+    // property a subclass declares with `new` can return anything, so it isn't a measurement.
+    private static bool IsWinUIMeasurementOwner(INamedTypeSymbol? type, KnownTypes types) =>
+        SymbolEqualityComparer.Default.Equals(type, types.UIElement)
+        || SymbolEqualityComparer.Default.Equals(type, types.FrameworkElement);
 }

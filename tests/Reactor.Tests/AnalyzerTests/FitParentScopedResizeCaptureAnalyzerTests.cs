@@ -271,6 +271,9 @@ public class FitParentScopedResizeCaptureAnalyzerTests
     // Not a measurement read: a settable Width, a non-UIElement look-alike.
     [InlineData("bool wide = panel.Width > 450;")]
     [InlineData("bool wide = new LookAlike().ActualWidth > 450;")]
+    [InlineData("bool wide = new Hidden().ActualWidth > 450;")]
+    // nameof operands are never evaluated.
+    [InlineData("bool wide = nameof(panel.ActualWidth).Length > 5;")]
     // The local's values can't all be seen.
     [InlineData("bool wide = panel.ActualWidth > 450; Touch(ref wide);")]
     [InlineData("bool wide = false; (wide, _) = (panel.ActualWidth > 450, 0);")]
@@ -285,12 +288,15 @@ public class FitParentScopedResizeCaptureAnalyzerTests
             }
             static void Touch(ref bool value) { }
             sealed class LookAlike { public double ActualWidth => 0; }
+            sealed class Hidden : FrameworkElement { public new double ActualWidth => 42; }
             void Unused()
             {
             """);
 
     [Theory]
     [InlineData("static FitParentOptions P { get; } = new() { ScopedResize = true };")]
+    [InlineData("static FitParentOptions P { get; } = new() { ScopedResize = true }; static void Other() { int P = 0; P = 1; }")]
+    [InlineData("static readonly FitParentOptions P = new() { ScopedResize = true }; static void Peek(in FitParentOptions o) { } static void Other() => Peek(in P);")]
     [InlineData("static FitParentOptions P { get => new() { ScopedResize = true }; }")]
     public Task Flags_Get_Only_Members_With_A_Known_Value(string members) =>
         Verify($$"""
@@ -306,6 +312,10 @@ public class FitParentScopedResizeCaptureAnalyzerTests
     [Theory]
     // A constructor can replace a readonly field's initializer value.
     [InlineData("readonly FitParentOptions P = new() { ScopedResize = true }; C(FitParentOptions o) { P = o; }")]
+    [InlineData("readonly FitParentOptions P = new() { ScopedResize = true }; C() { (P) = FitParentOptions.Default; }")]
+    [InlineData("readonly FitParentOptions P = new() { ScopedResize = true }; C() { (this.P, _) = (FitParentOptions.Default, 0); }")]
+    [InlineData("readonly FitParentOptions P = new() { ScopedResize = true }; C() { Reset(ref P); } static void Reset(ref FitParentOptions o) => o = FitParentOptions.Default;")]
+    [InlineData("readonly FitParentOptions P = new() { ScopedResize = true }; C() { Reset(out P); } static void Reset(out FitParentOptions o) => o = FitParentOptions.Default;")]
     // A derived type can override the body.
     [InlineData("protected virtual FitParentOptions P => new() { ScopedResize = true };")]
     // Anyone can set it.
