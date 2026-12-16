@@ -30,7 +30,7 @@ your app passes to Reactor.
 | [Render errors](#decide-what-users-see-when-a-render-fails) | Ship a Release build, never one with `ReactorRenderErrorDetails=true`, and keep exception details out of any `RenderErrorHandler` you set. |
 | [Markdown](#treat-markdown-from-outside-the-app-as-untrusted) | Keep the default HTML handling, and decide whether remote images may load. |
 | [Localized strings](#localized-strings-are-trusted-content) | Review `.resw` files like code. Pass user data as message arguments. |
-| [Packages](#get-signed-packages) | Install Reactor from nuget.org, or from a GitHub release created by the signed pipeline. |
+| [Packages](#get-signed-packages) | Install Reactor from nuget.org, or from a GitHub release made from the signed build. |
 | [Reporting](#report-a-vulnerability) | Report vulnerabilities privately, not in a public issue. |
 
 ## What Reactor does at run time
@@ -208,14 +208,25 @@ official release pipeline. The assemblies inside them are Authenticode-signed
 and the packages are NuGet-signed by Microsoft. You can check a downloaded
 package with `dotnet nuget verify --all <package>.nupkg`.
 
-GitHub Releases created by that pipeline attach the same signed packages, plus
-a skill-kit zip whose `mur` binaries and installer script are
-Authenticode-signed. The skill files inside the zip and the zip itself aren't
-signed. The Visual Studio extension isn't attached; build it from source. The
-files attached to older GitHub releases, built before the signed pipeline
-created releases (`.nupkg` and `.snupkg` packages, the skill-kit zip and the
-Visual Studio extension), are unsigned, and so are packages you build yourself
-with `mur pack-local`. Use those only for testing.
+GitHub Releases attach the same signed packages, plus two more files from
+the same signed build:
+
+- `reactor-skill-kit-<version>.zip`. Its `mur` binaries and installer scripts
+  are Authenticode-signed. The skill files inside it and the zip itself aren't.
+- `Reactor.VsExtension.vsix`, the Visual Studio extension. The VSIX package
+  is signed by Microsoft, and every DLL inside it has a Microsoft Authenticode
+  signature. It isn't on the Visual Studio Marketplace.
+
+A maintainer creates each release with a script that checks every one of
+these signatures before it attaches anything. To check a file yourself,
+extract the zip or VSIX (rename a `.vsix` to `.zip` first) and run
+`Get-AuthenticodeSignature` on its `.dll` and `.exe` files. Each should show
+`Valid` with a Microsoft Corporation signer.
+
+Files attached to older GitHub releases (`.nupkg` and `.snupkg` packages, the
+skill-kit zip and the Visual Studio extension) were built before releases came
+from the signed build, and they are unsigned. So are packages you build
+yourself with `mur pack-local`. Use those only for testing.
 
 ## Report a vulnerability
 
