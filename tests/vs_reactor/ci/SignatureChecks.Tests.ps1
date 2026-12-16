@@ -219,7 +219,14 @@ if ($AddFakeCertificatePart) {
 
     $good = New-TestArchive 'good.zip' @{ 'lib/net10.0/pwsh.dll' = $signedDll; 'tools/install.ps1' = $unsignedScript }
     Assert-True ((Assert-SignedContents $good $tmp) -eq 1) 'An archive of Microsoft-signed assemblies must pass, counting each one.'
-    Assert-True ((Get-ContentsCheckError $good -Scripts) -match 'install\.ps1 is not validly Authenticode-signed') `
+    # Relative paths resolve against PowerShell's location, which .NET alone doesn't see.
+    Push-Location $tmp
+    try {
+        Assert-True ([System.IO.Directory]::GetCurrentDirectory() -ne (Get-Location).ProviderPath) `
+            "The process directory already is $tmp, so the relative-path case tests nothing."
+        $relative = try { Assert-SignedContents '.\good.zip' '.' | Out-Null; '' } catch { $_.Exception.Message }
+        Assert-True ($relative -eq '') "Relative archive and work paths must resolve against the current location. Got: [$relative]"
+    } finally { Pop-Location }    Assert-True ((Get-ContentsCheckError $good -Scripts) -match 'install\.ps1 is not validly Authenticode-signed') `
         'With -Scripts, an unsigned PowerShell script must be rejected.'
 
     # No folder is exempt: third-party native files under runtimes/ are what an exemption would hide.
