@@ -337,15 +337,10 @@ public partial class FlexPanel : Panel
     private bool _arranging;
 
     // Tracks which children already had child.Measure() called via Yoga's
-    // MeasureFunction during the current pass. Children measured by Yoga
-    // must NOT be measured a second time with Yoga's resolved (rounded)
-    // layout size: a finite-height re-measure makes the child re-run its
-    // own measure logic and DesiredSize can drift by a sub-pixel — visible
-    // as ±1 px height wobble during pure-width window resize. StackPanel
-    // measures each child exactly once (Measure(availWidth, INF)); we do
-    // the same for children Yoga already measured, and only call Measure
-    // ourselves for children Yoga skipped (e.g. fixed-size children where
-    // Yoga uses the explicit dimension and bypasses MeasureFunction).
+    // MeasureFunction during the current pass. Avoid re-measuring these at
+    // rounded layout sizes unless they exceed their resolved slot: changing
+    // an unconstrained height to a finite one can cause resize wobble, but
+    // leaving a flex-shrunk child at its basis measurement clips its viewport.
     private readonly HashSet<UIElement> _measuredThisPass = new();
 
     // Yoga's height-axis MeasureMode for the current MeasureFunction call,
@@ -507,18 +502,20 @@ public partial class FlexPanel : Panel
                     Height = childNode.LayoutHeight
                 };
                 _cachedChildLayouts.Add(layout);
-                // Only measure here for children Yoga didn't already measure
-                // (fixed-dimension children where Yoga uses the explicit value
-                // and bypasses MeasureFunction). Re-measuring a child that
-                // Yoga already measured — with the now-finite height —
-                // perturbs the child's own DesiredSize through internal
-                // sub-pixel rounding and is the cause of the resize wobble.
-                if (!_measuredThisPass.Contains(child))
+                var m = child is FrameworkElement cfe ? cfe.Margin : default;
+                var slot = new Size(
+                    layout.Width + m.Left + m.Right,
+                    layout.Height + m.Top + m.Bottom);
+                // WinUI cannot arrange below the child's measured size. Remeasure
+                // a shrunk child, but ignore up to one physical pixel of rounding
+                // disagreement to preserve height stability during width resize.
+                // Yoga's float dimensions also need a small conversion allowance.
+                double roundingTolerance = 1.0 / _yogaConfig.PointScaleFactor + 0.01;
+                if (!_measuredThisPass.Contains(child)
+                    || child.DesiredSize.Width > slot.Width + roundingTolerance
+                    || child.DesiredSize.Height > slot.Height + roundingTolerance)
                 {
-                    var m = child is FrameworkElement cfe ? cfe.Margin : default;
-                    child.Measure(new Size(
-                        layout.Width + m.Left + m.Right,
-                        layout.Height + m.Top + m.Bottom));
+                    child.Measure(slot);
                 }
             }
             else
