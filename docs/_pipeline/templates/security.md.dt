@@ -26,11 +26,11 @@ your app passes to Reactor.
 
 | Area | What to do |
 |---|---|
-| [Devtools](#keep-devtools-out-of-shipped-builds) | Reference `Microsoft.UI.Reactor.Devtools` in Debug builds only. Don't distribute a Debug build, or a build made with `-p:ReactorDiagnostics=true`. |
+| [Devtools](#keep-devtools-out-of-shipped-builds) | Reference `Microsoft.UI.Reactor.Devtools` and set `Reactor.DevtoolsSupport` only in Debug builds. Don't distribute a Debug build, or a build made with `-p:ReactorDiagnostics=true`. |
 | [Render errors](#decide-what-users-see-when-a-render-fails) | Ship a Release build, never one with `ReactorRenderErrorDetails=true`, and keep exception details out of any `RenderErrorHandler` you set. |
 | [Markdown](#treat-markdown-from-outside-the-app-as-untrusted) | Keep the default HTML handling, and decide whether remote images may load. |
 | [Localized strings](#localized-strings-are-trusted-content) | Review `.resw` files like code. Pass user data as message arguments. |
-| [Packages](#get-signed-packages) | Install Reactor from nuget.org, or from a GitHub release made from the signed build. |
+| [Packages](#get-signed-packages) | Install Reactor from nuget.org, or from a GitHub release made from the signed build, and check the Microsoft signature. |
 | [Reporting](#report-a-vulnerability) | Report vulnerabilities privately, not in a public issue. |
 
 ## What Reactor does at run time
@@ -68,19 +68,27 @@ Devtools turn on only when all three of these are true:
 3. The app is started with a `--devtools` argument. Without the package or
    the switch, that argument prints an error and the app exits with code 2.
 
-Keep the package in a Debug-only `ItemGroup`:
+Keep the package, and the `Reactor.DevtoolsSupport` switch if you set it
+yourself, in a Debug-only `ItemGroup`:
 
 ```xml
 <ItemGroup Condition="'$(Configuration)' == 'Debug'">
   <PackageReference Include="Microsoft.UI.Reactor.Devtools" Version="{{reactorVersion}}" />
+  <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport" Value="true" Trim="true" />
 </ItemGroup>
 ```
 
-Never hand a Debug build to users. Anyone who can start it can start it with
-`--devtools`. Don't ship a build made with `-p:ReactorDiagnostics=true`
-either. That property turns the devtools switch on even in Release, and it
-also embeds source-map tables in the binary, including the project's absolute
-path on the build machine.
+A switch set to `true` outside that condition turns devtools on in every
+configuration, Release included. Never hand a Debug build to users either.
+Anyone who can start it can start it with `--devtools`. Don't ship a build
+made with `-p:ReactorDiagnostics=true`. That property turns the devtools
+switch on even in Release, and it also embeds source-map tables in the
+binary, including the project's absolute path on the build machine.
+
+Before you ship, check the publish folder. It should have no
+`Microsoft.UI.Reactor.Devtools.dll`. In a build that isn't Native AOT,
+`<YourApp>.runtimeconfig.json` should not set `"Reactor.DevtoolsSupport"` to
+`true`.
 
 ### How the devtools servers are protected
 
@@ -89,10 +97,13 @@ While a devtools session runs, its servers have these defenses:
 | Defense | What it does |
 |---|---|
 | Loopback only | The servers listen on `http://127.0.0.1:<port>/`, so other machines can't reach them. |
-| Per-launch token | Each launch creates a random 256-bit token. Every request to a server endpoint must send it as `Authorization: Bearer <token>`, or it is rejected, with `401` if no earlier check already rejected it. Only CORS preflights (`OPTIONS`) and, on the MCP server, paths other than `/mcp` are answered without it, and they return no data. The comparison runs in constant time. |
-| Host check | A request whose `Host` header isn't `127.0.0.1:<port>` or `localhost:<port>` gets `421`. This blocks DNS rebinding from a web page. |
-| Origin check | A request from a browser `Origin` that isn't loopback or a VS Code webview gets `403` from the preview server, and a preflight from one gets no CORS approval. On the MCP server the check applies to tool calls, which must also be `POST` with `Content-Type: application/json`, a request a plain web form can't send. |
-| Limits | Request bodies are capped, at most 16 requests are handled at once, and slow connections time out after 10 to 15 seconds. |
+| Per-launch token | Each launch creates a random 256-bit token, and every request that reads or changes anything must send it as `Authorization: Bearer <token>`. |
+| Host check | Requests that name a host other than `127.0.0.1` or `localhost` are rejected. This blocks DNS rebinding from a web page. |
+| Origin check | Requests from a web page that isn't on loopback or a VS Code webview are rejected. MCP tool calls must also be JSON `POST` requests, which a plain web form can't send. |
+| Limits | Request size, the number of requests handled at once, and slow connections are all capped. |
+
+[`INTERNALS.md`](https://github.com/microsoft/microsoft-ui-reactor/blob/main/src/Reactor.Devtools/INTERNALS.md#security-model)
+lists the exact checks, their order and their limits.
 
 The MCP token is written, with the endpoint, to a lock file under
 `%TEMP%\reactor-devtools\`. The preview server prints its token on the app's
@@ -192,7 +203,8 @@ With `RichMessage`, the message pattern also decides which of your tag
 factories run and what text each one receives. Treat that text as text to
 display. Never use it as a URL, a file path or a command.
 
-Put user data in message arguments, never in the pattern, and keep each
+Put user data in message arguments, never in the pattern, and pass it as a
+`string`, calling `ToString()` yourself on anything else. Keep each
 placeholder in the text, not inside tag markup such as `<{name}>`.
 `RichMessage` treats a string argument as text: `<`, `>` and `&` in it show as
 typed and can't create a tag. Reactor also removes bidirectional override and
@@ -204,29 +216,57 @@ misleading order, but other directional marks are left alone. See
 ## Get signed packages
 
 Install Reactor from nuget.org. Microsoft builds those packages in its
-official release pipeline. The assemblies inside them are Authenticode-signed
-and the packages are NuGet-signed by Microsoft. You can check a downloaded
-package with `dotnet nuget verify --all <package>.nupkg`.
+official release pipeline. The assemblies inside them are Authenticode-signed,
+each package carries a Microsoft author signature, and nuget.org adds its own
+repository signature. To check a downloaded package, run
+`dotnet nuget verify --all <package>.nupkg` and confirm that the author
+signature's `Subject Name` includes `O=Microsoft Corporation`. A valid
+signature from anyone else passes the command too, so the name is what
+matters.
 
-GitHub Releases attach the same signed packages, plus two more files from
-the same signed build:
+Releases made from that signed build also attach files to their GitHub
+release:
 
-- `reactor-skill-kit-<version>.zip`. Its `mur` binaries and installer scripts
-  are Authenticode-signed. The skill files inside it and the zip itself aren't.
-- `Reactor.VsExtension.vsix`, the Visual Studio extension. The VSIX package
-  is signed by Microsoft, and every DLL inside it has a Microsoft Authenticode
+- The same three packages, from the same build. They carry the Microsoft
+  author signature but not nuget.org's repository signature, which nuget.org
+  adds only to its own copies.
+- `reactor-skill-kit-<version>.zip`. Its `mur` binaries and
+  `install-skill-kit.ps1` are Authenticode-signed. The skill files, `mur`'s
+  `.json` config files and the zip itself aren't.
+- `Reactor.VsExtension.vsix`, the Visual Studio extension. The VSIX package is
+  signed by Microsoft, and every DLL inside it has a Microsoft Authenticode
   signature. It isn't on the Visual Studio Marketplace.
 
-A maintainer creates each release with a script that checks every one of
-these signatures before it attaches anything. To check a file yourself,
-extract the zip or VSIX (rename a `.vsix` to `.zip` first) and run
-`Get-AuthenticodeSignature` on its `.dll` and `.exe` files. Each should show
-`Valid` with a Microsoft Corporation signer.
+A release made this way has no `.snupkg` files. Older GitHub releases do, and
+every file attached to them (the packages, the skill-kit zip and the Visual
+Studio extension) is unsigned. Until a release from the signed build is out,
+nuget.org is the only signed source. Packages you build yourself with
+`mur pack-local` are unsigned too. Use unsigned files only for testing.
 
-Files attached to older GitHub releases (`.nupkg` and `.snupkg` packages, the
-skill-kit zip and the Visual Studio extension) were built before releases came
-from the signed build, and they are unsigned. So are packages you build
-yourself with `mur pack-local`. Use those only for testing.
+A maintainer creates each signed release with a script that checks all of
+these signatures before it attaches anything. To check the files yourself:
+
+- **Skill kit.** Extract the zip, then run `Get-AuthenticodeSignature` on
+  `install-skill-kit.ps1` and on every `.dll` and `.exe` before you run the
+  installer.   Each should show `Valid` with a Microsoft Corporation signer. The skill
+  files and `.json` files aren't signed, so this can't tell you whether they
+  changed.
+- **Visual Studio extension.** The VSIX package signature isn't Authenticode,
+  so `Get-AuthenticodeSignature` can't read the `.vsix` itself. Check it in
+  Windows PowerShell 5.1:
+
+  ```powershell
+  Add-Type -AssemblyName WindowsBase
+  $p = [System.IO.Packaging.Package]::Open("$PWD\Reactor.VsExtension.vsix", 'Open', 'Read')
+  $m = New-Object System.IO.Packaging.PackageDigitalSignatureManager($p)
+  $m.IsSigned; $m.VerifySignatures($false); $m.Signatures | ForEach-Object { $_.Signer.Subject }
+  $p.Close()
+  ```
+
+  Expect `True`, `Success` and a subject that includes
+  `O=Microsoft Corporation`. This shows the signed parts haven't changed. To
+  check the DLLs too, copy the `.vsix` to a `.zip`, extract it, and run
+  `Get-AuthenticodeSignature` on each `.dll`.
 
 ## Report a vulnerability
 

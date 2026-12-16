@@ -214,17 +214,32 @@ public class RichMessageTests
         var provider = new InMemoryResourceProvider()
             .Add("en-US", "Profile", "From", "From {name}");
 
-        var boldCalls = 0;
         var t = new IntlAccessor("en-US", provider, new MessageCache(), "en-US", pseudoLocalize: true);
         var result = t.RichMessage(new MessageKey("Profile", "From"),
             args: new Dictionary<string, object> { ["name"] = "<bold>x</bold>" },
-            tags: new() { ["bold"] = text => { boldCalls++; return new TextBlockElement(text); } });
+            tags: new() { ["bold"] = text => new TextBlockElement(text) });
 
+        // Pseudo-localization accents the arg's tag name too ("bold" becomes "ƀöĺð"), so an
+        // unmasked arg would split into an unknown-tag group instead of staying one text run.
         var content = Assert.IsType<TextBlockElement>(result).Content;
-        Assert.Equal(0, boldCalls);
-        Assert.Contains('<', content);
-        Assert.Contains('>', content);
+        Assert.Contains("<\u0180\u00F6\u013A\u00F0>x</\u0180\u00F6\u013A\u00F0>", content);
         Assert.DoesNotContain('\uFDD0', content);
+    }
+
+    [Fact]
+    public void RichMessage_NoArgs_WithTags_PatternTextIsUnchanged()
+    {
+        var provider = new InMemoryResourceProvider()
+            .Add("en-US", "Common", "Raw", "a\uFDD0b <bold>c\uFDD1</bold>");
+
+        var t = CreateAccessor("en-US", provider);
+        var result = t.RichMessage(new MessageKey("Common", "Raw"),
+            tags: new() { ["bold"] = text => new TextBlockElement(text) { FontSize = 20 } });
+
+        var group = Assert.IsType<GroupElement>(result);
+        Assert.Equal(2, group.Children.Length);
+        Assert.Equal("a\uFDD0b ", Assert.IsType<TextBlockElement>(group.Children[0]).Content);
+        Assert.Equal("c\uFDD1", Assert.IsType<TextBlockElement>(group.Children[1]).Content);
     }
 
     [Fact]
