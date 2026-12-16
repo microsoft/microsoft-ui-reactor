@@ -267,6 +267,22 @@ public class FitParentAnalyzerTests
     }
 
     [Fact]
+    public Task Chart_No_Fix_When_The_Chain_Spans_A_Directive()
+    {
+        // The #else branch is disabled text; moving it would break the other configuration.
+        const string code = """
+            LineChart(d)
+            #if DEBUG
+                            .FitParent(new FitParentOptions())
+            #else
+                            .FitParent()
+            #endif
+                            .{|REACTOR_CHART_001:Margin(40, 10, 10, 30)|}
+            """;
+        return VerifyMarginFix(code, code);
+    }
+
+    [Fact]
     public Task Chart_No_Fix_For_An_Explicit_Generic_Margin()
     {
         // ChartElement<T>.Margin is not generic, so the moved call would not compile.

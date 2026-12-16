@@ -18,9 +18,9 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// <remarks>
 /// Only the extension-call form is rewritten. The call segments move as text, which keeps the
 /// line breaks and indentation of a multi-line chain. A static <c>Charts.FitParent(chart)</c>
-/// call gets no fix, and neither does an explicit-generic <c>Margin&lt;T&gt;(...)</c> or a move that could
-/// reorder side effects: it needs every margin argument, or every argument it moves ahead of, to
-/// be a constant.
+/// call gets no fix, and neither does an explicit-generic <c>Margin&lt;T&gt;(...)</c>, a chain that spans a
+/// preprocessor directive, or a move that could reorder side effects: it needs every margin
+/// argument, or every argument it moves ahead of, to be a constant.
 /// </remarks>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(FitParentChartMarginCodeFix))]
 [Shared]
@@ -64,11 +64,18 @@ public sealed class FitParentChartMarginCodeFix : CodeFixProvider
 
             // `<receiver>.FitParent(o)<calls><gap>.Margin(...)` -> `<receiver>.Margin(...)<gap>.FitParent(o)<calls>`.
             var start = fitParentAccess.OperatorToken.SpanStart;
+            var moved = TextSpan.FromBounds(start, margin.Span.End);
+
+            // Text inside an inactive #if branch isn't syntax here, so moving it could break the
+            // other configuration. Leave chains that span a directive alone.
+            if (root.DescendantTrivia(moved).Any(t => t.IsDirective || t.IsKind(SyntaxKind.DisabledTextTrivia)))
+                continue;
+
             var previousEnd = marginAccess.Expression.Span.End;
             var skipped = text.ToString(TextSpan.FromBounds(start, previousEnd));
             var gap = text.ToString(TextSpan.FromBounds(previousEnd, marginAccess.OperatorToken.SpanStart));
             var marginSegment = text.ToString(TextSpan.FromBounds(marginAccess.OperatorToken.SpanStart, margin.Span.End));
-            var change = new TextChange(TextSpan.FromBounds(start, margin.Span.End), marginSegment + gap + skipped);
+            var change = new TextChange(moved, marginSegment + gap + skipped);
             context.RegisterCodeFix(
                 CodeAction.Create(
                     Title,
