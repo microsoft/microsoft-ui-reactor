@@ -59,7 +59,7 @@ type Reactor doesn't know still count as a change.
 | `.LayoutAnimation(duration?)` / `.SpringLayoutAnimation(...)` | Element position from layout reflow | Layout pass | Animate position changes a sibling caused. |
 | `.ConnectedAnimation(key)` | Snapshot from old position to new | On unmount/mount of the same key | List-to-detail hero animations. |
 | `AnimationScope.WithAnimationAsync(curve, action)` | Compositor properties changed inside the action | Event-scoped, returns Task | Sequence steps with `await`. |
-| `UseAnimatedValue(target, options?)` | Any `double` you render (Width, Height, a chart size) | Every frame until it lands on the target | Layout properties the compositor can't animate. |
+| `UseAnimatedValue(target, options?)` | A size or offset you render (Width, Height, a chart size) | Every frame until it lands on the target | Layout properties the compositor can't animate. |
 
 ## Opacity Transition
 

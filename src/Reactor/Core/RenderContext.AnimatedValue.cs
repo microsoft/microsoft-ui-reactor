@@ -176,7 +176,8 @@ internal static class AnimatedValueMath
     /// <summary>
     /// Moves <paramref name="current"/> toward <paramref name="target"/> by the fraction
     /// <c>1 - e^(-elapsed / timeConstant)</c> of the gap, landing on the target within
-    /// <paramref name="tolerance"/> or when the step no longer changes the value.
+    /// <paramref name="tolerance"/>, or within <see cref="LandingFloor"/> of the values' magnitude
+    /// so a zero tolerance still lands in bounded time.
     /// </summary>
     internal static double Step(double current, double target, double elapsedMs, double timeConstantMs, double tolerance)
     {
@@ -186,10 +187,14 @@ internal static class AnimatedValueMath
         var k = 1 - Math.Exp(-elapsedMs / timeConstantMs);
         var next = current + (target - current) * k;
 
-        // `next == current` means the gap is below the double's resolution at this magnitude, so
-        // a zero tolerance would otherwise never land and keep the frame subscription alive.
-        return Math.Abs(target - next) <= tolerance || next == current ? target : next;
+        // Without the floor, a zero tolerance toward 0 keeps changing the value until it reaches
+        // the subnormal range: about 50 s of frames at the default time constant.
+        var floor = LandingFloor * Math.Max(1, Math.Max(Math.Abs(current), Math.Abs(target)));
+        return Math.Abs(target - next) <= Math.Max(tolerance, floor) || next == current ? target : next;
     }
+
+    /// <summary>Relative distance (to a magnitude of at least 1) below which the value always lands.</summary>
+    internal const double LandingFloor = 1e-6;
 }
 
 /// <summary>A per-frame callback source; the argument is a monotonic timestamp.</summary>

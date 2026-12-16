@@ -1122,6 +1122,24 @@ VStack(items.Select(item =>
 ).ToArray()).LayoutAnimation()
 ```
 
+#### Animated Layout Values
+
+`Width`, `Height` and other layout properties are outside the compositor's reach, so the
+transition modifiers can't animate them. Ease the value itself with `UseAnimatedValue`. It
+returns a `double` that moves toward its target once per frame and re-renders until it lands,
+so everything laid out around the element follows too:
+
+```csharp
+var (width, setWidth) = ctx.UseState(400.0);
+var shownWidth = ctx.UseAnimatedValue(width);   // eases toward width, lands within 0.5
+return Border(content).Width(shownWidth);
+```
+
+It re-renders the component every frame while moving, so call it in the smallest component
+and memoize heavy children. The default `Tolerance` (0.5) suits DIPs; lower it for a 0–1
+value. It returns the target directly while the user prefers reduced motion. To resize a
+`FitParent` chart smoothly, pair it with `new FitParentOptions { Throttle = TimeSpan.FromMilliseconds(16) }`.
+
 #### Element Enter/Exit Transitions
 
 ```csharp

@@ -2611,6 +2611,7 @@ internal static class SelfTestFixtureRegistry
 
         // UseAnimatedValue against the real frame clock (AnimatedValueFixtures).
         ("AnimatedValue_EasesThroughFramesAndLands", static harness => new AnimatedValueFixtures.EasesThroughFramesAndLands(harness)),
+        ("AnimatedValue_UnmountMidFlightReleasesHandler", static harness => new AnimatedValueFixtures.UnmountMidFlightReleasesHandler(harness)),
 
         // FitParent container-sized rebuild (issue #174, FitParentFixtures).
         ("FitParent_FirstCommitAtHostSize", static harness => new FitParentFixtures.FirstCommitAtHostSize(harness)),

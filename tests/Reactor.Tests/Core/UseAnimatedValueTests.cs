@@ -124,6 +124,27 @@ public sealed class UseAnimatedValueTests
     }
 
     [Fact]
+    public void ZeroTolerance_TowardZero_LandsWithinASecondAndUnsubscribes()
+    {
+        var rig = new Rig { Options = new() { Tolerance = 0 } };
+        rig.Render(1);
+        rig.Render(0);
+
+        int frames = 0;
+        while (rig.Frames.Active > 0 && frames < 1000)
+        {
+            rig.Frames.Tick();
+            rig.Render(0);
+            frames++;
+        }
+
+        // ln(1e6) / (16 / 70) ≈ 61 frames to reach the landing floor; without it this takes ~3,100.
+        Assert.InRange(frames, 1, 70);
+        Assert.Equal(0, rig.Render(0));
+        Assert.Equal(0, rig.Frames.Active);
+    }
+
+    [Fact]
     public void RetargetMidFlight_ContinuesFromTheShownValue_OnTheSameSubscription()
     {
         var rig = new Rig();
