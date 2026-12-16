@@ -102,6 +102,14 @@ Hooks that follow the system theme and accessibility settings.
 | [`UseIsDarkTheme`](/microsoft-ui-reactor/main/reference/hooks/UseIsDarkTheme) | Convenience wrapper — returns `true` when the app-global color scheme is `ColorScheme.Dark`. |
 | [`UseReducedMotion`](/microsoft-ui-reactor/main/reference/hooks/UseReducedMotion) | Returns `true` when the user or system prefers reduced motion (e.g., Windows "Show animations" is off, or `SPI_GETCLIENTAREAANIMATION` returns false). |
 
+## Animation [#animation]
+
+Hooks that animate a value from one render to the next.
+
+| Hook | Description |
+| --- | --- |
+| [`UseAnimatedValue`](/microsoft-ui-reactor/main/reference/hooks/UseAnimatedValue) | Returns a value that eases toward `target` once per rendered frame, and re-renders the component on each step until the value lands on the target. |
+
 ## Focus and element refs [#focus-and-element-refs]
 
 Hooks that move focus or reach a mounted control.

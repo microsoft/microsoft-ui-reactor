@@ -3,7 +3,59 @@ title: "Hook results and options"
 description: "Small types that hooks return or take as options."
 ---
 
-**Learn more:** [Hooks](/microsoft-ui-reactor/main/guides/hooks)
+**Learn more:** [Animation](/microsoft-ui-reactor/main/guides/animation), [Hooks](/microsoft-ui-reactor/main/guides/hooks)
+
+## `AnimatedValueOptions` [#animatedvalueoptions]
+
+Options for [`UseAnimatedValue`](/microsoft-ui-reactor/main/reference/hooks/UseAnimatedValue).
+
+```csharp
+public sealed record AnimatedValueOptions
+```
+
+Namespace: `Microsoft.UI.Reactor.Core`.
+
+### Constructors [#constructors]
+
+#### `AnimatedValueOptions` [#animatedvalueoptions_1]
+
+```csharp
+public AnimatedValueOptions()
+```
+
+### Properties [#properties]
+
+#### `Default` [#default]
+
+Shared default instance (TimeConstant 70 ms, Tolerance 0.5, RespectReducedMotion true).
+
+```csharp
+public static AnimatedValueOptions Default  // get
+```
+
+#### `RespectReducedMotion` [#respectreducedmotion]
+
+When `true` (the default), the hook returns its target with no animation while the user prefers reduced motion (see [`UseReducedMotion`](/microsoft-ui-reactor/main/reference/hooks/UseReducedMotion)).
+
+```csharp
+public bool RespectReducedMotion  // get, init
+```
+
+#### `TimeConstant` [#timeconstant]
+
+How quickly the value follows its target. Each frame closes the gap by `1 - e^(-elapsed / TimeConstant)`, so after one time constant the value has covered about 63% of the way and after five about 99%. The curve depends on elapsed time, not on the frame rate. [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) or less turns the animation off: the hook returns its target. Values above 10 seconds are clamped to 10 seconds; nothing throws.
+
+```csharp
+public TimeSpan TimeConstant  // get, init
+```
+
+#### `Tolerance` [#tolerance]
+
+Distance from the target, in the value's own units, at which the value lands on the target and the animation stops. The default of 0.5 suits sizes and offsets in DIPs; lower it for small ranges such as an opacity between 0 and 1, where a 0.5 tolerance would jump most of the way at once. Negative or NaN values are treated as 0. Even at 0 the value lands once it is within one millionth of its magnitude (or of 1, whichever is larger), so the animation always ends; nothing throws.
+
+```csharp
+public double Tolerance  // get, init
+```
 
 ## `AnnounceHandle` [#announcehandle]
 
@@ -15,7 +67,7 @@ public sealed class AnnounceHandle
 
 Namespace: `Microsoft.UI.Reactor.Hooks`.
 
-### Properties [#properties]
+### Properties [#properties_1]
 
 #### `Region` [#region]
 
@@ -72,7 +124,7 @@ public sealed class FocusTrapHandle
 
 Namespace: `Microsoft.UI.Reactor.Hooks`.
 
-### Constructors [#constructors]
+### Constructors [#constructors_1]
 
 #### `FocusTrapHandle` [#focustraphandle_1]
 
@@ -80,7 +132,7 @@ Namespace: `Microsoft.UI.Reactor.Hooks`.
 public FocusTrapHandle()
 ```
 
-### Properties [#properties_1]
+### Properties [#properties_2]
 
 #### `IsActive` [#isactive]
 
@@ -136,7 +188,7 @@ Namespace: `Microsoft.UI.Reactor.Hooks`.
 
 **Reset.** [`Mutation.Reset`](#reset) clears [`Mutation.Error`](#error) and [`Mutation.LastResult`](#lastresult) but does **not** cancel in-flight work — this is an explicit choice so a "dismiss the error banner" action doesn't abort the user's retry.
 
-### Properties [#properties_2]
+### Properties [#properties_3]
 
 #### `Error` [#error]
 
@@ -208,7 +260,7 @@ Namespace: `Microsoft.UI.Reactor.Hooks`.
 
 Error path: [`MutationOptions.OnError`](#onerror) fires but [`MutationOptions.InvalidateKeys`](#invalidatekeys) does **not** — the assumption is the server state didn't change, so the cache is still valid.
 
-### Constructors [#constructors_1]
+### Constructors [#constructors_2]
 
 #### `MutationOptions` [#mutationoptions]
 
@@ -233,7 +285,7 @@ public MutationOptions(Action<TInput>? OnOptimistic = null, Action<TResult, TInp
 
 Error path: [`MutationOptions.OnError`](#onerror) fires but [`MutationOptions.InvalidateKeys`](#invalidatekeys) does **not** — the assumption is the server state didn't change, so the cache is still valid.
 
-### Properties [#properties_3]
+### Properties [#properties_4]
 
 #### `InvalidateKeys` [#invalidatekeys]
 
@@ -269,7 +321,7 @@ public sealed record ResourceOptions(TimeSpan? StaleTime = null, TimeSpan? Cache
 
 Namespace: `Microsoft.UI.Reactor.Hooks`.
 
-### Constructors [#constructors_2]
+### Constructors [#constructors_3]
 
 #### `ResourceOptions` [#resourceoptions_1]
 
@@ -290,7 +342,7 @@ public ResourceOptions(TimeSpan? StaleTime = null, TimeSpan? CacheTime = null, i
 | `CacheKey` | `string?` | `null` | Overrides the generated cache key; null uses a key derived from deps. When set, the key identifies the query; deps changes alone do not cancel an in-flight request or start a new fetch. Include values that select different data in the key, for example `$"user:{userId}"`. |
 | `RefetchOnWindowFocus` | `bool` | `false` | Whether to opt into window-focus revalidation: once the entry is past `StaleTime`, activating a `ReactorHost` window refetches it, at most once per [`FocusRevalidationService.ThrottleWindow`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService#throttlewindow). Covers resources on the default `AppContexts.QueryCache`. An app that hosts Reactor in a `ReactorHostControl` forwards its window's `Activated` event to [`FocusRevalidationService.OnWindowActivated`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService#onwindowactivated). |
 
-### Properties [#properties_4]
+### Properties [#properties_5]
 
 #### `CacheKey` [#cachekey]
 
@@ -342,7 +394,7 @@ public TimeSpan? StaleTime  // get, init
 
 ### Fields [#fields]
 
-#### `Default` [#default]
+#### `Default` [#default_1]
 
 ```csharp
 public static readonly ResourceOptions Default

@@ -240,6 +240,7 @@
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/factories/win2d</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/factories</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseActivePaneKey</loc></url>
+  <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseAnimatedValue</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseAnnounce</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseBreakpoint</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseCallback</loc></url>

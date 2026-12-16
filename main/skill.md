@@ -92,6 +92,10 @@ This skill points you at the Reactor docs, at https://microsoft.github.io/micros
 - [UseIsDarkTheme](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseIsDarkTheme.md): Convenience wrapper — returns true when the app-global color scheme is ColorScheme.Dark. Exactly UseColorScheme() == ColorScheme.Dark, so it inherits that hook's semantics: it does not observe per-element RequestedTheme.
 - [UseReducedMotion](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseReducedMotion.md): Returns true when the user or system prefers reduced motion (e.g., Windows "Show animations" is off, or SPI_GETCLIENTAREAANIMATION returns false). Automatically re-renders the component when the preference changes.
 
+##### Animation
+
+- [UseAnimatedValue](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseAnimatedValue.md): Returns a value that eases toward target once per rendered frame, and re-renders the component on each step until the value lands on the target.
+
 ##### Focus and element refs
 
 - [UseElementFocus](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseElementFocus.md): Creates (or retrieves) a component-scoped ElementRef and pairs it with a RequestFocus action. Bind the ref to an element via .Ref(ref). Calling RequestFocus schedules FocusManager.Focus on the UI dispatcher; if the ref's target has not mounted yet the call is a no-op.
@@ -301,6 +305,5 @@ This skill points you at the Reactor docs, at https://microsoft.github.io/micros
 
 - [Data](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data.md): Async values, resources, the query cache and data sources.
 - [Async values](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/async-values.md): The value a resource hook returns while it loads, after it loads and after it fails.
-- [Column attributes](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/column-attributes.md): Attributes that change how a property shows as a column.
 
-…and 238 more. [llms.txt](https://microsoft.github.io/microsoft-ui-reactor/main/llms.txt) lists every page.
+…and 239 more. [llms.txt](https://microsoft.github.io/microsoft-ui-reactor/main/llms.txt) lists every page.

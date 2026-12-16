@@ -15052,6 +15052,7 @@ type Reactor doesn't know still count as a change.
 | `.LayoutAnimation(duration?)` / `.SpringLayoutAnimation(...)` | Element position from layout reflow | Layout pass | Animate position changes a sibling caused. |
 | `.ConnectedAnimation(key)` | Snapshot from old position to new | On unmount/mount of the same key | List-to-detail hero animations. |
 | `AnimationScope.WithAnimationAsync(curve, action)` | Compositor properties changed inside the action | Event-scoped, returns Task | Sequence steps with `await`. |
+| `UseAnimatedValue(target, options?)` | A size or offset you render (Width, Height, a chart size) | Every frame until it lands on the target | Layout properties the compositor can't animate. |
 
 ## Opacity Transition [#opacity-transition]
 
@@ -15363,6 +15364,58 @@ can track identity across reorders.
 
 You can also use `.LayoutAnimation(TimeSpan)` for a custom duration or
 `.SpringLayoutAnimation()` for a bouncy feel.
+
+## Animated Values [#animated-values]
+
+Layout properties such as `Width` and `Height` are outside the compositor's
+reach, so the modifiers above can't animate them. `UseAnimatedValue(target)`
+animates the value itself: it returns a `double` that eases toward `target`
+once per rendered frame and re-renders the component on each step, so the
+layout really changes every frame and everything below or beside the element
+moves with it.
+
+```csharp
+class AnimatedValueDemo : Component
+{
+    public override Element Render()
+    {
+        var (width, setWidth) = UseState(200.0);
+
+        // Width is a layout property, so the compositor cannot animate it.
+        // UseAnimatedValue eases the real value once per frame instead.
+        var shownWidth = UseAnimatedValue(width);
+
+        return VStack(12,
+            SubHeading("Animated value"),
+            Slider(width, 100, 500, setWidth)
+                .Width(300)
+                .AutomationName("Target width"),
+            Border(TextBlock($"{shownWidth:F0} px"))
+                .Width(shownWidth)
+                .Padding(8)
+                .Background(Theme.CardBackground)
+                .CornerRadius(4),
+            TextBlock("Content below the card follows it every frame.")
+        ).Padding(24);
+    }
+}
+```
+
+Each frame closes part of the remaining gap, set by
+`AnimatedValueOptions.TimeConstant` (70 ms by default; after one time
+constant the value has covered about 63% of the way). A new target mid-flight
+changes course without restarting. The value lands on the target once it is
+within `AnimatedValueOptions.Tolerance` (0.5 by default, which suits DIPs;
+lower it for small ranges such as opacity), and the frame subscription stops
+until the target changes again. The first render returns the target with no
+animation, and so does every render while the user prefers reduced motion,
+unless you set `RespectReducedMotion = false`.
+
+The component re-renders every frame while the value moves, so call the hook in
+the smallest component that needs it and memoize expensive children. Pair it
+with `FitParent` to resize a chart smoothly: give the `FitParent` a
+`Throttle` of about one frame (16 ms) so it rebuilds the chart as the
+container grows.
 
 ## Connected Animation [#connected-animation]
 
@@ -15894,11 +15947,13 @@ Border(content).Width(expanded ? 400 : 200).Animate(Curve.Spring())
 `.Animate()` only covers compositor properties: Opacity, Offset
 (Translation), Scale, Rotation, CenterPoint. `Width` and `Height` are
 layout properties; the compositor doesn't see them. The element will
-snap from 200 to 400 with no animation. Two correct shapes: scale
+snap from 200 to 400 with no animation. Three correct shapes: scale
 instead (`Scale(expanded ? 2 : 1)` plus `.ScaleTransition()` — the
-element renders at 200 and is *visually* 400), or animate via
+element renders at 200 and is *visually* 400), animate via
 `.LayoutAnimation()` if a sibling-driven layout pass is what's
-changing the size.
+changing the size, or animate the value itself with
+[`UseAnimatedValue`](#animated-values) when the layout should really
+move.
 
 ### Awaiting inside `WithAnimation` [#awaiting-inside-withanimation]
 
@@ -52458,6 +52513,7 @@ protected virtual bool ShouldUpdate()
 
 ## Hooks [#hooks]
 
+- [`UseAnimatedValue`](/microsoft-ui-reactor/main/reference/hooks/UseAnimatedValue)
 - [`UseAnnounce`](/microsoft-ui-reactor/main/reference/hooks/UseAnnounce)
 - [`UseBreakpoint`](/microsoft-ui-reactor/main/reference/hooks/UseBreakpoint)
 - [`UseCallback`](/microsoft-ui-reactor/main/reference/hooks/UseCallback)
@@ -53277,6 +53333,7 @@ Not a hook: call from a UI-thread event handler, not during Render. The owner is
 
 ## Hooks [#hooks]
 
+- [`UseAnimatedValue`](/microsoft-ui-reactor/main/reference/hooks/UseAnimatedValue)
 - [`UseBreakpoint`](/microsoft-ui-reactor/main/reference/hooks/UseBreakpoint)
 - [`UseCallback`](/microsoft-ui-reactor/main/reference/hooks/UseCallback)
 - [`UseClosingGuard`](/microsoft-ui-reactor/main/reference/hooks/UseClosingGuard)
@@ -75636,6 +75693,14 @@ Hooks that follow the system theme and accessibility settings.
 | [`UseIsDarkTheme`](/microsoft-ui-reactor/main/reference/hooks/UseIsDarkTheme) | Convenience wrapper — returns `true` when the app-global color scheme is `ColorScheme.Dark`. |
 | [`UseReducedMotion`](/microsoft-ui-reactor/main/reference/hooks/UseReducedMotion) | Returns `true` when the user or system prefers reduced motion (e.g., Windows "Show animations" is off, or `SPI_GETCLIENTAREAANIMATION` returns false). |
 
+## Animation [#animation]
+
+Hooks that animate a value from one render to the next.
+
+| Hook | Description |
+| --- | --- |
+| [`UseAnimatedValue`](/microsoft-ui-reactor/main/reference/hooks/UseAnimatedValue) | Returns a value that eases toward `target` once per rendered frame, and re-renders the component on each step until the value lands on the target. |
+
 ## Focus and element refs [#focus-and-element-refs]
 
 Hooks that move focus or reach a mounted control.
@@ -75947,7 +76012,59 @@ public void SetSubmitHandler(Action handler)
 # Hook results and options
 Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/hook-types
 
-**Learn more:** [Hooks](/microsoft-ui-reactor/main/guides/hooks)
+**Learn more:** [Animation](/microsoft-ui-reactor/main/guides/animation), [Hooks](/microsoft-ui-reactor/main/guides/hooks)
+
+## `AnimatedValueOptions` [#animatedvalueoptions]
+
+Options for [`UseAnimatedValue`](/microsoft-ui-reactor/main/reference/hooks/UseAnimatedValue).
+
+```csharp
+public sealed record AnimatedValueOptions
+```
+
+Namespace: `Microsoft.UI.Reactor.Core`.
+
+### Constructors [#constructors]
+
+#### `AnimatedValueOptions` [#animatedvalueoptions_1]
+
+```csharp
+public AnimatedValueOptions()
+```
+
+### Properties [#properties]
+
+#### `Default` [#default]
+
+Shared default instance (TimeConstant 70 ms, Tolerance 0.5, RespectReducedMotion true).
+
+```csharp
+public static AnimatedValueOptions Default  // get
+```
+
+#### `RespectReducedMotion` [#respectreducedmotion]
+
+When `true` (the default), the hook returns its target with no animation while the user prefers reduced motion (see [`UseReducedMotion`](/microsoft-ui-reactor/main/reference/hooks/UseReducedMotion)).
+
+```csharp
+public bool RespectReducedMotion  // get, init
+```
+
+#### `TimeConstant` [#timeconstant]
+
+How quickly the value follows its target. Each frame closes the gap by `1 - e^(-elapsed / TimeConstant)`, so after one time constant the value has covered about 63% of the way and after five about 99%. The curve depends on elapsed time, not on the frame rate. [`TimeSpan.Zero`](https://learn.microsoft.com/dotnet/api/system.timespan.zero) or less turns the animation off: the hook returns its target. Values above 10 seconds are clamped to 10 seconds; nothing throws.
+
+```csharp
+public TimeSpan TimeConstant  // get, init
+```
+
+#### `Tolerance` [#tolerance]
+
+Distance from the target, in the value's own units, at which the value lands on the target and the animation stops. The default of 0.5 suits sizes and offsets in DIPs; lower it for small ranges such as an opacity between 0 and 1, where a 0.5 tolerance would jump most of the way at once. Negative or NaN values are treated as 0. Even at 0 the value lands once it is within one millionth of its magnitude (or of 1, whichever is larger), so the animation always ends; nothing throws.
+
+```csharp
+public double Tolerance  // get, init
+```
 
 ## `AnnounceHandle` [#announcehandle]
 
@@ -75959,7 +76076,7 @@ public sealed class AnnounceHandle
 
 Namespace: `Microsoft.UI.Reactor.Hooks`.
 
-### Properties [#properties]
+### Properties [#properties_1]
 
 #### `Region` [#region]
 
@@ -76016,7 +76133,7 @@ public sealed class FocusTrapHandle
 
 Namespace: `Microsoft.UI.Reactor.Hooks`.
 
-### Constructors [#constructors]
+### Constructors [#constructors_1]
 
 #### `FocusTrapHandle` [#focustraphandle_1]
 
@@ -76024,7 +76141,7 @@ Namespace: `Microsoft.UI.Reactor.Hooks`.
 public FocusTrapHandle()
 ```
 
-### Properties [#properties_1]
+### Properties [#properties_2]
 
 #### `IsActive` [#isactive]
 
@@ -76080,7 +76197,7 @@ Namespace: `Microsoft.UI.Reactor.Hooks`.
 
 **Reset.** [`Mutation.Reset`](#reset) clears [`Mutation.Error`](#error) and [`Mutation.LastResult`](#lastresult) but does **not** cancel in-flight work — this is an explicit choice so a "dismiss the error banner" action doesn't abort the user's retry.
 
-### Properties [#properties_2]
+### Properties [#properties_3]
 
 #### `Error` [#error]
 
@@ -76152,7 +76269,7 @@ Namespace: `Microsoft.UI.Reactor.Hooks`.
 
 Error path: [`MutationOptions.OnError`](#onerror) fires but [`MutationOptions.InvalidateKeys`](#invalidatekeys) does **not** — the assumption is the server state didn't change, so the cache is still valid.
 
-### Constructors [#constructors_1]
+### Constructors [#constructors_2]
 
 #### `MutationOptions` [#mutationoptions]
 
@@ -76177,7 +76294,7 @@ public MutationOptions(Action<TInput>? OnOptimistic = null, Action<TResult, TInp
 
 Error path: [`MutationOptions.OnError`](#onerror) fires but [`MutationOptions.InvalidateKeys`](#invalidatekeys) does **not** — the assumption is the server state didn't change, so the cache is still valid.
 
-### Properties [#properties_3]
+### Properties [#properties_4]
 
 #### `InvalidateKeys` [#invalidatekeys]
 
@@ -76213,7 +76330,7 @@ public sealed record ResourceOptions(TimeSpan? StaleTime = null, TimeSpan? Cache
 
 Namespace: `Microsoft.UI.Reactor.Hooks`.
 
-### Constructors [#constructors_2]
+### Constructors [#constructors_3]
 
 #### `ResourceOptions` [#resourceoptions_1]
 
@@ -76234,7 +76351,7 @@ public ResourceOptions(TimeSpan? StaleTime = null, TimeSpan? CacheTime = null, i
 | `CacheKey` | `string?` | `null` | Overrides the generated cache key; null uses a key derived from deps. When set, the key identifies the query; deps changes alone do not cancel an in-flight request or start a new fetch. Include values that select different data in the key, for example `$"user:{userId}"`. |
 | `RefetchOnWindowFocus` | `bool` | `false` | Whether to opt into window-focus revalidation: once the entry is past `StaleTime`, activating a `ReactorHost` window refetches it, at most once per [`FocusRevalidationService.ThrottleWindow`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService#throttlewindow). Covers resources on the default `AppContexts.QueryCache`. An app that hosts Reactor in a `ReactorHostControl` forwards its window's `Activated` event to [`FocusRevalidationService.OnWindowActivated`](/microsoft-ui-reactor/main/reference/data/FocusRevalidationService#onwindowactivated). |
 
-### Properties [#properties_4]
+### Properties [#properties_5]
 
 #### `CacheKey` [#cachekey]
 
@@ -76286,7 +76403,7 @@ public TimeSpan? StaleTime  // get, init
 
 ### Fields [#fields]
 
-#### `Default` [#default]
+#### `Default` [#default_1]
 
 ```csharp
 public static readonly ResourceOptions Default
@@ -76521,6 +76638,58 @@ An extension method on [`RenderContext`](/microsoft-ui-reactor/main/reference/co
 ## Remarks [#remarks]
 
 Spec 045 §5.3.11.
+
+---
+
+# UseAnimatedValue
+Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseAnimatedValue
+
+```csharp
+public double UseAnimatedValue(double target, AnimatedValueOptions? options = null)
+```
+
+Declared on [`RenderContext`](/microsoft-ui-reactor/main/reference/components/RenderContext).
+
+**Learn more:** [Animation](/microsoft-ui-reactor/main/guides/animation), [Hooks](/microsoft-ui-reactor/main/guides/hooks)
+
+## Parameters [#parameters]
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `target` | `double` |  | The value to move toward. It can change on any render, including mid-animation. |
+| `options` | [`AnimatedValueOptions?`](/microsoft-ui-reactor/main/reference/hooks/hook-types#animatedvalueoptions) | `null` | Speed, landing tolerance and reduced-motion handling; `null` uses [`AnimatedValueOptions.Default`](/microsoft-ui-reactor/main/reference/hooks/hook-types#default). |
+
+## Returns [#returns]
+
+The value to show on this render.
+
+## Remarks [#remarks]
+
+Use it when a value that drives layout should glide instead of jump, for example a container's width and height that follow a slider. Unlike composition animations, the returned value is real layout input, so everything that depends on it (siblings below a resized card, a `FitParent` chart that rebuilds at the new size) moves with it on the same frame.
+
+The motion is an exponential approach: each frame closes the remaining gap by `1 - e^(-elapsed / TimeConstant)`, so a new target mid-flight changes course smoothly instead of restarting. The value lands on the target once it is within [`AnimatedValueOptions.Tolerance`](/microsoft-ui-reactor/main/reference/hooks/hook-types#tolerance), and the frame subscription stops until the target changes again.
+
+The first render returns `target` unchanged: there is no animation on mount. The target is also returned directly when it is NaN or infinite, when [`AnimatedValueOptions.TimeConstant`](/microsoft-ui-reactor/main/reference/hooks/hook-types#timeconstant) is zero or less, and, unless [`AnimatedValueOptions.RespectReducedMotion`](/microsoft-ui-reactor/main/reference/hooks/hook-types#respectreducedmotion) is `false`, while the user prefers reduced motion.
+
+While it moves, the component re-renders every frame, so call it in the smallest component that needs the value and memoize expensive children. Several calls in one component share a render per frame, because state changes within a frame are batched.
+
+## Example [#example]
+
+```csharp
+var (width, setWidth) = ctx.UseState(400.0);
+var shownWidth = ctx.UseAnimatedValue(width);
+return VStack(
+    Slider(width, 200, 800, setWidth),
+    Border(content).Width(shownWidth));
+```
+
+## Use from a class component [#use-from-a-class-component]
+
+Class components can call the same hook directly. These overloads forward to the ones above:
+
+```csharp
+protected double UseAnimatedValue(double target, AnimatedValueOptions? options = null)
+```
 
 ---
 

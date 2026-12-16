@@ -419,29 +419,44 @@
             {
               "children": [
                 {
+                  "description": "Returns a value that eases toward target once per rendered frame, and re-renders the component on each step until the value lands on the target.",
+                  "kind": "page",
+                  "label": "UseAnimatedValue",
+                  "pageId": "filesystem:reference/01-hooks/08-(animation)/UseAnimatedValue.md",
+                  "route": "/reference/hooks/UseAnimatedValue"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Animation",
+              "path": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
                   "kind": "page",
                   "label": "UseElementFocus",
-                  "pageId": "filesystem:reference/01-hooks/08-(focus)/UseElementFocus.md",
+                  "pageId": "filesystem:reference/01-hooks/09-(focus)/UseElementFocus.md",
                   "route": "/reference/hooks/UseElementFocus"
                 },
                 {
                   "kind": "page",
                   "label": "UseElementRef",
-                  "pageId": "filesystem:reference/01-hooks/08-(focus)/UseElementRef.md",
+                  "pageId": "filesystem:reference/01-hooks/09-(focus)/UseElementRef.md",
                   "route": "/reference/hooks/UseElementRef"
                 },
                 {
                   "description": "Creates and returns a FocusManager scoped to this component. The manager persists across re-renders.",
                   "kind": "page",
                   "label": "UseFocus",
-                  "pageId": "filesystem:reference/01-hooks/08-(focus)/UseFocus.md",
+                  "pageId": "filesystem:reference/01-hooks/09-(focus)/UseFocus.md",
                   "route": "/reference/hooks/UseFocus"
                 },
                 {
                   "description": "Creates a focus trap handle that traps keyboard focus within a container when active. Use with the .FocusTrap() element modifier.",
                   "kind": "page",
                   "label": "UseFocusTrap",
-                  "pageId": "filesystem:reference/01-hooks/08-(focus)/UseFocusTrap.md",
+                  "pageId": "filesystem:reference/01-hooks/09-(focus)/UseFocusTrap.md",
                   "route": "/reference/hooks/UseFocusTrap"
                 }
               ],
@@ -455,20 +470,20 @@
                 {
                   "kind": "page",
                   "label": "UseNavigation",
-                  "pageId": "filesystem:reference/01-hooks/09-(navigation)/UseNavigation.md",
+                  "pageId": "filesystem:reference/01-hooks/10-(navigation)/UseNavigation.md",
                   "route": "/reference/hooks/UseNavigation"
                 },
                 {
                   "description": "Registers lifecycle callbacks that fire during navigation events.",
                   "kind": "page",
                   "label": "UseNavigationLifecycle",
-                  "pageId": "filesystem:reference/01-hooks/09-(navigation)/UseNavigationLifecycle.md",
+                  "pageId": "filesystem:reference/01-hooks/10-(navigation)/UseNavigationLifecycle.md",
                   "route": "/reference/hooks/UseNavigationLifecycle"
                 },
                 {
                   "kind": "page",
                   "label": "UseSystemBackButton",
-                  "pageId": "filesystem:reference/01-hooks/09-(navigation)/UseSystemBackButton.md",
+                  "pageId": "filesystem:reference/01-hooks/10-(navigation)/UseSystemBackButton.md",
                   "route": "/reference/hooks/UseSystemBackButton"
                 }
               ],
@@ -483,7 +498,7 @@
                   "description": "Returns true when the current process is running with the in-app devtools UI enabled. This is the AND of two independent signals:",
                   "kind": "page",
                   "label": "UseDevtools",
-                  "pageId": "filesystem:reference/01-hooks/10-(tools)/UseDevtools.md",
+                  "pageId": "filesystem:reference/01-hooks/11-(tools)/UseDevtools.md",
                   "route": "/reference/hooks/UseDevtools"
                 }
               ],
@@ -497,46 +512,46 @@
                 {
                   "kind": "page",
                   "label": "UseActivePaneKey",
-                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseActivePaneKey.md",
+                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UseActivePaneKey.md",
                   "route": "/reference/hooks/UseActivePaneKey"
                 },
                 {
                   "kind": "page",
                   "label": "UseDockHost",
-                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseDockHost.md",
+                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UseDockHost.md",
                   "route": "/reference/hooks/UseDockHost"
                 },
                 {
                   "description": "Returns a wide snapshot of the dock layout — re-renders the consumer on any structural change. Documented as \"used sparingly — devtools, not pane content.\"",
                   "kind": "page",
                   "label": "UseDockLayout",
-                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseDockLayout.md",
+                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UseDockLayout.md",
                   "route": "/reference/hooks/UseDockLayout"
                 },
                 {
                   "kind": "page",
                   "label": "UseDockPanePersisted",
-                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseDockPanePersisted.md",
+                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UseDockPanePersisted.md",
                   "route": "/reference/hooks/UseDockPanePersisted"
                 },
                 {
                   "description": "Returns the enclosing pane's current dock state (Docked / Floating / AutoHidden / AutoHiddenExpanded / Hidden). Re-renders the consumer only on transitions.",
                   "kind": "page",
                   "label": "UseDockState",
-                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseDockState.md",
+                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UseDockState.md",
                   "route": "/reference/hooks/UseDockState"
                 },
                 {
                   "description": "Returns true when the \\enclosing pane\\ is the host's currently-active pane. Re-renders the consumer only on the false ↔ true transition.",
                   "kind": "page",
                   "label": "UseIsActivePane",
-                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseIsActivePane.md",
+                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UseIsActivePane.md",
                   "route": "/reference/hooks/UseIsActivePane"
                 },
                 {
                   "kind": "page",
                   "label": "UsePane",
-                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UsePane.md",
+                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UsePane.md",
                   "route": "/reference/hooks/UsePane"
                 }
               ],
@@ -551,21 +566,21 @@
                   "description": "Creates resources for the current Win2D shared device, recreates them after CanvasDevice.DeviceLost, and disposes them on unmount.",
                   "kind": "page",
                   "label": "UseCanvasResources",
-                  "pageId": "filesystem:reference/01-hooks/12-(win2d)/UseCanvasResources.md",
+                  "pageId": "filesystem:reference/01-hooks/13-(win2d)/UseCanvasResources.md",
                   "route": "/reference/hooks/UseCanvasResources"
                 },
                 {
                   "description": "Memoizes a Win2D draw callback and rebuilds it only when deps change.",
                   "kind": "page",
                   "label": "UseDrawCommand",
-                  "pageId": "filesystem:reference/01-hooks/12-(win2d)/UseDrawCommand.md",
+                  "pageId": "filesystem:reference/01-hooks/13-(win2d)/UseDrawCommand.md",
                   "route": "/reference/hooks/UseDrawCommand"
                 },
                 {
                   "description": "Creates a stable mutable draw-state reference for Win2D callbacks.",
                   "kind": "page",
                   "label": "UseDrawState",
-                  "pageId": "filesystem:reference/01-hooks/12-(win2d)/UseDrawState.md",
+                  "pageId": "filesystem:reference/01-hooks/13-(win2d)/UseDrawState.md",
                   "route": "/reference/hooks/UseDrawState"
                 }
               ],
@@ -580,21 +595,21 @@
                   "description": "The focus manager and the modifiers that the UseFocus hooks work with.",
                   "kind": "page",
                   "label": "Focus helpers",
-                  "pageId": "filesystem:reference/01-hooks/13-(types)/focus-helpers.md",
+                  "pageId": "filesystem:reference/01-hooks/14-(types)/focus-helpers.md",
                   "route": "/reference/hooks/focus-helpers"
                 },
                 {
                   "description": "Small types that hooks return or take as options.",
                   "kind": "page",
                   "label": "Hook results and options",
-                  "pageId": "filesystem:reference/01-hooks/13-(types)/hook-types.md",
+                  "pageId": "filesystem:reference/01-hooks/14-(types)/hook-types.md",
                   "route": "/reference/hooks/hook-types"
                 },
                 {
                   "description": "The Pending element that shows a fallback while resources below it load.",
                   "kind": "page",
                   "label": "Pending",
-                  "pageId": "filesystem:reference/01-hooks/13-(types)/pending.md",
+                  "pageId": "filesystem:reference/01-hooks/14-(types)/pending.md",
                   "route": "/reference/hooks/pending"
                 }
               ],

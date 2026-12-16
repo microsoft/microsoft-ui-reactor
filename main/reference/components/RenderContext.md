@@ -113,6 +113,7 @@ Not a hook: call from a UI-thread event handler, not during Render. The owner is
 
 ## Hooks [#hooks]
 
+- [`UseAnimatedValue`](/microsoft-ui-reactor/main/reference/hooks/UseAnimatedValue)
 - [`UseBreakpoint`](/microsoft-ui-reactor/main/reference/hooks/UseBreakpoint)
 - [`UseCallback`](/microsoft-ui-reactor/main/reference/hooks/UseCallback)
 - [`UseClosingGuard`](/microsoft-ui-reactor/main/reference/hooks/UseClosingGuard)

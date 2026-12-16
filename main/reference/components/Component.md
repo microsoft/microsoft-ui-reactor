@@ -109,6 +109,7 @@ protected virtual bool ShouldUpdate()
 
 ## Hooks [#hooks]
 
+- [`UseAnimatedValue`](/microsoft-ui-reactor/main/reference/hooks/UseAnimatedValue)
 - [`UseAnnounce`](/microsoft-ui-reactor/main/reference/hooks/UseAnnounce)
 - [`UseBreakpoint`](/microsoft-ui-reactor/main/reference/hooks/UseBreakpoint)
 - [`UseCallback`](/microsoft-ui-reactor/main/reference/hooks/UseCallback)

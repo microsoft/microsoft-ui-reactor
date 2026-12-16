@@ -1,5 +1,5 @@
 {
-  "count": 445,
+  "count": 446,
   "generator": "blume@2.2.7",
   "pages": [
     {
@@ -2662,6 +2662,17 @@
       "route": "/reference/hooks/UseActivePaneKey",
       "title": "UseActivePaneKey",
       "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseActivePaneKey"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://microsoft.github.io/microsoft-ui-reactor/main/api/docs/pages/reference/hooks/UseAnimatedValue.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseAnimatedValue.md",
+      "route": "/reference/hooks/UseAnimatedValue",
+      "title": "UseAnimatedValue",
+      "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseAnimatedValue",
+      "description": "Returns a value that eases toward target once per rendered frame, and re-renders the component on each step until the value lands on the target."
     },
     {
       "contentType": "doc",
