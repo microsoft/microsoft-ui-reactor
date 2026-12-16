@@ -2616,6 +2616,10 @@ internal static class SelfTestFixtureRegistry
         // its SKIPPED result is what SelfTestBatch.SkippedFixtures_AreReported checks for.
         (SkipVerdictPositiveControl.FixtureName, static harness => new SkipVerdictPositiveControl(harness)),
 
+        // UseAnimatedValue against the real frame clock (AnimatedValueFixtures).
+        ("AnimatedValue_EasesThroughFramesAndLands", static harness => new AnimatedValueFixtures.EasesThroughFramesAndLands(harness)),
+        ("AnimatedValue_UnmountMidFlightReleasesHandler", static harness => new AnimatedValueFixtures.UnmountMidFlightReleasesHandler(harness)),
+
         // FitParent container-sized rebuild (issue #174, FitParentFixtures).
         ("FitParent_FirstCommitAtHostSize", static harness => new FitParentFixtures.FirstCommitAtHostSize(harness)),
         ("FitParent_ScopedResize", static harness => new FitParentFixtures.ScopedResize(harness)),

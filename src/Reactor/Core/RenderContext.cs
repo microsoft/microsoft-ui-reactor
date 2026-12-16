@@ -8,7 +8,7 @@ namespace Microsoft.UI.Reactor.Core;
 /// Passed to function components and provides access to hooks.
 /// Each component instance gets its own RenderContext which tracks hook call order.
 /// </summary>
-public sealed class RenderContext
+public sealed partial class RenderContext
 {
     private readonly List<HookState> _hooks = new(8);
     private int _hookIndex;
