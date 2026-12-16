@@ -638,7 +638,8 @@ A `FitParent(...)`, or a chart's `.FitParent()`, is a direct child of a
 unbounded space on that axis, so it stays an empty placeholder and never
 renders its content. Chain `.Height(...)` (for a `VStack`) or `.Width(...)`
 (for an `HStack`) after the FitParent, or put it in a Grid `*` track or a
-Flex child with grow. See [Layout](layout.md#fitparent-inside-an-unsized-vstack).
+Flex child with grow. A `.OnMount(...)` callback or `.ApplyStyle(...)` after it
+also silences the rule, because either can set the size. See [Layout](layout.md#fitparent-inside-an-unsized-vstack).
 
 #### REACTOR_CHART_001
 
@@ -649,7 +650,8 @@ to their defaults. For the `.FitParent()` extension call, the code fix moves the
 call before `.FitParent()` when that can't reorder side effects (it needs constant
 margin values, or constant arguments on the calls it moves ahead of). If you meant a
 layout margin, use `.Margin(new Thickness(...))`. The rule stays quiet when the
-builder already sets its axis margins before `.FitParent()`. See [Charting](charting.md).
+builder already sets its axis margins before `.FitParent()`, or comes from a
+variable or a helper that might. See [Charting](charting.md).
 
 ### Lifecycle and threading
 

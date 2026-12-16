@@ -28,7 +28,9 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// builders have no axis margin, and the one- and two-argument and <c>Thickness</c> overloads
 /// can't be the builder call, so none of them fire. When the builder chain before
 /// <c>.FitParent()</c> already sets <c>ChartElement&lt;T&gt;.Margin</c>, the axis margins don't
-/// revert and the later call reads as a deliberate layout margin, so that stays quiet too. An
+/// revert and the later call reads as a deliberate layout margin, so that stays quiet too. So does
+/// a builder whose chain doesn't start at a <c>Charts</c> factory call (a variable or a helper),
+/// since it may already set them. An
 /// author who wants an outer layout margin with four values can say so with
 /// <c>.Margin(new Thickness(l, t, r, b))</c>. <see cref="FitParentChartMarginCodeFix"/> moves
 /// the call before <c>.FitParent()</c>.
@@ -151,7 +153,11 @@ public sealed class FitParentChartMarginAnalyzer : DiagnosticAnalyzer
 
     /// <summary>The message's <c>{0}</c>: the call on one line, so <c>mur check</c> can parse it from build output.</summary>
     internal static string CallText(InvocationExpressionSyntax invocation) =>
-        ".Margin(" + string.Join(", ", invocation.ArgumentList.Arguments.Select(OverlappingModifierAnalyzer.OneLine)) + ")";
+        ".Margin(" + string.Join(", ", invocation.ArgumentList.Arguments
+            .Select(a => OverlappingModifierAnalyzer.OneLine(a) is var line && line.IndexOfAny(LineBreaks) < 0 ? line : "...")) + ")";
+
+    // A literal that spans lines (a verbatim or raw string) keeps its line break; it shows as "...".
+    private static readonly char[] LineBreaks = { '\r', '\n', '\u2028', '\u2029', '\u0085' };
 
     private static bool IsChartFitParent(
         InvocationExpressionSyntax call, SemanticModel model, Symbols symbols, CancellationToken ct)
@@ -178,21 +184,27 @@ public sealed class FitParentChartMarginAnalyzer : DiagnosticAnalyzer
             ?? (arguments.Count > 0 && arguments[0].NameColon is null ? arguments[0].Expression : null);
     }
     /// <summary>
-    /// True when the visible builder chain calls <c>ChartElement&lt;T&gt;.Margin</c>, so the axis
-    /// margins are set and a later layout margin is deliberate.
+    /// True unless the builder chain provably sets no axis margin: it must root at a <c>Charts</c>
+    /// factory call (<c>LineChart(...)</c>) and contain no <c>ChartElement&lt;T&gt;.Margin</c>. A builder
+    /// held in a variable or returned by a helper may already set them, so it counts as set.
     /// </summary>
     private static bool SetsAxisMargin(ExpressionSyntax? builder, SemanticModel model, Symbols symbols, CancellationToken ct)
     {
         var current = builder;
-        while (current is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } call)
+        while (current is InvocationExpressionSyntax call)
         {
-            if (access.Name.Identifier.ValueText == "Margin"
-                && model.GetSymbolInfo(call, ct).Symbol is IMethodSymbol method
-                && method.ReducedFrom is null
-                && SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, symbols.ChartElement))
+            if (model.GetSymbolInfo(call, ct).Symbol is not IMethodSymbol method)
+                return true;
+            if (method.IsStatic && method.ReducedFrom is null
+                && SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.Charts))
+                return false;
+            if (method.IsStatic
+                || !SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, symbols.ChartElement)
+                || method.Name == "Margin"
+                || call.Expression is not MemberAccessExpressionSyntax access)
                 return true;
             current = access.Expression;
         }
-        return false;
+        return true;
     }
 }

@@ -55,6 +55,9 @@ public class FitParentAnalyzerTests
                 public static T MinWidth<T>(this T el, double w) where T : Element => el;
                 public static T MinHeight<T>(this T el, double h) where T : Element => el;
                 public static T Size<T>(this T el, double width, double height) where T : Element => el;
+                public static T OnMount<T>(this T el, Action<object> action) where T : Element => el;
+                public static T OnMountAdd<T>(this T el, Action<object> action) where T : Element => el;
+                public static T ApplyStyle<T>(this T el, string styleName) where T : Element => el;
             }
         }
         namespace Microsoft.UI.Reactor.Charting
@@ -98,6 +101,8 @@ public class FitParentAnalyzerTests
                 private readonly int[] d = { 1, 2, 3 };
                 private readonly Element field = new TextBlockElement();
                 private Element Make() => FitParent((w, h) => TextBlock("x"));
+                private readonly ChartElement<int> chart = LineChart(new[] { 1 }).Margin(60, 20, 20, 40);
+                private static ChartElement<int> Builder() => LineChart(new[] { 1 }).Margin(60, 20, 20, 40);
                 private static FitParentOptions Opts(out double value) { value = 40; return new FitParentOptions(); }
                 public object M() =>
         """;
@@ -174,6 +179,23 @@ public class FitParentAnalyzerTests
         VerifyMargin("LineChart(d).FitParent().Height(300).{|REACTOR_CHART_001:Margin(40, 10, 10, 30)|}");
 
     [Fact]
+    public Task Chart_Fires_For_A_Qualified_Factory_Root() =>
+        VerifyMargin("Charts.LineChart(d).Title(\"t\").FitParent().{|REACTOR_CHART_001:Margin(40, 10, 10, 30)|}");
+
+    [Fact]
+    public Task Chart_Message_Elides_A_Literal_That_Spans_Lines() =>
+        new CSharpAnalyzerTest<FitParentChartMarginAnalyzer, DefaultVerifier>
+        {
+            TestCode = Stubs + "LineChart(d).FitParent().{|#0:Margin(double.Parse(@\"40\n\"), 10, 10, 30)|}" + Tail,
+            ExpectedDiagnostics =
+            {
+                new DiagnosticResult(FitParentChartMarginAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                    .WithLocation(0)
+                    .WithArguments(".Margin(..., 10, 10, 30)"),
+            },
+        }.RunAsync(TestContext.Current.CancellationToken);
+
+    [Fact]
     public Task Chart_Message_Quotes_A_Multi_Line_Call_On_One_Line() =>
         new CSharpAnalyzerTest<FitParentChartMarginAnalyzer, DefaultVerifier>
         {
@@ -189,6 +211,8 @@ public class FitParentAnalyzerTests
     [Theory]
     [InlineData("LineChart(d).Margin(40, 10, 10, 30).FitParent()")]
     [InlineData("LineChart(d).Margin(60, 20, 20, 40).FitParent().Margin(4, 8, 12, 16)")]
+    [InlineData("chart.FitParent().Margin(4, 8, 12, 16)")]
+    [InlineData("Builder().FitParent().Margin(4, 8, 12, 16)")]
     [InlineData("Charts.FitParent(LineChart(d).Margin(60, 20, 20, 40)).Margin(4, 8, 12, 16)")]
     [InlineData("LineChart(d).FitParent().Margin(8)")]
     [InlineData("LineChart(d).FitParent().Margin(8, 4)")]
@@ -312,6 +336,9 @@ public class FitParentAnalyzerTests
     [InlineData("FlexColumn(FitParent((w, h) => TextBlock(\"x\")))")]
     [InlineData("Border(FitParent((w, h) => TextBlock(\"x\")))")]
     [InlineData("VStack(TextBlock(\"t\"), Border(TextBlock(\"u\")).Height(10))")]
+    [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\")).OnMount(fe => { }))")]
+    [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\")).OnMountAdd(fe => { }))")]
+    [InlineData("VStack(FitParent((w, h) => TextBlock(\"x\")).ApplyStyle(\"Tall\"))")]
     public Task Stack_Silent_On_Valid_Or_Opaque_Code(string expression) => VerifyStack(expression);
 
     [Fact]

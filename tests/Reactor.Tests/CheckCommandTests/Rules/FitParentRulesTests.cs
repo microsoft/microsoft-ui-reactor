@@ -40,6 +40,14 @@ public class FitParentRulesTests
         Assert.Equal("move .Margin(40, 10, 10, 30) before .FitParent()", s!.Text);
     }
 
+    [Fact]
+    public async Task Chart_margin_rule_survives_a_literal_that_spans_lines()
+    {
+        var (diags, c) = await AnalyzeAsync("LineChart(Data, p => p.X, p => p.Y).FitParent().Margin(double.Parse(@\"40\n\"), 10, 10, 30)");
+        var s = RunRule(Assert.Single(diags), c);
+        Assert.Equal("move .Margin(..., 10, 10, 30) before .FitParent()", s!.Text);
+    }
+
     [Theory]
     [InlineData("VStack(TextBlock(\"t\"), FitParent((w, h) => TextBlock(\"x\")))", "add .Height(...) after FitParent", "VStack gives it an unbounded height")]
     [InlineData("HStack(PieChart(Shares, s => s.Value, s => s.Name).FitParent())", "add .Width(...) after FitParent", "HStack gives it an unbounded width")]

@@ -24,7 +24,9 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// model) whose fluent chain roots at a call bound to <c>Factories.FitParent</c> or any
 /// <c>Charts.FitParent</c> overload. Variables, method calls, conditionals, wrapper elements such
 /// as <c>Border(FitParent(...))</c>, and modifiers other than Reactor's own <c>ElementExtensions</c>
-/// (a user extension can wrap and size the element) are opaque and skipped. <c>FlexRow</c>/<c>FlexColumn</c>
+/// (a user extension can wrap and size the element) are opaque and skipped. So are Reactor modifiers
+/// that can size the wrapper indirectly: <c>.ApplyStyle(...)</c> and any that take a callback, such as
+/// <c>.OnMount(fe =&gt; fe.Height = 300)</c>. <c>FlexRow</c>/<c>FlexColumn</c>
 /// are skipped too, because a grow factor gives the child a definite size.
 ///
 /// A <c>.Height</c>, <c>.MinHeight</c> or <c>.Size</c> chained <em>after</em> the FitParent root
@@ -147,8 +149,12 @@ public sealed class FitParentUnsizedStackAnalyzer : DiagnosticAnalyzer
 
             // Look through Reactor's own element-preserving modifiers only. A user extension can wrap
             // the element (and size the wrapper), so any other call makes the child opaque.
-            if (model.GetSymbolInfo(invocation, ct).Symbol is not IMethodSymbol { ReducedFrom: { } modifier }
+            if (model.GetSymbolInfo(invocation, ct).Symbol is not IMethodSymbol { ReducedFrom: { } modifier } reduced
                 || !SymbolEqualityComparer.Default.Equals(modifier.ContainingType, extensions))
+                return null;
+
+            // A callback (`.OnMount(fe => fe.Height = 300)`) or a style can size the wrapper too.
+            if (name == "ApplyStyle" || reduced.Parameters.Any(p => p.Type.TypeKind == TypeKind.Delegate))
                 return null;
 
             current = access.Expression;
