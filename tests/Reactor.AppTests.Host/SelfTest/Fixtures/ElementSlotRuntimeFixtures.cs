@@ -213,6 +213,46 @@ internal static class ElementSlotRuntimeFixtures
     }
 
     /// <summary>
+    /// A child whose cleanup unmounts its own button again must not be torn down twice: the slot
+    /// forgets the child before tearing it down.
+    /// </summary>
+    internal sealed class CleanupThatUnmountsHostRunsOnce(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var reconciler = new Reconciler();
+            WinUI.Button? button = null;
+            int mounts = 0, cleanups = 0;
+            var props = new TabEffectProps(() => mounts++, () =>
+            {
+                // Bounded, so a regression fails the check instead of overflowing the stack.
+                if (++cleanups < 4 && button is not null) reconciler.UnmountChild(button);
+            });
+            button = reconciler.Mount(
+                Button("reentrant-host", Noop) with { ContentElement = Component<TabEffectProbe, TabEffectProps>(props) },
+                Noop) as WinUI.Button;
+            if (button is null)
+            {
+                H.Check("ElementSlotReentrant_Mounted", false);
+                return;
+            }
+            H.SetContent(button);
+            try
+            {
+                await Harness.Render();
+                H.Check("ElementSlotReentrant_ChildMounted",
+                    await Harness.WaitFor(() => mounts == 1) && button.Content is UIElement, $"mounts={mounts}");
+                reconciler.UnmountChild(button);
+                H.Check("ElementSlotReentrant_CleanupRanOnce", cleanups == 1, $"cleanups={cleanups}");
+            }
+            finally
+            {
+                H.SetContent(null);
+            }
+        }
+    }
+
+    /// <summary>
     /// TabView's slots don't tag it at mount, but its tab items are torn down through the tag.
     /// A callback-free, unkeyed TabView without a call-site stamp must still run the effect
     /// cleanups of components inside its tabs when it leaves the tree.

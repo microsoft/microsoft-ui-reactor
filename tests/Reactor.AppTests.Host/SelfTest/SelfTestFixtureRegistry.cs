@@ -831,6 +831,7 @@ internal static class SelfTestFixtureRegistry
         ("ElementSlot_EqualIconSkipsAndRestoresForeign", static harness => new ElementSlotRuntimeFixtures.EqualIconSkipsAndRestoresForeign(harness)),
         ("ElementSlot_SameTextBindingIsRemembered", static harness => new ElementSlotRuntimeFixtures.SameTextBindingIsRemembered(harness)),
         ("ElementSlot_UnstampedTabViewTearsDownTabs", static harness => new ElementSlotRuntimeFixtures.UnstampedTabViewTearsDownTabs(harness)),
+        ("ElementSlot_CleanupThatUnmountsHostRunsOnce", static harness => new ElementSlotRuntimeFixtures.CleanupThatUnmountsHostRunsOnce(harness)),
         ("WrapElementSlot_HeaderIconData", static harness => new WrapElementSlotFixtures.HeaderIconData(harness)),
         ("WrapElementSlot_TextOrElementSlot", static harness => new WrapElementSlotFixtures.TextOrElementSlot(harness)),
         ("TabViewFill_ToggleFillContentArea", static harness => new TabViewFillContentAreaFixtures.ToggleFillContentArea(harness)),

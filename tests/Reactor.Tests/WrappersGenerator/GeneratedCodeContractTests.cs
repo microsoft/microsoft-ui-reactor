@@ -273,16 +273,15 @@ public class GeneratedCodeContractTests
         foreach (var tree in output.SyntaxTrees.Where(t => generated.Contains(t.FilePath)))
         {
             var model = output.GetSemanticModel(tree);
-            foreach (var node in tree.GetRoot().DescendantNodes()
-                .Where(static n => n is SimpleNameSyntax or ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax))
-            {
-                if (model.GetSymbolInfo(node).Symbol is not { } symbol) continue;
-                symbol = symbol is IMethodSymbol { ReducedFrom: { } reduced } ? reduced : symbol;
-                symbol = symbol.OriginalDefinition;
-                if (symbol.ContainingAssembly?.Name != "Microsoft.UI.Reactor") continue;
-                if (symbol is INamespaceSymbol or ITypeParameterSymbol or ILocalSymbol or IParameterSymbol) continue;
+            var symbols = tree.GetRoot().DescendantNodes()
+                .Where(static n => n is SimpleNameSyntax or ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax)
+                .Select(n => model.GetSymbolInfo(n).Symbol)
+                .OfType<ISymbol>()
+                .Select(static s => (s is IMethodSymbol { ReducedFrom: { } reduced } ? reduced : s).OriginalDefinition)
+                .Where(static s => s.ContainingAssembly?.Name == "Microsoft.UI.Reactor"
+                    && s is not (INamespaceSymbol or ITypeParameterSymbol or ILocalSymbol or IParameterSymbol));
+            foreach (var symbol in symbols)
                 bound.Add(symbol.ToDisplayString(Signature));
-            }
         }
         Assert.Contains(bound, s => s.Contains(".ElementSlot(", StringComparison.Ordinal));
         return bound;

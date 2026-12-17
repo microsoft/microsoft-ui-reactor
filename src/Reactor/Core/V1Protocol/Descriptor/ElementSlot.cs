@@ -291,7 +291,11 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
         var held = Hold.Derived(true);
         if (s.Owned is { } owned)
         {
+            // Forget the child before tearing it down, so a cleanup that unmounts this control
+            // again doesn't find it and tear it down twice.
             s.Owned = null;
+            Save(c, ref s);
+            s.LoadedOwned = null;
             ctx.Reconciler.UnmountChild(owned);
             Release(c, ref s, ReferenceEquals(Value(c), owned), ref held);
             s.NotHolding = false;
