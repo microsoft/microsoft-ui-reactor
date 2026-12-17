@@ -82,7 +82,7 @@ internal static class ScreenshotTrace
         if (s_envEnabled)
         {
             try { Console.Error.WriteLine(Format(t)); }
-            catch (IOException) { }
+            catch (IOException) { /* Tracing is best effort; a closed stderr must not fail the capture. */ }
         }
         Sink?.Invoke(t.Snapshot());
     }

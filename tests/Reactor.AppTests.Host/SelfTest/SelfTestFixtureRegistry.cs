@@ -1623,8 +1623,10 @@ internal static class SelfTestFixtureRegistry
         ("Devtools_ToggleFlipsCheckBox", static harness => new DevtoolsFixtures.ToggleFlipsCheckBox(harness)),
         ("Devtools_InvokeDirectPattern", static harness => new DevtoolsFixtures.InvokeDirectPattern(harness)),
         ("Devtools_StateReadsHooks", static harness => new DevtoolsFixtures.StateReadsHooks(harness)),
-        ("Devtools_ScreenshotReturnsPng", static harness => new DevtoolsFixtures.ScreenshotReturnsPng(harness)),
+        // The wedge fixture runs first: it needs the capture guard free, and ScreenshotReturnsPng
+        // can leave a slow real capture running.
         ("Devtools_ScreenshotWedgedCaptureTimesOutThenBusy", static harness => new DevtoolsFixtures.ScreenshotWedgedCaptureTimesOutThenBusy(harness)),
+        ("Devtools_ScreenshotReturnsPng", static harness => new DevtoolsFixtures.ScreenshotReturnsPng(harness)),
         ("Devtools_SelectListItem", static harness => new DevtoolsFixtures.SelectListItem(harness)),
         ("Devtools_ScrollByAndInto", static harness => new DevtoolsFixtures.ScrollByAndInto(harness)),
         ("Devtools_LoggerWritesOneLinePerCall", static harness => new DevtoolsFixtures.LoggerWritesOneLinePerCall(harness)),

@@ -457,6 +457,10 @@ internal static class DevtoolsUiaTools
     /// <summary>Test seam: runs on the capture worker before PrintWindow, so a selftest can hold a capture open.</summary>
     internal static Action? BeforeCaptureForTests { get; set; }
 
+    /// <summary>Test seam: waits for a capture left running by an earlier request; false on timeout.</summary>
+    internal static bool WaitForInflightCaptureForTests(TimeSpan timeout) =>
+        Volatile.Read(ref s_inflightCapture) is not { IsCompleted: false } pending || WaitQuietly(pending, (int)timeout.TotalMilliseconds);
+
     internal const string BusyMessage = "Another screenshot capture is still running. Retry in a few seconds.";
     internal const string TimedOutMessage = "Screenshot capture timed out.";
 
@@ -559,11 +563,11 @@ internal static class DevtoolsUiaTools
                         if (trace is not null) trace.Base64Ms = ScreenshotTimings.Ms(encodeStart, global::System.Diagnostics.Stopwatch.GetTimestamp());
                         return new ScreenshotResult(png, new ScreenshotBounds(c.X, c.Y, c.Width, c.Height));
                     }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-                    // Observes the fault of a capture nobody waits for any more (it timed out),
-                    // so it doesn't surface later as an unobserved task exception.
-                    capture.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
-                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                    s_inflightCapture = capture;
+                    // The guard is a payload-free continuation, so a finished capture's PNG isn't kept
+                    // alive by the static field. It also observes the fault of a capture nobody waits
+                    // for any more (it timed out), so that doesn't surface as an unobserved exception.
+                    s_inflightCapture = capture.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                     if (!WaitQuietly(capture, deadline.RemainingMs))
                     {
                         outcome = "timeout:capture";
@@ -648,11 +652,11 @@ internal static class DevtoolsUiaTools
             }
             if (trace is not null) trace.ResolveMs = Lap(ref stage);
 
-            if (waitIdle)
+            if (waitIdle && w.Content is FrameworkElement rootFe)
             {
                 // A no-op UpdateLayout on the content tree forces pending layout
                 // to run before we capture.
-                if (w.Content is FrameworkElement rootFe) rootFe.UpdateLayout();
+                rootFe.UpdateLayout();
             }
             if (trace is not null) trace.LayoutMs = Lap(ref stage);
 

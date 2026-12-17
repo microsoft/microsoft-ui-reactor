@@ -138,7 +138,7 @@ internal static class ScreenshotProbe
     {
         var results = new List<Sample>();
         byte[]? lastPng = null;
-        var server = new DevtoolsMcpServer(dispatcher, window);
+        using var server = new DevtoolsMcpServer(dispatcher, window);
         try
         {
             var windows = new WindowRegistry(server.BuildTag);
@@ -192,7 +192,6 @@ internal static class ScreenshotProbe
         finally
         {
             ScreenshotTrace.Sink = null;
-            server.Dispose();
         }
         return (results, lastPng);
     }
@@ -381,7 +380,16 @@ internal static class ScreenshotProbe
                 case "--iterations": o.Iterations = ReadInt(args, ref i, "--iterations", min: 1); break;
                 case "--cpu-burn": o.CpuBurn = ReadInt(args, ref i, "--cpu-burn", min: 0); break;
                 case "--out" when i + 1 < args.Length: o.OutDir = args[++i]; break;
-                case "--label" when i + 1 < args.Length: o.Label = "-" + args[++i]; break;
+                case "--label" when i + 1 < args.Length:
+                    var label = args[++i];
+                    // Part of the output file names, so it must not carry a path.
+                    if (label.Length == 0 || label.IndexOfAny(global::System.IO.Path.GetInvalidFileNameChars()) >= 0)
+                    {
+                        Console.Error.WriteLine($"{Flag}: --label must be a plain file-name fragment.");
+                        Environment.Exit(2);
+                    }
+                    o.Label = "-" + label;
+                    break;
                 case "--variants" when i + 1 < args.Length:
                     var requested = args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                     var unknown = requested.Except(AllVariants).ToArray();
@@ -485,8 +493,8 @@ internal static class ScreenshotProbe
 
     private static void Terminate(int exitCode)
     {
-        try { Console.Out.Flush(); } catch (IOException) { }
-        try { Console.Error.Flush(); } catch (IOException) { }
+        try { Console.Out.Flush(); } catch (IOException) { /* Best effort: the process ends next either way. */ }
+        try { Console.Error.Flush(); } catch (IOException) { /* Best effort: the process ends next either way. */ }
         // Teardown-free exit, as the selftest runner does (issue #680).
         TerminateProcess(-1, unchecked((uint)exitCode));
         Environment.Exit(exitCode);

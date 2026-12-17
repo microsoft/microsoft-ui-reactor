@@ -765,6 +765,12 @@ internal static class DevtoolsFixtures
             await Harness.Render();
 
             using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            // A capture an earlier request left running would occupy the guard this fixture tests.
+            if (!await Task.Run(() => DevtoolsUiaTools.WaitForInflightCaptureForTests(TimeSpan.FromSeconds(15))))
+            {
+                H.Skip("Devtools_ScreenshotWedged", "an earlier screenshot capture is still running");
+                return;
+            }
             // Not disposed: a held capture may still be inside Wait when the fixture ends.
             var release = new ManualResetEventSlim(false);
             var outcomes = new global::System.Collections.Concurrent.ConcurrentQueue<string>();
@@ -783,11 +789,14 @@ internal static class DevtoolsFixtures
                 H.Check("Devtools_ScreenshotWedged_Outcomes",
                     string.Join(",", outcomes) == "timeout:capture,busy");
 
-                DevtoolsUiaTools.BeforeCaptureForTests = null;
+                // After release the third request must start a capture of its own. The seam
+                // throws a marker instead of capturing, so this doesn't depend on PrintWindow.
+                const string marker = "wedge fixture: fresh capture started";
+                DevtoolsUiaTools.BeforeCaptureForTests = () => throw new McpToolException(marker);
                 DevtoolsUiaTools.ScreenshotTimeoutMsForTests = DevtoolsUiaTools.ScreenshotTimeoutMs;
                 release.Set();
                 var third = await mcp.CallAsync("screenshot", new CallArgs());
-                H.Check("Devtools_ScreenshotWedged_RecoversAfterRelease", Result(third) is not null);
+                H.Check("Devtools_ScreenshotWedged_RecoversAfterRelease", ErrorMessage(third) == marker);
             }
             finally
             {
