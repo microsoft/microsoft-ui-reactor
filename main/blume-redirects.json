@@ -1500,6 +1500,21 @@
     "to": "/microsoft-ui-reactor/main/get-started/samples.mdx"
   },
   {
+    "from": "/microsoft-ui-reactor/main/security",
+    "status": 301,
+    "to": "/microsoft-ui-reactor/main/guides/security"
+  },
+  {
+    "from": "/microsoft-ui-reactor/main/security.md",
+    "status": 301,
+    "to": "/microsoft-ui-reactor/main/guides/security.md"
+  },
+  {
+    "from": "/microsoft-ui-reactor/main/security.mdx",
+    "status": 301,
+    "to": "/microsoft-ui-reactor/main/guides/security.mdx"
+  },
+  {
     "from": "/microsoft-ui-reactor/main/services",
     "status": 301,
     "to": "/microsoft-ui-reactor/main/guides/services"

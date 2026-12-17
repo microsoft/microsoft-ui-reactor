@@ -555,6 +555,7 @@
 - [Performance](https://microsoft.github.io/microsoft-ui-reactor/main/guides/performance): A top-down performance workflow: take a trace with dotnet-trace or PerfView, learn what each span means, find the outlier, and reproduce a benchmark so a regression has a number behind it.
 - [Packaging](https://microsoft.github.io/microsoft-ui-reactor/main/guides/packaging): A Microsoft.UI.Reactor (Reactor) app is a normal WinUI / Windows App SDK executable — dotnet publish produces the deployable artifact and the framework itself adds nothing exotic to the project file.
 - [Native AOT](https://microsoft.github.io/microsoft-ui-reactor/main/guides/native-aot): Native AOT compiles your app to native machine code when you publish it. The published app does not use a JIT compiler and does not load the .NET runtime host. Your code, Reactor and the .NET libraries you use become one native .exe.
+- [Security](https://microsoft.github.io/microsoft-ui-reactor/main/guides/security): What to keep in mind about security when you build and ship an app with Reactor.
 
 ### Recipes
 

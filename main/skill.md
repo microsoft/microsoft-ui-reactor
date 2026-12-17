@@ -306,4 +306,4 @@ This skill points you at the Reactor docs, at https://microsoft.github.io/micros
 - [Data](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data.md): Async values, resources, the query cache and data sources.
 - [Async values](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/async-values.md): The value a resource hook returns while it loads, after it loads and after it fails.
 
-…and 239 more. [llms.txt](https://microsoft.github.io/microsoft-ui-reactor/main/llms.txt) lists every page.
+…and 240 more. [llms.txt](https://microsoft.github.io/microsoft-ui-reactor/main/llms.txt) lists every page.

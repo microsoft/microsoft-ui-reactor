@@ -3233,6 +3233,13 @@
               "label": "Native AOT",
               "pageId": "filesystem:guides/04-(ship-your-app)/native-aot.md",
               "route": "/guides/native-aot"
+            },
+            {
+              "description": "What to keep in mind about security when you build and ship an app with Reactor.",
+              "kind": "page",
+              "label": "Security",
+              "pageId": "filesystem:guides/04-(ship-your-app)/security.md",
+              "route": "/guides/security"
             }
           ],
           "display": "flat",

@@ -335,3 +335,4 @@ in Release too.
 - **[Installation](/microsoft-ui-reactor/main/get-started/install)** — Where the `dotnet new reactor` templates that produce the packaged and unpackaged shapes come from.
 - **[Performance](/microsoft-ui-reactor/main/guides/performance)** — Take a trace of your app and read where the time goes.
 - **[Perf Instrumentation](/microsoft-ui-reactor/main/how-it-works/perf-instrumentation)** — The ETW / EventPipe events Reactor emits. Under Native AOT they need `EventSourceSupport=true`.
+- **[Security](/microsoft-ui-reactor/main/guides/security)** — What to check before you ship: devtools, render errors, untrusted content and signed packages.

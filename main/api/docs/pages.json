@@ -1,5 +1,5 @@
 {
-  "count": 446,
+  "count": 447,
   "generator": "blume@2.2.7",
   "pages": [
     {
@@ -606,6 +606,17 @@
       "title": "Recipe: Settings page",
       "url": "https://microsoft.github.io/microsoft-ui-reactor/main/guides/recipes/settings-page",
       "description": "A settings page is many small persisted prefs side-by-side. Each preference is its own UsePersisted call with its own key — there's no central settings object that needs migration when one preference moves. The row layout is a single helper."
+    },
+    {
+      "contentType": "doc",
+      "json": "https://microsoft.github.io/microsoft-ui-reactor/main/api/docs/pages/guides/security.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/main/guides/security.md",
+      "route": "/guides/security",
+      "title": "Security",
+      "url": "https://microsoft.github.io/microsoft-ui-reactor/main/guides/security",
+      "description": "What to keep in mind about security when you build and ship an app with Reactor."
     },
     {
       "contentType": "doc",

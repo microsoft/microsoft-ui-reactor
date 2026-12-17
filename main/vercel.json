@@ -1501,6 +1501,21 @@
       "statusCode": 301
     },
     {
+      "destination": "/microsoft-ui-reactor/main/guides/security",
+      "source": "/microsoft-ui-reactor/main/security",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/main/guides/security.md",
+      "source": "/microsoft-ui-reactor/main/security.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/main/guides/security.mdx",
+      "source": "/microsoft-ui-reactor/main/security.mdx",
+      "statusCode": 301
+    },
+    {
       "destination": "/microsoft-ui-reactor/main/guides/services",
       "source": "/microsoft-ui-reactor/main/services",
       "statusCode": 301
