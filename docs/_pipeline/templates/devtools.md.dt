@@ -274,7 +274,7 @@ steps.
   goes, set `REACTOR_DEVTOOLS_TRACE_SCREENSHOT=1` before you run
   `mur devtools`. Each `screenshot` call then writes a `[devtools:screenshot]`
   line with per-stage times to stderr. Read it with
-  `mur devtools logs --source stderr --filter "[devtools:screenshot]"`.
+  `mur devtools logs --source stderr --filter "devtools:screenshot"`.
 - Only one session can run for each project. If `mur devtools` exits with
   code 3, run `mur devtools shutdown` first.
 - Popups are not in the `tree` output. ComboBox drop-downs, flyouts, and
