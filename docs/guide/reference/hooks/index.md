@@ -99,6 +99,14 @@ Hooks that follow the system theme and accessibility settings.
 | [`UseIsDarkTheme`](UseIsDarkTheme.md) | Convenience wrapper — returns `true` when the app-global color scheme is `ColorScheme.Dark`. |
 | [`UseReducedMotion`](UseReducedMotion.md) | Returns `true` when the user or system prefers reduced motion (e.g., Windows "Show animations" is off, or `SPI_GETCLIENTAREAANIMATION` returns false). |
 
+## Animation
+
+Hooks that animate a value from one render to the next.
+
+| Hook | Description |
+| --- | --- |
+| [`UseAnimatedValue`](UseAnimatedValue.md) | Returns a value that eases toward `target` once per rendered frame, and re-renders the component on each step until the value lands on the target. |
+
 ## Focus and element refs
 
 Hooks that move focus or reach a mounted control.

@@ -108,6 +108,7 @@ protected virtual bool ShouldUpdate()
 
 ## Hooks
 
+- [`UseAnimatedValue`](../hooks/UseAnimatedValue.md)
 - [`UseAnnounce`](../hooks/UseAnnounce.md)
 - [`UseBreakpoint`](../hooks/UseBreakpoint.md)
 - [`UseCallback`](../hooks/UseCallback.md)

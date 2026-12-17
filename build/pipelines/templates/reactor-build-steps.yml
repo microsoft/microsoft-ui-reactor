@@ -135,9 +135,15 @@ steps:
           --configfile "${{ parameters.nugetConfig }}"
       displayName: 'Install minver-cli'
 
+    # The queue-time parameters reach the script as environment variables, not script text, so a
+    # value with a quote in it can't change what runs.
     - pwsh: |
-        $manualVersion = '${{ parameters.version }}'
-        $channel = '${{ parameters.channel }}'.Trim().ToLowerInvariant()
+        $manualVersion = $env:REACTOR_VERSION_PARAMETER
+        $channel = "$env:REACTOR_CHANNEL_PARAMETER".Trim().ToLowerInvariant()
+        if (-not [string]::IsNullOrWhiteSpace($manualVersion) -and $manualVersion.Trim() -ne 'auto' -and
+            $manualVersion.Trim() -notmatch '^\d+\.\d+\.\d+(\.\d+)?(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$') {
+          throw "The version parameter '$manualVersion' is not a SemVer version."
+        }
 
         if (-not [string]::IsNullOrWhiteSpace($manualVersion) -and $manualVersion.Trim() -ne 'auto') {
           # Explicit override always wins, verbatim.
@@ -189,12 +195,26 @@ steps:
 
         if (-not $version) { throw 'Could not resolve version' }
 
+        # A release tag publishes to nuget.org and feeds the GitHub release, so its package version,
+        # the tag and the docs' <ReactorPublicVersion> must agree. Fail the build stage here, before
+        # the publish stage. tools/ReleaseChecks.ps1 is shared with .github/workflows/release.yml.
+        . "$env:BUILD_SOURCESDIRECTORY\tools\ReleaseChecks.ps1"
+        $released = Assert-ReleaseVersion $env:BUILD_SOURCEBRANCH $version $channel (Join-Path $env:BUILD_SOURCESDIRECTORY 'Directory.Build.props')
+        if ($released) { Write-Host "Release tag, package version and ReactorPublicVersion agree: $released" }
+
         $isPrerelease = $version.Contains('-')
         Write-Host "##vso[task.setvariable variable=PackageVersion]$version"
         Write-Host "##vso[task.setvariable variable=PackageChannel]$channel"
         Write-Host "##vso[task.setvariable variable=IsPrerelease]$($isPrerelease.ToString().ToLower())"
+        # Output copies for later jobs and stages that need the version that was signed.
+        Write-Host "##vso[task.setvariable variable=PackageVersion;isOutput=true]$version"
+        Write-Host "##vso[task.setvariable variable=IsPrerelease;isOutput=true]$($isPrerelease.ToString().ToLower())"
         Write-Host "Version: $version (channel=$channel isPrerelease=$isPrerelease)"
+      name: resolveVersion
       displayName: 'Resolve version'
+      env:
+        REACTOR_VERSION_PARAMETER: ${{ parameters.version }}
+        REACTOR_CHANNEL_PARAMETER: ${{ parameters.channel }}
 
   - pwsh: |
       dotnet restore "${{ parameters.solution }}" --configfile "${{ parameters.nugetConfig }}"
@@ -399,6 +419,20 @@ steps:
         if ($problems.Count -gt 0) { throw "Third-party notice problems:`n$($problems -join "`n")" }
         Write-Host "ThirdPartyNoticeText.txt is packed in Microsoft.UI.Reactor and Microsoft.UI.Reactor.Advanced."
       displayName: 'Check third-party notices are packed'
+
+    # The packages ship to nuget.org and the GitHub release, so check what was packed: every packed
+    # assembly is AnyCPU (an ARM64-only Reactor.Wrappers.Abstractions.dll once shipped in
+    # v0.1.0-preview.15/16), and each of the three packages is there with one lib/ folder holding
+    # the files it needs. tools/ReleaseChecks.ps1 is shared with .github/workflows/release.yml.
+    - pwsh: |
+        $ErrorActionPreference = 'Stop'
+        . "$(Build.SourcesDirectory)\tools\ReleaseChecks.ps1"
+        $nupkgDir = "${{ parameters.outputDirectory }}\nupkg"
+        $checked = Assert-PackagesAnyCpu $nupkgDir
+        Write-Host "All $($checked.Count) packed assemblies are AnyCPU."
+        $count = Assert-PackageLayout $nupkgDir
+        Write-Host "One lib/ folder in each of $count packages."
+      displayName: 'Check packed assemblies and lib/ layout'
 
     # ── Stage private symbols for the shipped assemblies. ──
     # OneBranch symbol publishing (ob_symbolsPublishing_enabled, https://aka.ms/obpipelines/symbols)

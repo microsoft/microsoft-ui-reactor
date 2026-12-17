@@ -60,7 +60,7 @@ public static Element FitParent(this ForceGraphElement chart, FitParentOptions? 
 
 Must be the **last** builder call, because it returns [`Element`](../elements/Element.md). The parent must give a finite size on both axes. Sharing one builder instance between two FitParents is unsupported. Any `.Width`/`.Height` set on the builder is replaced by the parent's size; to fix one axis, size the returned element instead, for example `.FitParent().Height(300)`.
 
-[`ForceGraphElement.OnReady`](ForceGraphElement.md#onready) runs on every render, so it can fire once per resize commit and must be idempotent. A stable builder (hoisted to a field or held in `UseMemo`) keeps its simulation and re-centres free nodes by half the size change; nodes with [`ForceNode.Fx`](d3-layouts.md#fx)/[`ForceNode.Fy`](d3-layouts.md#fy) set keep their absolute position on that axis. The caller-owned input nodes are mutated in place. An inline builder re-seeds the simulation centred at the new size.
+[`ForceGraphElement.OnReady`](ForceGraphElement.md#onready) runs on every render, so it can fire once per resize commit and must be idempotent. A stable builder (hoisted to a field or held in `UseMemo`) keeps its simulation and re-centres free nodes by half the size change; nodes with [`ForceNode.Fx`](d3-layouts.md#fx)/[`ForceNode.Fy`](d3-layouts.md#fy) set keep their absolute position on that axis. The caller-owned input nodes are mutated in place. Recreating an inline builder on a parent render re-seeds the simulation at the new size.
 
 **Exceptions**
 
@@ -86,7 +86,7 @@ public static Element FitParent<T>(this ChartElement<T> chart, FitParentOptions?
 
 Must be the **last** builder call, because it returns [`Element`](../elements/Element.md). The parent must give a finite size on both axes. Sharing one builder instance between two FitParents is unsupported. Any `.Width`/`.Height` set on the builder is replaced by the parent's size; to fix one axis, size the returned element instead, for example `.FitParent().Height(300)`.
 
-Set axis margins with [`ChartElement.Margin`](ChartElement.md#margin) **before** calling this. Chained after it, `.Margin(l, t, r, b)` still compiles but binds to the generic layout margin on the returned wrapper, so the axis margins silently revert to their defaults.
+Set axis margins with [`ChartElement.Margin`](ChartElement.md#margin) **before** calling this. Chained after it, `.Margin(l, t, r, b)` still compiles but binds to the generic layout margin on the returned wrapper, so the axis margins silently revert to their defaults. The `REACTOR_CHART_001` analyzer flags this, and its code fix moves the call before `.FitParent()`.
 
 **Exceptions**
 

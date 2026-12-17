@@ -85,26 +85,7 @@ $project = Join-Path $repoRoot 'src\vs-reactor\Reactor.VsExtension\Reactor.VsExt
 $vsix = Join-Path $repoRoot ("src\vs-reactor\Reactor.VsExtension\bin\$Configuration\Reactor.VsExtension.vsix")
 $manifest = Join-Path $repoRoot 'src\vs-reactor\Reactor.VsExtension\source.extension.vsixmanifest'
 
-function Convert-ToVsixVersion([string]$InputVersion) {
-    if ([string]::IsNullOrWhiteSpace($InputVersion)) { return $null }
-    if ($InputVersion -match '^(\d+)\.(\d+)\.(\d+)\.(\d+)$') { return $InputVersion }
-    if ($InputVersion -notmatch '^(\d+)\.(\d+)\.(\d+)(?:[-+]([^+]+))?') {
-        throw "Version '$InputVersion' cannot be converted to a VSIX-safe numeric version."
-    }
-
-    $major = [int]$Matches[1]
-    $minor = [int]$Matches[2]
-    $patch = [int]$Matches[3]
-    $suffix = $Matches[4]
-    $revision = 0
-    if ($suffix) {
-        $numbers = [regex]::Matches($suffix, '\d+') | ForEach-Object { [int]$_.Value }
-        if ($numbers) {
-            $revision = ($numbers | Select-Object -Last 1)
-        }
-    }
-    return "$major.$minor.$patch.$revision"
-}
+. (Join-Path $PSScriptRoot 'VsixVersion.ps1')
 
 function Set-VsixManifestVersion([string]$ManifestPath, [string]$VsixVersion) {
     [xml]$xml = Get-Content -LiteralPath $ManifestPath

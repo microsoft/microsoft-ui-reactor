@@ -28,14 +28,43 @@ Conventions for contributors:
 
 ### Added
 
+- `RenderContext.UseAnimatedValue(target, AnimatedValueOptions? options)` (also on `Component`)
+  returns a `double` that eases toward `target` once per rendered frame, re-rendering until it
+  lands, so layout properties the compositor can't animate (`Width`, `Height`, a `FitParent`
+  container's size) glide instead of jump and the content around them follows every frame. The
+  motion is a frame-rate-independent exponential approach (`TimeConstant`, 70 ms default) that
+  retargets mid-flight, stops its frame subscription once within `Tolerance` (0.5 default), and
+  returns the target directly on the first render and while the user prefers reduced motion. See
+  the animation guide.
+
 - `Factories.FitParent((w, h) => ..., FitParentOptions? options)` renders size-baked content
   (charts, `D3Canvas` drawings, hand-built shape paths) at its parent's size, rebuilding after
   a debounced resize (`FitParentOptions.Debounce`, 150 ms default, clamped to 10 s) and scaling
-  the previous content in between (`ScaleDuringResize`). Chart builders gain a matching
+  the previous content in between (`ScaleDuringResize`). An opt-in `FitParentOptions.Throttle`
+  also rebuilds periodically while a resize continues, so content can follow a drag at a bounded
+  cost. Chart builders gain a matching
   `.FitParent()` extension for `PieChart`, `LineChart`/`BarChart`/`AreaChart`, `TreeChart` and
   `ForceGraph`; a stable `ForceGraph` builder under `.FitParent()` re-centres its free nodes on
   resize instead of re-seeding (without `.FitParent()`, a size change leaves the nodes as they
   are). See the layout and charting guides (#174).
+
+- **Two FitParent analyzers catch the silent misuses (#174).** `REACTOR_LAYOUT_001` warns when
+  `FitParent(...)` or a chart's `.FitParent()` is passed directly to a `VStack`/`HStack` with no
+  size on the stacking axis, where it stays an empty placeholder and never renders.
+  `REACTOR_CHART_001` warns when an axis `.Margin(l, t, r, b)` is chained after a line/bar/area
+  chart's `.FitParent()`, where it binds to the wrapper's layout margin and the axis margins
+  revert to their defaults (also through layout modifiers such as `.FitParent().Height(300)`; quiet when the
+  builder already sets axis margins). For the `.FitParent()` extension call, a code fix moves the call before
+  `.FitParent()` when that can't reorder side effects. `mur check` mirrors
+  both with `FitParentUnsizedStackRule` and `FitParentChartMarginRule`.
+
+- **`REACTOR_LAYOUT_002` suggests the builder's own size under `ScopedResize` (#174).** An Info
+  hint for a FitParent builder that reads a local the parent computed from `ActualWidth`,
+  `ActualHeight`, `ActualSize` or `RenderSize`, as in `bool wide = panel.ActualWidth > 450;`. A
+  scoped resize reruns only the builder, so that local keeps its old value. It fires only when the
+  options provably set `ScopedResize = true`, has no code fix since the measured element may
+  deliberately differ from the slot, and `mur check` mirrors it with
+  `FitParentScopedResizeCaptureRule`.
 
 - **`REACTOR_MOD_004` flags a property modifier that a later declaration replaces (issue #1784).**
   An Info hint, like `REACTOR_MOD_001`, for dead values such as the `100` in
@@ -1435,6 +1464,20 @@ Conventions for contributors:
   [spec 041 §10.3](docs/specs/041-docs-comprehensive-uplift.md#103-image-and-diagram-pipeline-changes)).
 
 ### Security
+
+- **GitHub Releases now carry the signed build (spec 022 amendment, issue #1865).** After the OneBranch
+  official pipeline's approved nuget.org publish, `tools/Publish-GitHubRelease.ps1` creates a draft
+  GitHub Release from that run's signed `Microsoft.UI.Reactor`, `Advanced` and `Devtools`
+  packages, `reactor-skill-kit-<version>.zip`, whose `mur` binaries and installer script are
+  signed, and `Reactor.VsExtension.vsix`, which is now built in OneBranch with Visual Studio 2026
+  and has a signed VSIX package and extension assembly. The script verifies every signature
+  before attaching anything. GitHub Actions no longer creates releases: it used a third-party
+  action to attach its own unsigned builds. A tag build now also fails before publishing when its
+  package version, the tag and `<ReactorPublicVersion>` disagree. `OneBranch.CI.Reactor.yml`
+  can now build the real VSIX and run both VSIX test projects, and the three VSIX projects build inert
+  under Azure DevOps only through the overridable `ReactorVsixInertMode` property (issue #599).
+  A stable release's VSIX gets version `X.Y.Z.65535`, so Visual Studio updates it over that
+  version's previews.
 
 - **Release builds no longer show render-error details to end users (issue #1291).** Without a
   `RenderErrorHandler`, the built-in render-error fallback and the DataGrid's default

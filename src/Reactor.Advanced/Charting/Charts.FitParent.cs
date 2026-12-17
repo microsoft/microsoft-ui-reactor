@@ -41,7 +41,8 @@ public static partial class Charts
     /// Set axis margins with <see cref="ChartElement{T}.Margin(double, double, double, double)"/>
     /// <b>before</b> calling this. Chained after it, <c>.Margin(l, t, r, b)</c> still compiles
     /// but binds to the generic layout margin on the returned wrapper, so the axis margins
-    /// silently revert to their defaults.
+    /// silently revert to their defaults. The <c>REACTOR_CHART_001</c> analyzer flags this,
+    /// and its code fix moves the call before <c>.FitParent()</c>.
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="chart"/> is null.</exception>
@@ -87,8 +88,8 @@ public static partial class Charts
     /// builder (hoisted to a field or held in <c>UseMemo</c>) keeps its simulation and
     /// re-centres free nodes by half the size change; nodes with
     /// <see cref="ForceNode.Fx"/>/<see cref="ForceNode.Fy"/> set keep their absolute
-    /// position on that axis. The caller-owned input nodes are mutated in place. An inline
-    /// builder re-seeds the simulation centred at the new size.
+    /// position on that axis. The caller-owned input nodes are mutated in place. Recreating
+    /// an inline builder on a parent render re-seeds the simulation at the new size.
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="chart"/> is null.</exception>

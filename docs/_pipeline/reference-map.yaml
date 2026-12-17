@@ -75,6 +75,10 @@ categories:
         title: Theme and accessibility
         summary: "Hooks that follow the system theme and accessibility settings."
         hooks: ["UseColorScheme", "UseIsDarkTheme", "UseHighContrast*", "UseReducedMotion", "UseAnnounce"]
+      - id: animation
+        title: Animation
+        summary: "Hooks that animate a value from one render to the next."
+        hooks: ["UseAnimatedValue"]
       - id: focus
         title: Focus and element refs
         summary: "Hooks that move focus or reach a mounted control."
@@ -94,7 +98,7 @@ categories:
       - id: hook-types
         title: Hook results and options
         summary: "Small types that hooks return or take as options."
-        match: ["AnnounceHandle", "FocusTrapHandle", "Mutation", "MutationOptions", "ResourceOptions", "IHookDispatcher"]
+        match: ["AnnounceHandle", "FocusTrapHandle", "Mutation", "MutationOptions", "ResourceOptions", "AnimatedValueOptions", "IHookDispatcher"]
       - id: pending
         title: Pending
         summary: "The Pending element that shows a fallback while resources below it load."
@@ -710,6 +714,9 @@ defaults:
   - match: "Microsoft.UI.Reactor.Core.Component*.Use*"
     category: hooks
     guide-pages: [hooks]
+  - match: "Microsoft.UI.Reactor.Core.AnimatedValueOptions"
+    category: hooks
+    guide-pages: [animation, hooks]
 
   # ── Components ─────────────────────────────────────────────────────────
   - match: "Microsoft.UI.Reactor.Core.Component"
@@ -1102,6 +1109,8 @@ overrides:
     guide-pages: [accessibility, theming-tokens, hooks]
   - match: "*.UseReducedMotion*"
     guide-pages: [accessibility, animation, hooks]
+  - match: "*.UseAnimatedValue*"
+    guide-pages: [animation, hooks]
   - match: "*.UseColorScheme*"
     guide-pages: [theming-tokens, hooks]
   - match: "*.UseIsDarkTheme*"
