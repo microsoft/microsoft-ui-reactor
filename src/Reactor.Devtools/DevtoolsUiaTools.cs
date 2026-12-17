@@ -433,11 +433,16 @@ internal static class DevtoolsUiaTools
     /// </summary>
     private static long s_lastScreenshotTicks;
     private const int ScreenshotMinIntervalMs = 100;
-    private static readonly Lock s_screenshotGate = new();
 
     /// <summary>
-    /// Bound on a whole screenshot request, shared by its waits: an earlier capture still
-    /// running, the UI-thread part (window, selector, layout) and the worker-thread part
+    /// Serializes screenshot requests. A semaphore rather than a <see cref="Lock"/> so the wait
+    /// is bounded by the request's deadline.
+    /// </summary>
+    private static readonly SemaphoreSlim s_screenshotGate = new(1, 1);
+
+    /// <summary>
+    /// Bound on a whole screenshot request, shared by its waits: the gate, an earlier capture
+    /// still running, the UI-thread part (window, selector, layout) and the worker-thread part
     /// (PrintWindow, crop, PNG encode). Issue #1769: <c>PrintWindow(PW_RENDERFULLCONTENT)</c> has
     /// taken seconds on a CPU-saturated machine. It used to run on the UI thread and froze the
     /// app for that long, so it now runs on a worker and this bound only frees the HTTP worker
@@ -464,14 +469,23 @@ internal static class DevtoolsUiaTools
                     ("includeChrome", Schema.Bool("Include the non-client titlebar frame (default false).")))),
             @params =>
             {
+                var deadline = new ScreenshotDeadline(ScreenshotTimeoutMs);
                 var trace = ScreenshotTrace.Enabled ? new ScreenshotTimings() : null;
                 if (trace is not null) trace.RequestStart = global::System.Diagnostics.Stopwatch.GetTimestamp();
-
-                // SECURITY (TASK-015): serialize captures and enforce a 100ms
-                // min interval. The lock also prevents two captures from
-                // racing each other's GDI Bitmap allocations.
-                lock (s_screenshotGate)
+                string? outcome = null;
+                bool gateHeld = false;
+                try
                 {
+                    // SECURITY (TASK-015): serialize captures and enforce a 100ms
+                    // min interval. The gate also prevents two captures from
+                    // racing each other's GDI Bitmap allocations. Bounded, so
+                    // callers queued behind a wedged capture give up in time too.
+                    gateHeld = s_screenshotGate.Wait(deadline.RemainingMs);
+                    if (!gateHeld)
+                    {
+                        outcome = "busy";
+                        throw new McpToolException("Another screenshot capture is still running.");
+                    }
                     var nowTicks = global::System.Diagnostics.Stopwatch.GetTimestamp();
                     if (trace is not null) trace.GateWaitMs = ScreenshotTimings.Ms(trace.RequestStart, nowTicks);
                     var elapsedMs = (nowTicks - s_lastScreenshotTicks) * 1000.0 / global::System.Diagnostics.Stopwatch.Frequency;
@@ -480,69 +494,74 @@ internal static class DevtoolsUiaTools
                         var sleep = ScreenshotMinIntervalMs - (int)elapsedMs;
                         if (sleep > 0) Thread.Sleep(sleep);
                     }
-                    string? outcome = null;
-                    var deadline = new ScreenshotDeadline(ScreenshotTimeoutMs);
+
+                    // A capture that outlived its request still owns PrintWindow and its
+                    // bitmaps; don't start a second one beside it.
+                    if (s_inflightCapture is { IsCompleted: false } previous && !WaitQuietly(previous, deadline.RemainingMs))
+                    {
+                        outcome = "busy";
+                        throw new McpToolException("Another screenshot capture is still running.");
+                    }
+
+                    if (trace is not null)
+                    {
+                        trace.EnqueuedAt = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                        trace.ThrottleMs = ScreenshotTimings.Ms(nowTicks, trace.EnqueuedAt);
+                    }
+
+                    ScreenshotTarget target;
                     try
                     {
-                        // A capture that outlived its request still owns PrintWindow and its
-                        // bitmaps; don't start a second one beside it.
-                        if (s_inflightCapture is { IsCompleted: false } previous && !WaitQuietly(previous, deadline.RemainingMs))
-                        {
-                            outcome = "busy";
-                            throw new McpToolException("A previous screenshot capture is still running.");
-                        }
-
-                        if (trace is not null)
-                        {
-                            trace.EnqueuedAt = global::System.Diagnostics.Stopwatch.GetTimestamp();
-                            trace.ThrottleMs = ScreenshotTimings.Ms(nowTicks, trace.EnqueuedAt);
-                        }
-
-                        ScreenshotTarget target;
-                        try
-                        {
-                            target = server.OnDispatcher(() => PrepareScreenshot(@params, resolver, windows, trace), timeoutMs: Math.Max(1, deadline.RemainingMs));
-                        }
-                        catch (McpToolException) when (trace is not null && double.IsNaN(trace.UiMs))
-                        {
-                            outcome = "timeout:dispatcher";
-                            throw;
-                        }
-
-                        // Off the UI thread, so the app keeps rendering while DWM produces the image.
-                        var capture = Task.Run(() =>
-                        {
-                            var c = ScreenshotCapture.CaptureHwnd(target.Hwnd, target.IncludeChrome, target.Crop, trace);
-                            long encodeStart = global::System.Diagnostics.Stopwatch.GetTimestamp();
-                            var png = Convert.ToBase64String(c.Png);
-                            if (trace is not null) trace.Base64Ms = ScreenshotTimings.Ms(encodeStart, global::System.Diagnostics.Stopwatch.GetTimestamp());
-                            return new ScreenshotResult(png, new ScreenshotBounds(c.X, c.Y, c.Width, c.Height));
-                        });
-                        s_inflightCapture = capture;
-                        if (!WaitQuietly(capture, deadline.RemainingMs))
-                        {
-                            outcome = "timeout:capture";
-                            throw new McpToolException("Screenshot capture timed out.");
-                        }
-                        // Rethrows a capture failure with its original type, not an AggregateException.
-                        var result = capture.GetAwaiter().GetResult();
-                        outcome = "ok";
-                        return result;
+                        target = server.OnDispatcher(() => PrepareScreenshot(@params, resolver, windows, trace), timeoutMs: Math.Max(1, deadline.RemainingMs));
                     }
-                    catch (Exception ex) when (outcome is null)
+                    catch (McpToolException) when (trace is not null && double.IsNaN(trace.UiMs))
                     {
-                        outcome = "error:" + ex.GetType().Name;
+                        outcome = "timeout:dispatcher";
                         throw;
                     }
-                    finally
+
+                    // Off the UI thread, so the app keeps rendering while DWM produces the image.
+                    var capture = Task.Run(() =>
                     {
-                        s_lastScreenshotTicks = global::System.Diagnostics.Stopwatch.GetTimestamp();
-                        if (trace is not null)
-                        {
-                            trace.TotalMs = ScreenshotTimings.Ms(trace.RequestStart, s_lastScreenshotTicks);
-                            trace.Outcome = outcome ?? "error";
-                            ScreenshotTrace.Report(trace);
-                        }
+                        var c = ScreenshotCapture.CaptureHwnd(target.Hwnd, target.IncludeChrome, target.Crop, trace);
+                        long encodeStart = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                        var png = Convert.ToBase64String(c.Png);
+                        if (trace is not null) trace.Base64Ms = ScreenshotTimings.Ms(encodeStart, global::System.Diagnostics.Stopwatch.GetTimestamp());
+                        return new ScreenshotResult(png, new ScreenshotBounds(c.X, c.Y, c.Width, c.Height));
+                    });
+                    // Observes the fault of a capture nobody waits for any more (it timed out),
+                    // so it doesn't surface later as an unobserved task exception.
+                    capture.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                    s_inflightCapture = capture;
+                    if (!WaitQuietly(capture, deadline.RemainingMs))
+                    {
+                        outcome = "timeout:capture";
+                        throw new McpToolException("Screenshot capture timed out.");
+                    }
+                    // Rethrows a capture failure with its original type, not an AggregateException.
+                    var result = capture.GetAwaiter().GetResult();
+                    outcome = "ok";
+                    return result;
+                }
+                catch (Exception ex) when (outcome is null)
+                {
+                    outcome = "error:" + ex.GetType().Name;
+                    throw;
+                }
+                finally
+                {
+                    long end = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                    if (gateHeld)
+                    {
+                        s_lastScreenshotTicks = end;
+                        s_screenshotGate.Release();
+                    }
+                    if (trace is not null)
+                    {
+                        trace.TotalMs = ScreenshotTimings.Ms(trace.RequestStart, end);
+                        trace.Outcome = outcome ?? "error";
+                        ScreenshotTrace.Report(trace);
                     }
                 }
             });
