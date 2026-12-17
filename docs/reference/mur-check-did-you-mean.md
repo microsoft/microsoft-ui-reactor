@@ -110,8 +110,8 @@ mur check <path>
    │             fuzzy-match against the real Reactor API surface.
    │
    │   Tier 3 — induced + vocabulary rules   (SHIPPED in part, Phase 3)
-   │             Small symbol-bound rewriters. Ten rules live today
-   │             (4 Class-A + 2 Class-B + 4 analyzer mirrors).
+   │             Small symbol-bound rewriters. Eleven rules live today
+   │             (4 Class-A + 2 Class-B + 5 analyzer mirrors).
    │             Rules can cover diagnostic codes Tier-2 doesn't
    │             (e.g. CS1955). Rules WIN over Tier-2 when both match.
    │
@@ -169,7 +169,7 @@ Each rule is a small file under `src/Reactor.Cli/Check/Rules/`, listed explicitl
 
 Each rule passes a six-bar **Validation Gate** before merge (frequency, cross-agent reproducibility, positive fixtures, negative counter-examples, independent reviewer signoff, kill-switch). The gate exists because a bad rule is worse than no rule — it contaminates every downstream agent session. Class-B (vocabulary-translation) rules waive bar #1 (frequency) — their justification is the documented prior-framework citation rather than a corpus cluster. The audit at `docs/specs/tasks/038-tuning-reports/2026-05-11-cross-agent-audit.md` is where bar #2 (cross-agent) gets formally cleared per cluster.
 
-**Ten rules shipped to date** (four Class-A induced + two Class-B vocabulary + four analyzer mirrors):
+**Eleven rules shipped to date** (four Class-A induced + two Class-B vocabulary + five analyzer mirrors):
 
 | Rule | Class | Code(s) | Receiver | What it suggests | Cross-agent events |
 |---|---|---|---|---|---|
@@ -183,6 +183,7 @@ Each rule passes a six-bar **Validation Gate** before merge (frequency, cross-ag
 | `OverlappingModifierRule` | analyzer mirror | `REACTOR_MOD_004` | `ElementExtensions` | `remove .Width(100)` for a property modifier a later call replaces, with the winning call (or the flyout / keyed `Memo` wrapper whose declaration wins on the shared control) as evidence; on a keyed `Memo` it also says to move the wrapper's call into the factory (issue #1784). It never suggests removing the winner, which can set more than the overlap. Read from the analyzer's message, so the action survives `mur check`'s 100-character message cut. The analyzer is Info, which command-line builds don't print, so the rule sees it only when a project raises it to a warning in `.editorconfig` | n/a — mirrors the in-build analyzer |
 | `FitParentChartMarginRule` | analyzer mirror | `REACTOR_CHART_001` | `ElementExtensions` | `move .Margin(40, 10, 10, 30) before .FitParent()` for an axis margin chained after a line/bar/area chart's `.FitParent()`, where it binds to the wrapper's layout margin instead (issue #174). The call is read from the analyzer's message (quoted on one line, so it survives a multi-line argument list), and matches the move the IDE code fix makes for the `.FitParent()` extension call | n/a — mirrors the in-build analyzer |
 | `FitParentUnsizedStackRule` | analyzer mirror | `REACTOR_LAYOUT_001` | `Factories` | `add .Height(...) after FitParent` (`.Width` for an `HStack`) for a FitParent passed directly to a stack with no size on the stacking axis, which stays an empty placeholder (issue #174). It names the modifier, not a value, because there is no correct default size | n/a — mirrors the in-build analyzer |
+| `FitParentScopedResizeCaptureRule` | analyzer mirror | `REACTOR_LAYOUT_002` (Info) | `Factories` | `use the builder's width argument 'w' for 'wide'` for a `ScopedResize = true` FitParent builder that reads a local measured from `ActualWidth`/`ActualHeight` outside it, which a scoped resize does not recompute. Shows only when a project raises the Info diagnostic to a warning | n/a — mirrors the in-build analyzer |
 
 ### Suggest-gate carve-out for Tier-3 rules
 
