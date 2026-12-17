@@ -451,6 +451,15 @@ internal static class DevtoolsUiaTools
     /// </summary>
     internal const int ScreenshotTimeoutMs = 10_000;
 
+    /// <summary>Test seam: the request bound actually used. Only selftests change it.</summary>
+    internal static int ScreenshotTimeoutMsForTests { get; set; } = ScreenshotTimeoutMs;
+
+    /// <summary>Test seam: runs on the capture worker before PrintWindow, so a selftest can hold a capture open.</summary>
+    internal static Action? BeforeCaptureForTests { get; set; }
+
+    internal const string BusyMessage = "Another screenshot capture is still running. Retry in a few seconds.";
+    internal const string TimedOutMessage = "Screenshot capture timed out.";
+
     /// <summary>The last worker-thread capture; one still running blocks the next. Guarded by <see cref="s_screenshotGate"/>.</summary>
     private static Task? s_inflightCapture;
 
@@ -469,7 +478,7 @@ internal static class DevtoolsUiaTools
                     ("includeChrome", Schema.Bool("Include the non-client titlebar frame (default false).")))),
             @params =>
             {
-                var deadline = new ScreenshotDeadline(ScreenshotTimeoutMs);
+                var deadline = new ScreenshotDeadline(ScreenshotTimeoutMsForTests);
                 var trace = ScreenshotTrace.Enabled ? new ScreenshotTimings() : null;
                 if (trace is not null) trace.RequestStart = global::System.Diagnostics.Stopwatch.GetTimestamp();
                 string? outcome = null;
@@ -484,7 +493,7 @@ internal static class DevtoolsUiaTools
                     if (!gateHeld)
                     {
                         outcome = "busy";
-                        throw new McpToolException("Another screenshot capture is still running.");
+                        throw new McpToolException(BusyMessage);
                     }
                     var nowTicks = global::System.Diagnostics.Stopwatch.GetTimestamp();
                     if (trace is not null) trace.GateWaitMs = ScreenshotTimings.Ms(trace.RequestStart, nowTicks);
@@ -500,7 +509,7 @@ internal static class DevtoolsUiaTools
                     if (s_inflightCapture is { IsCompleted: false } previous && !WaitQuietly(previous, deadline.RemainingMs))
                     {
                         outcome = "busy";
-                        throw new McpToolException("Another screenshot capture is still running.");
+                        throw new McpToolException(BusyMessage);
                     }
 
                     if (trace is not null)
@@ -509,10 +518,17 @@ internal static class DevtoolsUiaTools
                         trace.ThrottleMs = ScreenshotTimings.Ms(nowTicks, trace.EnqueuedAt);
                     }
 
+                    // Don't queue UI work for a request that has already run out of time.
+                    if (deadline.RemainingMs == 0)
+                    {
+                        outcome = "busy";
+                        throw new McpToolException(BusyMessage);
+                    }
+
                     ScreenshotTarget target;
                     try
                     {
-                        target = server.OnDispatcher(() => PrepareScreenshot(@params, resolver, windows, trace), timeoutMs: Math.Max(1, deadline.RemainingMs));
+                        target = server.OnDispatcher(() => PrepareScreenshot(@params, resolver, windows, trace), timeoutMs: deadline.RemainingMs);
                     }
                     catch (McpToolException) when (trace is not null && double.IsNaN(trace.UiMs))
                     {
@@ -521,14 +537,28 @@ internal static class DevtoolsUiaTools
                     }
 
                     // Off the UI thread, so the app keeps rendering while DWM produces the image.
-                    var capture = Task.Run(() =>
+                    // LongRunning gives it a dedicated thread, so a thread pool full of blocked HTTP
+                    // handlers can't delay it until it times out.
+                    var capture = Task.Factory.StartNew(() =>
                     {
-                        var c = ScreenshotCapture.CaptureHwnd(target.Hwnd, target.IncludeChrome, target.Crop, trace);
+                        BeforeCaptureForTests?.Invoke();
+                        ScreenshotCapture.Capture c;
+                        try
+                        {
+                            c = ScreenshotCapture.CaptureHwnd(target.Hwnd, target.IncludeChrome, target.Crop, trace);
+                        }
+                        catch (InvalidOperationException ex)
+                        {
+                            // The UI keeps running during the capture, so the window can close mid-way.
+                            throw new McpToolException(ScreenshotCapture.IsLiveWindow(target.Hwnd)
+                                ? "Screenshot capture failed: " + ex.Message
+                                : "The window closed before the screenshot finished.");
+                        }
                         long encodeStart = global::System.Diagnostics.Stopwatch.GetTimestamp();
                         var png = Convert.ToBase64String(c.Png);
                         if (trace is not null) trace.Base64Ms = ScreenshotTimings.Ms(encodeStart, global::System.Diagnostics.Stopwatch.GetTimestamp());
                         return new ScreenshotResult(png, new ScreenshotBounds(c.X, c.Y, c.Width, c.Height));
-                    });
+                    }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
                     // Observes the fault of a capture nobody waits for any more (it timed out),
                     // so it doesn't surface later as an unobserved task exception.
                     capture.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
@@ -537,7 +567,7 @@ internal static class DevtoolsUiaTools
                     if (!WaitQuietly(capture, deadline.RemainingMs))
                     {
                         outcome = "timeout:capture";
-                        throw new McpToolException("Screenshot capture timed out.");
+                        throw new McpToolException(TimedOutMessage);
                     }
                     // Rethrows a capture failure with its original type, not an AggregateException.
                     var result = capture.GetAwaiter().GetResult();

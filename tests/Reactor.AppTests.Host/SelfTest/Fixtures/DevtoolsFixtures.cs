@@ -723,6 +723,13 @@ internal static class DevtoolsFixtures
                 if (trace is not null) Console.WriteLine($"# {ScreenshotTrace.Format(trace)}");
                 H.Check("Devtools_Screenshot_ErrorHasCode",
                     err.TryGetProperty("code", out _));
+                H.Check("Devtools_Screenshot_ErrorOutcomeKnown",
+                    trace is not null &&
+                    (trace.Outcome is "timeout:dispatcher" or "timeout:capture" or "busy" || trace.Outcome.StartsWith("error:", StringComparison.Ordinal)));
+                // A slow capture is exactly when a capture on the UI thread would freeze the app,
+                // so the thread check still applies once PrintWindow was reached.
+                if (trace is { UiThreadId: not 0, CaptureThreadId: not 0 })
+                    H.Check("Devtools_Screenshot_CaptureOffUiThread", trace.UiThreadId != trace.CaptureThreadId);
                 return;
             }
 
@@ -742,6 +749,56 @@ internal static class DevtoolsFixtures
             H.Check("Devtools_Screenshot_PngMagic",
                 bytes.Length > 8 &&
                 bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47);
+        }
+    }
+
+    /// <summary>
+    /// Issue #1769: a capture that outlives its request must fail that request with a timeout,
+    /// make the next one report busy instead of starting a second PrintWindow beside it, and
+    /// stop blocking once it finishes. The capture is held open through the tool's test seam.
+    /// </summary>
+    internal sealed class ScreenshotWedgedCaptureTimesOutThenBusy(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var root = MountRoot(H);
+            await Harness.Render();
+
+            using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            // Not disposed: a held capture may still be inside Wait when the fixture ends.
+            var release = new ManualResetEventSlim(false);
+            var outcomes = new global::System.Collections.Concurrent.ConcurrentQueue<string>();
+            ScreenshotTrace.Sink = t => outcomes.Enqueue(t.Outcome);
+            DevtoolsUiaTools.ScreenshotTimeoutMsForTests = 1500;
+            DevtoolsUiaTools.BeforeCaptureForTests = () => release.Wait(TimeSpan.FromSeconds(20));
+            try
+            {
+                var first = await mcp.CallAsync("screenshot", new CallArgs());
+                H.Check("Devtools_ScreenshotWedged_FirstTimesOut",
+                    ErrorMessage(first) == DevtoolsUiaTools.TimedOutMessage);
+
+                var second = await mcp.CallAsync("screenshot", new CallArgs());
+                H.Check("Devtools_ScreenshotWedged_SecondIsBusy",
+                    ErrorMessage(second) == DevtoolsUiaTools.BusyMessage);
+                H.Check("Devtools_ScreenshotWedged_Outcomes",
+                    string.Join(",", outcomes) == "timeout:capture,busy");
+
+                DevtoolsUiaTools.BeforeCaptureForTests = null;
+                DevtoolsUiaTools.ScreenshotTimeoutMsForTests = DevtoolsUiaTools.ScreenshotTimeoutMs;
+                release.Set();
+                var third = await mcp.CallAsync("screenshot", new CallArgs());
+                H.Check("Devtools_ScreenshotWedged_RecoversAfterRelease", Result(third) is not null);
+            }
+            finally
+            {
+                DevtoolsUiaTools.BeforeCaptureForTests = null;
+                DevtoolsUiaTools.ScreenshotTimeoutMsForTests = DevtoolsUiaTools.ScreenshotTimeoutMs;
+                release.Set();
+                ScreenshotTrace.Sink = null;
+            }
+
+            static string? ErrorMessage(JsonElement resp) =>
+                Error(resp) is { } err && err.TryGetProperty("message", out var m) ? m.GetString() : null;
         }
     }
 

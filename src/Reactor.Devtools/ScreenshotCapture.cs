@@ -56,12 +56,13 @@ internal static class ScreenshotCapture
         if (timings is not null) timings.RectsMs = Lap(ref stage);
 
         using var windowBmp = new Bitmap(windowWidth, windowHeight, PixelFormat.Format32bppArgb);
+        bool printed;
         using (var g = global::System.Drawing.Graphics.FromImage(windowBmp))
         {
             IntPtr hdc = g.GetHdc();
             if (timings is not null) timings.BitmapMs = Lap(ref stage);
             if (timings is not null) timings.CaptureThreadId = Environment.CurrentManagedThreadId;
-            bool printed = PrintWindow(hwnd, hdc, printFlags);
+            printed = PrintWindow(hwnd, hdc, printFlags);
             if (timings is not null)
             {
                 timings.PrintWindowMs = Lap(ref stage);
@@ -69,6 +70,9 @@ internal static class ScreenshotCapture
             }
             g.ReleaseHdc(hdc);
         }
+        // Otherwise the bitmap is blank and would be returned as a valid screenshot.
+        if (!printed)
+            throw new InvalidOperationException("PrintWindow failed.");
 
         // Source rect inside the window bitmap.
         int srcX = includeChrome ? 0 : offsetX;
@@ -133,6 +137,9 @@ internal static class ScreenshotCapture
         return ms;
     }
 
+    /// <summary>Whether <paramref name="hwnd"/> still names a window, e.g. after a capture failed.</summary>
+    internal static bool IsLiveWindow(IntPtr hwnd) => IsWindow(hwnd);
+
     // -- Win32 interop -----------------------------------------------------------
 
     [StructLayout(LayoutKind.Sequential)]
@@ -144,6 +151,10 @@ internal static class ScreenshotCapture
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindow(IntPtr hwnd);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

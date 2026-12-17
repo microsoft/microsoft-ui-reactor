@@ -29,8 +29,10 @@ namespace Microsoft.UI.Reactor.AppTests.Host.DevtoolsStress;
 /// still needed the UI thread.</item>
 /// </list>
 /// Options: <c>--iterations N</c> (default 100), <c>--variants a,b</c>, <c>--cpu-burn T</c> (T
-/// spinning threads, to imitate a busy runner), <c>--out DIR</c> (raw CSV + summary). The summary
-/// is also appended to <c>$GITHUB_STEP_SUMMARY</c> when set. Exit code 0 unless the probe crashed.
+/// spinning threads, to imitate a busy runner), <c>--out DIR</c> (raw CSV + summary),
+/// <c>--label L</c> (suffix for the output file names and summary heading). A bad value exits 2.
+/// The summary is also appended to <c>$GITHUB_STEP_SUMMARY</c> when set. Exit code 0 unless the
+/// probe crashed.
 /// </summary>
 internal static class ScreenshotProbe
 {
@@ -103,13 +105,17 @@ internal static class ScreenshotProbe
         foreach (var variant in opts.Variants)
         {
             var sw = Stopwatch.StartNew();
-            var collected = variant == "mcp"
-                ? await RunMcpAsync(dispatcher, window, opts.Iterations)
-                : await RunDirectAsync(dispatcher, hwnd, variant, opts.Iterations);
+            List<Sample> collected;
+            byte[]? png = null;
+            if (variant == "mcp")
+                (collected, png) = await RunMcpAsync(dispatcher, window, opts.Iterations);
+            else
+                collected = await RunDirectAsync(dispatcher, hwnd, variant, opts.Iterations);
             samples.AddRange(collected);
-            var content = variant != "ui-noencode" && collected.Any(s => s.Error is null)
-                ? await DescribeContentAsync(hwnd, variant)
-                : "n/a";
+            // The mcp variant is judged on the image the tool returned, not a fresh capture.
+            var content = variant == "ui-noencode" || !collected.Any(s => s.Error is null) ? "n/a"
+                : variant == "mcp" ? (png is null ? "n/a" : DescribePng(png))
+                : await DescribeDirectCaptureAsync(hwnd, variant);
             Console.WriteLine($"# variant {variant}: {collected.Count} samples in {sw.ElapsedMilliseconds} ms, content {content}");
         }
 
@@ -128,9 +134,10 @@ internal static class ScreenshotProbe
 
     // -- variants ------------------------------------------------------------------
 
-    private static async Task<List<Sample>> RunMcpAsync(DispatcherQueue dispatcher, Window window, int iterations)
+    private static async Task<(List<Sample> Samples, byte[]? LastPng)> RunMcpAsync(DispatcherQueue dispatcher, Window window, int iterations)
     {
         var results = new List<Sample>();
+        byte[]? lastPng = null;
         var server = new DevtoolsMcpServer(dispatcher, window);
         try
         {
@@ -168,6 +175,8 @@ internal static class ScreenshotProbe
                         using var doc = JsonDocument.Parse(text);
                         if (doc.RootElement.TryGetProperty("error", out var err))
                             error = err.TryGetProperty("message", out var m) ? m.GetString() : "error";
+                        else if (TryReadPng(doc.RootElement) is { } png)
+                            lastPng = png;
                     }
                     catch (Exception ex)
                     {
@@ -185,7 +194,7 @@ internal static class ScreenshotProbe
             ScreenshotTrace.Sink = null;
             server.Dispose();
         }
-        return results;
+        return (results, lastPng);
     }
 
     private static async Task<List<Sample>> RunDirectAsync(DispatcherQueue dispatcher, IntPtr hwnd, string variant, int iterations)
@@ -232,19 +241,14 @@ internal static class ScreenshotProbe
     }
 
     /// <summary>
-    /// Share of a 64×64 sample grid that differs from the top-left pixel in one more capture of
-    /// the variant: near 0% means a blank or black image.
+    /// Share of a 64×64 sample grid that differs from the top-left pixel: near 0% means a blank
+    /// or black image.
     /// </summary>
-    private static async Task<string> DescribeContentAsync(IntPtr hwnd, string variant)
+    private static string DescribePng(byte[] png)
     {
         try
         {
-            uint flags = variant.EndsWith("flags0", StringComparison.Ordinal) ? 0u : ScreenshotCapture.PW_RENDERFULLCONTENT;
-            // Awaited, never blocked on: a worker-thread PrintWindow may need this UI thread.
-            ScreenshotCapture.Capture capture = variant.StartsWith("bg-", StringComparison.Ordinal)
-                ? await Task.Run(() => ScreenshotCapture.CaptureHwnd(hwnd, false, null, null, flags))
-                : ScreenshotCapture.CaptureHwnd(hwnd, false, null, null, flags);
-            using var bmp = new Bitmap(new MemoryStream(capture.Png));
+            using var bmp = new Bitmap(new MemoryStream(png));
             var reference = bmp.GetPixel(0, 0);
             int differing = 0, total = 0;
             for (int y = 0; y < 64; y++)
@@ -255,13 +259,33 @@ internal static class ScreenshotProbe
                     if (bmp.GetPixel(x * (bmp.Width - 1) / 63, y * (bmp.Height - 1) / 63) != reference) differing++;
                 }
             }
-            return $"{100.0 * differing / total:0}% non-uniform ({capture.Width}x{capture.Height})";
+            return $"{100.0 * differing / total:0}% non-uniform ({bmp.Width}x{bmp.Height})";
         }
         catch (Exception ex)
         {
             return $"check failed: {ex.GetType().Name}";
         }
     }
+
+    /// <summary>One more capture with the variant's flags, on a worker so the check itself never blocks the UI thread.</summary>
+    private static async Task<string> DescribeDirectCaptureAsync(IntPtr hwnd, string variant)
+    {
+        try
+        {
+            uint flags = variant.EndsWith("flags0", StringComparison.Ordinal) ? 0u : ScreenshotCapture.PW_RENDERFULLCONTENT;
+            var capture = await Task.Run(() => ScreenshotCapture.CaptureHwnd(hwnd, false, null, null, flags));
+            return DescribePng(capture.Png);
+        }
+        catch (Exception ex)
+        {
+            return $"check failed: {ex.GetType().Name}";
+        }
+    }
+
+    private static byte[]? TryReadPng(JsonElement response) =>
+        response.TryGetProperty("result", out var r) && r.TryGetProperty("png", out var p) && p.GetString() is { Length: > 0 } b64
+            ? Convert.FromBase64String(b64)
+            : null;
 
     // -- reporting -------------------------------------------------------------------
 
@@ -354,8 +378,8 @@ internal static class ScreenshotProbe
         {
             switch (args[i])
             {
-                case "--iterations" when i + 1 < args.Length && int.TryParse(args[++i], out var n) && n > 0: o.Iterations = n; break;
-                case "--cpu-burn" when i + 1 < args.Length && int.TryParse(args[++i], out var b) && b >= 0: o.CpuBurn = b; break;
+                case "--iterations": o.Iterations = ReadInt(args, ref i, "--iterations", min: 1); break;
+                case "--cpu-burn": o.CpuBurn = ReadInt(args, ref i, "--cpu-burn", min: 0); break;
                 case "--out" when i + 1 < args.Length: o.OutDir = args[++i]; break;
                 case "--label" when i + 1 < args.Length: o.Label = "-" + args[++i]; break;
                 case "--variants" when i + 1 < args.Length:
@@ -371,6 +395,15 @@ internal static class ScreenshotProbe
             }
         }
         return o;
+    }
+
+    private static int ReadInt(string[] args, ref int i, string name, int min)
+    {
+        if (i + 1 < args.Length && int.TryParse(args[++i], out var value) && value >= min)
+            return value;
+        Console.Error.WriteLine($"{Flag}: {name} needs an integer >= {min}.");
+        Environment.Exit(2);
+        return 0;
     }
 
     /// <summary>Pings the UI thread every 5 ms from a worker and records the longest wait.</summary>

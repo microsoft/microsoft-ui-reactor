@@ -41,8 +41,9 @@ internal sealed class ScreenshotTimings
 
     /// <summary>
     /// <c>ok</c>, <c>timeout:dispatcher</c> (the UI-thread half didn't finish in time),
-    /// <c>timeout:capture</c> (PrintWindow/encode didn't), <c>busy</c> (an earlier timed-out
-    /// capture was still running), or <c>error:&lt;Type&gt;</c>.
+    /// <c>timeout:capture</c> (PrintWindow/encode didn't), <c>busy</c> (the deadline ran out
+    /// waiting for another capture, possibly one that had already timed out), or
+    /// <c>error:&lt;Type&gt;</c>.
     /// </summary>
     public string Outcome = "ok";
 

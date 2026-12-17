@@ -1624,6 +1624,7 @@ internal static class SelfTestFixtureRegistry
         ("Devtools_InvokeDirectPattern", static harness => new DevtoolsFixtures.InvokeDirectPattern(harness)),
         ("Devtools_StateReadsHooks", static harness => new DevtoolsFixtures.StateReadsHooks(harness)),
         ("Devtools_ScreenshotReturnsPng", static harness => new DevtoolsFixtures.ScreenshotReturnsPng(harness)),
+        ("Devtools_ScreenshotWedgedCaptureTimesOutThenBusy", static harness => new DevtoolsFixtures.ScreenshotWedgedCaptureTimesOutThenBusy(harness)),
         ("Devtools_SelectListItem", static harness => new DevtoolsFixtures.SelectListItem(harness)),
         ("Devtools_ScrollByAndInto", static harness => new DevtoolsFixtures.ScrollByAndInto(harness)),
         ("Devtools_LoggerWritesOneLinePerCall", static harness => new DevtoolsFixtures.LoggerWritesOneLinePerCall(harness)),

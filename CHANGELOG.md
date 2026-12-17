@@ -968,6 +968,14 @@ Conventions for contributors:
   rendering its whole subtree in the dark theme. The pool now clears it, like every other modifier
   value.
 
+- **`mur devtools screenshot` no longer freezes the app on a busy machine (issue #1769).**
+  The `screenshot` tool ran `PrintWindow`, which waits on DWM and has taken seconds when the CPU
+  is saturated, on the UI thread, so the app stopped responding for the whole capture. Only the
+  window, selector and layout work stays on the UI thread now; `PrintWindow`, crop and PNG encode
+  run on a worker. One 10 s deadline bounds the whole request, and a capture still running when
+  the next request arrives fails that request as "still running" instead of starting a second one.
+  Set `REACTOR_DEVTOOLS_TRACE_SCREENSHOT=1` to log per-stage timings.
+
 - **`mur devtools` traffic to `127.0.0.1` no longer goes through the system proxy (issue #1718).**
   The CLI's devtools client and its session liveness probe used a default `HttpClient`. With
   Windows "Automatically detect settings" on, every request first asked WinHTTP for a proxy, so
