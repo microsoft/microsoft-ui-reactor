@@ -223,3 +223,4 @@ shows how. [Native AOT](native-aot.md#devtools-in-aot-builds) has the steps.
 - **[Diagnostics](diagnostics.md)**: Reactor's events, traces, and logs
 - **[DevTools Internals](devtools-internals.md)**: how the preview host works
 - **[Source mapping](source-mapping.md)**: map a control back to its line of code
+- **[Security](security.md)**: keep devtools out of the builds you ship

@@ -316,3 +316,4 @@ build warning `REACTOR_DEVTOOLS_001`.
 - **[Installation](install.md)** — Where the `dotnet new reactor` templates that produce the packaged and unpackaged shapes come from.
 - **[Performance](performance.md)** — Take a trace of your app and read where the time goes.
 - **[Perf Instrumentation](perf-instrumentation.md)** — The ETW / EventPipe events Reactor emits. Under Native AOT they need `EventSourceSupport=true`.
+- **[Security](security.md)** — What to check before you ship: devtools, render errors, untrusted content and signed packages.

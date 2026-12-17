@@ -265,6 +265,7 @@ dotnet run --project samples/apps/wordpuzzle -p:Platform=x64
 | Doc | Description |
 |-----|-------------|
 | [Guide](https://microsoft.github.io/microsoft-ui-reactor/) | Documentation on how to use Reactor |
+| [Security](docs/guide/security.md) | Security guidance for apps built with Reactor, and how to report a vulnerability |
 | [Design Specs](docs/specs/) | Numbered specs covering theming, navigation, animation, data, accessibility |
 | [AOT support matrix](docs/aot-support.md) | Which subsystems work under `PublishAot=true` and which throw at runtime |
 | [Contributing](CONTRIBUTING.md) | Build, test, add features, code style |

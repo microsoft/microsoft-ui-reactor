@@ -95,10 +95,13 @@ removed: it is ignored with a notice and the app runs normally. `--devtools scre
    gate; `--devtools run` (optionally with a component name) on the app's command line is the launch-time gate.
    The capture server starts only when an editor passes `--vscode` (or `--embed`).
 2. **Loopback-only binding.** The capture server's `HttpListener` binds to `http://127.0.0.1:{port}/`
-   and is never exposed on a non-loopback adapter.
+   and is never exposed on a non-loopback adapter. Requests whose `Host` header isn't `127.0.0.1:{port}`
+   or `localhost:{port}` are rejected, which blocks DNS rebinding.
 3. **Per-launch bearer token.** Every request, including `/status`, needs the `CAPTURE_TOKEN` the app
    prints at startup. State-changing endpoints are POST-only; `/preview` and `/embed/*` also require
-   `application/json`.
+   `application/json`. Requests from a web page that isn't on loopback or a VS Code webview are rejected.
+   [INTERNALS.md](https://github.com/microsoft/microsoft-ui-reactor/blob/main/src/Reactor.Devtools/INTERNALS.md#security-model)
+   lists the exact checks.
 
 ## Best Practices
 
@@ -111,6 +114,7 @@ removed: it is ignored with a notice and the app runs normally. `--devtools scre
 
 - [Package internals](https://github.com/microsoft/microsoft-ui-reactor/blob/main/src/Reactor.Devtools/INTERNALS.md)
 - [DevTools internals](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/guide/devtools-internals.md)
+- [Security guide](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/guide/security.md)
 - [User guide](https://github.com/microsoft/microsoft-ui-reactor/tree/main/docs/guide)
 ## Related Packages
 

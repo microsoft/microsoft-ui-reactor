@@ -250,6 +250,14 @@ Conventions for contributors:
   for example one tab each for `winapp`, `dotnet new` and a coding agent. The markers are
   described in `docs/_pipeline/ai-author-skill.md` (PR #1692).
 
+- **The user guide has a Security page.** [Security](docs/guide/security.md), under "Ship your
+  app", collects the guidance for apps built with Reactor in one place: keeping
+  `Microsoft.UI.Reactor.Devtools` and the `Reactor.DevtoolsSupport` switch out of shipped builds
+  and how the preview server is protected, setting a `RenderErrorHandler`, rendering untrusted
+  Markdown, treating `.resw` strings as trusted content, getting signed packages,
+  and reporting vulnerabilities through `SECURITY.md`. The Devtools and Packaging pages and the
+  [threat model](docs/security/threat-model.md) link to it (PR #1880).
+
 ### Changed
 
 - **`DataGrid` always pages through `UseDataSource` / `UseInfiniteResource` (spec 020 §11.3,
@@ -902,6 +910,18 @@ Conventions for contributors:
   empty document area once another one holds a document, the same rule closing a document already
   followed. That includes an empty area the app declared without `ShowWhenEmpty`; set
   `ShowWhenEmpty = true` to keep one.
+
+- **The `Microsoft.UI.Reactor.Devtools` package readme no longer says the MCP port has no
+  authentication.** The preview capture server requires a per-launch bearer token, checks the
+  `Host` and `Origin` headers, and listens on `127.0.0.1` only. The readme and `INTERNALS.md` now say so, and
+  say that processes running as the same Windows user can still read the token
+  ([threat model §6](docs/security/threat-model.md#6-trust-boundaries), PR #1880).
+
+- **`RichMessage` shows `<` and `>` in string arguments as typed, and no longer turns `&` into
+  `&amp;`.** Arguments were HTML-escaped so they couldn't create a tag, but the escapes were
+  never decoded, so a name like `A & B` showed as `A &amp; B`. Reactor now masks only `<` and `>`
+  in arguments and restores them after the tags are split, so arguments still can't form a tag,
+  and entity text written in the pattern is left as written (PR #1880).
 
 - **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
   (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the

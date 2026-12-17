@@ -24,12 +24,28 @@ hard gates:
    (with an optional component name) is the launch-time gate, and the capture server starts only with
    `--vscode` or `--embed`.
 2. **Loopback-only binding.** The capture server's `HttpListener` binds to
-   `http://127.0.0.1:{port}/` and is never exposed on a non-loopback adapter.
+   `http://127.0.0.1:{port}/` and is never exposed on a non-loopback adapter. A request whose `Host`
+   header is not `127.0.0.1:{port}` or `localhost:{port}` gets `421`, which blocks DNS rebinding.
 3. **Per-launch bearer token.** Every request, including `/status`, must carry
-   `Authorization: Bearer <CAPTURE_TOKEN>`; the token is printed on stdout at startup for the
-   launching editor. State-changing endpoints (`/focus`, `/preview`, `/embed/*`) are POST-only;
+   `Authorization: Bearer <CAPTURE_TOKEN>`, compared in constant time; the token is printed on
+   stdout at startup for the launching editor. Only a CORS preflight (`OPTIONS`, answered `204`)
+   skips the check. A non-preflight request whose `Origin` is not loopback or `vscode-webview://`
+   gets `403` before the token check, and a preflight from such an origin gets no CORS approval.
+   State-changing endpoints (`/focus`, `/preview`, `/embed/*`) are POST-only;
    `/preview` and `/embed/*` also require `application/json`, and `/focus` relies on the required
    `Authorization` header, so a browser page can't drive them with a simple cross-origin request.
+
+### Caveat: same-user processes can connect
+
+The token keeps out web pages and other machines. It does **not** keep out processes running as the
+same Windows user, or an administrator: they can read the app's stdout and then call the capture
+server, which serves screenshots of the window and can switch the previewed component. Other users
+are kept out only because the app's stdout is private to the user by default. Don't run a preview
+next to untrusted code running as you, and don't expose the capture port beyond localhost.
+
+App-author guidance lives in the
+[Security guide](../../docs/guide/security.md).
+
 ## Wire protocol versioning
 
 Embedded-preview HTTP endpoints advertise their protocol in `/status` as

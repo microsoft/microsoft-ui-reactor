@@ -137,7 +137,8 @@
         { "file": "testing.md", "label": "Testing" },
         { "file": "performance.md", "label": "Performance" },
         { "file": "packaging.md", "label": "Packaging" },
-        { "file": "native-aot.md", "label": "Native AOT" }
+        { "file": "native-aot.md", "label": "Native AOT" },
+        { "file": "security.md", "label": "Security" }
       ]
     },
     {

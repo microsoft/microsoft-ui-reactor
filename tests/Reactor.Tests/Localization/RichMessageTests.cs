@@ -147,6 +147,115 @@ public class RichMessageTests
         Assert.Equal(" for details.", Assert.IsType<TextBlockElement>(group.Children[2]).Content);
     }
 
+    // ── Argument values can't create tags, and show as typed ───────
+
+    [Fact]
+    public void RichMessage_ArgWithTagMarkup_IsTextNotATag()
+    {
+        var provider = new InMemoryResourceProvider()
+            .Add("en-US", "Profile", "From", "From {name}: <bold>{note}</bold>");
+
+        var boldCalls = new List<string>();
+        var t = CreateAccessor("en-US", provider);
+        var result = t.RichMessage(new MessageKey("Profile", "From"),
+            args: new Dictionary<string, object> { ["name"] = "<bold>evil</bold>", ["note"] = "A & <B>" },
+            tags: new()
+            {
+                ["bold"] = text => { boldCalls.Add(text); return new TextBlockElement(text) { FontSize = 20 }; },
+            });
+
+        var group = Assert.IsType<GroupElement>(result);
+        Assert.Equal(2, group.Children.Length);
+        Assert.Equal("From <bold>evil</bold>: ", Assert.IsType<TextBlockElement>(group.Children[0]).Content);
+        Assert.Equal(["A & <B>"], boldCalls);
+    }
+
+    [Fact]
+    public void RichMessage_NoTags_ArgWithEntityCharacters_ShowsAsTyped()
+    {
+        var provider = new InMemoryResourceProvider()
+            .Add("en-US", "Common", "Company", "Made by {name}");
+
+        var t = CreateAccessor("en-US", provider);
+        var result = t.RichMessage(new MessageKey("Common", "Company"),
+            args: new Dictionary<string, object> { ["name"] = "A & B <x> &amp;" });
+
+        Assert.Equal("Made by A & B <x> &amp;", Assert.IsType<TextBlockElement>(result).Content);
+    }
+
+    [Fact]
+    public void RichMessage_PatternEntityText_IsNotDecoded()
+    {
+        var provider = new InMemoryResourceProvider()
+            .Add("en-US", "Common", "Literal", "Type &lt;b&gt; for {what}");
+
+        var t = CreateAccessor("en-US", provider);
+        var key = new MessageKey("Common", "Literal");
+        var result = t.RichMessage(key, args: new Dictionary<string, object> { ["what"] = "bold" });
+
+        Assert.Equal("Type &lt;b&gt; for bold", Assert.IsType<TextBlockElement>(result).Content);
+    }
+
+    [Fact]
+    public void RichMessage_NoArgs_PatternTextIsUnchanged()
+    {
+        var provider = new InMemoryResourceProvider()
+            .Add("en-US", "Common", "Raw", "a\uFDD0b\uFDD1c");
+
+        var t = CreateAccessor("en-US", provider);
+        var result = t.RichMessage(new MessageKey("Common", "Raw"));
+
+        Assert.Equal("a\uFDD0b\uFDD1c", Assert.IsType<TextBlockElement>(result).Content);
+    }
+
+    [Fact]
+    public void RichMessage_PseudoLocalized_ArgMarkupStaysText()
+    {
+        var provider = new InMemoryResourceProvider()
+            .Add("en-US", "Profile", "From", "From {name}");
+
+        var t = new IntlAccessor("en-US", provider, new MessageCache(), "en-US", pseudoLocalize: true);
+        var result = t.RichMessage(new MessageKey("Profile", "From"),
+            args: new Dictionary<string, object> { ["name"] = "<bold>x</bold>" },
+            tags: new() { ["bold"] = text => new TextBlockElement(text) });
+
+        // Pseudo-localization accents the arg's tag name too ("bold" becomes "ƀöĺð"), so an
+        // unmasked arg would split into an unknown-tag group instead of staying one text run.
+        var content = Assert.IsType<TextBlockElement>(result).Content;
+        Assert.Contains("<\u0180\u00F6\u013A\u00F0>x</\u0180\u00F6\u013A\u00F0>", content);
+        Assert.DoesNotContain('\uFDD0', content);
+    }
+
+    [Fact]
+    public void RichMessage_NoArgs_WithTags_PatternTextIsUnchanged()
+    {
+        var provider = new InMemoryResourceProvider()
+            .Add("en-US", "Common", "Raw", "a\uFDD0b <bold>c\uFDD1</bold>");
+
+        var t = CreateAccessor("en-US", provider);
+        var result = t.RichMessage(new MessageKey("Common", "Raw"),
+            tags: new() { ["bold"] = text => new TextBlockElement(text) { FontSize = 20 } });
+
+        var group = Assert.IsType<GroupElement>(result);
+        Assert.Equal(2, group.Children.Length);
+        Assert.Equal("a\uFDD0b ", Assert.IsType<TextBlockElement>(group.Children[0]).Content);
+        Assert.Equal("c\uFDD1", Assert.IsType<TextBlockElement>(group.Children[1]).Content);
+    }
+
+    [Fact]
+    public void Message_And_RichMessage_StripBidiControlCharacters()
+    {
+        var provider = new InMemoryResourceProvider()
+            .Add("en-US", "Common", "Name", "\u202Aname: {name}\u202C");
+
+        var t = CreateAccessor("en-US", provider);
+        var key = new MessageKey("Common", "Name");
+        var args = new Dictionary<string, object> { ["name"] = "\u202Eabc\u2066d\u2069" };
+
+        Assert.Equal("name: abcd", t.Message(key, args));
+        Assert.Equal("name: abcd", Assert.IsType<TextBlockElement>(t.RichMessage(key, args)).Content);
+    }
+
     // ── Single tag wrapping entire string -> single element, not group ──
 
     [Fact]

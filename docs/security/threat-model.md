@@ -7,7 +7,7 @@
 | **Repository / commit** | `microsoft/microsoft-ui-reactor` @ `main` (`2335e75f` baseline) |
 | **Audience** | Microsoft internal security review, incoming contributors, downstream consumers performing their own threat models |
 | **Status** | Living document — update on architectural change, new trust boundary, or new external surface |
-| **Related** | [`SECURITY.md`](../../SECURITY.md) (vulnerability reporting), [`docs/specs/`](../specs/) (design specs) |
+| **Related** | [`SECURITY.md`](../../SECURITY.md) (vulnerability reporting), [Security guide](../guide/security.md) (customer-facing guidance), [`docs/specs/`](../specs/) (design specs) |
 
 ## 1. Purpose and scope
 
@@ -356,4 +356,5 @@ Microsoft's internal Security Assessment policy lists six trust-boundary trigger
 | 2026-10-02 | Copilot (for the WinUI DevTools effort) | §7.7: inspector diagnostics published on controls (`ReactorSource`); XAML source-info parity (gating, relative paths). |
 | 2026-11-19 | Copilot | §2, §7.5, §11, §12: `PathDataParser` removed; path markup goes to WinUI's native converter instead of `XamlReader`/Reactor parsing; its fuzz target is gone. |
 | 2026-12-14 | Copilot | §7.8: built-in render-error fallback and the DataGrid's default load-error placeholder show exception details only in Debug builds (`$(ReactorRenderErrorDetails)`) or under a debugger (issue #1291). |
+| 2026-12-14 | Copilot | §6.2, §7.2: I/O timeouts are 10–15 s; §7.2 cites members instead of line numbers. Header links the customer-facing [Security guide](../guide/security.md). |
 | 2026-12-15 | Copilot | §3, §4, §7.3, §10, §11, §12: GitHub releases carry only the OneBranch official build's signed files, attached by `tools/Publish-GitHubRelease.ps1` after it checks the run and every signature; GitHub Actions publishes nothing and uses no third-party action in `release.yml`; the VSIX is built and signed in OneBranch (issues #1865, #599). |
