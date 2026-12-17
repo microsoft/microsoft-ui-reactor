@@ -437,15 +437,16 @@ internal static class ScreenshotProbe
 
         private void Loop()
         {
-            using var ran = new ManualResetEventSlim(false);
             while (!_stop)
             {
-                ran.Reset();
+                // One completion per ping, nothing to dispose: a ping still queued when Stop()
+                // returns completes a source nobody waits on any more.
+                var ran = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 long start = Stopwatch.GetTimestamp();
-                if (!_dispatcher.TryEnqueue(DispatcherQueuePriority.High, () => ran.Set())) return;
+                if (!_dispatcher.TryEnqueue(DispatcherQueuePriority.High, () => ran.TrySetResult())) return;
                 // The UI thread is awaiting the capture, so a long wait here means the
                 // capture's PrintWindow was serviced on it.
-                while (!ran.Wait(5))
+                while (!ran.Task.Wait(5))
                 {
                     if (_stop) break;
                 }

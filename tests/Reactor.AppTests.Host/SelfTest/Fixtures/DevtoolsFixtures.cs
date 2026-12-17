@@ -771,12 +771,18 @@ internal static class DevtoolsFixtures
                 H.Skip("Devtools_ScreenshotWedged", "an earlier screenshot capture is still running");
                 return;
             }
-            // Not disposed: a held capture may still be inside Wait when the fixture ends.
-            var release = new ManualResetEventSlim(false);
+            // Disposed after the finally below has released and drained the held capture.
+            using var release = new ManualResetEventSlim(false);
             var outcomes = new global::System.Collections.Concurrent.ConcurrentQueue<string>();
             ScreenshotTrace.Sink = t => outcomes.Enqueue(t.Outcome);
             DevtoolsUiaTools.ScreenshotTimeoutMsForTests = 1500;
-            DevtoolsUiaTools.BeforeCaptureForTests = () => release.Wait(TimeSpan.FromSeconds(20));
+            // The held capture ends with an error once released, so no worker in this fixture
+            // reaches PrintWindow and a slow native capture can't make it flaky.
+            DevtoolsUiaTools.BeforeCaptureForTests = () =>
+            {
+                release.Wait(TimeSpan.FromSeconds(20));
+                throw new McpToolException("wedge fixture: held capture released");
+            };
             try
             {
                 var first = await mcp.CallAsync("screenshot", new CallArgs());
@@ -803,6 +809,8 @@ internal static class DevtoolsFixtures
                 DevtoolsUiaTools.BeforeCaptureForTests = null;
                 DevtoolsUiaTools.ScreenshotTimeoutMsForTests = DevtoolsUiaTools.ScreenshotTimeoutMs;
                 release.Set();
+                // Let the held worker leave release.Wait before the event is disposed.
+                await Task.Run(() => DevtoolsUiaTools.WaitForInflightCaptureForTests(TimeSpan.FromSeconds(5)));
                 ScreenshotTrace.Sink = null;
             }
 
