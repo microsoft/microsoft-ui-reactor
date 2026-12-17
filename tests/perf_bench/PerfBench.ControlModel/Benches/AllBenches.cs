@@ -1134,5 +1134,15 @@ public static class BenchCatalog
         new KX2_KeyedUnrelatedExit(),
         new KX3_KeyedLocalExit(),
         new KX4_KeyedEmptyMemo(),
+        new S01_ButtonTextMountUnmount(),
+        new S02_ButtonTextCallbackMountUnmount(),
+        new S03_ButtonTextChanged(),
+        new S04_ButtonTextSame(),
+        new S05_ButtonElementMountUnmount(),
+        new S06_ButtonElementChanged(),
+        new S07_ButtonTextElementSwap(),
+        new S08_GeneratedSlotChanged(),
+        new S09_GeneratedSlotToggle(),
+        new S10_GeneratedTextOrElementSlot(),
     };
 }
