@@ -106,16 +106,14 @@ internal static class ScreenshotProbe
         {
             var sw = Stopwatch.StartNew();
             List<Sample> collected;
-            byte[]? png = null;
+            byte[]? png;
             if (variant == "mcp")
                 (collected, png) = await RunMcpAsync(dispatcher, window, opts.Iterations);
             else
-                collected = await RunDirectAsync(dispatcher, hwnd, variant, opts.Iterations);
+                (collected, png) = await RunDirectAsync(dispatcher, hwnd, variant, opts.Iterations);
             samples.AddRange(collected);
-            // The mcp variant is judged on the image the tool returned, not a fresh capture.
-            var content = variant == "ui-noencode" || !collected.Any(s => s.Error is null) ? "n/a"
-                : variant == "mcp" ? (png is null ? "n/a" : DescribePng(png))
-                : await DescribeDirectCaptureAsync(hwnd, variant);
+            // Each variant is judged on an image it produced itself, not on a fresh capture.
+            var content = png is null ? "n/a" : DescribePng(png);
             Console.WriteLine($"# variant {variant}: {collected.Count} samples in {sw.ElapsedMilliseconds} ms, content {content}");
         }
 
@@ -196,9 +194,10 @@ internal static class ScreenshotProbe
         return (results, lastPng);
     }
 
-    private static async Task<List<Sample>> RunDirectAsync(DispatcherQueue dispatcher, IntPtr hwnd, string variant, int iterations)
+    private static async Task<(List<Sample> Samples, byte[]? LastPng)> RunDirectAsync(DispatcherQueue dispatcher, IntPtr hwnd, string variant, int iterations)
     {
         var results = new List<Sample>();
+        byte[]? lastPng = null;
         bool background = variant.StartsWith("bg-", StringComparison.Ordinal);
         uint flags = variant.EndsWith("flags0", StringComparison.Ordinal) ? 0u : ScreenshotCapture.PW_RENDERFULLCONTENT;
         bool encode = variant != "ui-noencode";
@@ -209,16 +208,18 @@ internal static class ScreenshotProbe
             double pingMax = double.NaN;
             try
             {
+                ScreenshotCapture.Capture capture;
                 if (background)
                 {
                     using var pinger = UiPinger.Start(dispatcher);
-                    await Task.Run(() => Timed(t, () => ScreenshotCapture.CaptureHwnd(hwnd, false, null, t, flags, encode)));
+                    capture = await Task.Run(() => Timed(t, onUiThread: false, () => ScreenshotCapture.CaptureHwnd(hwnd, false, null, t, flags, encode)));
                     pingMax = pinger.Stop();
                 }
                 else
                 {
-                    Timed(t, () => ScreenshotCapture.CaptureHwnd(hwnd, false, null, t, flags, encode));
+                    capture = Timed(t, onUiThread: true, () => ScreenshotCapture.CaptureHwnd(hwnd, false, null, t, flags, encode));
                 }
+                if (capture.Png.Length > 0) lastPng = capture.Png;
             }
             catch (Exception ex)
             {
@@ -229,14 +230,17 @@ internal static class ScreenshotProbe
             // Same pacing as the tool's throttle, and lets the UI thread render between captures.
             await Task.Delay(100);
         }
-        return results;
+        return (results, lastPng);
     }
 
-    private static void Timed(ScreenshotTimings t, Action capture)
+    /// <summary>Times the capture; only a UI-thread variant's time counts as UI-thread time.</summary>
+    private static ScreenshotCapture.Capture Timed(ScreenshotTimings t, bool onUiThread, Func<ScreenshotCapture.Capture> capture)
     {
         long start = Stopwatch.GetTimestamp();
-        capture();
-        t.TotalMs = t.UiMs = ScreenshotTimings.Ms(start, Stopwatch.GetTimestamp());
+        var result = capture();
+        t.TotalMs = ScreenshotTimings.Ms(start, Stopwatch.GetTimestamp());
+        if (onUiThread) t.UiMs = t.TotalMs;
+        return result;
     }
 
     /// <summary>
@@ -259,21 +263,6 @@ internal static class ScreenshotProbe
                 }
             }
             return $"{100.0 * differing / total:0}% non-uniform ({bmp.Width}x{bmp.Height})";
-        }
-        catch (Exception ex)
-        {
-            return $"check failed: {ex.GetType().Name}";
-        }
-    }
-
-    /// <summary>One more capture with the variant's flags, on a worker so the check itself never blocks the UI thread.</summary>
-    private static async Task<string> DescribeDirectCaptureAsync(IntPtr hwnd, string variant)
-    {
-        try
-        {
-            uint flags = variant.EndsWith("flags0", StringComparison.Ordinal) ? 0u : ScreenshotCapture.PW_RENDERFULLCONTENT;
-            var capture = await Task.Run(() => ScreenshotCapture.CaptureHwnd(hwnd, false, null, null, flags));
-            return DescribePng(capture.Png);
         }
         catch (Exception ex)
         {
