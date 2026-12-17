@@ -436,13 +436,15 @@ internal static class DevtoolsUiaTools
     private static readonly Lock s_screenshotGate = new();
 
     /// <summary>
-    /// Bound on each half of a capture: the UI-thread part (window, selector, layout) and the
-    /// worker-thread part (PrintWindow, crop, PNG encode). Issue #1769:
-    /// <c>PrintWindow(PW_RENDERFULLCONTENT)</c> has taken seconds on a CPU-saturated machine. It
-    /// used to run on the UI thread and froze the app for that long, so it now runs on a worker
-    /// and this bound only frees the HTTP worker from a wedged capture.
+    /// Bound on a whole screenshot request, shared by its waits: an earlier capture still
+    /// running, the UI-thread part (window, selector, layout) and the worker-thread part
+    /// (PrintWindow, crop, PNG encode). Issue #1769: <c>PrintWindow(PW_RENDERFULLCONTENT)</c> has
+    /// taken seconds on a CPU-saturated machine. It used to run on the UI thread and froze the
+    /// app for that long, so it now runs on a worker and this bound only frees the HTTP worker
+    /// from a wedged capture. Clients wait longer than this, so a slow capture reaches them as
+    /// a tool error rather than a dropped request (#1770).
     /// </summary>
-    internal const int ScreenshotStageTimeoutMs = 10_000;
+    internal const int ScreenshotTimeoutMs = 10_000;
 
     /// <summary>The last worker-thread capture; one still running blocks the next. Guarded by <see cref="s_screenshotGate"/>.</summary>
     private static Task? s_inflightCapture;
@@ -479,11 +481,12 @@ internal static class DevtoolsUiaTools
                         if (sleep > 0) Thread.Sleep(sleep);
                     }
                     string? outcome = null;
+                    var deadline = new ScreenshotDeadline(ScreenshotTimeoutMs);
                     try
                     {
                         // A capture that outlived its request still owns PrintWindow and its
                         // bitmaps; don't start a second one beside it.
-                        if (s_inflightCapture is { IsCompleted: false } previous && !WaitQuietly(previous, ScreenshotStageTimeoutMs))
+                        if (s_inflightCapture is { IsCompleted: false } previous && !WaitQuietly(previous, deadline.RemainingMs))
                         {
                             outcome = "busy";
                             throw new McpToolException("A previous screenshot capture is still running.");
@@ -498,7 +501,7 @@ internal static class DevtoolsUiaTools
                         ScreenshotTarget target;
                         try
                         {
-                            target = server.OnDispatcher(() => PrepareScreenshot(@params, resolver, windows, trace), timeoutMs: ScreenshotStageTimeoutMs);
+                            target = server.OnDispatcher(() => PrepareScreenshot(@params, resolver, windows, trace), timeoutMs: Math.Max(1, deadline.RemainingMs));
                         }
                         catch (McpToolException) when (trace is not null && double.IsNaN(trace.UiMs))
                         {
@@ -516,7 +519,7 @@ internal static class DevtoolsUiaTools
                             return new ScreenshotResult(png, new ScreenshotBounds(c.X, c.Y, c.Width, c.Height));
                         });
                         s_inflightCapture = capture;
-                        if (!WaitQuietly(capture, ScreenshotStageTimeoutMs))
+                        if (!WaitQuietly(capture, deadline.RemainingMs))
                         {
                             outcome = "timeout:capture";
                             throw new McpToolException("Screenshot capture timed out.");
@@ -548,6 +551,15 @@ internal static class DevtoolsUiaTools
     /// <summary>Waits for <paramref name="task"/> without throwing its fault; false on timeout.</summary>
     private static bool WaitQuietly(Task task, int timeoutMs) =>
         ((IAsyncResult)task).AsyncWaitHandle.WaitOne(timeoutMs);
+
+    private readonly struct ScreenshotDeadline(int budgetMs)
+    {
+        private readonly long _end = global::System.Diagnostics.Stopwatch.GetTimestamp()
+            + budgetMs * global::System.Diagnostics.Stopwatch.Frequency / 1000;
+
+        public int RemainingMs => (int)Math.Max(0,
+            (_end - global::System.Diagnostics.Stopwatch.GetTimestamp()) * 1000 / global::System.Diagnostics.Stopwatch.Frequency);
+    }
 
     /// <summary>
     /// The UI-thread half of a capture: resolves the window and the selector's crop rect, runs
