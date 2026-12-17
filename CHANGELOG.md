@@ -28,6 +28,16 @@ Conventions for contributors:
 
 ### Added
 
+- **`ControlDescriptor.ElementSlot(ElementSlotOptions)` — one runtime primitive for owned
+  text-or-element slots (spec 058, issue #1801).** The options say where a slot's values are
+  (`GetChild` or `GetIcon`, `GetText`, `GetProperty`, `Read`, `Write`); Reactor mounts the child,
+  reconciles it in place, tears it down, and gives back the local value it wrote over. The
+  `[WrapElementSlot]` generator, inferred slots and the built-in button family's `Content` all use
+  it, so generated wrappers now emit one call instead of a state machine, and a fix to slot
+  behavior reaches a compiled wrapper library with the next Reactor update rather than its next
+  rebuild. `ElementSlotOptions` only grows through optional init properties, and
+  `GeneratedCodeContractTests` freezes every Reactor member generated code binds to.
+
 - `RenderContext.UseAnimatedValue(target, AnimatedValueOptions? options)` (also on `Component`)
   returns a `double` that eases toward `target` once per rendered frame, re-rendering until it
   lands, so layout properties the compositor can't animate (`Width`, `Height`, a `FitParent`
@@ -259,6 +269,14 @@ Conventions for contributors:
   [threat model](docs/security/threat-model.md) link to it (PR #1880).
 
 ### Changed
+
+- **Button-family `Content` follows the element-slot rules (spec 058, issue #1801).** On
+  `Button`, `HyperlinkButton`, `RepeatButton`, `ToggleButton`, `DropDownButton`, `SplitButton`,
+  `ToggleSplitButton`, `CheckBox` and `RadioButton`:
+  - A `.Set(c => c.Content = ...)` setter now wins over a declared `ContentElement`, as it already
+    did over the label. The declared child stays mounted, is updated in place and is torn down once.
+  - Dropping the label or element gives `Content` back the way the slot found it: cleared (so a
+    style value shows) instead of a local `null`.
 
 - **`DataGrid` always pages through `UseDataSource` / `UseInfiniteResource` (spec 020 §11.3,
   issue #1819).** The hook path that `ReactorFeatureFlags.UseHookBasedPaging` turned on is now the

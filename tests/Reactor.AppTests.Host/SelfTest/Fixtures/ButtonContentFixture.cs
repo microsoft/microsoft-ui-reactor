@@ -105,6 +105,7 @@ internal static class ButtonContentFixture
                 Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.Enabled = mapped;
             }
             await CheckUncaptionedControls();
+            await CheckNoLocalSlotValueAtMount();
             foreach (var scenario in Scenarios)
             {
                 await CheckSetterContent(scenario);
@@ -251,6 +252,34 @@ internal static class ButtonContentFixture
 
         private static bool IsIntact(WinUI.StackPanel panel)
             => panel.Children.Count == 1 && (panel.Children[0] as WinUI.TextBlock)?.Text == "native";
+
+        // ElementSlot skips snapshotting a built-in WinUI control's slot property at mount, because
+        // it holds nothing to give back there: a new control sets no local value, and the pool
+        // replaces whatever a reused one held with its own null (issue #1801). Pin both, so a WinUI
+        // or pool change can't silently break restores.
+        private async Task CheckNoLocalSlotValueAtMount()
+        {
+            static bool Unset(DependencyObject d, DependencyProperty p) => d.ReadLocalValue(p) == DependencyProperty.UnsetValue;
+            var content = WinUI.ContentControl.ContentProperty;
+            H.Check("BuiltInSlots_NewControlsHaveNoLocalContent",
+                Unset(new WinUI.Button(), content) && Unset(new WinUI.HyperlinkButton(), content)
+                && Unset(new Microsoft.UI.Xaml.Controls.Primitives.RepeatButton(), content)
+                && Unset(new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton(), content)
+                && Unset(new WinUI.DropDownButton(), content) && Unset(new WinUI.SplitButton(), content)
+                && Unset(new WinUI.ToggleSplitButton(), content) && Unset(new WinUI.CheckBox(), content)
+                && Unset(new WinUI.RadioButton(), content));
+            var tabView = new WinUI.TabView();
+            H.Check("BuiltInSlots_NewTabViewHasNoLocalHeaderOrFooter",
+                Unset(tabView, WinUI.TabView.TabStripHeaderProperty) && Unset(tabView, WinUI.TabView.TabStripFooterProperty));
+
+            var reconciler = new Reconciler();
+            var pooled = (WinUI.Button)reconciler.Mount(Button(TextBlock("pooled")).Set(b => b.Content = "set"), Noop)!;
+            H.SetContent(pooled);
+            await Harness.Render();
+            H.SetContent(null);
+            reconciler.UnmountAndPool(pooled);
+            H.Check("BuiltInSlots_PooledButtonContentIsReset", pooled.ReadLocalValue(content) is null);
+        }
 
         private async Task CheckUncaptionedControls()
         {
@@ -399,6 +428,9 @@ internal static class ButtonContentFixture
             H.Check($"{scenario.Name}_SetterTransitionCleanupOnce", counters.Cleanups == 1);
         }
 
+        // Setters run after the content slot, so a setter that writes Content wins over a declared
+        // element (issue #1801). The declared child stays mounted and owned: it is updated in place,
+        // not remounted, and torn down exactly once.
         private async Task CheckDeclaredContentWithSetter(Scenario scenario)
         {
             var reconciler = new Reconciler();
@@ -411,21 +443,15 @@ internal static class ButtonContentFixture
             try
             {
                 await Harness.Render();
-                var original = control.Content;
-                var draft = FindDraft();
-                H.Check($"{scenario.Name}_DeclaredContentWinsSetterOnMount", !ReferenceEquals(original, icon)
-                    && FindLabel()?.Text == "declared" && draft is not null && counters.Mounts == 1);
-                if (draft is null) return;
-                draft.Text = "kept draft";
-                await Harness.Render();
+                H.Check($"{scenario.Name}_SetterWinsOverDeclaredContentOnMount", ReferenceEquals(control.Content, icon)
+                    && FindDraft() is null && counters.Mounts == 1 && counters.Cleanups == 0);
                 var next = WithNativeContent(
                     scenario.Create(Component<ContentProbe, ProbeProps>(new("updated", counters)), Noop), icon);
                 reconciler.Reconcile(current, next, control, Noop);
                 current = next;
                 await Harness.Render();
-                H.Check($"{scenario.Name}_DeclaredContentRetainedDespiteSetter", ReferenceEquals(control.Content, original)
-                    && ReferenceEquals(FindDraft(), draft) && draft.Text == "kept draft"
-                    && FindLabel()?.Text == "updated" && counters.Mounts == 1 && counters.Cleanups == 0);
+                H.Check($"{scenario.Name}_SetterWinsOverDeclaredContentOnUpdate", ReferenceEquals(control.Content, icon)
+                    && counters.Mounts == 1 && counters.Cleanups == 0);
             }
             finally
             {

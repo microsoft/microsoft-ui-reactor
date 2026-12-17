@@ -169,6 +169,32 @@ public ControlDescriptor<TElement, TControl> Controlled<TValue, TArgs>(Func<TEle
 | `readBack` | `Func<TControl, TValue>` |  |  |
 | `comparer` | `IEqualityComparer<TValue>?` | `null` |  |
 
+### `ElementSlot`
+
+Adds an owned element slot: a control property that shows a Reactor child element, optionally falling back to a string when no element is declared. The slot mounts, reconciles and tears down its child, and releases only values it wrote. See [`ElementSlotOptions<TElement, TControl>`](ElementSlotOptions.md) for the rules.
+
+```csharp
+descriptor.ElementSlot(new ElementSlotOptions<MyElement, MyControl>
+{
+    GetChild    = static e => e.HeaderContent,
+    GetText     = static e => e.Header,
+    GetProperty = static () => MyControl.HeaderProperty,
+    Write       = static (c, v) => c.Header = v,
+});
+```
+
+The `[WrapElementSlot]` generator emits this call. Each entry costs the control at most one attached property, holding the slot's own child.
+
+```csharp
+public ControlDescriptor<TElement, TControl> ElementSlot(ElementSlotOptions<TElement, TControl> options)
+```
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [`ElementSlotOptions<TElement, TControl>`](ElementSlotOptions.md) |  |
+
 ### `HandCodedControlled`
 
 §14 Phase 3 (3.0.1) — escape-hatch builder for controlled (two-way) props on a control that needs a hand-authored trampoline against a user-supplied per-control event payload (`TPayload`). Required for multi-event controls (e.g. `TextBox.Text` alongside `SelectionChanged`) where the single-event fast-path `DescriptorControlledPayload` would collide if two controlled entries shared the same closed generic.

@@ -482,6 +482,27 @@ public sealed class ControlDescriptor<TElement, TControl>
         return this;
     }
 
+    /// <summary>Adds an owned element slot: a control property that shows a Reactor child element,
+    /// optionally falling back to a string when no element is declared. The slot mounts, reconciles
+    /// and tears down its child, and releases only values it wrote. See
+    /// <see cref="ElementSlotOptions{TElement,TControl}"/> for the rules.
+    /// <code>
+    /// descriptor.ElementSlot(new ElementSlotOptions&lt;MyElement, MyControl&gt;
+    /// {
+    ///     GetChild    = static e =&gt; e.HeaderContent,
+    ///     GetText     = static e =&gt; e.Header,
+    ///     GetProperty = static () =&gt; MyControl.HeaderProperty,
+    ///     Write       = static (c, v) =&gt; c.Header = v,
+    /// });
+    /// </code>
+    /// <para>The <c>[WrapElementSlot]</c> generator emits this call. Each entry costs the control
+    /// at most one attached property, holding the slot's own child.</para></summary>
+    public ControlDescriptor<TElement, TControl> ElementSlot(ElementSlotOptions<TElement, TControl> options)
+    {
+        _properties.Add(new ElementSlotPropEntry<TElement, TControl>(options));
+        return this;
+    }
+
     /// <summary>§14 Phase 3-final — engine-bridged one-way property. Same
     /// diff-and-write contract as <see cref="OneWayConditional{TValue}"/>,
     /// but the set lambda receives the <see cref="Reconciler"/> and the
