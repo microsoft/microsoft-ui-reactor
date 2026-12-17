@@ -448,12 +448,16 @@ internal static class DevtoolsUiaTools
                     ("includeChrome", Schema.Bool("Include the non-client titlebar frame (default false).")))),
             @params =>
             {
+                var trace = ScreenshotTrace.Enabled ? new ScreenshotTimings() : null;
+                if (trace is not null) trace.RequestStart = global::System.Diagnostics.Stopwatch.GetTimestamp();
+
                 // SECURITY (TASK-015): serialize captures and enforce a 100ms
                 // min interval. The lock also prevents two captures from
                 // racing each other's GDI Bitmap allocations.
                 lock (s_screenshotGate)
                 {
                     var nowTicks = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                    if (trace is not null) trace.GateWaitMs = ScreenshotTimings.Ms(trace.RequestStart, nowTicks);
                     var elapsedMs = (nowTicks - s_lastScreenshotTicks) * 1000.0 / global::System.Diagnostics.Stopwatch.Frequency;
                     if (s_lastScreenshotTicks != 0 && elapsedMs < ScreenshotMinIntervalMs)
                     {
@@ -462,7 +466,24 @@ internal static class DevtoolsUiaTools
                     }
                     try
                     {
-                        return server.OnDispatcher(() => CaptureScreenshot(@params, resolver, windows), timeoutMs: 10_000);
+                        if (trace is not null)
+                        {
+                            trace.EnqueuedAt = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                            trace.ThrottleMs = ScreenshotTimings.Ms(nowTicks, trace.EnqueuedAt);
+                        }
+                        return server.OnDispatcher(() => CaptureScreenshot(@params, resolver, windows, trace), timeoutMs: 10_000);
+                    }
+                    catch (McpToolException) when (trace is not null && double.IsNaN(trace.UiMs))
+                    {
+                        // The dispatcher wait gave up before the callback finished. Report now;
+                        // the callback reports again as `late` if it ever completes.
+                        trace.TimedOut = true;
+                        trace.TotalMs = ScreenshotTimings.Ms(trace.RequestStart, global::System.Diagnostics.Stopwatch.GetTimestamp());
+                        var outcome = trace.Outcome;
+                        trace.Outcome = "timeout";
+                        ScreenshotTrace.Report(trace);
+                        trace.Outcome = outcome;
+                        throw;
                     }
                     finally
                     {
@@ -472,7 +493,38 @@ internal static class DevtoolsUiaTools
             });
     }
 
-    private static object CaptureScreenshot(JsonElement? @params, SelectorResolver resolver, WindowRegistry windows)
+    private static object CaptureScreenshot(JsonElement? @params, SelectorResolver resolver, WindowRegistry windows, ScreenshotTimings? trace = null)
+    {
+        long uiStart = global::System.Diagnostics.Stopwatch.GetTimestamp();
+        if (trace is not null)
+        {
+            trace.UiStarted = true;
+            trace.QueueMs = ScreenshotTimings.Ms(trace.EnqueuedAt, uiStart);
+        }
+        string outcome = "ok";
+        try
+        {
+            return CaptureScreenshotCore(@params, resolver, windows, trace, uiStart);
+        }
+        catch (Exception ex)
+        {
+            outcome = "error:" + ex.GetType().Name;
+            throw;
+        }
+        finally
+        {
+            if (trace is not null)
+            {
+                long end = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                trace.UiMs = ScreenshotTimings.Ms(uiStart, end);
+                trace.TotalMs = ScreenshotTimings.Ms(trace.RequestStart, end);
+                trace.Outcome = trace.TimedOut ? "late" : outcome;
+                ScreenshotTrace.Report(trace);
+            }
+        }
+    }
+
+    private static object CaptureScreenshotCore(JsonElement? @params, SelectorResolver resolver, WindowRegistry windows, ScreenshotTimings? trace, long stage)
     {
         var selector = DevtoolsTools.ReadString(@params, "selector");
         var windowId = DevtoolsTools.ReadString(@params, "window");
@@ -493,6 +545,7 @@ internal static class DevtoolsUiaTools
                 crop = (origin.X, origin.Y, fe.ActualWidth, fe.ActualHeight);
             }
         }
+        if (trace is not null) trace.ResolveMs = Lap(ref stage);
 
         if (waitIdle)
         {
@@ -500,11 +553,23 @@ internal static class DevtoolsUiaTools
             // to run before we capture.
             if (w.Content is FrameworkElement rootFe) rootFe.UpdateLayout();
         }
+        if (trace is not null) trace.LayoutMs = Lap(ref stage);
 
-        var capture = ScreenshotCapture.CaptureWindow(w, includeChrome, crop);
+        var capture = ScreenshotCapture.CaptureWindow(w, includeChrome, crop, trace);
+        stage = global::System.Diagnostics.Stopwatch.GetTimestamp();
+        var png = Convert.ToBase64String(capture.Png);
+        if (trace is not null) trace.Base64Ms = Lap(ref stage);
         return new ScreenshotResult(
-            Convert.ToBase64String(capture.Png),
+            png,
             new ScreenshotBounds(capture.X, capture.Y, capture.Width, capture.Height));
+
+        static double Lap(ref long s)
+        {
+            long now = global::System.Diagnostics.Stopwatch.GetTimestamp();
+            double ms = ScreenshotTimings.Ms(s, now);
+            s = now;
+            return ms;
+        }
     }
 
     // -- tree --------------------------------------------------------------------

@@ -65,6 +65,12 @@ if (args.Contains(ThemeRefProbe.Flag))
     Environment.Exit(ThemeRefProbe.Run(args));
 }
 
+if (args.Contains(Microsoft.UI.Reactor.AppTests.Host.DevtoolsStress.ScreenshotProbe.Flag))
+{
+    // Issue #1769 — where the devtools screenshot tool spends its time; see ScreenshotProbe.
+    Environment.Exit(Microsoft.UI.Reactor.AppTests.Host.DevtoolsStress.ScreenshotProbe.Run(args));
+}
+
 if (args.Contains("--self-test"))
 {
     var filterIdx = Array.IndexOf(args, "--filter");

@@ -15,9 +15,26 @@ internal static class ScreenshotCapture
 {
     public readonly record struct Capture(byte[] Png, int X, int Y, int Width, int Height);
 
-    public static Capture CaptureWindow(Window window, bool includeChrome, (double x, double y, double w, double h)? crop = null)
+    internal const uint PW_RENDERFULLCONTENT = 0x00000002;
+
+    public static Capture CaptureWindow(Window window, bool includeChrome, (double x, double y, double w, double h)? crop = null, ScreenshotTimings? timings = null)
+        => CaptureHwnd(WinRT.Interop.WindowNative.GetWindowHandle(window), includeChrome, crop, timings);
+
+    /// <summary>
+    /// Captures <paramref name="hwnd"/>. <paramref name="printFlags"/> and <paramref name="encode"/>
+    /// exist for the <c>--screenshot-probe</c> experiments (issue #1769); the tool always passes
+    /// <see cref="PW_RENDERFULLCONTENT"/> and encodes. With <paramref name="encode"/> false the
+    /// returned <see cref="Capture.Png"/> is empty.
+    /// </summary>
+    internal static Capture CaptureHwnd(
+        IntPtr hwnd,
+        bool includeChrome,
+        (double x, double y, double w, double h)? crop,
+        ScreenshotTimings? timings,
+        uint printFlags = PW_RENDERFULLCONTENT,
+        bool encode = true)
     {
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+        long stage = global::System.Diagnostics.Stopwatch.GetTimestamp();
 
         if (!GetClientRect(hwnd, out var clientRect))
             throw new InvalidOperationException("GetClientRect failed on window.");
@@ -36,11 +53,19 @@ internal static class ScreenshotCapture
         if (windowWidth <= 0 || windowHeight <= 0 || clientWidth <= 0 || clientHeight <= 0)
             throw new InvalidOperationException("Window has zero-size bounds.");
 
+        if (timings is not null) timings.RectsMs = Lap(ref stage);
+
         using var windowBmp = new Bitmap(windowWidth, windowHeight, PixelFormat.Format32bppArgb);
         using (var g = global::System.Drawing.Graphics.FromImage(windowBmp))
         {
             IntPtr hdc = g.GetHdc();
-            PrintWindow(hwnd, hdc, PW_RENDERFULLCONTENT);
+            if (timings is not null) timings.BitmapMs = Lap(ref stage);
+            bool printed = PrintWindow(hwnd, hdc, printFlags);
+            if (timings is not null)
+            {
+                timings.PrintWindowMs = Lap(ref stage);
+                timings.PrintWindowOk = printed;
+            }
             g.ReleaseHdc(hdc);
         }
 
@@ -82,15 +107,32 @@ internal static class ScreenshotCapture
                 new Rectangle(srcX, srcY, srcW, srcH),
                 GraphicsUnit.Pixel);
         }
+        if (timings is not null)
+        {
+            timings.CropMs = Lap(ref stage);
+            timings.Width = srcW;
+            timings.Height = srcH;
+        }
+
+        if (!encode)
+            return new Capture(Array.Empty<byte>(), srcX, srcY, srcW, srcH);
 
         using var ms = new MemoryStream();
         outBmp.Save(ms, ImageFormat.Png);
-        return new Capture(ms.ToArray(), srcX, srcY, srcW, srcH);
+        var png = ms.ToArray();
+        if (timings is not null) timings.EncodeMs = Lap(ref stage);
+        return new Capture(png, srcX, srcY, srcW, srcH);
+    }
+
+    private static double Lap(ref long stage)
+    {
+        long now = global::System.Diagnostics.Stopwatch.GetTimestamp();
+        double ms = (now - stage) * 1000.0 / global::System.Diagnostics.Stopwatch.Frequency;
+        stage = now;
+        return ms;
     }
 
     // -- Win32 interop -----------------------------------------------------------
-
-    private const uint PW_RENDERFULLCONTENT = 0x00000002;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }

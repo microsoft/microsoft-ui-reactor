@@ -158,6 +158,8 @@ internal static class SelfTestRunner
     private sealed record FixtureProgress(string Name, long StartTimestamp, TimeSpan HangThreshold);
     private static FixtureProgress? _currentFixture;
 
+    internal static string? CurrentFixtureName => Volatile.Read(ref _currentFixture)?.Name;
+
     // Minimum slack between a fixture's own timeout and the watchdog.
     // The watchdog's job is to FailFast (dumpable) when the fixture's own
     // timeout couldn't fire because the dispatcher itself is stuck —
@@ -468,6 +470,7 @@ internal static class SelfTestRunner
                     Console.WriteLine($"1..{fixtures.Length}");
                     if (Shard is { } runShard)
                         Console.WriteLine($"{SelfTestShard.Marker}{runShard}: {shardFixtures.Length} of {tierFixtures.Length} fixtures");
+                    UiStallMonitor.StartIfEnabled(dispatcher, () => CurrentFixtureName);
 
                     // Suite clock. The whole run shares one process budget in the
                     // MSTest wrapper (SelfTestBatch.SelfTestTimeoutMs), and when it
