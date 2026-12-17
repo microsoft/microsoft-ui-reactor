@@ -107,10 +107,9 @@ internal static class ScreenshotProbe
             var sw = Stopwatch.StartNew();
             List<Sample> collected;
             byte[]? png;
-            if (variant == "mcp")
-                (collected, png) = await RunMcpAsync(dispatcher, window, opts.Iterations);
-            else
-                (collected, png) = await RunDirectAsync(dispatcher, hwnd, variant, opts.Iterations);
+            (collected, png) = variant == "mcp"
+                ? await RunMcpAsync(dispatcher, window, opts.Iterations)
+                : await RunDirectAsync(dispatcher, hwnd, variant, opts.Iterations);
             samples.AddRange(collected);
             // Each variant is judged on an image it produced itself, not on a fresh capture.
             var content = png is null ? "n/a" : DescribePng(png);
@@ -429,17 +428,20 @@ internal static class ScreenshotProbe
             while (!_stop)
             {
                 // One completion per ping, nothing to dispose: a ping still queued when Stop()
-                // returns completes a source nobody waits on any more.
-                var ran = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                // returns completes a source nobody waits on any more. The callback stamps the
+                // time it ran on the UI thread, so a slow wake-up of this thread (e.g. under
+                // --cpu-burn) doesn't count as UI time.
+                var ran = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
                 long start = Stopwatch.GetTimestamp();
-                if (!_dispatcher.TryEnqueue(DispatcherQueuePriority.High, () => ran.TrySetResult())) return;
+                if (!_dispatcher.TryEnqueue(DispatcherQueuePriority.High, () => ran.TrySetResult(Stopwatch.GetTimestamp()))) return;
                 // The UI thread is awaiting the capture, so a long wait here means the
                 // capture's PrintWindow was serviced on it.
                 while (!ran.Task.Wait(5))
                 {
                     if (_stop) break;
                 }
-                var ms = ScreenshotTimings.Ms(start, Stopwatch.GetTimestamp());
+                var end = ran.Task.IsCompletedSuccessfully ? ran.Task.Result : Stopwatch.GetTimestamp();
+                var ms = ScreenshotTimings.Ms(start, end);
                 if (ms > _maxMs) _maxMs = ms;
                 Thread.Sleep(5);
             }

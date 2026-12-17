@@ -40,15 +40,22 @@ internal static class UiStallMonitor
     private static void Loop(DispatcherQueue dispatcher, Func<string?> currentFixture, int thresholdMs, TextWriter output)
     {
         using var ran = new ManualResetEventSlim(false);
+        long ranAt = 0;
         while (true)
         {
             ran.Reset();
             var fixture = currentFixture();
             var start = Stopwatch.GetTimestamp();
-            if (!dispatcher.TryEnqueue(DispatcherQueuePriority.Normal, () => ran.Set()))
+            // The callback stamps when it ran on the UI thread, so a slow wake-up of this
+            // monitor thread on a busy machine isn't reported as a UI stall.
+            if (!dispatcher.TryEnqueue(DispatcherQueuePriority.Normal, () =>
+                {
+                    Volatile.Write(ref ranAt, Stopwatch.GetTimestamp());
+                    ran.Set();
+                }))
                 return;
             ran.Wait();
-            var ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            var ms = Stopwatch.GetElapsedTime(start, Volatile.Read(ref ranAt)).TotalMilliseconds;
             if (ms >= thresholdMs)
             {
                 var after = currentFixture();
