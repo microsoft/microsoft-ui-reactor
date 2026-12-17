@@ -30,7 +30,7 @@ Conventions for contributors:
 
 - **`ControlDescriptor.ElementSlot(ElementSlotOptions)` — one runtime primitive for owned
   text-or-element slots (spec 058, issue #1801).** The options say where a slot's values are
-  (`GetChild` or `GetIcon`, `GetText`, `GetProperty`, `Read`, `Write`); Reactor mounts the child,
+  (`GetChild`, `GetIcon` for an icon slot, `GetText`, `GetProperty`, `Read`, `Write`); Reactor mounts the child,
   reconciles it in place, tears it down, and gives back the local value it wrote over. The
   `[WrapElementSlot]` generator, inferred slots and the built-in button family's `Content` all use
   it, so generated wrappers now emit one call instead of a state machine, and a fix to slot

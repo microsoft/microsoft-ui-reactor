@@ -430,7 +430,7 @@ hatches a hand-coded handler would otherwise need:
 | `.Imperative(mount, update)` | Property-level escape hatch — the lambdas receive `(control, element)` and `(control, oldEl, newEl)` so an entry can express a diff the standard builders cannot. |
 | `.ImperativeBridged(mount, update)` | Same shape with `MountContext` / `UpdateContext` available, for bindings without owned child lifetime. |
 | `.ImperativeBridged(mount, update, unmount)` | Adds property-owned teardown with an `UnmountContext`; unmount a secondary Element slot while parented, then detach it. Runs before descriptor `OnUnmount` and roots per-control ReactorState. The two-callback overload remains available for bindings without owned child lifetime. |
-| `.ElementSlot(options)` | An owned element slot: a control property that shows a child element, optionally falling back to a string (`ElementSlotOptions`: `GetChild` or `GetIcon`, `GetText`, `GetProperty`, `Read`, `Write`). Reactor mounts, reconciles and tears the child down. `[WrapElementSlot]`, inferred slots and the button family's `Content` all use it. |
+| `.ElementSlot(options)` | An owned element slot: a control property that shows a child element, optionally falling back to a string (`ElementSlotOptions`: `GetChild`, `GetIcon` for an icon slot, `GetText`, `GetProperty`, `Read`, `Write`). Reactor mounts, reconciles and tears the child down. `[WrapElementSlot]`, inferred slots and the button family's `Content` all use it. |
 
 Property-owned `unmount` callbacks run before the descriptor's `OnUnmount`,
 independently of that callback. Unmount an owned slot with
