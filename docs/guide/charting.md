@@ -247,13 +247,18 @@ FitParent wrapper.
 > compiles, but it resolves to the generic layout `.Margin` on the wrapper
 > `Element` — the outer margin changes and the axis margins silently revert to
 > their defaults. Write `LineChart(...).Margin(60, 20, 20, 40).FitParent()`.
+> The [`REACTOR_CHART_001`](analyzers.md#reactor_chart_001) analyzer flags the
+> misplaced call and its code fix moves it before `.FitParent()`.
 
 The parent must give the chart a finite size on both
 axes — a FitParent chart as a plain `VStack` child (even inside a
 `ScrollView`) gets no height and renders nothing, while one placed
 directly inside a `ScrollView` fills the viewport (see
 [layout](layout.md#fitparent-size-baked-content) for the rule, the
-debounce options, and when `Viewbox` is the cheaper choice). Sharing one
+debounce options, and when `Viewbox` is the cheaper choice). The
+[`REACTOR_LAYOUT_001`](analyzers.md#reactor_layout_001) analyzer flags a
+FitParent chart passed directly to a `VStack` or `HStack` with no size on that
+axis. Sharing one
 builder instance between two FitParents is unsupported. Any `.Width` or
 `.Height` you set on the builder is replaced by the slot's size; to fix one
 axis, size the returned element instead, as in `.FitParent().Height(300)`.
@@ -262,10 +267,11 @@ axis, size the returned element instead, as in `.FitParent().Height(300)`.
 
 - The resize re-centre — free nodes shifted by half the size change, the
   same simulation kept — applies only to a **stable builder**: one hoisted
-  to a field or held in `UseMemo`. Each resize commit re-renders the
+  to a field or held in `UseMemo`. By default a resize commit re-renders the
   components and `Memo`s around the FitParent, so a `ForceGraph(nodes,
   links)` built inline there, even inside a `Memo`, is created anew and
-  re-seeds its simulation centred at the new size.
+  re-seeds its simulation centred at the new size. Even with `ScopedResize`
+  enabled, an ordinary page render can recreate an inline builder.
 - The `ForceNode` list you pass to `ForceGraph(nodes, links)` is
   caller-owned and is **mutated in place** by the simulation and by the
   re-centre. Nodes with `Fx`/`Fy` set keep their absolute position on the

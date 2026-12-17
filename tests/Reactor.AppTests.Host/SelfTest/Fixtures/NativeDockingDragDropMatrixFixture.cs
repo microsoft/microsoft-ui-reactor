@@ -1181,7 +1181,8 @@ internal static class NativeDockingDragDropMatrixFixtures
             model.Dock(a, general, DockTarget.SplitBottom);
             await Harness.Render();
 
-            H.Check("M23_PaneStillVisible", H.FindText("body-a") is not null);
+            H.Check("M23_PaneStillVisible",
+                await Harness.WaitFor(() => H.FindText("body-a") is not null));
             H.Check("M23_NoEmptyDocumentAreaInModel",
                 model.Root is not null && !HasEmptyDocumentArea(model.Root));
         }
@@ -1219,7 +1220,8 @@ internal static class NativeDockingDragDropMatrixFixtures
             model.Dock(MakePane("fresh", "body-fresh"), DockTarget.SplitRight);
             await Harness.Render();
 
-            H.Check("M24_NewPaneVisible", H.FindText("body-fresh") is not null);
+            H.Check("M24_NewPaneVisible",
+                await Harness.WaitFor(() => H.FindText("body-fresh") is not null));
             H.Check("M24_NoEmptyDocumentAreaInModel",
                 model.Root is not null && !HasEmptyDocumentArea(model.Root));
         }
@@ -1266,7 +1268,11 @@ internal static class NativeDockingDragDropMatrixFixtures
             Simulate(H, torn, new DockManager(), DockTarget.SplitRight);
             await Harness.Render();
 
-            H.Check("M22_DroppedPaneVisible", H.FindText("body-torn") is not null);
+            // WinUI's TabView fills its content presenter from its Loaded
+            // handler, which can land after Render()'s last layout pass, so the
+            // new group's body may need one more pass to appear (#1882).
+            H.Check("M22_DroppedPaneVisible",
+                await Harness.WaitFor(() => H.FindText("body-torn") is not null));
             H.Check("M22_DropReportedLayout", live is not null);
             H.Check("M22_NoEmptyDocumentAreaAfterDrop",
                 live is not null && !HasEmptyDocumentArea(live));

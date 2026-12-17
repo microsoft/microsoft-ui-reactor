@@ -98,7 +98,8 @@ internal static class NativeDockingRoleAwareFixtures
                 layout = DockLayoutOps.InsertPaneAtTarget(layout, Doc($"d{i}"), DockTarget.Center, out _);
                 host.Mount(_ => new DockManager { Layout = layout });
                 await Harness.Render();
-                H.Check($"RoleAware_OpenDoc{i}_BodyVisible", H.FindText($"body:d{i}") is not null);
+                H.Check($"RoleAware_OpenDoc{i}_BodyVisible",
+                    await Harness.WaitFor(() => H.FindText($"body:d{i}") is not null));
             }
 
             // All 5 docs must be in a single DocumentArea tab strip — the

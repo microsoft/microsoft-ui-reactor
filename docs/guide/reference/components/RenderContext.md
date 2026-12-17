@@ -112,6 +112,7 @@ Not a hook: call from a UI-thread event handler, not during Render. The owner is
 
 ## Hooks
 
+- [`UseAnimatedValue`](../hooks/UseAnimatedValue.md)
 - [`UseBreakpoint`](../hooks/UseBreakpoint.md)
 - [`UseCallback`](../hooks/UseCallback.md)
 - [`UseClosingGuard`](../hooks/UseClosingGuard.md)

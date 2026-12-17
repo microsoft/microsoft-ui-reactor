@@ -1,6 +1,7 @@
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Layout;
+using Microsoft.UI.Reactor.Navigation;
 using Microsoft.UI.Reactor.AppTests.Host.SelfTest;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,7 +15,7 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 /// Comprehensive Flex layout E2E tests covering nesting, composition with
 /// other layout panels, scroll interaction, and cross-axis sizing.
 /// </summary>
-internal static class FlexLayoutFixtures
+internal static partial class FlexLayoutFixtures
 {
     private const double Tolerance = 2.0;
 
@@ -1205,6 +1206,177 @@ internal static class FlexLayoutFixtures
                 H.Check("Wrap_TextWrapsToMultipleLines",
                     wrapText.ActualHeight >= 40);
             }
+        }
+    }
+
+    internal sealed class FlexShrinkingScrollBody(
+        Harness h, bool navigation = false, bool grow = false,
+        bool margins = false, bool horizontal = false) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            var nav = new NavigationHandle<string>(new NavigationStack<string>("page"));
+            var items = Enumerable.Range(0, 40)
+                .Select(i => horizontal
+                    ? TextBlock($"Item {i}").Width(80)
+                    : TextBlock($"Item {i}").Height(40))
+                .ToArray();
+            var page = ScrollViewer(
+                (horizontal ? HStack(16, items) : VStack(16, items))
+                    .Padding(24, 16, horizontal ? 0 : 24, 0))
+                .Set(viewer =>
+                {
+                    if (horizontal)
+                    {
+                        viewer.HorizontalScrollMode = WinXC.ScrollMode.Enabled;
+                        viewer.HorizontalScrollBarVisibility = WinXC.ScrollBarVisibility.Auto;
+                        viewer.VerticalScrollMode = WinXC.ScrollMode.Disabled;
+                        viewer.VerticalScrollBarVisibility = WinXC.ScrollBarVisibility.Disabled;
+                    }
+                });
+            Element body = navigation
+                ? NavigationHost(nav, _ => page) with { Transition = NavigationTransition.None }
+                : page;
+            if (grow) body = body.Flex(grow: 1);
+            if (margins) body = body.Margin(4, 8, 6, 12);
+            Element header = horizontal
+                ? Border(Empty()).Width(48).Flex(shrink: 0)
+                : TitleBar("Flex shrink probe");
+            host.Mount(_ => Border(horizontal
+                    ? FlexRow(header, body)
+                    : FlexColumn(header, body))
+                .Width(800).Height(600));
+            await Harness.Render();
+
+            var panel = H.FindControl<FlexPanel>(p => p.Children.Count == 2);
+            var scroll = H.FindControl<WinXC.ScrollViewer>(_ => true);
+            var last = H.FindText("Item 39");
+            H.Check("FlexShrink_Mounted", panel is not null && scroll is not null && last is not null);
+            if (panel is null || scroll is null || last is null) return;
+
+            var nativeHeader = (FrameworkElement)panel.Children[0];
+            var nativeBody = (FrameworkElement)panel.Children[1];
+            double panelSize = horizontal ? panel.ActualWidth : panel.ActualHeight;
+            double headerSize = horizontal ? nativeHeader.ActualWidth : nativeHeader.ActualHeight;
+            double margin = horizontal
+                ? nativeBody.Margin.Left + nativeBody.Margin.Right
+                : nativeBody.Margin.Top + nativeBody.Margin.Bottom;
+            double expected = panelSize - headerSize - margin;
+            var slot = WinXC.Primitives.LayoutInformation.GetLayoutSlot(nativeBody);
+            double slotSize = horizontal ? slot.Width : slot.Height;
+            double desired = horizontal ? nativeBody.DesiredSize.Width : nativeBody.DesiredSize.Height;
+            double actual = horizontal ? nativeBody.ActualWidth : nativeBody.ActualHeight;
+            double viewport = horizontal ? scroll.ViewportWidth : scroll.ViewportHeight;
+            double scrollable = horizontal ? scroll.ScrollableWidth : scroll.ScrollableHeight;
+            var origin = scroll.TransformToVisual(panel).TransformPoint(default);
+            double bottom = horizontal ? origin.X + scroll.ActualWidth : origin.Y + scroll.ActualHeight;
+            Console.WriteLine($"# FlexShrink horizontal={horizontal} navigation={navigation} grow={grow} margins={margins} panel={panelSize:F2} header={headerSize:F2} slot={slotSize:F2} desired={desired:F2} actual={actual:F2} viewport={viewport:F2} bottom={bottom:F2}");
+            H.Check("FlexShrink_DefiniteShell", Near(panel.ActualWidth, 800) && Near(panel.ActualHeight, 600));
+            H.Check("FlexShrink_HeaderConsumesSpace", headerSize > 20 && expected > 100);
+            H.Check("FlexShrink_SlotIsRemainder", Near(slotSize, expected + margin));
+            H.Check("FlexShrink_DesiredFitsSlot", desired <= slotSize + Tolerance);
+            H.Check("FlexShrink_ActualFitsSlot", Near(actual, expected));
+            H.Check("FlexShrink_ViewportFitsSlot", Near(viewport, expected));
+            H.Check("FlexShrink_ViewportInsideShell", bottom <= panelSize + Tolerance);
+            H.Check("FlexShrink_ContentOverflows", scrollable > 500);
+
+            scroll.ChangeView(horizontal ? scrollable : null, horizontal ? null : scrollable,
+                null, disableAnimation: true);
+            await Harness.Render();
+            H.Check("FlexShrink_ReachedEnd", Near(
+                horizontal ? scroll.HorizontalOffset : scroll.VerticalOffset, scrollable));
+            var end = last.TransformToVisual(panel).TransformPoint(
+                new global::Windows.Foundation.Point(last.RenderSize.Width, last.RenderSize.Height));
+            double endPosition = horizontal ? end.X : end.Y;
+            Console.WriteLine($"# FlexShrink end={endPosition:F2} lastSize={last.RenderSize} offset={scroll.HorizontalOffset:F2}/{scroll.VerticalOffset:F2}");
+            H.Check("FlexShrink_LastItemVisible",
+                last.ActualWidth > 0 && last.ActualHeight > 0
+                && endPosition > panelSize - 100 && endPosition <= panelSize + Tolerance);
+        }
+    }
+
+    internal sealed class FlexWidthResizeKeepsContentHeight(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var text = new WinXC.TextBlock
+            {
+                Text = "Stable content height during horizontal resize",
+                FontSize = 14.25,
+                Margin = new Thickness(2.2, 3.3, 4.4, 5.5),
+            };
+            var inner = new FlexPanel { Direction = FlexDirection.Column };
+            inner.Children.Add(text);
+            var outer = new FlexPanel { Direction = FlexDirection.Column, Width = 600.25 };
+            outer.Children.Add(inner);
+            var stack = new WinXC.StackPanel();
+            stack.Children.Add(outer);
+            H.SetContent(stack);
+            await Harness.Render();
+
+            double desired = outer.DesiredSize.Height;
+            double actual = text.ActualHeight;
+            H.Check("FlexResize_ContentHasHeight", desired > 10 && actual > 10);
+            foreach (double width in new[] { 599.75, 601.25, 600.5, 599.5, 600.25 })
+            {
+                outer.Width = width;
+                await Harness.Render();
+                Console.WriteLine($"# FlexResize width={width} desired={outer.DesiredSize.Height} text={text.ActualHeight} baseline={desired}/{actual}");
+                H.Check($"FlexResize_StableDesired_{width}", Near(outer.DesiredSize.Height, desired, 0.1));
+                H.Check($"FlexResize_StableActual_{width}", Near(text.ActualHeight, actual, 0.1));
+                outer.InvalidateMeasure();
+                await Harness.Render();
+                H.Check($"FlexResize_Settled_{width}", Near(outer.DesiredSize.Height, desired, 0.1));
+            }
+        }
+    }
+
+    internal sealed class FlexRoundingToleranceKeepsBasisMeasurement(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var child = new RoundingSensitiveChild { UseLayoutRounding = false };
+            FlexPanel.SetMinHeight(child, 0);
+            var header = new WinXC.Border { Height = 1 };
+            FlexPanel.SetShrink(header, 0);
+            var panel = new FlexPanel
+            {
+                Direction = FlexDirection.Column, Width = 400, Height = 31,
+                UseLayoutRounding = false,
+            };
+            panel.Children.Add(header);
+            panel.Children.Add(child);
+            var stack = new WinXC.StackPanel();
+            stack.Children.Add(panel);
+            H.SetContent(stack);
+            await Harness.Render();
+
+            double scale = panel.XamlRoot.RasterizationScale;
+            foreach (double floatError in new[] { 0.0, 0.00001 })
+            {
+                panel.Height = (31 + floatError) / scale;
+                header.Height = 1 / scale;
+                panel.InvalidateMeasure();
+                await Harness.Render();
+
+                double slotHeight = WinXC.Primitives.LayoutInformation.GetLayoutSlot(child).Height;
+                double excess = child.DesiredSize.Height - slotHeight;
+                Console.WriteLine($"# FlexRounding scale={scale} error={floatError} desired={child.DesiredSize.Height} slot={slotHeight} measured={child.LastMeasureHeight}");
+                H.Check($"FlexRounding_ExcessIsOnePixel_{floatError}", Near(excess * scale, 1, 0.01));
+                H.Check($"FlexRounding_PreservesBasisMeasurement_{floatError}", Near(child.LastMeasureHeight, panel.Height, 0.01));
+            }
+        }
+    }
+
+    private sealed partial class RoundingSensitiveChild : WinXC.Panel
+    {
+        public double LastMeasureHeight { get; private set; }
+
+        protected override global::Windows.Foundation.Size MeasureOverride(global::Windows.Foundation.Size availableSize)
+        {
+            LastMeasureHeight = availableSize.Height;
+            return new(0, Math.Min(1000, availableSize.Height));
         }
     }
 }

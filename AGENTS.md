@@ -318,8 +318,8 @@ point of return: stop and ship.
 - `src/Reactor.Analyzers` targets **`netstandard2.0`** — no `FrozenDictionary`/net8+ APIs,
   and you **cannot reference `src/Reactor.Cli`**; copy shared logic and add parity tests.
   Every new `REACTOR_*` id needs a row in `src/Reactor.Analyzers/AnalyzerReleases.Unshipped.md`
-  (else `RS2008`). `mur check` rules are reflection-discovered in `RuleRegistry.cs` — add or
-  remove a rule *file*, don't hand-edit a list.
+  (else `RS2008`). `mur check` rules are listed explicitly in `RuleRegistry.BuiltInRules()` (trim/AOT-clean) —
+  add or remove the rule file *and* its entry there; `RuleRegistryCompletenessTests` fails on a missed one.
 - Docs are generated (see above): compile only the topic you touched and revert unrelated
   snippet churn.
 - A new public API surface has **two byte-identical index copies** —

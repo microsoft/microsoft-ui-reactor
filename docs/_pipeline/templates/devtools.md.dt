@@ -219,7 +219,9 @@ token and writes it, with the endpoint, to a lock file under
 `%TEMP%\reactor-devtools\`. The `mur devtools` commands read that file and
 send the token for you. The config from `mur devtools --print-config` does
 not include the token yet, so a client that uses it as-is gets
-`401 Unauthorized`.
+`401 Unauthorized`. Programs running under your Windows account can read the
+lock file too, so treat a running session as open to them. See
+[Security](security.md#how-the-devtools-servers-are-protected).
 <!-- /ai:caveat -->
 
 For an MCP client that starts its own servers, launch the app with
@@ -281,3 +283,4 @@ steps.
 - **[Diagnostics](diagnostics.md)**: Reactor's events, traces, and logs
 - **[DevTools Internals](devtools-internals.md)**: how the MCP server, selectors, and overlays work
 - **[Source mapping](source-mapping.md)**: map a control back to its line of code
+- **[Security](security.md)**: keep devtools out of the builds you ship

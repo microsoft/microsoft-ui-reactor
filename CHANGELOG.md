@@ -28,14 +28,43 @@ Conventions for contributors:
 
 ### Added
 
+- `RenderContext.UseAnimatedValue(target, AnimatedValueOptions? options)` (also on `Component`)
+  returns a `double` that eases toward `target` once per rendered frame, re-rendering until it
+  lands, so layout properties the compositor can't animate (`Width`, `Height`, a `FitParent`
+  container's size) glide instead of jump and the content around them follows every frame. The
+  motion is a frame-rate-independent exponential approach (`TimeConstant`, 70 ms default) that
+  retargets mid-flight, stops its frame subscription once within `Tolerance` (0.5 default), and
+  returns the target directly on the first render and while the user prefers reduced motion. See
+  the animation guide.
+
 - `Factories.FitParent((w, h) => ..., FitParentOptions? options)` renders size-baked content
   (charts, `D3Canvas` drawings, hand-built shape paths) at its parent's size, rebuilding after
   a debounced resize (`FitParentOptions.Debounce`, 150 ms default, clamped to 10 s) and scaling
-  the previous content in between (`ScaleDuringResize`). Chart builders gain a matching
+  the previous content in between (`ScaleDuringResize`). An opt-in `FitParentOptions.Throttle`
+  also rebuilds periodically while a resize continues, so content can follow a drag at a bounded
+  cost. Chart builders gain a matching
   `.FitParent()` extension for `PieChart`, `LineChart`/`BarChart`/`AreaChart`, `TreeChart` and
   `ForceGraph`; a stable `ForceGraph` builder under `.FitParent()` re-centres its free nodes on
   resize instead of re-seeding (without `.FitParent()`, a size change leaves the nodes as they
   are). See the layout and charting guides (#174).
+
+- **Two FitParent analyzers catch the silent misuses (#174).** `REACTOR_LAYOUT_001` warns when
+  `FitParent(...)` or a chart's `.FitParent()` is passed directly to a `VStack`/`HStack` with no
+  size on the stacking axis, where it stays an empty placeholder and never renders.
+  `REACTOR_CHART_001` warns when an axis `.Margin(l, t, r, b)` is chained after a line/bar/area
+  chart's `.FitParent()`, where it binds to the wrapper's layout margin and the axis margins
+  revert to their defaults (also through layout modifiers such as `.FitParent().Height(300)`; quiet when the
+  builder already sets axis margins). For the `.FitParent()` extension call, a code fix moves the call before
+  `.FitParent()` when that can't reorder side effects. `mur check` mirrors
+  both with `FitParentUnsizedStackRule` and `FitParentChartMarginRule`.
+
+- **`REACTOR_LAYOUT_002` suggests the builder's own size under `ScopedResize` (#174).** An Info
+  hint for a FitParent builder that reads a local the parent computed from `ActualWidth`,
+  `ActualHeight`, `ActualSize` or `RenderSize`, as in `bool wide = panel.ActualWidth > 450;`. A
+  scoped resize reruns only the builder, so that local keeps its old value. It fires only when the
+  options provably set `ScopedResize = true`, has no code fix since the measured element may
+  deliberately differ from the slot, and `mur check` mirrors it with
+  `FitParentScopedResizeCaptureRule`.
 
 - **`REACTOR_MOD_004` flags a property modifier that a later declaration replaces (issue #1784).**
   An Info hint, like `REACTOR_MOD_001`, for dead values such as the `100` in
@@ -220,6 +249,14 @@ Conventions for contributors:
   components. Installation, Build with AI, the Visual Studio extension and Hot reload use them,
   for example one tab each for `winapp`, `dotnet new` and a coding agent. The markers are
   described in `docs/_pipeline/ai-author-skill.md` (PR #1692).
+
+- **The user guide has a Security page.** [Security](docs/guide/security.md), under "Ship your
+  app", collects the guidance for apps built with Reactor in one place: keeping
+  `Microsoft.UI.Reactor.Devtools` and the `Reactor.DevtoolsSupport` switch out of shipped builds
+  and how the devtools servers are protected, setting a `RenderErrorHandler`, rendering untrusted
+  Markdown, treating `.resw` strings as trusted content, getting signed packages,
+  and reporting vulnerabilities through `SECURITY.md`. The Devtools and Packaging pages and the
+  [threat model](docs/security/threat-model.md) link to it (PR #1880).
 
 ### Changed
 
@@ -805,6 +842,18 @@ Conventions for contributors:
   followed. That includes an empty area the app declared without `ShowWhenEmpty`; set
   `ShowWhenEmpty = true` to keep one.
 
+- **The `Microsoft.UI.Reactor.Devtools` package readme no longer says the MCP port has no
+  authentication.** Both devtools servers require a per-launch bearer token, check the `Host` and
+  `Origin` headers, and listen on `127.0.0.1` only. The readme and `INTERNALS.md` now say so, and
+  say that processes running as the same Windows user can still read the token
+  ([threat model §6](docs/security/threat-model.md#6-trust-boundaries), PR #1880).
+
+- **`RichMessage` shows `<` and `>` in string arguments as typed, and no longer turns `&` into
+  `&amp;`.** Arguments were HTML-escaped so they couldn't create a tag, but the escapes were
+  never decoded, so a name like `A & B` showed as `A &amp; B`. Reactor now masks only `<` and `>`
+  in arguments and restores them after the tags are split, so arguments still can't form a tag,
+  and entity text written in the pattern is left as written (PR #1880).
+
 - **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
   (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the
   control of the element it wraps, and both can declare the same property. The wrapper applies last
@@ -1379,6 +1428,20 @@ Conventions for contributors:
   [spec 041 §10.3](docs/specs/041-docs-comprehensive-uplift.md#103-image-and-diagram-pipeline-changes)).
 
 ### Security
+
+- **GitHub Releases now carry the signed build (spec 022 amendment, issue #1865).** After the OneBranch
+  official pipeline's approved nuget.org publish, `tools/Publish-GitHubRelease.ps1` creates a draft
+  GitHub Release from that run's signed `Microsoft.UI.Reactor`, `Advanced` and `Devtools`
+  packages, `reactor-skill-kit-<version>.zip`, whose `mur` binaries and installer script are
+  signed, and `Reactor.VsExtension.vsix`, which is now built in OneBranch with Visual Studio 2026
+  and has a signed VSIX package and extension assembly. The script verifies every signature
+  before attaching anything. GitHub Actions no longer creates releases: it used a third-party
+  action to attach its own unsigned builds. A tag build now also fails before publishing when its
+  package version, the tag and `<ReactorPublicVersion>` disagree. `OneBranch.CI.Reactor.yml`
+  can now build the real VSIX and run both VSIX test projects, and the three VSIX projects build inert
+  under Azure DevOps only through the overridable `ReactorVsixInertMode` property (issue #599).
+  A stable release's VSIX gets version `X.Y.Z.65535`, so Visual Studio updates it over that
+  version's previews.
 
 - **Release builds no longer show render-error details to end users (issue #1291).** Without a
   `RenderErrorHandler`, the built-in render-error fallback and the DataGrid's default

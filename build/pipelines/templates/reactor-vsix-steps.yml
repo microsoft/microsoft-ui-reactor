@@ -1,0 +1,271 @@
+# Build, check, sign and (optionally) test the Visual Studio extension (Reactor.VsExtension.vsix).
+#
+# Runs in its own job because the VSIX needs desktop MSBuild 18 from Visual Studio 2026 (the
+# VSSDK targets, the VSCT compiler, pkgdef generation). The main job builds with the dotnet CLI in
+# a VS 2022 container, where these projects build inert (ReactorVsixInertMode, see
+# src/vs-reactor/Reactor.VsExtension/Reactor.VsExtension.csproj). The calling job must run in a
+# VS 2026 container: set its WindowsContainerImage variable and a matching pool hostVersion.
+#
+# Signing follows microsoft/cppwinrt's OneBranch VSIX job: Authenticode-sign the assembly we
+# author, put it back into the VSIX, then sign the VSIX package itself. The other DLLs in the VSIX
+# come from NuGet packages and are already Microsoft-signed; the 'Check VSIX assemblies are signed'
+# step fails if any DLL lacks a valid Microsoft signature, and 'Verify VSIX package signature'
+# fails unless Microsoft signed the package.
+
+parameters:
+  - name: outputDirectory
+    displayName: 'Directory OB scans + uploads as artifacts (ob_outputDirectory).'
+    type: string
+  - name: configuration
+    type: string
+    default: 'Release'
+  - name: nugetConfig
+    type: string
+    default: '$(Build.SourcesDirectory)\build\pipelines\nuget.internal.config'
+  - name: version
+    displayName: 'Package version to stamp into the VSIX manifest (Build-Vsix.ps1 -Version). Empty keeps the committed manifest version.'
+    type: string
+    default: ''
+  - name: sign
+    displayName: 'ESRP-sign the VSIX (Authenticode the extension assembly, then sign the .vsix). Official builds only.'
+    type: boolean
+    default: false
+  - name: runTests
+    displayName: 'Run the VSIX Tier A and Tier B test projects.'
+    type: boolean
+    default: false
+
+steps:
+  - task: UseDotNet@2
+    displayName: 'Setup .NET SDK'
+    inputs:
+      packageType: 'sdk'
+      useGlobalJson: true # desktop MSBuild resolves the SDK-style project's SDK from PATH
+      performMultiLevelLookup: true
+
+  - task: NuGetAuthenticate@1
+    displayName: 'NuGet Authentication'
+    inputs:
+      forceReinstallCredentialProvider: true
+
+  # Same reason as 'Pin ambient NuGet to internal feed' in reactor-build-steps.yml: anything that
+  # walks up to the repo-root nuget.config must find the internal feed, not nuget.org.
+  - pwsh: |
+      $dest = Join-Path "$(Build.SourcesDirectory)" 'nuget.config'
+      Copy-Item "${{ parameters.nugetConfig }}" $dest -Force
+      Write-Host "Pinned ambient NuGet config to internal feed: $dest"
+    displayName: 'Pin ambient NuGet to internal feed'
+
+  # Build-Vsix.ps1 finds MSBuild 18 with vswhere, restores through -NuGetConfig, stamps the
+  # manifest version and fails if no VSIX comes out. ReactorVsixInertMode=false overrides the
+  # TF_BUILD default that makes these projects inert in the solution build.
+  #
+  # UNVERIFIED: the VSSDK packages (Microsoft.VisualStudio.SDK, Microsoft.VSSDK.BuildTools and
+  # their dependencies) must resolve from the internal feed. It has nuget.org as an upstream, but
+  # the build identity needs permission to save packages from upstreams, or the packages must be
+  # seeded. NU1101/NU1301 here means that is missing, not that the project is broken.
+  - pwsh: |
+      $arguments = @{
+        Configuration = '${{ parameters.configuration }}'
+        NuGetConfig   = '${{ parameters.nugetConfig }}'
+      }
+      $version = $env:VSIX_PACKAGE_VERSION
+      if (-not [string]::IsNullOrWhiteSpace($version)) { $arguments.Version = $version.Trim() }
+      & "$(Build.SourcesDirectory)\src\vs-reactor\Build-Vsix.ps1" @arguments
+      if ($LASTEXITCODE -ne 0) { throw "Build-Vsix.ps1 failed (exit $LASTEXITCODE)." }
+    displayName: 'Build VSIX (desktop MSBuild)'
+    env:
+      ReactorVsixInertMode: 'false'
+      VSIX_PACKAGE_VERSION: ${{ parameters.version }}
+
+  # The structural VSIX that `dotnet build` makes has no compiled command table and no
+  # manifest.json/catalog.json, so this fails if the desktop VSSDK targets didn't run. It also
+  # checks that the DLL inside is the one in bin\, which is what gets signed below.
+  - pwsh: |
+      $ErrorActionPreference = 'Stop'
+      Add-Type -AssemblyName System.IO.Compression.FileSystem
+      $bin = "$(Build.SourcesDirectory)\src\vs-reactor\Reactor.VsExtension\bin\${{ parameters.configuration }}"
+      $vsix = Join-Path $bin 'Reactor.VsExtension.vsix'
+      $dll = Join-Path $bin 'Reactor.VsExtension.dll'
+      $version = "$env:VSIX_PACKAGE_VERSION".Trim()
+      # A signed VSIX is a release asset, so it must carry the release version. An empty value
+      # here means the version handoff from the job that resolved it broke.
+      if ('${{ parameters.sign }}' -eq 'True' -and -not $version) { throw 'A signed VSIX build needs the version parameter.' }
+      $problems = [System.Collections.Generic.List[string]]::new()
+      $zip = [System.IO.Compression.ZipFile]::OpenRead($vsix)
+      try {
+        $names = @($zip.Entries | ForEach-Object FullName)
+        foreach ($required in 'extension.vsixmanifest', 'manifest.json', 'catalog.json', '[Content_Types].xml', 'Reactor.VsExtension.dll') {
+          if ($names -notcontains $required) { $problems.Add("$vsix has no $required.") }
+        }
+        if (-not ($names | Where-Object { $_ -like '*.pkgdef' })) { $problems.Add("$vsix has no .pkgdef.") }
+
+        $entry = $zip.GetEntry('Reactor.VsExtension.dll')
+        if ($entry) {
+          $bytes = [System.IO.MemoryStream]::new()
+          $stream = $entry.Open()
+          try { $stream.CopyTo($bytes) } finally { $stream.Dispose() }
+          if (-not [System.Linq.Enumerable]::SequenceEqual([byte[]]$bytes.ToArray(), [System.IO.File]::ReadAllBytes($dll))) {
+            $problems.Add("The Reactor.VsExtension.dll in $vsix differs from $dll.")
+          }
+          $bytes.Position = 0
+          $pe = [System.Reflection.PortableExecutable.PEReader]::new($bytes)
+          try {
+            $md = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+            $resources = @(foreach ($h in $md.ManifestResources) { $md.GetString($md.GetManifestResource($h).Name) })
+          } finally { $pe.Dispose() }
+          if ($resources -notcontains 'Menus.ctmenu') {
+            $problems.Add("Reactor.VsExtension.dll has no Menus.ctmenu resource (found: $($resources -join ', ')), so the desktop VSSDK build didn't run.")
+          }
+        }
+
+        $manifestEntry = $zip.GetEntry('extension.vsixmanifest')
+        if ($manifestEntry -and $version) {
+          $reader = [System.IO.StreamReader]::new($manifestEntry.Open())
+          try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+          $stamped = $manifest.PackageManifest.Metadata.Identity.Version
+          # The same conversion Build-Vsix.ps1 stamps with, compared exactly: a prefix check would
+          # accept a stale preview revision (0.1.0.17 for 0.1.0-preview.18).
+          . "$(Build.SourcesDirectory)\src\vs-reactor\VsixVersion.ps1"
+          $expected = Convert-ToVsixVersion $version
+          if ($stamped -ne $expected) { $problems.Add("The VSIX manifest version is '$stamped', expected '$expected' for package version '$version'.") }
+          Write-Host "VSIX manifest version: $stamped (package version $version)"
+        }
+      } finally { $zip.Dispose() }
+      if ($problems.Count -gt 0) { throw "VSIX problems:`n$($problems -join "`n")" }
+
+      $out = "${{ parameters.outputDirectory }}\vsix"
+      New-Item -ItemType Directory -Force -Path $out | Out-Null
+      Copy-Item $vsix (Join-Path $out 'Reactor.VsExtension.vsix') -Force
+      Write-Host "Staged $vsix to $out"
+
+      # Signed builds ship Reactor.VsExtension.dll, so stage its PDB where OneBranch symbol
+      # publishing (ob_symbolsPublishing_enabled on the job) picks it up for symweb.
+      if ('${{ parameters.sign }}' -eq 'True') {
+        $symbols = "${{ parameters.outputDirectory }}\symbols\Reactor.VsExtension"
+        New-Item -ItemType Directory -Force -Path $symbols | Out-Null
+        Copy-Item (Join-Path $bin 'Reactor.VsExtension.pdb') $symbols -Force
+        Write-Host "Staged Reactor.VsExtension.pdb to $symbols"
+      }
+    displayName: 'Check and stage VSIX'
+    env:
+      VSIX_PACKAGE_VERSION: ${{ parameters.version }}
+
+  - ${{ if eq(parameters.sign, true) }}:
+    # The VSIX holds a copy of this exact file (checked above), so sign it here and then
+    # replace that copy.
+    - task: onebranch.pipeline.signing@1
+      displayName: 'Sign VSIX assembly (Authenticode)'
+      inputs:
+        command: 'sign'
+        signing_profile: external_distribution
+        files_to_sign: 'Reactor.VsExtension.dll'
+        search_root: '$(Build.SourcesDirectory)\src\vs-reactor\Reactor.VsExtension\bin\${{ parameters.configuration }}'
+
+    # manifest.json lists every file with "sha256": null, so replacing an entry invalidates
+    # nothing. A zip can't rewrite an entry in place: delete it and add the signed file back.
+    - pwsh: |
+        $ErrorActionPreference = 'Stop'
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $dll = "$(Build.SourcesDirectory)\src\vs-reactor\Reactor.VsExtension\bin\${{ parameters.configuration }}\Reactor.VsExtension.dll"
+        $vsix = "${{ parameters.outputDirectory }}\vsix\Reactor.VsExtension.vsix"
+        $zip = [System.IO.Compression.ZipFile]::Open($vsix, [System.IO.Compression.ZipArchiveMode]::Update)
+        try {
+          $old = $zip.GetEntry('Reactor.VsExtension.dll')
+          if (-not $old) { throw "$vsix has no Reactor.VsExtension.dll." }
+          $old.Delete()
+          [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $dll, 'Reactor.VsExtension.dll', [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        } finally { $zip.Dispose() }
+        Write-Host "Replaced Reactor.VsExtension.dll in $vsix with the signed build."
+      displayName: 'Put signed assembly into VSIX'
+
+    # Everything shipped in this VSIX must be Microsoft's: the assembly signed above, and the DLLs
+    # from NuGet packages, which are already Microsoft-signed. Same check tools/Publish-GitHubRelease.ps1
+    # runs before attaching the VSIX.
+    - pwsh: |
+        $ErrorActionPreference = 'Stop'
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        . "$(Build.SourcesDirectory)\tools\SignatureChecks.ps1"
+        $vsix = "${{ parameters.outputDirectory }}\vsix\Reactor.VsExtension.vsix"
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($vsix)
+        try { $hasDll = [bool]$zip.GetEntry('Reactor.VsExtension.dll') } finally { $zip.Dispose() }
+        if (-not $hasDll) { throw "$vsix has no Reactor.VsExtension.dll." }
+        $count = Assert-SignedContents $vsix "$(Agent.TempDirectory)"
+        Write-Host "All $count assemblies in $vsix have a valid Microsoft Authenticode signature."
+      displayName: 'Check VSIX assemblies are signed'
+
+    # VSIX (OPC) package signing: ESRP key code CP-233016, OpcSign with a SHA-256 digest, then
+    # OpcVerify. The same operations microsoft/sarif-visualstudio-extension, microsoft/typespec
+    # and microsoft/cppwinrt use for their Visual Studio extensions, given here through the task's
+    # inline_operation input so no signing profile has to map .vsix for us. The check below fails
+    # if the result isn't a Microsoft-signed VSIX.
+    - task: onebranch.pipeline.signing@1
+      displayName: 'Sign VSIX package'
+      inputs:
+        command: 'sign'
+        inline_operation: |
+          [
+            {
+              "KeyCode": "CP-233016",
+              "OperationCode": "OpcSign",
+              "Parameters": { "FileDigest": "/fd SHA256" },
+              "ToolName": "sign",
+              "ToolVersion": "1.0"
+            },
+            {
+              "KeyCode": "CP-233016",
+              "OperationCode": "OpcVerify",
+              "Parameters": {},
+              "ToolName": "sign",
+              "ToolVersion": "1.0"
+            }
+          ]
+        files_to_sign: 'Reactor.VsExtension.vsix'
+        search_root: '${{ parameters.outputDirectory }}\vsix'
+
+    # Verify the package signature with the OPC API Visual Studio's installer uses: the digests
+    # verify, the signatures cover every part, and the signer is Microsoft with a trusted chain.
+    # A wrong signing profile, a part added after signing, or a self-signed certificate claiming
+    # Microsoft as its organization must fail here. tools/Publish-GitHubRelease.ps1 runs the same
+    # check before attaching the VSIX to a release.
+    - pwsh: |
+        $ErrorActionPreference = 'Stop'
+        . "$(Build.SourcesDirectory)\tools\SignatureChecks.ps1"
+        $vsix = "${{ parameters.outputDirectory }}\vsix\Reactor.VsExtension.vsix"
+        Assert-MicrosoftOpcSignature $vsix $vsix | ForEach-Object { Write-Host $_ }
+      displayName: 'Verify VSIX package signature'
+
+  - ${{ if eq(parameters.runTests, true) }}:
+    # Same commands as the 'VSIX Tier A tests' / 'VSIX Tier B SDK tests' steps in
+    # .github/workflows/ci.yml, restored through the internal feed. dotnet test has no
+    # --configfile, hence the separate restore.
+    - pwsh: |
+        foreach ($project in 'src/vs-reactor/Tests/Reactor.VsExtension.Tests/Reactor.VsExtension.Tests.csproj',
+                             'src/vs-reactor/Tests/Reactor.VsExtension.SdkTests/Reactor.VsExtension.SdkTests.csproj') {
+          dotnet restore $project --configfile "${{ parameters.nugetConfig }}"
+          if ($LASTEXITCODE -ne 0) { throw "Restore failed for $project (exit $LASTEXITCODE)." }
+        }
+      displayName: 'Restore VSIX tests (internal feed)'
+      env:
+        ReactorVsixInertMode: 'false'
+
+    - pwsh: |
+        $failed = @()
+        foreach ($project in 'src/vs-reactor/Tests/Reactor.VsExtension.Tests/Reactor.VsExtension.Tests.csproj',
+                             'src/vs-reactor/Tests/Reactor.VsExtension.SdkTests/Reactor.VsExtension.SdkTests.csproj') {
+          dotnet test $project --no-restore --configuration ${{ parameters.configuration }} `
+            --report-trx --results-directory "$(Build.SourcesDirectory)\TestResults\vsix"
+          if ($LASTEXITCODE -ne 0) { $failed += "$project (exit $LASTEXITCODE)" }
+        }
+        if ($failed.Count -gt 0) { throw "VSIX tests failed: $($failed -join '; ')" }
+      displayName: 'VSIX tests (Tier A + Tier B)'
+      env:
+        ReactorVsixInertMode: 'false'
+
+    - task: PublishTestResults@2
+      displayName: 'Publish VSIX test results'
+      condition: succeededOrFailed()
+      inputs:
+        testResultsFormat: VSTest
+        testResultsFiles: '$(Build.SourcesDirectory)\TestResults\vsix\**\*.trx'
+        failTaskOnFailedTests: true

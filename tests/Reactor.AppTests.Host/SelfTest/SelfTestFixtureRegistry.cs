@@ -116,6 +116,13 @@ internal static class SelfTestFixtureRegistry
         ("Flex_HeaderBodyFooterFillsParentSlot", static harness => new FlexLayoutFixtures.FlexHeaderBodyFooterFillsParentSlot(harness)),
         ("Flex_BorderAutoHeightInflatesWithStretch", static harness => new FlexLayoutFixtures.FlexBorderAutoHeightInflatesWithStretch(harness)),
         ("Flex_AtMostPreservesTextWrapping", static harness => new FlexLayoutFixtures.FlexAtMostPreservesTextWrapping(harness)),
+        ("Flex_ShrinkScrollBody", static harness => new FlexLayoutFixtures.FlexShrinkingScrollBody(harness)),
+        ("Flex_ShrinkScrollNavigationBody", static harness => new FlexLayoutFixtures.FlexShrinkingScrollBody(harness, navigation: true)),
+        ("Flex_ShrinkScrollNavigationGrowBody", static harness => new FlexLayoutFixtures.FlexShrinkingScrollBody(harness, navigation: true, grow: true)),
+        ("Flex_ShrinkScrollBodyMargins", static harness => new FlexLayoutFixtures.FlexShrinkingScrollBody(harness, margins: true)),
+        ("Flex_ShrinkScrollRowBody", static harness => new FlexLayoutFixtures.FlexShrinkingScrollBody(harness, horizontal: true)),
+        ("Flex_WidthResizeKeepsContentHeight", static harness => new FlexLayoutFixtures.FlexWidthResizeKeepsContentHeight(harness)),
+        ("Flex_RoundingToleranceKeepsBasisMeasurement", static harness => new FlexLayoutFixtures.FlexRoundingToleranceKeepsBasisMeasurement(harness)),
         ("DynamicList_GrowShrink", static harness => new DynamicFixtures.ListGrowShrink(harness)),
         ("ConditionalRendering_Toggle", static harness => new DynamicFixtures.ConditionalToggle(harness)),
         ("Markdown_HeadingsAndFormatting", static harness => new MarkdownFixtures.HeadingsAndFormatting(harness)),
@@ -2622,8 +2629,18 @@ internal static class SelfTestFixtureRegistry
         // its SKIPPED result is what SelfTestBatch.SkippedFixtures_AreReported checks for.
         (SkipVerdictPositiveControl.FixtureName, static harness => new SkipVerdictPositiveControl(harness)),
 
+        // UseAnimatedValue against the real frame clock (AnimatedValueFixtures).
+        ("AnimatedValue_EasesThroughFramesAndLands", static harness => new AnimatedValueFixtures.EasesThroughFramesAndLands(harness)),
+        ("AnimatedValue_UnmountMidFlightReleasesHandler", static harness => new AnimatedValueFixtures.UnmountMidFlightReleasesHandler(harness)),
+
         // FitParent container-sized rebuild (issue #174, FitParentFixtures).
         ("FitParent_FirstCommitAtHostSize", static harness => new FitParentFixtures.FirstCommitAtHostSize(harness)),
+        ("FitParent_ScopedResize", static harness => new FitParentFixtures.ScopedResize(harness)),
+        ("FitParent_ScopedResizeHostControl", static harness => new FitParentFixtures.ScopedResizeHostControl(harness)),
+        ("FitParent_ScopedResizeHandler", static harness => new FitParentFixtures.ScopedResizeHandler(harness)),
+        ("FitParent_ScopedResizeDetached", static harness => new FitParentFixtures.ScopedResizeDetached(harness)),
+        ("FitParent_ScopedResizeFallback", static harness => new FitParentFixtures.ScopedResizeFallback(harness)),
+        ("FitParent_ScopedResizeValidation", static harness => new FitParentFixtures.ScopedResizeValidation(harness)),
         ("FitParent_GrowRebuildsAtFinalSize", static harness => new FitParentFixtures.GrowRebuildsAtFinalSize(harness)),
         ("FitParent_ShrinkRebuildsAtFinalSize", static harness => new FitParentFixtures.ShrinkRebuildsAtFinalSize(harness)),
         ("FitParent_AsymmetricResize", static harness => new FitParentFixtures.AsymmetricResize(harness)),
@@ -2657,6 +2674,13 @@ internal static class SelfTestFixtureRegistry
         ("FitParent_TransientClearsLeftoverOrigin", static harness => new FitParentFixtures.TransientClearsLeftoverOrigin(harness)),
         ("FitParent_OptionsOnlyChangeKeepsDebounceDeadline", static harness => new FitParentFixtures.OptionsOnlyChangeKeepsDebounceDeadline(harness)),
         ("FitParent_SlowCommitKeepsTransientUntilRebuild", static harness => new FitParentFixtures.SlowCommitKeepsTransientUntilRebuild(harness)),
+        ("FitParent_ThrottleRebuildsDuringDrag", static harness => new FitParentFixtures.ThrottleRebuildsDuringDrag(harness)),
+        ("FitParent_ThrottleWindowOpensWhenRebuildFinishes_Render", static harness => new FitParentFixtures.ThrottleWindowOpensWhenRebuildFinishes(harness, "Render")),
+        ("FitParent_ThrottleWindowOpensWhenRebuildFinishes_Mount", static harness => new FitParentFixtures.ThrottleWindowOpensWhenRebuildFinishes(harness, "Mount")),
+        ("FitParent_ThrottleWindowOpensWhenRebuildFinishes_Layout", static harness => new FitParentFixtures.ThrottleWindowOpensWhenRebuildFinishes(harness, "Layout")),
+        ("FitParent_ThrottleWindowWaitsForCaughtUpRebuild", static harness => new FitParentFixtures.ThrottleWindowWaitsForCaughtUpRebuild(harness)),
+        ("FitParent_ThrottleExpiredStepCommitsNow", static harness => new FitParentFixtures.ThrottleExpiredStepCommitsNow(harness)),
+        ("FitParent_OptionsOnlyThrottleOnCommits", static harness => new FitParentFixtures.OptionsOnlyThrottleOnCommits(harness)),
     ];
 
     public static readonly string[] AllFixtures = Registrations.Select(static entry => entry.Name).ToArray();

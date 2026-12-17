@@ -346,6 +346,10 @@ minutes or hours later still publishes the exact bits signed at tag time.
 > _not_ the fixed release-ring set (`ob_release_environment: Production` carries that).
 > Provision a nuget.org NuGet **service connection** holding the API key and reference it as
 > `publishFeedCredentials` — the key is _not_ passed as a YAML/secret env var.
+> The pipeline doesn't create the GitHub release: a GitHub service connection would need a
+> personal access token, and the microsoft org caps those at 8 days. After the run succeeds, a
+> maintainer runs `tools/Publish-GitHubRelease.ps1` with their own `az` and `gh` logins. It
+> attaches only that run's signed, verified files (see the release runbook).
 > Surface the resolved version in the stage/run display name so the approver can
 > eyeball it before clicking.
 
@@ -433,8 +437,8 @@ options, ranked:
    per merged feature). Fewer, curated, still early-access, no permanent
    per-commit clutter. Zero new infrastructure — this is the §5 model.
 2. **GitHub Releases as the nightly channel.** Cut a `nightly` pre-release and
-   attach the `.nupkg` files (we already attach packages to Releases in
-   `release.yml`). Power users drop the nupkg into a local-folder feed. Public,
+   attach the `.nupkg` files (we already attach packages to Releases, from the
+   signed OneBranch build). Power users drop the nupkg into a local-folder feed. Public,
    anonymous, deletable (auto-cleans), no nuget.org pollution. Downside: no
    floating `*-nightly*` — consumers pin a downloaded file.
 3. **Self-hosted static v3 feed.** Host a flat-container index on GitHub Pages

@@ -1,0 +1,762 @@
+using Microsoft.UI.Reactor.Cli.Pack;
+using Xunit;
+
+namespace Microsoft.UI.Reactor.Tests.Tooling;
+
+public sealed class CiTestProjectCoverageTests(ITestOutputHelper output)
+{
+    // An explicit minimum for the real repository, independent of discovery.
+    // Additional test projects are discovered and checked without changing this list.
+    private static readonly string[] KnownTestProjects =
+    [
+        "src/vs-reactor/Tests/Reactor.VsExtension.SdkTests/Reactor.VsExtension.SdkTests.csproj",
+        "src/vs-reactor/Tests/Reactor.VsExtension.Tests/Reactor.VsExtension.Tests.csproj",
+        "tests/aot_trim_proof/Reactor.AotHelloWorld.Advanced.Positive.TrimAssertions/Reactor.AotHelloWorld.Advanced.Positive.TrimAssertions.csproj",
+        "tests/aot_trim_proof/Reactor.AotHelloWorld.Advanced.TrimAssertions/Reactor.AotHelloWorld.Advanced.TrimAssertions.csproj",
+        "tests/aot_trim_proof/Reactor.AotHelloWorld.TrimAssertions/Reactor.AotHelloWorld.TrimAssertions.csproj",
+        "tests/external_proof/Reactor.External.TestControl.Tests/Reactor.External.TestControl.Tests.csproj",
+        "tests/Reactor.Advanced.Tests/Reactor.Advanced.Tests.csproj",
+        "tests/Reactor.AppTests/Reactor.AppTests.csproj",
+        "tests/Reactor.Compile.Analyzer.Tests/Reactor.Compile.Analyzer.Tests.csproj",
+        "tests/Reactor.DocPipeline.Tests/Reactor.DocPipeline.Tests.csproj",
+        "tests/Reactor.IntegrationTests/Reactor.IntegrationTests.csproj",
+        "tests/Reactor.PackagedTests/Reactor.PackagedTests.csproj",
+        "tests/Reactor.SelfTests/Reactor.SelfTests.csproj",
+        "tests/Reactor.SourceMap.Tests/Reactor.SourceMap.Tests.csproj",
+        "tests/Reactor.Tests/Reactor.Tests.csproj",
+        "tests/ToolkitCompatibility.HeadlessTests/ToolkitCompatibility.HeadlessTests.csproj",
+    ];
+
+    // Repository-relative csproj path -> why the suite intentionally has no PR CI entry.
+    // Keep IsTestProject declared; an entry becomes invalid once PR wiring is added.
+    private static readonly Dictionary<string, string> PrTestExemptions = new(StringComparer.OrdinalIgnoreCase)
+    {
+    };
+
+    [Fact]
+    public void Every_test_project_has_a_pull_request_CI_test_command()
+    {
+        var root = RepoRootFinder.FindRepoRoot();
+        Assert.NotNull(root);
+        var projects = CiTestProjectCoverage.TestProjects(root);
+        output.WriteLine($"Discovered {projects.Length} test projects:\n{string.Join("\n", projects)}");
+        var missingKnown = KnownTestProjects.Except(projects, StringComparer.OrdinalIgnoreCase).ToArray();
+        Assert.True(missingKnown.Length == 0,
+            $"Test project discovery dropped known suites:\n{string.Join("\n", missingKnown)}\n"
+            + "Update the minimum inventory only for intentional project renames or removals; keep it independent of discovery.");
+        output.WriteLine($"PR test exemptions: {PrTestExemptions.Count}");
+        var rejected = new List<string>();
+        var unwired = CiTestProjectCoverage.UnwiredProjects(root, projects, rejected, PrTestExemptions);
+        Assert.True(unwired.Length == 0,
+            $"Test projects without a supported PR CI test entry:\n{string.Join("\n", unwired)}\n"
+            + "Add a direct single-command dotnet test step in a PR workflow, or document an intentional exception in PrTestExemptions (see TESTING.md). "
+            + "Supported command options are listed in CiTestCommand.cs. "
+            + "This structural check does not evaluate if/needs; confirm execution and test counts in CI.\n"
+            + (rejected.Count == 0 ? "No rejected test entries were found."
+                : "Rejected test entries:\n" + string.Join("\n", rejected)));
+    }
+
+    [Fact]
+    public void An_intentional_exemption_keeps_the_project_in_the_inventory()
+    {
+        using var repo = new TestRepository();
+        const string project = "tests/Proof/Proof.csproj";
+        repo.Project(project, "xunit.v3");
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string> { [project] = "Requires a manually provisioned test environment." };
+        Assert.Equal([project], CiTestProjectCoverage.TestProjects(repo.Root));
+        Assert.Equal([project], repo.Unwired());
+        Assert.Empty(repo.Unwired(exemptions: exemptions));
+        Assert.Equal([project], CiTestProjectCoverage.TestProjects(repo.Root));
+    }
+
+    [Fact]
+    public void An_empty_exemption_list_does_not_allow_unwired_projects()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet build Reactor.slnx");
+        Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired(exemptions: new Dictionary<string, string>()));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("\t\r\n")]
+    public void Exemptions_require_a_nonempty_reason(string? reason)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string> { ["tests/Proof/Proof.csproj"] = reason! };
+        var error = Assert.Throws<InvalidOperationException>(() => repo.Unwired(exemptions: exemptions));
+        Assert.Contains("tests/Proof/Proof.csproj", error.Message, StringComparison.Ordinal);
+        Assert.Contains("non-empty reason", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("dotnet test tests/Proof/Proof.csproj", "")]
+    [InlineData("dotnet test Reactor.slnx", "")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj", "if: false")]
+    public void Exemptions_must_be_removed_when_PR_test_wiring_is_added(string command, string condition)
+    {
+        using var repo = ProofRepository();
+        repo.Write("Reactor.slnx", "<Solution><Project Path='tests/Proof/Proof.csproj' /></Solution>");
+        repo.Workflow(command, jobOption: condition);
+        var exemptions = new Dictionary<string, string> { ["tests/Proof/Proof.csproj"] = "Previously manual-only." };
+        var error = Assert.Throws<InvalidOperationException>(() => repo.Unwired(exemptions: exemptions));
+        Assert.Contains("tests/Proof/Proof.csproj", error.Message, StringComparison.Ordinal);
+        Assert.Contains("already has a supported PR CI test entry", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Exemptions_must_name_a_discovered_test_project()
+    {
+        using var repo = new TestRepository();
+        repo.Project("Library.csproj", "BenchmarkDotNet", isTestProject: false);
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string>
+        {
+            ["Missing.csproj"] = "Removed project.",
+            ["Library.csproj"] = "This is not a test suite.",
+        };
+        var error = Assert.Throws<InvalidOperationException>(() => repo.Unwired(exemptions: exemptions));
+        Assert.Contains("Missing.csproj", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Library.csproj", error.Message, StringComparison.Ordinal);
+        Assert.Contains("not a discovered test project", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_exemption_does_not_hide_another_unwired_project()
+    {
+        using var repo = ProofRepository();
+        repo.Project("tests/Other/Other.csproj", "xunit.v3");
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string> { ["tests/Proof/Proof.csproj"] = "Runs manually." };
+        Assert.Equal(["tests/Other/Other.csproj"], repo.Unwired(exemptions: exemptions));
+    }
+
+    [Fact]
+    public void Exemptions_match_project_path_case_and_directory_separators()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string> { ["TESTS\\PROOF\\PROOF.CSPROJ"] = "Runs manually." };
+        Assert.Empty(repo.Unwired(exemptions: exemptions));
+    }
+
+    [Fact]
+    public void Duplicate_exemption_path_aliases_are_rejected()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string>
+        {
+            ["tests/Proof/Proof.csproj"] = "Runs manually.",
+            ["TESTS\\PROOF\\PROOF.CSPROJ"] = "Duplicate spelling.",
+        };
+        var error = Assert.Throws<InvalidOperationException>(() => repo.Unwired(exemptions: exemptions));
+        Assert.Contains("duplicate exemption", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Exemptions_do_not_allow_removing_the_test_project_declaration()
+    {
+        using var repo = new TestRepository();
+        repo.Project("tests/Proof/Proof.csproj", "xunit.v3", isTestProject: false);
+        repo.Workflow("dotnet build Reactor.slnx");
+        var exemptions = new Dictionary<string, string> { ["tests/Proof/Proof.csproj"] = "Runs manually." };
+        var error = Assert.Throws<InvalidOperationException>(() => repo.Unwired(exemptions: exemptions));
+        Assert.Contains("must declare <IsTestProject>true</IsTestProject>", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("tests/Ordinary/Ordinary.csproj", "xunit.v3")]
+    [InlineData("tests/external_proof/Proof/Proof.csproj", "MSTest.TestFramework")]
+    [InlineData("other/deeper/still/Proof.csproj", "NUnit")]
+    public void New_projects_at_any_depth_fail_until_they_are_wired(string path, string framework)
+    {
+        using var repo = new TestRepository();
+        repo.Project(path, framework);
+        repo.Workflow("dotnet build Reactor.slnx");
+        Assert.Equal([path], repo.Unwired());
+        repo.Workflow($"dotnet test {path}");
+        Assert.Empty(repo.Unwired());
+    }
+
+    [Theory]
+    [InlineData("xunit", null)]
+    [InlineData("xunit.v3", null)]
+    [InlineData("xunit.v3.core", null)]
+    [InlineData("xunit.v3.mtp-v1", null)]
+    [InlineData("xunit.v3.mtp-v2", null)]
+    [InlineData("MSTest.TestFramework", null)]
+    [InlineData("NUnit", null)]
+    [InlineData("xunit.v3", "false")]
+    [InlineData("xunit.v3", "$(TestProject)")]
+    public void A_direct_framework_reference_requires_an_explicit_true_declaration(string framework, string? value)
+    {
+        using var repo = new TestRepository();
+        var declaration = value is null ? "" : $"<IsTestProject>{value}</IsTestProject>";
+        repo.Write("tests/Proof/Proof.csproj", $"<Project><PropertyGroup>{declaration}</PropertyGroup><ItemGroup><PackageReference Include='{framework}' /></ItemGroup></Project>");
+        var error = Assert.Throws<InvalidOperationException>(() => CiTestProjectCoverage.TestProjects(repo.Root));
+        Assert.Contains("tests/Proof/Proof.csproj", error.Message, StringComparison.Ordinal);
+        Assert.Contains("<IsTestProject>true</IsTestProject>", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("<ItemGroup><ProjectReference Include='Library.csproj'><IsTestProject>true</IsTestProject></ProjectReference></ItemGroup>")]
+    [InlineData("<ProjectExtensions><IsTestProject>true</IsTestProject><PackageReference Include='xunit.v3' /></ProjectExtensions>")]
+    [InlineData("<ProjectExtensions><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></ProjectExtensions>")]
+    [InlineData("<ProjectExtensions><VSIDE><ItemGroup><PackageReference Include='xunit.v3' /></ItemGroup></VSIDE></ProjectExtensions>")]
+    public void Item_metadata_and_extension_data_are_not_project_declarations(string contents)
+    {
+        using var repo = new TestRepository();
+        repo.Write("Library.csproj", $"<Project>{contents}</Project>");
+        Assert.Empty(CiTestProjectCoverage.TestProjects(repo.Root));
+    }
+
+    [Fact]
+    public void A_framework_reference_cannot_be_hidden_by_an_extension_data_marker()
+    {
+        using var repo = new TestRepository();
+        repo.Write("Proof.csproj", """
+            <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+              <ItemGroup><PackageReference Include="xunit.v3" /></ItemGroup>
+              <ProjectExtensions>
+                <VSIDE><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></VSIDE>
+              </ProjectExtensions>
+            </Project>
+            """);
+        var error = Assert.Throws<InvalidOperationException>(() => CiTestProjectCoverage.TestProjects(repo.Root));
+        Assert.Contains("Proof.csproj", error.Message, StringComparison.Ordinal);
+        Assert.Contains("must declare <IsTestProject>true</IsTestProject>", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_real_declaration_is_preserved_alongside_extension_data()
+    {
+        using var repo = new TestRepository();
+        repo.Write("Proof.csproj", """
+            <Project>
+              <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
+              <ProjectExtensions>
+                <PropertyGroup><IsTestProject>false</IsTestProject></PropertyGroup>
+                <ItemGroup><PackageReference Include="xunit.v3" /></ItemGroup>
+              </ProjectExtensions>
+            </Project>
+            """);
+        Assert.Equal(["Proof.csproj"], CiTestProjectCoverage.TestProjects(repo.Root));
+    }
+
+    [Fact]
+    public void A_framework_reference_cannot_be_hidden_by_an_item_metadata_marker()
+    {
+        using var repo = new TestRepository();
+        repo.Write("Proof.csproj", "<Project><ItemGroup><PackageReference Include='xunit.v3' /><ProjectReference Include='Library.csproj'><IsTestProject>true</IsTestProject></ProjectReference></ItemGroup></Project>");
+        var error = Assert.Throws<InvalidOperationException>(() => CiTestProjectCoverage.TestProjects(repo.Root));
+        Assert.Contains("Proof.csproj", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("BenchmarkDotNet")]
+    [InlineData("Microsoft.NET.Test.Sdk")]
+    [InlineData("xunit.runner.visualstudio")]
+    [InlineData("MSTest.TestAdapter")]
+    [InlineData("NUnit3TestAdapter")]
+    public void Supporting_packages_and_perf_harnesses_do_not_imply_a_test_project(string package)
+    {
+        using var repo = new TestRepository();
+        repo.Project("tests/perf/Host/Host.csproj", package, isTestProject: false);
+        Assert.Empty(CiTestProjectCoverage.TestProjects(repo.Root));
+    }
+
+    [Theory]
+    [InlineData("# dotnet test tests/Proof/Proof.csproj")]
+    [InlineData("Write-Host 'dotnet test tests/Proof/Proof.csproj'")]
+    [InlineData("dotnet build tests/Proof/Proof.csproj")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --list-tests")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --list-tests=json")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --help")]
+    [InlineData("<#\ndotnet test tests/Proof/Proof.csproj\n#>")]
+    [InlineData("$example = @'\ndotnet test tests/Proof/Proof.csproj\n'@")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj\nexit 0")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj; exit 0")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj || true")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --ignore-exit-code 8")]
+    [InlineData("dotnet test --results-directory tests/Proof")]
+    public void A_mention_or_build_is_not_test_execution(string command)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow(command);
+        Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired());
+    }
+
+    [Theory]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --parallel", "option '--parallel' is not supported")]
+    [InlineData("dotnet test --unsupported tests/Proof/Proof.csproj", "option '--unsupported' is not supported")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --list-tests", "discovery-only")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --help", "help-only")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --filter", "requires a value")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --project Other.csproj", "multiple project/solution selectors")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj `", "unfinished command line continuation")]
+    [InlineData("dotnet test \"$env:TEST_ROOT/tests/Proof/Proof.csproj\"", "selector is dynamic")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj --ignore-exit-code 8", "exit-code suppression")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj\nexit 0", "multiple commands")]
+    [InlineData("dotnet test tests/Proof/Proof.csproj; exit 0", "shell syntax")]
+    [InlineData("Write-Host 'dotnet test tests/Proof/Proof.csproj'", "direct dotnet test")]
+    public void Rejected_test_commands_report_context_project_and_reason(string command, string reason)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow(command);
+        var rejected = new List<string>();
+        Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
+        var diagnostic = Assert.Single(rejected);
+        Assert.Contains(".github/workflows/ci.yml / test / dotnet test tests/Proof/Proof.csproj", diagnostic, StringComparison.Ordinal);
+        Assert.Contains("tests/Proof/Proof.csproj", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(reason, diagnostic, StringComparison.Ordinal);
+        Assert.Contains(command.ReplaceLineEndings(" ").Trim(), diagnostic, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("workflow_dispatch", "", "", ".", "unrestricted pull_request trigger")]
+    [InlineData("pull_request", "continue-on-error: true", "", ".", "job continue-on-error")]
+    [InlineData("pull_request", "", "continue-on-error: true", ".", "step continue-on-error")]
+    [InlineData("pull_request", "", "", "$env:TEST_ROOT", "working-directory is dynamic")]
+    public void Rejected_step_settings_report_the_project_and_reason(string trigger, string jobOption, string stepOption, string directory, string reason)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", trigger, directory, stepOption, jobOption);
+        var rejected = new List<string>();
+        Assert.Single(repo.Unwired(rejected));
+        var diagnostic = Assert.Single(rejected);
+        Assert.Contains("tests/Proof/Proof.csproj", diagnostic, StringComparison.Ordinal);
+        Assert.Contains(reason, diagnostic, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("-e TESTINGPLATFORM_EXITCODE_IGNORE=2")]
+    [InlineData("--environment=TESTINGPLATFORM_EXITCODE_IGNORE=")]
+    [InlineData("-e TESTINGPLATFORM_EXITCODE_IGNORE=8 -e TESTINGPLATFORM_EXITCODE_IGNORE=")]
+    [InlineData("-e testingplatform_exitcode_ignore=8")]
+    public void Exit_code_ignore_mentions_in_commands_reject_test_wiring(string options)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow($"dotnet test tests/Proof/Proof.csproj {options}");
+        var rejected = new List<string>();
+        Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
+        Assert.Contains("TESTINGPLATFORM_EXITCODE_IGNORE", Assert.Single(rejected), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("env: { TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "", "")]
+    [InlineData("env: { \"TESTINGPLATFORM_EXITCODE_\\u0049GNORE\": '8' }", "", "")]
+    [InlineData("", "env: { TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "")]
+    [InlineData("", "", "env: { TESTINGPLATFORM_EXITCODE_IGNORE: '' }")]
+    [InlineData("env: { TESTINGPLATFORM_EXITCODE_IGNORE: '8' }", "env: { TESTINGPLATFORM_EXITCODE_IGNORE: '' }", "")]
+    [InlineData("name: TESTINGPLATFORM_EXITCODE_IGNORE check", "", "")]
+    public void Exit_code_ignore_mentions_anywhere_in_the_workflow_reject_test_wiring(string workflow, string job, string step)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", workflowOption: workflow, jobOption: job, stepOption: step);
+        var rejected = new List<string>();
+        Assert.Equal(["tests/Proof/Proof.csproj"], repo.Unwired(rejected));
+        Assert.Contains("TESTINGPLATFORM_EXITCODE_IGNORE", Assert.Single(rejected), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_decoded_command_cannot_hide_an_exit_code_ignore_mention()
+    {
+        using var repo = ProofRepository();
+        repo.Write(".github/workflows/ci.yml", """
+            on: pull_request
+            jobs:
+              test:
+                runs-on: windows-latest
+                steps:
+                  - run: "dotnet test tests/Proof/Proof.csproj -e TESTINGPLATFORM_EXITCODE_\u0049GNORE="
+            """);
+        var rejected = new List<string>();
+        Assert.Single(repo.Unwired(rejected));
+        Assert.Contains("TESTINGPLATFORM_EXITCODE_IGNORE", Assert.Single(rejected), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("-e OTHER=8")]
+    [InlineData("-e TESTINGPLATFORM_EXITCODE_IGNORE_EXTRA=8")]
+    public void Unrelated_environment_variables_do_not_reject_test_wiring(string options)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow($"dotnet test tests/Proof/Proof.csproj {options}",
+            workflowOption: "env: { OTHER: '8' }",
+            jobOption: "env: { TESTINGPLATFORM_EXITCODE_IGNORE_EXTRA: '8' }",
+            stepOption: "env: { OTHER: '${{ matrix.value }}' }");
+        Assert.Empty(repo.Unwired());
+    }
+
+    [Fact]
+    public void An_environment_rejection_does_not_hide_another_supported_entry()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", stepOption: "env: { TESTINGPLATFORM_EXITCODE_IGNORE: '8' }");
+        var workflow = File.ReadAllText(Path.Join(repo.Root, ".github/workflows/ci.yml"));
+        repo.Write(".github/workflows/valid.yml", workflow.Replace("TESTINGPLATFORM_EXITCODE_IGNORE", "OTHER", StringComparison.Ordinal));
+        var rejected = new List<string>();
+        Assert.Empty(repo.Unwired(rejected));
+        Assert.Contains("TESTINGPLATFORM_EXITCODE_IGNORE", Assert.Single(rejected), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("missing.csproj", "does not exist")]
+    [InlineData("empty", "contains 0 project/solution files")]
+    [InlineData("ambiguous", "contains 2 project/solution files")]
+    [InlineData("readme.md", "must be a .csproj or .slnx file")]
+    public void Rejected_targets_explain_missing_or_ambiguous_paths(string target, string reason)
+    {
+        using var repo = ProofRepository();
+        repo.Write("empty/readme.md", "empty directory");
+        repo.Write("ambiguous/One.csproj", "<Project />");
+        repo.Write("ambiguous/Two.csproj", "<Project />");
+        repo.Write("readme.md", "not a test target");
+        repo.Workflow($"dotnet test {target}");
+        var rejected = new List<string>();
+        Assert.Single(repo.Unwired(rejected));
+        var diagnostic = Assert.Single(rejected);
+        Assert.Contains(target, diagnostic, StringComparison.Ordinal);
+        Assert.Contains(reason, diagnostic, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Unparsed_targets_use_the_original_command_without_guessing_a_project()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test --unsupported tests/Proof/Proof.csproj");
+        var rejected = new List<string>();
+        Assert.Single(repo.Unwired(rejected));
+        Assert.Contains("target: <unresolved>", Assert.Single(rejected), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejection_diagnostics_use_the_step_number_when_no_name_or_id_exists()
+    {
+        using var repo = ProofRepository();
+        repo.Write(".github/workflows/ci.yml", """
+            on: pull_request
+            jobs:
+              unit-tests:
+                runs-on: windows-latest
+                steps:
+                  - uses: actions/checkout@main
+                  - run: dotnet test tests/Proof/Proof.csproj --list-tests
+            """);
+        var rejected = new List<string>();
+        Assert.Single(repo.Unwired(rejected));
+        Assert.Contains("unit-tests / step 2", Assert.Single(rejected), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("dotnet build tests/Proof/Proof.csproj")]
+    [InlineData("dotnet build tests/Proof/Proof.csproj\n# dotnet test tests/Proof/Proof.csproj")]
+    [InlineData("# dotnet test tests/Proof/Proof.csproj")]
+    public void Missing_entries_do_not_report_ordinary_build_steps_as_rejected_tests(string command)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow(command);
+        var rejected = new List<string>();
+        Assert.Single(repo.Unwired(rejected));
+        Assert.Empty(rejected);
+    }
+
+    [Fact]
+    public void Rejected_steps_do_not_override_another_supported_test_entry()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj --list-tests");
+        var workflow = File.ReadAllText(Path.Join(repo.Root, ".github/workflows/ci.yml"));
+        repo.Write(".github/workflows/valid.yml", workflow.Replace(" --list-tests", "", StringComparison.Ordinal));
+        var rejected = new List<string>();
+        Assert.Empty(repo.Unwired(rejected));
+        Assert.Single(rejected);
+    }
+
+    [Theory]
+    [InlineData("tests/Proof")]
+    [InlineData("\"tests\\Proof\\Proof.csproj\"")]
+    [InlineData("--project tests/Proof/Proof.csproj")]
+    [InlineData("Reactor.slnx")]
+    [InlineData("--solution Reactor.slnx")]
+    [InlineData("--no-restore --project tests/Proof/Proof.csproj")]
+    [InlineData("-c Release tests/Proof/Proof.csproj")]
+    [InlineData("--configuration Release --solution Reactor.slnx")]
+    [InlineData("--project=tests/Proof/Proof.csproj --no-build")]
+    [InlineData("--results-directory logs tests/Proof/Proof.csproj")]
+    public void Project_directories_and_solution_test_commands_count(string target)
+    {
+        using var repo = ProofRepository();
+        repo.Write("Reactor.slnx", "<Solution><Folder Name='/tests/'><Project Path='tests/Proof/Proof.csproj' /></Folder></Solution>");
+        repo.Workflow($"dotnet test {target}");
+        Assert.Empty(repo.Unwired());
+    }
+
+    [Fact]
+    public void Step_working_directory_is_respected()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test Proof.csproj", workingDirectory: "tests/Proof");
+        Assert.Empty(repo.Unwired());
+    }
+
+    [Fact]
+    public void A_continued_command_and_quoted_filter_are_one_invocation()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("# test invocation\ndotnet test --no-restore `\n --project tests/Proof/Proof.csproj --filter \"Name=A|Name=B\"");
+        Assert.Empty(repo.Unwired());
+    }
+
+    [Fact]
+    public void A_manual_only_workflow_does_not_register_PR_test_wiring()
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", trigger: "workflow_dispatch");
+        Assert.Single(repo.Unwired());
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("${{ true }}", true)]
+    [InlineData("${{ matrix.allow_failure }}", true)]
+    [InlineData("false", false)]
+    [InlineData("${{ false }}", false)]
+    public void Failure_ignoring_jobs_or_steps_do_not_register_test_wiring(string value, bool ignoresFailures)
+    {
+        using var repo = ProofRepository();
+        var option = "continue-on-error: " + value;
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", jobOption: option);
+        Assert.Equal(ignoresFailures ? ["tests/Proof/Proof.csproj"] : Array.Empty<string>(), repo.Unwired());
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", stepOption: option);
+        Assert.Equal(ignoresFailures ? ["tests/Proof/Proof.csproj"] : Array.Empty<string>(), repo.Unwired());
+    }
+
+    [Fact]
+    public void A_solution_test_command_does_not_cover_a_project_outside_that_solution()
+    {
+        using var repo = ProofRepository();
+        repo.Write("Reactor.slnx", "<Solution><Project Path='tests/Proof/Proof.csproj' /></Solution>");
+        repo.Workflow("dotnet test Reactor.slnx");
+        Assert.Empty(repo.Unwired());
+        repo.Project("tests/group/New/New.csproj", "xunit.v3");
+        Assert.Equal(["tests/group/New/New.csproj"], repo.Unwired());
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("TRUE")]
+    [InlineData(" true ")]
+    public void Explicit_declarations_need_no_framework_or_source_scan(string value)
+    {
+        using var repo = new TestRepository();
+        repo.Write("tests/Proof/Proof.csproj", $"<Project><PropertyGroup><IsTestProject>{value}</IsTestProject></PropertyGroup></Project>");
+        Assert.Equal(["tests/Proof/Proof.csproj"], CiTestProjectCoverage.TestProjects(repo.Root));
+    }
+
+    [Fact]
+    public void Conditional_namespaced_declarations_are_inventoried_without_evaluating_imports()
+    {
+        using var repo = new TestRepository();
+        repo.Write("tests/Proof/Proof.csproj", """
+            <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+              <Import Project="Missing.props" />
+              <PropertyGroup Condition="'$(TF_BUILD)' != 'true'">
+                <IsTestProject>true</IsTestProject>
+              </PropertyGroup>
+              <ItemGroup Condition="'$(TF_BUILD)' != 'true'">
+                <PackageReference Include="xunit.v3" />
+              </ItemGroup>
+            </Project>
+            """);
+        Assert.Equal(["tests/Proof/Proof.csproj"], CiTestProjectCoverage.TestProjects(repo.Root));
+    }
+
+    [Fact]
+    public void Commented_declarations_do_not_hide_a_missing_marker()
+    {
+        using var repo = new TestRepository();
+        repo.Write("tests/Proof/Proof.csproj", "<Project><!-- <IsTestProject>true</IsTestProject> --><ItemGroup><PackageReference Include='xunit.v3' /></ItemGroup></Project>");
+        Assert.Throws<InvalidOperationException>(() => CiTestProjectCoverage.TestProjects(repo.Root));
+    }
+
+    [Theory]
+    [InlineData("needs.changes.outputs.non-md == 'true'")]
+    [InlineData("needs.changes.outputs.non-md  == 'true'")]
+    [InlineData("needs.changes.outputs.non-md == 'true' || needs.changes.outputs.analyzers == 'true'")]
+    [InlineData("github.event_name == 'workflow_dispatch'")]
+    [InlineData("false")]
+    [InlineData("${{ false }}")]
+    public void Job_and_step_conditions_are_not_interpreted_by_the_wiring_check(string condition)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", jobOption: "if: " + condition);
+        Assert.Empty(repo.Unwired());
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", stepOption: "if: " + condition);
+        Assert.Empty(repo.Unwired());
+    }
+
+    [Fact]
+    public void Reflowed_conditions_do_not_change_test_wiring()
+    {
+        using var repo = ProofRepository();
+        repo.Write(".github/workflows/ci.yml", """
+            on: [pull_request, workflow_dispatch]
+            jobs:
+              changes:
+                runs-on: windows-latest
+                steps:
+                  - run: echo ready
+              test:
+                needs: changes
+                if: >-
+                  needs.changes.outputs.non-md  == 'true' ||
+                  needs.changes.outputs.analyzers == 'true'
+                runs-on: windows-latest
+                steps:
+                  - if: >-
+                      github.event_name == 'pull_request' &&
+                      !cancelled()
+                    run: dotnet test tests/Proof/Proof.csproj
+            """);
+        Assert.Empty(repo.Unwired());
+    }
+
+    [Theory]
+    [InlineData("paths: ['docs/**']")]
+    [InlineData("paths-ignore: ['tests/**']")]
+    [InlineData("branches: ['unrelated']")]
+    [InlineData("branches-ignore: ['main']")]
+    [InlineData("types: [closed]")]
+    public void Restricted_PR_triggers_do_not_establish_coverage(string restriction)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", triggerDeclaration: $"{{ pull_request: {{ {restriction} }} }}");
+        Assert.Single(repo.Unwired());
+    }
+
+    [Theory]
+    [InlineData("pull_request")]
+    [InlineData("{ pull_request: null }")]
+    [InlineData("{ pull_request: }")]
+    [InlineData("{ pull_request: ~ }")]
+    [InlineData("{ pull_request: Null }")]
+    [InlineData("{ pull_request: NULL }")]
+    [InlineData("{ pull_request: {} }")]
+    public void Unrestricted_PR_trigger_forms_establish_coverage(string trigger)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", triggerDeclaration: trigger);
+        Assert.Empty(repo.Unwired());
+    }
+
+    [Theory]
+    [InlineData("{ pull_request: 'null' }")]
+    [InlineData("{ pull_request: true }")]
+    public void Non_mapping_PR_event_configuration_does_not_establish_coverage(string trigger)
+    {
+        using var repo = ProofRepository();
+        repo.Workflow("dotnet test tests/Proof/Proof.csproj", triggerDeclaration: trigger);
+        Assert.Single(repo.Unwired());
+    }
+
+    [Fact]
+    public void Job_dependencies_are_left_to_GitHub_Actions()
+    {
+        using var repo = ProofRepository();
+        repo.Write(".github/workflows/ci.yml", """
+            on: [pull_request, workflow_dispatch]
+            jobs:
+              prepare:
+                if: github.event_name == 'workflow_dispatch'
+                runs-on: windows-latest
+                steps:
+                  - run: echo ready
+              test:
+                needs: prepare
+                runs-on: windows-latest
+                steps:
+                  - run: dotnet test tests/Proof/Proof.csproj
+            """);
+        // Registered wiring is not proof that GitHub will execute this job on a PR.
+        Assert.Empty(repo.Unwired());
+    }
+
+    [Fact]
+    public void Invalid_project_XML_fails_instead_of_removing_a_project()
+    {
+        using var repo = new TestRepository();
+        repo.Write("Proof.csproj", "<Project>");
+        Assert.Throws<global::System.Xml.XmlException>(() => CiTestProjectCoverage.TestProjects(repo.Root));
+    }
+
+    private static TestRepository ProofRepository()
+    {
+        var repo = new TestRepository { CheckWiringOnly = true };
+        repo.Project("tests/Proof/Proof.csproj", "xunit.v3");
+        return repo;
+    }
+
+    // Discovery fixtures read csproj XML. Workflow-only fixtures supply a declared
+    // inventory so command registration has an independent project oracle.
+    private sealed class TestRepository : IDisposable
+    {
+        internal string Root { get; } = Path.Join(Path.GetTempPath(), "reactor-ci-coverage-" + Guid.NewGuid().ToString("N"));
+        internal bool CheckWiringOnly { get; init; }
+        private readonly List<string> _declaredProjects = [];
+
+        internal void Write(string path, string text)
+        {
+            var fullPath = Path.Join(Root, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+            File.WriteAllText(fullPath, text);
+        }
+
+        internal void Project(string path, string framework, bool isTestProject = true)
+        {
+            _declaredProjects.Add(path);
+            var declaration = isTestProject ? "<IsTestProject>true</IsTestProject>" : "";
+            Write(path, $"<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net10.0</TargetFramework>{declaration}</PropertyGroup><ItemGroup><PackageReference Include='{framework}' /></ItemGroup></Project>");
+        }
+
+        internal void Workflow(string command, string trigger = "pull_request", string workingDirectory = ".", string stepOption = "", string jobOption = "", string? triggerDeclaration = null, string workflowOption = "") =>
+            Write(".github/workflows/ci.yml", $"""
+                on: {triggerDeclaration ?? $"[{trigger}]"}
+                {workflowOption}
+                jobs:
+                  changes:
+                    runs-on: windows-latest
+                    outputs:
+                      non-md: 'true'
+                      compiled-docs: 'true'
+                    steps:
+                      - run: echo ready
+                  test:
+                    needs: changes
+                    runs-on: windows-latest
+                    {jobOption}
+                    steps:
+                      - name: dotnet test tests/Proof/Proof.csproj
+                        working-directory: {workingDirectory}
+                        {stepOption}
+                        run: |
+                          {command.Replace("\n", "\n          ", StringComparison.Ordinal)}
+                """);
+
+        internal string[] Unwired(ICollection<string>? rejectedSteps = null, IReadOnlyDictionary<string, string>? exemptions = null) => CiTestProjectCoverage.UnwiredProjects(Root,
+            CheckWiringOnly ? _declaredProjects : CiTestProjectCoverage.TestProjects(Root), rejectedSteps, exemptions);
+
+        public void Dispose()
+        {
+            Assert.Equal(Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar),
+                Path.GetDirectoryName(Path.GetFullPath(Root)), StringComparer.OrdinalIgnoreCase);
+            Assert.StartsWith("reactor-ci-coverage-", Path.GetFileName(Root));
+            if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+        }
+    }
+}

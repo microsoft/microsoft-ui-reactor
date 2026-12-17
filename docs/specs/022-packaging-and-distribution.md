@@ -4,6 +4,22 @@
 **Date:** 2026-04-17 (last updated 2026-05-03)
 **Author:** Chris Anderson
 
+> **Amendment (2026-12): release assets come from the signed OneBranch build.** The P0 path
+> below had `.github/workflows/release.yml` attach the GitHub Actions build (`.nupkg`,
+> `.snupkg`, skill-kit zip, VSIX) to each GitHub Release with a third-party action. Those files
+> were unsigned, against the SDL requirements that shipped code is signed and that release builds
+> use only approved actions. GitHub Actions now only validates builds, with a read-only token, and
+> keeps its output as workflow artifacts. The OneBranch official pipeline
+> (`build/pipelines/OneBranch.Official.Reactor.yml`) signs the packages and pushes them to
+> nuget.org behind an approval gate. After that run succeeds, a maintainer runs
+> `tools/Publish-GitHubRelease.ps1`, which downloads the run's signed `.nupkg` files,
+> `reactor-skill-kit-<version>.zip` and `Reactor.VsExtension.vsix`, verifies their signatures,
+> and creates the GitHub Release with them. The VSIX is built in a separate `vsix` job in the
+> Visual Studio 2026 image, because it needs desktop MSBuild. The pipeline can't create the
+> release itself, because the microsoft org caps the GitHub tokens a service connection would
+> need at 8 days. Like `microsoft/winappCli`, only signed pipeline output is attached. The
+> sections below are kept as the original design record.
+
 ---
 
 ## Table of Contents
@@ -490,7 +506,7 @@ Done:
 4. Add `.github/workflows/release.yml` (workflow name: **Package**) running on:
    - **PRs** (paths-ignore `docs/guide/**`) → MinVer-computed version, uploads x64 + arm64 artifacts (no Release).
    - **Push to `main`** → MinVer-computed version, uploads artifacts (no Release).
-   - **Tag push (`v*`)** → version from tag (no paths-ignore so tag pushes always run), uploads artifacts AND creates a GitHub Release with `.nupkg` + `.snupkg` + skill kit zip attached.
+   - **Tag push (`v*`)** → version from tag (no paths-ignore so tag pushes always run), uploads artifacts AND creates a GitHub Release with `.nupkg` + `.snupkg` + skill kit zip attached. *(Superseded 2026-12: `tools/Publish-GitHubRelease.ps1` now creates the Release from the OneBranch official pipeline's signed build; see the amendment at the top.)*
    - **Manual `workflow_dispatch`** → caller-supplied version, uploads artifacts (no Release).
 5. Add `tools/install-skill-kit.ps1` (shipped inside the kit zip).
 6. Update `skills/devtools.md` with the "Getting `mur` on your PATH" note covering both selfhost and kit modes.

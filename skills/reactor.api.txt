@@ -902,6 +902,7 @@ ReactorBinding<TElement>.ReferenceList<TTarget>(Func<TElement, IReadOnlyList<Ele
 # Call from Render() / function-component body. Same order every render —
 # never inside if/for. Use the result conditionally, not the call.
 
+RenderContext.UseAnimatedValue(double target, AnimatedValueOptions options = null) → double
 RenderContext.UseAnnounce() → AnnounceHandle
 RenderContext.UseBreakpoint(Window window, double minWidth) → bool
 RenderContext.UseBreakpoint(double minWidth) → bool
@@ -1156,6 +1157,17 @@ IconSource FallbackIconSource { get; init; }
 object Source { get; init; }
 Equals(AnimatedIconElement other) → bool
 Equals(Element other) → bool
+Equals(object obj) → bool
+GetHashCode() → int
+ToString() → string
+
+### record AnimatedValueOptions
+new()
+AnimatedValueOptions Default { get; }
+TimeSpan TimeConstant { get; init; }
+bool RespectReducedMotion { get; init; }
+double Tolerance { get; init; }
+Equals(AnimatedValueOptions other) → bool
 Equals(object obj) → bool
 GetHashCode() → int
 ToString() → string
@@ -2585,7 +2597,9 @@ ToString() → string
 new()
 FitParentOptions Default { get; }
 TimeSpan Debounce { get; init; }
+TimeSpan Throttle { get; init; }
 bool ScaleDuringResize { get; init; }
+bool ScopedResize { get; init; }
 Equals(FitParentOptions other) → bool
 Equals(object obj) → bool
 GetHashCode() → int
@@ -4896,6 +4910,7 @@ PickFolderAsync(FolderPickerOptions options) → Task<PickFolderResult>
 PickMultipleFilesAsync(FilePickerOptions options) → Task<IReadOnlyList<PickFileResult>>
 PickMultipleFoldersAsync(FolderPickerOptions options) → Task<IReadOnlyList<PickFolderResult>>
 PickSaveFileAsync(SaveFilePickerOptions options) → Task<PickFileResult>
+UseAnimatedValue(double target, AnimatedValueOptions options = null) → double
 UseBreakpoint(Window window, double minWidth) → bool
 UseBreakpoint(double minWidth) → bool
 UseCallback(Action callback, object[] dependencies) → Action

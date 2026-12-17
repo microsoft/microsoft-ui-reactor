@@ -51,6 +51,7 @@ function Get-Utf8Text {
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $bootstrap = Join-Path $repoRoot 'bootstrap.ps1'
 $buildVsix = Join-Path $repoRoot 'src\vs-reactor\Build-Vsix.ps1'
+$vsixVersionLib = Join-Path $repoRoot 'src\vs-reactor\VsixVersion.ps1'
 $reinstall = Join-Path $repoRoot 'src\vs-reactor\Reinstall-Vsix.ps1'
 $vsProcessLib = Join-Path $repoRoot 'src\vs-reactor\VsProcessLib.ps1'
 
@@ -317,13 +318,29 @@ try {
     # These files are CRLF. An edit that inserts a bare LF leaves a mid-line CR,
     # which merges the following statement onto the brace line — still valid
     # PowerShell, so it survives a parse check and every assertion above.
-    foreach ($file in @($bootstrap, $buildVsix, $reinstall)) {
+    foreach ($file in @($bootstrap, $buildVsix, $vsixVersionLib, $reinstall)) {
         $bytes = [System.IO.File]::ReadAllBytes($file)
         $stray = 0
         for ($i = 0; $i -lt $bytes.Length; $i++) {
             if ($bytes[$i] -eq 13 -and ($i + 1 -ge $bytes.Length -or $bytes[$i + 1] -ne 10)) { $stray++ }
         }
         Assert-Equal 0 $stray "$([System.IO.Path]::GetFileName($file)): no carriage return outside a CRLF pair"
+    }
+
+    # -- 7. Package version -> VSIX manifest version. --
+    # Visual Studio updates an installed extension only to a higher version, so a stable release
+    # must map above every prerelease of the same X.Y.Z, and build metadata must not leak in.
+    . $vsixVersionLib
+    Assert-Equal '0.1.0.19' (Convert-ToVsixVersion '0.1.0-preview.19') 'VsixVersion: a preview maps to its number'
+    Assert-Equal '0.1.0.5' (Convert-ToVsixVersion '0.1.0-preview.18.5+abc1234') 'VsixVersion: a MinVer height version maps to the height'
+    Assert-Equal '0.1.0.65535' (Convert-ToVsixVersion '0.1.0') 'VsixVersion: a stable release maps above every prerelease'
+    Assert-Equal '0.1.0.65535' (Convert-ToVsixVersion '0.1.0+abc1234') 'VsixVersion: build metadata on a stable release is ignored'
+    Assert-Equal '0.1.0.19' (Convert-ToVsixVersion '0.1.0-preview.19+sha.9') 'VsixVersion: build metadata on a preview is ignored'
+    Assert-Equal '1.2.3.4' (Convert-ToVsixVersion '1.2.3.4') 'VsixVersion: a 4-part version passes through'
+    foreach ($bad in @('nope', '0.1', '0.1.0-preview.70000')) {
+        $threw = $false
+        try { Convert-ToVsixVersion $bad | Out-Null } catch { $threw = $true }
+        Assert-True $threw "VsixVersion: '$bad' is rejected"
     }
 }
 finally {
