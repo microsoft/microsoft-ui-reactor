@@ -1926,8 +1926,8 @@ public partial record SlotControlElement;
         // Mounted and reconciled as Factories.Icon(data) by the runtime, which keeps the mounted
         // icon while the data is equal.
         var slot = SlotOptions(src, "HeaderIcon");
+        Assert.Contains("GetChild = static e => e.HeaderIcon is { } __icon ? global::Microsoft.UI.Reactor.Factories.Icon(__icon) : null,", slot);
         Assert.Contains("GetIcon = static e => e.HeaderIcon,", slot);
-        Assert.DoesNotContain("GetChild", slot);
         Assert.Contains("Write = static (c, v) => c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)v!,", slot);
         Assert.DoesNotContain("c.HeaderIcon = v", src);
 

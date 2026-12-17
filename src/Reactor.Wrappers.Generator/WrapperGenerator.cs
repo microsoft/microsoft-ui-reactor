@@ -1831,6 +1831,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     {
         const string Element = "global::Microsoft.UI.Reactor.Core.Element";
         const string IconData = "global::Microsoft.UI.Reactor.Core.IconData";
+        const string IconFactory = "global::Microsoft.UI.Reactor.Factories.Icon";
         const string Action = "global::System.Action";
         const string UIElement = "global::Microsoft.UI.Xaml.UIElement";
         const string Reconciler = "global::Microsoft.UI.Reactor.Core.Reconciler";
@@ -2266,9 +2267,15 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine();
                 sb.AppendLine($"        .ElementSlot(new {options}");
                 sb.AppendLine("        {");
-                sb.AppendLine(slot.Icon
-                    ? $"            GetIcon = static e => {el},"
-                    : $"            GetChild = static e => {el},");
+                // An icon slot builds Icon(data) here, so an app without icon slots doesn't keep
+                // the icon elements; GetIcon lets the runtime compare the data without building one.
+                if (slot.Icon)
+                {
+                    sb.AppendLine($"            GetChild = static e => {el} is {{ }} __icon ? {IconFactory}(__icon) : null,");
+                    sb.AppendLine($"            GetIcon = static e => {el},");
+                }
+                else
+                    sb.AppendLine($"            GetChild = static e => {el},");
                 if (slot.TextProp is not null)
                     sb.AppendLine($"            GetText = static e => {tx},");
                 // A DP-backed property is read through GetValue, so a default the typed getter can't

@@ -11,8 +11,8 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
 /// <para>The options only say where the slot's values are. Reactor owns how the slot is reconciled,
 /// so generated code that built a slot against an older Reactor keeps working, and picks up fixes,
 /// when the app moves to a newer one.</para>
-/// <para>Set exactly one of <see cref="GetChild"/> and <see cref="GetIcon"/>, plus <see cref="Write"/>,
-/// and either <see cref="GetProperty"/> or <see cref="Read"/>.</para>
+/// <para>Set <see cref="GetChild"/> and <see cref="Write"/>, and either <see cref="GetProperty"/> or
+/// <see cref="Read"/>. An icon slot also sets <see cref="GetIcon"/>.</para>
 /// <para>The rules every slot follows:</para>
 /// <list type="bullet">
 ///   <item>A declared element wins over the text. The slot runs with the descriptor's properties,
@@ -31,8 +31,9 @@ public sealed class ElementSlotOptions<TElement, TControl>
     /// <summary>The element the slot shows, or <see langword="null"/> when it shows none.</summary>
     public Func<TElement, Element?>? GetChild { get; init; }
 
-    /// <summary>For an icon slot, the icon the slot shows through <see cref="Factories.Icon(IconData)"/>.
-    /// Equal icon data keeps the mounted icon without reconciling it.</summary>
+    /// <summary>For an icon slot, the icon data <see cref="GetChild"/> builds the element from
+    /// (<c>Factories.Icon(data)</c>). Equal data keeps the mounted icon without building or
+    /// reconciling an element.</summary>
     public Func<TElement, IconData?>? GetIcon { get; init; }
 
     /// <summary>The string written while the slot shows no element, or <see langword="null"/> for none.</summary>
@@ -80,7 +81,7 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
     private static readonly object NotHoldingMarker = new();
     private static int s_registrations;
 
-    private readonly Func<TElement, Element?>? _getChild;
+    private readonly Func<TElement, Element?> _getChild;
     private readonly Func<TElement, IconData?>? _getIcon;
     private readonly Func<TElement, string?>? _getText;
     private readonly Func<DependencyProperty>? _getProperty;
@@ -100,8 +101,8 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
     public ElementSlotPropEntry(ElementSlotOptions<TElement, TControl> options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if ((options.GetChild is null) == (options.GetIcon is null))
-            throw new ArgumentException("Set exactly one of GetChild and GetIcon.", nameof(options));
+        if (options.GetChild is null)
+            throw new ArgumentException("GetChild is required.", nameof(options));
         if (options.Write is null)
             throw new ArgumentException("Write is required.", nameof(options));
         if (options.GetProperty is null && options.Read is null)
@@ -308,12 +309,12 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
         if (!ReferenceEquals(current, s.Owned)) EnsureTagged(c, e);
     }
 
-    private bool Has(TElement e) => _getIcon is not null ? _getIcon(e) is not null : _getChild!(e) is not null;
+    // An icon slot answers presence from its data, without building an element.
+    private bool Has(TElement e) => _getIcon is not null ? _getIcon(e) is not null : _getChild(e) is not null;
 
-    private Element ChildOf(TElement e) => _getIcon is not null ? Factories.Icon(_getIcon(e)!) : _getChild!(e)!;
+    private Element ChildOf(TElement e) => _getChild(e)!;
 
-    private Element? OldChild(TElement e)
-        => _getIcon is not null ? _getIcon(e) is { } icon ? Factories.Icon(icon) : null : _getChild!(e);
+    private Element? OldChild(TElement e) => _getChild(e);
 
     // The typed getter when there is one: ReadLocalValue on a string Content costs about fifteen
     // times as much, and GetValue twice as much, so the hot ownership checks (is the property
