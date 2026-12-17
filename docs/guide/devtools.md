@@ -323,6 +323,10 @@ steps.
   `mur devtools click "#id"` keeps working when the layout changes.
 - Use `mur devtools screenshot --out shot.png` to check a layout without
   looking at the screen. It works well in scripts and for agents.
+- On a busy machine a capture can take seconds, but the app keeps responding
+  while it runs. To see where the time goes, start the app with
+  `REACTOR_DEVTOOLS_TRACE_SCREENSHOT=1`. Each capture then writes a
+  `[devtools:screenshot]` line with per-stage times to stderr.
 - Only one session can run for each project. If `mur devtools` exits with
   code 3, run `mur devtools shutdown` first.
 - Popups are not in the `tree` output. ComboBox drop-downs, flyouts, and

@@ -698,22 +698,38 @@ internal static class DevtoolsFixtures
             await Harness.Render();
 
             using var mcp = await McpHarness.CreateAsync(H.Window, () => root, nameof(DevtoolsFixtureRoot));
+            ScreenshotTimings? trace = null;
+            ScreenshotTrace.Sink = t => trace = t;
+            JsonElement resp;
             var sw = global::System.Diagnostics.Stopwatch.StartNew();
-            var resp = await mcp.CallAsync("screenshot", new CallArgs());
+            try
+            {
+                resp = await mcp.CallAsync("screenshot", new CallArgs());
+            }
+            finally
+            {
+                ScreenshotTrace.Sink = null;
+            }
             var result = Result(resp);
             if (result is null)
             {
-                // Some CI hosts (headless or off-screen) may refuse PrintWindow, and on hosted
-                // runners the capture has blocked the UI thread past the server's 10 s dispatcher
-                // bound (issue #1718). Record the condition instead of flapping the test. The
-                // response shape is still the expected JSON-RPC error envelope.
+                // Some CI hosts (headless or off-screen) may refuse PrintWindow, and on a loaded
+                // machine PrintWindow has taken seconds (issues #1718, #1769). Record the condition
+                // instead of flapping the test. The response shape is still the expected JSON-RPC
+                // error envelope.
                 var err = Error(resp) ?? throw new Exception("no result and no error");
                 var message = err.TryGetProperty("message", out var m) ? m.GetString() : null;
                 Console.WriteLine($"# Devtools screenshot returned an error after {sw.ElapsedMilliseconds}ms: {message}");
+                if (trace is not null) Console.WriteLine($"# {ScreenshotTrace.Format(trace)}");
                 H.Check("Devtools_Screenshot_ErrorHasCode",
                     err.TryGetProperty("code", out _));
                 return;
             }
+
+            // Issue #1769: PrintWindow can take seconds and must not run on the UI thread, where it
+            // froze the app for that long. Only the selector/layout half belongs there.
+            H.Check("Devtools_Screenshot_CaptureOffUiThread",
+                trace is { UiThreadId: not 0, CaptureThreadId: not 0 } && trace.UiThreadId != trace.CaptureThreadId);
 
             H.Check("Devtools_Screenshot_BoundsReported",
                 result.Value.TryGetProperty("bounds", out var b) && b.ValueKind == JsonValueKind.Object);

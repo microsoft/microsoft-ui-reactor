@@ -60,6 +60,7 @@ internal static class ScreenshotCapture
         {
             IntPtr hdc = g.GetHdc();
             if (timings is not null) timings.BitmapMs = Lap(ref stage);
+            if (timings is not null) timings.CaptureThreadId = Environment.CurrentManagedThreadId;
             bool printed = PrintWindow(hwnd, hdc, printFlags);
             if (timings is not null)
             {

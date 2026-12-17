@@ -19,7 +19,9 @@ namespace Microsoft.UI.Reactor.AppTests.Host.DevtoolsStress;
 /// (issue #1769). Opens one window, then runs each variant <c>--iterations</c> times and prints
 /// per-stage percentiles:
 /// <list type="bullet">
-/// <item><c>mcp</c> — the real tool over HTTP, as an agent calls it (includes dispatcher queue time).</item>
+/// <item><c>mcp</c> — the real tool over HTTP, as an agent calls it (includes dispatcher queue
+/// time), with the longest time a UI-thread no-op waited during the call (<c>uiPing</c>): that is
+/// how long the tool froze the app.</item>
 /// <item><c>ui-full</c> / <c>ui-flags0</c> / <c>ui-noencode</c> — the capture on the UI thread with
 /// <c>PW_RENDERFULLCONTENT</c>, with flags 0, and without the PNG encode.</item>
 /// <item><c>bg-full</c> / <c>bg-flags0</c> — the same capture on a worker thread, with the longest
@@ -142,35 +144,40 @@ internal static class ScreenshotProbe
             ScreenshotTimings? last = null;
             ScreenshotTrace.Sink = t =>
             {
-                // A timed-out request reports twice (timeout, then late); keep the first.
-                using (gate.EnterScope()) last ??= t;
+                using (gate.EnterScope()) last = t;
             };
             const string body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\",\"arguments\":{}}}";
             for (int i = 1; i <= iterations; i++)
             {
                 using (gate.EnterScope()) last = null;
                 string? error = null;
-                try
+                double pingMax;
+                // The UI thread only awaits here, so a long ping means the tool blocked it.
+                using (var pinger = UiPinger.Start(dispatcher))
                 {
-                    var text = await Task.Run(async () =>
+                    try
                     {
-                        using var req = new HttpRequestMessage(HttpMethod.Post, "mcp") { Content = new StringContent(body, Encoding.UTF8) };
-                        req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-                        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", server.AuthToken);
-                        using var resp = await client.SendAsync(req);
-                        return await resp.Content.ReadAsStringAsync();
-                    });
-                    using var doc = JsonDocument.Parse(text);
-                    if (doc.RootElement.TryGetProperty("error", out var err))
-                        error = err.TryGetProperty("message", out var m) ? m.GetString() : "error";
-                }
-                catch (Exception ex)
-                {
-                    error = $"{ex.GetType().Name}: {ex.Message}";
+                        var text = await Task.Run(async () =>
+                        {
+                            using var req = new HttpRequestMessage(HttpMethod.Post, "mcp") { Content = new StringContent(body, Encoding.UTF8) };
+                            req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", server.AuthToken);
+                            using var resp = await client.SendAsync(req);
+                            return await resp.Content.ReadAsStringAsync();
+                        });
+                        using var doc = JsonDocument.Parse(text);
+                        if (doc.RootElement.TryGetProperty("error", out var err))
+                            error = err.TryGetProperty("message", out var m) ? m.GetString() : "error";
+                    }
+                    catch (Exception ex)
+                    {
+                        error = $"{ex.GetType().Name}: {ex.Message}";
+                    }
+                    pingMax = pinger.Stop();
                 }
                 ScreenshotTimings? t;
                 using (gate.EnterScope()) t = last;
-                results.Add(new Sample("mcp", i, t ?? new ScreenshotTimings { Outcome = "no-trace" }, double.NaN, error));
+                results.Add(new Sample("mcp", i, t ?? new ScreenshotTimings { Outcome = "no-trace" }, pingMax, error));
             }
         }
         finally

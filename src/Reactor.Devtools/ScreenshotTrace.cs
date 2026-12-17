@@ -32,13 +32,18 @@ internal sealed class ScreenshotTimings
     public int Width;
     public int Height;
 
-    /// <summary>Set once the dispatcher callback starts running.</summary>
+    /// <summary>Managed thread ids of the UI-thread half and of the PrintWindow call; 0 when not reached.</summary>
+    public int UiThreadId;
+    public int CaptureThreadId;
+
+    /// <summary>Set once the UI-thread half starts running; false on a dispatcher timeout means the queue never reached it.</summary>
     public volatile bool UiStarted;
 
-    /// <summary>Set by the handler when its dispatcher wait gave up.</summary>
-    public volatile bool TimedOut;
-
-    /// <summary><c>ok</c>, <c>timeout</c> (handler gave up), <c>late</c> (the UI work finished after that), or <c>error:&lt;Type&gt;</c>.</summary>
+    /// <summary>
+    /// <c>ok</c>, <c>timeout:dispatcher</c> (the UI-thread half didn't finish in time),
+    /// <c>timeout:capture</c> (PrintWindow/encode didn't), <c>busy</c> (an earlier timed-out
+    /// capture was still running), or <c>error:&lt;Type&gt;</c>.
+    /// </summary>
     public string Outcome = "ok";
 
     public static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
@@ -101,6 +106,8 @@ internal static class ScreenshotTrace
         Append(sb, "base64", t.Base64Ms);
         Append(sb, "ui", t.UiMs);
         sb.Append(" uiStarted=").Append(t.UiStarted ? "true" : "false");
+        if (t.UiThreadId != 0 && t.CaptureThreadId != 0)
+            sb.Append(" captureOnUiThread=").Append(t.UiThreadId == t.CaptureThreadId ? "true" : "false");
         if (t.Width > 0)
             sb.Append(" size=").Append(t.Width.ToString(CultureInfo.InvariantCulture))
               .Append('x').Append(t.Height.ToString(CultureInfo.InvariantCulture));

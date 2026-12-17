@@ -435,6 +435,20 @@ internal static class DevtoolsUiaTools
     private const int ScreenshotMinIntervalMs = 100;
     private static readonly Lock s_screenshotGate = new();
 
+    /// <summary>
+    /// Bound on each half of a capture: the UI-thread part (window, selector, layout) and the
+    /// worker-thread part (PrintWindow, crop, PNG encode). Issue #1769:
+    /// <c>PrintWindow(PW_RENDERFULLCONTENT)</c> has taken seconds on a CPU-saturated machine. It
+    /// used to run on the UI thread and froze the app for that long, so it now runs on a worker
+    /// and this bound only frees the HTTP worker from a wedged capture.
+    /// </summary>
+    internal const int ScreenshotStageTimeoutMs = 10_000;
+
+    /// <summary>The last worker-thread capture; one still running blocks the next. Guarded by <see cref="s_screenshotGate"/>.</summary>
+    private static Task? s_inflightCapture;
+
+    private readonly record struct ScreenshotTarget(IntPtr Hwnd, bool IncludeChrome, (double x, double y, double w, double h)? Crop);
+
     private static void Register_Screenshot(DevtoolsMcpServer server, SelectorResolver resolver, WindowRegistry windows)
     {
         server.Tools.Register(
@@ -464,104 +478,129 @@ internal static class DevtoolsUiaTools
                         var sleep = ScreenshotMinIntervalMs - (int)elapsedMs;
                         if (sleep > 0) Thread.Sleep(sleep);
                     }
+                    string? outcome = null;
                     try
                     {
+                        // A capture that outlived its request still owns PrintWindow and its
+                        // bitmaps; don't start a second one beside it.
+                        if (s_inflightCapture is { IsCompleted: false } previous && !WaitQuietly(previous, ScreenshotStageTimeoutMs))
+                        {
+                            outcome = "busy";
+                            throw new McpToolException("A previous screenshot capture is still running.");
+                        }
+
                         if (trace is not null)
                         {
                             trace.EnqueuedAt = global::System.Diagnostics.Stopwatch.GetTimestamp();
                             trace.ThrottleMs = ScreenshotTimings.Ms(nowTicks, trace.EnqueuedAt);
                         }
-                        return server.OnDispatcher(() => CaptureScreenshot(@params, resolver, windows, trace), timeoutMs: 10_000);
+
+                        ScreenshotTarget target;
+                        try
+                        {
+                            target = server.OnDispatcher(() => PrepareScreenshot(@params, resolver, windows, trace), timeoutMs: ScreenshotStageTimeoutMs);
+                        }
+                        catch (McpToolException) when (trace is not null && double.IsNaN(trace.UiMs))
+                        {
+                            outcome = "timeout:dispatcher";
+                            throw;
+                        }
+
+                        // Off the UI thread, so the app keeps rendering while DWM produces the image.
+                        var capture = Task.Run(() =>
+                        {
+                            var c = ScreenshotCapture.CaptureHwnd(target.Hwnd, target.IncludeChrome, target.Crop, trace);
+                            long encodeStart = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                            var png = Convert.ToBase64String(c.Png);
+                            if (trace is not null) trace.Base64Ms = ScreenshotTimings.Ms(encodeStart, global::System.Diagnostics.Stopwatch.GetTimestamp());
+                            return new ScreenshotResult(png, new ScreenshotBounds(c.X, c.Y, c.Width, c.Height));
+                        });
+                        s_inflightCapture = capture;
+                        if (!WaitQuietly(capture, ScreenshotStageTimeoutMs))
+                        {
+                            outcome = "timeout:capture";
+                            throw new McpToolException("Screenshot capture timed out.");
+                        }
+                        // Rethrows a capture failure with its original type, not an AggregateException.
+                        var result = capture.GetAwaiter().GetResult();
+                        outcome = "ok";
+                        return result;
                     }
-                    catch (McpToolException) when (trace is not null && double.IsNaN(trace.UiMs))
+                    catch (Exception ex) when (outcome is null)
                     {
-                        // The dispatcher wait gave up before the callback finished. Report now;
-                        // the callback reports again as `late` if it ever completes.
-                        trace.TimedOut = true;
-                        trace.TotalMs = ScreenshotTimings.Ms(trace.RequestStart, global::System.Diagnostics.Stopwatch.GetTimestamp());
-                        var outcome = trace.Outcome;
-                        trace.Outcome = "timeout";
-                        ScreenshotTrace.Report(trace);
-                        trace.Outcome = outcome;
+                        outcome = "error:" + ex.GetType().Name;
                         throw;
                     }
                     finally
                     {
                         s_lastScreenshotTicks = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                        if (trace is not null)
+                        {
+                            trace.TotalMs = ScreenshotTimings.Ms(trace.RequestStart, s_lastScreenshotTicks);
+                            trace.Outcome = outcome ?? "error";
+                            ScreenshotTrace.Report(trace);
+                        }
                     }
                 }
             });
     }
 
-    private static object CaptureScreenshot(JsonElement? @params, SelectorResolver resolver, WindowRegistry windows, ScreenshotTimings? trace = null)
+    /// <summary>Waits for <paramref name="task"/> without throwing its fault; false on timeout.</summary>
+    private static bool WaitQuietly(Task task, int timeoutMs) =>
+        ((IAsyncResult)task).AsyncWaitHandle.WaitOne(timeoutMs);
+
+    /// <summary>
+    /// The UI-thread half of a capture: resolves the window and the selector's crop rect, runs
+    /// the requested layout pass, and hands back what the worker needs. Nothing here waits on DWM.
+    /// </summary>
+    private static ScreenshotTarget PrepareScreenshot(JsonElement? @params, SelectorResolver resolver, WindowRegistry windows, ScreenshotTimings? trace)
     {
-        long uiStart = global::System.Diagnostics.Stopwatch.GetTimestamp();
+        long stage = global::System.Diagnostics.Stopwatch.GetTimestamp();
+        long uiStart = stage;
         if (trace is not null)
         {
             trace.UiStarted = true;
+            trace.UiThreadId = Environment.CurrentManagedThreadId;
             trace.QueueMs = ScreenshotTimings.Ms(trace.EnqueuedAt, uiStart);
         }
-        string outcome = "ok";
+
         try
         {
-            return CaptureScreenshotCore(@params, resolver, windows, trace, uiStart);
-        }
-        catch (Exception ex)
-        {
-            outcome = "error:" + ex.GetType().Name;
-            throw;
+            var selector = DevtoolsTools.ReadString(@params, "selector");
+            var windowId = DevtoolsTools.ReadString(@params, "window");
+            var waitIdle = DevtoolsTools.ReadBool(@params, "waitIdle") ?? true;
+            var includeChrome = DevtoolsTools.ReadBool(@params, "includeChrome") ?? false;
+
+            var w = ResolveWindowForTools(windows, windowId);
+
+            (double x, double y, double w, double h)? crop = null;
+            if (!string.IsNullOrEmpty(selector))
+            {
+                var el = resolver.Resolve(selector!, windowId);
+                if (el is FrameworkElement fe)
+                {
+                    // Element bounds relative to the window client area.
+                    var transform = fe.TransformToVisual(w.Content);
+                    var origin = transform.TransformPoint(new global::Windows.Foundation.Point(0, 0));
+                    crop = (origin.X, origin.Y, fe.ActualWidth, fe.ActualHeight);
+                }
+            }
+            if (trace is not null) trace.ResolveMs = Lap(ref stage);
+
+            if (waitIdle)
+            {
+                // A no-op UpdateLayout on the content tree forces pending layout
+                // to run before we capture.
+                if (w.Content is FrameworkElement rootFe) rootFe.UpdateLayout();
+            }
+            if (trace is not null) trace.LayoutMs = Lap(ref stage);
+
+            return new ScreenshotTarget(WinRT.Interop.WindowNative.GetWindowHandle(w), includeChrome, crop);
         }
         finally
         {
-            if (trace is not null)
-            {
-                long end = global::System.Diagnostics.Stopwatch.GetTimestamp();
-                trace.UiMs = ScreenshotTimings.Ms(uiStart, end);
-                trace.TotalMs = ScreenshotTimings.Ms(trace.RequestStart, end);
-                trace.Outcome = trace.TimedOut ? "late" : outcome;
-                ScreenshotTrace.Report(trace);
-            }
+            if (trace is not null) trace.UiMs = ScreenshotTimings.Ms(uiStart, global::System.Diagnostics.Stopwatch.GetTimestamp());
         }
-    }
-
-    private static object CaptureScreenshotCore(JsonElement? @params, SelectorResolver resolver, WindowRegistry windows, ScreenshotTimings? trace, long stage)
-    {
-        var selector = DevtoolsTools.ReadString(@params, "selector");
-        var windowId = DevtoolsTools.ReadString(@params, "window");
-        var waitIdle = DevtoolsTools.ReadBool(@params, "waitIdle") ?? true;
-        var includeChrome = DevtoolsTools.ReadBool(@params, "includeChrome") ?? false;
-
-        var w = ResolveWindowForTools(windows, windowId);
-
-        (double x, double y, double w, double h)? crop = null;
-        if (!string.IsNullOrEmpty(selector))
-        {
-            var el = resolver.Resolve(selector!, windowId);
-            if (el is FrameworkElement fe)
-            {
-                // Element bounds relative to the window client area.
-                var transform = fe.TransformToVisual(w.Content);
-                var origin = transform.TransformPoint(new global::Windows.Foundation.Point(0, 0));
-                crop = (origin.X, origin.Y, fe.ActualWidth, fe.ActualHeight);
-            }
-        }
-        if (trace is not null) trace.ResolveMs = Lap(ref stage);
-
-        if (waitIdle)
-        {
-            // A no-op UpdateLayout on the content tree forces pending layout
-            // to run before we capture.
-            if (w.Content is FrameworkElement rootFe) rootFe.UpdateLayout();
-        }
-        if (trace is not null) trace.LayoutMs = Lap(ref stage);
-
-        var capture = ScreenshotCapture.CaptureWindow(w, includeChrome, crop, trace);
-        stage = global::System.Diagnostics.Stopwatch.GetTimestamp();
-        var png = Convert.ToBase64String(capture.Png);
-        if (trace is not null) trace.Base64Ms = Lap(ref stage);
-        return new ScreenshotResult(
-            png,
-            new ScreenshotBounds(capture.X, capture.Y, capture.Width, capture.Height));
 
         static double Lap(ref long s)
         {
