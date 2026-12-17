@@ -62,6 +62,10 @@ public class DescriptorHandler<TElement, TControl> : IElementHandler<TElement, T
             _forcesTag |= entry.ForcesTagAtMount;
             _observesSetters |= entry.ObservesSetters;
         }
+        // An entry that tags lazily only knows its own teardown. A children strategy (TabView's
+        // tab items) is also torn down through the tag, which the generic walk doesn't replace.
+        if (_hasPropUnmount && descriptor.Children is not (null or None<TElement, TControl>))
+            _forcesTag = true;
     }
 
     /// <summary>The descriptor this handler interprets. Exposed for tests

@@ -64,7 +64,7 @@ public sealed class ElementSlotOptions<TElement, TControl>
 /// a child, an empty element or text. The one exception, an empty element that wrote nothing, is
 /// marked in the snapshot property.</para>
 /// <para>Built-in WinUI controls created by Reactor (a descriptor with no custom <c>Factory</c> or
-/// <c>PoolPolicy</c>) take three shortcuts, each resting on something Reactor controls: their slot
+/// <c>PoolPolicy</c>, and a slot that names its dependency property) take three shortcuts, each resting on something Reactor controls: their slot
 /// properties hold nothing to give back when the slot first writes them (a new control sets no
 /// local value, and the null the pool writes into a reused one is Reactor's own, so neither is
 /// read); a control that leaves the tree without anything to give back is pooled, which resets the
@@ -119,8 +119,9 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
         _read = options.Read;
         _write = options.Write;
         // A custom factory or pool reset may leave local values behind, so only controls Reactor
-        // creates and resets itself take the built-in shortcuts.
-        _builtIn = reactorCreatesControl
+        // creates and resets itself take the built-in shortcuts. They also need the dependency
+        // property, to know when the slot is ContentControl.Content.
+        _builtIn = reactorCreatesControl && options.GetProperty is not null
             && typeof(TControl).Assembly == typeof(Microsoft.UI.Xaml.Controls.Control).Assembly;
     }
 
@@ -511,10 +512,12 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
         lock (_gate)
         {
             return field ??= DependencyProperty.RegisterAttached(
-                "ReactorElementSlot" + Interlocked.Increment(ref s_registrations),
+                "ReactorElementSlot" + NextRegistration(),
                 typeof(object), typeof(ElementSlotPropEntry<TElement, TControl>), new PropertyMetadata(null));
         }
     }
+
+    private static int NextRegistration() => Interlocked.Increment(ref s_registrations);
 
     private struct SlotData
     {

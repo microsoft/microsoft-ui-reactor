@@ -273,10 +273,9 @@ public class GeneratedCodeContractTests
         foreach (var tree in output.SyntaxTrees.Where(t => generated.Contains(t.FilePath)))
         {
             var model = output.GetSemanticModel(tree);
-            foreach (var node in tree.GetRoot().DescendantNodes())
+            foreach (var node in tree.GetRoot().DescendantNodes()
+                .Where(static n => n is SimpleNameSyntax or ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax))
             {
-                if (node is not (SimpleNameSyntax or ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax))
-                    continue;
                 if (model.GetSymbolInfo(node).Symbol is not { } symbol) continue;
                 symbol = symbol is IMethodSymbol { ReducedFrom: { } reduced } ? reduced : symbol;
                 symbol = symbol.OriginalDefinition;

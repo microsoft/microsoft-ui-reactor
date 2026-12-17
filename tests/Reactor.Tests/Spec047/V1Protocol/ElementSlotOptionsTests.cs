@@ -19,6 +19,7 @@ public class ElementSlotOptionsTests
     {
         GetChild = static e => e.Child,
         GetText = static e => e.Text,
+        GetProperty = static () => WinUI.ContentControl.ContentProperty,
         Read = static c => c.Content,
         Write = static (c, v) => c.Content = v,
     };
@@ -76,6 +77,21 @@ public class ElementSlotOptionsTests
         // A pool reset runs last on return, so it may leave a local value behind too.
         var entry = Assert.Single(new ControlDescriptor<SlotEl, WinUI.Button> { PoolPolicy = new PoolPolicy<WinUI.Button>() }
             .ElementSlot(Valid()).Properties);
+        Assert.True(entry.ForcesTagAtMount);
+        Assert.False(entry.ObservesSetters);
+    }
+
+    [Fact]
+    public void Slot_Without_GetProperty_Opts_Out_Of_The_Built_In_Shortcuts()
+    {
+        // Without the property the slot can't tell it is Content, which the generic unmount walk
+        // tears down, so a setter's UI there would be pooled unless unmount reaches the slot.
+        var entry = Assert.Single(new ControlDescriptor<SlotEl, WinUI.Button>().ElementSlot(new()
+        {
+            GetChild = static e => e.Child,
+            Read = static c => c.Content,
+            Write = static (c, v) => c.Content = v,
+        }).Properties);
         Assert.True(entry.ForcesTagAtMount);
         Assert.False(entry.ObservesSetters);
     }

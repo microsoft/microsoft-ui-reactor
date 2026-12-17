@@ -196,4 +196,62 @@ internal static class ElementSlotRuntimeFixtures
                 await Harness.WaitFor(() => control.Badge as string == "c"), $"badge={control.Badge}");
         }
     }
+
+    internal sealed record TabEffectProps(Action OnMount, Action OnCleanup);
+
+    internal sealed class TabEffectProbe : Component<TabEffectProps>
+    {
+        public override Element Render()
+        {
+            UseEffect(() =>
+            {
+                Props.OnMount();
+                return Props.OnCleanup;
+            }, Array.Empty<object>());
+            return TextBlock("tab-effect-body");
+        }
+    }
+
+    /// <summary>
+    /// TabView's slots don't tag it at mount, but its tab items are torn down through the tag.
+    /// A callback-free, unkeyed TabView without a call-site stamp must still run the effect
+    /// cleanups of components inside its tabs when it leaves the tree.
+    /// </summary>
+    internal sealed class UnstampedTabViewTearsDownTabs(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var mapped = Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.Enabled;
+            Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.Enabled = false;
+            try
+            {
+                int mounts = 0, cleanups = 0;
+                var props = new TabEffectProps(() => mounts++, () => cleanups++);
+                var host = H.CreateHost();
+                host.Mount(ctx =>
+                {
+                    var (shown, set) = ctx.UseState(true);
+                    return VStack(
+                        Button("HideUnstampedTabView", () => set(false)),
+                        shown
+                            ? TabView(new TabViewItemData("Tab1", Component<TabEffectProbe, TabEffectProps>(props)))
+                            : TextBlock("tabview-hidden"));
+                });
+                await Harness.Render();
+                H.Check("UnstampedTabView_TabEffectMounted",
+                    await Harness.WaitFor(() => mounts == 1) && H.FindControl<WinUI.TabView>(_ => true) is not null,
+                    $"mounts={mounts}");
+
+                H.ClickButton("HideUnstampedTabView");
+                await Harness.Render();
+                H.Check("UnstampedTabView_TabEffectCleanedUp",
+                    await Harness.WaitFor(() => cleanups == 1) && H.FindControl<WinUI.TabView>(_ => true) is null,
+                    $"cleanups={cleanups}");
+            }
+            finally
+            {
+                Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.Enabled = mapped;
+            }
+        }
+    }
 }

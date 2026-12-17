@@ -242,10 +242,9 @@ public sealed class S10_GeneratedTextOrElementSlot : IBench
         if (ctx.Scratch is not State state)
         {
             state = new State();
-            if (variant == BenchVariant.Direct)
-                state.Control = new SlotBenchControl();
-            else
-                state.Control = ctx.Reconciler.Mount(Cycle[0], NoOp)!;
+            state.Control = variant == BenchVariant.Direct
+                ? new SlotBenchControl()
+                : ctx.Reconciler.Mount(Cycle[0], NoOp)!;
             ctx.Parent.Children.Add(state.Control);
             ctx.Scratch = state;
         }
