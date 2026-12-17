@@ -493,12 +493,13 @@ internal static class WrapperFactoryCalls
             // `Header(card, "x")` written inside the author's half of {Element}Extensions: the
             // generated modifier joins that class and is found before anything outside it.
             {
+                var byModifierClass = RecordsByModifierClass(model.Compilation);
                 for (var outer = enclosing as INamedTypeSymbol ?? enclosing?.ContainingType; outer is not null; outer = outer.ContainingType)
                 {
-                    foreach (var record in sources)
+                    if (!byModifierClass.TryGetValue(outer.Name, out var candidates)) continue;
+                    foreach (var record in candidates)
                     {
-                        if (!string.Equals(outer.Name, WrapperModifiers.ClassName(record.Name), StringComparison.Ordinal)
-                            || !SymbolEqualityComparer.Default.Equals(outer.ContainingNamespace, record.ContainingNamespace)
+                        if (!SymbolEqualityComparer.Default.Equals(outer.ContainingNamespace, record.ContainingNamespace)
                             || !MayGainModifier(record, name, model.Compilation))
                         {
                             continue;
@@ -666,6 +667,18 @@ internal static class WrapperFactoryCalls
             }
             return builder.ToImmutable();
         });
+
+    private static readonly ConditionalWeakTable<Compilation, Dictionary<string, ImmutableArray<INamedTypeSymbol>>> s_recordsByModifierClass = new();
+
+    /// <summary>
+    /// <see cref="SourceWrapperRecords"/> keyed by the name of the <c>{Element}Extensions</c>
+    /// class their modifiers are generated into. Asked once per enclosing type of every simple
+    /// name in a compilation with wrappers, so a lookup replaces scanning every record.
+    /// </summary>
+    internal static Dictionary<string, ImmutableArray<INamedTypeSymbol>> RecordsByModifierClass(Compilation compilation)
+        => s_recordsByModifierClass.GetValue(compilation, static c => SourceWrapperRecords(c)
+            .GroupBy(static r => WrapperModifiers.ClassName(r.Name), StringComparer.Ordinal)
+            .ToDictionary(static g => g.Key, static g => g.ToImmutableArray(), StringComparer.Ordinal));
 
     /// <summary>
     /// True when values of <paramref name="type"/> can carry, produce or convert to a wrapper

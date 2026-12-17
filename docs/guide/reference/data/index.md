@@ -14,7 +14,7 @@ Async values, resources, the query cache and data sources.
 | [Paging](paging.md) | Types for infinite and paged resources. |
 | [Query cache](query-cache.md) | The process-wide cache that resource hooks share. |
 | [Sort and filter descriptors](descriptors.md) | Requests, sort, filter and field descriptors that data sources receive. |
-| [`FocusRevalidationService`](FocusRevalidationService.md) | Central service that invalidates stale `QueryCache` entries when the app window is reactivated or resumed, so consumers that opted in via `ResourceOptions.RefetchOnWindowFocus = true` see fresh data after an Alt-Tab or resume. |
+| [`FocusRevalidationService`](FocusRevalidationService.md) | Central service that invalidates stale `QueryCache` entries when the app window is reactivated, so consumers that opted in via `ResourceOptions.RefetchOnWindowFocus = true` see fresh data after an Alt-Tab. |
 | [`IDataSource<T>`](IDataSource.md) | A read-only data source that provides paged access to items. |
 | [`IKeyedDataSource<T>`](IKeyedDataSource.md) | A data source that supports fetching individual items by key. |
 | [`IMutableDataSource<T>`](IMutableDataSource.md) | A mutable data source that supports CRUD operations. |

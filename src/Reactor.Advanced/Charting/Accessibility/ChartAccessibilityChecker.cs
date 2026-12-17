@@ -32,8 +32,18 @@ internal sealed class ChartAccessibilityChecker : IScanExtension
         }
         else if (el.GetAttached<ChartScannerHint>() is { } scannerHint)
         {
-            // FuncElement wrappers (keyboard navigator) carry the inner canvas as a scanner hint
+            // FuncElement wrappers (keyboard navigator, FitParent) carry the inner canvas as a
+            // scanner hint. An AutomationId chained on the wrapper identifies the element the findings
+            // point at, so carry it over. A wrapper name is not: the chart's own peer never receives
+            // it, so an untitled chart still reports A11Y_CHART_001.
             canvas = scannerHint.InnerCanvas;
+            if (el.Modifiers?.AutomationId is { } wrapperId && canvas.Modifiers?.AutomationId is null)
+            {
+                canvas = canvas with
+                {
+                    Modifiers = (canvas.Modifiers ?? new ElementModifiers()).Merge(new ElementModifiers { AutomationId = wrapperId }),
+                };
+            }
         }
 
         if (canvas is null) return;
@@ -67,7 +77,7 @@ internal sealed class ChartAccessibilityChecker : IScanExtension
         IScanContext ctx, List<A11yDiagnostic> findings)
     {
         // Has explicit AutomationName? (Ignore "Plot area" — that's an auto-set structural label)
-        if (ctx.HasAutomationName(canvas) && canvas.Modifiers?.AutomationName != "Plot area") return;
+        if (ctx.HasAutomationName(canvas) && !ChartAutomationPeer.IsDefaultPlotAreaName(canvas.Modifiers?.AutomationName, canvas.GetAttached<ChartA11yData>()?.StructuralName)) return;
         // Has Title?
         if (!string.IsNullOrWhiteSpace(data.Name)) return;
 

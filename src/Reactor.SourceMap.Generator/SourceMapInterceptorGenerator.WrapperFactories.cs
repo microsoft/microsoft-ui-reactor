@@ -433,7 +433,17 @@ public sealed partial class SourceMapInterceptorGenerator
     {
         var memo = s_dependsMemo.GetValue(model.Compilation, static _ => new System.Collections.Concurrent.ConcurrentDictionary<SyntaxNode, bool>());
         visiting ??= new HashSet<SyntaxNode>();
-        return Walk(model, root, ct, depth, visiting, memo).Depends;
+        var finished = new HashSet<SyntaxNode>();
+        var result = Walk(model, root, ct, depth, visiting, memo, finished);
+        // Depends is reachability: true when the walk reaches a node that depends by itself.
+        // Every node this walk finished reaches only nodes the root reaches too, so when the
+        // root reaches none, the answers a cycle cut short are final as well. A cut at the
+        // depth bound answers true, so it never gets here.
+        if (!result.Depends)
+        {
+            foreach (var node in finished) memo[node] = false;
+        }
+        return result.Depends;
     }
 
     /// <summary>
@@ -459,7 +469,11 @@ public sealed partial class SourceMapInterceptorGenerator
     /// <summary>
     /// <see cref="DependsOnWrappers"/> for one node. <c>Incomplete</c> is true when the answer
     /// was cut short — by a cycle back into a declaration still being followed, or by the depth
-    /// bound — so it holds for this walk but is not memoized.
+    /// bound — so it holds for this walk but is not memoized. <paramref name="finished"/> holds
+    /// the nodes this walk already answered false: asking one again can only reach what it
+    /// already reached, so it is not walked twice. Without that, every reference to an
+    /// implicitly typed lambda parameter, whose sources lead back into the lambda, walked the
+    /// call around it again.
     /// </summary>
     private static (bool Depends, bool Incomplete) Walk(
         SemanticModel model,
@@ -467,9 +481,11 @@ public sealed partial class SourceMapInterceptorGenerator
         System.Threading.CancellationToken ct,
         int depth,
         HashSet<SyntaxNode> visiting,
-        System.Collections.Concurrent.ConcurrentDictionary<SyntaxNode, bool> memo)
+        System.Collections.Concurrent.ConcurrentDictionary<SyntaxNode, bool> memo,
+        HashSet<SyntaxNode> finished)
     {
         if (memo.TryGetValue(node, out var known)) return (known, false);
+        if (finished.Contains(node)) return (false, true);
         if (IsNameof(node, model)) return (false, false);
         if (depth > MaxDependencyDepth) return (true, true);
         if (HasWrapperTypeArgument(model, node, ct)
@@ -518,7 +534,7 @@ public sealed partial class SourceMapInterceptorGenerator
                         incomplete = true;
                         continue;
                     }
-                    var result = Walk(model, source, ct, depth + 1, visiting, memo);
+                    var result = Walk(model, source, ct, depth + 1, visiting, memo, finished);
                     visiting.Remove(source);
                     if (result.Depends) return (true, result.Incomplete);
                     incomplete |= result.Incomplete;
@@ -526,7 +542,7 @@ public sealed partial class SourceMapInterceptorGenerator
             }
         }
 
-        foreach (var result in node.ChildNodes().Select(child => Walk(model, child, ct, depth, visiting, memo)))
+        foreach (var result in node.ChildNodes().Select(child => Walk(model, child, ct, depth, visiting, memo, finished)))
         {
             if (result.Depends)
             {
@@ -537,6 +553,7 @@ public sealed partial class SourceMapInterceptorGenerator
         }
 
         if (!incomplete) memo[node] = false;
+        else finished.Add(node);
         return (false, incomplete);
     }
 

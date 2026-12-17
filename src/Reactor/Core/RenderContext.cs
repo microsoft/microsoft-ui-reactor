@@ -8,7 +8,7 @@ namespace Microsoft.UI.Reactor.Core;
 /// Passed to function components and provides access to hooks.
 /// Each component instance gets its own RenderContext which tracks hook call order.
 /// </summary>
-public sealed class RenderContext
+public sealed partial class RenderContext
 {
     private readonly List<HookState> _hooks = new(8);
     private int _hookIndex;
@@ -89,6 +89,7 @@ public sealed class RenderContext
         _uiThreadId = Environment.CurrentManagedThreadId;
         _owner = owner;
         _ownerReleased = false;
+        Localization.ReactorStrings.SetRenderScope(contextScope);
     }
 
     /// <summary>
@@ -1679,6 +1680,12 @@ public sealed class RenderContext
         var contextAccessor = UseContext(Localization.IntlContexts.Locale);
         return contextAccessor ?? _defaultAccessor.Value;
     }
+
+    /// <summary>
+    /// The accessor <see cref="UseIntl"/> returns when no <c>LocaleProvider</c> is in scope:
+    /// the OS UI locale, backed by <c>Strings/&lt;locale&gt;/*.resw</c>.
+    /// </summary>
+    internal static Localization.IntlAccessor DefaultIntlAccessor => _defaultAccessor.Value;
 
     private static readonly Lazy<Localization.IntlAccessor> _defaultAccessor = new(() =>
     {

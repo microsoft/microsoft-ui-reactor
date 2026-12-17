@@ -135,3 +135,12 @@ public sealed class DataSourceDiagnosticsCollection { }
 /// </summary>
 [CollectionDefinition("HttpDefaultProxy", DisableParallelization = true)]
 public sealed class HttpDefaultProxyCollection { }
+
+/// <summary>
+/// xUnit collection marker for tests that set the process-wide
+/// <see cref="Microsoft.UI.Reactor.Localization.ReactorStrings.Resolver"/> or
+/// <see cref="Microsoft.UI.Reactor.Docking.DockingStrings.Resolver"/>, or that assert built-in
+/// strings other tests' resolvers would change.
+/// </summary>
+[CollectionDefinition("ReactorStringsResolver", DisableParallelization = true)]
+public sealed class ReactorStringsResolverCollection { }

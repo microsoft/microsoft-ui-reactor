@@ -6,13 +6,17 @@ Live embedded preview pane for Microsoft.UI.Reactor apps in Visual Studio 2026 (
 
 ## Install
 
-Build the full VSIX, double-click it, install into the target Visual Studio hive, then restart Visual Studio:
+Each GitHub release attaches a signed `Reactor.VsExtension.vsix`, built by the OneBranch official pipeline. Close Visual Studio and double-click it.
+
+To install from a source checkout instead, build the full VSIX, double-click it, install into the target Visual Studio hive, then restart Visual Studio:
 
 ```powershell
 pwsh -File src\vs-reactor\Build-Vsix.ps1
 ```
 
-This requires Visual Studio 2026 (18.x) with the **Visual Studio extension development** workload. Visual Studio 2022 is not supported. Phase 1 may ship unsigned for dev distribution, so Visual Studio may show an unsigned-extension warning. Treat installs as developer smoke builds, not stable product drops.
+This requires Visual Studio 2026 (18.x) with the **Visual Studio extension development** workload. Visual Studio 2022 is not supported. A local build is unsigned, so Visual Studio may show an unsigned-extension warning. Treat installs as developer smoke builds, not stable product drops.
+
+A source build keeps the committed manifest version, which is higher than the `0.1.0.N` version a release VSIX gets, so Visual Studio won't replace a source build with a release one. Uninstall it first (**Extensions > Manage Extensions**).
 
 ## Debug
 
@@ -64,17 +68,28 @@ Structural VSIX for CI validation.
 ## CI behavior (GitHub vs. OneBranch)
 
 These projects are `Reactor.slnx` members, so a solution-wide build touches them — but they
-are `net472` VSSDK projects and the extension ships only as a `.vsix` via
-`.github/workflows/release.yml` (never to nuget.org). The internal **OneBranch** pipeline
-restores the slnx in a feed-only container that lacks the VSSDK packages and desktop VSIX
-tooling, so the three csproj self-disable there using a guard on the Azure-DevOps-only variable
-`TF_BUILD`:
+are `net472` VSSDK projects and the extension is never published to nuget.org.
+`.github/workflows/release.yml` builds the `.vsix` as an unsigned workflow artifact for
+reviewers, and `ci.yml` runs both test projects. The internal **OneBranch** pipelines build the
+VSIX in a dedicated `vsix` job
+([`build/pipelines/templates/reactor-vsix-steps.yml`](../../build/pipelines/templates/reactor-vsix-steps.yml))
+in the Visual Studio 2026 container, because the real VSIX needs desktop MSBuild 18. The
+Official pipeline signs it there, and `tools/Publish-GitHubRelease.ps1` verifies that signed copy
+and attaches it to the GitHub release. `OneBranch.CI.Reactor.yml` has the same job with
+`runTests: true`, but those definitions are disabled today, so GitHub's `ci.yml` is what runs the
+VSIX tests on a PR.
 
-- **`TF_BUILD` set (OneBranch)** → inert empty `net10.0` build, no VSSDK restore.
-- **`TF_BUILD` unset (GitHub Actions, local)** → full `net472` VSIX build, as above.
+OneBranch's main job builds the slnx with the dotnet CLI in a VS 2022 container instead, so the
+three csproj go inert there. The switch is the `ReactorVsixInertMode` property:
 
-Do not remove the `'$(TF_BUILD)' == 'true'` conditions — without them the OneBranch slnx
-restore fails (NU1101) on the VSSDK packages. Rationale is also inline in each csproj.
+- **Unset under `TF_BUILD` (any Azure DevOps job)** → defaults to `true`: inert empty
+  `net10.0` build, no VSSDK restore.
+- **Unset elsewhere (GitHub Actions, local)** → full `net472` VSIX build, as above.
+- **`false`** → full build even under `TF_BUILD`. The OneBranch `vsix` job sets it as an
+  environment variable.
+
+Do not gate anything on `$(TF_BUILD)` directly in these projects: the `vsix` job couldn't
+override it. `ReleaseWorkflowTests` checks this. Rationale is also inline in each csproj.
 
 ## Test commands
 

@@ -208,6 +208,23 @@ including the CI solution build, fail on malformed XML (`CS1570`) or unresolved
 remaining documentation diagnostics. Missing member documentation (`CS1591`)
 is permitted. See [issue #1053](https://github.com/microsoft/microsoft-ui-reactor/issues/1053).
 
+### Committed index generation and verification
+
+Run generation and verification separately. `ApiIndexGeneratorTests.Index_IsUpToDate`
+compares both the primary API index and the plugin copy.
+The API and Search index tests only compare the committed files and never rewrite them.
+
+From the repo root, generate with `mur --regen-api` (both API copies) or
+`dotnet run --project tools/Reactor.SearchIndex` (the Gallery search index), then verify:
+
+```powershell
+dotnet test tests/Reactor.Tests -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true --filter-class "*Tooling.ApiIndexGeneratorTests" --filter-method "*Index_IsUpToDate"
+dotnet run --project tools/Reactor.SearchIndex -- --check
+```
+
+Use `-p:Platform=ARM64` for the API test on ARM64. Keep both `Skip*` build properties:
+without them, the build can regenerate an API index before the test gets to compare it.
+
 ### Console-mutating tests need collection isolation
 
 Tests that write to `Console.Out`/`Console.Error` must be grouped with `[Collection("ConsoleTests")]` to prevent cross-test interference.
@@ -306,7 +323,7 @@ dotnet run --project tests/Reactor.AppTests.Host -- --self-test --shard 1/2
 
 CI splits the selftest corpus across runners with `--shard <k>/<n>`: three for the Selftests and
 Packaged Selftests jobs, four for AOT Selftests (its per-shard NativeAOT publish is the longest
-fixed cost, so it needs the extra shard to finish with the others), and two for the Coverage
+fixed cost, so it needs the extra shard to finish with the others), and three for the Coverage
 lanes. The split lives in
 `tests/_shared/SelfTestShard.cs`, which both hosts and both wrappers compile.
 
@@ -1479,13 +1496,13 @@ pwsh tests/coverage/ci/Merge-Cobertura.ps1 -OutFile coverage\merged.cobertura.xm
 You don't have to run the merge locally — the **Coverage** workflow
 (`.github/workflows/coverage.yml`) runs this same unit + selftest recipe and
 reports the merged line/branch numbers, **compared against a cached `main`
-baseline**. It runs the recipe as parallel lanes: one unit lane and two selftest
+baseline**. It runs the recipe as parallel lanes: one unit lane and three selftest
 shards, each running `Measure-Coverage.ps1 -Part Unit|SelfTest`. A final
 **Merged coverage** job unions their reports (`-Part Merge`), and refuses to
 report a number unless it received exactly the expected lane reports.
 
 - **Automatic on every PR:** it runs on each PR commit, measures the merged
-  coverage of the **PR head** (a unit lane and two selftest shards, merged), and posts a **sticky
+  coverage of the **PR head** (a unit lane and three selftest shards, merged), and posts a **sticky
   comment** showing `base | PR | Δ` for line + branch, with a direction-aware
   status (✅ higher / ⚠️ lower / ≈ within noise). It updates in place on new
   commits. No action needed — it just works. (Doc-only PRs are skipped.)

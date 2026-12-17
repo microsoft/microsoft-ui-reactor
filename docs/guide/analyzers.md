@@ -38,6 +38,7 @@ which rules have a code fix. Select an ID to read more about it.
 | [REACTOR_ANIM_002](#reactor_anim_002) | Reactor.Animation | Info | | A `.Keyframes` trigger changes on every render, so the animation restarts. |
 | [REACTOR_ANIM_003](#reactor_anim_003) | Reactor.Animation | Warning | | An async lambda passed to `WithAnimation` stops animating after the first `await`. |
 | [REACTOR_ANIM_004](#reactor_anim_004) | Reactor.Animation | Warning | Yes | `.Set` writes a transform property on an element whose modifiers own its composition visual, so WinUI rejects it. |
+| [REACTOR_CHART_001](#reactor_chart_001) | Reactor.Charting | Warning | Yes | An axis `.Margin(l, t, r, b)` comes after a chart's `.FitParent()`, so the axis margins revert to their defaults. |
 | [REACTOR_CMD_001](#reactor_cmd_001) | Reactor.Commanding | Info | Yes | An element sets both `Command` and its own callback. The callback wins. |
 | [REACTOR_CTRL_001](#reactor_ctrl_001) | Reactor.Controls | Warning | Yes | `.Set` writes `SelectedItem` on a control whose selection is controlled by `SelectedIndex`. |
 | [REACTOR_CTX_001](#reactor_ctx_001) | Reactor.Context | Info | Yes | A context value is a new object on every render. |
@@ -74,6 +75,8 @@ which rules have a code fix. Select an ID to read more about it.
 | [REACTOR_INPUT_002](#reactor_input_002) | Reactor.Input | Warning | Yes | A drop handler uses `TryGetFiles` instead of `TryGetSafeLocalFiles`. |
 | [REACTOR_ITEMS_001](#reactor_items_001) | Reactor.Collections | Warning | | `.Set` writes `ItemsSource` on a collection that Reactor owns. |
 | [REACTOR_ITEMS_002](#reactor_items_002) | Reactor.Collections | Warning | Yes | An `ItemsView` view builder does not return an `ItemContainer`. |
+| [REACTOR_LAYOUT_001](#reactor_layout_001) | Reactor.Layout | Warning | | A `FitParent` in a `VStack` or `HStack` has no size on the stacking axis, so it never renders. |
+| [REACTOR_LAYOUT_002](#reactor_layout_002) | Reactor.Layout | Info | | A `ScopedResize` FitParent builder reads a local measured outside it, which keeps its old value on a resize. |
 | [REACTOR_LIFECYCLE_002](#reactor_lifecycle_002) | Reactor.Lifecycle | Warning | | A `UseEffect` creates a long-lived resource and never cleans it up. |
 | [REACTOR_LIFECYCLE_003](#reactor_lifecycle_003) | Reactor.Lifecycle | Warning | Yes | A custom handler calls `Reconciler.UpdateChild` and can leave a replaced control mounted. |
 | [REACTOR_MEDIA_001](#reactor_media_001) | Reactor.Layout | Info | | A `WebView2` in a stack has no fixed size. |
@@ -81,6 +84,7 @@ which rules have a code fix. Select an ID to read more about it.
 | [REACTOR_MOD_001](#reactor_mod_001) | Reactor.Modifier | Info | Yes | The same placement modifier is applied twice. Only the last one counts. |
 | [REACTOR_MOD_002](#reactor_mod_002) | Reactor.Modifier | Info | Yes | `.Set(...)` writes a property that has its own modifier. |
 | [REACTOR_MOD_003](#reactor_mod_003) | Reactor.Modifier | Warning | Yes | A modifier has no effect on this control type. |
+| [REACTOR_MOD_004](#reactor_mod_004) | Reactor.Modifier | Info | Yes | A later modifier replaces this one, so its value has no effect. |
 | [REACTOR_NAV_001](#reactor_nav_001) | Reactor.Navigation | Warning | | A `UseNavigation` handle is stored in a static field or property. |
 | [REACTOR_OPT_001](#reactor_opt_001) | Reactor.Controlled | Info | Yes | A sentinel value such as `-1` is used instead of `Optional<T>.Unset`. |
 | [REACTOR_PERF_001](#reactor_perf_001) | Reactor.Performance | Info | Yes | `.Width(...)` and `.Height(...)` are chained where one `.Size(...)` call would do. |
@@ -227,8 +231,14 @@ rules. It changes how the results are shown:
 - For compiler errors such as `CS0103` and `CS1061`, it suggests the Reactor
   name you probably meant (`→ try: ...`). These suggestions cover mistakes
   that the analyzers can't see, because the code does not compile.
-- It has seven rules of its own for common mistakes. One of them mirrors
-  `REACTOR_DYM_006` and prints the hex value for an unknown color name.
+- It has eleven rules of its own for common mistakes. Five of them mirror
+  analyzers: one turns `REACTOR_DYM_006` into the hex value for an unknown
+  color name, one turns `REACTOR_MOD_004` into the call to remove, one turns
+  `REACTOR_CHART_001` into the margin call to move, and one turns
+  `REACTOR_LAYOUT_001` into the size modifier to add, and one turns
+  `REACTOR_LAYOUT_002` into the builder argument to use. The `REACTOR_MOD_004`
+  and `REACTOR_LAYOUT_002` rules are Info, which the build doesn't print, so
+  they show only when a project raises them to a warning in `.editorconfig`.
 
 The
 [`mur check` design notes](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/reference/mur-check-did-you-mean.md)
@@ -412,6 +422,34 @@ The modifier does nothing on this control type. For example, `.Background`
 has no effect on a `Rectangle`, because shapes use `.Fill`. Use the
 modifier that the control supports.
 
+#### REACTOR_MOD_004
+
+A later declaration replaces this modifier's value, so the earlier one
+never takes effect. In `TextBlock("t").Width(100).Width(50)` the width is
+50. A flyout or a keyed `Memo(key, factory)` puts its modifiers on the
+control of the element it wraps, and the wrapper's value wins, so
+`Flyout(TextBlock("t").Width(100), menu).Width(50)` is 50 too. The code fix
+removes the earlier call. On a keyed `Memo`, also move the wrapper's call
+into the factory, as `REACTOR_MEMO_001` says.
+
+A call is reported only when every value it sets is replaced, so
+`.Center().HAlign(...)` is fine. A later `null` doesn't replace anything,
+so `.ToolTip("a").ToolTip(null)` keeps `"a"`. Under a wrapper, a target
+with `.OnMount(...)`, `.Set(...)`, `.Ref(...)` or a transition or animation
+isn't reported, because those see the target's value before the wrapper's
+lands. The same goes for a target built by a helper rather than a factory
+call, a wrapper that animates, `.RequestedTheme()`, and composition
+modifiers such as `.Rotation()`, whose target value can take the
+composition visual on its own. `.Margin()`, `.Padding()` and
+`.BorderThickness()` combine with their inline edges. In one chain a
+`.MarginInlineStart()` lays its edge over the `.Margin()` in either order.
+On a wrapper, a `.Margin()` replaces the target's inline edge, while an
+inline edge still lays over the target's `.Margin()`. Handlers, `.Ref()`,
+reference modifiers such as `.XYFocusUp()`, and `.WithToolTip()` or
+`.WithFlyout()` content aren't property values, so they're never reported.
+The rule sees only one expression, so a helper that returns
+`Card().Padding(8)` and a caller that adds `.Padding(16)` aren't caught.
+
 #### REACTOR_PERF_001
 
 `.Width(...)` and `.Height(...)` are chained on a built-in element. Each call
@@ -594,6 +632,42 @@ track, or place a child in it. See [Layout](layout.md).
 A `WebView2` is a direct child of a stack and has no `.Width` and
 `.Height`. It sizes itself to the page and keeps changing size. Set
 `.Width` and `.Height`, or put it in a fixed-size grid cell.
+
+#### REACTOR_LAYOUT_001
+
+A `FitParent(...)`, or a chart's `.FitParent()`, is a direct child of a
+`VStack` or `HStack` and has no size on the stacking axis. The stack gives it
+unbounded space on that axis, so it stays an empty placeholder and never
+renders its content. Chain `.Height(...)` (for a `VStack`) or `.Width(...)`
+(for an `HStack`) after the FitParent, or put it in a Grid `*` track or a
+Flex child with grow. A `.OnMount(...)` callback or `.ApplyStyle(...)` after it
+also silences the rule, because either can set the size. See [Layout](layout.md#fitparent-inside-an-unsized-vstack).
+
+#### REACTOR_LAYOUT_002
+
+A `FitParent` builder reads a local that the surrounding render computed from
+`ActualWidth`, `ActualHeight`, `ActualSize` or `RenderSize`, and its options set
+`ScopedResize = true`. A scoped resize calls the existing builder with the new
+size without running the surrounding render again, so the local keeps the value
+it had at the last page render. For example, `bool wide = panel.ActualWidth > 450;`
+followed by `FitParent((w, h) => wide ? Wide() : Compact(), new FitParentOptions { ScopedResize = true })`
+keeps choosing the layout from the old width. If the local should measure this
+slot, use the builder's `w` or `h` argument instead. There is no code fix,
+because the measured element might intentionally be a different one. The rule
+stays quiet unless the options provably turn `ScopedResize` on, and it ignores
+captures that aren't measurements. See [Layout](layout.md#fitparent-size-baked-content).
+
+#### REACTOR_CHART_001
+
+A `.Margin(left, top, right, bottom)` comes after a line, bar or area chart's
+`.FitParent()`, directly or after layout modifiers such as `.Height(...)`. There it
+sets the layout margin of the FitParent wrapper, and the chart's axis margins revert
+to their defaults. For the `.FitParent()` extension call, the code fix moves the
+call before `.FitParent()` when that can't reorder side effects (it needs constant
+margin values, or constant arguments on the calls it moves ahead of). If you meant a
+layout margin, use `.Margin(new Thickness(...))`. The rule stays quiet when the
+builder already sets its axis margins before `.FitParent()`, or comes from a
+variable or a helper that might. See [Charting](charting.md).
 
 ### Lifecycle and threading
 

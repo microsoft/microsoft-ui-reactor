@@ -108,10 +108,24 @@ public class AdvancedInternalSurfaceTests
         // helper and DEBUG mirror; there is no public warning-emission API.
         "type: Microsoft.UI.Reactor.Core.Diagnostics.DiagnosticLog",
         "type: Microsoft.UI.Reactor.Core.Diagnostics.LogCategory",
+        // The DataGrid's default load-error placeholder reads ErrorFallback.ShowsDetails so it
+        // shows exception text under the same Debug-or-debugger rule as the built-in render-error
+        // fallback (issue #1291); there is no public "show error details" query. Only that read:
+        // RenderErrorFallbackCallSiteTests fails if Advanced calls a detailed builder or
+        // OverrideDetails.
+        "type: Microsoft.UI.Reactor.Core.ErrorFallback",
         "member: Microsoft.UI.Reactor.Controls.ReflectionTypeMetadataProvider::BuildInitOnlySetter",
         "member: Microsoft.UI.Reactor.Controls.Validation.ValidationContext::ClearInternal",
         "member: Microsoft.UI.Reactor.Core.Component::get_Context",
         "member: Microsoft.UI.Reactor.ReactorApp::OpenWindowCore",
+        // DataGridState.LoadDataAsync pages a grid state that no rendered DataGrid owns
+        // (headless tests, issue #1819) through the same hook state UseDataSource drives, with no
+        // QueryCache. There is no render context to call the public hook from.
+        "type: Microsoft.UI.Reactor.Data.DetachedDataSourceResource`1",
+        // DataGridState tells loaded rows from placeholders by page occupancy, which a null
+        // check can't do for value-type rows, and scans only loaded rows for a key (#1819).
+        "member: Microsoft.UI.Reactor.Core.InfiniteResource`1::IsRowLoaded",
+        "member: Microsoft.UI.Reactor.Core.InfiniteResource`1::LoadedRows",
 
         // ── Performance hooks ─────────────────────────────────────────────────
         "member: Microsoft.UI.Reactor.Core.ElementFactory`1::ShouldSkipRefresh",

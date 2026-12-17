@@ -292,6 +292,15 @@ app open in five windows during a normal alt-tab cycle would refetch
 every resource in every window each time the user crossed any of
 them.
 
+`ReactorHost` runs the sweep from its window's `Activated` event, so a
+Reactor app needs nothing beyond `RefetchOnWindowFocus = true` for
+resources on the default `QueryCache`. The default service only sees that
+cache, so a subtree that provides its own cache also provides a
+`FocusRevalidationService` built with it and calls `RevalidateNow()`
+itself. A `ReactorHostControl` embedded in an existing XAML window doesn't
+own that window, so the app forwards the window's `Activated` event to
+`AppContexts.FocusRevalidation.DefaultValue?.OnWindowActivated(args.WindowActivationState)`.
+
 ## Patterns
 
 ### Trapping focus in a modal

@@ -259,6 +259,11 @@ in the optional, same-version `Microsoft.UI.Reactor.Devtools` package;
 only add that package to app projects that intentionally expose
 `--devtools`.
 
+**Don't ship `ReactorRenderErrorDetails=true`.** It makes the built-in
+[render-error fallback](advanced.md#app-wide-render-error-handling) show
+the exception text and stack trace to end users, which a Release build
+otherwise hides.
+
 **Only reference `Microsoft.UI.Reactor.Advanced` when you actually use
 it.** The optional, same-version
 [`Microsoft.UI.Reactor.Advanced`](win2d-canvas.md) package hosts the
@@ -332,3 +337,4 @@ in Release too.
 - **[Installation](install.md)** — Where the `dotnet new reactor` templates that produce the packaged and unpackaged shapes come from.
 - **[Performance](performance.md)** — Take a trace of your app and read where the time goes.
 - **[Perf Instrumentation](perf-instrumentation.md)** — The ETW / EventPipe events Reactor emits. Under Native AOT they need `EventSourceSupport=true`.
+- **[Security](security.md)** — What to check before you ship: devtools, render errors, untrusted content and signed packages.

@@ -16,8 +16,6 @@ public class RoleAwareRoutingTests
 {
     private static Document Doc(string key) => new() { Title = key, Key = key };
     private static ToolWindow Tool(string key) => new() { Title = key, Key = key };
-    private static DockableContent Untyped(string key) =>
-        new(Title: key, Key: key);
 
     // ── CategoryOf ───────────────────────────────────────────────────────
 
@@ -30,17 +28,13 @@ public class RoleAwareRoutingTests
         => Assert.Equal(DockContentCategory.ToolWindow, DockLayoutMutator.CategoryOf(Tool("t")));
 
     [Fact]
-    public void CategoryOf_BaseDockableContent_IsUntyped()
-        => Assert.Equal(DockContentCategory.Untyped, DockLayoutMutator.CategoryOf(Untyped("u")));
-
-    [Fact]
     public void CategoryOf_TypedDocumentSubclass_IsDocument()
     {
         DockableContent typed = new Document<string> { Title = "x", Key = "x", State = "s" };
         Assert.Equal(DockContentCategory.Document, DockLayoutMutator.CategoryOf(typed));
     }
 
-    // ── AcceptsCategory matrix (3×3, plus untyped) ───────────────────────
+    // ── AcceptsCategory matrix (3 roles × 2 categories) ───────────────────────
 
     // DockContentCategory is internal — visible to tests via InternalsVisibleTo,
     // but xunit's public test methods can't take an internal-typed parameter,
@@ -48,13 +42,10 @@ public class RoleAwareRoutingTests
     [Theory]
     [InlineData((int)DockGroupRole.General, (int)DockContentCategory.Document, true)]
     [InlineData((int)DockGroupRole.General, (int)DockContentCategory.ToolWindow, true)]
-    [InlineData((int)DockGroupRole.General, (int)DockContentCategory.Untyped, true)]
     [InlineData((int)DockGroupRole.DocumentArea, (int)DockContentCategory.Document, true)]
     [InlineData((int)DockGroupRole.DocumentArea, (int)DockContentCategory.ToolWindow, false)]
-    [InlineData((int)DockGroupRole.DocumentArea, (int)DockContentCategory.Untyped, true)]
     [InlineData((int)DockGroupRole.ToolWindowStrip, (int)DockContentCategory.Document, false)]
     [InlineData((int)DockGroupRole.ToolWindowStrip, (int)DockContentCategory.ToolWindow, true)]
-    [InlineData((int)DockGroupRole.ToolWindowStrip, (int)DockContentCategory.Untyped, true)]
     public void AcceptsCategory_Matrix(int role, int cat, bool expected)
         => Assert.Equal(expected, DockLayoutMutator.AcceptsCategory((DockGroupRole)role, (DockContentCategory)cat));
 
@@ -65,7 +56,6 @@ public class RoleAwareRoutingTests
     [InlineData((int)DockGroupRole.General, (int)DockContentCategory.ToolWindow, false)]
     [InlineData((int)DockGroupRole.DocumentArea, (int)DockContentCategory.ToolWindow, false)]
     [InlineData((int)DockGroupRole.ToolWindowStrip, (int)DockContentCategory.Document, false)]
-    [InlineData((int)DockGroupRole.General, (int)DockContentCategory.Untyped, false)]
     public void PreferredFor_Matrix(int role, int cat, bool expected)
         => Assert.Equal(expected, DockLayoutMutator.PreferredFor((DockGroupRole)role, (DockContentCategory)cat));
 
@@ -209,23 +199,6 @@ public class RoleAwareRoutingTests
     }
 
     [Fact]
-    public void UntypedDockableContent_AcceptsAnywhere_LandsInLeftmostAccepting()
-    {
-        // Untyped accepts every role on the second pass; no first-pass preference.
-        var layout = new DockSplit(Orientation.Horizontal, new DockNode[]
-        {
-            new DockTabGroup(Array.Empty<DockableContent>(), Role: DockGroupRole.ToolWindowStrip),
-            new DockTabGroup(Array.Empty<DockableContent>(), Role: DockGroupRole.DocumentArea),
-        });
-        var result = DockLayoutMutator.InsertPaneAtTarget(layout, Untyped("u1"), DockTarget.Center, out var fb);
-        Assert.Null(fb);
-        // First accepting child in tree order — leftmost.
-        var split = (DockSplit)result;
-        var leftmost = (DockTabGroup)split.Children[0];
-        Assert.Contains(leftmost.Documents, d => Equals(d.Key, "u1"));
-    }
-
-    [Fact]
     public void EmptyRoot_DocumentWrapsAsDocumentArea()
     {
         var result = DockLayoutMutator.InsertPaneAtTarget(null, Doc("d1"), DockTarget.Center, out var fb);
@@ -318,5 +291,80 @@ public class RoleAwareRoutingTests
         var split = Assert.IsType<DockSplit>(result);
         Assert.Equal(DockGroupRole.General, ((DockTabGroup)split.Children[0]).Role);
         Assert.Equal(DockGroupRole.DocumentArea, ((DockTabGroup)split.Children[1]).Role);
+    }
+
+    // ── Moves don't leave a redundant empty well (§6.5) ──────────────────
+
+    [Fact]
+    public void MovePaneToTarget_RepeatedSplitOfOnlyDocument_LeavesNoEmptyDocumentArea()
+    {
+        // General [a, b]. The first SplitRight wraps a in a new DocumentArea.
+        // The second removes a from that only well (kept empty as the
+        // reserved well) and splits again, adding a non-empty DocumentArea;
+        // the emptied well is now redundant and must cull, so the tree
+        // shape is the same after each move.
+        DockNode root = new DockTabGroup(new[] { Doc("a"), Doc("b") }, SelectedIndex: 0);
+        var once = DockLayoutMutator.MovePaneToTarget(root, Doc("a"), DockTarget.SplitRight)!;
+        var twice = DockLayoutMutator.MovePaneToTarget(once, Doc("a"), DockTarget.SplitRight)!;
+
+        var split = Assert.IsType<DockSplit>(twice);
+        Assert.Equal(2, split.Children.Count);
+        Assert.Equal(new object?[] { "b" }, ((DockTabGroup)split.Children[0]).Documents.Select(d => d.Key));
+        var well = Assert.IsType<DockTabGroup>(split.Children[1]);
+        Assert.Equal(DockGroupRole.DocumentArea, well.Role);
+        Assert.Equal(new object?[] { "a" }, well.Documents.Select(d => d.Key));
+    }
+
+    [Fact]
+    public void MovePaneToGroupTarget_SplitAwayFromOnlyWell_CullsTheEmptiedWell()
+    {
+        // The only document leaves the only DocumentArea for a split of a
+        // General group. The new sibling is a non-empty DocumentArea, so the
+        // emptied well doesn't linger next to it.
+        var general = new DockTabGroup(new[] { Tool("t") }, SelectedIndex: 0);
+        var well = new DockTabGroup(new[] { Doc("d") }, SelectedIndex: 0, Role: DockGroupRole.DocumentArea);
+        DockNode root = new DockSplit(Orientation.Horizontal, new DockNode[] { general, well });
+
+        var result = DockLayoutMutator.MovePaneToGroupTarget(root, well.Documents[0], general, DockTarget.SplitRight);
+
+        var split = Assert.IsType<DockSplit>(result);
+        var groups = split.Children.Cast<DockTabGroup>().ToArray();
+        Assert.Equal(2, groups.Length);
+        Assert.DoesNotContain(groups, g => g.Role == DockGroupRole.DocumentArea && g.Documents.Count == 0);
+        Assert.Equal(new object?[] { "d" }, groups[1].Documents.Select(d => d.Key));
+    }
+
+    [Fact]
+    public void MovePaneToGroupTarget_SplitOfOwnOnlyWell_CullsTheEmptiedWell()
+    {
+        // Splitting the only document against its own only DocumentArea:
+        // the removal rebuilds the well empty, so the target group can't be
+        // resolved and the move takes the root-level fallback, which must
+        // prune the same way.
+        var well = new DockTabGroup(new[] { Doc("d") }, SelectedIndex: 0, Role: DockGroupRole.DocumentArea);
+
+        var result = DockLayoutMutator.MovePaneToGroupTarget(well, well.Documents[0], well, DockTarget.SplitRight);
+
+        var g = Assert.IsType<DockTabGroup>(result);
+        Assert.Equal(DockGroupRole.DocumentArea, g.Role);
+        Assert.Equal(new object?[] { "d" }, g.Documents.Select(d => d.Key));
+    }
+
+    [Fact]
+    public void MovePaneToGroupTarget_IntoGeneralGroup_KeepsTheOnlyWellAsReservedEmpty()
+    {
+        // The other half of the rule: with no other DocumentArea holding a
+        // document, the emptied well is the reserved well and survives.
+        var general = new DockTabGroup(new[] { Tool("t") }, SelectedIndex: 0);
+        var well = new DockTabGroup(new[] { Doc("d") }, SelectedIndex: 0, Role: DockGroupRole.DocumentArea);
+        DockNode root = new DockSplit(Orientation.Horizontal, new DockNode[] { general, well });
+
+        var result = DockLayoutMutator.MovePaneToGroupTarget(root, well.Documents[0], general, DockTarget.Center);
+
+        var split = Assert.IsType<DockSplit>(result);
+        var groups = split.Children.Cast<DockTabGroup>().ToArray();
+        Assert.Equal(new object?[] { "t", "d" }, groups[0].Documents.Select(d => d.Key));
+        Assert.Equal(DockGroupRole.DocumentArea, groups[1].Role);
+        Assert.Empty(groups[1].Documents);
     }
 }

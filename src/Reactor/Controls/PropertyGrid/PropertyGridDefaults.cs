@@ -1,6 +1,7 @@
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Data;
 using Microsoft.UI.Reactor.Layout;
+using Microsoft.UI.Reactor.Localization;
 using Microsoft.UI.Xaml;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -19,7 +20,7 @@ public static class PropertyGridDefaults
             .ToolTip(descriptor.Description ?? "")
             .VAlign(VerticalAlignment.Center)
             .Margin(indentLevel * 4, 0, 0, 0)
-            .AutomationName($"Label: {descriptor.DisplayName ?? descriptor.Name}");
+            .AutomationName(ReactorStrings.Format(ReactorStringKeys.PropertyGridLabelName, ("name", descriptor.DisplayName ?? descriptor.Name)));
 
     public static Element PropertyRowTemplate(
         FieldDescriptor descriptor, Element label, Element editor, int indentLevel)
@@ -27,18 +28,18 @@ public static class PropertyGridDefaults
         FlexRow(
             label.Flex(basis: 160, shrink: 0).Padding(indentLevel * 16, 0, 0, 0),
             editor.Flex(grow: 1)
-                .AutomationName($"Editor: {descriptor.DisplayName ?? descriptor.Name}")
+                .AutomationName(ReactorStrings.Format(ReactorStringKeys.PropertyGridEditorName, ("name", descriptor.DisplayName ?? descriptor.Name)))
         ) with { AlignItems = FlexAlign.Center, ColumnGap = 8 };
 
     public static Element ArrayToolbarTemplate(
         string propertyName, int count, Func<Task>? onAdd)
     =>
         FlexRow(
-            TextBlock($"{propertyName} ({count})").SemiBold(),
+            TextBlock(ReactorStrings.Format(ReactorStringKeys.PropertyGridArrayHeader, ("name", propertyName), ("count", count.ToString()))).SemiBold(),
             onAdd is not null
                 ? Button("+", async () => { try { await onAdd(); } catch (Exception ex) { global::System.Diagnostics.Debug.WriteLine($"PropertyGrid Add failed: {ex}"); } })
                     .Width(28).Height(28)
-                    .AutomationName($"Add {propertyName} item")
+                    .AutomationName(ReactorStrings.Format(ReactorStringKeys.PropertyGridAddItem, ("name", propertyName)))
                 : null
         ) with { AlignItems = FlexAlign.Center, ColumnGap = 8 };
 
@@ -53,15 +54,15 @@ public static class PropertyGridDefaults
             TextBlock(summary).Flex(grow: 1),
             onMoveUp is not null
                 ? Button("\u25B2", onMoveUp).Size(28, 28)
-                    .AutomationName($"Move item {index} up")
+                    .AutomationName(ReactorStrings.Format(ReactorStringKeys.PropertyGridMoveItemUp, ("index", index.ToString())))
                 : null,
             onMoveDown is not null
                 ? Button("\u25BC", onMoveDown).Size(28, 28)
-                    .AutomationName($"Move item {index} down")
+                    .AutomationName(ReactorStrings.Format(ReactorStringKeys.PropertyGridMoveItemDown, ("index", index.ToString())))
                 : null,
             onRemove is not null
                 ? Button("\u2715", onRemove).Size(28, 28)
-                    .AutomationName($"Remove item {index}")
+                    .AutomationName(ReactorStrings.Format(ReactorStringKeys.PropertyGridRemoveItem, ("index", index.ToString())))
                 : null
         ) with { AlignItems = FlexAlign.Center, ColumnGap = 4 };
 }

@@ -251,6 +251,37 @@ public class ChartSummarizerTests
         Assert.DoesNotContain("1.50", formatted);
     }
 
+    // ── Exact English (the built-in strings must stay byte-identical) ─
+
+    [CulturedFact(new[] { "en-US" })]
+    public void FormatSummary_ExactEnglish_WithAxesUnitsAndTrend()
+    {
+        var data = MakeData([5, 5], xAxisLabel: "Month", xUnits: "months");
+
+        Assert.Equal(
+            "Line chart, 2 series, 5 points each. Month: 0 months to 50 months. Y: 0 to 500. " +
+            "Series 1: min 0, max 40, increasing. Series 2: min 0, max 40, increasing.",
+            ChartSummarizer.FormatSummary(ChartSummarizer.Summarize(data, "Line")));
+    }
+
+    [CulturedFact(new[] { "en-US" })]
+    public void FormatSummary_ExactEnglish_WithOutlier_AndNoTrend()
+    {
+        var points = new[] { 10.0, 10, 10, 10, 10, 10, 10, 100 }
+            .Select((v, i) => new ChartPointDescriptor($"P{i}", v)).ToArray();
+        var data = new MockChartData([new ChartSeriesDescriptor("S", points)], []);
+
+        Assert.Equal(
+            "Line chart, 1 series, 8 points. S: min 10, max 100. Outliers: S point 8 (100).",
+            ChartSummarizer.FormatSummary(ChartSummarizer.Summarize(data, "Line")));
+    }
+
+    [CulturedFact(new[] { "en-US" })]
+    public void Overview_ExactEnglish_EmptyAndUneven()
+    {
+        Assert.Equal("Empty line chart.", ChartSummarizer.Summarize(MakeData([]), "Line").Overview);
+        Assert.Equal("Bar chart, 2 series, 8 points total.", ChartSummarizer.Summarize(MakeData([3, 5]), "Bar").Overview);
+    }
     // ── Test helpers ─────────────────────────────────────────────────
 
     private static MockChartData MakeData(

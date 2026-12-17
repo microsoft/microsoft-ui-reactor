@@ -53,7 +53,7 @@ internal static partial class AccessibilityApplier
     internal static string? DefaultAutomationNameFromCaption(string? caption)
     {
         if (string.IsNullOrWhiteSpace(caption)) return null;
-        return caption.Length > 100 ? caption.Substring(0, 100) : caption;
+        return Microsoft.UI.Reactor.Core.Internal.TextElements.Truncate(caption, 100);
     }
 
     // Update variant: a label change ("+ 1" → "+ 2") should update UIA Name as
