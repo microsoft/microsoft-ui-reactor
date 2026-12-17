@@ -14,7 +14,7 @@ Namespace: `Microsoft.UI.Reactor.Core.V1Protocol.Descriptor`.
 
 The options only say where the slot's values are. Reactor owns how the slot is reconciled, so generated code that built a slot against an older Reactor keeps working, and picks up fixes, when the app moves to a newer one.
 
-Set exactly one of [`ElementSlotOptions.GetChild`](#getchild) and [`ElementSlotOptions.GetIcon`](#geticon), plus [`ElementSlotOptions.Write`](#write), and either [`ElementSlotOptions.GetProperty`](#getproperty) or [`ElementSlotOptions.Read`](#read).
+Set [`ElementSlotOptions.GetChild`](#getchild) and [`ElementSlotOptions.Write`](#write), and either [`ElementSlotOptions.GetProperty`](#getproperty) or [`ElementSlotOptions.Read`](#read). An icon slot also sets [`ElementSlotOptions.GetIcon`](#geticon).
 
 The rules every slot follows:
 
@@ -42,7 +42,7 @@ public Func<TElement, Element?>? GetChild  // get, init
 
 ### `GetIcon`
 
-For an icon slot, the icon the slot shows through [`Icon`](../factories/media.md#icon). Equal icon data keeps the mounted icon without reconciling it.
+For an icon slot, the icon data [`ElementSlotOptions.GetChild`](#getchild) builds the element from (`Factories.Icon(data)`). Equal data keeps the mounted icon without building or reconciling an element.
 
 ```csharp
 public Func<TElement, IconData?>? GetIcon  // get, init
