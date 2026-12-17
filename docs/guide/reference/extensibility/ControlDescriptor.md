@@ -183,7 +183,7 @@ descriptor.ElementSlot(new ElementSlotOptions<MyElement, MyControl>
 });
 ```
 
-The `[WrapElementSlot]` generator emits this call. Each entry costs the control at most one attached property, holding the slot's own child.
+The `[WrapElementSlot]` generator emits this call. A control only pays for what its slot uses: an attached property holding the slot's own child, and another holding the value to give back, each written only when there is one. Declare [`ControlDescriptor.Factory`](#factory) or [`ControlDescriptor.PoolPolicy`](#poolpolicy) before calling this (both are init-only, so an object initializer always does).
 
 ```csharp
 public ControlDescriptor<TElement, TControl> ElementSlot(ElementSlotOptions<TElement, TControl> options)
@@ -289,7 +289,7 @@ public ControlDescriptor<TElement, TControl> Imperative(Action<TControl, TElemen
 
 §14 Phase 3 finish — Engine (2). Bridged variant of [`ControlDescriptor.Imperative`](#imperative) — the lambdas receive the [`MountContext`](lifecycle-contexts.md#mountcontext) / [`UpdateContext`](lifecycle-contexts.md#updatecontext) so they can call engine-internal helpers for bindings without owned child lifetime.
 
-For an owned secondary Element slot, use [`ControlDescriptor.ImperativeBridged`](#imperativebridgedactionmountcontext-tcontrol-telement-actionupdatecontext-tcontrol-telement-telement-actionunmountcontext-tcontrol) so the mounted child also receives terminal teardown. This overload is for bindings that do not own child lifetime.
+For a control property that shows an owned child element (optionally falling back to a string), use [`ControlDescriptor.ElementSlot`](#elementslot). For other bindings that own a child, use [`ControlDescriptor.ImperativeBridged`](#imperativebridgedactionmountcontext-tcontrol-telement-actionupdatecontext-tcontrol-telement-telement-actionunmountcontext-tcontrol) so the mounted child also receives terminal teardown. This overload is for bindings that do not own child lifetime.
 
 Same no-fast-path warning as [`ControlDescriptor.Imperative`](#imperative) — the Update lambda runs on every render. Reach for the standard shapes when they fit.
 
@@ -306,7 +306,7 @@ public ControlDescriptor<TElement, TControl> ImperativeBridged(Action<MountConte
 
 #### `ImperativeBridged(Action<MountContext, TControl, TElement>, Action<UpdateContext, TControl, TElement, TElement>, Action<UnmountContext, TControl>)`
 
-Engine-bridged entry with terminal teardown, for owned secondary Element slots. Unmount the child while it is still parented, then detach it. The callback runs before, and independently of, the descriptor's [`ControlDescriptor.OnUnmount`](#onunmount) hook. Declaring this callback roots a ReactorState per control, including keyless controls without element callbacks. For example, Expander.HeaderContent owns a secondary Element child while the primary children strategy owns Content. Pair it with OneWayConditional for a string Header fallback when the Element slot is null.
+Engine-bridged entry with terminal teardown, for bindings that own a child element. A plain text-or-element slot is simpler as [`ControlDescriptor.ElementSlot`](#elementslot), which owns its child's lifetime for you. Unmount the child while it is still parented, then detach it. The callback runs before, and independently of, the descriptor's [`ControlDescriptor.OnUnmount`](#onunmount) hook. Declaring this callback roots a ReactorState per control, including keyless controls without element callbacks. For example, Expander.HeaderContent owns a secondary Element child while the primary children strategy owns Content. Pair it with OneWayConditional for a string Header fallback when the Element slot is null.
 
 ```csharp
 public ControlDescriptor<TElement, TControl> ImperativeBridged(Action<MountContext, TControl, TElement> mount, Action<UpdateContext, TControl, TElement, TElement> update, Action<UnmountContext, TControl> unmount)

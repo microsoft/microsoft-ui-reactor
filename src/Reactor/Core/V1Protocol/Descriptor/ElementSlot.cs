@@ -63,13 +63,18 @@ public sealed class ElementSlotOptions<TElement, TControl>
 /// the slot holds the property is mostly not stored: it holds it while the previous element showed
 /// a child, an empty element or text. The one exception, an empty element that wrote nothing, is
 /// marked in the snapshot property.</para>
-/// <para>Built-in WinUI controls take three shortcuts, each resting on something Reactor controls:
-/// their slot properties hold nothing to give back when the slot first writes them (a new control
-/// sets no local value, and the null the pool writes into a reused one is Reactor's own, so neither
-/// is read); a control that leaves the tree without anything to give back is pooled, which resets
-/// the property, or dropped, so the slot does not release its own text there; and a child in
+/// <para>Built-in WinUI controls created by Reactor (a descriptor with no custom <c>Factory</c> or
+/// <c>PoolPolicy</c>) take three shortcuts, each resting on something Reactor controls: their slot
+/// properties hold nothing to give back when the slot first writes them (a new control sets no
+/// local value, and the null the pool writes into a reused one is Reactor's own, so neither is
+/// read); a control that leaves the tree without anything to give back is pooled, which resets the
+/// property, or dropped, so the slot does not release its own text there; and a child in
 /// <c>ContentControl.Content</c> is torn down by the engine's generic walk, so owning one does not
-/// tag the control. Other controls are tagged at mount so unmount always reaches the slot.</para>
+/// tag the control. Such a content slot tags the control whenever that walk would go wrong: a
+/// lifecycle action that may put other UI in <c>Content</c>, a setter that replaced the slot's
+/// child, or a value the slot snapshotted. A snapshot is rare there (another writer replaced the
+/// slot's previous value, such as the pool detaching a child of a different type). Every other
+/// control is tagged at mount so unmount always reaches the slot.</para>
 /// </remarks>
 internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElement, TControl>
     where TElement : Element
@@ -98,7 +103,7 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
     private DependencyProperty? _ownedProperty;
     private DependencyProperty? _snapshotProperty;
 
-    public ElementSlotPropEntry(ElementSlotOptions<TElement, TControl> options)
+    public ElementSlotPropEntry(ElementSlotOptions<TElement, TControl> options, bool reactorCreatesControl)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.GetChild is null)
@@ -113,7 +118,10 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
         _getProperty = options.GetProperty;
         _read = options.Read;
         _write = options.Write;
-        _builtIn = typeof(TControl).Assembly == typeof(Microsoft.UI.Xaml.Controls.Control).Assembly;
+        // A custom factory or pool reset may leave local values behind, so only controls Reactor
+        // creates and resets itself take the built-in shortcuts.
+        _builtIn = reactorCreatesControl
+            && typeof(TControl).Assembly == typeof(Microsoft.UI.Xaml.Controls.Control).Assembly;
     }
 
     internal override bool HasUnmount => true;
@@ -132,6 +140,9 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
     public override void Mount(in MountContext ctx, TControl c, TElement e)
     {
         Resolve();
+        // Lifecycle actions run after the slot and may put UI the slot doesn't own in Content, even
+        // when nothing is declared; the generic walk would pool it, so unmount must come here.
+        if (_builtIn && _contentSlot && HasLifecycle(e)) EnsureTagged(c, e);
         // A control mounted again must not take an earlier lifetime's child or snapshot as its own.
         if (_ownedProperty is { } ownedProperty) c.ClearValue(ownedProperty);
         if (_snapshotProperty is { } snapshotProperty) c.ClearValue(snapshotProperty);
@@ -152,12 +163,17 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
         else
             return;
         Save(c, ref s);
-        if (_builtIn && (s.Snapshot is not null || s.Owned is not null && !_contentSlot || _contentSlot && HasLifecycle(e)))
+        if (_builtIn && (s.Snapshot is not null || s.Owned is not null && !_contentSlot))
             EnsureTagged(c, e);
     }
 
     public override void Update(in UpdateContext ctx, TControl c, TElement o, TElement n)
     {
+        if (_builtIn && HasLifecycle(n) && !HasLifecycle(o))
+        {
+            Resolve();
+            if (_contentSlot) EnsureTagged(c, n);
+        }
         var hasO = Has(o);
         var hasN = Has(n);
         string? textO = null, textN = null;
@@ -176,7 +192,7 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
             var heldText = Hold.Known(textO is not null);
             if (textN is not null)
                 Write(c, ref t, textN, ref heldText,
-                    displaced: textO is not null && _property is not null && !(Value(c) is string previous && previous == textO));
+                    displaced: textO is not null && _property is not null && !OwnsText(c, textO));
             else
                 Release(c, ref t, Local(c) is string old && old == textO, ref heldText);
             Save(c, ref t);
@@ -214,7 +230,7 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
                     {
                         var displaced = hasO
                             ? owned is not null ? !ReferenceEquals(current, owned) : Local(c) is not null
-                            : textO is not null && !(current is string previous && previous == textO);
+                            : textO is not null && !OwnsText(c, textO, current);
                         if (displaced) Release(c, ref s, mine: false, ref held);
                         if (!ReferenceEquals(current, next))
                         {
@@ -254,12 +270,15 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
         else
             Release(c, ref s, Local(c) is null, ref held);
 
+        // An empty element that wrote nothing over a value already there never took the property.
+        // Resolve the hold, so that is remembered and its removal leaves the value alone.
+        if (!held.IsKnown && !held.Value && hasN && _property is not null)
+            IsHeld(c, ref s, ref held);
         if (held.IsKnown && _property is not null)
             s.NotHolding = !held.Value && (hasN || textN is not null);
         Save(c, ref s);
         if (_builtIn && (s.Snapshot is not null && s.LoadedSnapshot is null
-                || s.Owned is not null && s.LoadedOwned is null && !_contentSlot
-                || _contentSlot && HasLifecycle(n) && !HasLifecycle(o)))
+                || s.Owned is not null && s.LoadedOwned is null && !_contentSlot))
             EnsureTagged(c, n);
     }
 
@@ -301,12 +320,15 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
 
     internal override void AfterSetters(TControl c, TElement e)
     {
-        // A setter that put other UI in a Content slot would send the generic walk to pool UI the
-        // slot doesn't own, and to miss the slot's own child. Tag the control, so unmount comes here.
-        if (!_contentSlot || Value(c) is not UIElement current) return;
+        // The generic walk tears down whatever UI is in Content. A setter that replaced the slot's
+        // child (with UI, text or null) hides that child from it, and setter UI isn't the slot's to
+        // pool. Either way, tag the control, so unmount comes here.
+        if (!_contentSlot) return;
+        var current = Value(c);
         var s = new SlotData();
         Load(c, ref s);
-        if (!ReferenceEquals(current, s.Owned)) EnsureTagged(c, e);
+        if (s.Owned is not null ? !ReferenceEquals(current, s.Owned) : current is UIElement)
+            EnsureTagged(c, e);
     }
 
     // An icon slot answers presence from its data, without building an element.
@@ -324,6 +346,16 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
     // A null is judged by the local value, so a value another writer cleared (leaving a null
     // default) is not taken for the slot's own. Only the empty-element and release paths need it.
     private object? Local(TControl c) => _property is { } p ? c.ReadLocalValue(p) : _read!(c);
+
+    // Whether the property still holds the slot's own text. A different effective string settles
+    // it cheaply. An equal one may still be a style or binding showing the same text, which only
+    // the local value tells apart; built-in controls skip that read, because their slot text is on
+    // the hot update path and a same-text style or binding there is not a pattern Reactor supports.
+    private bool OwnsText(TControl c, string text, object? current = null)
+    {
+        if ((current ?? Value(c)) is not string shown || shown != text) return false;
+        return _builtIn || Local(c) is string local && local == text;
+    }
 
     private static bool HasLifecycle(TElement e)
         => e.Modifiers is { OnMountAction: not null } or { OnUpdateAction: not null } or { OnUnmountAction: not null };

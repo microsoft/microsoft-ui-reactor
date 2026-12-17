@@ -2064,7 +2064,7 @@ public partial record SlotControlElement;
         Assert.Contains("Write = static (c, v) => c.Banner = v!,", slot);
         Assert.Contains("Read = static c => c.Banner,", slot);
         // No value-prop write and no object? value prop leaked for the slot.
-        Assert.DoesNotContain("c.Banner = v)", src);
+        Assert.DoesNotMatch(@"c\.Banner = v[,)]", src); // a value-prop write; the slot writes "v!"
         Assert.DoesNotContain("public object? Banner", src);
 
         Assert.Empty(result.Diagnostics);
@@ -2536,7 +2536,7 @@ public partial record SlotControlElement;
         Assert.Contains("Read = static c => c.Banner,", slot);
         Assert.Contains("Write = static (c, v) => c.Banner = v!,", slot);
         // Neither the text nor the slot target surfaces as a value prop.
-        Assert.DoesNotContain("c.Banner = v)", src);
+        Assert.DoesNotMatch(@"c\.Banner = v[,)]", src); // a value-prop write; the slot writes "v!"
         Assert.DoesNotContain("public object? Banner", src);
 
         Assert.Empty(result.Diagnostics);
@@ -2697,8 +2697,8 @@ public partial record SettingsCardElement;
         // None of them is also an object? value prop.
         Assert.DoesNotContain("object? Header", src);
         Assert.DoesNotContain("Optional<object> Header", src);
-        Assert.DoesNotContain("c.Header = v)", src);
-        Assert.DoesNotContain("c.Description = v)", src);
+        Assert.DoesNotMatch(@"c\.Header = v[,)]", src); // a value-prop write; the slot writes "v!"
+        Assert.DoesNotMatch(@"c\.Description = v[,)]", src); // a value-prop write; the slot writes "v!"
         Assert.DoesNotContain("CommandParameter", src);
 
         Assert.Empty(result.Diagnostics);
@@ -2898,7 +2898,7 @@ public partial record ExpanderishElement;
         Assert.Contains("GetProperty = static () => global::App.Expanderish.ContentProperty,", slot);
         Assert.DoesNotContain("string? Content", src);
         Assert.DoesNotContain("ContentElement", src);
-        Assert.DoesNotContain("c.Content = v)", src);
+        Assert.DoesNotMatch(@"c\.Content = v[,)]", src); // a value-prop write; the slot writes "v!"
         // Declared once, and its factory parameter keeps its place ahead of IsOpen and the items.
         Assert.Equal(1, src.Split($"{Element}? Content {{ get; init; }}").Length - 1);
         Assert.True(src.IndexOf($"{Element}? content = default", StringComparison.Ordinal)
@@ -2906,6 +2906,23 @@ public partial record ExpanderishElement;
         Assert.Contains("params object[] items", src);
 
         Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapElementSlot_On_The_Content_Property_Keeps_A_Full_Wrappers_Content()
+    {
+        // Only a descriptor-only record hands its content property to the slot (the button
+        // family). A full wrapper keeps its generated Content member and factory parameter.
+        var result = Run(Stubs + SlotStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""Body"", ControlProperty = ""Content"")]
+public partial record SlotControlElement;
+");
+        var src = WrapperFor(result, "SlotControlElement");
+
+        Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? Content { get; init; }", src);
+        Assert.Contains("GetChild: static e => e.Content,", src);
+        Assert.Contains("GetChild = static e => e.Body,", SlotOptions(src, "Content"));
     }
 
     [Fact]

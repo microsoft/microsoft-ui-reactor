@@ -397,6 +397,29 @@ public class WrapperMetadataRegistrationTests
     }
 
     [Fact]
+    public void FullWrapper_DpSlot_With_Private_Getter_Compiles()
+    {
+        // A slot only needs a public setter. With a hidden getter the slot reads through the
+        // dependency property, so the wrapper compiles; it must not emit the typed Read.
+        var result = Run("""
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Slots.HiddenBannerControl), RegisterAssembly = false)]
+            [Microsoft.UI.Reactor.Wrappers.WrapElementSlot("BannerContent", ControlProperty = "Banner")]
+            public partial record HiddenBannerElement;
+            """, Library("Slots", """
+            public class HiddenBannerControl : Microsoft.UI.Xaml.Controls.Control
+            {
+                public static readonly Microsoft.UI.Xaml.DependencyProperty BannerProperty = null!;
+                public object? Banner { private get => GetValue(BannerProperty); set => SetValue(BannerProperty, value); }
+            }
+            """));
+
+        var source = Wrapper(result, "HiddenBannerElement");
+        Assert.Contains("GetProperty = static () => global::Slots.HiddenBannerControl.BannerProperty,", source);
+        Assert.DoesNotContain("Read = static c => c.Banner", source);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
     public void SourceProvider_IsSelectedWithoutConstructingAnApplication()
     {
         var result = Run("""

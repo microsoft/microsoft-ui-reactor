@@ -16,6 +16,7 @@ internal static class ButtonContentFixture
         public int Mounts;
         public int Cleanups;
         public int LastClickStage = -1;
+        public string? LastLabel;
     }
 
     internal sealed record MatrixProps(Scenario Scenario, Counters Counters);
@@ -53,6 +54,7 @@ internal static class ButtonContentFixture
     {
         public override Element Render()
         {
+            Props.Counters.LastLabel = Props.Label;
             var (draft, setDraft) = UseState("initial draft");
             var (count, setCount) = UseState(0);
             UseEffect(() =>
@@ -99,6 +101,8 @@ internal static class ButtonContentFixture
             {
                 await CheckUntaggedControls();
                 await CheckUntaggedPooledTeardown();
+                await CheckSetterDisplacedChildTeardown();
+                await CheckReusedButtonStartsClean();
             }
             finally
             {
@@ -211,6 +215,10 @@ internal static class ButtonContentFixture
             var onMountNative = NativePanel();
             var onMountControl = (FrameworkElement)reconciler.Mount(DropDownButton("BC_OnMountNative")
                 .OnMount(fe => ((WinUI.ContentControl)fe).Content = onMountNative), Noop)!;
+            // The same with nothing declared at all: a CheckBox may have neither label nor element.
+            var unlabeledNative = NativePanel();
+            var unlabeledControl = (FrameworkElement)reconciler.Mount(CheckBox()
+                .OnMount(fe => ((WinUI.ContentControl)fe).Content = unlabeledNative), Noop)!;
             var counters = new Counters();
             var displacing = NativePanel();
             var displacedControl = (FrameworkElement)reconciler.Mount(
@@ -233,12 +241,14 @@ internal static class ButtonContentFixture
             reconciler.UnmountAndPool(setterControl);
             reconciler.UnmountAndPool(boundaryControl);
             reconciler.UnmountAndPool(onMountControl);
+            reconciler.UnmountAndPool(unlabeledControl);
             reconciler.UnmountAndPool(displacedControl);
             reconciler.UnmountAndPool(clearedControl);
             H.Check("Untagged_SetterContentSurvivesPooledRemoval", IsIntact(native));
             H.Check("Untagged_PooledRemovalDropsErrorBoundary", boundaries == 1
                 && reconciler.ErrorBoundaryNodeCount == 0);
             H.Check("Untagged_OnMountContentSurvivesPooledRemoval", IsIntact(onMountNative));
+            H.Check("Untagged_UnlabeledOnMountContentSurvivesPooledRemoval", IsIntact(unlabeledNative));
             H.Check("Untagged_OnMountDisplacedChildCleanedUp", counters.Cleanups == 1 && IsIntact(displacing));
             H.Check("Untagged_OnUnmountClearedChildCleanedUp", clearedCounters.Cleanups == 1);
         }
@@ -252,6 +262,75 @@ internal static class ButtonContentFixture
 
         private static bool IsIntact(WinUI.StackPanel panel)
             => panel.Children.Count == 1 && (panel.Children[0] as WinUI.TextBlock)?.Text == "native";
+
+        // A setter that replaces a declared child with UI, text or null hides that child from the
+        // generic unmount walk, which only follows UI in Content. The child must still be torn down
+        // once when a callback-free (untagged) button goes away, whether the setter ran at mount
+        // or only on a later update.
+        private async Task CheckSetterDisplacedChildTeardown()
+        {
+            var cases = new (string Name, object? Value, bool OnUpdate)[]
+            {
+                ("Text", "override", false), ("Null", null, false), ("TextOnUpdate", "override", true),
+            };
+            foreach (var (name, value, onUpdate) in cases)
+            {
+                var reconciler = new Reconciler();
+                var counters = new Counters();
+                ButtonElement Declared() => Button(Component<ContentProbe, ProbeProps>(new("displaced", counters)));
+                Element current = onUpdate ? Declared() : Declared().Set(b => b.Content = value);
+                var control = (FrameworkElement)reconciler.Mount(current, Noop)!;
+                H.SetContent(control);
+                await Harness.Render();
+                if (onUpdate)
+                {
+                    var next = Declared().Set(b => b.Content = value);
+                    reconciler.Reconcile(current, next, control, Noop);
+                    await Harness.Render();
+                }
+                H.SetContent(null);
+                var shown = ((WinUI.ContentControl)control).Content;
+                var mounts = counters.Mounts;
+                reconciler.UnmountAndPool(control);
+                H.Check($"SetterDisplaced_{name}_ChildTornDown", mounts > 0 && Equals(shown, value)
+                    && counters.Cleanups == counters.Mounts, $"mounts={counters.Mounts} cleanups={counters.Cleanups}");
+            }
+        }
+
+        // A pooled button rented again must not treat its earlier child as its own.
+        private async Task CheckReusedButtonStartsClean()
+        {
+            var reconciler = new Reconciler();
+            var first = new Counters();
+            var control = (WinUI.Button)reconciler.Mount(Button(Component<ContentProbe, ProbeProps>(new("first", first))), Noop)!;
+            H.SetContent(control);
+            await Harness.Render();
+            H.SetContent(null);
+            reconciler.UnmountAndPool(control);
+
+            Element current = Button("reused");
+            var reused = reconciler.Mount(current, Noop) as WinUI.Button;
+            H.Check("Reused_SameControlRented", ReferenceEquals(reused, control));
+            if (reused is null) return;
+            H.SetContent(reused);
+            try
+            {
+                await Harness.Render();
+                var second = new Counters();
+                var next = Button(Component<ContentProbe, ProbeProps>(new("second", second)));
+                reconciler.Reconcile(current, next, reused, Noop);
+                current = next;
+                await Harness.Render();
+                H.Check("Reused_EarlierChildLeftAlone", first.Mounts == 1 && first.Cleanups == 1
+                    && second.Mounts == 1 && second.LastLabel == "second" && FindLabel()?.Text == "second",
+                    $"first={first.Mounts}/{first.Cleanups} second={second.Mounts}/{second.Cleanups}");
+            }
+            finally
+            {
+                reconciler.UnmountChild(reused);
+                H.SetContent(null);
+            }
+        }
 
         // ElementSlot skips snapshotting a built-in WinUI control's slot property at mount, because
         // it holds nothing to give back there: a new control sets no local value, and the pool
@@ -451,7 +530,8 @@ internal static class ButtonContentFixture
                 current = next;
                 await Harness.Render();
                 H.Check($"{scenario.Name}_SetterWinsOverDeclaredContentOnUpdate", ReferenceEquals(control.Content, icon)
-                    && counters.Mounts == 1 && counters.Cleanups == 0);
+                    && counters.LastLabel == "updated" && counters.Cleanups == counters.Mounts - 1,
+                    $"label={counters.LastLabel} mounts={counters.Mounts} cleanups={counters.Cleanups}");
             }
             finally
             {

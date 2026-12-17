@@ -420,7 +420,10 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                         : dt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
                     : null;
                 elementSlots.Add(new ElementSlotInfo(sp, controlProp, slotTypeFqn, textProp, declareText,
-                    FindDependencyPropertyMember(control, controlProp), icon, declareSlot, factoryParam, declaredSlotType));
+                    FindDependencyPropertyMember(control, controlProp), icon, declareSlot, factoryParam, declaredSlotType)
+                {
+                    PublicGetter = slotControlProp?.GetMethod is { DeclaredAccessibility: Accessibility.Public },
+                });
             }
         }
         // Keep both the element-facing name and the target control property out of value-prop
@@ -484,9 +487,11 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // down to the record's real members below.
         var collectAuthorDeclared = descriptorOnly ? ImmutableHashSet<string>.Empty : authorDeclared;
         var (props, contentProp, panelChildren, items, events) = CollectMembers(control, autoDiscover, include, exclude, collectAuthorDeclared, overrides, aliases, forceOneWay, wrapContent, convert, eventArgs, enablesOnly, deferredControlled, suppressDp: descriptorOnly);
-        // A [WrapElementSlot] that targets the content property owns it (the button family's
-        // Content), so it is not also the primary content slot.
-        if (contentProp is not null && elementSlots.Any(s => s.ControlProp == contentProp)) contentProp = null;
+        // A descriptor-only record's [WrapElementSlot] that targets the content property owns it (the
+        // button family's Content), so it is not also the primary content slot. A full wrapper keeps
+        // its generated Content member and factory parameter.
+        if (descriptorOnly && contentProp is not null && elementSlots.Any(s => s.ControlProp == contentProp))
+            contentProp = null;
 
         // Full-wrapper ergonomics: drop any discovered prop whose name is already a
         // generic element modifier on the Reactor `Element` base (Padding, Width,
@@ -2280,13 +2285,14 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     sb.AppendLine($"            GetText = static e => {tx},");
                 // A DP-backed property is read through GetValue, so a default the typed getter can't
                 // return (Toolkit 8.3.260402-preview2's glyph-string SettingsCard.ActionIcon default;
-                // InferredSlots_StringDefaultIcon) never throws. An object-typed getter can't throw,
-                // and is the cheaper read, so it is emitted too. Writes still use the typed setter.
+                // InferredSlots_StringDefaultIcon) never throws. A public object-typed getter can't
+                // throw, and is the cheaper read, so it is emitted too (a control may hide the getter,
+                // since a slot only needs a public setter). Writes still use the typed setter.
                 var objectTyped = slot.ControlPropTypeFqn is "object" or "global::System.Object";
                 if (slot.ClearDp is { } dp)
                 {
                     sb.AppendLine($"            GetProperty = static () => {dp},");
-                    if (objectTyped)
+                    if (objectTyped && slot.PublicGetter)
                         sb.AppendLine($"            Read = static c => c.{slot.ControlProp},");
                 }
                 else
@@ -2516,7 +2522,12 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     private sealed record ElementSlotInfo(string Name, string ControlProp, string? ControlPropTypeFqn,
         string? TextProp = null, bool DeclareText = false, string? ClearDp = null,
         bool Icon = false, bool DeclareSlot = true, bool FactoryParam = true, string? DeclaredType = null,
-        bool Inferred = false);
+        bool Inferred = false)
+    {
+        // Whether the control property's getter is public. Inferred slots require one; an explicit
+        // slot needs only a public setter.
+        public bool PublicGetter { get; init; } = true;
+    }
 
     private sealed record WrapperModel(string? HintName, string? Source, Diagnostic? Diagnostic)
     {
