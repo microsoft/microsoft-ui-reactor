@@ -914,6 +914,9 @@ jobs:
         shell: pwsh
         env:
           EXPECTED: ${{ steps.shard.outputs.expected }}
+          # One `[devtools:screenshot]` stage line per screenshot call, so a slow capture in the
+          # TAP artifact shows whether the dispatcher or PrintWindow took the time (issue #1769).
+          REACTOR_DEVTOOLS_TRACE_SCREENSHOT: '1'
         run: |
           $exe = Join-Path '${{ runner.temp }}/aot-publish' 'Reactor.AppTests.Host.exe'
           if (-not (Test-Path $exe)) {
