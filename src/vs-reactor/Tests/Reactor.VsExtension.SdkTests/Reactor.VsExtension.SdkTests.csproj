@@ -7,6 +7,7 @@
     <TargetFramework Condition="'$(ReactorVsixInertMode)' == 'true'">net10.0</TargetFramework>
     <EnableDefaultItems Condition="'$(ReactorVsixInertMode)' == 'true'">false</EnableDefaultItems>
     <EnableDefaultCompileItems Condition="'$(ReactorVsixInertMode)' == 'true'">false</EnableDefaultCompileItems>
+    <IsTestProject Condition="'$(ReactorVsixInertMode)' != 'true'">true</IsTestProject>
     <OutputType Condition="'$(ReactorVsixInertMode)' != 'true'">Exe</OutputType>
     <OutputType Condition="'$(ReactorVsixInertMode)' == 'true'">Library</OutputType>
     <LangVersion>latest</LangVersion>
