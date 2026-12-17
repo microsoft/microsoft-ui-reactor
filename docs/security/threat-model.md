@@ -7,7 +7,7 @@
 | **Repository / commit** | `microsoft/microsoft-ui-reactor` @ `main` (`2335e75f` baseline) |
 | **Audience** | Microsoft internal security review, incoming contributors, downstream consumers performing their own threat models |
 | **Status** | Living document — update on architectural change, new trust boundary, or new external surface |
-| **Related** | [`SECURITY.md`](../../SECURITY.md) (vulnerability reporting), [`docs/specs/`](../specs/) (design specs) |
+| **Related** | [`SECURITY.md`](../../SECURITY.md) (vulnerability reporting), [Security guide](../guide/security.md) (customer-facing guidance), [`docs/specs/`](../specs/) (design specs) |
 
 ## 1. Purpose and scope
 
@@ -138,7 +138,7 @@ Crossing requires:
 | Client | An AI agent harness (Claude Code, Copilot CLI, etc.) running same-user |
 | Server | Same user, in-process inside developer's app |
 
-Same shape as Boundary A: loopback-only HTTP (`http://127.0.0.1:<port>/mcp`) with per-launch 256-bit bearer token, 1 MiB body cap, 16-way dispatch gate, 10 s I/O timeouts. The stdio variant inherits its trust from the parent-process pipe (the parent that spawned `mur` is by definition same-user same-machine and already trusted with the child's stdin/stdout).
+Same shape as Boundary A: loopback-only HTTP (`http://127.0.0.1:<port>/mcp`) with per-launch 256-bit bearer token, 1 MiB body cap, 16-way dispatch gate, 10–15 s I/O timeouts. The stdio variant inherits its trust from the parent-process pipe (the parent that spawned `mur` is by definition same-user same-machine and already trusted with the child's stdin/stdout).
 
 **There is no third trust boundary.** No remote endpoint, no privilege transition, no AppContainer crossing, no user-mode ↔ kernel-mode transition. The framework runs entirely at the host app's trust level.
 
@@ -186,7 +186,7 @@ Same shape as Boundary A: loopback-only HTTP (`http://127.0.0.1:<port>/mcp`) wit
 
 **Endpoints:** JSON-RPC 2.0 `tools/list` and `tools/call` over `/mcp`. Tools are AI-agent affordances: inspect the running element tree, dispatch synthetic input, request screenshots, etc. (See `src/Reactor/Hosting/Devtools/Tools/` for the inventory.)
 
-**Mitigations:** identical shape to [§7.1](#71-preview-capture-server) — per-launch bearer (line 80), 1 MiB body cap (`MaxRequestBodyBytes` line 55), 16-way dispatch gate (line 43), 10 s I/O timeouts (lines 115–122), loopback bind (line 84). Plus:
+**Mitigations:** identical shape to [§7.1](#71-preview-capture-server) — per-launch bearer (`GenerateToken`, `BearerMatches`), 1 MiB body cap (`MaxRequestBodyBytes`), 16-way dispatch gate (`_dispatchGate`), 10–15 s I/O timeouts (`ConfigureTimeouts`), loopback bind (`LoopbackHttpListener.Start`). Plus:
 
 - **Single-instance lockfile** per project (`LockfileRegistry.PathFor(projectIdentifier)` — per-user tempdir) prevents two dev sessions racing on the same MCP endpoint and provides the channel by which the bearer token reaches the client (`IsAnotherSessionActive` lines 94–106).
 - **Port TOCTOU** handled as in §7.1: an unpinned port is bound with bind-and-retry, and the endpoint (banner, `devtools-ready` line, lockfile) is announced only after the bind. A port pinned with `--mcp-port` is never moved; if another process holds it, `Start` throws `LoopbackPortUnavailableException` and the app exits with code 43.
@@ -368,4 +368,5 @@ Microsoft's internal Security Assessment policy lists six trust-boundary trigger
 | 2026-10-02 | Copilot (for the WinUI DevTools effort) | §7.7: inspector diagnostics published on controls (`ReactorSource`); XAML source-info parity (gating, relative paths). |
 | 2026-11-19 | Copilot | §2, §7.5, §11, §12: `PathDataParser` removed; path markup goes to WinUI's native converter instead of `XamlReader`/Reactor parsing; its fuzz target is gone. |
 | 2026-12-14 | Copilot | §7.8: built-in render-error fallback and the DataGrid's default load-error placeholder show exception details only in Debug builds (`$(ReactorRenderErrorDetails)`) or under a debugger (issue #1291). |
+| 2026-12-14 | Copilot | §6.2, §7.2: I/O timeouts are 10–15 s; §7.2 cites members instead of line numbers. Header links the customer-facing [Security guide](../guide/security.md). |
 | 2026-12-15 | Copilot | §3, §4, §7.3, §10, §11, §12: GitHub releases carry only the OneBranch official build's signed files, attached by `tools/Publish-GitHubRelease.ps1` after it checks the run and every signature; GitHub Actions publishes nothing and uses no third-party action in `release.yml`; the VSIX is built and signed in OneBranch (issues #1865, #599). |
