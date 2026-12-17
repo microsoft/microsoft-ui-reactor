@@ -213,12 +213,22 @@ internal static class ElementSlotRuntimeFixtures
     }
 
     /// <summary>
-    /// A child whose cleanup unmounts its own button again must not be torn down twice: the slot
-    /// forgets the child before tearing it down.
+    /// A child whose cleanup unmounts its own button again must not be torn down twice, whether the
+    /// button unmounts or the child is removed or replaced by another type: the slot forgets the
+    /// child before tearing it down.
     /// </summary>
     internal sealed class CleanupThatUnmountsHostRunsOnce(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
+        {
+            await Run("Unmount", static (reconciler, button, _) => reconciler.UnmountChild(button));
+            await Run("RemovedForText", static (reconciler, button, old) =>
+                reconciler.Reconcile(old, Button("reentrant-host", Noop), button, Noop));
+            await Run("ReplacedByOtherType", static (reconciler, button, old) =>
+                reconciler.Reconcile(old, Button("reentrant-host", Noop) with { ContentElement = TextBlock("other") }, button, Noop));
+        }
+
+        private async Task Run(string name, Action<Reconciler, WinUI.Button, Element> leave)
         {
             var reconciler = new Reconciler();
             WinUI.Button? button = null;
@@ -228,22 +238,21 @@ internal static class ElementSlotRuntimeFixtures
                 // Bounded, so a regression fails the check instead of overflowing the stack.
                 if (++cleanups < 4 && button is not null) reconciler.UnmountChild(button);
             });
-            button = reconciler.Mount(
-                Button("reentrant-host", Noop) with { ContentElement = Component<TabEffectProbe, TabEffectProps>(props) },
-                Noop) as WinUI.Button;
+            var element = Button("reentrant-host", Noop) with { ContentElement = Component<TabEffectProbe, TabEffectProps>(props) };
+            button = reconciler.Mount(element, Noop) as WinUI.Button;
             if (button is null)
             {
-                H.Check("ElementSlotReentrant_Mounted", false);
+                H.Check($"ElementSlotReentrant_{name}_Mounted", false);
                 return;
             }
             H.SetContent(button);
             try
             {
                 await Harness.Render();
-                H.Check("ElementSlotReentrant_ChildMounted",
+                H.Check($"ElementSlotReentrant_{name}_ChildMounted",
                     await Harness.WaitFor(() => mounts == 1) && button.Content is UIElement, $"mounts={mounts}");
-                reconciler.UnmountChild(button);
-                H.Check("ElementSlotReentrant_CleanupRanOnce", cleanups == 1, $"cleanups={cleanups}");
+                leave(reconciler, button, element);
+                H.Check($"ElementSlotReentrant_{name}_CleanupRanOnce", cleanups == 1, $"cleanups={cleanups}");
             }
             finally
             {

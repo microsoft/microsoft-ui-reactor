@@ -219,7 +219,13 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
             }
             else
             {
-                var next = ctx.ReconcileChild(owned is null ? null : OldChild(o), ChildOf(n), owned);
+                var oldChild = owned is null ? null : OldChild(o);
+                var newChild = ChildOf(n);
+                // A child that is replaced rather than updated is forgotten before it is torn down,
+                // so a cleanup that unmounts this control doesn't find it and tear it down again.
+                if (owned is not null && (oldChild is null || !ctx.Reconciler.CanUpdate(oldChild, newChild)))
+                    ForgetOwned(c, ref s);
+                var next = ctx.ReconcileChild(oldChild, newChild, owned);
                 s.Owned = next;
                 var current = Value(c);
                 if (_property is not null)
@@ -246,8 +252,8 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
         }
         else if (owned is not null)
         {
+            ForgetOwned(c, ref s);
             ctx.ReconcileChild(OldChild(o), null, owned);
-            s.Owned = null;
             if (textN is not null)
                 Write(c, ref s, textN, ref held, displaced: _property is not null && !ReferenceEquals(Value(c), owned));
             else
@@ -293,9 +299,7 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
         {
             // Forget the child before tearing it down, so a cleanup that unmounts this control
             // again doesn't find it and tear it down twice.
-            s.Owned = null;
-            Save(c, ref s);
-            s.LoadedOwned = null;
+            ForgetOwned(c, ref s);
             ctx.Reconciler.UnmountChild(owned);
             Release(c, ref s, ReferenceEquals(Value(c), owned), ref held);
             s.NotHolding = false;
@@ -447,6 +451,13 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
         s.Loaded = true;
         if (_ownedProperty is { } p && c.GetValue(p) is UIElement owned)
             s.Owned = s.LoadedOwned = owned;
+    }
+
+    // Drops the owned child right away rather than at Save, before it is torn down.
+    private void ForgetOwned(TControl c, ref SlotData s)
+    {
+        if (s.LoadedOwned is not null) c.ClearValue(_ownedProperty!);
+        s.Owned = s.LoadedOwned = null;
     }
 
     // The snapshot and the not-holding mark share a second property, read only when needed: a
