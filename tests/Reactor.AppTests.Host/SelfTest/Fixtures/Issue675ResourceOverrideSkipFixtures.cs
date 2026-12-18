@@ -475,6 +475,7 @@ internal static class Issue675ResourceOverrideSkipFixtures
                 return false;
             cell.Tag = Marker;
             seen.Add(cell, Marker);
+            Harness.ReleaseWrapperForCollection(cell);
             return ResourceBrush(cell, TargetKey) is not null;
         }
     }
@@ -555,6 +556,7 @@ internal static class Issue675ResourceOverrideSkipFixtures
                 return false;
             cell.Resources[SentinelKey] = MakeBrush(70, 80, 90);
             seen.Add(cell, SentinelKey);
+            Harness.ReleaseWrapperForCollection(cell);
             return ResourceBrush(cell, PreviousKey) is not null;
         }
     }

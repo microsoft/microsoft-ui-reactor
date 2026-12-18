@@ -1616,6 +1616,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
         _rootRenderFunc = null;
         _funcContext = null;
         _currentTree = null;
+        if (_currentControl is not null) Reconciler.ReleaseRetainedWrappers(_currentControl);
         _currentControl = null;
         _renderedRoot = default;
         try { _overlayWiring?.Dispose(); } catch { /* best effort */ }

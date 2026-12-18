@@ -154,9 +154,17 @@ Rule of thumb: start with a unit test. Drop to selftest only when you need a liv
 
 For native control-identity checks, compare the control's attached `ReactorState`
 (`Reconciler.GetOrCreateReactorState`), not `RuntimeHelpers.GetHashCode` of a
-C#/WinRT wrapper. GC can collect an unrooted wrapper while its native control
-remains mounted; a later query then gets a different managed hash for the same
-control. The Stack/WrapGrid panel fixtures force GC between observations and
+C#/WinRT wrapper. A control carrying `ReactorState` keeps its wrapper until
+unmount, detach or pool return, so a mounted control's wrapper survives GC. A
+subtree dropped without an unmount is only collected by a full GC: its
+native/state/wrapper cycle is broken by the runtime's reference-tracker walk,
+which young collections skip, so use `GC.Collect()` (not `GC.Collect(0)`) when
+asserting that one is collectible.
+
+A fixture that deliberately exercises a second projection must call
+`Harness.ReleaseWrapperForCollection(control)` before
+`GC.Collect()` and keep the original wrapper out of the collecting method's
+locals. The Stack/WrapGrid panel fixtures do this between observations and
 assert both native identity and the reordered child sequence.
 
 Before interpreting a green mutation run, verify the source diff contains the intended edit at
