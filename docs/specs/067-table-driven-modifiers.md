@@ -422,6 +422,7 @@ in `ElementPool.cs` (`CleanElementScan.cs:371-379`), so layer 5 widens it to fol
 - **Record declarations and root shims.** The properties, shims and XML docs stay in `Element.cs`.
   The records become `partial` so `Merge` can be generated. The shims are mechanical and could be
   generated later, but they carry public docs, so they stay hand-written in this spec.
+  `ModifierEmitter.ColdGroup` selects the `partial` properties whose storage and accessors are generated.
 - **Rows E and F bodies.** `ApplyMarginFamily`, `ApplyPaddingFamily`, `ApplyBorderThicknessFamily`,
   the composition-channel methods, the tooltip / flyout arms, events, gestures, drag-drop and
   lifecycle callbacks. The generated `ApplyModifiers` calls them at their declared positions.
