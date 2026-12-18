@@ -191,7 +191,7 @@ git worktree remove ../perf-main
   as both JIT and NativeAOT, so its comment has a JIT section and a NativeAOT
   section. A local run covers one build mode at a time. Use this before pushing;
   use `/perf` for the reviewer-visible comment on the PR. A shard that fails gets
-  a caution in that comment while the other shards still publish; if no shard ran,
-  the workflow posts a neutral fallback linking the run log.
+  a caution in that comment while the other shards still publish; only if the
+  workflow's plan job fails does it post a neutral fallback linking the run log.
 - It is unrelated to the **startup** perf harness under `tests/startup_perf/`
   (ETW/WPR TTFP/TTI measurement) — do not invoke that here.

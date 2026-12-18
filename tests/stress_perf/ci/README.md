@@ -233,20 +233,24 @@ pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -Aot -RustRepo ../windows-rs -Ou
    fires), runs the PerfLib tests, and reads the shard plan
    ([`perf-shards.json`](perf-shards.json)).
 4. One **`bench`** job per shard runs in parallel on its own `windows-latest`
-   runner. Each checks out the trigger commit (trusted perf scripts + the `main`
-   baseline), sets up .NET, fetches the PR head via `refs/pull/N/head` into a
-   worktree (so forks work) and **re-verifies the fetched head still equals the
-   pinned SHA** before building, so the commit that gets benchmarked is the one
+   runner. Each checks out the trusted perf scripts from the workflow's commit,
+   puts the pinned `main` baseline (the default branch's head; for `/perf` that is
+   the trigger commit) in one worktree, fetches the PR head via `refs/pull/N/head`
+   into another (so forks work), and **re-verifies the fetched head still equals
+   the pinned SHA** before building, so the commit that gets benchmarked is the one
    that existed at trigger time. It then runs `Run-PerfBenchmark.ps1` in compare
    mode with the shard's `-Legs` (plus `-Aot` for a NativeAOT shard) and uploads
    its output folder, `result.json` included, as the `perf-<shard>` artifact. The
-   bench jobs only get a read-only token.
+   bench jobs get a read-only `GITHUB_TOKEN`. The PR code they run can still write
+   that job's artifact and, on the Rust shard, the Rust build cache, so review a
+   fork PR before commenting `/perf` on it.
 5. A final **`comment`** job runs `Merge-PerfResults.ps1` over every shard's
-   `result.json` and posts — or **updates in place** on re-runs, via the hidden
-   `<!-- reactor-perf-compare -->` marker — one sticky comment. A shard that
-   failed gets a visible caution in its section and the other shards still
-   publish; if no shard ran at all (for example the head moved after the
-   trigger), a neutral fallback points at the logs.
+   `result.json` (read as data, with its strings sanitized) and posts — or
+   **updates in place** on re-runs, via the hidden `<!-- reactor-perf-compare -->`
+   marker — one sticky comment. A shard that failed gets a caution in its section,
+   a shard missing some legs gets a warning, and the other shards still publish.
+   Only if the `plan` job fails (for example it rejects a head that advanced after
+   the trigger) does a neutral fallback comment point at the logs instead.
 
 #### Shards
 

@@ -1386,6 +1386,10 @@ $threw = $false; try { Resolve-PerfIncludeSwitches -Include $allOn -Legs @('Flex
 Assert-True $threw 'Resolve-PerfIncludeSwitches: -Legs plus an explicit -Include* switch throws'
 $threw = $false; try { Resolve-PerfIncludeSwitches -Include $allOn -Legs @() | Out-Null } catch { $threw = $_.Exception.Message -like '*selects no legs*' }
 Assert-True $threw 'Resolve-PerfIncludeSwitches: an empty -Legs throws instead of running nothing'
+foreach ($dep in @('SkipFloor', 'CrossFramework')) {
+    $threw = $false; try { Resolve-PerfIncludeSwitches -Include $noHeadInc -BoundIncludes @('IncludeHeadline', "Include$dep") | Out-Null } catch { $threw = $_.Exception.Message -like "*-Include$dep needs the headline leg*" }
+    Assert-True $threw "Resolve-PerfIncludeSwitches: an explicit -Include$dep without the headline throws instead of being dropped"
+}
 
 # ── /perf shards: the checked-in shard plan ──────────────────────────────────
 $repoPlan = Read-PerfShardPlan -Path (Join-Path $PSScriptRoot 'perf-shards.json')
@@ -1465,25 +1469,51 @@ try {
     # A shard that does NOT own the headline leg but serialized a (bogus) main/pr must
     # never feed the headline table: renders/sec 999 must not appear anywhere.
     $bogus = Measure-PerfRuns -Runs @(1..3 | ForEach-Object { [pscustomobject]@{ RendersPerSec = 999; AvgReconcileMs = 99; AvgDiffMs = 99; AvgMemoryMB = 999 } })
-    New-TestShardArtifact -Name 'jit-stocks' -Outcome 'success' -Result (& $mkResult 'JIT' @{ main = $main; pr = $pr; mainFloor = $floorMain; prFloor = $floorPr } 'CPU-JIT-1')
-    New-TestShardArtifact -Name 'jit-work' -Outcome 'success' -Result (& $mkResult 'JIT' @{ mainKeyed = $mKeyed; prKeyed = $pKeyed; main = $bogus; pr = $bogus } 'CPU-JIT-2' 'keyed note here')
-    New-TestShardArtifact -Name 'jit-micro' -Outcome 'failure' -Result $null
+    # Strings in result.json come from a job that ran PR code: the note below must not be
+    # able to start a heading, @mention someone or inject HTML into the bot's comment.
+    $evilNote = "keyed note here`n## injected heading @someone <img src=x>"
+    New-TestShardArtifact -Name 'jit-stocks' -Outcome 'success' -Result (& $mkResult 'JIT' @{ main = $main; pr = $pr; mainFloor = $floorMain; prFloor = $floorPr; rowMemo = $rm } 'CPU-JIT-1')
+    New-TestShardArtifact -Name 'jit-work' -Outcome 'success' -Result (& $mkResult 'JIT' @{ mainKeyed = $mKeyed; prKeyed = $pKeyed; main = $bogus; pr = $bogus } 'CPU-JIT-2' $evilNote)
+    New-TestShardArtifact -Name 'jit-micro' -Outcome 'success' -Result (& $mkResult 'JIT' @{ micro = $cmp } 'CPU-JIT-3')
+    New-TestShardArtifact -Name 'jit-flaky' -Outcome 'failure' -Result $null
     New-TestShardArtifact -Name 'aot-stocks' -Outcome 'success' -Result (& $mkResult 'NativeAOT' @{ main = $main; pr = $pr; winui3 = $winui3; rust = $rust } 'CPU-AOT-1')
     New-TestShardArtifact -Name 'aot-wrongmode' -Outcome 'success' -Result (& $mkResult 'JIT' @{ mainKeyed = $mKeyed; prKeyed = $pKeyed } 'CPU-X')
+    New-TestShardArtifact -Name 'aot-partial' -Outcome 'success' -Result (& $mkResult 'NativeAOT' @{ mainKeyed = $mKeyed; prKeyed = $pKeyed; missingLegs = @('Flex') } 'CPU-AOT-2')
+    New-TestShardArtifact -Name 'aot-empty' -Outcome 'success' -Result (& $mkResult 'NativeAOT' @{ missingLegs = @('DataGrid') } 'CPU-AOT-3')
+    New-TestShardArtifact -Name 'aot-nojson' -Outcome 'success' -Result $null
+    New-TestShardArtifact -Name 'aot-badjson' -Outcome 'success' -Result $null
+    Set-Content -LiteralPath (Join-Path $shardTmp 'perf-aot-badjson\result.json') -Value '{ "buildMode": ' -Encoding UTF8
+    New-TestShardArtifact -Name 'aot-nulljson' -Outcome 'success' -Result $null
+    Set-Content -LiteralPath (Join-Path $shardTmp 'perf-aot-nulljson\result.json') -Value 'null' -Encoding UTF8
+    New-TestShardArtifact -Name 'aot-noctx' -Outcome 'success' -Result ([pscustomobject]@{ buildMode = 'NativeAOT'; mainFlex = $mKeyed })
     $testPlan = @(
-        [pscustomobject]@{ Name = 'jit-stocks'; Mode = 'jit'; BuildMode = 'JIT'; Legs = @('Headline', 'SkipFloor') }
+        [pscustomobject]@{ Name = 'jit-stocks'; Mode = 'jit'; BuildMode = 'JIT'; Legs = @('Headline', 'SkipFloor', 'RowMemo') }
         [pscustomobject]@{ Name = 'jit-work'; Mode = 'jit'; BuildMode = 'JIT'; Legs = @('KeyedList') }
         [pscustomobject]@{ Name = 'jit-micro'; Mode = 'jit'; BuildMode = 'JIT'; Legs = @('Micro') }
+        [pscustomobject]@{ Name = 'jit-flaky'; Mode = 'jit'; BuildMode = 'JIT'; Legs = @('Flex') }
         [pscustomobject]@{ Name = 'aot-stocks'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('Headline', 'CrossFramework') }
-        [pscustomobject]@{ Name = 'aot-wrongmode'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('KeyedList') }
+        [pscustomobject]@{ Name = 'aot-wrongmode'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('SkipFloor') }
+        [pscustomobject]@{ Name = 'aot-partial'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('KeyedList', 'Flex') }
+        [pscustomobject]@{ Name = 'aot-empty'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('DataGrid') }
+        [pscustomobject]@{ Name = 'aot-nojson'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('Micro') }
+        [pscustomobject]@{ Name = 'aot-badjson'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('RowMemo') }
+        [pscustomobject]@{ Name = 'aot-nulljson'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('Micro') }
+        [pscustomobject]@{ Name = 'aot-noctx'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('Flex') }
         [pscustomobject]@{ Name = 'aot-gone'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('Flex') }
     )
     $shardResults = @(Read-PerfShardResults -Plan $testPlan -ArtifactsDir $shardTmp)
-    $statusOf = @{}; foreach ($s in $shardResults) { $statusOf[$s.Name] = $s.Status }
+    $statusOf = @{}; $detailOf = @{}; foreach ($s in $shardResults) { $statusOf[$s.Name] = $s.Status; $detailOf[$s.Name] = $s.Detail }
     Assert-Equal 'success'  $statusOf['jit-stocks']    'Read-PerfShardResults: success outcome + result.json -> success'
-    Assert-Equal 'failed'   $statusOf['jit-micro']     'Read-PerfShardResults: non-success outcome -> failed'
+    Assert-Equal 'failed'   $statusOf['jit-flaky']     'Read-PerfShardResults: non-success outcome -> failed'
     Assert-Equal 'mismatch' $statusOf['aot-wrongmode'] 'Read-PerfShardResults: result.json in the wrong build mode -> mismatch'
     Assert-Equal 'missing'  $statusOf['aot-gone']      'Read-PerfShardResults: no artifact -> missing'
+    Assert-Equal 'success'  $statusOf['aot-partial']   'Read-PerfShardResults: a shard missing only some legs still succeeds'
+    Assert-Equal 'Flex' (@(($shardResults | Where-Object Name -eq 'aot-partial').MissingLegs) -join ',') 'Read-PerfShardResults: ...and reports which legs are missing'
+    Assert-True (($statusOf['aot-empty'] -eq 'failed') -and ($detailOf['aot-empty'] -like '*none of its legs*')) 'Read-PerfShardResults: a shard none of whose legs produced a result -> failed'
+    Assert-True (($statusOf['aot-nojson'] -eq 'failed') -and ($detailOf['aot-nojson'] -like '*no result.json*')) 'Read-PerfShardResults: success outcome but no result.json -> failed'
+    Assert-True (($statusOf['aot-badjson'] -eq 'failed') -and ($detailOf['aot-badjson'] -like '*could not be parsed*')) 'Read-PerfShardResults: unparseable result.json -> failed'
+    Assert-True (($statusOf['aot-nulljson'] -eq 'failed') -and ($detailOf['aot-nulljson'] -like '*empty or not a JSON object*')) 'Read-PerfShardResults: a JSON null result.json -> failed, not a silent success'
+    Assert-True (($statusOf['aot-noctx'] -eq 'failed') -and ($detailOf['aot-noctx'] -like '*no run context*')) 'Read-PerfShardResults: a result.json without its context -> failed before it can break the render'
 
     $merged = Format-PerfMergedComment -Shards $shardResults -Context @{ HeadSha = 'abc1234'; BaseSha = 'def5678'; RunUrl = 'https://example/run/1'; Timestamp = '2026-01-01T00:00:00Z' }
     Assert-True $merged.StartsWith('<!-- reactor-perf-compare -->') 'merged: starts with the sticky marker'
@@ -1496,26 +1526,51 @@ try {
     # Oracle: the JIT section is exactly what Format-PerfModeBody renders from the in-memory
     # aggregates, so the JSON round trip and the per-leg field mapping lose nothing.
     $expectedJitCtx = $shardCtx.Clone(); $expectedJitCtx['BuildMode'] = 'JIT'; $expectedJitCtx['Cpu'] = 'CPU-JIT-1'
-    $expectedJit = (Format-PerfModeBody -Main $main -Pr $pr -MainFloor $floorMain -PrFloor $floorPr -MainKeyed $mKeyed -PrKeyed $pKeyed -Context $expectedJitCtx -IncludeCrossFramework $false) -join "`n"
+    $expectedJit = (Format-PerfModeBody -Main $main -Pr $pr -MainFloor $floorMain -PrFloor $floorPr -MainKeyed $mKeyed -PrKeyed $pKeyed -Micro $cmp -RowMemo $rm -Context $expectedJitCtx -IncludeCrossFramework $false) -join "`n"
     Assert-True $jitPart.Contains($expectedJit) 'merged: JIT body equals the in-memory render (JSON round trip + leg field mapping are lossless)'
     $expectedAotCtx = $shardCtx.Clone(); $expectedAotCtx['BuildMode'] = 'NativeAOT'
-    $expectedAot = (Format-PerfModeBody -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -Context $expectedAotCtx -IncludeCrossFramework $true) -join "`n"
+    $expectedAot = (Format-PerfModeBody -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -MainKeyed $mKeyed -PrKeyed $pKeyed -Context $expectedAotCtx -IncludeCrossFramework $true) -join "`n"
     Assert-True $aotPart.Contains($expectedAot) 'merged: NativeAOT body equals the in-memory render, cross-framework table included'
 
     Assert-True (-not $merged.Contains('999')) 'merged: a field is only taken from the shard that owns its leg'
     Assert-True (-not $jitPart.Contains('Cross-framework reference')) 'merged: no cross-framework table in a mode without a CrossFramework shard'
     Assert-Equal 1 ([regex]::Matches($merged, 'Cross-framework reference').Count) 'merged: exactly one cross-framework table'
-    Assert-True ($jitPart.Contains('`jit-micro` produced no result') -and $jitPart.Contains('Micro')) 'merged: a failed shard gets a caution naming it and its legs, in its own section'
-    Assert-True ($aotPart.Contains('`aot-wrongmode` produced no result') -and $aotPart.Contains('`aot-gone` produced no result')) 'merged: mismatched and missing shards get cautions too'
+    Assert-True ($jitPart.Contains('`jit-flaky` produced no result') -and $jitPart.Contains('legs are missing here: Flex')) 'merged: a failed shard gets a caution naming it and its legs, in its own section'
+    foreach ($n in @('aot-wrongmode', 'aot-gone', 'aot-empty', 'aot-nojson', 'aot-badjson', 'aot-nulljson', 'aot-noctx')) {
+        Assert-True $aotPart.Contains("``$n`` produced no result") "merged: shard $n gets a caution"
+    }
+    Assert-True ($aotPart.Contains('`aot-partial` ran, but some of its legs produced no result:** Flex') -and $aotPart.Contains('Keyed-list')) 'merged: a partial shard gets a warning and keeps the tables it did produce'
     Assert-True ($jitPart.Contains('Runner for `jit-stocks`') -and $jitPart.Contains('CPU-JIT-1') -and $jitPart.Contains('CPU-JIT-2')) 'merged: each contributing shard lists its own runner'
-    Assert-True $jitPart.Contains('**`jit-work`:** keyed note here') 'merged: a shard note is attributed to its shard'
+    Assert-True $jitPart.Contains('**`jit-work`:** keyed note here ') 'merged: a shard note is attributed to its shard'
+    Assert-True (-not $merged.Contains("`n## injected")) 'merged: a note from result.json cannot start its own markdown line'
+    Assert-True ((-not $merged.Contains('@someone')) -and $merged.Contains('&#64;someone')) 'merged: a note from result.json cannot @mention anyone'
+    Assert-True ((-not $merged.Contains('<img')) -and $merged.Contains('&lt;img')) 'merged: a note from result.json cannot inject HTML'
     Assert-True $merged.Contains('PR `abc1234` vs main `def5678`') 'merged: footer carries both SHAs'
+
+    # A one-row micro result comes back from JSON unwrapped; it must still render as a table.
+    $oneTmp = Join-Path $shardTmp 'one'
+    New-Item -ItemType Directory -Path (Join-Path $oneTmp 'perf-m1') -Force | Out-Null
+    (& $mkResult 'JIT' @{ micro = @($cmp[0]) } 'CPU-1') | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $oneTmp 'perf-m1\result.json') -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $oneTmp 'perf-m1\outcome.txt') -Value 'success'
+    $oneMerged = Format-PerfMergedComment -Shards @(Read-PerfShardResults -Plan @([pscustomobject]@{ Name = 'm1'; Mode = 'jit'; BuildMode = 'JIT'; Legs = @('Micro') }) -ArtifactsDir $oneTmp) -Context @{}
+    $oneCtx = $shardCtx.Clone(); $oneCtx['BuildMode'] = 'JIT'
+    Assert-True $oneMerged.Contains(((Format-PerfModeBody -Micro @($cmp[0]) -Context $oneCtx -IncludeCrossFramework $false) -join "`n")) 'merged: a single micro row round-trips as a one-row table'
 
     $mergeOut = Join-Path $shardTmp 'out\comment.md'
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Merge-PerfResults.ps1') -ArtifactsDir $shardTmp -OutFile $mergeOut -PlanPath (Join-Path $PSScriptRoot 'perf-shards.json') *>&1 | Out-Null
     $mergeExit = $LASTEXITCODE
     Assert-Equal 1 $mergeExit 'Merge-PerfResults.ps1: exits 1 when planned shards are missing'
     Assert-True ((Test-Path -LiteralPath $mergeOut) -and (Get-Content -LiteralPath $mergeOut -Raw).Contains('`jit-workloads` produced no result')) 'Merge-PerfResults.ps1: still writes the comment, with cautions, when shards are missing'
+    $okPlan = Join-Path $shardTmp 'ok-plan.json'
+    Set-Content -LiteralPath $okPlan -Encoding UTF8 -Value '{"shards":[{"name":"jit-stocks","mode":"jit","legs":["Headline","SkipFloor","RowMemo"]},{"name":"aot-stocks","mode":"aot","legs":["Headline","CrossFramework"]}]}'
+    $okOut = Join-Path $shardTmp 'out\ok.md'
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Merge-PerfResults.ps1') -ArtifactsDir $shardTmp -OutFile $okOut -PlanPath $okPlan *>&1 | Out-Null
+    Assert-Equal 0 $LASTEXITCODE 'Merge-PerfResults.ps1: exits 0 when every planned shard succeeded'
+    Assert-True ((Test-Path -LiteralPath $okOut) -and -not (Get-Content -LiteralPath $okOut -Raw).Contains('[!CAUTION]')) 'Merge-PerfResults.ps1: an all-success merge has no caution'
+    $partialPlan = Join-Path $shardTmp 'partial-plan.json'
+    Set-Content -LiteralPath $partialPlan -Encoding UTF8 -Value '{"shards":[{"name":"aot-partial","mode":"aot","legs":["KeyedList","Flex"]}]}'
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Merge-PerfResults.ps1') -ArtifactsDir $shardTmp -OutFile $okOut -PlanPath $partialPlan *>&1 | Out-Null
+    Assert-Equal 1 $LASTEXITCODE 'Merge-PerfResults.ps1: exits 1 when a shard is missing some of its legs'
 }
 finally {
     Remove-Item -LiteralPath $shardTmp -Recurse -Force -ErrorAction SilentlyContinue

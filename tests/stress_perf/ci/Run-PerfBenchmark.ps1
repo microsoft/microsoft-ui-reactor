@@ -13,10 +13,12 @@
         result.json. Good for "what are my four numbers right now, and how do
         they line up against vanilla WinUI3 and the Rust reference?".
 
-      * Compare (with -BaselineRoot): builds + runs StressPerf.ReactorOptimized
-        in BOTH trees, INTERLEAVED on the same machine (main, PR, main, PR, ...)
-        to cancel time-correlated drift, plus vanilla WinUI3 once, then renders
-        the two-table sticky comment to comment.md for the workflow to post.
+      * Compare (with -BaselineRoot): builds + runs the selected legs (-Legs, or the
+        -Include* switches, all on by default) in BOTH trees, INTERLEAVED on the same
+        machine (main, PR, main, PR, ...) to cancel time-correlated drift, then writes
+        comment.md and result.json. The /perf workflow runs this once per shard
+        (perf-shards.json) and posts the comment Merge-PerfResults.ps1 renders from all
+        shards' result.json files; a single run's comment.md is just an artifact there.
 
     Variance mitigations (we don't own CI runners): same-runner A/B, interleaved
     reps, warm-up discard, median of N with a paired 95%-confidence-interval band
@@ -158,7 +160,9 @@
     Run the headline StocksGrid A/B leg (StressPerf.ReactorOptimized at -Percent) and its
     allocation table (compare mode). Default $true. Turning it off also turns off the
     skip-floor and cross-framework legs, which reuse its exes and PR aggregate; the
-    remaining legs still render. Used by /perf shards that only run other legs.
+    remaining legs still render. /perf shards get the same effect by leaving Headline out
+    of -Legs. Passing -IncludeSkipFloor or -IncludeCrossFramework explicitly with it off
+    is an error.
 
 .PARAMETER IncludeCrossFramework
     Measure vanilla WinUI3 (StressPerf.Direct, PR head) and, with -RustRepo, the Rust
@@ -174,9 +178,8 @@
 
 .PARAMETER Apps
     Which harnesses to run in single-tree mode: ReactorOptimized, Direct, KeyedList,
-    Flex, DataGrid. Ignored in compare mode (which always does ReactorOptimized both sides +
-    Direct once for the WinUI3 column, and — unless -IncludeKeyedList:$false /
-    -IncludeFlex:$false / -IncludeDataGrid:$false — KeyedList, Flex and DataGrid both sides).
+    Flex, DataGrid. Ignored in compare mode, where -Legs or the -Include* switches (all on
+    by default) pick the legs.
 
 .PARAMETER OutDir
     Where logs, comment.md and result.json land. Defaults to ci\out next to this
@@ -1434,18 +1437,23 @@ try {
         }
         # The other legs are best-effort (a failure omits only their table), but a requested
         # table must never vanish silently, least of all in a /perf shard that exists to run it.
-        $missingLegs = @()
-        if ($RequestedLegs.Micro -and ($null -eq $micro -or @($micro).Count -eq 0) -and -not $microOmitReason) {
+        # $missingLegKeys (canonical leg names) goes into result.json so the merged comment
+        # can warn and Merge-PerfResults.ps1 can turn the check red.
+        $missingLegs = @(); $missingLegKeys = @()
+        $microEmpty = ($null -eq $micro -or @($micro).Count -eq 0)
+        if ($RequestedLegs.Micro -and $microEmpty -and -not $microOmitReason) {
             # A failed micro build turns the leg off before it runs; give the section its
             # visible "omitted" callout instead of letting it disappear.
             $microOmitReason = 'the PerfBench.ControlModel build failed on one or both sides (see the build log in the uploaded artifact)'
         }
-        if ($RequestedLegs.SkipFloor -and ($null -eq $mainFloor -or $null -eq $prFloor)) { $missingLegs += 'skip-floor' }
-        if ($RequestedLegs.KeyedList -and ($null -eq $mainKeyed -or $null -eq $prKeyed)) { $missingLegs += 'keyed-list' }
-        if ($RequestedLegs.Flex -and ($null -eq $mainFlex -or $null -eq $prFlex)) { $missingLegs += 'flex' }
-        if ($RequestedLegs.DataGrid -and ($null -eq $mainDataGrid -or $null -eq $prDataGrid)) { $missingLegs += 'datagrid' }
-        if ($RequestedLegs.RowMemo -and $null -eq $rowMemo) { $missingLegs += 'row-memo' }
-        if ($RequestedLegs.CrossFramework -and $null -eq $winui3) { $missingLegs += 'vanilla WinUI3 (cross-framework)' }
+        if ($RequestedLegs.Headline -and ($mainRuns.Count -eq 0 -or $prRuns.Count -eq 0)) { $missingLegKeys += 'Headline' }
+        if ($RequestedLegs.SkipFloor -and ($null -eq $mainFloor -or $null -eq $prFloor)) { $missingLegs += 'skip-floor'; $missingLegKeys += 'SkipFloor' }
+        if ($RequestedLegs.KeyedList -and ($null -eq $mainKeyed -or $null -eq $prKeyed)) { $missingLegs += 'keyed-list'; $missingLegKeys += 'KeyedList' }
+        if ($RequestedLegs.Flex -and ($null -eq $mainFlex -or $null -eq $prFlex)) { $missingLegs += 'flex'; $missingLegKeys += 'Flex' }
+        if ($RequestedLegs.DataGrid -and ($null -eq $mainDataGrid -or $null -eq $prDataGrid)) { $missingLegs += 'datagrid'; $missingLegKeys += 'DataGrid' }
+        if ($RequestedLegs.Micro -and $microEmpty) { $missingLegKeys += 'Micro' }
+        if ($RequestedLegs.RowMemo -and $null -eq $rowMemo) { $missingLegs += 'row-memo'; $missingLegKeys += 'RowMemo' }
+        if ($RequestedLegs.CrossFramework -and $null -eq $winui3) { $missingLegs += 'vanilla WinUI3 (cross-framework)'; $missingLegKeys += 'CrossFramework' }
         if ($missingLegs.Count) {
             $notes += "Requested leg(s) produced no result this run, so their tables are missing: $($missingLegs -join ', '). See the workflow run log and the uploaded ``perf-*`` artifact."
         }
@@ -1474,7 +1482,7 @@ try {
         # result.json is also the /perf shard hand-off: Format-PerfMergedComment rebuilds the
         # comment from these fields, so every Format-PerfComment input must be in here.
         $legsRun = @($RequestedLegs.Keys | Where-Object { $RequestedLegs[$_] })
-        $result = [pscustomobject]@{ buildMode = $BuildMode; legs = $legsRun; main = $main; pr = $pr; winui3 = $winui3; mainFloor = $mainFloor; prFloor = $prFloor; mainKeyed = $mainKeyed; prKeyed = $prKeyed; mainFlex = $mainFlex; prFlex = $prFlex; mainDataGrid = $mainDataGrid; prDataGrid = $prDataGrid; rowMemo = $rowMemo; rust = $rust; micro = $micro; microOmitReason = $microOmitReason; runner = $runner; context = $ctx }
+        $result = [pscustomobject]@{ buildMode = $BuildMode; legs = $legsRun; main = $main; pr = $pr; winui3 = $winui3; mainFloor = $mainFloor; prFloor = $prFloor; mainKeyed = $mainKeyed; prKeyed = $prKeyed; mainFlex = $mainFlex; prFlex = $prFlex; mainDataGrid = $mainDataGrid; prDataGrid = $prDataGrid; rowMemo = $rowMemo; rust = $rust; micro = $micro; microOmitReason = $microOmitReason; missingLegs = $missingLegKeys; runner = $runner; context = $ctx }
         $result | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutDir 'result.json') -Encoding UTF8
 
         Write-Host "`n----- comment.md -----" -ForegroundColor DarkGray

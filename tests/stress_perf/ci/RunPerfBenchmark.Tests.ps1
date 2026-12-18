@@ -743,9 +743,36 @@ Assert-True (($LASTEXITCODE -ne 0) -and ($legsErr -match 'cannot be combined wit
 $legsErr = & pwsh -NoProfile -Command "& '$scriptPath' -Legs SkipFloor -OutDir '$legsOut'" 2>&1 | Out-String
 Assert-True (($LASTEXITCODE -ne 0) -and ($legsErr -match "needs the 'Headline' leg")) '[legs] -Legs SkipFloor without Headline is rejected'
 Assert-True (-not (Test-Path $legsOut)) '[legs] a rejected -Legs fails before creating -OutDir or building anything'
+# Positive: run the script's own switch-resolution block (lifted verbatim from the source)
+# inside a function with the same -Legs / -Include* parameters, and check the resulting
+# -Include* variables. This is what turns the other legs off in a /perf shard.
+. (Join-Path $PSScriptRoot 'PerfLib.ps1')
+$legStart = $src.IndexOf('$includeParamFor = [ordered]@{')
+$legApply = [regex]::Match($src, 'foreach \(\$leg in \$includeParamFor\.Keys\) \{ Set-Variable[^\r\n]*')
+Assert-True (($legStart -ge 0) -and $legApply.Success -and ($legApply.Index -gt $legStart)) '[legs] the switch-resolution block is located in the orchestrator'
+$legBlock = if (($legStart -ge 0) -and $legApply.Success -and ($legApply.Index -gt $legStart)) { $src.Substring($legStart, $legApply.Index + $legApply.Length - $legStart) } else { '' }
+$incParams = '[bool]$IncludeHeadline = $true, [bool]$IncludeSkipFloor = $true, [bool]$IncludeKeyedList = $true, [bool]$IncludeFlex = $true, [bool]$IncludeDataGrid = $true, [bool]$IncludeMicro = $true, [bool]$IncludeRowMemo = $true, [bool]$IncludeCrossFramework = $true'
+Invoke-Expression @"
+function Test-LegSwitches {
+    param([string[]]`$Legs, $incParams)
+$legBlock
+    [ordered]@{ Headline = `$IncludeHeadline; SkipFloor = `$IncludeSkipFloor; KeyedList = `$IncludeKeyedList; Flex = `$IncludeFlex; DataGrid = `$IncludeDataGrid; Micro = `$IncludeMicro; RowMemo = `$IncludeRowMemo; CrossFramework = `$IncludeCrossFramework }
+}
+"@
+$on = Test-LegSwitches -Legs @('KeyedList')
+Assert-True ($on.KeyedList -and -not ($on.Headline -or $on.SkipFloor -or $on.Flex -or $on.DataGrid -or $on.Micro -or $on.RowMemo -or $on.CrossFramework)) '[legs] -Legs KeyedList switches every other -Include* variable off'
+$on = Test-LegSwitches -Legs @('Headline,SkipFloor,CrossFramework')
+Assert-True ($on.Headline -and $on.SkipFloor -and $on.CrossFramework -and -not ($on.KeyedList -or $on.Micro -or $on.RowMemo)) '[legs] the workflow''s comma-joined -Legs selects exactly those legs'
+$on = Test-LegSwitches
+Assert-True (-not ($on.Values -contains $false)) '[legs] without -Legs every leg stays on (the local default is unchanged)'
+Remove-Item function:Test-LegSwitches -ErrorAction SilentlyContinue
 # The merged /perf comment is rebuilt from result.json, so it must carry every input
 # Format-PerfComment takes from the run, and which legs ran.
 Assert-True ($src -match 'microOmitReason = \$microOmitReason;') '[legs] result.json carries microOmitReason'
+Assert-True ($src -match 'missingLegs = \$missingLegKeys;') '[legs] result.json records requested legs that produced nothing'
+# Only the headline leg's failure fails the run: a shard without it must not exit 1 (and
+# lose its tables to a caution) just because it has no StocksGrid runs.
+Assert-True ($src -match 'if \(\$RequestedLegs\.Headline -and \(\$prRuns\.Count -eq 0 -or \$mainRuns\.Count -eq 0\)\)') '[legs] the no-headline-runs failure is gated on the headline leg being requested'
 Assert-True ($src -match 'legs = \$legsRun;') '[legs] result.json records the legs that ran'
 Assert-True ($src -match 'Format-PerfComment .*-IncludeCrossFramework \$RequestedLegs\.CrossFramework') '[legs] the single-run comment drops the cross-framework table when that leg was not requested'
 

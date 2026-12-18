@@ -28,8 +28,9 @@
     Workflow run URL linked from the footer and the shard cautions.
 
 .OUTPUTS
-    Writes -OutFile. Exits 1 when any planned shard did not succeed (the comment is still
-    written), so the workflow can surface a red check.
+    Writes -OutFile. Exits 1 when any planned shard did not succeed, or succeeded with
+    some of its legs missing (the comment is still written, with a caution or warning
+    for each), so the workflow can surface a red check.
 
 .EXAMPLE
     pwsh tests/stress_perf/ci/Merge-PerfResults.ps1 -ArtifactsDir ./shards -OutFile ./comment.md
@@ -70,8 +71,10 @@ Set-Content -LiteralPath $OutFile -Value $comment -Encoding UTF8
 Write-Host "merged comment written -> $OutFile"
 
 $failed = @($shards | Where-Object { $_.Status -ne 'success' })
-if ($failed.Count) {
-    Write-Host "$($failed.Count) of $($shards.Count) shard(s) produced no result: $(($failed | ForEach-Object Name) -join ', ')"
+$partial = @($shards | Where-Object { $_.Status -eq 'success' -and @($_.MissingLegs).Count -gt 0 })
+if ($failed.Count -or $partial.Count) {
+    if ($failed.Count) { Write-Host "$($failed.Count) of $($shards.Count) shard(s) produced no result: $(($failed | ForEach-Object Name) -join ', ')" }
+    foreach ($p in $partial) { Write-Host "$($p.Name) is missing leg(s): $(@($p.MissingLegs) -join ', ')" }
     exit 1
 }
 exit 0

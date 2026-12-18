@@ -1331,10 +1331,10 @@ function Format-PerfComment {
                           the headings/columns), BaseSha, HeadSha, Runner, Cpu, Cores,
                           MemoryGB, RunUrl, Timestamp, Note.
     .PARAMETER IncludeCrossFramework  Render the cross-framework reference table (default
-                          $true). A /perf shard that skipped the WinUI3 + Rust legs passes $false.
+                          $true). Run-PerfBenchmark.ps1 passes $false when the cross-framework leg was not requested.
     .NOTES
         Main and Pr may both be $null when the headline StocksGrid leg was not run
-        (a /perf shard with -IncludeHeadline:$false); the headline, allocation and
+        (a /perf shard without Headline in -Legs); the headline, allocation and
         cross-framework tables are then omitted and the other legs render as usual.
     #>
     param(
@@ -1676,8 +1676,9 @@ function Resolve-PerfIncludeSwitches {
     .DESCRIPTION
         -Legs (the /perf shard form) names exactly the legs to run; combining it with an
         explicitly passed -Include* switch throws, so there is one source of truth. Without
-        -Legs the -Include* values stand, except that SkipFloor and CrossFramework are
-        switched off with Headline (they reuse its exes and PR aggregate).
+        -Legs the -Include* values stand, except that SkipFloor and CrossFramework need
+        Headline: left at their defaults they are switched off with it, and passed
+        explicitly without it they throw.
     .PARAMETER Legs           The -Legs value; omit when -Legs was not passed.
     .PARAMETER Include        Current -Include* values keyed by leg name (Headline, SkipFloor, ...).
     .PARAMETER BoundIncludes  Names of the -Include* parameters passed explicitly.
@@ -1698,7 +1699,14 @@ function Resolve-PerfIncludeSwitches {
     $state = [ordered]@{}
     foreach ($n in $script:PerfLegNames) { $state[$n] = [bool]$Include[$n] }
     if (-not $state.Headline) {
-        foreach ($dep in $script:PerfLegsNeedingHeadline) { $state[$dep] = $false }
+        foreach ($dep in $script:PerfLegsNeedingHeadline) {
+            # An explicitly requested dependent leg is an error, like in -Legs; only the
+            # all-on defaults are dropped quietly.
+            if ($state[$dep] -and (@($BoundIncludes) -contains "Include$dep")) {
+                throw "-Include$dep needs the headline leg; it reuses the headline StocksGrid build and PR aggregate. Drop -IncludeHeadline:`$false or -Include$dep."
+            }
+            $state[$dep] = $false
+        }
     }
     return $state
 }
@@ -1768,11 +1776,13 @@ function Read-PerfShardResults {
         the benchmark step's outcome) reads success AND its result.json parses AND that
         result's buildMode matches the plan. Anything else is reported, never guessed at:
         'missing' (no artifact; the job was cancelled or never ran), 'failed' (non-success
-        outcome, or no / unparseable result.json) or 'mismatch' (wrong build mode).
+        outcome; no, empty or unparseable result.json; no run context; or none of its legs
+        produced a result) or 'mismatch' (wrong build mode). A success that is missing only
+        some legs lists them in MissingLegs.
         result.json is written by a job that also built and ran PR code, so it is read as
         data only (ConvertFrom-Json), never executed.
     .OUTPUTS
-        Array of [pscustomobject]@{ Name; BuildMode; Legs; Status; Detail; Result }.
+        Array of [pscustomobject]@{ Name; BuildMode; Legs; Status; Detail; Result; MissingLegs }.
     #>
     param(
         [Parameter(Mandatory)][object[]]$Plan,
@@ -1795,16 +1805,64 @@ function Read-PerfShardResults {
             } else {
                 try { $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json }
                 catch { $status = 'failed'; $detail = 'result.json could not be parsed'; $result = $null }
-                if ($null -ne $result) {
-                    $mode = if ($result.PSObject.Properties['buildMode']) { [string]$result.buildMode } else { '' }
-                    if ($mode -ne $shard.BuildMode) {
-                        $status = 'mismatch'; $detail = "result.json reports build mode '$mode', expected '$($shard.BuildMode)'"; $result = $null
+                if ($status -eq 'success') {
+                    # An empty file or a JSON null parses to $null without throwing; a non-object
+                    # or a missing context would throw later, inside the merged render.
+                    if ($null -eq $result -or $result -isnot [System.Management.Automation.PSCustomObject]) {
+                        $status = 'failed'; $detail = 'result.json is empty or not a JSON object'; $result = $null
+                    } elseif (-not $result.PSObject.Properties['context'] -or $result.context -isnot [System.Management.Automation.PSCustomObject]) {
+                        $status = 'failed'; $detail = 'result.json has no run context'; $result = $null
+                    } else {
+                        $mode = if ($result.PSObject.Properties['buildMode']) { [string]$result.buildMode } else { '' }
+                        if ($mode -ne $shard.BuildMode) {
+                            $status = 'mismatch'; $detail = "result.json reports build mode '$mode', expected '$($shard.BuildMode)'"; $result = $null
+                        }
                     }
                 }
             }
         }
-        [pscustomobject]@{ Name = $shard.Name; BuildMode = $shard.BuildMode; Legs = @($shard.Legs); Status = $status; Detail = $detail; Result = $result }
+        # Legs the shard asked for but got no table from (Run-PerfBenchmark.ps1 records them).
+        $missingLegs = @()
+        if ($null -ne $result -and $result.PSObject.Properties['missingLegs']) {
+            $missingLegs = @(@($result.missingLegs) | ForEach-Object { [string]$_ } | Where-Object { @($shard.Legs) -contains $_ })
+            if (@($shard.Legs).Count -gt 0 -and $missingLegs.Count -eq @($shard.Legs).Count) {
+                $status = 'failed'; $detail = 'none of its legs produced a result'; $result = $null
+            }
+        }
+        [pscustomobject]@{ Name = $shard.Name; BuildMode = $shard.BuildMode; Legs = @($shard.Legs); Status = $status; Detail = $detail; Result = $result; MissingLegs = $missingLegs }
     }
+}
+
+function ConvertTo-PerfSafeText {
+    <#
+    .SYNOPSIS
+        Make a string from a shard's result.json safe to drop into the sticky comment:
+        one line, length-capped, with no HTML tags and no @mentions. result.json is
+        written by a job that runs PR code, so its strings are untrusted.
+    #>
+    param([AllowNull()]$Value, [int]$MaxLength = 200)
+    if ($null -eq $Value) { return $null }
+    $t = ([string]$Value -replace '\s+', ' ').Trim()
+    if ($t.Length -gt $MaxLength) { $t = $t.Substring(0, $MaxLength - 3) + '...' }
+    return ($t -replace '<', '&lt;' -replace '>', '&gt;' -replace '@', '&#64;')
+}
+
+function ConvertTo-PerfSafeContext {
+    <# A result.json "context" as a hashtable with its strings sanitized and its numbers coerced. #>
+    param([AllowNull()]$Object)
+    $h = ConvertTo-PerfHashtable $Object
+    $safe = @{}
+    foreach ($k in @('Percent', 'Duration', 'Reps', 'Warmup', 'SkipFloorPercent', 'Cores', 'MemoryGB')) {
+        if ($h.ContainsKey($k) -and $null -ne $h[$k]) {
+            $d = 0.0
+            if ([double]::TryParse([string]$h[$k], [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { $safe[$k] = $d }
+        }
+    }
+    foreach ($k in @('Platform', 'Cpu', 'Runner')) {
+        if ($h.ContainsKey($k) -and $h[$k]) { $safe[$k] = ConvertTo-PerfSafeText $h[$k] 120 }
+    }
+    if ($h.ContainsKey('Note') -and $h.Note) { $safe['Note'] = ConvertTo-PerfSafeText $h.Note 1000 }
+    return $safe
 }
 
 function Format-PerfMergedComment {
@@ -1830,7 +1888,7 @@ function Format-PerfMergedComment {
     $lines.Add($script:PerfCommentMarker)
     $lines.Add("## $([char]0x26A1) Reactor perf comparison")
     $lines.Add('')
-    $lines.Add('Each workload is measured in two builds: **JIT** (`dotnet build`, tiered compilation) and **NativeAOT** (`dotnet publish`, like-for-like with the native Rust port in the cross-framework table). In every table, `main` and this PR were run **interleaved on one runner**. The shards listed under each section ran in parallel on separate runners, so read each Δ within its own table and don''t compare absolute numbers across tables or between the two sections.')
+    $lines.Add('Each StressPerf workload is measured in two builds: **JIT** (`dotnet build`, tiered compilation) and **NativeAOT** (`dotnet publish`, like-for-like with the native Rust port in the cross-framework table). The reconciler micro-suite and row-memo bench are JIT builds and appear only in the JIT section. In every table, `main` and this PR were run **interleaved on one runner**. The shards listed under each section ran in parallel on separate runners, so read each Δ within its own table and don''t compare absolute numbers across tables or between the two sections.')
     $lines.Add('')
 
     $modeLabels = [ordered]@{ JIT = 'JIT (`dotnet build`)'; NativeAOT = 'NativeAOT (`dotnet publish`)' }
@@ -1848,40 +1906,64 @@ function Format-PerfMergedComment {
         }
 
         $ok = @($modeShards | Where-Object { $_.Status -eq 'success' -and $null -ne $_.Result })
+        foreach ($part in @($ok | Where-Object { $_.PSObject.Properties['MissingLegs'] -and @($_.MissingLegs).Count -gt 0 })) {
+            $lines.Add('> [!WARNING]')
+            $lines.Add("> **``$($part.Name)`` ran, but some of its legs produced no result:** $(@($part.MissingLegs) -join ', '). See the $runLink and the ``perf-$($part.Name)`` artifact.")
+            $lines.Add('')
+        }
         if ($ok.Count -eq 0) { continue }
 
-        $bodyArgs = @{}
-        $crossFramework = $false
-        foreach ($s in $ok) {
-            foreach ($leg in @($s.Legs)) {
-                if ($leg -eq 'CrossFramework') { $crossFramework = $true }
-                foreach ($field in $script:PerfLegFields[$leg]) {
-                    $prop = $s.Result.PSObject.Properties[$field]
-                    if ($null -ne $prop -and $null -ne $prop.Value) { $bodyArgs[$script:PerfResultFieldParams[$field]] = $prop.Value }
+        # A shard's result.json comes from a job that ran PR code. It passed the shape checks
+        # in Read-PerfShardResults, but if a table still can't be rendered from it, lose only
+        # this section rather than the whole comment.
+        $section = [System.Collections.Generic.List[string]]::new()
+        try {
+            $bodyArgs = @{}
+            $crossFramework = $false
+            foreach ($s in $ok) {
+                foreach ($leg in @($s.Legs)) {
+                    if ($leg -eq 'CrossFramework') { $crossFramework = $true }
+                    foreach ($field in $script:PerfLegFields[$leg]) {
+                        $prop = $s.Result.PSObject.Properties[$field]
+                        if ($null -ne $prop -and $null -ne $prop.Value) { $bodyArgs[$script:PerfResultFieldParams[$field]] = $prop.Value }
+                    }
                 }
             }
-        }
-        # Micro is [object[]]; a one-row JSON array can come back unwrapped.
-        if ($bodyArgs.ContainsKey('Micro')) { $bodyArgs['Micro'] = @($bodyArgs['Micro']) }
-        # Run parameters (percent, reps, ...) are identical across shards of one /perf;
-        # take them from the first shard that produced a result.
-        $ctx = ConvertTo-PerfHashtable $ok[0].Result.context
-        $ctx['BuildMode'] = $mode
-        $bodyArgs['Context'] = $ctx
-        $bodyArgs['IncludeCrossFramework'] = $crossFramework
-        foreach ($bline in (Format-PerfModeBody @bodyArgs)) { $lines.Add($bline) }
-
-        foreach ($s in $ok) {
-            $sctx = ConvertTo-PerfHashtable $s.Result.context
-            foreach ($rline in (Format-PerfRunnerFooter -Context $sctx -Label "Runner for ``$($s.Name)`` ($(@($s.Legs) -join ', '))")) { $lines.Add($rline) }
-        }
-        foreach ($s in $ok) {
-            $sctx = ConvertTo-PerfHashtable $s.Result.context
-            if ($sctx.ContainsKey('Note') -and $sctx.Note) {
-                $lines.Add('')
-                $lines.Add("> [!NOTE]$nl> **``$($s.Name)``:** $($sctx.Note)")
+            # Micro is [object[]]; a one-row JSON array can come back unwrapped.
+            if ($bodyArgs.ContainsKey('Micro')) {
+                $bodyArgs['Micro'] = @($bodyArgs['Micro'])
+                foreach ($row in $bodyArgs['Micro']) {
+                    foreach ($p in @('BenchId', 'Name')) {
+                        if ($row.PSObject.Properties[$p]) { $row.$p = ConvertTo-PerfSafeText $row.$p 120 }
+                    }
+                }
             }
+            if ($bodyArgs.ContainsKey('MicroOmitReason')) { $bodyArgs['MicroOmitReason'] = [string]$bodyArgs['MicroOmitReason'] }
+            # Run parameters (percent, reps, ...) are identical across shards of one /perf;
+            # take them from the first shard that produced a result.
+            $ctx = ConvertTo-PerfSafeContext $ok[0].Result.context
+            $ctx['BuildMode'] = $mode
+            $bodyArgs['Context'] = $ctx
+            $bodyArgs['IncludeCrossFramework'] = $crossFramework
+            foreach ($bline in (Format-PerfModeBody @bodyArgs)) { $section.Add($bline) }
+
+            foreach ($s in $ok) {
+                $sctx = ConvertTo-PerfSafeContext $s.Result.context
+                foreach ($rline in (Format-PerfRunnerFooter -Context $sctx -Label "Runner for ``$($s.Name)`` ($(@($s.Legs) -join ', '))")) { $section.Add($rline) }
+            }
+            foreach ($s in $ok) {
+                $sctx = ConvertTo-PerfSafeContext $s.Result.context
+                if ($sctx.ContainsKey('Note') -and $sctx.Note) {
+                    $section.Add('')
+                    $section.Add("> [!NOTE]$nl> **``$($s.Name)``:** $($sctx.Note)")
+                }
+            }
+        } catch {
+            $section.Clear()
+            $section.Add('> [!CAUTION]')
+            $section.Add("> **The $mode section could not be rendered** from its shards' results ($(ConvertTo-PerfSafeText $_.Exception.Message 200)). See the $runLink and the ``perf-*`` artifacts.")
         }
+        foreach ($l in $section) { $lines.Add($l) }
         $lines.Add('')
     }
 
