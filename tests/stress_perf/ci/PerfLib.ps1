@@ -1552,21 +1552,23 @@ function Format-PerfModeBody {
     foreach ($mline in (Format-PerfMicroSection -Micro $Micro -OmitReason $MicroOmitReason)) { & $add $mline }
 
     # ── Table 2: cross-framework reference ───────────────────────────────────
-    # Needs the headline PR aggregate (its "Reactor (this PR)" column) measured on the same
+    # Needs the headline main + PR aggregates (the two Reactor columns) measured on the same
     # runner as the WinUI3 + Rust columns, so it is skipped with the headline leg.
     $hasCross = $IncludeCrossFramework -and $hasHeadline
     if ($hasCross) {
         & $add "### Cross-framework reference (same StocksGrid workload)"
         & $add ''
-        & $add ('| Metric | vanilla WinUI3{2}{0} | Rust `windows-reactor`{1} | Reactor (this PR{3}) |' -f [char]0x00B9, [char]0x00B2, $aotTag, $(if ($aot) { ', NativeAOT' } else { '' }))
-        & $add '|---|--:|--:|--:|'
+        $reactorTag = if ($aot) { ', NativeAOT' } else { '' }
+        & $add ('| Metric | vanilla WinUI3{2}{0} | Rust `windows-reactor`{1} | Reactor (`main`{3}) | Reactor (this PR{3}) |' -f [char]0x00B9, [char]0x00B2, $aotTag, $reactorTag)
+        & $add '|---|--:|--:|--:|--:|'
         foreach ($m in $script:PerfMetricSpec) {
             $w = if ($null -ne $WinUI3) { $WinUI3.($m.Key) } else { $null }
             $r = if ($null -ne $Rust) { $Rust.($m.Key) } else { $null }
-            $row = '| {0} {1} | {2} | {3} | {4} |' -f `
+            $row = '| {0} {1} | {2} | {3} | {4} | {5} |' -f `
                 $m.Label, $m.Arrow, `
                 (Format-PerfNumber $w $m.Digits), `
                 (Format-PerfNumber $r $m.Digits), `
+                (Format-PerfNumber $Main.($m.Key) $m.Digits), `
                 (Format-PerfNumber $Pr.($m.Key) $m.Digits)
             & $add $row
         }

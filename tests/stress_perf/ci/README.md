@@ -356,7 +356,7 @@ from different runners. Within a section, the tables plus footnotes are:
   Omitted when the micro leg is disabled or
   fails to produce results for both sides.
 - **Cross-framework reference** (NativeAOT section only) — `vanilla WinUI3 | Rust windows-reactor |
-  Reactor (this PR)` on the same StocksGrid workload, **all measured live on the
+  Reactor (main) | Reactor (this PR)` on the same StocksGrid workload, **all measured live on the
   same runner**. The Rust column builds and runs the
   [`microsoft/windows-rs`](https://github.com/microsoft/windows-rs) `reactor_perf`
   harness (a port of this workload), pinned in CI to a known-good commit. Because
