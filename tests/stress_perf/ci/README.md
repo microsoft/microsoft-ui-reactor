@@ -5,8 +5,9 @@ PowerShell entry point powers two things:
 
 - **In CI** — comment **`/perf`** on a pull request and
   [`.github/workflows/perf-compare.yml`](../../../.github/workflows/perf-compare.yml)
-  builds the harness on the **PR head** and on **`main`**, runs them
-  interleaved on one runner, and posts a sticky comparison comment.
+  builds every workload on the **PR head** and on **`main`**, twice (JIT and
+  NativeAOT), in parallel shards that each interleave `main` and the PR on one
+  runner, and posts one sticky comparison comment.
 - **Locally** — run [`Run-PerfBenchmark.ps1`](Run-PerfBenchmark.ps1) yourself to
   get your four numbers (and an optional A/B against a clean `main` worktree)
   before you ever push.
@@ -160,10 +161,14 @@ git worktree remove ../main
 | `-SkipFloorPercent` | `0` | Mutation percent for the skip-floor leg. At `0` the workload still mutates one cell/tick (`StockDataSource.Update` clamps the count to `Math.Max(1, …)`), so reconcile/diff isolate the O(n) per-tick child skip-walk floor the 50% leg dilutes. |
 | `-IncludeKeyedList` | `$true` | Run a **third interleaved A/B leg** on `StressPerf.KeyedList` — a ~500-row stably keyed list reordered/inserted/removed each tick — and append its own table (compare mode). Drives the child reconciler's **keyed arm** (`ReconcileKeyed` → `ReconcileKeyedMiddle`, the LIS minimal-move pass) the positional StocksGrid cells never reach. Build is best-effort; set `$false` to skip the leg. |
 | `-IncludeRowMemo` | `$true` | Run a **single-tree, best-effort leg** that builds + runs `PerfBench.RowMemo` from the **PR head only** (never the `main` baseline — `main` lacks the opt-in `Memo(key, () => row)` API this measures, so it couldn't compile there) and appends a **same-build Baseline-vs-Memo** table for the keyed row-memoization win (#327). The StocksGrid legs can't show it — they never opt into the API, so it reads within-noise. Build + run are best-effort; set `$false` to skip. |
+| `-IncludeHeadline` | `$true` | Run the headline StocksGrid A/B leg and its allocation table (compare mode). Turning it off also turns off the skip-floor and cross-framework legs, which reuse its exes and PR aggregate. |
+| `-IncludeCrossFramework` | `$true` | Measure vanilla WinUI3 (`StressPerf.Direct`) and, with `-RustRepo`, the Rust port on this runner, and render the cross-framework table (compare mode). Needs the headline leg. |
+| `-Legs` | _(unset)_ | Run exactly these compare-mode legs: `Headline`, `SkipFloor`, `KeyedList`, `Flex`, `DataGrid`, `Micro`, `RowMemo`, `CrossFramework` (a list or one comma-separated string). This is how a `/perf` shard picks its slice ([`perf-shards.json`](perf-shards.json)). `SkipFloor` and `CrossFramework` need `Headline`. Cannot be combined with an `-Include*` switch. |
 | `-Apps` | `ReactorOptimized,Direct` | Single-tree mode only: which harnesses to run (`ReactorOptimized`, `Direct`, `KeyedList`). |
 | `-Platform` | host arch | Target architecture (`x64` or `ARM64`). Defaults to your machine's native arch so the WinUI harness runs without emulation. |
-| `-SelfContained` | `$true` | Build with the bundled WinApp runtime (no machine-wide install). |
-| `-SkipBuild` | off | Reuse existing binaries (skip `dotnet build`). |
+| `-SelfContained` | `$true` | Build with the bundled WinApp runtime (no machine-wide install). Ignored for the StressPerf harnesses under `-Aot`, which always publish self-contained. |
+| `-SkipBuild` | off | Reuse existing binaries (skip `dotnet build` / `dotnet publish`). |
+| `-Aot` | off | Publish the C# StressPerf harnesses (`ReactorOptimized`, `Direct`, `KeyedList`, `Flex`, `DataGrid`) with **NativeAOT** (`dotnet publish -c Release -p:Platform=<plat> -r win-<arch> -p:PerfCiSelfContained=true -o <OutDir>/aot/<plat>/<main\|head>/<short name>`) and run the published exe, instead of `dotnet build` (JIT). Both sides are published the same way in compare mode. The console table and the `comment.md` heading and main tables are labelled `(NativeAOT)`, and `result.json` records `buildMode`. Keep `-OutDir` short. See [JIT vs NativeAOT](#jit-vs-nativeaot). |
 | `-PinAffinity` | off | Pin each run to one CPU core (can hurt on small runners). |
 | `-RustRepo` | _(unset)_ | Path to a [`microsoft/windows-rs`](https://github.com/microsoft/windows-rs) checkout. Builds + runs its `reactor_perf` harness to add a **live** Rust column (best-effort). |
 | `-DefenderExclude` | off | Add a temporary Defender exclusion on the output tree (removed afterward). CI-only; opt-in locally. |
@@ -173,9 +178,44 @@ git worktree remove ../main
 ### Outputs
 
 - **Console table** — median per metric, per app (plus a live Rust column when `-RustRepo` is set).
-- **`out/result.json`** — machine-readable medians + run-to-run spread + runner identity.
+- **`out/result.json`** — machine-readable medians + run-to-run spread + runner identity, plus `buildMode` (`JIT` or `NativeAOT`). App keys stay the same under `-Aot`.
 - **`out/comment.md`** _(compare mode only)_ — the rendered sticky comment.
 - **`out/*.log`** — per-build and per-run stdout/stderr for debugging.
+
+### JIT vs NativeAOT
+
+By default the C# harnesses are built with `dotnet build`, so they run JIT-compiled
+with tiered compilation. The Rust `windows-reactor` column is an optimized native
+binary, so a default run is not like-for-like: JIT compilation and background tiering
+take UI-thread time inside the measured window. On one local x64 desktop (i9-10900K),
+NativeAOT alone raised `StressPerf.ReactorOptimized` renders/sec by about 9%. Pass `-Aot` when the
+question is "C# vs Rust". `/perf` runs both: its NativeAOT shards pass `-Aot` and its
+JIT shards don't, and the comment keeps the two in separate sections. JIT and NativeAOT
+numbers must never be compared with each other. That is why an AOT run says so in the console
+table, the `comment.md` heading, its main and cross-framework tables and footnote, and
+`result.json` (`buildMode`). The per-workload sections in `comment.md` sit under that
+heading and are not labelled separately.
+
+- NativeAOT comes from each harness csproj's own `<PublishAot>true</PublishAot>`
+  (all five StressPerf harnesses set it). The script never passes
+  `-p:PublishAot=true`: a global property flows into the `netstandard2.0` analyzer
+  projects and fails with `NETSDK1207`.
+- The published exe runs from `<OutDir>/aot/<plat>/<main|head>/<short name>`, where the
+  short name is `ro`, `direct`, `keyed`, `flex` or `datagrid`. Deep exe paths break the
+  Windows App SDK bootstrap, so pass a short `-OutDir` (for example `C:\perfout`) when
+  your checkout path is long.
+- `-Aot -SkipBuild` reuses a publish only when it came from the same tree and platform
+  (a marker file next to the exe records the source tree). Otherwise the harness is
+  reported as not found.
+- Publishing calls the MSVC linker, so the Visual Studio C++ build tools must be
+  installed (plus the ARM64 tools for `-Platform ARM64`). See
+  [Native AOT](../../../docs/guide/native-aot.md).
+- The `PerfBench.ControlModel` micro-suite and `PerfBench.RowMemo` stay JIT builds
+  under `-Aot`; they measure steady state after warm-up and are not compared with Rust.
+
+```pwsh
+pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -Aot -RustRepo ../windows-rs -OutDir C:\perfout
+```
 
 ## How `/perf` works in CI
 
@@ -189,16 +229,52 @@ git worktree remove ../main
    self-contained csproj block), `Run-PerfBenchmark.ps1` overlays the harness
    `.csproj` from the trusted baseline over the PR tree's copy before building
    (compare mode only), restoring it afterwards — see below.
-3. It captures the PR **head SHA up front** (as the trigger fires), checks out the
-   default branch (trusted perf scripts + the `main` baseline), sets up .NET 10,
-   fetches the PR head via `refs/pull/N/head` into a worktree (so forks work) and
-   **re-verifies the fetched head still equals the pinned SHA** before building, so
-   the commit that gets benchmarked is the one that existed at trigger time. It
-   then runs `Run-PerfBenchmark.ps1` in compare mode.
-4. It posts — or **updates in place** on re-runs, via the hidden
-   `<!-- reactor-perf-compare -->` marker — one sticky comment. The rendered
-   comparison is published only when the benchmark run succeeds; otherwise the
-   step posts a neutral, workflow-generated fallback pointing at the logs.
+3. A small **`plan`** job captures the PR **head SHA up front** (as the trigger
+   fires), runs the PerfLib tests, and reads the shard plan
+   ([`perf-shards.json`](perf-shards.json)).
+4. One **`bench`** job per shard runs in parallel on its own `windows-latest`
+   runner. Each checks out the trusted perf scripts from the workflow's commit,
+   puts the pinned `main` baseline (the default branch's head; for `/perf` that is
+   the trigger commit) in one worktree, fetches the PR head via `refs/pull/N/head`
+   into another (so forks work), and **re-verifies the fetched head still equals
+   the pinned SHA** before building, so the commit that gets benchmarked is the one
+   that existed at trigger time. It then runs `Run-PerfBenchmark.ps1` in compare
+   mode with the shard's `-Legs` (plus `-Aot` for a NativeAOT shard) and uploads
+   its output folder, `result.json` included, as the `perf-<shard>` artifact. The
+   bench jobs get a read-only `GITHUB_TOKEN`. The PR code they run can still write
+   that job's artifact and, on the Rust shard, the Rust build cache, so review a
+   fork PR before commenting `/perf` on it.
+5. A final **`comment`** job runs `Merge-PerfResults.ps1` over every shard's
+   `result.json` (read as data, with its strings sanitized) and posts — or
+   **updates in place** on re-runs, via the hidden `<!-- reactor-perf-compare -->`
+   marker — one sticky comment. A shard that failed gets a caution in its section,
+   a shard missing some legs gets a warning, and the other shards still publish.
+   Only if the `plan` job fails (for example it rejects a head that advanced after
+   the trigger) does a neutral fallback comment point at the logs instead.
+
+#### Shards
+
+| Shard | Build | Legs |
+|---|---|---|
+| `jit-stocks` | JIT | headline StocksGrid + allocation, skip-floor, row-memo |
+| `jit-workloads` | JIT | keyed-list, flex, DataGrid |
+| `jit-micro` | JIT | reconciler micro-suite |
+| `aot-stocks` | NativeAOT | headline StocksGrid + allocation, skip-floor, cross-framework (WinUI3 + Rust) |
+| `aot-keyed` / `aot-flex` / `aot-datagrid` | NativeAOT | one workload each |
+
+The pairing rule is what makes this safe: a Δ only ever compares `main` and PR
+runs that were interleaved **on one runner**. Shards run on different machines,
+so no number is pooled or paired across shards, and the cross-framework table
+lives in `aot-stocks` so its WinUI3, Rust and Reactor columns share a runner and
+are all native code. The micro-suite and row-memo bench are JIT builds by design
+and run once. The NativeAOT workloads get a shard each because a NativeAOT publish
+costs several minutes per harness per side; splitting them keeps every shard well
+inside the old single-job time. Before this split, `/perf` was one job of
+roughly 50–70 minutes (about 29 of them in the micro-suite).
+
+To change the split, edit `perf-shards.json`; `Read-PerfShardPlan` validates it
+(unique names, known legs, no leg twice in one build mode) and `PerfLib.Tests.ps1`
+checks that each mode still covers every A/B leg.
 
 In compare mode the PR tree supplies everything it normally would — `src/Reactor/`
 (the code under measurement) **and** the harness/workload sources under
@@ -212,12 +288,16 @@ change is still compiled in via the harness's relative `ProjectReference`. (A PR
 that deliberately edits the harness *sources* still has those changes measured —
 only the project file comes from baseline.) The perf scripts and the `main`
 baseline also come from the trusted default branch. The `author_association` gate
-is the primary security control, because the job has a write token; the head SHA
-is additionally pinned to the trigger-time commit and re-verified before building.
+is the primary security control; the head SHA is additionally pinned to the
+trigger-time commit and re-verified before building, and the only jobs with a
+write token (`plan`, `comment`) never build or run PR code.
 
 ### The comment
 
-Several tables plus footnotes:
+One section per build, **JIT (`dotnet build`)** then **NativeAOT (`dotnet publish`)**,
+each holding the tables below from that build's shards, followed by a runner line per
+shard. Read each Δ inside its own table; absolute numbers in different tables can come
+from different runners. Within a section, the tables plus footnotes are:
 
 - **Regression vs `main`** — `Metric | main | This PR | Δ (95% CI) | Status`,
   where Status is direction-aware (`✅ improvement` / `⚠️ regression` / `≈ within
@@ -275,7 +355,7 @@ Several tables plus footnotes:
   by default — pending the band calibration that arms it (see the section above).
   Omitted when the micro leg is disabled or
   fails to produce results for both sides.
-- **Cross-framework reference** — `vanilla WinUI3 | Rust windows-reactor |
+- **Cross-framework reference** (NativeAOT section only) — `vanilla WinUI3 | Rust windows-reactor |
   Reactor (this PR)` on the same StocksGrid workload, **all measured live on the
   same runner**. The Rust column builds and runs the
   [`microsoft/windows-rs`](https://github.com/microsoft/windows-rs) `reactor_perf`
@@ -310,7 +390,8 @@ between runs and machines. We do not own them, so the design leans on
 **relative** measurement and several mitigations:
 
 - **Same-runner A/B** — PR and `main` are built and measured on the *same*
-  machine in the *same* job, so machine-class differences cancel.
+  machine in the *same* shard job, so machine-class differences cancel. Shards
+  run in parallel on different runners, so a Δ is never computed across shards.
 - **Interleaving** — runs alternate `main, PR, main, PR, …` so slow time
   windows hit both sides roughly equally, and each `main`/PR pair is measured
   back-to-back so the **paired** delta cancels time-correlated drift.
@@ -336,7 +417,9 @@ default `-Reps 12` (drop to e.g. `-Reps 3` only for a quick smoke run).
 | File | Role |
 |---|---|
 | [`Run-PerfBenchmark.ps1`](Run-PerfBenchmark.ps1) | Orchestrator — build, run, interleave, render. Used by both the workflow and humans. |
-| [`PerfLib.ps1`](PerfLib.ps1) | Pure, side-effect-free helpers (parse, median, spread, paired-Δ 95% CI stats, direction-aware delta, micro-suite parse/compare, comment renderer) + the sticky-comment marker. |
+| [`PerfLib.ps1`](PerfLib.ps1) | Pure, side-effect-free helpers (parse, median, spread, paired-Δ 95% CI stats, direction-aware delta, micro-suite parse/compare, comment renderer, shard plan + merged comment) + the sticky-comment marker. |
+| [`perf-shards.json`](perf-shards.json) | The `/perf` shard plan: which legs each parallel job runs, in which build. |
+| [`Merge-PerfResults.ps1`](Merge-PerfResults.ps1) | Renders the sticky comment from every shard's `result.json` (the workflow's `comment` job). |
 | `PerfLib.Tests.ps1` / `RunPerfBenchmark.Tests.ps1` | Dependency-free unit tests for the helpers + orchestrator branching (run on a Linux runner via `perf-lib-tests.yml`). |
 | [`PerfBench.ControlModel`](../../perf_bench/PerfBench.ControlModel) | The reconciler micro-suite (spec-047 M1–M13) the micro leg builds + runs per side. Lives under `tests/perf_bench/`; `/perf` consumes its JSON-Lines output. |
 
