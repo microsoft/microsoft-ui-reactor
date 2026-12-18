@@ -146,16 +146,16 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         H.Check("StateWrapper_UnmountedTreeCollectible", !unmounted.TryGetTarget(out _));
         reconciler.Update(updated, Tree("new"), panel, static () => { });
         H.Check("StateWrapper_LiveReplacement", external.Child is WinUI.TextBlock { Text: "new" });
-        H.Check("StateWrapper_Attached", Reconciler.TryGetReactorState(external, out var live)
-            && ReferenceEquals(live.Wrapper, external));
+        Reconciler.TryGetReactorState(external, out var live);
+        H.Check("StateWrapper_Attached", live is not null && ReferenceEquals(live.Wrapper, external));
         reconciler.UnmountChild(panel);
         H.Check("StateWrapper_UnmountDropsWrapper", live is not null && live.Wrapper is null);
 
         var single = Cells(TextBlock("pooled").Grid(row: 0).WithKey("pooled"));
         var owner = (WinUI.Grid)reconciler.Mount(single, static () => { })!;
         var pooled = (WinUI.TextBlock)owner.Children[0];
-        H.Check("StateWrapper_RetainedBeforeReturn", Reconciler.TryGetReactorState(pooled, out var state)
-            && ReferenceEquals(state.Wrapper, pooled));
+        Reconciler.TryGetReactorState(pooled, out var state);
+        H.Check("StateWrapper_RetainedBeforeReturn", state is not null && ReferenceEquals(state.Wrapper, pooled));
         owner.Children.Clear();
         reconciler.ReturnControl(pooled);
         H.Check("StateWrapper_ReturnDropsWrapper", state is not null && state.Wrapper is null);
@@ -166,7 +166,7 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
             && Reconciler.TryGetReactorState(pooled, out var rented) && ReferenceEquals(rented, state)
             && ReferenceEquals(rented.Wrapper, pooled));
         Reconciler.DetachReactorState(pooled);
-        H.Check("StateWrapper_Detach", state!.Wrapper is null);
+        H.Check("StateWrapper_Detach", state is not null && state.Wrapper is null);
         reconciler.UnmountChild(owner);
 
         var first = Cells(TextBlock("a").Grid(row: 0).WithKey("a"),
