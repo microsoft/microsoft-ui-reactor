@@ -465,7 +465,7 @@ Assert-True ($microFn -match '\$timeoutSec\s*=\s*\$TimeoutSec') '[micro] Invoke-
 # counts, pick the wrong side exe, or read the wrong accumulator). The call site
 # lives in the script body (after the last function), so assert against the raw
 # source scoped to the $IncludeMicro block.
-$microWire = [regex]::Match($src, '(?s)if \(\$IncludeMicro\).*?\$main = Measure-PerfRuns').Value
+$microWire = [regex]::Match($src, '(?s)if \(\$IncludeMicro\).*?\$main = (if \(\$IncludeHeadline\) \{ )?Measure-PerfRuns').Value
 Assert-True ($microWire.Length -gt 0) '[micro-wiring] $IncludeMicro call-site block located in the orchestrator body'
 Assert-True ($microWire -match '\$exe\s*=\s*if.*\$microMainExe.*\$microPrExe') '[micro-wiring] launchRep selects the side exe (main vs pr)'
 Assert-True ($microWire -match 'Invoke-MicroRun\s+-Exe\s+\$exe\s+-Tag\s+.+-RepCount\s+1\s+-IterCount\s+\$MicroIterations\s+-TimeoutSec\s+\$MicroRepTimeoutSec') '[micro-wiring] launchRep runs ONE rep/round at the micro iter + per-round timeout budget'
@@ -733,6 +733,21 @@ finally {
     Remove-Variable -Name ThrowRounds -Scope Global -ErrorAction SilentlyContinue
     if (Test-Path $microIntTmp) { Remove-Item $microIntTmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
+
+# ===========================================================================
+#  -Legs (the /perf shard form) — rejected combinations fail before any side effect
+# ===========================================================================
+$legsOut = Join-Path ([System.IO.Path]::GetTempPath()) ("perf-legs-" + [guid]::NewGuid().ToString('N'))
+$legsErr = & pwsh -NoProfile -Command "& '$scriptPath' -Legs Flex -IncludeMicro:`$false -OutDir '$legsOut'" 2>&1 | Out-String
+Assert-True (($LASTEXITCODE -ne 0) -and ($legsErr -match 'cannot be combined with IncludeMicro')) '[legs] -Legs plus an explicit -Include* switch is rejected'
+$legsErr = & pwsh -NoProfile -Command "& '$scriptPath' -Legs SkipFloor -OutDir '$legsOut'" 2>&1 | Out-String
+Assert-True (($LASTEXITCODE -ne 0) -and ($legsErr -match "needs the 'Headline' leg")) '[legs] -Legs SkipFloor without Headline is rejected'
+Assert-True (-not (Test-Path $legsOut)) '[legs] a rejected -Legs fails before creating -OutDir or building anything'
+# The merged /perf comment is rebuilt from result.json, so it must carry every input
+# Format-PerfComment takes from the run, and which legs ran.
+Assert-True ($src -match 'microOmitReason = \$microOmitReason;') '[legs] result.json carries microOmitReason'
+Assert-True ($src -match 'legs = \$legsRun;') '[legs] result.json records the legs that ran'
+Assert-True ($src -match 'Format-PerfComment .*-IncludeCrossFramework \$RequestedLegs\.CrossFramework') '[legs] the single-run comment drops the cross-framework table when that leg was not requested'
 
 # cleanup
 foreach ($d in @($baseTree, $prTree, $OutDir, $exeDir)) {

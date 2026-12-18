@@ -154,6 +154,24 @@
     within-noise. Default $true; build + run are best-effort (any failure just omits the
     table, leaving the rest of the comment unaffected). Disable with -IncludeRowMemo:$false.
 
+.PARAMETER IncludeHeadline
+    Run the headline StocksGrid A/B leg (StressPerf.ReactorOptimized at -Percent) and its
+    allocation table (compare mode). Default $true. Turning it off also turns off the
+    skip-floor and cross-framework legs, which reuse its exes and PR aggregate; the
+    remaining legs still render. Used by /perf shards that only run other legs.
+
+.PARAMETER IncludeCrossFramework
+    Measure vanilla WinUI3 (StressPerf.Direct, PR head) and, with -RustRepo, the Rust
+    port on this runner, and render the cross-framework reference table (compare mode).
+    Default $true; requires the headline leg.
+
+.PARAMETER Legs
+    Run exactly these compare-mode legs and no others: Headline, SkipFloor, KeyedList, Flex,
+    DataGrid, Micro, RowMemo, CrossFramework (case-insensitive). This is how a /perf shard
+    (tests/stress_perf/ci/perf-shards.json) selects its slice. SkipFloor and CrossFramework
+    need Headline. Cannot be combined with any -Include* switch. When omitted, the -Include*
+    switches decide (all on by default).
+
 .PARAMETER Apps
     Which harnesses to run in single-tree mode: ReactorOptimized, Direct, KeyedList,
     Flex, DataGrid. Ignored in compare mode (which always does ReactorOptimized both sides +
@@ -257,6 +275,9 @@ param(
     [bool]$IncludeFlex = $true,
     [bool]$IncludeDataGrid = $true,
     [bool]$IncludeRowMemo = $true,
+    [bool]$IncludeHeadline = $true,
+    [bool]$IncludeCrossFramework = $true,
+    [string[]]$Legs,
     [ValidateSet('ReactorOptimized', 'Direct', 'KeyedList', 'Flex', 'DataGrid')]
     [string[]]$Apps = @('ReactorOptimized', 'Direct'),
     [string]$OutDir,
@@ -278,6 +299,23 @@ $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'PerfLib.ps1')
 
+# -Legs is the /perf shard form: it names exactly the compare-mode legs to run and turns
+# every other one off (Resolve-PerfIncludeSwitches).
+$includeParamFor = [ordered]@{
+    Headline = 'IncludeHeadline'; SkipFloor = 'IncludeSkipFloor'; KeyedList = 'IncludeKeyedList'; Flex = 'IncludeFlex'
+    DataGrid = 'IncludeDataGrid'; Micro = 'IncludeMicro'; RowMemo = 'IncludeRowMemo'; CrossFramework = 'IncludeCrossFramework'
+}
+$includeNow = @{}
+foreach ($leg in $includeParamFor.Keys) { $includeNow[$leg] = (Get-Variable -Name $includeParamFor[$leg] -ValueOnly) }
+# What was asked for, before a failed build switches a best-effort leg off; a requested
+# leg that ends up with no table is called out in the comment note.
+$resolveArgs = @{
+    Include       = $includeNow
+    BoundIncludes = @($includeParamFor.Values | Where-Object { $PSBoundParameters.ContainsKey($_) })
+}
+if ($PSBoundParameters.ContainsKey('Legs')) { $resolveArgs['Legs'] = [string[]]@($Legs) }
+$RequestedLegs = Resolve-PerfIncludeSwitches @resolveArgs
+foreach ($leg in $includeParamFor.Keys) { Set-Variable -Name $includeParamFor[$leg] -Value $RequestedLegs[$leg] }
 if (-not $Root)   { $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path }
 if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'out' }
 $Root = (Resolve-Path $Root).Path
@@ -1059,12 +1097,15 @@ Write-Log ("runner: {0} | {1} cores | {2} GB | {3}" -f $runner.Cpu, $runner.Core
 $modeSuffix = if ($Compare) {
     # COMPARE mode runs the interleaved A/B legs, so the skip-floor / keyed-list
     # opt-out switches are what actually decide which legs run.
-    "skip-floor={0} | keyed-list={1} | flex={2} | datagrid={3} | row-memo={4}" -f `
+    "headline={5} | skip-floor={0} | keyed-list={1} | flex={2} | datagrid={3} | row-memo={4} | micro={6} | cross-framework={7}" -f `
         $(if ($IncludeSkipFloor) { "on (--percent $SkipFloorPercent)" } else { 'off' }), `
         $(if ($IncludeKeyedList) { 'on' } else { 'off' }), `
         $(if ($IncludeFlex) { 'on' } else { 'off' }), `
         $(if ($IncludeDataGrid) { 'on' } else { 'off' }), `
-        $(if ($IncludeRowMemo) { 'on (PR head only)' } else { 'off' })
+        $(if ($IncludeRowMemo) { 'on (PR head only)' } else { 'off' }), `
+        $(if ($IncludeHeadline) { 'on' } else { 'off' }), `
+        $(if ($IncludeMicro) { 'on' } else { 'off' }), `
+        $(if ($IncludeCrossFramework) { 'on' } else { 'off' })
 } else {
     # LOCAL mode ignores the interleaved-leg switches entirely; the workload set is
     # whatever -Apps selects, so report that instead of a misleading on/off.
@@ -1088,9 +1129,11 @@ try {
         $rowMemoMeta = $AppRegistry.RowMemo
 
         if (-not $SkipBuild) {
-            Build-Harness -TreeRoot $BaselineRoot -AppMeta $ro
-            Build-Harness -TreeRoot $Root -AppMeta $ro
-            Build-Harness -TreeRoot $Root -AppMeta $direct
+            if ($IncludeHeadline) {
+                Build-Harness -TreeRoot $BaselineRoot -AppMeta $ro
+                Build-Harness -TreeRoot $Root -AppMeta $ro
+            }
+            if ($IncludeCrossFramework) { Build-Harness -TreeRoot $Root -AppMeta $direct }
         }
         if ($IncludeMicro -and -not $SkipBuild) {
             try {
@@ -1141,22 +1184,25 @@ try {
                 $IncludeRowMemo = $false
             }
         }
-        $mainExe = Resolve-HarnessExe -TreeRoot $BaselineRoot -AppMeta $ro
-        $prExe = Resolve-HarnessExe -TreeRoot $Root -AppMeta $ro
-        $directExe = Resolve-HarnessExe -TreeRoot $Root -AppMeta $direct
-        if (-not $mainExe) { throw "main ReactorOptimized exe not found $(Get-HarnessMissingHint -TreeRoot $BaselineRoot -AppMeta $ro)" }
-        if (-not $prExe) { throw "PR ReactorOptimized exe not found $(Get-HarnessMissingHint -TreeRoot $Root -AppMeta $ro)" }
-
-        Write-Log "interleaving main/PR $(Get-HarnessLabel -Key 'ReactorOptimized' -AppMeta $ro) ($($Warmup) warmup + $($Reps) measured each)" 'Green'
         $mainRuns = @(); $prRuns = @()
-        for ($i = 1; $i -le ($Warmup + $Reps); $i++) {
-            $mm = Invoke-OneRun -Exe $mainExe -AppMeta $ro -Index $i -Tag 'main'
-            $pm = Invoke-OneRun -Exe $prExe -AppMeta $ro -Index $i -Tag 'pr'
-            if ($i -le $Warmup) { Write-Log "  (warmup pair #$i discarded)" 'DarkGray'; continue }
-            # Keep the A/B pair index-aligned: the paired CI zips main[i] vs pr[i], so a
-            # one-sided failure must drop BOTH halves of the pair, not shift later runs.
-            if ($mm -and $pm) { $mainRuns += $mm; $prRuns += $pm }
-            elseif ($mm -or $pm) { Write-Log "  pair #$i incomplete (main=$([bool]$mm) pr=$([bool]$pm)) — dropped to keep the paired CI aligned" 'Yellow' }
+        $directExe = $null
+        if ($IncludeCrossFramework) { $directExe = Resolve-HarnessExe -TreeRoot $Root -AppMeta $direct }
+        if ($IncludeHeadline) {
+            $mainExe = Resolve-HarnessExe -TreeRoot $BaselineRoot -AppMeta $ro
+            $prExe = Resolve-HarnessExe -TreeRoot $Root -AppMeta $ro
+            if (-not $mainExe) { throw "main ReactorOptimized exe not found $(Get-HarnessMissingHint -TreeRoot $BaselineRoot -AppMeta $ro)" }
+            if (-not $prExe) { throw "PR ReactorOptimized exe not found $(Get-HarnessMissingHint -TreeRoot $Root -AppMeta $ro)" }
+
+            Write-Log "interleaving main/PR $(Get-HarnessLabel -Key 'ReactorOptimized' -AppMeta $ro) ($($Warmup) warmup + $($Reps) measured each)" 'Green'
+            for ($i = 1; $i -le ($Warmup + $Reps); $i++) {
+                $mm = Invoke-OneRun -Exe $mainExe -AppMeta $ro -Index $i -Tag 'main'
+                $pm = Invoke-OneRun -Exe $prExe -AppMeta $ro -Index $i -Tag 'pr'
+                if ($i -le $Warmup) { Write-Log "  (warmup pair #$i discarded)" 'DarkGray'; continue }
+                # Keep the A/B pair index-aligned: the paired CI zips main[i] vs pr[i], so a
+                # one-sided failure must drop BOTH halves of the pair, not shift later runs.
+                if ($mm -and $pm) { $mainRuns += $mm; $prRuns += $pm }
+                elseif ($mm -or $pm) { Write-Log "  pair #$i incomplete (main=$([bool]$mm) pr=$([bool]$pm)) — dropped to keep the paired CI aligned" 'Yellow' }
+            }
         }
 
         # Second interleaved A/B leg at near-zero mutation. Same two exes, same paired
@@ -1293,14 +1339,17 @@ try {
         }
 
         $winRuns = @()
-        if ($directExe) {
-            Write-Log "vanilla WinUI3 (StressPerf.Direct)" 'Green'
-            $winRuns = Measure-Sequential -Exe $directExe -AppMeta $direct -Tag 'winui3' -RepCount $RefReps -WarmupCount $RefWarmup
-        } else {
-            Write-Log "StressPerf.Direct exe not found — WinUI3 column will read n/a" 'Yellow'
-        }
+        $rust = $null
+        if ($IncludeCrossFramework) {
+            if ($directExe) {
+                Write-Log "vanilla WinUI3 (StressPerf.Direct)" 'Green'
+                $winRuns = Measure-Sequential -Exe $directExe -AppMeta $direct -Tag 'winui3' -RepCount $RefReps -WarmupCount $RefWarmup
+            } else {
+                Write-Log "StressPerf.Direct exe not found — WinUI3 column will read n/a" 'Yellow'
+            }
 
-        $rust = Invoke-RustLeg
+            $rust = Invoke-RustLeg
+        }
 
         # Reconciler micro-suite (ns-resolution, WinUI-undiluted). Best-effort: any
         # failure here leaves $micro = $null and the macro comment is unaffected.
@@ -1357,8 +1406,8 @@ try {
             }
         }
 
-        $main = Measure-PerfRuns -Runs $mainRuns
-        $pr = Measure-PerfRuns -Runs $prRuns
+        $main = if ($IncludeHeadline) { Measure-PerfRuns -Runs $mainRuns } else { $null }
+        $pr = if ($IncludeHeadline) { Measure-PerfRuns -Runs $prRuns } else { $null }
         $winui3 = if ($winRuns.Count) { Measure-PerfRuns -Runs $winRuns } else { $null }
         $mainFloor = if ($mainFloorRuns.Count) { Measure-PerfRuns -Runs $mainFloorRuns } else { $null }
         $prFloor = if ($prFloorRuns.Count) { Measure-PerfRuns -Runs $prFloorRuns } else { $null }
@@ -1369,20 +1418,38 @@ try {
         $mainDataGrid = if ($mainDataGridRuns.Count) { Measure-PerfRuns -Runs $mainDataGridRuns } else { $null }
         $prDataGrid = if ($prDataGridRuns.Count) { Measure-PerfRuns -Runs $prDataGridRuns } else { $null }
 
-        $note = $null
-        if ($prRuns.Count -eq 0 -or $mainRuns.Count -eq 0) {
-            $note = 'One or both of the main/PR ReactorOptimized runs produced no metrics — the harness may have failed to open a window on this runner. See the workflow run log and the uploaded ``perf-logs`` artifact.'
+        $notes = @()
+        if ($RequestedLegs.Headline -and ($prRuns.Count -eq 0 -or $mainRuns.Count -eq 0)) {
+            $notes += 'One or both of the main/PR ReactorOptimized runs produced no metrics — the harness may have failed to open a window on this runner. See the workflow run log and the uploaded ``perf-*`` artifact.'
             $exit = 1
         }
-        else {
+        elseif ($RequestedLegs.Headline) {
             $short = @()
             if ($mainRuns.Count -lt $Reps) { $short += "main $($mainRuns.Count)/$Reps" }
             if ($prRuns.Count -lt $Reps) { $short += "PR $($prRuns.Count)/$Reps" }
             if ($short.Count) {
-                $note = "Some measured runs produced no metrics ($($short -join ', ')); the reported median uses fewer than $Reps samples, so treat the delta with extra caution. See the uploaded ``perf-logs`` artifact."
+                $notes += "Some measured runs produced no metrics ($($short -join ', ')); the reported median uses fewer than $Reps samples, so treat the delta with extra caution. See the uploaded ``perf-*`` artifact."
                 $exit = 1
             }
         }
+        # The other legs are best-effort (a failure omits only their table), but a requested
+        # table must never vanish silently, least of all in a /perf shard that exists to run it.
+        $missingLegs = @()
+        if ($RequestedLegs.Micro -and ($null -eq $micro -or @($micro).Count -eq 0) -and -not $microOmitReason) {
+            # A failed micro build turns the leg off before it runs; give the section its
+            # visible "omitted" callout instead of letting it disappear.
+            $microOmitReason = 'the PerfBench.ControlModel build failed on one or both sides (see the build log in the uploaded artifact)'
+        }
+        if ($RequestedLegs.SkipFloor -and ($null -eq $mainFloor -or $null -eq $prFloor)) { $missingLegs += 'skip-floor' }
+        if ($RequestedLegs.KeyedList -and ($null -eq $mainKeyed -or $null -eq $prKeyed)) { $missingLegs += 'keyed-list' }
+        if ($RequestedLegs.Flex -and ($null -eq $mainFlex -or $null -eq $prFlex)) { $missingLegs += 'flex' }
+        if ($RequestedLegs.DataGrid -and ($null -eq $mainDataGrid -or $null -eq $prDataGrid)) { $missingLegs += 'datagrid' }
+        if ($RequestedLegs.RowMemo -and $null -eq $rowMemo) { $missingLegs += 'row-memo' }
+        if ($RequestedLegs.CrossFramework -and $null -eq $winui3) { $missingLegs += 'vanilla WinUI3 (cross-framework)' }
+        if ($missingLegs.Count) {
+            $notes += "Requested leg(s) produced no result this run, so their tables are missing: $($missingLegs -join ', '). See the workflow run log and the uploaded ``perf-*`` artifact."
+        }
+        $note = if ($notes.Count) { $notes -join ' ' } else { $null }
 
         $ctx = @{
             Percent = $Percent; Duration = $Duration; Reps = $Reps; Warmup = $Warmup
@@ -1399,13 +1466,16 @@ try {
             Runner = $runner.Runner; Cpu = $runner.Cpu; Cores = $runner.Cores; MemoryGB = $runner.MemoryGB
             RunUrl = $RunUrl; Timestamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); Note = $note
         }
-        $comment = Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -Micro $micro -MicroOmitReason $microOmitReason -MainFloor $mainFloor -PrFloor $prFloor -MainKeyed $mainKeyed -PrKeyed $prKeyed -MainFlex $mainFlex -PrFlex $prFlex -MainDataGrid $mainDataGrid -PrDataGrid $prDataGrid -RowMemo $rowMemo -Context $ctx
+        $comment = Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -Micro $micro -MicroOmitReason $microOmitReason -MainFloor $mainFloor -PrFloor $prFloor -MainKeyed $mainKeyed -PrKeyed $prKeyed -MainFlex $mainFlex -PrFlex $prFlex -MainDataGrid $mainDataGrid -PrDataGrid $prDataGrid -RowMemo $rowMemo -Context $ctx -IncludeCrossFramework $RequestedLegs.CrossFramework
         $commentPath = Join-Path $OutDir 'comment.md'
         Set-Content -LiteralPath $commentPath -Value $comment -Encoding UTF8
         Write-Log "comment.md written -> $commentPath" 'Green'
 
-        $result = [pscustomobject]@{ buildMode = $BuildMode; main = $main; pr = $pr; winui3 = $winui3; mainFloor = $mainFloor; prFloor = $prFloor; mainKeyed = $mainKeyed; prKeyed = $prKeyed; mainFlex = $mainFlex; prFlex = $prFlex; mainDataGrid = $mainDataGrid; prDataGrid = $prDataGrid; rowMemo = $rowMemo; rust = $rust; micro = $micro; runner = $runner; context = $ctx }
-        $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $OutDir 'result.json') -Encoding UTF8
+        # result.json is also the /perf shard hand-off: Format-PerfMergedComment rebuilds the
+        # comment from these fields, so every Format-PerfComment input must be in here.
+        $legsRun = @($RequestedLegs.Keys | Where-Object { $RequestedLegs[$_] })
+        $result = [pscustomobject]@{ buildMode = $BuildMode; legs = $legsRun; main = $main; pr = $pr; winui3 = $winui3; mainFloor = $mainFloor; prFloor = $prFloor; mainKeyed = $mainKeyed; prKeyed = $prKeyed; mainFlex = $mainFlex; prFlex = $prFlex; mainDataGrid = $mainDataGrid; prDataGrid = $prDataGrid; rowMemo = $rowMemo; rust = $rust; micro = $micro; microOmitReason = $microOmitReason; runner = $runner; context = $ctx }
+        $result | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutDir 'result.json') -Encoding UTF8
 
         Write-Host "`n----- comment.md -----" -ForegroundColor DarkGray
         Write-Host $comment
