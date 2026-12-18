@@ -272,10 +272,12 @@ Conventions for contributors:
 
 ### Changed
 
-- **Fewer allocations when updating mounted controls (spec 047 §3).** Controls
-  carrying `ReactorState` now keep their managed WinRT wrapper until unmount,
-  detach or pool return. Reusing these wrappers cut managed allocations per
-  render by about 28% in the StocksGrid stress benchmark at 50% updates.
+- **Fewer allocations when updating mounted controls (spec 047 §3).** The
+  reconciler caches managed WinRT wrappers for controls carrying `ReactorState`
+  until unmount, detach, pool return or disposal. Removing a native control
+  directly, bypassing Reactor's unmount, can keep its wrapper alive until host
+  disposal. Reusing wrappers cut managed allocations per render by about 28%
+  in the StocksGrid stress benchmark at 50% updates.
 
 - **Button-family `Content` follows the element-slot rules (spec 058, issue #1801).** On
   `Button`, `HyperlinkButton`, `RepeatButton`, `ToggleButton`, `ThreeStateToggleButton`,

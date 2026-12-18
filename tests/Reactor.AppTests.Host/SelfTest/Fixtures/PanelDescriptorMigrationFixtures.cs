@@ -38,9 +38,8 @@ internal static class PanelDescriptorMigrationFixtures
     [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static void ReleaseSurvivorWrappers(IEnumerable<Reconciler.ReactorState?> states)
     {
-        foreach (var state in states)
-            if (state?.Wrapper is { } control)
-                Harness.ReleaseWrapperForCollection(control);
+        foreach (var control in states.Select(static state => state?.Wrapper).OfType<FrameworkElement>())
+            Harness.ReleaseWrapperForCollection(control);
     }
 
     private sealed class CleanupChild : Component

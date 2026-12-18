@@ -340,12 +340,11 @@ public sealed partial class Reconciler
                 // unmount read the tag, so it keeps it. Registration is by exact type, so a
                 // derived element type is another type here too.
                 if (state.Element is { } owner && owner.GetType() != typeof(TElement)) return;
-                state.Wrapper ??= fe;
                 state.Element = element;
                 return;
             }
             if (HasUnmount || NeedsTag(element))
-                fe.SetValue(ReactorAttached.StateProperty, new ReactorState(fe) { Element = element });
+                fe.SetValue(ReactorAttached.StateProperty, new ReactorState { Element = element });
         }
     }
 }

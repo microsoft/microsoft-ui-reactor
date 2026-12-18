@@ -1681,7 +1681,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
         if (_disposed) return;
         _disposed = true;
         // Retire modal UI before user cleanup can throw or pump the dispatcher.
-        _reconciler.RetireContentDialogs();
+        _reconciler.BeginDisposal();
 
         ThemeResourceListeners.Unregister(this);
         Core.Diagnostics.ReactorHostRegistry.Unregister(this);
@@ -1752,7 +1752,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
 
             // Always dispose the reconciler (it runs every child cleanup), even when a root
             // cleanup already holds the propagation; only then keep the first propagation.
-            var reconcilerPropagation = _reconciler.DisposeCollectingPropagation(_currentControl);
+            var reconcilerPropagation = _reconciler.DisposeCollectingPropagation();
             pendingPropagation ??= reconcilerPropagation;
         }
         _rootDiagnostics.Reset();

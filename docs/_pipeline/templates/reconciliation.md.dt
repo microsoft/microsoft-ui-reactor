@@ -265,9 +265,12 @@ identity would give each wrapper its own state and double-subscribe the
 native event. The attached DP lives on the native object, so every
 wrapper observes the same `ReactorState`.
 
-`ReactorState.Wrapper` caches the managed projection so CsWinRT can reuse it
-when reading a `UIElementCollection`. Unmount, detach and pool return release
-the cache; the native attached state, not wrapper identity, remains authoritative.
+The reconciler caches managed projections by `ReactorState` so CsWinRT can
+reuse them when reading a `UIElementCollection`. Unmount, detach and pool
+return release individual entries; disposal drops the entire cache. Removing
+a control directly from a native collection bypasses unmount and can keep its
+wrapper alive until host disposal. Native attached state, not wrapper identity,
+remains authoritative.
 
 `ReactorState` also carries the per-element `ModifierEventHandlerState`
 (the routed-input family — `.OnPointerPressed` and friends — allocated

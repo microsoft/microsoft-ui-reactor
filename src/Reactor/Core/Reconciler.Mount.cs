@@ -320,6 +320,7 @@ public sealed partial class Reconciler
         }
 
         NoteMountCompleted(boundaryRootsStart, control);
+        RetainWrapper(control);
         if (visualLaneRental is not null) ElementPool.SyncOpacityWhenLoaded(visualLaneRental);
         if (control is not null && _modifierMountParent is not null
             && ReferenceEquals(prevReconcilingElement, _modifierMountParent))

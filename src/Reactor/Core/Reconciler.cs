@@ -2180,9 +2180,10 @@ public sealed partial class Reconciler : IDisposable
     internal HashSet<V1Protocol.OverlayLifecycle.ContentDialogLifetime>? ContentDialogLifetimes;
     internal bool IsDisposingContentDialogs { get; private set; }
 
-    internal void RetireContentDialogs()
+    internal void BeginDisposal()
     {
         if (IsDisposingContentDialogs) return;
+        _wrappers = null;
         IsDisposingContentDialogs = true;
         if (ContentDialogLifetimes is not { Count: > 0 } lifetimes) return;
         foreach (var lifetime in lifetimes.ToArray())
@@ -2205,18 +2206,17 @@ public sealed partial class Reconciler : IDisposable
     /// reconciler's cleanups share one "only the first propagation is rethrown" decision,
     /// and the host finishes its own teardown before rethrowing.
     /// </summary>
-    internal global::System.Runtime.ExceptionServices.ExceptionDispatchInfo? DisposeCollectingPropagation(UIElement? mountedRoot = null)
+    internal global::System.Runtime.ExceptionServices.ExceptionDispatchInfo? DisposeCollectingPropagation()
     {
         _pendingRender = null;
         _activeResize = null;
-        RetireContentDialogs();
+        BeginDisposal();
         // Hosts dispose through here rather than Dispose(); a disposed reconciler's nodes are dead.
         _disposedForDiagnostics = true;
         // Issue #1291: with a RenderErrorHandler configured, every effect cleanup runs and
         // each failure is reported (Source = Cleanup). With no handler the first throwing
         // cleanup escapes as before.
         // The tree is dropped without unmounting it; its ComponentRendered ids must stop resolving.
-        ReleaseMountedWrappers(mountedRoot);
         ForgetComponentDiagnostics();
         global::System.Runtime.ExceptionServices.ExceptionDispatchInfo? pendingPropagation = null;
         // Resolved per failure (a cleanup may change the handler), not once per batch.

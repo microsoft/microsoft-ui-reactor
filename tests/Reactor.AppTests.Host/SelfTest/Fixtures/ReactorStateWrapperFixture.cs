@@ -44,22 +44,62 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         return new(state);
     }
 
+    private readonly record struct Probe(GCHandle Wrapper, Reconciler.ReactorState State, IDisposable Owner);
+
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static (GCHandle Wrapper, Reconciler.ReactorState State) DisposeHost(Harness harness)
+    private Probe DisposeAndMark(string name, IDisposable owner, FrameworkElement leaf)
+    {
+        var state = Reconciler.GetOrCreateReactorState(leaf);
+        H.Check($"StateWrapper_{name}_Retained", ReferenceEquals(state.Wrapper, leaf));
+        owner.Dispose();
+        H.Check($"StateWrapper_{name}_Released", state.Wrapper is null);
+        // A raw weak handle observes the original projection rather than a
+        // replacement resolved by WinRT through its native weak reference.
+        return new(GCHandle.Alloc(leaf, GCHandleType.Weak), state, owner);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Probe DisposeHost()
     {
         var target = new WinUI.Border();
-        using var host = new ReactorHost(harness.Window) { ContentTarget = target };
+        using var host = new ReactorHost(H.Window) { ContentTarget = target };
         host.Mount(static _ => VStack(Border(TextBlock("leaf").WithKey("leaf")).WithKey("parent")));
         var parent = (WinUI.Border)((WinUI.StackPanel)host.CurrentControl!).Children[0];
-        var leaf = (WinUI.TextBlock)parent.Child;
-        var state = Reconciler.GetOrCreateReactorState(leaf);
-        harness.Check("StateWrapper_HostRetainedBeforeDispose", ReferenceEquals(state.Wrapper, leaf));
-        host.Dispose();
-        harness.Check("StateWrapper_HostReleasedDescendant", state.Wrapper is null);
+        var probe = DisposeAndMark("Host", host, (WinUI.TextBlock)parent.Child);
         target.Child = null;
-        // A raw weak handle observes the original projection, not a replacement
-        // resolved by WinRT through its native weak reference.
-        return (GCHandle.Alloc(leaf, GCHandleType.Weak), state);
+        return probe;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Probe DisposeStandalone(string name, Element element, Func<UIElement, FrameworkElement> select)
+    {
+        using var reconciler = new Reconciler();
+        var root = reconciler.Mount(element, static () => { })!;
+        return DisposeAndMark(name, reconciler, select(root));
+    }
+
+    private async Task CheckDialogAsync()
+    {
+        using var reconciler = new Reconciler();
+        WinUI.ContentDialog? dialog = null;
+        var closed = ContentDialog("Wrapper lifetime", TextBlock("body").WithKey("body"), "OK")
+            .Set(native => dialog = native);
+        var anchor = (FrameworkElement)reconciler.Mount(closed, static () => { })!;
+        H.SetContent(anchor);
+        try
+        {
+            H.Check("StateWrapper_DialogLoaded", await Harness.WaitFor(() => anchor.IsLoaded));
+            reconciler.Reconcile(closed, closed with { IsOpen = true }, anchor, static () => { });
+            var probe = DisposeAndMark("Dialog", reconciler, (FrameworkElement)dialog!.Content);
+            H.Check("StateWrapper_DialogRetired", dialog.Content is null);
+            await CheckDisposedAsync("Dialog", probe);
+        }
+        finally
+        {
+            dialog?.Hide();
+            await ContentDialogProbe.WaitForNoneOpen(H);
+            H.SetContent(null);
+        }
     }
 
     private static async Task CollectAsync(Func<bool>? collected = null, bool youngOnly = false)
@@ -78,30 +118,42 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         }
     }
 
-    public override async Task RunAsync()
+    private async Task CheckDisposedAsync(string name, Probe probe)
     {
-        var (disposed, disposedState) = DisposeHost(H);
         try
         {
-            await CollectAsync(() => disposed.Target is null, youngOnly: true);
-            H.Check("StateWrapper_DisposedCollectedWithoutFullGC", disposed.Target is null);
-            // Keep the state observable: collection of the whole native cycle must
-            // not pass this check if disposal forgot to drop its managed wrapper.
-            GC.KeepAlive(disposedState);
+            await CollectAsync(() => probe.Wrapper.Target is null, youngOnly: true);
+            H.Check($"StateWrapper_{name}_CollectedWithoutFullGC", probe.Wrapper.Target is null);
+            GC.KeepAlive(probe.State);
+            GC.KeepAlive(probe.Owner);
         }
-        finally { disposed.Free(); }
+        finally { probe.Wrapper.Free(); }
+    }
 
-        using var reconciler = new Reconciler();
+    public override async Task RunAsync()
+    {
+        await CheckDisposedAsync("Host", DisposeHost());
+        await CheckDisposedAsync("Direct", DisposeStandalone("Direct",
+            TextBlock("leaf").WithKey("leaf"), static root => (FrameworkElement)root));
+        await CheckDisposedAsync("PaneHeader", DisposeStandalone("PaneHeader",
+            NavigationView([NavItem("Home")]) with { PaneHeader = TextBlock("header").WithKey("header") },
+            static root => (FrameworkElement)((WinUI.NavigationView)root).PaneHeader));
+        await CheckDisposedAsync("Flyout", DisposeStandalone("Flyout",
+            Flyout(Button("target"), TextBlock("body").WithKey("body")),
+            static root => (FrameworkElement)((WinUI.Flyout)((WinUI.Button)root).Flyout).Content));
+        await CheckDialogAsync();
+
+        using var externalOwner = new Reconciler();
         static Element Tree(string text) => VStack(Border(TextBlock(text).WithKey("child")).WithKey("parent"));
         var initial = Tree("initial");
-        var panel = (WinUI.StackPanel)reconciler.Mount(initial, static () => { })!;
+        var panel = (WinUI.StackPanel)externalOwner.Mount(initial, static () => { })!;
         var seen = new ConditionalWeakTable<FrameworkElement, object>();
         var detached = Mark(panel, seen);
         await CollectAsync();
         H.Check("StateWrapper_UntrackedCollected", !seen.TryGetValue((FrameworkElement)panel.Children[1], out _));
         panel.Children.RemoveAt(1);
         var updated = Tree("updated");
-        reconciler.Update(initial, updated, panel, static () => { });
+        externalOwner.Update(initial, updated, panel, static () => { });
         await CollectAsync();
         H.Check("StateWrapper_RetainedAcrossUpdate", Seen(panel, seen));
 
@@ -110,18 +162,20 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         panel.Children.Insert(0, external);
         using var second = new Reconciler();
         var unmounted = Unmount(second, initial);
-        await CollectAsync(() => !detached.Parent.TryGetTarget(out _) && !detached.Child.TryGetTarget(out _)
-            && !unmounted.TryGetTarget(out _));
-        H.Check("StateWrapper_ExternalRemovalCollectible",
-            !detached.Parent.TryGetTarget(out _) && !detached.Child.TryGetTarget(out _));
+        await CollectAsync(() => !unmounted.TryGetTarget(out _));
         H.Check("StateWrapper_UnmountedTreeCollectible", !unmounted.TryGetTarget(out _));
-        reconciler.Update(updated, Tree("new"), panel, static () => { });
+        externalOwner.Update(updated, Tree("new"), panel, static () => { });
         H.Check("StateWrapper_LiveReplacement", external.Child is WinUI.TextBlock { Text: "new" });
         var live = Reconciler.GetOrCreateReactorState(external);
         H.Check("StateWrapper_Attached", ReferenceEquals(live.Wrapper, external));
-        reconciler.UnmountChild(panel);
+        externalOwner.UnmountChild(panel);
         H.Check("StateWrapper_UnmountDropsWrapper", live.Wrapper is null);
+        externalOwner.Dispose();
+        await CollectAsync(() => !detached.Parent.TryGetTarget(out _) && !detached.Child.TryGetTarget(out _));
+        H.Check("StateWrapper_ExternalRemovalCollectibleAfterDispose",
+            !detached.Parent.TryGetTarget(out _) && !detached.Child.TryGetTarget(out _));
 
+        using var reconciler = new Reconciler();
         var single = Cells(TextBlock("pooled").Grid(row: 0));
         var owner = (WinUI.Grid)reconciler.Mount(single, static () => { })!;
         var pooled = (WinUI.TextBlock)owner.Children[0];
@@ -132,11 +186,13 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         var plain = reconciler.RentControl<WinUI.TextBlock>();
         H.Check("StateWrapper_SameRenter", ReferenceEquals(pooled, plain));
         H.Check("StateWrapper_RentDropsWrapper", state.Wrapper is null);
-        Reconciler.SetElementTag(plain, TextBlock("new owner"));
-        H.Check("StateWrapper_Retag", ReferenceEquals(state.Wrapper, plain));
-        Reconciler.DetachReactorState(plain);
-        H.Check("StateWrapper_Detach", state.Wrapper is null);
         reconciler.ReturnControl(plain);
+        var rerented = reconciler.Mount(TextBlock("new owner").WithKey("owner"), static () => { });
+        H.Check("StateWrapper_Retag", ReferenceEquals(rerented, plain) && ReferenceEquals(state.Wrapper, plain));
+        XamlInterop.Register(second);
+        second.Mount(XamlHost(() => plain), static () => { });
+        second.Dispose();
+        H.Check("StateWrapper_TransferredOwnerReleased", state.Wrapper is null);
         reconciler.UnmountChild(owner);
 
         var first = Cells(TextBlock("a").Grid(row: 0).WithKey("a"),

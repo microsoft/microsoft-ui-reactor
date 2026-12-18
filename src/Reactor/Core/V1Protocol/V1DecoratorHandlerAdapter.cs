@@ -100,7 +100,6 @@ internal sealed class V1DecoratorHandlerAdapter<TElement> : IV1HandlerEntry, IV1
     {
         if (PreservesTargetTag) return; // The flyout handler publishes only the active layer.
         var state = Reconciler.GetOrCreateReactorState(control);
-        state.Wrapper ??= control;
         state.Element = element;
         if (state.ActiveFlyoutUpdates == 0) state.DecoratorElement = null;
     }
