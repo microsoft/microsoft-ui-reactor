@@ -472,6 +472,81 @@ public class PerfDiffSkipPathTests
         Assert.True(allocated < 2_000, $"single-entry AttachedEqual allocated {allocated} bytes over 10k calls (expected ~0)");
     }
 
+    [Fact]
+    public void AttachedEqual_PlainDictionary_MatchesSemantics_AndDoesNotAllocate()
+    {
+        // An element initializer (`Attached = new Dictionary<Type, object> { … }`, the StocksGrid
+        // cell shape) stores a plain Dictionary, not the single-slot one. Enumerating it through
+        // IReadOnlyDictionary boxed its struct enumerator on every diff.
+        var grid23 = new GridAttached(2, 3, 1, 1);
+        var a = new Dictionary<Type, object> { [typeof(GridAttached)] = grid23, [typeof(WrapGridAttached)] = new WrapGridAttached(2) };
+        var b = new Dictionary<Type, object> { [typeof(GridAttached)] = new GridAttached(2, 3, 1, 1), [typeof(WrapGridAttached)] = new WrapGridAttached(2) };
+        var otherValue = new Dictionary<Type, object> { [typeof(GridAttached)] = new GridAttached(4, 5, 1, 1), [typeof(WrapGridAttached)] = new WrapGridAttached(2) };
+        var otherKey = new Dictionary<Type, object> { [typeof(GridAttached)] = grid23, [typeof(DragAttached)] = new DragAttached(false) };
+
+        Assert.True(Element.AttachedEqual(a, b));
+        Assert.False(Element.AttachedEqual(a, otherValue));
+        Assert.False(Element.AttachedEqual(a, otherKey));
+        Assert.False(Element.AttachedEqual(otherKey, a));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var acc = true;
+        for (int i = 0; i < 10_000; i++) acc &= Element.AttachedEqual(a, b);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(acc);
+        Assert.True(allocated < 2_000, $"plain-Dictionary AttachedEqual allocated {allocated} bytes over 10k calls (expected ~0)");
+    }
+
+    private sealed class CountingAttached
+    {
+        public static int EqualsCalls;
+        public override bool Equals(object? obj) { EqualsCalls++; return obj is CountingAttached; }
+        public override int GetHashCode() => 0;
+    }
+
+    [Fact]
+    public void ShallowEquals_ChangedOwnProperty_DeclinesBeforeComparingExtras()
+    {
+        // A re-rendered cell whose text changed must decline without walking its attached
+        // values (or modifier buckets): ChildReconciler and Reconciler.Update both run
+        // ShallowEquals for every changed element.
+        static TextBlockElement Cell(string text)
+            => new(text) { Attached = new Dictionary<Type, object> { [typeof(CountingAttached)] = new CountingAttached() } };
+
+        CountingAttached.EqualsCalls = 0;
+        Assert.False(Element.ShallowEquals(Cell("1.00"), Cell("1.01")));
+        Assert.Equal(0, CountingAttached.EqualsCalls);
+
+        // Equal own properties still compare the attached values.
+        Assert.True(Element.ShallowEquals(Cell("1.00"), Cell("1.00")));
+        Assert.True(CountingAttached.EqualsCalls > 0);
+    }
+
+    [Fact]
+    public void UpdateHelpers_WithNoSuchModifier_DoNotAllocate()
+    {
+        // Gesture, drag-and-drop and reference-edge wiring run for every updated element. Their
+        // trampolines and recompute closures capture locals, so the closure object used to be
+        // allocated on entry even when neither render declares the modifier. With none declared
+        // they return before touching the control, so null stands in for it.
+        var oldM = new ElementModifiers();
+        var m = new ElementModifiers();
+        void Run()
+        {
+            GestureDispatch.ApplyGestureHandlers(null!, oldM, m);
+            DragDropDispatch.ApplyDragDropHandlers(null!, oldM, m);
+            ReferenceEdgeWiring.ApplyModifierReferenceEdges(null!, oldM, m);
+        }
+        Run(); // JIT + cache the static lambdas
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1_000; i++) Run();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(allocated < 1_000, $"modifier-free update helpers allocated {allocated} bytes over 1k calls (expected ~0)");
+    }
+
     // ════════════════════════════════════════════════════════════════
     //  Dsl micro-opts — behaviour preserved (#170 / #171 / #172 / #173)
     // ════════════════════════════════════════════════════════════════
