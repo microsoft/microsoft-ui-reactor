@@ -2,6 +2,7 @@ using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
+using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Reactor.AppTests.Host.SelfTest;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,8 +15,8 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 /// <c>Grid.Row</c> and friends) used to run for every child after every Update, reading each
 /// control back with a COM <c>GetAt</c>, which made a large grid that changes a few cells pay for
 /// all of them. A hook declared <c>PerChildAttachedReadsAttachedOnly</c> now reruns only for
-/// children whose attached hints changed, as long as the pass kept every control in place and ran
-/// no setters; any other pass, and any hook that does not opt in, still walks every child.
+/// children whose attached hints changed or whose own setters ran, as long as the pass kept every
+/// control in place; any other pass, and any hook that does not opt in, still walks every child.
 /// </summary>
 internal static class PanelAttachedPostPassFixtures
 {
@@ -68,9 +69,9 @@ internal static class PanelAttachedPostPassFixtures
     private static string Calls() => $"calls=[{string.Join(",", HookCalls)}]";
 
     /// <summary>
-    /// An opted-in hook reruns only for a child whose attached hints changed. A content-only
-    /// change, and an unchanged child, need nothing. An insert, or a pass that runs a child's
-    /// setters, walks every child.
+    /// An opted-in hook reruns only for a child whose attached hints changed or whose own setters
+    /// ran. A content-only change, and an unchanged child, need nothing; an Empty() slot in the children
+    /// keeps old and new paired. An insert, or a hot-reload pass, walks every child.
     /// </summary>
     internal sealed class ReadsAttachedOnlyRevisitsChangedHints(Harness h) : SelfTestFixtureBase(h)
     {
@@ -89,6 +90,9 @@ internal static class PanelAttachedPostPassFixtures
                 var items = new List<Element>();
                 for (int i = 0; i < 6; i++)
                 {
+                    // A hand-built children array may keep an Empty() slot; old and new must still pair up.
+                    if (i == 1)
+                        items.Add(Empty());
                     Element cell = i switch
                     {
                         2 => TextBlock($"pp-c2:{text}").Grid(row: 2),
@@ -123,9 +127,16 @@ internal static class PanelAttachedPostPassFixtures
                 HookCalls.Count == 1 && HookCalls[0] == "pp-c3", Calls());
 
             HookCalls.Clear();
+            HotReloadService.UpdateApplication(null);
+            host.RequestRender(force: true);
+            await Harness.Render();
+            H.Check("PanelPostPass_HotReloadWalksEveryChild", HookCalls.Count == 6, Calls());
+
+            HookCalls.Clear();
             H.ClickButton("pp-setter+");
             await Harness.Render();
-            H.Check("PanelPostPass_SetterPassWalksEveryChild", HookCalls.Count == 6, Calls());
+            H.Check("PanelPostPass_ChildWithSettersRevisited",
+                HookCalls.Count == 1 && HookCalls[0] == "pp-c4", Calls());
 
             HookCalls.Clear();
             H.ClickButton("pp-extra+");

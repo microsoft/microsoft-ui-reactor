@@ -272,16 +272,16 @@ Conventions for contributors:
 
 ### Changed
 
-- **Grid, Canvas, VariableSizedWrapGrid and FlexPanel no longer rewrite every child's attached
-  props on each update (spec 047 §14).** The panel post-pass used to read every child back from
-  the panel and rewrite its `Grid.Row`/`Column`, `Canvas.Left`/`Top` or flex props after each
-  update, which made a large grid that changes a few cells pay for all of them (about a fifth of
-  the reconcile time on the 4,900-cell StocksGrid stress harness). When a pass keeps every control
-  in place and runs no `.Set(...)` setters, only children whose attached hints changed are
-  rewritten now. Third-party `Panel<>` strategies opt in with the new
-  `Panel<>.PerChildAttachedReadsAttachedOnly`; without it, their `PerChildAttached` hook still
+- **Grid, Canvas and VariableSizedWrapGrid no longer rewrite every child's attached props on each
+  update (spec 047 §14).** The panel post-pass used to read every child back from the panel and
+  rewrite its `Grid.Row`/`Column` or `Canvas.Left`/`Top` after each update, which made a large grid
+  that changes a few cells pay for all of them (about a fifth of the reconcile time on the
+  4,900-cell StocksGrid stress harness). When a pass keeps every control in place, only children
+  whose attached hints changed, or whose own `.Set(...)` setters ran, are rewritten now. Third-party
+  `Panel<>` strategies opt in with the new `Panel<>.PerChildAttachedReadsAttachedOnly` (or
+  `[WrapPanelChildren(ReadsAttachedOnly = true)]`); without it, their `PerChildAttached` hook still
   runs for every child. A write to one of those attached DPs from a ref or effect is no longer
-  re-asserted on every render, only when the child's hints change.
+  overwritten on every render, only when the hook next runs for that child.
 
 - **Button-family `Content` follows the element-slot rules (spec 058, issue #1801).** On
   `Button`, `HyperlinkButton`, `RepeatButton`, `ToggleButton`, `ThreeStateToggleButton`,

@@ -486,16 +486,19 @@ public sealed record Panel<TElement, TControl>(
     public Action<TControl, UIElement, Element>? PerChildAttached { get; init; }
 
     /// <summary>Declares that <see cref="PerChildAttached"/> writes nothing but what it reads
-    /// from the child element's attached-prop hints (<c>Element.GetAttached&lt;T&gt;()</c>):
-    /// not the panel control's state, the child's position or siblings, other element props, or
-    /// outside state. The engine then reruns the hook on Update only for children whose control is
-    /// new or whose attached hints changed, rather than reading every child back from the panel
-    /// and rewriting it, which is what makes a large grid that changes a few cells cheap to
-    /// reconcile. A pass that inserts, removes, moves or replaces a child, runs any child's
-    /// <c>.Set(...)</c> setters, or is a hot-reload pass still walks every child. A write to the
-    /// same attached DP from elsewhere (a ref or an effect) is not re-asserted until the child's
-    /// hints change. Defaults to <c>false</c>, which keeps the full walk; the built-in Grid,
-    /// VariableSizedWrapGrid, Canvas and FlexPanel descriptors set it.</summary>
+    /// from the child element's attached-prop hints (<c>Element.Attached</c>): not the panel
+    /// control's state, the child's position or siblings, other element props, or outside state.
+    /// After an Update pass that kept every child's control in place, the engine then reruns the
+    /// hook only for children whose attached hints changed, or whose own <c>.Set(...)</c> setters
+    /// or OnUpdate callback ran, rather than reading every child back from the panel and rewriting
+    /// it: that is what makes a large grid that changes a few cells cheap to reconcile. A pass that
+    /// inserts, removes, moves or replaces a child, runs while an exit transition is in flight, or
+    /// is a hot-reload pass still walks every child, as does any strategy that also sets
+    /// <see cref="PerChildAttachedAfterAll"/>. So a write to one of the hook's DPs from elsewhere
+    /// (a ref or an effect) has no defined lifetime: it is overwritten the next time the hook runs
+    /// for that child. Defaults to <c>false</c>, which keeps the full walk; the built-in Grid,
+    /// VariableSizedWrapGrid and Canvas descriptors set it, and a <c>[WrapPanelChildren]</c>
+    /// wrapper sets it with <c>ReadsAttachedOnly = true</c>.</summary>
     public bool PerChildAttachedReadsAttachedOnly { get; init; }
 
     /// <summary>Optional two-pass callback fired once after every child has

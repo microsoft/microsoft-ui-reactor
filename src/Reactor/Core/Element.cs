@@ -4452,7 +4452,7 @@ public partial record RichEditBoxElement(
 // sentinel-guarded props (MaximumRowsOrColumns ≥ 0, ItemWidth/ItemHeight non-NaN, [WrapManual])
 // live in PanelAttachedHooks.cs. Replaces the hand-written WrapGridDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.VariableSizedWrapGrid))]
-[global::Microsoft.UI.Reactor.Wrappers.WrapPanelChildren(PerChild = "ApplyWrapGridAttached")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapPanelChildren(PerChild = "ApplyWrapGridAttached", ReadsAttachedOnly = true)]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("MaximumRowsOrColumns")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("ItemWidth")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("ItemHeight")]
@@ -4494,7 +4494,7 @@ public partial record StackElement(
 // per-child Grid.SetRow/SetColumn strategy ([WrapPanelChildren]) and the Definition rebuild
 // ([WrapManual]) live in PanelAttachedHooks.cs. Replaces the hand-written GridDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.Grid))]
-[global::Microsoft.UI.Reactor.Wrappers.WrapPanelChildren(PerChild = "ApplyGridAttached")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapPanelChildren(PerChild = "ApplyGridAttached", ReadsAttachedOnly = true)]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Definition")]
 public partial record GridElement(
 GridDefinition Definition,
@@ -4510,6 +4510,8 @@ Element[] Children
 // props use [WrapPanelChildren] (the capability built in P5.19). FlexPadding (non-nullable Thickness)
 // is [WrapManual]. Replaces FlexPanelDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(Layout.FlexPanel))]
+// Not ReadsAttachedOnly: the docking splitter writes FlexPanel.Grow on its panes during a drag and
+// relies on the next render rewriting every child's flex props to restore them on abort.
 [global::Microsoft.UI.Reactor.Wrappers.WrapPanelChildren(PerChild = "ApplyFlexChildAttached")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("FlexPadding")]
 public partial record FlexElement(Element[] Children) : Element
@@ -4526,7 +4528,7 @@ public partial record FlexElement(Element[] Children) : Element
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<FlexElement, Layout.FlexPanel> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<FlexElement, Layout.FlexPanel> d)
-        => d.PerChildAttachedReadsAttachedOnly().OneWay(
+        => d.OneWay(
             get: static e => e.FlexPadding,
             set: static (c, v) => c.FlexPadding = v);
 

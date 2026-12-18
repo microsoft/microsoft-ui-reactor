@@ -379,17 +379,15 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
                 var newChildren = newList as Element[] ?? global::System.Linq.Enumerable.ToArray(newList);
                 var oldChildren = oldList as Element[] ?? global::System.Linq.Enumerable.ToArray(oldList);
 
-                int setterRunsBefore = Reconciler.SetterRuns;
                 bool keptInPlace = reconciler.ReconcilePanelChildrenInto(oldChildren, newChildren, collection, requestRerender, control);
 
                 var attached = panel.PerChildAttached;
                 var afterAll = panel.PerChildAttachedAfterAll;
                 // A hook that reads only the child's attached hints has nothing to redo for a
                 // child that kept its control and its hints: rerun it for the rest only, without
-                // reading every child back from the panel.
+                // reading every child back from the panel. (After-all hooks need every pair.)
                 if (attached is not null && afterAll is null && panel.PerChildAttachedReadsAttachedOnly
                     && keptInPlace
-                    && Reconciler.SetterRuns == setterRunsBefore
                     && !reconciler.HasExitingControls
                     && !reconciler.ForceFullRenderActive
                     && ApplyChangedAttached(attached, control, collection, oldChildren, newChildren))
@@ -465,9 +463,9 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
     /// The Update post-pass for a <see cref="Panel{TElement,TControl}.PerChildAttachedReadsAttachedOnly"/>
     /// hook after a pass that kept every control in place: each filtered child sits at its index
     /// and carries the attached props its old element's hints produced, so only a child whose
-    /// hints changed is read back and rewritten. Returns false, having run nothing, when the old
-    /// and new children or the collection do not line up one to one; the caller then walks
-    /// every child.
+    /// hints changed, or whose update ran its own setters, is read back and rewritten. Returns
+    /// false, having run nothing, when the old and new children or the collection do not line up
+    /// one to one; the caller then walks every child.
     /// </summary>
     private static bool ApplyChangedAttached(
         Action<TControl, UIElement, Element> attached, TControl control,
@@ -484,7 +482,12 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
             if (newEl is null or EmptyElement) continue;
             Element oldEl;
             do { oldEl = oldChildren[oi++]; } while (oldEl is null or EmptyElement);
-            if (!ReferenceEquals(oldEl, newEl) && !Element.AttachedEqual(oldEl.Attached, newEl.Attached))
+            // A child whose update ran its own setters or OnUpdate callback may have written the DPs
+            // the hook owns, so it is rewritten as the full walk would.
+            if (!ReferenceEquals(oldEl, newEl)
+                && (!Element.AttachedEqual(oldEl.Attached, newEl.Attached)
+                    || Reconciler.HasSetters(newEl)
+                    || newEl.Modifiers?.OnUpdateAction is not null))
                 attached(control, collection[live], newEl);
             live++;
         }

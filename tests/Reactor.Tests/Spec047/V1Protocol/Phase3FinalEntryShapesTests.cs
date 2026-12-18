@@ -84,6 +84,20 @@ public class Phase3FinalEntryShapesTests
             GetChildren:   el => Array.Empty<Element>(),
             GetCollection: c => null!);
         Assert.Null(strategy.PerChildAttached);
+        Assert.False(strategy.PerChildAttachedReadsAttachedOnly);
+    }
+
+    // The built-in hooks that read only the child's attached hints skip unchanged children on
+    // Update; FlexPanel keeps the full walk (the docking splitter writes Grow directly and relies
+    // on the next render to restore it) and RelativePanel's two-pass hook needs every pair.
+    [Fact]
+    public void BuiltInPanels_DeclareWhichHooksReadAttachedOnly()
+    {
+        Assert.True(Assert.IsType<Panel<GridElement, WinUI.Grid>>(GridElement.Descriptor.Children).PerChildAttachedReadsAttachedOnly);
+        Assert.True(Assert.IsType<Panel<WrapGridElement, WinUI.VariableSizedWrapGrid>>(WrapGridElement.Descriptor.Children).PerChildAttachedReadsAttachedOnly);
+        Assert.True(global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.CanvasChildrenStrategy.Strategy.PerChildAttachedReadsAttachedOnly);
+        Assert.False(Assert.IsType<Panel<FlexElement, Microsoft.UI.Reactor.Layout.FlexPanel>>(FlexElement.Descriptor.Children).PerChildAttachedReadsAttachedOnly);
+        Assert.False(Assert.IsType<Panel<RelativePanelElement, WinUI.RelativePanel>>(RelativePanelElement.Descriptor.Children).PerChildAttachedReadsAttachedOnly);
     }
 
     [Fact]
