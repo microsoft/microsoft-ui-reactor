@@ -34,6 +34,15 @@ internal static class PanelDescriptorMigrationFixtures
     // path of least resistance (mirrors ElementFactoryRecyclingFixtures).
     private static int s_cleanupCount;
 
+    // Keep the last survivor's wrapper out of the async fixture's state machine.
+    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void ReleaseSurvivorWrappers(IEnumerable<Reconciler.ReactorState?> states)
+    {
+        foreach (var state in states)
+            if (state?.Wrapper is { } control)
+                Harness.ReleaseWrapperForCollection(control);
+    }
+
     private sealed class CleanupChild : Component
     {
         public override Element Render()
@@ -79,6 +88,7 @@ internal static class PanelDescriptorMigrationFixtures
 
             // Native controls survive GC, but their unrooted C#/WinRT wrappers
             // need not. Compare attached native state, not managed wrapper hashes.
+            ReleaseSurvivorWrappers(before.Values);
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
@@ -306,6 +316,7 @@ internal static class PanelDescriptorMigrationFixtures
 
             // Exercise wrapper collection between observations; the native
             // control's attached state must still identify the same survivor.
+            ReleaseSurvivorWrappers(before.Values);
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();

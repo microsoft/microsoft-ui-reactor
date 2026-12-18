@@ -2205,7 +2205,7 @@ public sealed partial class Reconciler : IDisposable
     /// reconciler's cleanups share one "only the first propagation is rethrown" decision,
     /// and the host finishes its own teardown before rethrowing.
     /// </summary>
-    internal global::System.Runtime.ExceptionServices.ExceptionDispatchInfo? DisposeCollectingPropagation()
+    internal global::System.Runtime.ExceptionServices.ExceptionDispatchInfo? DisposeCollectingPropagation(UIElement? mountedRoot = null)
     {
         _pendingRender = null;
         _activeResize = null;
@@ -2216,6 +2216,7 @@ public sealed partial class Reconciler : IDisposable
         // each failure is reported (Source = Cleanup). With no handler the first throwing
         // cleanup escapes as before.
         // The tree is dropped without unmounting it; its ComponentRendered ids must stop resolving.
+        ReleaseMountedWrappers(mountedRoot);
         ForgetComponentDiagnostics();
         global::System.Runtime.ExceptionServices.ExceptionDispatchInfo? pendingPropagation = null;
         // Resolved per failure (a cleanup may change the handler), not once per batch.

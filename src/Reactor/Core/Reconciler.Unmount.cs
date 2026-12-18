@@ -423,6 +423,26 @@ public sealed partial class Reconciler
         finally { EndRegisteredUnmount(regState); }
     }
 
+    // Disposal drops a tree without unmounting it. Break the native → state → wrapper
+    // cycles now, without invoking user teardown or waiting for a full collection.
+    private void ReleaseMountedWrappers(UIElement? root)
+    {
+        if (root is null && _componentNodes.Count == 0) return;
+        var pending = new Stack<UIElement>(_componentNodes.Keys);
+        if (root is not null) pending.Push(root);
+        var seen = new HashSet<UIElement>(ReferenceEqualityComparer.Instance);
+        Action<UIElement> enqueue = pending.Push;
+        while (pending.TryPop(out var control))
+        {
+            if (!seen.Add(control)) continue;
+            if (control is FrameworkElement fe && TryGetReactorState(fe, out var state))
+                state.Wrapper = null;
+            // A nested host owns its own mounted tree.
+            if (control is not Hosting.ReactorHostControl)
+                ForEachReactorChildControl(control, enqueue);
+        }
+    }
+
     // Mounted content can exist before a control template attaches it to the
     // visual tree. Navigation must see those slots without forcing template/layout.
     internal void VisitMountedChildControls(UIElement control, Action<UIElement> visit)

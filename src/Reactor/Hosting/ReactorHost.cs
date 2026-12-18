@@ -1752,7 +1752,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
 
             // Always dispose the reconciler (it runs every child cleanup), even when a root
             // cleanup already holds the propagation; only then keep the first propagation.
-            var reconcilerPropagation = _reconciler.DisposeCollectingPropagation();
+            var reconcilerPropagation = _reconciler.DisposeCollectingPropagation(_currentControl);
             pendingPropagation ??= reconcilerPropagation;
         }
         _rootDiagnostics.Reset();

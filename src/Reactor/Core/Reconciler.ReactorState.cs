@@ -56,6 +56,8 @@ public sealed partial class Reconciler
         // A native collection does not keep managed projections alive. Retain the
         // wrapper on its own native control so CsWinRT can reuse it after a GC.
         // The attached state, never wrapper identity, remains authoritative.
+        // If app code removes a subtree behind Reactor's back, no unmount runs:
+        // the cycle can remain until the reference tracker runs at a gen-2 GC.
         internal FrameworkElement? Wrapper = control as FrameworkElement;
         public Element? Element;
         // Target controls keep their own element for event dispatch. Flyout decorators

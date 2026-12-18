@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Xaml;
 using static Microsoft.UI.Reactor.Factories;
 using WinUI = Microsoft.UI.Xaml.Controls;
@@ -42,16 +44,53 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         return new(state);
     }
 
-    private static async Task CollectAsync()
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (GCHandle Wrapper, Reconciler.ReactorState State) DisposeHost(Harness harness)
     {
-        GC.Collect();
-        await Harness.Render();
-        GC.Collect();
-        await Harness.Render();
+        var target = new WinUI.Border();
+        using var host = new ReactorHost(harness.Window) { ContentTarget = target };
+        host.Mount(static _ => VStack(Border(TextBlock("leaf").WithKey("leaf")).WithKey("parent")));
+        var parent = (WinUI.Border)((WinUI.StackPanel)host.CurrentControl!).Children[0];
+        var leaf = (WinUI.TextBlock)parent.Child;
+        var state = Reconciler.GetOrCreateReactorState(leaf);
+        harness.Check("StateWrapper_HostRetainedBeforeDispose", ReferenceEquals(state.Wrapper, leaf));
+        host.Dispose();
+        harness.Check("StateWrapper_HostReleasedDescendant", state.Wrapper is null);
+        target.Child = null;
+        // A raw weak handle observes the original projection, not a replacement
+        // resolved by WinRT through its native weak reference.
+        return (GCHandle.Alloc(leaf, GCHandleType.Weak), state);
+    }
+
+    private static async Task CollectAsync(Func<bool>? collected = null, bool youngOnly = false)
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            // Keep the dispatcher free for WinRT finalizers.
+            await Task.Run(() =>
+            {
+                GC.Collect(youngOnly ? 0 : GC.MaxGeneration);
+                GC.WaitForPendingFinalizers();
+                GC.Collect(youngOnly ? 1 : GC.MaxGeneration);
+            });
+            await Harness.Render();
+            if (collected is null || collected()) break;
+        }
     }
 
     public override async Task RunAsync()
     {
+        var (disposed, disposedState) = DisposeHost(H);
+        try
+        {
+            await CollectAsync(() => disposed.Target is null, youngOnly: true);
+            H.Check("StateWrapper_DisposedCollectedWithoutFullGC", disposed.Target is null);
+            // Keep the state observable: collection of the whole native cycle must
+            // not pass this check if disposal forgot to drop its managed wrapper.
+            GC.KeepAlive(disposedState);
+        }
+        finally { disposed.Free(); }
+
         using var reconciler = new Reconciler();
         static Element Tree(string text) => VStack(Border(TextBlock(text).WithKey("child")).WithKey("parent"));
         var initial = Tree("initial");
@@ -71,7 +110,8 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         panel.Children.Insert(0, external);
         using var second = new Reconciler();
         var unmounted = Unmount(second, initial);
-        await CollectAsync();
+        await CollectAsync(() => !detached.Parent.TryGetTarget(out _) && !detached.Child.TryGetTarget(out _)
+            && !unmounted.TryGetTarget(out _));
         H.Check("StateWrapper_ExternalRemovalCollectible",
             !detached.Parent.TryGetTarget(out _) && !detached.Child.TryGetTarget(out _));
         H.Check("StateWrapper_UnmountedTreeCollectible", !unmounted.TryGetTarget(out _));
