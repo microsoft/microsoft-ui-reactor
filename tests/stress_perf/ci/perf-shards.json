@@ -1,0 +1,12 @@
+{
+  "description": "Shard plan for the /perf comment (.github/workflows/perf-compare.yml). Each shard is one parallel job that runs Run-PerfBenchmark.ps1 in compare mode with -Legs <legs> (and -Aot for mode 'aot'), interleaving main and PR on its own runner. Deltas never cross shards. Format-PerfMergedComment renders every shard into one comment, one section per mode. Validated by Read-PerfShardPlan (PerfLib.ps1) and PerfLib.Tests.ps1.",
+  "shards": [
+    { "name": "jit-stocks",    "mode": "jit", "legs": ["Headline", "SkipFloor", "RowMemo"] },
+    { "name": "jit-workloads", "mode": "jit", "legs": ["KeyedList", "Flex", "DataGrid"] },
+    { "name": "jit-micro",     "mode": "jit", "legs": ["Micro"] },
+    { "name": "aot-stocks",    "mode": "aot", "legs": ["Headline", "SkipFloor", "CrossFramework"] },
+    { "name": "aot-keyed",     "mode": "aot", "legs": ["KeyedList"] },
+    { "name": "aot-flex",      "mode": "aot", "legs": ["Flex"] },
+    { "name": "aot-datagrid",  "mode": "aot", "legs": ["DataGrid"] }
+  ]
+}
