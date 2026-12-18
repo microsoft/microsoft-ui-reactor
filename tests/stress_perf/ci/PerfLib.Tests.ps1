@@ -226,6 +226,22 @@ $armCtx = $ctx.Clone(); $armCtx['Platform'] = 'ARM64'
 $armComment = Format-PerfComment -Main $main -Pr $pr -WinUI3 $null -Rust $null -Context $armCtx
 Assert-Match $armComment 'ARM64 Release' 'methodology reflects -Platform ARM64'
 
+# BuildMode: a JIT / absent context must never carry the NativeAOT label, and a
+# NativeAOT context (-Aot) must label the heading, methodology and both tables'
+# Reactor columns so an AOT comment can't be read against a JIT baseline.
+Assert-True (-not ($comment -like '*NativeAOT*')) 'BuildMode absent -> no NativeAOT label (JIT output unchanged)'
+$jitCtx = $ctx.Clone(); $jitCtx['BuildMode'] = 'JIT'
+Assert-Equal $comment (Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -Context $jitCtx) 'BuildMode JIT renders identically to an absent BuildMode'
+$aotCtx = $ctx.Clone(); $aotCtx['BuildMode'] = 'NativeAOT'
+$aotComment = Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -Context $aotCtx
+Assert-Match $aotComment 'Reactor perf comparison (NativeAOT)'        'NativeAOT: heading labelled'
+Assert-True  $aotComment.Contains('`StressPerf.ReactorOptimized` (NativeAOT) StocksGrid') 'NativeAOT: workload labelled'
+Assert-True  $aotComment.Contains('x64 Release **NativeAOT**')        'NativeAOT: methodology build labelled'
+Assert-True  $aotComment.Contains('| `main` (baseline, NativeAOT) | This PR (NativeAOT) |') 'NativeAOT: regression table columns labelled'
+Assert-Match $aotComment 'vanilla WinUI3 (NativeAOT)'                 'NativeAOT: WinUI3 reference column labelled'
+Assert-Match $aotComment 'Reactor (this PR, NativeAOT)'               'NativeAOT: Reactor reference column labelled'
+Assert-Match $aotComment 'Do not compare these figures with a JIT'    'NativeAOT: do-not-mix footnote present'
+
 # Rust absent -> column n/a, footnote says not run, and it must not throw.
 $noRust = Format-PerfComment -Main $main -Pr $pr -WinUI3 $null -Rust $null -Context $ctx
 Assert-Match $noRust 'Not run'  'rust footnote = not run when null'

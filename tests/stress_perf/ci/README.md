@@ -163,7 +163,8 @@ git worktree remove ../main
 | `-Apps` | `ReactorOptimized,Direct` | Single-tree mode only: which harnesses to run (`ReactorOptimized`, `Direct`, `KeyedList`). |
 | `-Platform` | host arch | Target architecture (`x64` or `ARM64`). Defaults to your machine's native arch so the WinUI harness runs without emulation. |
 | `-SelfContained` | `$true` | Build with the bundled WinApp runtime (no machine-wide install). |
-| `-SkipBuild` | off | Reuse existing binaries (skip `dotnet build`). |
+| `-SkipBuild` | off | Reuse existing binaries (skip `dotnet build` / `dotnet publish`). |
+| `-Aot` | off | Publish the C# StressPerf harnesses (`ReactorOptimized`, `Direct`, `KeyedList`, `Flex`, `DataGrid`) with **NativeAOT** (`dotnet publish -c Release -p:Platform=<plat> -r win-<arch> -p:PerfCiSelfContained=true -o <OutDir>/aot/<main\|head>/<app>`) and run the published exe, instead of `dotnet build` (JIT). Both sides are published the same way in compare mode. Runs are labelled `(NativeAOT)` in the console table, `result.json` (`buildMode`) and `comment.md`. Keep `-OutDir` short. See [JIT vs NativeAOT](#jit-vs-nativeaot). |
 | `-PinAffinity` | off | Pin each run to one CPU core (can hurt on small runners). |
 | `-RustRepo` | _(unset)_ | Path to a [`microsoft/windows-rs`](https://github.com/microsoft/windows-rs) checkout. Builds + runs its `reactor_perf` harness to add a **live** Rust column (best-effort). |
 | `-DefenderExclude` | off | Add a temporary Defender exclusion on the output tree (removed afterward). CI-only; opt-in locally. |
@@ -173,9 +174,34 @@ git worktree remove ../main
 ### Outputs
 
 - **Console table** — median per metric, per app (plus a live Rust column when `-RustRepo` is set).
-- **`out/result.json`** — machine-readable medians + run-to-run spread + runner identity.
+- **`out/result.json`** — machine-readable medians + run-to-run spread + runner identity, plus `buildMode` (`JIT` or `NativeAOT`).
 - **`out/comment.md`** _(compare mode only)_ — the rendered sticky comment.
 - **`out/*.log`** — per-build and per-run stdout/stderr for debugging.
+
+### JIT vs NativeAOT
+
+By default the C# harnesses are built with `dotnet build`, so they run JIT-compiled
+with tiered compilation. The Rust `windows-reactor` column is an optimized native
+binary, so a default run is not like-for-like: JIT costs about 0.7–1 s of UI-thread
+time per 10 s run, plus background tiering. Locally, NativeAOT alone moves
+`StressPerf.ReactorOptimized` from ~3.15 to ~3.43 renders/sec. Pass `-Aot` when the
+question is "C# vs Rust". Keep the default when comparing against existing JIT
+results or CI baselines: `/perf` does not pass `-Aot`, and JIT and NativeAOT numbers
+must never be compared with each other, which is why every AOT figure is labelled.
+
+- NativeAOT comes from each harness csproj's own `<PublishAot>true</PublishAot>`
+  (all five StressPerf harnesses set it). The script never passes
+  `-p:PublishAot=true`: a global property flows into the `netstandard2.0` analyzer
+  projects and fails with `NETSDK1207`.
+- The published exe runs from `<OutDir>/aot/<main|head>/<app>`. Deep exe paths
+  break the Windows App SDK bootstrap, so pass a short `-OutDir` (for example
+  `C:\perfout`) when your checkout path is long.
+- The `PerfBench.ControlModel` micro-suite and `PerfBench.RowMemo` stay JIT builds
+  under `-Aot`; they measure steady state after warm-up and are not compared with Rust.
+
+```pwsh
+pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -Aot -RustRepo ../windows-rs -OutDir C:\perfout
+```
 
 ## How `/perf` works in CI
 

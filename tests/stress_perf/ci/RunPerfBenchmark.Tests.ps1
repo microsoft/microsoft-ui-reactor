@@ -53,9 +53,13 @@ function Get-Func([string]$name) {
 
 $global:LogLines = [System.Collections.Generic.List[string]]::new()
 function Write-Log { param($Message, $Color) $global:LogLines.Add([string]$Message) }
-# Stub `dotnet`: record the .csproj content the build actually saw, honor a forced exit code.
-function dotnet { $global:SAW = Get-Content $args[1] -Raw; $global:LASTEXITCODE = $global:ForceExit }
+# Stub `dotnet`: record the .csproj content the build actually saw + the full argv, honor a forced exit code.
+function dotnet { $global:SAW = Get-Content $args[1] -Raw; $global:SAWDOTNET = @($args); $global:LASTEXITCODE = $global:ForceExit }
 
+Invoke-Expression (Get-Func 'Test-AotHarness')
+Invoke-Expression (Get-Func 'Get-HarnessPublishDir')
+Invoke-Expression (Get-Func 'Get-HarnessLabel')
+Invoke-Expression (Get-Func 'Resolve-HarnessExe')
 Invoke-Expression (Get-Func 'Build-Harness')
 Invoke-Expression (Get-Func 'Stage-RustRuntime')
 
@@ -63,7 +67,7 @@ Invoke-Expression (Get-Func 'Stage-RustRuntime')
 #  Build-Harness — compare-mode .csproj overlay / restore
 # ===========================================================================
 # Script-scope inputs Build-Harness reads.
-$Platform = 'x64'; $SelfContained = $true
+$Platform = 'x64'; $SelfContained = $true; $Aot = $false
 $OutDir = Join-Path ([IO.Path]::GetTempPath()) 'perfci-bh-out'
 $null = New-Item -ItemType Directory -Force $OutDir | Out-Null
 
@@ -140,6 +144,98 @@ Remove-Item function:Copy-Item
 Assert-True $threw6                                      '[6] overlay-throws: Build-Harness rethrew'
 Assert-True ((Get-Content $prCsproj -Raw) -eq 'PRORIG')  '[6] overlay-throws: PR csproj restored'
 Assert-True (-not (Test-Path "$prCsproj.perfci-orig"))   '[6] overlay-throws: no backup leftover'
+
+# ===========================================================================
+#  -Aot — NativeAOT publish instead of build (opt-in; default path unchanged)
+# ===========================================================================
+function Get-ArgAfter([string]$flag) {
+    $i = [Array]::IndexOf($global:SAWDOTNET, $flag)
+    if ($i -ge 0 -and $i + 1 -lt $global:SAWDOTNET.Count) { return $global:SAWDOTNET[$i + 1] }
+    return $null
+}
+$global:ForceExit = 0
+$aotMeta = @{ AppName = 'RO'; ProjectRel = $meta.ProjectRel; AotDir = 'ro' }
+$BaselineRoot = ''
+
+# default (-Aot off): the existing `dotnet build` command, even for an AOT-capable harness.
+New-Tree $prTree 'PRORIG'
+Build-Harness -TreeRoot $prTree -AppMeta $aotMeta
+Assert-True ($global:SAWDOTNET[0] -eq 'build')                             '[aot] off: dotnet build (JIT path unchanged)'
+Assert-True ($global:SAWDOTNET -contains '-p:PerfCiSelfContained=true')     '[aot] off: still self-contained by default'
+Assert-True (-not ($global:SAWDOTNET -contains '-o'))                       '[aot] off: no publish output dir'
+Assert-True ((Get-HarnessLabel -Key 'ReactorOptimized' -AppMeta $aotMeta) -eq 'ReactorOptimized') '[aot] off: label unchanged'
+
+$Aot = $true
+try {
+    # -Aot, local mode: publish with -r <rid> self-contained into the short head dir.
+    Build-Harness -TreeRoot $prTree -AppMeta $aotMeta
+    $headDir = Join-Path (Join-Path (Join-Path $OutDir 'aot') 'head') 'ro'
+    Assert-True ($global:SAWDOTNET[0] -eq 'publish')                         '[aot] on: dotnet publish'
+    Assert-True ($global:SAWDOTNET[1] -eq $prCsproj)                         '[aot] on: publishes the harness csproj'
+    Assert-True ((Get-ArgAfter '-c') -eq 'Release')                          '[aot] on: Release'
+    Assert-True ((Get-ArgAfter '-r') -eq 'win-x64')                          '[aot] on: -r win-x64 for x64'
+    Assert-True ($global:SAWDOTNET -contains '-p:Platform=x64')              '[aot] on: -p:Platform passed'
+    Assert-True ($global:SAWDOTNET -contains '-p:PerfCiSelfContained=true')  '[aot] on: self-contained WinAppSDK'
+    Assert-True ((Get-ArgAfter '-o') -eq $headDir)                           '[aot] on: -o <OutDir>/aot/head/<AotDir>'
+    Assert-True (@($global:SAWDOTNET | Where-Object { $_ -match 'PublishAot' }).Count -eq 0) '[aot] on: never passes PublishAot globally (NETSDK1207)'
+    Assert-True ((Get-HarnessLabel -Key 'ReactorOptimized' -AppMeta $aotMeta) -eq 'ReactorOptimized (NativeAOT)') '[aot] on: label says NativeAOT'
+
+    # ARM64 -> win-arm64 RID.
+    $Platform = 'ARM64'
+    Build-Harness -TreeRoot $prTree -AppMeta $aotMeta
+    Assert-True ((Get-ArgAfter '-r') -eq 'win-arm64')                        '[aot] on: -r win-arm64 for ARM64'
+    $Platform = 'x64'
+
+    # A harness without AotDir (micro / row-memo) keeps `dotnet build` under -Aot.
+    Build-Harness -TreeRoot $prTree -AppMeta $meta
+    Assert-True ($global:SAWDOTNET[0] -eq 'build')                           '[aot] on: non-AOT harness still dotnet build'
+    Assert-True ((Get-HarnessLabel -Key 'RowMemo' -AppMeta $meta) -eq 'RowMemo') '[aot] on: non-AOT harness label unchanged'
+
+    # Compare mode: both sides publish, into distinct main/head dirs, and the trusted
+    # csproj overlay still wraps the PR-side publish.
+    New-Tree $baseTree 'TRUSTED'; New-Tree $prTree 'PRORIG'
+    $BaselineRoot = $baseTree
+    Build-Harness -TreeRoot $baseTree -AppMeta $aotMeta
+    $mainOut = Get-ArgAfter '-o'
+    Assert-True ($global:SAWDOTNET[0] -eq 'publish')                         '[aot] compare: baseline side published'
+    Assert-True ($mainOut -eq (Join-Path (Join-Path (Join-Path $OutDir 'aot') 'main') 'ro')) '[aot] compare: baseline -> aot/main/<AotDir>'
+    Build-Harness -TreeRoot $prTree -AppMeta $aotMeta
+    Assert-True ($global:SAWDOTNET[0] -eq 'publish')                         '[aot] compare: PR side published'
+    Assert-True ((Get-ArgAfter '-o') -eq $headDir)                           '[aot] compare: PR -> aot/head/<AotDir> (no collision with main)'
+    Assert-True ($global:SAW -eq 'TRUSTED')                                  '[aot] compare: PR publish saw the trusted csproj overlay'
+    Assert-True ((Get-Content $prCsproj -Raw) -eq 'PRORIG')                  '[aot] compare: PR csproj restored after publish'
+
+    # Resolve-HarnessExe: only the published exe counts — a JIT bin\ build must never be
+    # picked up under the NativeAOT label.
+    $BaselineRoot = ''
+    if (Test-Path $headDir) { Remove-Item $headDir -Recurse -Force }
+    $jitBin = Join-Path (Split-Path $prCsproj) ([IO.Path]::Combine('bin', 'x64', 'Release', 'net', 'win-x64'))
+    $null = New-Item -ItemType Directory -Force $jitBin | Out-Null
+    Set-Content -LiteralPath (Join-Path $jitBin 'RO.exe') -Value 'x' -NoNewline
+    Assert-True ($null -eq (Resolve-HarnessExe -TreeRoot $prTree -AppMeta $aotMeta)) '[aot] resolve: JIT bin exe ignored when not published'
+    $null = New-Item -ItemType Directory -Force $headDir | Out-Null
+    Set-Content -LiteralPath (Join-Path $headDir 'RO.exe') -Value 'x' -NoNewline
+    Assert-True ((Resolve-HarnessExe -TreeRoot $prTree -AppMeta $aotMeta) -eq (Join-Path $headDir 'RO.exe')) '[aot] resolve: published exe returned'
+}
+finally {
+    $Aot = $false; $Platform = 'x64'; $BaselineRoot = ''
+    Remove-Item function:Get-ArgAfter -ErrorAction SilentlyContinue
+}
+
+# Static contract: -Aot is an opt-in switch, every StressPerf macro harness is marked
+# AOT-publishable, their csprojs carry PublishAot themselves (the -Aot path relies on it),
+# and the label + buildMode reach result.json / comment.md.
+$ap = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Aot' } | Select-Object -First 1
+Assert-True ($null -ne $ap -and $ap.StaticType -eq [System.Management.Automation.SwitchParameter] -and -not $ap.DefaultValue) '[aot] -Aot is a switch, off by default'
+foreach ($k in 'ReactorOptimized', 'Direct', 'KeyedList', 'Flex', 'DataGrid') {
+    Assert-True ($src -match "(?m)^\s*$k\s*=\s*@\{[^\r\n]*AotDir\s*=\s*'\w+'") "[aot] registry marks $k AOT-publishable"
+    $csproj = [IO.Path]::Combine($PSScriptRoot, '..', "StressPerf.$k", "StressPerf.$k.csproj")
+    Assert-True ((Test-Path $csproj) -and ((Get-Content $csproj -Raw) -match '<PublishAot>true</PublishAot>')) "[aot] StressPerf.$k.csproj sets <PublishAot>true</PublishAot>"
+}
+Assert-True ($src -notmatch "(?m)^\s*MicroControlModel\s*=\s*@\{[^\r\n]*AotDir") '[aot] micro-suite stays a JIT build'
+Assert-True ($src -match '\$aggs\[\(Get-HarnessLabel -Key \$key -AppMeta \$meta\)\]') '[aot] local table/result.json keyed by the NativeAOT label'
+Assert-True ($src -cmatch 'BuildMode = \$BuildMode')                       '[aot] compare context carries BuildMode to comment.md'
+Assert-True (([regex]::Matches($src, 'buildMode = \$BuildMode')).Count -ge 2) '[aot] result.json records buildMode in both modes'
 
 # ===========================================================================
 #  Stage-RustRuntime — completion-marker idempotency gate (network-free)

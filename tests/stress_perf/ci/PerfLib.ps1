@@ -1327,8 +1327,9 @@ function Format-PerfComment {
     .PARAMETER RowMemo    Parsed opt-in row-memoization bench result (Read-RowMemoResults),
                           or $null when the row-memo leg was disabled / its build/run failed.
     .PARAMETER Context    Hashtable: Percent, Duration, Reps, Warmup, SkipFloorPercent,
-                          BaseSha, HeadSha, Runner, Cpu, Cores, MemoryGB, RunUrl,
-                          Timestamp, Note.
+                          Platform, BuildMode ('JIT' or 'NativeAOT'; NativeAOT labels
+                          the headings/columns), BaseSha, HeadSha, Runner, Cpu, Cores,
+                          MemoryGB, RunUrl, Timestamp, Note.
     #>
     param(
         [Parameter(Mandatory)][pscustomobject]$Main,
@@ -1354,11 +1355,16 @@ function Format-PerfComment {
     $add = { param($t) $lines.Add($t) }
 
     & $add $script:PerfCommentMarker
-    & $add "## $([char]0x26A1) Reactor perf comparison"
+    # BuildMode 'NativeAOT' (Run-PerfBenchmark.ps1 -Aot) labels every C# harness figure so
+    # an AOT comment is never read against a JIT one. Absent / 'JIT' renders exactly as before.
+    $aot = $Context.ContainsKey('BuildMode') -and $Context.BuildMode -eq 'NativeAOT'
+    $aotTag = if ($aot) { ' (NativeAOT)' } else { '' }
+    & $add "## $([char]0x26A1) Reactor perf comparison$aotTag"
     & $add ''
     $plat = if ($Context.ContainsKey('Platform') -and $Context.Platform) { $Context.Platform } else { 'x64' }
-    $methodology = "**Workload:** ``StressPerf.ReactorOptimized`` StocksGrid &middot; " +
-        "``--percent $($Context.Percent) --duration $($Context.Duration)`` &middot; $plat Release &middot; " +
+    $buildDesc = if ($aot) { "$plat Release **NativeAOT** (``dotnet publish``)" } else { "$plat Release" }
+    $methodology = "**Workload:** ``StressPerf.ReactorOptimized``$aotTag StocksGrid &middot; " +
+        "``--percent $($Context.Percent) --duration $($Context.Duration)`` &middot; $buildDesc &middot; " +
         "median of $($Context.Reps) paired runs ($($Context.Warmup) warmup dropped); Δ is the mean change with a 95% CI &middot; " +
         "PR head and ``main`` built and run **interleaved on the same runner**."
     & $add $methodology
@@ -1367,7 +1373,7 @@ function Format-PerfComment {
     # ── Table 1: regression vs main ──────────────────────────────────────────
     & $add "### Regression vs ``main`` baseline"
     & $add ''
-    & $add '| Metric | `main` (baseline) | This PR | Δ (95% CI) | Status |'
+    & $add ('| Metric | `main` (baseline{0}) | This PR{1} | Δ (95% CI) | Status |' -f $(if ($aot) { ', NativeAOT' } else { '' }), $aotTag)
     & $add '|---|--:|--:|--:|:--|'
     foreach ($m in $script:PerfMetricSpec) {
         $bVal = $Main.($m.Key)
@@ -1462,7 +1468,7 @@ function Format-PerfComment {
     # ── Table 2: cross-framework reference ───────────────────────────────────
     & $add "### Cross-framework reference (same StocksGrid workload)"
     & $add ''
-    & $add ('| Metric | vanilla WinUI3{0} | Rust `windows-reactor`{1} | Reactor (this PR) |' -f [char]0x00B9, [char]0x00B2)
+    & $add ('| Metric | vanilla WinUI3{2}{0} | Rust `windows-reactor`{1} | Reactor (this PR{3}) |' -f [char]0x00B9, [char]0x00B2, $aotTag, $(if ($aot) { ', NativeAOT' } else { '' }))
     & $add '|---|--:|--:|--:|'
     foreach ($m in $script:PerfMetricSpec) {
         $w = if ($null -ne $WinUI3) { $WinUI3.($m.Key) } else { $null }
@@ -1495,6 +1501,9 @@ function Format-PerfComment {
     & $add "<sub>$([char]0x00B9) vanilla WinUI3 = ``StressPerf.Direct`` (imperative; no virtual-DOM, so it has no reconcile/diff phase — those cells read *n/a*). Measured live on this runner.</sub>"
     & $add "<sub>$([char]0x00B2) Rust = ``test_reactor_perf`` from [microsoft/windows-rs](https://github.com/microsoft/windows-rs/tree/master/crates/tests/libs/reactor_perf) — a port of this harness (same StocksGrid, same ``--percent``/``--duration`` CLI). $rustNote</sub>"
     & $add "<sub>Absolute numbers are runner-dependent — trust the **Δ vs main**, not the absolute values. Memory (working set) is the noisiest metric.</sub>"
+    if ($aot) {
+        & $add "<sub>**NativeAOT run** (``Run-PerfBenchmark.ps1 -Aot``): the C# StressPerf harnesses were published with NativeAOT on both sides, for a like-for-like read against the native Rust binary. Do not compare these figures with a JIT (``dotnet build``) run or baseline. The micro-suite and row-memo bench remain JIT builds.</sub>"
+    }
 
     $ctxBits = @()
     if ($Context.ContainsKey('Cpu') -and $Context.Cpu)       { $ctxBits += "CPU: $($Context.Cpu)" }

@@ -91,6 +91,12 @@ pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 `
 
 - Build is **self-contained by default** (`-SelfContained $true`) — no
   machine-wide Windows App SDK runtime install is required.
+- Builds are **JIT** (`dotnet build`) by default, matching `/perf`. Add `-Aot`
+  only when the user wants a like-for-like C# vs Rust read: it publishes the
+  StressPerf harnesses with NativeAOT on both sides and labels every figure
+  `(NativeAOT)` (`buildMode` in `result.json`). Never compare an AOT run with a
+  JIT one, and pass a short `-OutDir` with `-Aot` (deep exe paths break the
+  Windows App SDK bootstrap).
 - This interleaves `main` / current-tree `ReactorOptimized` runs on one machine,
   runs vanilla WinUI3 once, and writes `tests/stress_perf/ci/out/result.json`
   and `tests/stress_perf/ci/out/comment.md`.
