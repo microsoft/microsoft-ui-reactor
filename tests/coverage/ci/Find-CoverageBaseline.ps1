@@ -82,19 +82,12 @@ $getRunsForSha = {
     ConvertFrom-RunLines @(Invoke-GhLines @('api', "repos/$Repo/actions/workflows/coverage.yml/runs?head_sha=${sha}&branch=${DefaultBranch}&per_page=100", '--jq', $runsJq))
 }
 
-$getRecentRuns = {
-    for ($page = 1; $page -le 3; $page++) {
-        $lines = @(Invoke-GhLines @('api', "repos/$Repo/actions/workflows/coverage.yml/runs?branch=${DefaultBranch}&status=success&per_page=100&page=${page}", '--jq', $runsJq))
-        if ($lines.Count -eq 0) { break }
-        ConvertFrom-RunLines $lines
-    }
-}
-
 # Nearest first, the commit itself at index 0. Main is squash-merged, so the index is
-# the number of commits between them.
+# the number of commits between them. Two pages cover Resolve-CoverageBaseline's
+# default MaxAncestors (150).
 $getAncestorShas = {
     param($sha)
-    for ($page = 1; $page -le 3; $page++) {
+    for ($page = 1; $page -le 2; $page++) {
         $lines = @(Invoke-GhLines @('api', "repos/$Repo/commits?sha=${sha}&per_page=100&page=${page}", '--jq', '.[].sha'))
         if ($lines.Count -eq 0) { break }
         $lines
@@ -132,7 +125,7 @@ $sleep = {
 }
 
 $result = Resolve-CoverageBaseline -MergeBaseSha $mergeBase `
-    -GetRunsForSha $getRunsForSha -GetRecentRuns $getRecentRuns `
+    -GetRunsForSha $getRunsForSha `
     -GetAncestorShas $getAncestorShas -TryDownload $tryDownload -Sleep $sleep `
     -MaxWaitSeconds $MaxWaitSeconds -PollSeconds $PollSeconds
 

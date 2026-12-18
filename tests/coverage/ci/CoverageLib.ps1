@@ -852,19 +852,19 @@ function Resolve-CoverageBaseline {
            still queued or in progress, poll every PollSeconds, up to MaxWaitSeconds.
            A failed lookup counts as still pending, so an API hiccup can't end the
            wait early.
-        2. Ancestor: among the successful baseline runs, the one whose commit is the
-           closest ancestor of MergeBaseSha (by its index in GetAncestorShas), with
-           how many commits it is behind. A newer or unrelated main commit is never
-           used, because it isn't in the ancestor list.
-        Without a merge base, or when the ancestor or run listing fails, nothing is
-        found and the comment reports the baseline as unavailable rather than guessing.
+        2. Ancestor: walk MergeBaseSha's ancestors nearest first (GetAncestorShas, up to
+           MaxAncestors) and take the first with a successful baseline run that
+           downloads, with how many commits it is behind. Runs are looked up per
+           commit, so how much main has moved since doesn't matter, and a newer or
+           unrelated main commit is never considered.
+        Without a merge base, or when a listing fails, nothing is found and the comment
+        reports the baseline as unavailable rather than guessing.
 
         All I/O is injected, so the selection is unit-testable. A scriptblock throws
         when its API call fails:
           GetRunsForSha   { param($sha) }      baseline-producing runs for that commit,
                                                as objects with Id, HeadSha, Status,
                                                Conclusion.
-          GetRecentRuns   { }                  successful baseline runs.
           GetAncestorShas { param($sha) }      $sha and its ancestors, nearest first
                                                ($sha at index 0).
           TryDownload     { param($runId) }    download that run's baseline; $true on
@@ -876,12 +876,12 @@ function Resolve-CoverageBaseline {
     param(
         [AllowEmptyString()][string]$MergeBaseSha = '',
         [Parameter(Mandatory)][scriptblock]$GetRunsForSha,
-        [Parameter(Mandatory)][scriptblock]$GetRecentRuns,
         [Parameter(Mandatory)][scriptblock]$GetAncestorShas,
         [Parameter(Mandatory)][scriptblock]$TryDownload,
         [scriptblock]$Sleep = { param($seconds) Start-Sleep -Seconds $seconds },
         [int]$MaxWaitSeconds = 0,
-        [int]$PollSeconds = 60
+        [int]$PollSeconds = 60,
+        [int]$MaxAncestors = 150
     )
 
     function New-Result($found, $sha, $runId, $exact, $behind, $waited) {
@@ -889,6 +889,10 @@ function Resolve-CoverageBaseline {
             Found = $found; Sha = $sha; RunId = $runId; Exact = $exact
             CommitsBehind = $behind; WaitedSeconds = $waited
         }
+    }
+    function Select-Successful($runs) {
+        @($runs | Where-Object { $_ -and $_.Status -eq 'completed' -and $_.Conclusion -eq 'success' } |
+            Sort-Object { [long]$_.Id } -Descending)
     }
 
     $waited = 0
@@ -900,9 +904,7 @@ function Resolve-CoverageBaseline {
         $runs = @()
         try { $runs = @(& $GetRunsForSha $MergeBaseSha | Where-Object { $_ }) }
         catch { $failed = $true; Write-Host "Listing runs for ${MergeBaseSha} failed: $($_.Exception.Message)" }
-        $done = @($runs | Where-Object { $_.Status -eq 'completed' -and $_.Conclusion -eq 'success' } |
-            Sort-Object { [long]$_.Id } -Descending)
-        foreach ($run in $done) {
+        foreach ($run in (Select-Successful $runs)) {
             if (-not $tried.Add([string]$run.Id)) { continue }
             if (& $TryDownload $run.Id) {
                 return New-Result $true $MergeBaseSha $run.Id $true 0 $waited
@@ -917,29 +919,22 @@ function Resolve-CoverageBaseline {
 
     try {
         $ancestors = @(& $GetAncestorShas $MergeBaseSha | Where-Object { $_ })
-        $recent = @(& $GetRecentRuns | Where-Object { $_ })
-    } catch {
-        Write-Host "Listing ancestor baselines failed: $($_.Exception.Message)"
-        return New-Result $false '' $null $false $null $waited
-    }
-    $index = @{}
-    for ($i = 0; $i -lt $ancestors.Count; $i++) {
-        if (-not $index.ContainsKey([string]$ancestors[$i])) { $index[[string]$ancestors[$i]] = $i }
-    }
-    $candidates = @($recent |
-        Where-Object { $index.ContainsKey([string]$_.HeadSha) -and -not $tried.Contains([string]$_.Id) } |
-        Sort-Object @{ Expression = { $index[[string]$_.HeadSha] } }, @{ Expression = { [long]$_.Id }; Descending = $true })
-    foreach ($run in $candidates) {
-        [void]$tried.Add([string]$run.Id)
-        if (& $TryDownload $run.Id) {
-            $behind = [long]$index[[string]$run.HeadSha]
-            return New-Result $true ([string]$run.HeadSha) $run.Id ($behind -eq 0) $behind $waited
+        $last = [math]::Min($ancestors.Count - 1, $MaxAncestors)
+        for ($i = 1; $i -le $last; $i++) {
+            $sha = [string]$ancestors[$i]
+            foreach ($run in (Select-Successful @(& $GetRunsForSha $sha))) {
+                if (-not $tried.Add([string]$run.Id)) { continue }
+                if (& $TryDownload $run.Id) {
+                    return New-Result $true $sha $run.Id $false ([long]$i) $waited
+                }
+            }
         }
+    } catch {
+        Write-Host "Looking up ancestor baselines failed: $($_.Exception.Message)"
     }
 
     return New-Result $false '' $null $false $null $waited
 }
-
 function ConvertFrom-CoverageBaselineOutputs {
     <#
     .SYNOPSIS

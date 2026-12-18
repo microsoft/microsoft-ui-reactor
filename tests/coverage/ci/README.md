@@ -94,14 +94,14 @@ The base numbers are **cached**, not re-measured on every PR:
   1. If that commit's Coverage run is still queued or running, the poster waits for it,
      up to 45 minutes. A failed API call while waiting counts as still running.
   2. If it has no baseline (its run failed or was skipped as doc-only, or the artifact
-     expired), the poster uses the baseline of its nearest **ancestor** that has one
-     (from the commit list, up to 300 commits back), and the comment notes how many
-     commits behind the PR's base that baseline is.
+     expired), the poster walks its ancestors nearest first, up to 150 commits back,
+     and uses the first one with a baseline. The comment notes how many commits
+     behind the PR's base that baseline is.
   3. A newer `main` commit is never used. Its baseline includes other PRs' changes.
      If the merge base can't be resolved, no baseline is used at all.
 
-  If the PR moved on while the poster waited, the poster doesn't post, so an older
-  head can't overwrite the comment for a newer one.
+  If the PR moved on while the poster waited, or its head can't be confirmed, the
+  poster doesn't post, so an older head can't overwrite the comment for a newer one.
 
 Comparing against any other `main` commit puts unrelated changes in the delta. On #1897,
 a dependency bump that changes no measured code, the old lookup took the newest `main`

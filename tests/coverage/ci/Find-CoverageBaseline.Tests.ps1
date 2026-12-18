@@ -41,7 +41,7 @@ $near = '7faf5b9' + ('0' * 33)
 $far = 'e993b1b' + ('0' * 33)
 $newer = '98ebc70' + ('0' * 33)
 
-# The fake gh. $global:FakeGh.Api maps a URL regex to a scriptblock that returns
+# The fake gh. $global:FakeGh.Api maps a URL regex to a scriptblock (given the URL) that returns
 # @{ Lines = ...; Exit = n } (lines as gh would print them after --jq). Every call is
 # recorded in $global:FakeGh.Calls.
 function global:gh {
@@ -60,7 +60,7 @@ function global:gh {
     }
     foreach ($pattern in $global:FakeGh.Api.Keys) {
         if ($argv[1] -match $pattern) {
-            $r = & $global:FakeGh.Api[$pattern]
+            $r = & $global:FakeGh.Api[$pattern] $argv[1]
             $global:LASTEXITCODE = $r.Exit
             return $r.Lines
         }
@@ -86,7 +86,19 @@ function Err { @{ Lines = @('HTTP 502: Bad Gateway'); Exit = 1 } }
 function Row($id, $sha, $status = 'completed', $conclusion = 'success') { "$id`t$sha`t$status`t$conclusion" }
 $compareOk = { Ok $base }
 $ancestors = { if ((Get-CallCount 'commits') -eq 1) { Ok @($base, $near, ('1' * 40), $far) } else { Ok @() } }
-$recent = { if ((Get-CallCount 'recent') -eq 1) { Ok @((Row 12 $newer), (Row 7 $near), (Row 6 $far)) } else { Ok @() } }
+# Run lookups per commit: the base's handler is passed in, the ancestors have finished
+# runs (12 belongs to a newer main commit and must never be asked for).
+function New-RunsHandler([scriptblock]$ForBase) {
+    $global:FakeBaseRuns = $ForBase
+    {
+        param($url)
+        if ($url -match "head_sha=$base") { return & $global:FakeBaseRuns }
+        if ($url -match "head_sha=$near") { return Ok (Row 7 $near) }
+        if ($url -match "head_sha=$far") { return Ok (Row 6 $far) }
+        if ($url -match "head_sha=$newer") { return Ok (Row 12 $newer) }
+        return Ok @()
+    }
+}
 
 function Invoke-Driver([int]$MaxWait = 0) {
     $work = Join-Path ([System.IO.Path]::GetTempPath()) ('find-baseline-test-' + [guid]::NewGuid().ToString('N'))
@@ -115,9 +127,8 @@ function Invoke-Driver([int]$MaxWait = 0) {
 # conclusion field) for two polls, then succeeds.
 Reset-FakeGh @{
     '/compare/' = $compareOk
-    'runs\?head_sha=' = { if ((Get-CallCount 'runs') -le 2) { Ok (Row 9 $base 'in_progress' '') } else { Ok (Row 9 $base) } }
+    'runs\?head_sha=' = (New-RunsHandler { if ((Get-CallCount 'runs') -le 2) { Ok (Row 9 $base 'in_progress' '') } else { Ok (Row 9 $base) } })
     '/commits\?sha=' = $ancestors
-    'runs\?branch=' = $recent
 } -Downloadable @('9', '12', '7', '6')
 $r = Invoke-Driver -MaxWait 2700
 Assert-Equal 'Exact' $r.Result.BaseMatch   'driver 1897: exact'
@@ -132,24 +143,23 @@ Assert-Equal 0 $r.Exit                     'driver 1897: exit code 0'
 # ancestor, never the newer main commit listed first.
 Reset-FakeGh @{
     '/compare/' = $compareOk
-    'runs\?head_sha=' = { Ok (Row 9 $base 'completed' 'cancelled') }
+    'runs\?head_sha=' = (New-RunsHandler { Ok (Row 9 $base 'completed' 'cancelled') })
     '/commits\?sha=' = $ancestors
-    'runs\?branch=' = $recent
 } -Downloadable @('12', '6')
 $r = Invoke-Driver -MaxWait 2700
 Assert-Equal 'Ancestor' $r.Result.BaseMatch 'driver cancelled: ancestor'
 Assert-Equal $far $r.Result.Sha            'driver cancelled: next ancestor after the expired one'
 Assert-Equal '{ "run": 6 }' $r.Json        'driver cancelled: its coverage.json'
 Assert-Equal "found=true|base_sha=$far|base_match=Ancestor|pr_base_sha=$base|commits_behind=3" $r.Outputs 'driver cancelled: step outputs'
+Assert-True  (-not ($global:FakeGh.Calls -match "head_sha=$newer")) 'driver cancelled: never looks up the newer commit'
 Assert-True  (-not ($global:FakeGh.Calls -match 'download 12 ')) 'driver cancelled: never downloads the newer commit'
 Assert-Equal 0 $global:FakeGh.Slept        'driver cancelled: no wait'
 
 # Every download fails: no baseline, and the handled gh failure doesn't fail the step.
 Reset-FakeGh @{
     '/compare/' = $compareOk
-    'runs\?head_sha=' = { Ok @() }
+    'runs\?head_sha=' = (New-RunsHandler { Ok @() })
     '/commits\?sha=' = $ancestors
-    'runs\?branch=' = $recent
 }
 $r = Invoke-Driver
 Assert-Equal 'None' $r.Result.BaseMatch    'driver no download: none'
@@ -160,7 +170,7 @@ Assert-Equal 0 $r.Exit                     'driver no download: exit code 0 desp
 Assert-Equal 4 @($global:FakeGh.Calls -match '^run download').Count 'driver no download: each ancestor tried twice'
 
 # The merge base can't be resolved: no baseline rather than a guess.
-Reset-FakeGh @{ '/compare/' = { Err }; 'runs\?branch=' = $recent } -Downloadable @('12', '7')
+Reset-FakeGh @{ '/compare/' = { Err }; 'runs\?head_sha=' = (New-RunsHandler { Ok (Row 9 $base) }) } -Downloadable @('9', '7')
 $r = Invoke-Driver
 Assert-Equal 'None' $r.Result.BaseMatch    'driver no merge base: none'
 Assert-Equal 3 @($global:FakeGh.Calls -match '/compare/').Count 'driver no merge base: compare retried'
@@ -177,7 +187,7 @@ Assert-Equal 'Exact' $r.Result.BaseMatch   'driver flaky compare: still exact'
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 Remove-Item function:global:gh, function:global:Start-Sleep
-Remove-Variable -Name FakeGh -Scope Global
+Remove-Variable -Name FakeGh, FakeBaseRuns -Scope Global
 Write-Host ''
 Write-Host "Find-CoverageBaseline tests: $script:Pass passed, $script:Fail failed."
 if ($script:Fail -gt 0) {

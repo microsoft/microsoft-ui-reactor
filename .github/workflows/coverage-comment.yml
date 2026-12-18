@@ -170,9 +170,19 @@ jobs:
           file=out/comment.md
           # The baseline step may have waited, so the PR can have moved on. Only the
           # current head's numbers may update the comment; a newer run posts its own.
-          # If the lookup itself fails, post anyway rather than drop the comment.
-          current=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq '.head.sha' 2>/dev/null || true)
-          if [ -n "$current" ] && [ "$current" != "$HEAD_SHA" ]; then
+          # If the head can't be confirmed, don't post: an older head's numbers could
+          # overwrite a newer head's comment.
+          current=""
+          for attempt in 1 2 3; do
+            current=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq '.head.sha' 2>/dev/null || true)
+            [ -n "$current" ] && break
+            sleep 5
+          done
+          if [ -z "$current" ]; then
+            echo "::warning::Could not confirm the head of PR #$PR_NUMBER; not posting."
+            exit 0
+          fi
+          if [ "$current" != "$HEAD_SHA" ]; then
             echo "PR #$PR_NUMBER head is now $current, not $HEAD_SHA; not posting."
             exit 0
           fi
