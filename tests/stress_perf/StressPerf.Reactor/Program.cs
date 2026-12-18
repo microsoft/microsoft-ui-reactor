@@ -151,7 +151,7 @@ class StockGridApp : Component
                 .Grid(row: r, column: c);
         }
 
-        return VStack(
+        return VStack(0,
             HStack(12,
                 Button(running ? "Stop" : "Start", () => setRunning(!running)),
                 TextBlock("Update %:").VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center),
@@ -160,9 +160,10 @@ class StockGridApp : Component
                 TextBlock(updateMs).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center).Width(120),
                 TextBlock(mem).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center).Width(120)
             ).Padding(8),
-            ScrollView(
+            // Same tree as StressPerf.ReactorOptimized (tests/stress_perf/SPEC.md, Grid Layout).
+            ScrollViewer(
                 Grid(Cols, RowDefs, children)
-            )
+            ) with { HorizontalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Disabled }
         );
     }
 }

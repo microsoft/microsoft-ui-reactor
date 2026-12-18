@@ -16,9 +16,13 @@ measuring FPS and memory under identical workloads.
 - Each tick writes `Text` on the changed cells, and `Foreground` only when a cell's
   up/down direction flips
 
-`StressPerf.ReactorOptimized`, `StressPerf.Direct` and the Rust port
-(`windows-rs` `reactor_perf`) all build exactly this tree, so the `/perf`
-cross-framework table compares equivalent work.
+`StressPerf.Direct`, `StressPerf.Reactor`, `StressPerf.ReactorOptimized` and the
+Rust port (`windows-rs` `reactor_perf` at the `RUST_REF` pinned in
+`.github/workflows/perf-compare.yml`) build this tree, so the `/perf`
+cross-framework table compares equivalent work. The pinned port is 80x60 upstream;
+CI sizes it to 70x70 before building (see `tests/stress_perf/ci/README.md`).
+`StressPerf.Bound`, `StressPerf.Wpf` and `StressPerf.XBind` predate this layout
+and are not part of that table.
 
 ## Data Model
 
@@ -37,7 +41,7 @@ apps display identical data.
 ## Update Loop
 
 1. A `DispatcherTimer` fires every **33 ms** (~30 Hz target).
-2. On each tick, **N%** of the 4,800 items are randomly mutated
+2. On each tick, **N%** of the 4,900 items are randomly mutated
    (price changes by up to +/-2% of current value, biased slightly upward).
 3. The UI is updated according to the variant's strategy.
 4. `CompositionTarget.Rendering` counts actual composed frames for FPS.
@@ -48,16 +52,19 @@ apps display identical data.
 
 Baseline — minimal overhead:
 
-- Build a WinUI `Grid` with 80 columns / 60 rows at startup.
-- Store a `TextBlock[]` of 4,800 references.
-- On tick: loop over changed indices, set `TextBlock.Text` and
-  `TextBlock.Foreground` directly.
+- Build the Grid Layout tree above at startup, imperatively.
+- Store a `TextBlock[]` of 4,900 references.
+- On tick: loop over the changed indices once each (skipping repeats in the
+  tick's list), set `TextBlock.Text`, and set `TextBlock.Foreground` only when the
+  cell's up/down direction flips, which is what the reconcilers write.
 
 ### 2. Data-Bound (`StressPerf.Bound`)
 
 Standard MVVM pattern:
 
-- Build identical grid at startup.
+- Build the same cell grid at startup. Unlike the Grid Layout tree above, it keeps
+  a `Grid` root, per-cell `TextTrimming` and horizontal scrolling; it is not part
+  of the `/perf` cross-framework table.
 - Each `TextBlock` is bound (`Binding`, `OneWay`) to a
   `StockItemViewModel : INotifyPropertyChanged`.
 - ViewModel exposes `DisplayText` (string) and `PriceBrush` (SolidColorBrush).
@@ -68,7 +75,7 @@ Standard MVVM pattern:
 Reactor's declarative reconciliation:
 
 - A `Component` holds `StockItem[]` in `UseState`.
-- `Render()` produces 4,800 `Text(...)` elements inside a `Grid(...)`.
+- `Render()` produces 4,900 `Text(...)` elements inside a `Grid(...)`.
 - On tick: call `setData(newArray)` — the Reactor reconciler diffs old vs new
   element trees and patches only changed `TextBlock` controls.
 
@@ -136,7 +143,7 @@ Shared library consumed by all three apps:
 
 | Class             | Responsibility                                      |
 |-------------------|-----------------------------------------------------|
-| `StockDataSource` | Generates and mutates 4,800 StockItems              |
+| `StockDataSource` | Generates and mutates 4,900 StockItems              |
 | `PerfTracker`     | FPS counter, update-time recorder, memory sampler    |
 | `CliOptions`      | Parses `--headless`, `--percent`, `--duration`       |
 | `ConsoleHelper`   | Attaches parent console for stdout in WinExe builds  |

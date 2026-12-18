@@ -20,6 +20,11 @@ public sealed class MainWindow : Window
     // Last brush direction per cell, so a tick writes Foreground only when it flips,
     // as the Reactor and Rust reconcilers do.
     private readonly bool[] _isUp = new bool[StockDataSource.TotalItems];
+    // StockDataSource.Update samples indices with replacement. The reconcilers (Reactor's
+    // UseMemoCellsByIndex, the Rust port's dirty.dedup()) patch each cell once per tick,
+    // so skip an index already written this tick instead of rewriting it.
+    private readonly int[] _writtenTick = new int[StockDataSource.TotalItems];
+    private int _tick;
 
     private DispatcherTimer? _updateTimer;
     private DispatcherTimer? _shutdownTimer;
@@ -59,7 +64,8 @@ public sealed class MainWindow : Window
     // Same visual tree, cell properties and per-tick writes as StressPerf.ReactorOptimized
     // and the Rust port (windows-rs reactor_perf): a vertical stack of the controls row and
     // a ScrollViewer (horizontal disabled, vertical auto) over a fixed-track Grid of
-    // TextBlocks, so the three columns of the cross-framework table do equivalent work.
+    // TextBlocks, so the three columns of the cross-framework table do equivalent work
+    // (tests/stress_perf/SPEC.md, Grid Layout).
     private void BuildUI()
     {
         var root = new StackPanel { Orientation = Orientation.Vertical };
@@ -149,8 +155,11 @@ public sealed class MainWindow : Window
 
         // Direct update: set TextBlock properties for changed items only
         var items = _source.Items;
+        int tick = ++_tick;
         foreach (int idx in changed)
         {
+            if (_writtenTick[idx] == tick) continue;
+            _writtenTick[idx] = tick;
             ref readonly var item = ref items[idx];
             var tb = _cells[idx];
             tb.Text = StockDataSource.FormatCell(in item);

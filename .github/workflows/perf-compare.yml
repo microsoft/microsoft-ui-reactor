@@ -202,7 +202,9 @@ jobs:
     env:
       # Pinned microsoft/windows-rs commit whose `test_reactor_perf` crate backs
       # the Rust column (a port of this harness — same StocksGrid + CLI). Refresh
-      # deliberately; a moving ref would make the Rust numbers non-comparable.
+      # deliberately; a moving ref would make the Rust numbers non-comparable. A
+      # refresh must re-check the port's tree against tests/stress_perf/SPEC.md
+      # (Grid Layout) and the patches in the "Prepare Rust harness" step.
       RUST_REF: ef02ee6f600e75540653c505b8dbb6821e82c694
     steps:
       # Trusted checkout: the perf scripts from the workflow's own commit (the default
@@ -299,11 +301,22 @@ jobs:
             $src = Get-Content -LiteralPath $mainRs -Raw
             $patched = [regex]::Replace($src, '(?m)^(?<indent>[ \t]*)bootstrap\(\)\?;', '${indent}// bootstrap()?; // perf CI self-contained: reg-free manifest provides the runtime app-local; the framework-dependent bootstrapper is not staged and would fail with no machine-wide WinAppSDK runtime')
             if ($patched -ne $src) {
-              Set-Content -LiteralPath $mainRs -Value $patched -Encoding UTF8 -NoNewline
               Write-Host "Patched main.rs: neutralized bootstrap() for the self-contained run"
             } else {
               Write-Warning "main.rs: bootstrap() call not found (upstream may have changed) - Rust column may read n/a"
             }
+            # The pinned port builds an 80x60 grid; the C# harnesses' StockDataSource is 70x70
+            # (tests/stress_perf/SPEC.md, Grid Layout). Size it the same so all three columns
+            # mutate and lay out the same 4,900 cells. Its .NET-compatible Random(42) draws
+            # from COLUMNS * ROWS, so the update sequence then matches the C# one too.
+            $sized = [regex]::Replace($patched, '(?m)^(?<decl>\s*const COLUMNS: usize = )\d+;', '${decl}70;')
+            $sized = [regex]::Replace($sized, '(?m)^(?<decl>\s*const ROWS: usize = )\d+;', '${decl}70;')
+            if ($sized -match '(?m)^\s*const COLUMNS: usize = 70;' -and $sized -match '(?m)^\s*const ROWS: usize = 70;') {
+              Write-Host "Patched main.rs: grid sized to 70x70 to match StockDataSource"
+            } else {
+              Write-Warning "main.rs: COLUMNS/ROWS consts not found (upstream may have changed) - Rust column may not match the C# grid"
+            }
+            Set-Content -LiteralPath $mainRs -Value $sized -Encoding UTF8 -NoNewline
           } else {
             Write-Warning "reactor_perf/src/main.rs missing in windows-rs@$env:RUST_REF - Rust column may read n/a"
           }

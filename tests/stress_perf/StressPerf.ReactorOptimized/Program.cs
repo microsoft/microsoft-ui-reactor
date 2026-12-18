@@ -203,7 +203,7 @@ class StockGridApp : Component
             },
             GreenBrush, RedBrush);
 
-        return VStack(
+        return VStack(0,
             HStack(12,
                 Button(running ? "Stop" : "Start", () => setRunning(!running)),
                 TextBlock("Update %:").VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center),
@@ -212,8 +212,9 @@ class StockGridApp : Component
                 TextBlock(updateMs).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center).Width(120),
                 TextBlock(mem).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center).Width(120)
             ).Padding(8),
-            // ScrollViewer (horizontal disabled) to match the Rust port's scroll_viewer and
-            // StressPerf.Direct, so the cross-framework table compares equivalent trees.
+            // A spacing-0 VStack and a ScrollViewer with horizontal scrolling disabled, like the
+            // Rust port's vstack/scroll_viewer and StressPerf.Direct, so the cross-framework
+            // table compares equivalent trees (tests/stress_perf/SPEC.md, Grid Layout).
             ScrollViewer(
                 Grid(Cols, RowDefs, children)
             ) with { HorizontalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Disabled }
