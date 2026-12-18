@@ -4526,7 +4526,7 @@ public partial record FlexElement(Element[] Children) : Element
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<FlexElement, Layout.FlexPanel> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<FlexElement, Layout.FlexPanel> d)
-        => d.OneWay(
+        => d.PerChildAttachedReadsAttachedOnly().OneWay(
             get: static e => e.FlexPadding,
             set: static (c, v) => c.FlexPadding = v);
 

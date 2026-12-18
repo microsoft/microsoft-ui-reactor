@@ -1665,11 +1665,18 @@ public sealed partial class Reconciler : IDisposable
     // collection directly. Behavior — including the diagnostics ChildReconcile
     // event scope — is identical to the WinUI.Panel-based ReconcileChildren so
     // descriptor panels match the legacy hand-coded Update* methods byte-for-byte.
-    internal void ReconcilePanelChildrenInto(
+    // Returns true when the pass made no insert, remove, move or replace in the collection, so
+    // every kept control sits at its child's index and is the control the previous pass placed there.
+    internal bool ReconcilePanelChildrenInto(
         Element[] oldChildren, Element[] newChildren,
         UIElementCollection collection, Action requestRerender,
         UIElement? parentControl = null)
-        => ReconcileChildrenTraced(oldChildren, newChildren, new PanelChildCollection(collection), requestRerender, parentControl);
+    {
+        var childCollection = new PanelChildCollection(collection);
+        ReconcileChildrenTraced(oldChildren, newChildren, childCollection, requestRerender, parentControl);
+        return (childCollection.InsertCount | childCollection.RemoveCount
+            | childCollection.MoveCount | childCollection.ReplaceCount) == 0;
+    }
 
     private void ReconcileChildrenTraced(
         Element[] oldChildren, Element[] newChildren,
@@ -2028,6 +2035,13 @@ public sealed partial class Reconciler : IDisposable
     // ════════════════════════════════════════════════════════════════════
 
     /// <summary>
+    /// Counts <see cref="ApplySetters{T}"/> calls that ran at least one setter on this thread. A
+    /// panel compares it across its children's reconcile to tell whether any child ran
+    /// <c>.Set(...)</c> setters, which may have written the attached DPs its post-pass owns.
+    /// </summary>
+    [ThreadStatic] internal static int SetterRuns;
+
+    /// <summary>
     /// Spec 047 §14 Phase 1 (1.3) — promoted from internal. Runs each setter
     /// inside the §8.2 echo-suppression scope so user-authored
     /// <c>.Set(c =&gt; c.IsOn = true)</c> writes don't echo through the
@@ -2037,6 +2051,7 @@ public sealed partial class Reconciler : IDisposable
     public static void ApplySetters<T>(Action<T>[] setters, T control) where T : class
     {
         if (setters.Length == 0) return;
+        SetterRuns++;
         // §8.2 — run setters inside the echo-suppression scope so that a
         // user-authored `.Set(c => c.IsOn = true)` write does not echo back
         // through the OnXChanged callback the engine already wired. Only

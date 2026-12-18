@@ -40,7 +40,7 @@ public partial record GridElement
     // gated on reference identity so the rebuild only fires when the Definition instance changes.
     private static partial Desc.ControlDescriptor<GridElement, WinUI.Grid> Customize(
         Desc.ControlDescriptor<GridElement, WinUI.Grid> d)
-        => d.OneWay<GridDefinition>(
+        => d.PerChildAttachedReadsAttachedOnly().OneWay<GridDefinition>(
             get: static e => e.Definition,
             set: static (c, v) =>
             {
@@ -123,7 +123,7 @@ public partial record WrapGridElement
     // (MaximumRowsOrColumns ≥ 0, ItemWidth/ItemHeight non-NaN). Orientation auto-maps.
     private static partial Desc.ControlDescriptor<WrapGridElement, WinUI.VariableSizedWrapGrid> Customize(
         Desc.ControlDescriptor<WrapGridElement, WinUI.VariableSizedWrapGrid> d)
-        => d.OneWayConditional(
+        => d.PerChildAttachedReadsAttachedOnly().OneWayConditional(
                 get:         static e => e.MaximumRowsOrColumns,
                 set:         static (c, v) => c.MaximumRowsOrColumns = v,
                 shouldWrite: static e => e.MaximumRowsOrColumns >= 0)
@@ -212,5 +212,24 @@ public partial record RelativePanelElement
         ctrl.ClearValue(WinUI.RelativePanel.AlignBottomWithPanelProperty);
         ctrl.ClearValue(WinUI.RelativePanel.AlignHorizontalCenterWithPanelProperty);
         ctrl.ClearValue(WinUI.RelativePanel.AlignVerticalCenterWithPanelProperty);
+    }
+}
+
+internal static class PanelAttachedHookOptions
+{
+    /// <summary>
+    /// Marks a built-in panel descriptor's per-child attached-prop hook as reading only the
+    /// child's attached hints (<see cref="V1Protocol.Panel{TElement,TControl}.PerChildAttachedReadsAttachedOnly"/>),
+    /// so an Update reruns it only for children whose hints changed. The generated descriptor sets
+    /// its <c>Panel&lt;&gt;</c> strategy before calling <c>Customize</c>.
+    /// </summary>
+    internal static Desc.ControlDescriptor<TElement, TControl> PerChildAttachedReadsAttachedOnly<TElement, TControl>(
+        this Desc.ControlDescriptor<TElement, TControl> d)
+        where TElement : Element
+        where TControl : FrameworkElement, new()
+    {
+        if (d.Children is V1Protocol.Panel<TElement, TControl> panel)
+            d.Children = panel with { PerChildAttachedReadsAttachedOnly = true };
+        return d;
     }
 }

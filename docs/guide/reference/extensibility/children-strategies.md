@@ -297,7 +297,7 @@ Panel host (StackPanel, Grid, Canvas). Engine mounts each child and appends to t
 
 **Phase 1 limitation:** the dispatch is append-only; structural diff against the previous render goes through the host's child collection wholesale. Spec-042 keyed-reconcile integration is a Phase 3 follow-up.
 
-**§14 Phase 3-final addition:** [`Panel.PerChildAttached`](#perchildattached) — optional callback invoked after each child mount AND after each child Update. Receives the mounted [`UIElement`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement) alongside the child element so the descriptor can write WinUI attached DPs (e.g. `Grid.SetRow`, `Canvas.SetLeft`) based on attached-prop hints carried on the child element. No-op by default.
+**§14 Phase 3-final addition:** [`Panel.PerChildAttached`](#perchildattached) — optional callback invoked after each child mount AND after each child Update. Receives the mounted [`UIElement`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement) alongside the child element so the descriptor can write WinUI attached DPs (e.g. `Grid.SetRow`, `Canvas.SetLeft`) based on attached-prop hints carried on the child element. No-op by default. With [`Panel.PerChildAttachedReadsAttachedOnly`](#perchildattachedreadsattachedonly) set, an Update reruns it only for the children whose attached hints changed when the pass kept every control in place.
 
 **§14 Phase 3 close-out addition:** [`Panel.PerChildAttachedAfterAll`](#perchildattachedafterall) — optional two-pass callback invoked once after every child has been mounted (Mount path) or reconciled (Update path). Receives the full `(UIElement, Element)` pair list in collection order so the descriptor can apply attached DPs that reference OTHER children by name (e.g. `RelativePanel.SetRightOf(b, a)`). Distinct from [`Panel.PerChildAttached`](#perchildattached), which fires per-child mid-pass and cannot see siblings that haven't mounted yet. Most descriptors set only one of the two; `RelativePanel` is the canonical consumer of the after-all shape.
 
@@ -315,7 +315,7 @@ Panel host (StackPanel, Grid, Canvas). Engine mounts each child and appends to t
 
 **Phase 1 limitation:** the dispatch is append-only; structural diff against the previous render goes through the host's child collection wholesale. Spec-042 keyed-reconcile integration is a Phase 3 follow-up.
 
-**§14 Phase 3-final addition:** [`Panel.PerChildAttached`](#perchildattached) — optional callback invoked after each child mount AND after each child Update. Receives the mounted [`UIElement`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement) alongside the child element so the descriptor can write WinUI attached DPs (e.g. `Grid.SetRow`, `Canvas.SetLeft`) based on attached-prop hints carried on the child element. No-op by default.
+**§14 Phase 3-final addition:** [`Panel.PerChildAttached`](#perchildattached) — optional callback invoked after each child mount AND after each child Update. Receives the mounted [`UIElement`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement) alongside the child element so the descriptor can write WinUI attached DPs (e.g. `Grid.SetRow`, `Canvas.SetLeft`) based on attached-prop hints carried on the child element. No-op by default. With [`Panel.PerChildAttachedReadsAttachedOnly`](#perchildattachedreadsattachedonly) set, an Update reruns it only for the children whose attached hints changed when the pass kept every control in place.
 
 **§14 Phase 3 close-out addition:** [`Panel.PerChildAttachedAfterAll`](#perchildattachedafterall) — optional two-pass callback invoked once after every child has been mounted (Mount path) or reconciled (Update path). Receives the full `(UIElement, Element)` pair list in collection order so the descriptor can apply attached DPs that reference OTHER children by name (e.g. `RelativePanel.SetRightOf(b, a)`). Distinct from [`Panel.PerChildAttached`](#perchildattached), which fires per-child mid-pass and cannot see siblings that haven't mounted yet. Most descriptors set only one of the two; `RelativePanel` is the canonical consumer of the after-all shape.
 
@@ -346,7 +346,7 @@ public Func<TControl, UIElementCollection> GetCollection  // get, init
 
 #### `PerChildAttached`
 
-Optional per-child attached-prop writer. Called by the engine after each child is mounted (Mount path) AND after each child is reconciled (Update path). The descriptor reads attached-prop hints off the child element (via `Element.GetAttached<T>()` or similar) and writes the corresponding WinUI attached DPs onto the mounted [`UIElement`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement). Defaults to `null` for containers that don't carry per-child attached props (e.g. `StackPanel`).
+Optional per-child attached-prop writer. Called by the engine after each child is mounted (Mount path) AND after each child is reconciled (Update path). The descriptor reads attached-prop hints off the child element (via `Element.GetAttached<T>()` or similar) and writes the corresponding WinUI attached DPs onto the mounted [`UIElement`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement). Defaults to `null` for containers that don't carry per-child attached props (e.g. `StackPanel`). A hook that depends on nothing but those hints should also set [`Panel.PerChildAttachedReadsAttachedOnly`](#perchildattachedreadsattachedonly), which lets an Update skip the children whose hints did not change.
 
 ```csharp
 public Action<TControl, UIElement, Element>? PerChildAttached  // get, init
@@ -358,6 +358,14 @@ Optional two-pass callback fired once after every child has been mounted/reconci
 
 ```csharp
 public Action<TControl, IReadOnlyList<(UIElement Mounted, Element ChildElement)>>? PerChildAttachedAfterAll  // get, init
+```
+
+#### `PerChildAttachedReadsAttachedOnly`
+
+Declares that [`Panel.PerChildAttached`](#perchildattached) writes nothing but what it reads from the child element's attached-prop hints (`Element.GetAttached<T>()`): not the panel control's state, the child's position or siblings, other element props, or outside state. The engine then reruns the hook on Update only for children whose control is new or whose attached hints changed, rather than reading every child back from the panel and rewriting it, which is what makes a large grid that changes a few cells cheap to reconcile. A pass that inserts, removes, moves or replaces a child, runs any child's `.Set(...)` setters, or is a hot-reload pass still walks every child. A write to the same attached DP from elsewhere (a ref or an effect) is not re-asserted until the child's hints change. Defaults to `false`, which keeps the full walk; the built-in Grid, VariableSizedWrapGrid, Canvas and FlexPanel descriptors set it.
+
+```csharp
+public bool PerChildAttachedReadsAttachedOnly  // get, init
 ```
 
 ## `PreMountedItems<TElement, TControl>`
