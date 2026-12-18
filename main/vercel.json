@@ -1787,6 +1787,24 @@
     {
       "headers": [
         {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/main/(.*).md"
+    },
+    {
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/main/(.*).mdx"
+    },
+    {
+      "headers": [
+        {
           "key": "X-Powered-By",
           "value": "Blume"
         }

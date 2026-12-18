@@ -18,7 +18,7 @@
     ]
   },
   "description": "Declarative UI framework for native Windows desktop apps in pure C#.",
-  "generator": "blume@2.2.7",
+  "generator": "blume@2.3.0",
   "name": "Reactor",
   "site": "https://microsoft.github.io",
   "contentUsage": {

@@ -4,6 +4,10 @@
   Content-Type: text/markdown; charset=utf-8
 /microsoft-ui-reactor/main/*.txt
   Content-Type: text/plain; charset=utf-8
+/microsoft-ui-reactor/main/*.md
+  X-Robots-Tag: noindex
+/microsoft-ui-reactor/main/*.mdx
+  X-Robots-Tag: noindex
 /microsoft-ui-reactor/main/*
   X-Powered-By: Blume
 /microsoft-ui-reactor/main/
