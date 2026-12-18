@@ -13,12 +13,17 @@ internal static class ForegroundModifier
     // modifier applied (or stored for interaction-state restoration), even if WinRT projects a new wrapper.
     private static DependencyProperty? s_appliedForegroundProperty;
 
+    // Built-in DPs are process-wide singletons (agile, like the attached DPs Reactor registers and
+    // shares across UI threads), but each projected static getter is a WinRT call plus an RCW
+    // lookup. This runs for every foreground update, so read each one once.
+    private static DependencyProperty? s_controlForeground, s_textBlockForeground, s_richTextBlockForeground, s_iconForeground;
+
     internal static DependencyProperty? GetProperty(FrameworkElement fe) => fe switch
     {
-        WinUI.Control _ => WinUI.Control.ForegroundProperty,
-        WinUI.TextBlock _ => WinUI.TextBlock.ForegroundProperty,
-        WinUI.RichTextBlock _ => WinUI.RichTextBlock.ForegroundProperty,
-        WinUI.IconElement _ => WinUI.IconElement.ForegroundProperty,
+        WinUI.Control _ => s_controlForeground ??= WinUI.Control.ForegroundProperty,
+        WinUI.TextBlock _ => s_textBlockForeground ??= WinUI.TextBlock.ForegroundProperty,
+        WinUI.RichTextBlock _ => s_richTextBlockForeground ??= WinUI.RichTextBlock.ForegroundProperty,
+        WinUI.IconElement _ => s_iconForeground ??= WinUI.IconElement.ForegroundProperty,
         _ => null,
     };
 

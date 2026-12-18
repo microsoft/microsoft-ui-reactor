@@ -210,6 +210,13 @@ internal static class GestureDispatch
             && oldM?.Pan is null && oldM?.Pinch is null && oldM?.Rotate is null && oldM?.LongPress is null)
             return;
 
+        ApplyGestureHandlersCore(fe, oldM, m);
+    }
+
+    // Out of line: its trampolines capture `fe` and `state`, so the closure object is allocated on
+    // entry. Keeping it here leaves the fast path above, taken by almost every update, allocation-free.
+    private static void ApplyGestureHandlersCore(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m)
+    {
         var state = GetOrCreateGestureState(fe);
         state.Pan = m.Pan;
         state.Pinch = m.Pinch;

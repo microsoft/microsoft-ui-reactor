@@ -201,6 +201,8 @@ GridElement Grid(GridSize[] columns, GridSize[] rows, params Element?[] children
 
 Spec 033 §1. Use [`GridSize.Auto`](../layout/GridSize.md#auto) / [`GridSize.Star`](../layout/GridSize.md#star) / [`GridSize.Px`](../layout/GridSize.md#px) instead of the legacy string-form (`"Auto"`/`"*"`/`"200"`) for compile-time validation and IntelliSense over the legal track shapes.
 
+The arrays are kept, not copied, and tracks are compared by value between renders, so treat them as immutable once passed: pass a new array to change a track rather than editing one in place.
+
 **Exceptions**
 
 | Exception | Condition |

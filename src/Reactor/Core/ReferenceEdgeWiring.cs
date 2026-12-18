@@ -254,7 +254,17 @@ internal static class ReferenceEdgeWiring
         Func<FrameworkElement, IList<DependencyObject>> getDestination)
     {
         if (current is null && old is null) return;
+        WireModifierReferenceListCore(fe, slot, current, getDestination);
+    }
 
+    // Out of line: the recompute closures capture `cells` and `getDestination`, so the closure
+    // object is allocated on entry. Keeping it here leaves the common no-reference update allocation-free.
+    private static void WireModifierReferenceListCore(
+        FrameworkElement fe,
+        int slot,
+        IReadOnlyList<Microsoft.UI.Reactor.Input.ElementRef>? current,
+        Func<FrameworkElement, IList<DependencyObject>> getDestination)
+    {
         List<Microsoft.UI.Reactor.Input.ElementRef>? cells = null;
         if (current is not null)
         {

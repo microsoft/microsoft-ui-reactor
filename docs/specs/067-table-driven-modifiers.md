@@ -422,6 +422,7 @@ in `ElementPool.cs` (`CleanElementScan.cs:371-379`), so layer 5 widens it to fol
 - **Record declarations and root shims.** The properties, shims and XML docs stay in `Element.cs`.
   The records become `partial` so `Merge` can be generated. The shims are mechanical and could be
   generated later, but they carry public docs, so they stay hand-written in this spec.
+  `ModifierEmitter.ColdGroup` selects the `partial` properties whose storage and accessors are generated.
 - **Rows E and F bodies.** `ApplyMarginFamily`, `ApplyPaddingFamily`, `ApplyBorderThicknessFamily`,
   the composition-channel methods, the tooltip / flyout arms, events, gestures, drag-drop and
   lifecycle callbacks. The generated `ApplyModifiers` calls them at their declared positions.
@@ -727,9 +728,9 @@ its instance compare into a value compare.
 
 `ApplyModifiers` runs on every mount of an element with modifiers and on every update the shallow
 skip declines (`Reconciler.Update.cs:150-156`, `:491`). That includes the common grid case where a
-cell's text changed but its modifiers did not: `ShallowEquals` compares the modifiers first
-(`Element.cs:525`) and then fails on the changed prop, so the skip declines and every arm runs even
-though the modifiers are equal.
+cell's text changed but its modifiers did not: `ShallowEquals` fails on the changed own property
+(it compares own properties before modifiers), so the skip declines and every arm runs even though
+the modifiers are equal.
 
 Today each arm is two nullable compares and a branch, inlined in one method. A runtime
 interpreter, one `PropEntry`-style object per slot like `ControlDescriptor` uses, would add an
