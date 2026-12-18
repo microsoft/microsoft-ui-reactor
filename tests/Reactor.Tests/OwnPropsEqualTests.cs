@@ -101,16 +101,16 @@ public class OwnPropsEqualTests
     }
 
     [Fact]
-    public void GridElement_DifferentDefinitionInstance_NotEqual()
+    public void GridElement_DefinitionsCompareByTrackValue()
     {
-        // GridDefinition is compared by reference — two structurally equal
-        // definitions are intentionally treated as different so the reconciler
-        // rebuilds the Grid.RowDefinitions / ColumnDefinitions tracks. Bug
-        // this catches: a regression to value equality would skip rebuilding
-        // tracks even though the author re-allocated the definition.
+        // Grid(columns, rows, ...) allocates a new GridDefinition every render, so definitions compare
+        // by their tracks: equal tracks are equal (no rebuild of RowDefinitions / ColumnDefinitions),
+        // a changed track is not.
         var a = new ReactorCore.GridElement(new GridDefinition(["*"], ["*"]), NoChildren);
         var b = new ReactorCore.GridElement(new GridDefinition(["*"], ["*"]), NoChildren);
-        Assert.False(Element.OwnPropsEqual(a, b));
+        var c = new ReactorCore.GridElement(new GridDefinition(["Auto"], ["*"]), NoChildren);
+        Assert.True(Element.OwnPropsEqual(a, b));
+        Assert.False(Element.OwnPropsEqual(a, c));
     }
 
     [Theory]

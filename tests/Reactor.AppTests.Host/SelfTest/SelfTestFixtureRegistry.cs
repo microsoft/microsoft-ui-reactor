@@ -949,6 +949,7 @@ internal static class SelfTestFixtureRegistry
         ("PanelPostPass_DefaultHookWalksEveryChild", static harness => new PanelAttachedPostPassFixtures.DefaultHookWalksEveryChild(harness)),
         ("PanelPostPass_ReusedChildWithSettersKeepsPosition", static harness => new PanelAttachedPostPassFixtures.ReusedChildWithSettersKeepsPosition(harness)),
         ("PanelPostPass_GridCellsKeepTheirPositions", static harness => new PanelAttachedPostPassFixtures.GridCellsKeepTheirPositions(harness)),
+        ("GridDefinition_EqualTracksKeepDefinitions", static harness => new GridDefinitionRebuildFixture(harness)),
         ("ThemeBindingsSkip_ImmediateAncestorToggleSelfHeals", static harness => new ThemeBindingsSkipSelfHealFixtures.ImmediateAncestorToggleSelfHeals(harness)),
         ("ThemeBindingsSkip_InheritedAncestorToggleSelfHeals", static harness => new ThemeBindingsSkipSelfHealFixtures.InheritedAncestorToggleSelfHeals(harness)),
         ("ThemeBindingsSkip_WholeListEarlyOutToggleSelfHeals", static harness => new ThemeBindingsSkipSelfHealFixtures.WholeListEarlyOutToggleSelfHeals(harness)),
