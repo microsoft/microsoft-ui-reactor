@@ -482,12 +482,12 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
             if (newEl is null or EmptyElement) continue;
             Element oldEl;
             do { oldEl = oldChildren[oi++]; } while (oldEl is null or EmptyElement);
-            // A child whose update ran its own setters or OnUpdate callback may have written the DPs
-            // the hook owns, so it is rewritten as the full walk would.
-            if (!ReferenceEquals(oldEl, newEl)
-                && (!Element.AttachedEqual(oldEl.Attached, newEl.Attached)
-                    || Reconciler.HasSetters(newEl)
-                    || newEl.Modifiers?.OnUpdateAction is not null))
+            // A child whose update can run its own setters or OnUpdate callback may have written the
+            // DPs the hook owns, so it is rewritten as the full walk would. That includes a reused
+            // (reference-equal) child, which still updates when it leads to a self-triggered component.
+            if ((!ReferenceEquals(oldEl, newEl) && !Element.AttachedEqual(oldEl.Attached, newEl.Attached))
+                || Reconciler.HasSetters(newEl)
+                || newEl.Modifiers?.OnUpdateAction is not null)
                 attached(control, collection[live], newEl);
             live++;
         }

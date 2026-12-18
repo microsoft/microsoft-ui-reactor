@@ -175,6 +175,54 @@ internal static class PanelAttachedPostPassFixtures
     }
 
     /// <summary>
+    /// A reused Grid child (the same element instance every render) still updates when a component
+    /// inside it updates its own state, and that update reruns the child's setters. A setter that
+    /// writes the attached DP the hook owns must not win: the hook reruns for that child too.
+    /// </summary>
+    internal sealed class ReusedChildWithSettersKeepsPosition(Harness h) : SelfTestFixtureBase(h)
+    {
+        private sealed class Ticker : Component
+        {
+            public override Element Render()
+            {
+                var (n, setN) = UseState(0);
+                return Button($"pr-tick:{n}", () => setN(n + 1));
+            }
+        }
+
+        public override async Task RunAsync()
+        {
+            var reused = Border(Component<Ticker>())
+                .Set(b => Microsoft.UI.Xaml.Controls.Grid.SetRow(b, 0))
+                .Grid(row: 1, column: 1);
+
+            var host = H.CreateHost();
+            host.Mount(_ => Grid(
+                new[] { GridSize.Px(80), GridSize.Px(80) },
+                new[] { GridSize.Px(30), GridSize.Px(30) },
+                TextBlock("pr-a").Grid(row: 0, column: 0),
+                reused));
+            await Harness.Render();
+
+            static string Where(FrameworkElement? fe) => fe is null
+                ? "missing"
+                : $"{Microsoft.UI.Xaml.Controls.Grid.GetRow(fe)},{Microsoft.UI.Xaml.Controls.Grid.GetColumn(fe)}";
+            FrameworkElement? Cell() =>
+                H.FindText("pr-a") is { } a && Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(a) is Panel grid
+                    && grid.Children.Count == 2
+                    ? grid.Children[1] as FrameworkElement
+                    : null;
+
+            H.Check("PanelPostPass_Reused_MountPosition", Where(Cell()) == "1,1", $"cell={Where(Cell())}");
+
+            H.ClickButton("pr-tick:0");
+            await Harness.Render();
+            H.Check("PanelPostPass_Reused_ComponentUpdated", H.FindButton("pr-tick:1") is not null);
+            H.Check("PanelPostPass_Reused_SetterDoesNotMoveCell", Where(Cell()) == "1,1", $"cell={Where(Cell())}");
+        }
+    }
+
+    /// <summary>
     /// A real <c>Grid</c>: a cell whose content changes keeps its position, a cell whose
     /// position changes moves, the cells the pass skips keep theirs, and a cell replaced by a
     /// control of another type at the same index gets its position.

@@ -947,6 +947,7 @@ internal static class SelfTestFixtureRegistry
         ("SelfTrigReuse_DockManagerReusedPanelChild", static harness => new SelfTriggeredReusedChildFixtures.DockManagerReusedPanelChild(harness)),
         ("PanelPostPass_ReadsAttachedOnlyRevisitsChangedHints", static harness => new PanelAttachedPostPassFixtures.ReadsAttachedOnlyRevisitsChangedHints(harness)),
         ("PanelPostPass_DefaultHookWalksEveryChild", static harness => new PanelAttachedPostPassFixtures.DefaultHookWalksEveryChild(harness)),
+        ("PanelPostPass_ReusedChildWithSettersKeepsPosition", static harness => new PanelAttachedPostPassFixtures.ReusedChildWithSettersKeepsPosition(harness)),
         ("PanelPostPass_GridCellsKeepTheirPositions", static harness => new PanelAttachedPostPassFixtures.GridCellsKeepTheirPositions(harness)),
         ("ThemeBindingsSkip_ImmediateAncestorToggleSelfHeals", static harness => new ThemeBindingsSkipSelfHealFixtures.ImmediateAncestorToggleSelfHeals(harness)),
         ("ThemeBindingsSkip_InheritedAncestorToggleSelfHeals", static harness => new ThemeBindingsSkipSelfHealFixtures.InheritedAncestorToggleSelfHeals(harness)),
