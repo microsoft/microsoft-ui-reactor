@@ -1037,7 +1037,7 @@ internal static class ModifierEmitter
         { Bucket: ModifierBucket.Root, Shape: ApplyShape.ReferenceEdge } => "Interactions",
         { Bucket: ModifierBucket.Layout, Shape: ApplyShape.Composite } when !IsFamilyBase(slot) => "Insets",
         { Bucket: ModifierBucket.Visual, Family: ModifierFamily.Composition, Name: not "Opacity" } => "Transforms",
-        { Bucket: ModifierBucket.Visual, Family: ModifierFamily.Border, Name: not "BorderBrush" } => "Borders",
+        { Bucket: ModifierBucket.Visual, Family: ModifierFamily.Border } => "Borders",
         _ => null,
     };
 

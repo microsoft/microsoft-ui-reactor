@@ -204,7 +204,34 @@ public class LayoutModifiersTests
         });
 
         // Include the leaf as well as all three records. Previously 1,080 B on x64.
-        Assert.InRange(bytes / 256, 1, 672);
+        Assert.InRange(bytes, 1, 672);
+    }
+
+    [Fact]
+    public void Empty_Modifier_Records_Stay_At_Their_Measured_Sizes()
+    {
+        Check(static () => new ElementModifiers(), 248);
+        Check(static () => new LayoutModifiers(), 248);
+        Check(static () => new VisualModifiers(), 72);
+
+        static void Check<T>(Func<T> build, int expected) where T : class
+        {
+            var bytes = Measure(build);
+            Assert.True(Math.Abs(bytes - expected) < 0.5,
+                $"{typeof(T).Name} allocates {bytes:F2} B/instance, expected {expected}. " +
+                "If the size change is intentional, update the measured number here and in " +
+                "docs/_pipeline/templates/modifier-system.md.dt and regenerate the guide.");
+        }
+    }
+
+    [Fact]
+    public void Clearing_Unset_Cold_Slots_Allocates_Only_The_Record_Copy()
+    {
+        var source = new LayoutModifiers();
+        var copyBytes = Measure(() => source with { });
+        Assert.True(copyBytes > 0);
+        Assert.Equal(copyBytes, Measure(() => source with { MarginInlineStart = null, PaddingInlineEnd = null }));
+        Assert.Equal(1, (source with { MarginInlineStart = 1 }).MarginInlineStart);
     }
 
     [Fact]
@@ -275,9 +302,9 @@ public class LayoutModifiersTests
     // reads high. Issue #1704 reproduced this with background allocating threads, and no
     // pass ever read low. So take the minimum of a few passes. An extra allocation in the
     // code under test shows in every pass and still fails the check.
-    private static long Measure(Func<TestElement> build)
+    private static double Measure<T>(Func<T> build) where T : class
     {
-        var sink = new TestElement[256];
+        var sink = new T[256];
         for (var i = 0; i < sink.Length; i++)
             sink[i] = build();
         var min = long.MaxValue;
@@ -289,7 +316,7 @@ public class LayoutModifiersTests
             min = Math.Min(min, GC.GetAllocatedBytesForCurrentThread() - before);
         }
         GC.KeepAlive(sink);
-        return min;
+        return min / (double)sink.Length;
     }
 
     private sealed record TestElement(string Label) : Element;

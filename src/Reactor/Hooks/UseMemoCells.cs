@@ -260,7 +260,7 @@ public static class UseMemoCellsExtensions
         if (builder is null) throw new ArgumentNullException(nameof(builder));
         if (dependencies is null) throw new ArgumentNullException(nameof(dependencies));
 
-        var stateRef = ctx.UseRef<MemoCellsByIndexState<T>?>(null);
+        var stateRef = ctx.UseRef<MemoCellsByIndexState?>(null);
         var prev = stateRef.Current;
         var depsChanged = prev is null || !RenderContext.DepsEqual(prev.Deps, dependencies);
         var count = items.Count;
@@ -333,7 +333,7 @@ public static class UseMemoCellsExtensions
 
         // The caller supplies the change set. Unlike the value/key variants, we
         // never compare prior items, so don't read or retain a snapshot of them.
-        stateRef.Current = new MemoCellsByIndexState<T>(children, SnapshotDeps(dependencies));
+        stateRef.Current = new MemoCellsByIndexState(children, SnapshotDeps(dependencies));
         return children;
     }
 
@@ -434,7 +434,7 @@ public static class UseMemoCellsExtensions
         public bool AnyThemeSensitive { get; init; }
     }
 
-    private sealed record MemoCellsByIndexState<T>(Element[] Children, object[] Deps);
+    private sealed record MemoCellsByIndexState(Element[] Children, object[] Deps);
 
     private sealed record MemoCellsByKeyState<T, TKey>(T[] Items, Element[] Children, object[] Deps, Dictionary<TKey, int> KeyToIndex)
         where TKey : notnull;
