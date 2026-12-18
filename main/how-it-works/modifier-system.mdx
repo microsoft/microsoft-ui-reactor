@@ -107,6 +107,17 @@ record. That is why "modifier order doesn't matter" is true for almost
 every Reactor modifier: the merge target is a field on a flat record,
 not a position in a wrapper chain.
 
+Flat describes the API, not the memory layout. A cell that sets only
+`Padding` and `Foreground` shares empty storage for routed handlers,
+interactions, logical insets, transforms and border geometry. On x64, an
+empty `ElementModifiers` allocates 248 bytes, `LayoutModifiers` 248 bytes
+and `VisualModifiers` 72 bytes. Writing a grouped property copies its group,
+leaving earlier records untouched. `Merge` combines a whole group at once,
+but each write in a record initializer can still allocate a copy. If the
+values are fixed across cells, hoist one `static readonly ElementModifiers`
+instance (or just the shared bucket) out of the hot loop and share it
+across cells instead of rebuilding it for each cell.
+
 Dropping a modifier on a later render is a genuine reset, not a no-op:
 the reconciler calls `ClearValue` on the dependency property instead of
 writing that property's default value. The distinction is invisible on a
