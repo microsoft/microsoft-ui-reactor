@@ -449,7 +449,10 @@ public sealed record SingleContent<TElement, TControl>(
 /// <see cref="UIElement"/> alongside the child element so the descriptor
 /// can write WinUI attached DPs (e.g. <c>Grid.SetRow</c>,
 /// <c>Canvas.SetLeft</c>) based on attached-prop hints carried on the
-/// child element. No-op by default.</para>
+/// child element. No-op by default. With
+/// <see cref="PerChildAttachedReadsAttachedOnly"/> set, an Update reruns it
+/// only for the children whose attached hints changed when the pass kept
+/// every control in place.</para>
 ///
 /// <para><b>§14 Phase 3 close-out addition:</b>
 /// <see cref="PerChildAttachedAfterAll"/> — optional two-pass callback
@@ -476,8 +479,26 @@ public sealed record Panel<TElement, TControl>(
     /// or similar) and writes the corresponding WinUI attached DPs onto
     /// the mounted <see cref="UIElement"/>. Defaults to <c>null</c> for
     /// containers that don't carry per-child attached props
-    /// (e.g. <c>StackPanel</c>).</summary>
+    /// (e.g. <c>StackPanel</c>). A hook that depends on nothing but those
+    /// hints should also set <see cref="PerChildAttachedReadsAttachedOnly"/>,
+    /// which lets an Update skip the children whose hints did not change.</summary>
     public Action<TControl, UIElement, Element>? PerChildAttached { get; init; }
+
+    /// <summary>Declares that <see cref="PerChildAttached"/> writes nothing but what it reads
+    /// from the child element's attached-prop hints (<c>Element.Attached</c>): not the panel
+    /// control's state, the child's position or siblings, other element props, or outside state.
+    /// After an Update pass that kept every child's control in place, the engine then reruns the
+    /// hook only for children whose attached hints changed, or whose own <c>.Set(...)</c> setters
+    /// or OnUpdate callback ran, rather than reading every child back from the panel and rewriting
+    /// it: that is what makes a large grid that changes a few cells cheap to reconcile. A pass that
+    /// inserts, removes, moves or replaces a child, runs while an exit transition is in flight, or
+    /// is a hot-reload pass still walks every child, as does any strategy that also sets
+    /// <see cref="PerChildAttachedAfterAll"/>. So a write to one of the hook's DPs from elsewhere
+    /// (a ref or an effect) has no defined lifetime: it is overwritten the next time the hook runs
+    /// for that child. Defaults to <c>false</c>, which keeps the full walk; the built-in Grid,
+    /// VariableSizedWrapGrid and Canvas descriptors set it, and a <c>[WrapPanelChildren]</c>
+    /// wrapper sets it with <c>ReadsAttachedOnly = true</c>.</summary>
+    public bool PerChildAttachedReadsAttachedOnly { get; init; }
 
     /// <summary>Optional two-pass callback fired once after every child has
     /// been mounted/reconciled, receiving the full ordered list of
