@@ -1571,6 +1571,42 @@ try {
     Set-Content -LiteralPath $partialPlan -Encoding UTF8 -Value '{"shards":[{"name":"aot-partial","mode":"aot","legs":["KeyedList","Flex"]}]}'
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Merge-PerfResults.ps1') -ArtifactsDir $shardTmp -OutFile $okOut -PlanPath $partialPlan *>&1 | Out-Null
     Assert-Equal 1 $LASTEXITCODE 'Merge-PerfResults.ps1: exits 1 when a shard is missing some of its legs'
+
+    # Untrusted text where the renderers don't treat it as text (the outcome echoed in a
+    # caution, a string where a delta number belongs, the micro omit reason), and a shard
+    # whose leg aggregate is an empty object. Each gets its own merge so legs don't collide.
+    $evilDir = Join-Path $shardTmp 'evil'
+    $mkEvil = {
+        param([string]$Name, [string]$Outcome, $Result)
+        $d = Join-Path $evilDir "perf-$Name"; New-Item -ItemType Directory -Force -Path $d | Out-Null
+        Set-Content -LiteralPath (Join-Path $d 'outcome.txt') -Value $Outcome -Encoding UTF8
+        if ($null -ne $Result) { $Result | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $d 'result.json') -Encoding UTF8 }
+    }
+    $evilMicro = $cmp | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+    @($evilMicro)[0].NsDelta.DeltaPct = "1`n## injected-delta @deltaperson <img src=x>"
+    & $mkEvil 'e-out' "failure`n## injected-outcome @outcomeperson" $null
+    & $mkEvil 'e-delta' 'success' (& $mkResult 'JIT' @{ micro = @($evilMicro) } 'CPU-E1')
+    & $mkEvil 'e-omit' 'success' (& $mkResult 'NativeAOT' @{ micro = @(); microOmitReason = 'timed out @omitperson <img src=y>' } 'CPU-E2')
+    & $mkEvil 'e-hollow' 'success' (& $mkResult 'NativeAOT' @{ mainDataGrid = [pscustomobject]@{}; prDataGrid = [pscustomobject]@{} } 'CPU-E3')
+    & $mkEvil 'e-good' 'success' (& $mkResult 'NativeAOT' @{ mainKeyed = $mKeyed; prKeyed = $pKeyed } 'CPU-E4')
+    $evilPlan = @(
+        [pscustomobject]@{ Name = 'e-out'; Mode = 'jit'; BuildMode = 'JIT'; Legs = @('Flex') }
+        [pscustomobject]@{ Name = 'e-delta'; Mode = 'jit'; BuildMode = 'JIT'; Legs = @('Micro') }
+        [pscustomobject]@{ Name = 'e-omit'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('Micro') }
+        [pscustomobject]@{ Name = 'e-hollow'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('DataGrid') }
+        [pscustomobject]@{ Name = 'e-good'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('KeyedList') }
+    )
+    $evilShards = @(Read-PerfShardResults -Plan $evilPlan -ArtifactsDir $evilDir)
+    $evilFailures = [System.Collections.Generic.List[string]]::new()
+    $evilMerged = Format-PerfMergedComment -Shards $evilShards -Context @{} -RenderFailures $evilFailures
+    foreach ($who in @('outcomeperson', 'deltaperson', 'omitperson')) {
+        Assert-True ((-not $evilMerged.Contains("@$who")) -and $evilMerged.Contains("&#64;$who")) "merged: untrusted text cannot @mention ($who)"
+    }
+    Assert-True ((-not $evilMerged.Contains('<img')) -and (-not $evilMerged.Contains("`n## injected"))) 'merged: untrusted text cannot inject HTML or start a heading, wherever it sits in result.json'
+    $hollow = $evilShards | Where-Object Name -eq 'e-hollow'
+    Assert-True (($hollow.Status -eq 'failed') -and ($hollow.Detail -like '*could not be rendered*')) 'Read-PerfShardResults: a shard whose own tables cannot render fails on its own'
+    Assert-True ($evilMerged.Contains('`e-hollow` produced no result') -and $evilMerged.Contains('Keyed-list')) 'merged: a hollow shard gets a caution while its healthy section sibling still renders'
+    Assert-Equal 0 $evilFailures.Count 'merged: with bad shards rejected up front, no section-wide render failure remains'
 }
 finally {
     Remove-Item -LiteralPath $shardTmp -Recurse -Force -ErrorAction SilentlyContinue

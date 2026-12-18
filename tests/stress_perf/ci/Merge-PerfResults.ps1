@@ -64,7 +64,8 @@ $ctx = @{
     RunUrl    = $RunUrl
     Timestamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 }
-$comment = Format-PerfMergedComment -Shards $shards -Context $ctx
+$renderFailures = [System.Collections.Generic.List[string]]::new()
+$comment = Format-PerfMergedComment -Shards $shards -Context $ctx -RenderFailures $renderFailures
 $outDir = Split-Path -Parent $OutFile
 if ($outDir) { New-Item -ItemType Directory -Force -Path $outDir | Out-Null }
 Set-Content -LiteralPath $OutFile -Value $comment -Encoding UTF8
@@ -72,7 +73,8 @@ Write-Host "merged comment written -> $OutFile"
 
 $failed = @($shards | Where-Object { $_.Status -ne 'success' })
 $partial = @($shards | Where-Object { $_.Status -eq 'success' -and @($_.MissingLegs).Count -gt 0 })
-if ($failed.Count -or $partial.Count) {
+if ($failed.Count -or $partial.Count -or $renderFailures.Count) {
+    if ($renderFailures.Count) { Write-Host "section(s) that could not be rendered: $($renderFailures -join ', ')" }
     if ($failed.Count) { Write-Host "$($failed.Count) of $($shards.Count) shard(s) produced no result: $(($failed | ForEach-Object Name) -join ', ')" }
     foreach ($p in $partial) { Write-Host "$($p.Name) is missing leg(s): $(@($p.MissingLegs) -join ', ')" }
     exit 1

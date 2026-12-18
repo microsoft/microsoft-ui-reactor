@@ -1829,8 +1829,71 @@ function Read-PerfShardResults {
                 $status = 'failed'; $detail = 'none of its legs produced a result'; $result = $null
             }
         }
+        if ($null -ne $result) {
+            # Every string in the artifact is untrusted: neutralize it once, here, so no
+            # renderer downstream has to. Then render this shard's own tables on their own,
+            # so a malformed payload fails this shard alone instead of its whole section.
+            $result = ConvertTo-PerfSafeTree $result
+            try {
+                $trial = ConvertTo-PerfShardBodyArgs -Shards @([pscustomobject]@{ Legs = @($shard.Legs); Result = $result }) -BuildMode $shard.BuildMode
+                $null = Format-PerfModeBody @trial
+            } catch {
+                $status = 'failed'; $detail = "its result.json could not be rendered ($(ConvertTo-PerfSafeText $_.Exception.Message 160))"; $result = $null
+            }
+        }
+        if ($detail) { $detail = ConvertTo-PerfSafeText $detail 300 }
         [pscustomobject]@{ Name = $shard.Name; BuildMode = $shard.BuildMode; Legs = @($shard.Legs); Status = $status; Detail = $detail; Result = $result; MissingLegs = $missingLegs }
     }
+}
+
+function ConvertTo-PerfSafeTree {
+    <#
+    .SYNOPSIS
+        Copy a parsed result.json with every string leaf passed through
+        ConvertTo-PerfSafeText; numbers, booleans and nulls are kept as they are.
+    #>
+    param([AllowNull()]$Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [string]) { return (ConvertTo-PerfSafeText $Value 1000) }
+    if ($Value -is [System.Management.Automation.PSCustomObject]) {
+        $copy = [ordered]@{}
+        foreach ($p in $Value.PSObject.Properties) { $copy[$p.Name] = ConvertTo-PerfSafeTree $p.Value }
+        return [pscustomobject]$copy
+    }
+    if ($Value -is [System.Collections.IList]) {
+        return , @(foreach ($item in $Value) { ConvertTo-PerfSafeTree $item })
+    }
+    return $Value
+}
+
+function ConvertTo-PerfShardBodyArgs {
+    <#
+    .SYNOPSIS
+        Build the Format-PerfModeBody arguments for one build mode from its successful
+        shards: each table's fields come only from the shard whose legs own it.
+    #>
+    param([Parameter(Mandatory)][object[]]$Shards, [Parameter(Mandatory)][string]$BuildMode)
+    $bodyArgs = @{}
+    $crossFramework = $false
+    foreach ($s in $Shards) {
+        foreach ($leg in @($s.Legs)) {
+            if ($leg -eq 'CrossFramework') { $crossFramework = $true }
+            foreach ($field in $script:PerfLegFields[$leg]) {
+                $prop = $s.Result.PSObject.Properties[$field]
+                if ($null -ne $prop -and $null -ne $prop.Value) { $bodyArgs[$script:PerfResultFieldParams[$field]] = $prop.Value }
+            }
+        }
+    }
+    # Micro is [object[]]; a one-row JSON array can come back unwrapped.
+    if ($bodyArgs.ContainsKey('Micro')) { $bodyArgs['Micro'] = @($bodyArgs['Micro']) }
+    if ($bodyArgs.ContainsKey('MicroOmitReason')) { $bodyArgs['MicroOmitReason'] = [string]$bodyArgs['MicroOmitReason'] }
+    # Run parameters (percent, reps, ...) are identical across shards of one /perf;
+    # take them from the first shard.
+    $ctx = ConvertTo-PerfSafeContext $Shards[0].Result.context
+    $ctx['BuildMode'] = $BuildMode
+    $bodyArgs['Context'] = $ctx
+    $bodyArgs['IncludeCrossFramework'] = $crossFramework
+    return $bodyArgs
 }
 
 function ConvertTo-PerfSafeText {
@@ -1881,7 +1944,10 @@ function Format-PerfMergedComment {
     #>
     param(
         [Parameter(Mandatory)][object[]]$Shards,
-        [Parameter(Mandatory)][hashtable]$Context
+        [Parameter(Mandatory)][hashtable]$Context,
+        # Collects the build modes whose section could not be rendered, so the caller can
+        # fail the run (Merge-PerfResults.ps1 does).
+        [AllowNull()][System.Collections.Generic.List[string]]$RenderFailures
     )
     $nl = "`n"
     $lines = [System.Collections.Generic.List[string]]::new()
@@ -1913,38 +1979,12 @@ function Format-PerfMergedComment {
         }
         if ($ok.Count -eq 0) { continue }
 
-        # A shard's result.json comes from a job that ran PR code. It passed the shape checks
-        # in Read-PerfShardResults, but if a table still can't be rendered from it, lose only
-        # this section rather than the whole comment.
+        # Each shard already passed the shape checks and a render of its own tables in
+        # Read-PerfShardResults. If the combined section still can't be rendered, lose
+        # only this section rather than the whole comment, and report it to the caller.
         $section = [System.Collections.Generic.List[string]]::new()
         try {
-            $bodyArgs = @{}
-            $crossFramework = $false
-            foreach ($s in $ok) {
-                foreach ($leg in @($s.Legs)) {
-                    if ($leg -eq 'CrossFramework') { $crossFramework = $true }
-                    foreach ($field in $script:PerfLegFields[$leg]) {
-                        $prop = $s.Result.PSObject.Properties[$field]
-                        if ($null -ne $prop -and $null -ne $prop.Value) { $bodyArgs[$script:PerfResultFieldParams[$field]] = $prop.Value }
-                    }
-                }
-            }
-            # Micro is [object[]]; a one-row JSON array can come back unwrapped.
-            if ($bodyArgs.ContainsKey('Micro')) {
-                $bodyArgs['Micro'] = @($bodyArgs['Micro'])
-                foreach ($row in $bodyArgs['Micro']) {
-                    foreach ($p in @('BenchId', 'Name')) {
-                        if ($row.PSObject.Properties[$p]) { $row.$p = ConvertTo-PerfSafeText $row.$p 120 }
-                    }
-                }
-            }
-            if ($bodyArgs.ContainsKey('MicroOmitReason')) { $bodyArgs['MicroOmitReason'] = [string]$bodyArgs['MicroOmitReason'] }
-            # Run parameters (percent, reps, ...) are identical across shards of one /perf;
-            # take them from the first shard that produced a result.
-            $ctx = ConvertTo-PerfSafeContext $ok[0].Result.context
-            $ctx['BuildMode'] = $mode
-            $bodyArgs['Context'] = $ctx
-            $bodyArgs['IncludeCrossFramework'] = $crossFramework
+            $bodyArgs = ConvertTo-PerfShardBodyArgs -Shards $ok -BuildMode $mode
             foreach ($bline in (Format-PerfModeBody @bodyArgs)) { $section.Add($bline) }
 
             foreach ($s in $ok) {
@@ -1962,6 +2002,7 @@ function Format-PerfMergedComment {
             $section.Clear()
             $section.Add('> [!CAUTION]')
             $section.Add("> **The $mode section could not be rendered** from its shards' results ($(ConvertTo-PerfSafeText $_.Exception.Message 200)). See the $runLink and the ``perf-*`` artifacts.")
+            if ($null -ne $RenderFailures) { $RenderFailures.Add($mode) }
         }
         foreach ($l in $section) { $lines.Add($l) }
         $lines.Add('')
