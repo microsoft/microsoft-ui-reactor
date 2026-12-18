@@ -272,6 +272,13 @@ Conventions for contributors:
 
 ### Changed
 
+- **A Grid keeps its row and column definitions when the tracks are unchanged (spec 033 §1).**
+  `Grid(columns, rows, ...)` builds a new `GridDefinition` every render, and the definitions were
+  compared by instance, so every render cleared and re-added all `RowDefinitions` and
+  `ColumnDefinitions` (140 native objects per render on the 70x70 StocksGrid stress harness). They
+  are now compared by track value, so an imperative edit to those definition objects survives a
+  re-render that leaves the tracks unchanged. Treat the track arrays as immutable once passed.
+
 - **Button-family `Content` follows the element-slot rules (spec 058, issue #1801).** On
   `Button`, `HyperlinkButton`, `RepeatButton`, `ToggleButton`, `ThreeStateToggleButton`,
   `DropDownButton`, `SplitButton`, `ToggleSplitButton`, `CheckBox`, `ThreeStateCheckBox` and

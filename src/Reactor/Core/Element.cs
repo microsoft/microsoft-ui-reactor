@@ -790,7 +790,7 @@ public abstract record Element
             (GridElement ga, GridElement gb) =>
                 ga.RowSpacing == gb.RowSpacing
                 && ga.ColumnSpacing == gb.ColumnSpacing
-                && ReferenceEquals(ga.Definition, gb.Definition)
+                && GridElement.GridDefinitionComparer.Instance.Equals(ga.Definition, gb.Definition)
                 && ReferenceEquals(ga.Children, gb.Children)
                 && SettersEqual(ga.Setters, gb.Setters),
 
@@ -878,7 +878,7 @@ public abstract record Element
             (Core.GridElement ga, Core.GridElement gb) =>
                 ga.RowSpacing == gb.RowSpacing
                 && ga.ColumnSpacing == gb.ColumnSpacing
-                && ReferenceEquals(ga.Definition, gb.Definition)
+                && GridElement.GridDefinitionComparer.Instance.Equals(ga.Definition, gb.Definition)
                 && SettersEqual(ga.Setters, gb.Setters),
 
             (BorderElement ba, BorderElement bb) =>

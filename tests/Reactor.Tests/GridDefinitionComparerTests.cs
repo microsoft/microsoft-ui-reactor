@@ -44,6 +44,20 @@ public class GridDefinitionComparerTests
     }
 
     [Fact]
+    public void GridElements_WithEqualTracks_CompareEqual()
+    {
+        var children = new Element[] { new TextBlockElement("cell") };
+        var a = new GridElement(new GridDefinition(new[] { GridSize.Px(64) }, new[] { GridSize.Auto }), children);
+        var b = new GridElement(new GridDefinition(new[] { GridSize.Px(64) }, new[] { GridSize.Auto }), children);
+        var wider = new GridElement(new GridDefinition(new[] { GridSize.Px(65) }, new[] { GridSize.Auto }), children);
+
+        Assert.True(Element.OwnPropsEqual(a, b));
+        Assert.True(Element.ShallowEquals(a, b));
+        Assert.False(Element.OwnPropsEqual(a, wider));
+        Assert.False(Element.ShallowEquals(a, wider));
+    }
+
+    [Fact]
     public void Null_IsEqualOnlyToNull()
     {
         var a = new GridDefinition(new[] { GridSize.Px(64) }, new[] { GridSize.Auto });
