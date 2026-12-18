@@ -276,9 +276,9 @@ Conventions for contributors:
   carrying `ReactorState` now keeps its managed WinRT wrapper until unmount, detach
   or pool return, so reading it back from a panel reuses the wrapper instead of
   building a new one. On the StocksGrid stress harness at 50% updates this cut
-  allocations per render by about 22% and roughly halved GC counts. A subtree app
-  code removes without Reactor unmounting it is collected at the next full GC
-  rather than earlier.
+  allocations per render by about 22%, cut gen0/gen1 GCs by about a third and
+  halved gen2 GCs. A subtree app code removes without Reactor unmounting it is
+  collected at the next full GC rather than earlier.
 
 - **A Grid keeps its row and column definitions when the tracks are unchanged (spec 033 §1).**
   `Grid(columns, rows, ...)` builds a new `GridDefinition` every render, and the definitions were

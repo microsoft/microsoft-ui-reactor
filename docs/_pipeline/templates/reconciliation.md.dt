@@ -268,8 +268,8 @@ wrapper observes the same `ReactorState`.
 `ReactorState` also keeps the control's managed projection alive
 (`ReactorState.Wrapper`), so CsWinRT reuses it when the reconciler reads a
 child back from a `UIElementCollection` instead of building a new one. Unmount,
-detach and pool return clear it. A subtree dropped without an unmount (app
-code removing it, a disposed host) keeps a native → state → wrapper → native
+detach and pool return clear it, and so does disposing a host. A subtree
+dropped without an unmount (app code removing it, a failed mount) keeps a native → state → wrapper → native
 cycle, which the runtime's reference-tracker walk collects at the next full
 GC. Native attached state, not wrapper identity, remains authoritative.
 

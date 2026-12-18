@@ -65,7 +65,7 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
     // A raw weak handle observes the original projection rather than a replacement
     // that WinRT can resolve through the native weak reference.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private GCHandle DisposeHostKeepingWrapper()
+    private GCHandle DisposeHost()
     {
         var target = new WinUI.Border();
         using var host = new ReactorHost(H.Window) { ContentTarget = target };
@@ -76,6 +76,8 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         H.Check("StateWrapper_HostLeafRetained", ReferenceEquals(state.Wrapper, leaf));
         host.Dispose();
         target.Child = null;
+        // The host drops its tree without unmounting it, so it releases the wrappers itself.
+        H.Check("StateWrapper_HostDisposeReleases", state.Wrapper is null);
         return GCHandle.Alloc(leaf, GCHandleType.Weak);
     }
 
@@ -94,7 +96,10 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         {
             reconciler.Mount(VStack(child).OnMount(_ => throw failure), static () => { });
         }
-        catch (InvalidOperationException ex) when (ReferenceEquals(ex, failure)) { }
+        catch (InvalidOperationException ex) when (ReferenceEquals(ex, failure))
+        {
+            // Expected: the parent's OnMount fails after the child mounted.
+        }
         return handle;
     }
 
@@ -110,8 +115,8 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
 
     public override async Task RunAsync()
     {
-        // Abandoned subtrees still holding their wrapper: collected by the tracker walk.
-        await CheckCollectedAsync("DisposedHost", DisposeHostKeepingWrapper());
+        await CheckCollectedAsync("DisposedHost", DisposeHost());
+        // A failed mount's subtree still holds its wrapper: collected by the tracker walk.
         using (var failing = new Reconciler())
             await CheckCollectedAsync("FailedMount", FailMount(failing));
 
@@ -141,26 +146,27 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         H.Check("StateWrapper_UnmountedTreeCollectible", !unmounted.TryGetTarget(out _));
         reconciler.Update(updated, Tree("new"), panel, static () => { });
         H.Check("StateWrapper_LiveReplacement", external.Child is WinUI.TextBlock { Text: "new" });
-        var live = Reconciler.GetOrCreateReactorState(external);
-        H.Check("StateWrapper_Attached", ReferenceEquals(live.Wrapper, external));
+        H.Check("StateWrapper_Attached", Reconciler.TryGetReactorState(external, out var live)
+            && ReferenceEquals(live.Wrapper, external));
         reconciler.UnmountChild(panel);
-        H.Check("StateWrapper_UnmountDropsWrapper", live.Wrapper is null);
+        H.Check("StateWrapper_UnmountDropsWrapper", live is not null && live.Wrapper is null);
 
-        var single = Cells(TextBlock("pooled").Grid(row: 0));
+        var single = Cells(TextBlock("pooled").Grid(row: 0).WithKey("pooled"));
         var owner = (WinUI.Grid)reconciler.Mount(single, static () => { })!;
         var pooled = (WinUI.TextBlock)owner.Children[0];
-        var state = Reconciler.GetOrCreateReactorState(pooled);
-        H.Check("StateWrapper_RetainedBeforeReturn", ReferenceEquals(state.Wrapper, pooled));
+        H.Check("StateWrapper_RetainedBeforeReturn", Reconciler.TryGetReactorState(pooled, out var state)
+            && ReferenceEquals(state.Wrapper, pooled));
         owner.Children.Clear();
         reconciler.ReturnControl(pooled);
-        var plain = reconciler.RentControl<WinUI.TextBlock>();
-        H.Check("StateWrapper_SameRenter", ReferenceEquals(pooled, plain));
-        H.Check("StateWrapper_RentDropsWrapper", state.Wrapper is null);
-        Reconciler.SetElementTag(plain, TextBlock("new owner"));
-        H.Check("StateWrapper_Retag", ReferenceEquals(state.Wrapper, plain));
-        Reconciler.DetachReactorState(plain);
-        H.Check("StateWrapper_Detach", state.Wrapper is null);
-        reconciler.ReturnControl(plain);
+        H.Check("StateWrapper_ReturnDropsWrapper", state is not null && state.Wrapper is null);
+        // A mount that rents the pooled control keeps its surviving state and must re-arm
+        // the wrapper on it, or every pooled control loses the reuse.
+        var rerented = reconciler.Mount(TextBlock("new owner").WithKey("owner"), static () => { });
+        H.Check("StateWrapper_RentedMountRearms", ReferenceEquals(rerented, pooled)
+            && Reconciler.TryGetReactorState(pooled, out var rented) && ReferenceEquals(rented, state)
+            && ReferenceEquals(rented.Wrapper, pooled));
+        Reconciler.DetachReactorState(pooled);
+        H.Check("StateWrapper_Detach", state!.Wrapper is null);
         reconciler.UnmountChild(owner);
 
         var first = Cells(TextBlock("a").Grid(row: 0).WithKey("a"),

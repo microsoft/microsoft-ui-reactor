@@ -56,8 +56,9 @@ public sealed partial class Reconciler
         // A native collection does not keep managed projections alive. Retain the
         // wrapper on its own native control so CsWinRT can reuse it after a GC.
         // The attached state, never wrapper identity, remains authoritative.
-        // A subtree dropped without an unmount (app code removing it, a disposed
-        // host, a failed mount) keeps a native -> state -> wrapper -> native cycle.
+        // Host disposal releases the wrappers it can reach (ReleaseRetainedWrappers).
+        // A subtree dropped without an unmount (app code removing it, a failed mount)
+        // keeps a native -> state -> wrapper -> native cycle.
         // XAML and CsWinRT objects are reference-tracked, so the runtime's tracker
         // walk collects it at the next full (gen2) GC; it is never a leak.
         internal FrameworkElement? Wrapper = control as FrameworkElement;
