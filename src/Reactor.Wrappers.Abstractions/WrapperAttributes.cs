@@ -234,20 +234,20 @@ namespace Microsoft.UI.Reactor.Wrappers
     /// <summary>Spec 058 §15 — declares a <b>secondary single-element slot</b>: an <c>Element?</c> property
     /// whose mounted control is assigned to a UIElement-typed (or <c>object</c>) control property, alongside
     /// the control's primary content/children slot. The generator surfaces an <c>Element?</c> init property
-    /// (and factory parameter, in full-wrapper mode) named <paramref name="property"/> and emits the
-    /// mount/reconcile wiring — the same shape otherwise hand-written as an <c>.ImperativeBridged</c> entry in
-    /// <c>Customize</c> (e.g. <c>TabView.TabStripHeader</c>/<c>TabStripFooter</c>, <c>SettingsCard.HeaderIcon</c>).
-    /// <para>The element value is reconciled across re-renders (descendant component state preserved) via the
-    /// public <c>ctx.ReconcileChild(...)</c> primitive, so the same emit works for both built-in descriptors
-    /// and external wrappers. Use <see cref="ControlProperty"/> when the control property name differs from the
-    /// element-facing slot name.</para>
+    /// (and factory parameter, in full-wrapper mode) named <paramref name="property"/> and emits one
+    /// <c>ControlDescriptor.ElementSlot(...)</c> entry for it (e.g. <c>TabView.TabStripHeader</c>/<c>TabStripFooter</c>,
+    /// <c>SettingsCard.HeaderIcon</c>, and the built-in buttons' <c>Content</c>).
+    /// <para>The entry only says where the slot's values are. Reactor's runtime mounts the element, reconciles it
+    /// across re-renders (descendant component state preserved), tears it down, and releases only values it
+    /// wrote, so a wrapper picks up fixes to that behavior with a Reactor update. Use <see cref="ControlProperty"/>
+    /// when the control property name differs from the element-facing slot name.</para>
     /// <para>A slot that shares an <c>object</c>-typed control property with a sibling text prop (e.g. a string
     /// <c>Header</c> and an element <c>HeaderContent</c> that both write <c>Header</c>) sets
     /// <see cref="TextProperty"/>: the element wins when present, otherwise the text is written as a native
     /// string, so the control keeps its own string-only behavior (automation names, text styling).</para>
     /// <para><b>Icon slots.</b> When the control property is typed exactly <c>IconElement</c>, the
     /// slot is an <c>IconData?</c> instead, so callers pass <c>FontIcon("\uE701")</c> or <c>SymbolIcon("Home")</c>
-    /// directly. The generator mounts <c>Factories.Icon(data)</c> into the property with the same in-place
+    /// directly. The slot mounts <c>Factories.Icon(data)</c> into the property with the same in-place
     /// reconcile, ownership and release rules; equal icon data leaves the mounted icon alone. To mount a custom
     /// icon element instead, declare the slot member on the record yourself as <c>Element?</c>: a member the
     /// record declares decides the slot's type (<c>IconData</c> ⇒ icon slot, anything else ⇒ element slot),

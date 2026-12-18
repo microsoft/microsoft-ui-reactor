@@ -3004,7 +3004,7 @@ public record RichTextInlineUIContainer : RichTextInline
 // !IsDisabledFocusable; IsDisabledFocusable coerces IsEnabled=true + Opacity. Click suppresses when
 // IsDisabledFocusable (Excluded so it isn't auto-surfaced). Replaces ButtonDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.Button), Exclude = new[] { "Click" })]
-[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapElementSlot("ContentElement", ControlProperty = "Content", TextProperty = "Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsEnabled")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsDisabledFocusable")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Command")]
@@ -3068,7 +3068,7 @@ public partial record ButtonElement(string Label, Action? OnClick = null) : Elem
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ButtonElement, WinUI.Button> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ButtonElement, WinUI.Button> d)
     {
-        return d.WithContent(static e => e.ContentElement, static e => e.Label)
+        return d
             .OneWayConditional(
                 get:         static e => e.EffectiveIsEnabled,
                 set:         static (c, v) => c.IsEnabled = v,
@@ -3106,7 +3106,7 @@ public partial record ButtonElement(string Label, Action? OnClick = null) : Elem
 // typed Command property still dispatches: the trampoline invokes OnClick when present, else the
 // command. (Was an auto-surfaced Click→OnClick before #637.)
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.HyperlinkButton), Exclude = new[] { "Click" })]
-[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Content")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapElementSlot("ContentElement", ControlProperty = "Content", TextProperty = "Content")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Command")]
 public partial record HyperlinkButtonElement(string Content, Uri? NavigateUri = null, Action? OnClick = null) : Element
 {
@@ -3130,7 +3130,7 @@ public partial record HyperlinkButtonElement(string Content, Uri? NavigateUri = 
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<HyperlinkButtonElement, WinUI.HyperlinkButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<HyperlinkButtonElement, WinUI.HyperlinkButton> d)
-        => d.WithContent(static e => e.ContentElement, static e => e.Content)
+        => d
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.HyperlinkButtonEventPayload, global::Microsoft.UI.Xaml.RoutedEventHandler>(
                 subscribe:        static (c, h) => c.Click += h,
                 callbackPresent:  static e => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(e.OnClick, e.Command),
@@ -3142,7 +3142,7 @@ public partial record HyperlinkButtonElement(string Content, Uri? NavigateUri = 
 
 // Spec 058 §15 (P5.4). Click Excluded + hand-coded (issue #637) — see HyperlinkButtonElement.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinPrim.RepeatButton), Exclude = new[] { "Click" })]
-[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapElementSlot("ContentElement", ControlProperty = "Content", TextProperty = "Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Command")]
 public partial record RepeatButtonElement(string Label, Action? OnClick = null) : Element
 {
@@ -3168,7 +3168,7 @@ public partial record RepeatButtonElement(string Label, Action? OnClick = null) 
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RepeatButtonElement, WinPrim.RepeatButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RepeatButtonElement, WinPrim.RepeatButton> d)
-        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+        => d
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.RepeatButtonEventPayload, global::Microsoft.UI.Xaml.RoutedEventHandler>(
                 subscribe:        static (c, h) => c.Click += h,
                 callbackPresent:  static e => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(e.OnClick, e.Command),
@@ -3183,7 +3183,7 @@ public partial record RepeatButtonElement(string Label, Action? OnClick = null) 
 // IsChecked's source is CheckedState in 3-state mode else IsChecked, and Click reads back the
 // control value firing both callbacks. No event auto-surfaces (no OnClick). Replaces ToggleButtonDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinPrim.ToggleButton))]
-[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapElementSlot("ContentElement", ControlProperty = "Content", TextProperty = "Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsThreeState")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsChecked")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("CheckedState")]
@@ -3228,7 +3228,7 @@ public partial record ToggleButtonElement(string Label, bool IsChecked = false, 
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ToggleButtonElement, WinPrim.ToggleButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ToggleButtonElement, WinPrim.ToggleButton> d)
-        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+        => d
             .OneWay(
                 get: static e => e.IsThreeState,
                 set: static (c, v) => c.IsThreeState = v)
@@ -3247,7 +3247,7 @@ public partial record ToggleButtonElement(string Label, bool IsChecked = false, 
 // Text/Element content uses the shared ContentControl strategy. Flyout remains
 // a separate OneWayBridged slot with a reference-identity comparer.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.DropDownButton))]
-[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapElementSlot("ContentElement", ControlProperty = "Content", TextProperty = "Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Flyout")]
 public partial record DropDownButtonElement(string Label, Element? Flyout = null) : Element
 {
@@ -3257,7 +3257,7 @@ public partial record DropDownButtonElement(string Label, Element? Flyout = null
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<DropDownButtonElement, WinUI.DropDownButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<DropDownButtonElement, WinUI.DropDownButton> d)
-        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+        => d
             .OneWayBridged<Element?>(
             get:         static e => e.Flyout,
             set:         static (c, v, rec, rr) => c.Flyout = rec.CreateFlyoutForDescriptor(v, rr),
@@ -3268,7 +3268,7 @@ public partial record DropDownButtonElement(string Label, Element? Flyout = null
 // Text/Element content uses the shared strategy. Click and Flyout retain their
 // hand-coded event and OneWayBridged paths.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.SplitButton), Exclude = new[] { "Click" })]
-[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapElementSlot("ContentElement", ControlProperty = "Content", TextProperty = "Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Flyout")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Command")]
 public partial record SplitButtonElement(string Label, Action? OnClick = null, Element? Flyout = null) : Element
@@ -3294,7 +3294,7 @@ public partial record SplitButtonElement(string Label, Action? OnClick = null, E
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<SplitButtonElement, WinUI.SplitButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<SplitButtonElement, WinUI.SplitButton> d)
-        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+        => d
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.SplitButtonEventPayload, global::Windows.Foundation.TypedEventHandler<WinUI.SplitButton, WinUI.SplitButtonClickEventArgs>>(
                 subscribe:        static (c, h) => c.Click += h,
                 callbackPresent:  static e => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(e.OnClick, e.Command),
@@ -3312,7 +3312,7 @@ public partial record SplitButtonElement(string Label, Action? OnClick = null, E
 // Text/Element content uses the shared strategy. IsChecked remains controlled
 // via IsCheckedChanged, with Flyout in its separate OneWayBridged slot.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.ToggleSplitButton), Exclude = new[] { "IsCheckedChanged" })]
-[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapElementSlot("ContentElement", ControlProperty = "Content", TextProperty = "Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsChecked")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Flyout")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Command")]
@@ -3356,7 +3356,7 @@ public partial record ToggleSplitButtonElement(string Label, Optional<bool> IsCh
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ToggleSplitButtonElement, WinUI.ToggleSplitButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ToggleSplitButtonElement, WinUI.ToggleSplitButton> d)
-        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+        => d
             .HandCodedControlled<global::Microsoft.UI.Reactor.Core.V1Protocol.ToggleSplitButtonEventPayload, bool, global::Windows.Foundation.TypedEventHandler<WinUI.ToggleSplitButton, WinUI.ToggleSplitButtonIsCheckedChangedEventArgs>>(
                 get:         static e => e.IsChecked,
                 set:         static (c, v) => c.IsChecked = v,
@@ -3748,7 +3748,7 @@ public partial record AutoSuggestBoxElement(
 // (OnCheckedStateChanged bool? OR OnIsCheckedChanged bool when HasValue); CheckedState folds
 // into that callback. Both bespoke → Customize (RadioButton precedent). Replaces CheckBoxDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.CheckBox))]
-[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapElementSlot("ContentElement", ControlProperty = "Content", TextProperty = "Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsChecked")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("CheckedState")]
 public partial record CheckBoxElement(
@@ -3767,7 +3767,7 @@ public partial record CheckBoxElement(
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<CheckBoxElement, WinUI.CheckBox> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<CheckBoxElement, WinUI.CheckBox> d)
-        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+        => d
             .Controlled<bool?, global::Microsoft.UI.Xaml.RoutedEventArgs>(
             get:         static e => e.IsChecked,
             set:         static (c, v) => c.IsChecked = v,
@@ -3798,7 +3798,7 @@ public partial record CheckBoxElement(
 
 /// <summary>Radio button element. <c>IsChecked</c> defaults to <see cref="Optional{T}.Unset"/> so the control owns its checked state until explicitly set.</summary>
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.RadioButton))]  // spec 058 §15 (P5.4)
-[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapElementSlot("ContentElement", ControlProperty = "Content", TextProperty = "Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsChecked")]  // record bool vs control bool? — needs readBack ?? false
 public partial record RadioButtonElement(
     string Label,
@@ -3815,7 +3815,7 @@ public partial record RadioButtonElement(
     // non-nullable bool, the control as bool? — so readBack bridges null → false.
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RadioButtonElement, WinUI.RadioButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RadioButtonElement, WinUI.RadioButton> d)
-        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+        => d
             .Controlled<bool, global::Microsoft.UI.Xaml.RoutedEventArgs>(
             get:         static e => e.IsChecked,
             set:         static (c, v) => c.IsChecked = v,
@@ -5490,7 +5490,7 @@ public partial record TitleBarElement(
 
 // Spec 058 §15 (P5.25) — IsAddTabButtonVisible/TabWidthMode/CloseButtonOverlayMode/CanDragTabs/
 // CanReorderTabs/AllowDropTabs auto-map. Tabs (TabItemsHost), SelectedIndex (value-diff),
-// TabStripHeader/Footer (ImperativeBridged), and the 4 drag/close/add events are bespoke — in
+// TabStripHeader/Footer ([WrapElementSlot] ElementSlot entries), and the 4 drag/close/add events are bespoke — in
 // Element.TabView.cs. SelectionChanged does NOT auto-surface (callback OnSelectedIndexChanged).
 // Replaces TabViewDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.TabView), Exclude = new[] { "TabCloseRequested", "AddTabButtonClick", "TabDragStarting", "TabDragCompleted" })]

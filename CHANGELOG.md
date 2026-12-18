@@ -28,6 +28,18 @@ Conventions for contributors:
 
 ### Added
 
+- **`ControlDescriptor.ElementSlot(ElementSlotOptions)` — one runtime primitive for owned
+  text-or-element slots (spec 058, issue #1801).** The options say where a slot's values are
+  (`GetChild`, `GetIcon` for an icon slot, `GetText`, `GetProperty`, `Read`, `Write`); Reactor mounts the child,
+  reconciles it in place, tears it down, and gives back the local value it wrote over. The
+  `[WrapElementSlot]` generator, inferred slots and the built-in button family's `Content` all use
+  it, so generated wrappers now emit one call instead of a state machine. A wrapper library
+  regenerated once against this release then gets later fixes to slot behavior with a Reactor
+  update, without another rebuild; a library compiled earlier keeps its own generated slot code,
+  which still runs. `ElementSlotOptions` only grows through optional init properties, and
+  `GeneratedCodeContractTests` freezes the Reactor members that representative generated wrappers
+  bind to, including those code from earlier releases calls.
+
 - `RenderContext.UseAnimatedValue(target, AnimatedValueOptions? options)` (also on `Component`)
   returns a `double` that eases toward `target` once per rendered frame, re-rendering until it
   lands, so layout properties the compositor can't animate (`Width`, `Height`, a `FitParent`
@@ -259,6 +271,18 @@ Conventions for contributors:
   [threat model](docs/security/threat-model.md) link to it (PR #1880).
 
 ### Changed
+
+- **Button-family `Content` follows the element-slot rules (spec 058, issue #1801).** On
+  `Button`, `HyperlinkButton`, `RepeatButton`, `ToggleButton`, `ThreeStateToggleButton`,
+  `DropDownButton`, `SplitButton`, `ToggleSplitButton`, `CheckBox`, `ThreeStateCheckBox` and
+  `RadioButton`:
+  - A `.Set(c => c.Content = ...)` setter now wins over a declared `ContentElement`, as it already
+    did over the label. The declared child stays mounted, is updated in place and is torn down once.
+    The default automation name still comes from the declared element or label, so set
+    `.AutomationName(...)` when a setter shows something else.
+  - When neither an element nor a label is declared any more (a `CheckBox` without a label, say),
+    `Content` is cleared, so a style value shows, instead of set to a local `null`. Removing the
+    element while a label is declared shows the label, as before.
 
 - **`DataGrid` always pages through `UseDataSource` / `UseInfiniteResource` (spec 020 §11.3,
   issue #1819).** The hook path that `ReactorFeatureFlags.UseHookBasedPaging` turned on is now the

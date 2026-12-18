@@ -1846,6 +1846,7 @@ PoolPolicy<TControl> PoolPolicy { get; init; }
 CoercingOneWay<TValue>(Func<TElement, TValue> get, Action<TControl, TValue> set, Func<TControl, TValue, bool> coercesController, IEqualityComparer<TValue> comparer = null) → ControlDescriptor<TElement, TControl>
 CollectionDiffControlled<TPayload, TItem, TKey, TDelegate>(Func<TElement, IReadOnlyList<TItem>> get, Func<TControl, IList<TItem>> getVector, Func<TItem, TKey> key, Action<TControl, TDelegate> subscribe, Func<TElement, Delegate> callbackPresent, TDelegate trampoline, Func<TPayload, bool> slotIsNull, Action<TPayload, TDelegate> setSlot, IEqualityComparer<TKey> keyComparer = null) → ControlDescriptor<TElement, TControl>
 Controlled<TValue, TArgs>(Func<TElement, Optional<TValue>> get, Action<TControl, TValue> set, Action<FrameworkElement, EventHandler<TArgs>> subscribe, Action<FrameworkElement, EventHandler<TArgs>> unsubscribe, Func<TElement, Action<TValue>> callback, Func<TControl, TValue> readBack, IEqualityComparer<TValue> comparer = null) → ControlDescriptor<TElement, TControl>
+ElementSlot(ElementSlotOptions<TElement, TControl> options) → ControlDescriptor<TElement, TControl>
 HandCodedControlled<TPayload, TValue, TDelegate>(Func<TElement, Optional<TValue>> get, Action<TControl, TValue> set, Func<TControl, TValue> readBack, Action<TControl, TDelegate> subscribe, Func<TElement, Action<TValue>> callback, TDelegate trampoline, Func<TPayload, bool> slotIsNull, Action<TPayload, TDelegate> setSlot, IEqualityComparer<TValue> comparer = null, bool valueDiffEcho = false, bool armOnMount = false) → ControlDescriptor<TElement, TControl>
 HandCodedEvent<TPayload, TDelegate>(Action<TControl, TDelegate> subscribe, Func<TElement, Delegate> callbackPresent, TDelegate trampoline, Func<TPayload, bool> slotIsNull, Action<TPayload, TDelegate> setSlot) → ControlDescriptor<TElement, TControl>
 Immediate<TPayload>(Func<TElement, Delegate> callbackGate, DependencyProperty observeProperty, DependencyPropertyChangedCallback observeCallback, Func<TPayload, bool> observeSlotIsNull, Action<TPayload, DependencyPropertyChangedCallback> setObserveSlot, RoutedEventHandler loadedHook) → ControlDescriptor<TElement, TControl>
@@ -2411,6 +2412,15 @@ FrameworkElement Current { get; }
 ### class ElementRef<T>
 T Current { get; }
 ToString() → string
+
+### class ElementSlotOptions<TElement, TControl>
+new()
+Action<TControl, object> Write { get; init; }
+Func<DependencyProperty> GetProperty { get; init; }
+Func<TControl, object> Read { get; init; }
+Func<TElement, Element> GetChild { get; init; }
+Func<TElement, IconData> GetIcon { get; init; }
+Func<TElement, string> GetText { get; init; }
 
 ### record ElementTransition
 new(Transition Transition, Curve Curve = null)

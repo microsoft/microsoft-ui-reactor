@@ -117,6 +117,27 @@ file-path launch that would not measure the packaged path.
 .\tests\startup_perf\run_startup_bench.ps1 -Runs 5
 ```
 
+## Slot-heavy frame without ETW (no admin, NativeAOT too)
+
+`BlankReactor` can render a slot-heavy first frame instead of the blank one:
+the button family with text and element content, TabView's generated
+header/footer slots, and eight distinct generated controls, each with a
+text-or-element slot and an icon slot (`BlankReactor/SlotScenario.cs`, issue
+#1801). With `REACTOR_STARTUP_RESULT` set, the app appends its in-process
+first-frame and interactive times (ms) to that file and exits, so no WPR
+session or elevation is needed. Those timings survive NativeAOT, which trims
+the ETW EventSource, so publish with `-p:PublishAotInternal=true` to measure
+the AOT path. Run from a short directory (unpackaged WinUI apps can fail to
+load the bootstrapper from a deep path), and interleave the two builds you
+compare.
+
+```powershell
+$env:REACTOR_STARTUP_SCENARIO = 'slots'   # omit for the blank frame
+$env:REACTOR_STARTUP_RESULT = "$env:TEMP\startup.txt"
+Start-Process C:\bench\BlankReactor.exe -Wait
+Get-Content $env:REACTOR_STARTUP_RESULT   # "<firstFrameMs> <interactiveMs>" per run
+```
+
 ## Diagnostic / first-time validation
 
 `diag.ps1` bypasses WPR (uses `logman` directly) and dumps every event's

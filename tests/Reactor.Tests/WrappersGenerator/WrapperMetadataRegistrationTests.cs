@@ -361,7 +361,7 @@ public class WrapperMetadataRegistrationTests
         var source = Wrapper(result, "BannerElement");
         Assert.Contains("public string? BannerText { get; init; }", source);
         Assert.Contains("string? bannerText = null", source);
-        Assert.Contains("c.ClearValue(global::Slots.BannerControl.BannerProperty)", source);
+        Assert.Contains("GetProperty = static () => global::Slots.BannerControl.BannerProperty,", source);
         Assert.Empty(result.Diagnostics);
     }
 
@@ -386,16 +386,16 @@ public class WrapperMetadataRegistrationTests
         var source = Wrapper(result, "CardElement");
         Assert.Contains("public string? Header { get; init; }", source);
         Assert.Contains("HeaderContent { get; init; }", source);
-        Assert.Contains("c.GetValue(global::Slots.CardControl.ActionIconProperty)", source);
+        Assert.Contains("GetProperty = static () => global::Slots.CardControl.ActionIconProperty,", source);
 
         Assert.Empty(result.Diagnostics);
     }
 
     [Fact]
-    public void FullWrapper_DpTextSlot_Snapshot_Compiles()
+    public void FullWrapper_DpTextSlot_ElementSlot_Compiles()
     {
-        // A dependency-property-backed text-or-element slot emits the snapshot helpers and the
-        // local-value ownership checks; they must compile against the real WinUI surface.
+        // A dependency-property-backed text-or-element slot emits one ElementSlot call; its
+        // options must compile against the real Reactor and WinUI surface.
         var result = Run("""
             [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Slots.DpBannerControl), RegisterAssembly = false)]
             [Microsoft.UI.Reactor.Wrappers.WrapElementSlot("BannerContent", ControlProperty = "Banner", TextProperty = "BannerText")]
@@ -409,8 +409,32 @@ public class WrapperMetadataRegistrationTests
             """));
 
         var source = Wrapper(result, "DpBannerElement");
-        Assert.Contains("internal static void Take(global::Slots.DpBannerControl c)", source);
-        Assert.Contains("__BannerContentSlot.Release(c, ", source);
+        Assert.Contains(".ElementSlot(new global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ElementSlotOptions<DpBannerElement, global::Slots.DpBannerControl>", source);
+        Assert.Contains("GetProperty = static () => global::Slots.DpBannerControl.BannerProperty,", source);
+        Assert.Contains("Read = static c => c.Banner,", source);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void FullWrapper_DpSlot_With_Private_Getter_Compiles()
+    {
+        // A slot only needs a public setter. With a hidden getter the slot reads through the
+        // dependency property, so the wrapper compiles; it must not emit the typed Read.
+        var result = Run("""
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(Slots.HiddenBannerControl), RegisterAssembly = false)]
+            [Microsoft.UI.Reactor.Wrappers.WrapElementSlot("BannerContent", ControlProperty = "Banner")]
+            public partial record HiddenBannerElement;
+            """, Library("Slots", """
+            public class HiddenBannerControl : Microsoft.UI.Xaml.Controls.Control
+            {
+                public static readonly Microsoft.UI.Xaml.DependencyProperty BannerProperty = null!;
+                public object? Banner { private get => GetValue(BannerProperty); set => SetValue(BannerProperty, value); }
+            }
+            """));
+
+        var source = Wrapper(result, "HiddenBannerElement");
+        Assert.Contains("GetProperty = static () => global::Slots.HiddenBannerControl.BannerProperty,", source);
+        Assert.DoesNotContain("Read = static c => c.Banner", source);
         Assert.Empty(result.Diagnostics);
     }
 

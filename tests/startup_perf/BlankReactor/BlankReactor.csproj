@@ -14,8 +14,19 @@
     <PublishAot>false</PublishAot>
   </PropertyGroup>
 
+  <!-- The in-process timings (REACTOR_STARTUP_RESULT) survive NativeAOT, so the slot scenario
+       can still be measured AOT-published:
+       dotnet publish -c Release -r win-x64 -p:Platform=x64 -p:PublishAotInternal=true -->
+  <PropertyGroup Condition="'$(PublishAotInternal)' == 'true'">
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\Reactor\Reactor.csproj" />
+    <!-- The slot scenario (SlotScenario.cs) wraps its own controls. -->
+    <ProjectReference Include="..\..\..\src\Reactor.Wrappers.Generator\Reactor.Wrappers.Generator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\..\src\Reactor.Wrappers.Abstractions\Reactor.Wrappers.Abstractions.csproj" />
   </ItemGroup>
 
   <ItemGroup>
