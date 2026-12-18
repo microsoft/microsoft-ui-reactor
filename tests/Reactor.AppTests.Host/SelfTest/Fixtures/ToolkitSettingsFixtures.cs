@@ -348,6 +348,8 @@ internal sealed class ToolkitSettingsCardClickableFixture(Harness h) : SelfTestF
         try
         {
             await Harness.Render();
+            // The card's peer ignores Invoke until the card is loaded, which can land after a render.
+            H.Check("ToolkitSettings_Clickable_CardLoaded", await Harness.WaitFor(() => card.IsLoaded));
             var actionHolder = ToolkitSettingsTestKit.Part<FrameworkElement>(card, "PART_ActionIconPresenterHolder");
             var actionPresenter = ToolkitSettingsTestKit.Part<WinUI.ContentPresenter>(card, "PART_ActionIconPresenter");
             H.Check("ToolkitSettings_Clickable_ChevronAndTabStop",
@@ -449,6 +451,8 @@ internal sealed class ToolkitSettingsCardCommandFixture(Harness h) : SelfTestFix
         try
         {
             await Harness.Render();
+            // The card's peer ignores Invoke until the card is loaded, which can land after a render.
+            H.Check("ToolkitSettings_Command_CardLoaded", await Harness.WaitFor(() => card.IsLoaded));
             H.Check("ToolkitSettings_Command_MapsLabelDescriptionIcon",
                 card.Header as string == "Sync now" && card.Description as string == "Last synced 5 minutes ago"
                 && card.HeaderIcon is WinUI.FontIcon { Glyph: "\uE895" } && card.IsClickEnabled && card.IsTabStop);
