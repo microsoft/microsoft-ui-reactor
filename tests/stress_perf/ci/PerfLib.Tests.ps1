@@ -216,6 +216,9 @@ $comment = Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -C
 Assert-Match $comment '<!-- reactor-perf-compare -->' 'comment carries the sticky marker'
 Assert-Match $comment 'Regression vs'                 'comment has regression table'
 Assert-Match $comment 'Cross-framework reference'     'comment has cross-framework table'
+# The cross-framework rows show main and this PR side by side, each from its own aggregate.
+$xfwRow = @($comment -split "`r?`n" | Where-Object { $_ -like '| Renders/sec*' })[-1]
+Assert-Equal ('| Renders/sec {0} | {1} | {2} | {3} | {4} |' -f [char]0x2191, (Format-PerfNumber $winui3.RendersPerSec 2), (Format-PerfNumber $rust.RendersPerSec 2), (Format-PerfNumber $main.RendersPerSec 2), (Format-PerfNumber $pr.RendersPerSec 2)) $xfwRow 'cross-framework row: WinUI3, Rust, main, PR in that order'
 Assert-Match $comment 'live on this runner'           'rust footnote = measured live'
 Assert-Match $comment 'improvement'                   'renders/sec improvement glyph present'
 Assert-Match $comment 'x64 Release'                   'methodology falls back to x64 when Platform absent'
@@ -240,6 +243,7 @@ Assert-True  $aotComment.Contains('x64 Release **NativeAOT**')        'NativeAOT
 Assert-True  $aotComment.Contains('| `main` (baseline, NativeAOT) | This PR (NativeAOT) |') 'NativeAOT: regression table columns labelled'
 Assert-Match $aotComment 'vanilla WinUI3 (NativeAOT)'                 'NativeAOT: WinUI3 reference column labelled'
 Assert-Match $aotComment 'Reactor (this PR, NativeAOT)'               'NativeAOT: Reactor reference column labelled'
+Assert-True  $aotComment.Contains('| Reactor (`main`, NativeAOT) | Reactor (this PR, NativeAOT) |') 'NativeAOT: cross-framework table has a main Reactor column before the PR one'
 Assert-Match $aotComment 'Do not compare these figures with a JIT'    'NativeAOT: do-not-mix footnote present'
 
 # Rust absent -> column n/a, footnote says not run, and it must not throw.
