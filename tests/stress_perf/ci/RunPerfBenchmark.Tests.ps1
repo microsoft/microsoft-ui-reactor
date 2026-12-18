@@ -261,6 +261,15 @@ try {
     Assert-True ((Get-HarnessMissingHint -TreeRoot $prTree -AppMeta $aotMeta) -eq "under $prTree") '[jit] missing hint names the tree'
     Remove-Item (Join-Path $jitBin 'RO.exe') -Force
     Assert-True ($null -eq (Resolve-HarnessExe -TreeRoot $prTree -AppMeta $aotMeta)) '[jit] resolve: native-only bin yields no JIT exe'
+
+    # The exclusion only applies below bin\: a checkout under a folder named native/publish
+    # must still resolve its JIT apphost.
+    $nativeTree = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'perfci-native', 'native', 'publish', 'tree')
+    $nativeBin = Join-Path (Split-Path (Join-Path $nativeTree $meta.ProjectRel)) ([IO.Path]::Combine('bin', 'x64', 'Release', 'net', 'win-x64'))
+    $null = New-Item -ItemType Directory -Force $nativeBin | Out-Null
+    Set-Content -LiteralPath (Join-Path $nativeBin 'RO.exe') -Value 'x' -NoNewline
+    Assert-True ((Resolve-HarnessExe -TreeRoot $nativeTree -AppMeta $aotMeta) -eq (Join-Path $nativeBin 'RO.exe')) '[jit] resolve: checkout under a native/publish folder still resolves'
+    Remove-Item ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'perfci-native')) -Recurse -Force
 }
 finally {
     $Aot = $false; $Platform = 'x64'; $BaselineRoot = ''

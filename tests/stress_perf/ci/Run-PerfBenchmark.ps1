@@ -373,9 +373,11 @@ function Resolve-HarnessExe {
     $binRoot = Join-Path $projDir "bin\$Platform\Release"
     if (-not (Test-Path $binRoot)) { return $null }
     # An -Aot publish also leaves its NativeAOT intermediate (bin\...\<rid>\native\) and
-    # publish (bin\...\<rid>\publish\) exes here; neither is a JIT build output.
+    # publish (bin\...\<rid>\publish\) exes here; neither is a JIT build output. Match
+    # below bin\ only, so a checkout under a folder named native/publish still resolves.
+    $binFull = (Resolve-Path -LiteralPath $binRoot).ProviderPath
     $candidates = @(Get-ChildItem -Path $binRoot -Recurse -Filter ("{0}.exe" -f $AppMeta.AppName) -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -notmatch '[\\/](native|publish)[\\/]' })
+        Where-Object { [IO.Path]::GetRelativePath($binFull, $_.FullName) -notmatch '(^|[\\/])(native|publish)[\\/]' })
     if ($SelfContained) {
         # Prefer the RID-specific (self-contained) output; a stale framework-dependent
         # exe from an earlier build can otherwise win on LastWriteTime and fail to launch.
