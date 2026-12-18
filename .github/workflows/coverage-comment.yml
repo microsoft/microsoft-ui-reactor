@@ -41,11 +41,10 @@ jobs:
     # workflow_dispatch runs have no PR to safely resolve from their head SHA, so
     # skip the poster entirely (their numbers still live in the run's artifact).
     if: github.event.workflow_run.event == 'pull_request'
-    # One poster per PR branch: a newer Coverage run for the same branch replaces one
-    # still waiting for its baseline, so an older head can't overwrite a newer comment.
-    concurrency:
-      group: coverage-comment-${{ github.event.workflow_run.event }}-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
-      cancel-in-progress: true
+    # No concurrency group: a branch-wide cancel would let a rerun of an older run
+    # cancel the current head's poster. The post step instead skips a head that is no
+    # longer the PR's head, so a poster that waited for its baseline can't overwrite a
+    # newer comment.
     steps:
       # Trusted default-branch checkout — the source of the comment renderer.
       # workflow_run always runs the default-branch version of this workflow, and
@@ -93,9 +92,8 @@ jobs:
       # Fetch the main baseline for the commit this PR is based on: the merge base of
       # the PR head (what coverage.yml measured) with main. Any other main commit would
       # fold unrelated main changes into the delta (#1905). If that commit's Coverage
-      # run is still going, wait for it (up to 45 minutes; a newer Coverage run for the
-      # same PR cancels this wait through the concurrency group). If it has no baseline
-      # (its run was cancelled or skipped, or the artifact expired), use the nearest
+      # run is still going, wait for it (up to 45 minutes). If it has no baseline (its
+      # run failed or was skipped as doc-only, or the artifact expired), use the nearest
       # ancestor that has one, and the comment says how far behind it is. Never a newer
       # main commit. Its numbers are trusted (main code produced them) and re-validated
       # at render time. If nothing is found, the comment says the baseline is unavailable.
@@ -142,20 +140,18 @@ jobs:
             catch { Write-Host "Ignoring malformed ${path}: $($_.Exception.Message)"; return $null }
           }
           $head = ConvertTo-SafeCoverageMetrics (Read-CoverageJson 'artifact/coverage.json')
-          $base = if ($env:BASE_FOUND -eq 'true') {
+          $b = ConvertFrom-CoverageBaselineOutputs -Found $env:BASE_FOUND -BaseSha $env:BASE_SHA `
+            -BaseMatch $env:BASE_MATCH -PrBaseSha $env:PR_BASE_SHA -CommitsBehind $env:COMMITS_BEHIND
+          $base = if ($b.Found) {
             ConvertTo-SafeCoverageMetrics (Read-CoverageJson 'baseline/coverage.json')
           } else {
             ConvertTo-SafeCoverageMetrics $null
           }
-          $baseSha = if (Test-CoverageCommitSha $env:BASE_SHA) { $env:BASE_SHA } else { '' }
-          $prBaseSha = if (Test-CoverageCommitSha $env:PR_BASE_SHA) { $env:PR_BASE_SHA } else { '' }
-          $baseMatch = if ($env:BASE_MATCH -in 'Exact', 'Ancestor', 'Unknown') { $env:BASE_MATCH } else { '' }
-          $behind = ConvertTo-SafeCount $env:COMMITS_BEHIND
           # A PR always has a conceptual base; the baseline's presence selects
           # comparison vs baseline-unavailable.
           $body = Format-CoverageCommentFromMetrics -HeadMetrics $head -BaseMetrics $base -HasBase $true `
-            -HeadSha $env:HEAD_SHA -BaseSha $baseSha -RunUrl $env:RUN_URL `
-            -BaseMatch $baseMatch -PrBaseSha $prBaseSha -BaseCommitsBehind $behind
+            -HeadSha $env:HEAD_SHA -BaseSha $b.BaseSha -RunUrl $env:RUN_URL `
+            -BaseMatch $b.BaseMatch -PrBaseSha $b.PrBaseSha -BaseCommitsBehind $b.CommitsBehind
           New-Item -ItemType Directory -Force -Path out | Out-Null
           Set-Content -LiteralPath out/comment.md -Value $body -Encoding UTF8
           $headPresent = Test-CoverageMetricsPresent $head
@@ -168,9 +164,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           marker='<!-- reactor-coverage -->'
           file=out/comment.md
+          # The baseline step may have waited, so the PR can have moved on. Only the
+          # current head's numbers may update the comment; a newer run posts its own.
+          # If the lookup itself fails, post anyway rather than drop the comment.
+          current=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq '.head.sha' 2>/dev/null || true)
+          if [ -n "$current" ] && [ "$current" != "$HEAD_SHA" ]; then
+            echo "PR #$PR_NUMBER head is now $current, not $HEAD_SHA; not posting."
+            exit 0
+          fi
           # --paginate emits per-page results, so select matching ids across ALL
           # pages and take the first — never assign a multi-line value to $existing.
           # Restrict to OUR bot's own comments so a PR author can't plant a

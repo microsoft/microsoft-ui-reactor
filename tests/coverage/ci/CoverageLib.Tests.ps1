@@ -531,29 +531,34 @@ Assert-True (-not (Test-CoverageCommitSha (('a' * 40) + '`x'))) 'sha: trailing m
 Assert-True (-not (Test-CoverageCommitSha $null))     'sha: null rejected'
 
 # ── Resolve-CoverageBaseline ─────────────────────────────────────────────────
-# A fake GitHub: main runs per commit, which commits are ancestors of the PR's base
-# (and by how much), which runs' artifacts download, and runs that finish after N polls.
-# Commit names mirror PR #1897 (issue #1905): based on 4021575, whose run was still
-# going when the PR's own run finished; 7faf5b9 and 0012e49 are older main commits,
-# 98ebc70 a newer one.
+# A fake GitHub: main runs per commit, the PR base's ancestors (nearest first), which
+# runs' artifacts download, and runs that finish after N polls. A key in -Fail makes
+# that call throw, the way the gh-backed driver reports an API failure. Commit names
+# mirror PR #1897 (issue #1905): based on 4021575, whose run was still going when the
+# PR's own run finished; 7faf5b9 (1 behind), e993b1b (3) and 0012e49 (13) are older
+# main commits with baselines, 98ebc70 a newer one.
 $sha = @{}
 foreach ($n in '4021575', '7faf5b9', 'e993b1b', '0012e49', '98ebc70', 'deadbee') { $sha[$n] = $n + ('0' * 33) }
+$ancestors1897 = @($sha['4021575'], $sha['7faf5b9'], ('1' * 40), $sha['e993b1b']) + @(1..9 | ForEach-Object { ([string]$_) * 40 }) + @($sha['0012e49'])
 function New-FakeGitHub {
     param(
         [hashtable]$RunsBySha = @{},
         [object[]]$Recent = @(),
-        [hashtable]$AheadBy = @{},
+        [object[]]$Ancestors = @(),
         [string[]]$Downloadable = @(),
-        [hashtable]$FinishAfterPolls = @{}
+        [hashtable]$FinishAfterPolls = @{},
+        [hashtable]$Fail = @{}
     )
     $state = [pscustomobject]@{
         Polls = 0; Slept = 0; Downloads = [System.Collections.Generic.List[string]]::new()
-        AheadCalls = 0
+        RunsCalls = 0
     }
-    $fake = [pscustomobject]@{
+    [pscustomobject]@{
         State = $state
         GetRunsForSha = {
             param($s)
+            $state.RunsCalls++
+            if ($Fail.ContainsKey('runs') -and $state.RunsCalls -le $Fail['runs']) { throw 'runs API failed' }
             foreach ($r in @($RunsBySha[$s])) {
                 if (-not $r) { continue }
                 $finishAt = $FinishAfterPolls[[string]$r.Id]
@@ -562,13 +567,8 @@ function New-FakeGitHub {
                 } else { $r }
             }
         }.GetNewClosure()
-        GetRecentRuns = { $Recent }.GetNewClosure()
-        GetCommitsAhead = {
-            param($from, $to)
-            $state.AheadCalls++
-            if ($AheadBy.ContainsKey($from)) { return $AheadBy[$from] }
-            return $null
-        }.GetNewClosure()
+        GetRecentRuns = { if ($Fail.ContainsKey('recent')) { throw 'recent API failed' }; $Recent }.GetNewClosure()
+        GetAncestorShas = { param($s) if ($Fail.ContainsKey('ancestors')) { throw 'commits API failed' }; $Ancestors }.GetNewClosure()
         TryDownload = {
             param($id)
             $state.Downloads.Add([string]$id)
@@ -576,24 +576,22 @@ function New-FakeGitHub {
         }.GetNewClosure()
         Sleep = { param($s) $state.Polls++; $state.Slept += $s }.GetNewClosure()
     }
-    return $fake
 }
-function Invoke-FakeResolve($fake, [string]$MergeBase, [int]$MaxWait = 0, [int]$MaxChecks = 40) {
+function Invoke-FakeResolve($fake, [string]$MergeBase, [int]$MaxWait = 0) {
     Resolve-CoverageBaseline -MergeBaseSha $MergeBase -GetRunsForSha $fake.GetRunsForSha `
-        -GetRecentRuns $fake.GetRecentRuns -GetCommitsAhead $fake.GetCommitsAhead `
-        -TryDownload $fake.TryDownload -Sleep $fake.Sleep -MaxWaitSeconds $MaxWait -PollSeconds 60 `
-        -MaxAncestorChecks $MaxChecks
+        -GetRecentRuns $fake.GetRecentRuns -GetAncestorShas $fake.GetAncestorShas `
+        -TryDownload $fake.TryDownload -Sleep $fake.Sleep -MaxWaitSeconds $MaxWait -PollSeconds 60
 }
 function New-Run($id, $s, $status = 'completed', $conclusion = 'success') {
     [pscustomobject]@{ Id = $id; HeadSha = $s; Status = $status; Conclusion = $conclusion }
 }
+$recent1897 = @((New-Run 7 $sha['7faf5b9']), (New-Run 6 $sha['e993b1b']), (New-Run 3 $sha['0012e49']))
 
 # PR #1897 replay: the base's run is in progress and finishes after two polls. The old
-# newest-first walk took an older baseline (0012e49, -0.32 pp); the resolver waits.
-$recent1897 = @((New-Run 7 $sha['7faf5b9']), (New-Run 6 $sha['e993b1b']), (New-Run 3 $sha['0012e49']))
+# newest-first walk compared against an older baseline (0012e49, -0.32 pp); the
+# resolver waits for the base's own.
 $gh = New-FakeGitHub -RunsBySha @{ $sha['4021575'] = @(New-Run 9 $sha['4021575'] 'in_progress' '') } `
-    -Recent $recent1897 -AheadBy @{ $sha['7faf5b9'] = 9; $sha['e993b1b'] = 10; $sha['0012e49'] = 13 } `
-    -Downloadable @('9', '7', '6', '3') -FinishAfterPolls @{ '9' = 2 }
+    -Recent $recent1897 -Ancestors $ancestors1897 -Downloadable @('9', '7', '6', '3') -FinishAfterPolls @{ '9' = 2 }
 $r = Invoke-FakeResolve $gh $sha['4021575'] -MaxWait 2700
 Assert-True  $r.Found                      'resolve 1897: found'
 Assert-Equal $sha['4021575'] $r.Sha        'resolve 1897: waits for the PR base''s own baseline'
@@ -604,58 +602,91 @@ Assert-Equal '9' ($gh.State.Downloads -join ',') 'resolve 1897: downloads only t
 # The base's run was cancelled: use the nearest ANCESTOR, never the newer main commit
 # that is listed first.
 $gh = New-FakeGitHub -RunsBySha @{ $sha['4021575'] = @(New-Run 9 $sha['4021575'] 'completed' 'cancelled') } `
-    -Recent (@(New-Run 12 $sha['98ebc70']) + $recent1897) `
-    -AheadBy @{ $sha['7faf5b9'] = 9; $sha['e993b1b'] = 10; $sha['0012e49'] = 13 } `
-    -Downloadable @('12', '7', '6', '3')
+    -Recent (@(New-Run 12 $sha['98ebc70']) + $recent1897) -Ancestors $ancestors1897 -Downloadable @('12', '7', '6', '3')
 $r = Invoke-FakeResolve $gh $sha['4021575'] -MaxWait 2700
 Assert-Equal $sha['7faf5b9'] $r.Sha        'resolve cancelled: nearest ancestor'
 Assert-True  (-not $r.Exact)               'resolve cancelled: not exact'
-Assert-Equal 9 $r.CommitsBehind            'resolve cancelled: reports the distance'
+Assert-Equal 1 $r.CommitsBehind            'resolve cancelled: reports the distance'
 Assert-Equal 0 $gh.State.Polls             'resolve cancelled: no wait when nothing is pending'
 Assert-True  (-not $gh.State.Downloads.Contains('12')) 'resolve cancelled: never downloads a newer main baseline'
 
+# The nearest ancestor's artifact expired: the next ancestor is used.
+$gh = New-FakeGitHub -Recent $recent1897 -Ancestors $ancestors1897 -Downloadable @('6', '3')
+$r = Invoke-FakeResolve $gh $sha['4021575']
+Assert-Equal $sha['e993b1b'] $r.Sha        'resolve expired ancestor: next ancestor'
+Assert-Equal 3 $r.CommitsBehind            'resolve expired ancestor: its distance'
+Assert-Equal '7,6' ($gh.State.Downloads -join ',') 'resolve expired ancestor: tried nearest first'
+
+# Closeness comes from the ancestor list, not from run order (an older commit can have
+# the newer run, e.g. a manual refresh), and any number of newer main runs listed first
+# costs nothing.
+$newer = @(100..160 | ForEach-Object { New-Run $_ $sha['98ebc70'] })
+$gh = New-FakeGitHub -Recent ($newer + @((New-Run 30 $sha['0012e49']), (New-Run 7 $sha['7faf5b9']))) `
+    -Ancestors $ancestors1897 -Downloadable @('30', '7')
+$r = Invoke-FakeResolve $gh $sha['4021575']
+Assert-Equal $sha['7faf5b9'] $r.Sha        'resolve ordering: nearest ancestor even when listed after an older one'
+Assert-Equal '7' ($gh.State.Downloads -join ',') 'resolve ordering: newer runs never downloaded'
+
 # Waiting is bounded: a run that never finishes falls back after MaxWaitSeconds.
 $gh = New-FakeGitHub -RunsBySha @{ $sha['4021575'] = @(New-Run 9 $sha['4021575'] 'queued' '') } `
-    -Recent $recent1897 -AheadBy @{ $sha['7faf5b9'] = 9 } -Downloadable @('7')
+    -Recent $recent1897 -Ancestors $ancestors1897 -Downloadable @('7')
 $r = Invoke-FakeResolve $gh $sha['4021575'] -MaxWait 150
 Assert-Equal 150 $gh.State.Slept           'resolve wait: sleeps exactly the budget'
 Assert-Equal 150 $r.WaitedSeconds          'resolve wait: reports the wait'
 Assert-Equal $sha['7faf5b9'] $r.Sha        'resolve wait: then falls back to the ancestor'
 
+# A failed run lookup counts as pending, so an API hiccup doesn't end the wait.
+$gh = New-FakeGitHub -RunsBySha @{ $sha['4021575'] = @(New-Run 9 $sha['4021575']) } `
+    -Recent $recent1897 -Ancestors $ancestors1897 -Downloadable @('9', '7') -Fail @{ runs = 2 }
+$r = Invoke-FakeResolve $gh $sha['4021575'] -MaxWait 2700
+Assert-Equal $sha['4021575'] $r.Sha        'resolve flaky runs API: still gets the base''s own baseline'
+Assert-Equal 120 $r.WaitedSeconds          'resolve flaky runs API: retried on the poll interval'
+
 # The base's artifact won't download: fall back, and don't try that run again.
 $gh = New-FakeGitHub -RunsBySha @{ $sha['4021575'] = @(New-Run 9 $sha['4021575']) } `
-    -Recent (@(New-Run 9 $sha['4021575']) + $recent1897) -AheadBy @{ $sha['7faf5b9'] = 9 } -Downloadable @('7')
+    -Recent (@(New-Run 9 $sha['4021575']) + $recent1897) -Ancestors $ancestors1897 -Downloadable @('7')
 $r = Invoke-FakeResolve $gh $sha['4021575']
 Assert-Equal $sha['7faf5b9'] $r.Sha        'resolve failed download: ancestor'
 Assert-Equal '9,7' ($gh.State.Downloads -join ',') 'resolve failed download: base run tried once'
 
-# The per-commit lookup came back empty but the recent list has the base: still exact,
-# with no ancestry call for it.
-$gh = New-FakeGitHub -Recent (@(New-Run 12 $sha['98ebc70']), (New-Run 9 $sha['4021575'])) -Downloadable @('12', '9')
+# The per-commit lookup came back empty but the recent list has the base: still exact.
+$gh = New-FakeGitHub -Recent (@(New-Run 12 $sha['98ebc70']), (New-Run 9 $sha['4021575'])) `
+    -Ancestors $ancestors1897 -Downloadable @('12', '9')
 $r = Invoke-FakeResolve $gh $sha['4021575']
 Assert-Equal $sha['4021575'] $r.Sha        'resolve via recent list: the base'
 Assert-True  $r.Exact                      'resolve via recent list: exact'
-Assert-Equal 1 $gh.State.AheadCalls        'resolve via recent list: only the newer commit is compared'
+Assert-Equal 0 $r.CommitsBehind            'resolve via recent list: zero behind'
 
-# Unknown merge base (compare API failed): the newest baseline that downloads, flagged
-# as not exact with no distance.
-$gh = New-FakeGitHub -Recent (@(New-Run 12 $sha['98ebc70']), (New-Run 7 $sha['7faf5b9'])) -Downloadable @('7')
+# No merge base, unrelated commits only, or a failed listing: nothing is found, rather
+# than a guess that could be a newer main commit.
+$gh = New-FakeGitHub -Recent (@(New-Run 12 $sha['98ebc70']), (New-Run 7 $sha['7faf5b9'])) -Ancestors $ancestors1897 -Downloadable @('12', '7')
 $r = Invoke-FakeResolve $gh ''
-Assert-Equal $sha['7faf5b9'] $r.Sha        'resolve unknown base: newest that downloads'
-Assert-True  (-not $r.Exact)               'resolve unknown base: not exact'
-Assert-Null  $r.CommitsBehind              'resolve unknown base: no distance'
-Assert-Equal 0 $gh.State.AheadCalls        'resolve unknown base: no ancestry checks'
-
-# Unrelated commits only, or an exhausted ancestry budget: nothing is found.
-$gh = New-FakeGitHub -Recent @((New-Run 12 $sha['98ebc70']), (New-Run 13 $sha['deadbee'])) -Downloadable @('12', '13')
+Assert-True  (-not $r.Found)               'resolve no merge base: not found'
+Assert-Equal 0 $gh.State.Downloads.Count   'resolve no merge base: downloads nothing'
+$gh = New-FakeGitHub -Recent @((New-Run 12 $sha['98ebc70']), (New-Run 13 $sha['deadbee'])) -Ancestors $ancestors1897 -Downloadable @('12', '13')
 $r = Invoke-FakeResolve $gh $sha['4021575']
 Assert-True  (-not $r.Found)               'resolve no ancestor: not found'
 Assert-Equal 0 $gh.State.Downloads.Count   'resolve no ancestor: downloads nothing'
-$gh = New-FakeGitHub -Recent (@(New-Run 12 $sha['98ebc70']) + $recent1897) `
-    -AheadBy @{ $sha['7faf5b9'] = 9 } -Downloadable @('7')
-$r = Invoke-FakeResolve $gh $sha['4021575'] -MaxChecks 1
-Assert-True  (-not $r.Found)               'resolve ancestry budget: stops after MaxAncestorChecks'
-Assert-Equal 1 $gh.State.AheadCalls        'resolve ancestry budget: one compare call'
+$gh = New-FakeGitHub -Recent $recent1897 -Ancestors $ancestors1897 -Downloadable @('7') -Fail @{ ancestors = $true }
+$r = Invoke-FakeResolve $gh $sha['4021575']
+Assert-True  (-not $r.Found)               'resolve failed ancestor listing: not found'
+
+# ── ConvertFrom-CoverageBaselineOutputs ──────────────────────────────────────
+$o = ConvertFrom-CoverageBaselineOutputs -Found 'true' -BaseSha $sha['7faf5b9'] -BaseMatch 'Ancestor' -PrBaseSha $sha['4021575'] -CommitsBehind '1'
+Assert-True  $o.Found                      'outputs: found'
+Assert-Equal $sha['7faf5b9'] $o.BaseSha    'outputs: base sha kept'
+Assert-Equal 'Ancestor' $o.BaseMatch       'outputs: match kept'
+Assert-Equal 1 $o.CommitsBehind            'outputs: distance kept'
+$o = ConvertFrom-CoverageBaselineOutputs -Found 'false' -BaseSha '' -BaseMatch 'None' -PrBaseSha '' -CommitsBehind ''
+Assert-True  (-not $o.Found)               'outputs: not found'
+Assert-Equal '' $o.BaseMatch               'outputs: None becomes no match'
+Assert-Null  $o.CommitsBehind              'outputs: empty distance is null'
+$o = ConvertFrom-CoverageBaselineOutputs -Found 'TRUE' -BaseSha ('ABC' * 13 + 'A') -BaseMatch 'exact' -PrBaseSha ('a' * 40 + '`') -CommitsBehind '-3'
+Assert-True  (-not $o.Found)               'outputs: found must be exactly true'
+Assert-Equal '' $o.BaseSha                 'outputs: uppercase sha dropped'
+Assert-Equal '' $o.PrBaseSha               'outputs: sha with markup dropped'
+Assert-Equal '' $o.BaseMatch               'outputs: match is case-sensitive'
+Assert-Null  $o.CommitsBehind              'outputs: negative distance dropped'
 
 # ── Base-match notes ─────────────────────────────────────────────────────────
 $matchHead = ConvertTo-SafeCoverageMetrics ([pscustomobject]@{ line = '89.81'; branch = '44.85'; branchesCovered = '20455'; branchesTotal = '45610'; scoringVersion = '2' })
@@ -669,8 +700,6 @@ Assert-Match    $anc '-0.32 pp'                     'note ancestor: delta still 
 $anc1 = Format-CoverageCommentFromMetrics -HeadMetrics $matchHead -BaseMetrics $matchBase `
     -BaseSha $sha['0012e49'] -BaseMatch Ancestor -PrBaseSha $sha['4021575'] -BaseCommitsBehind 1
 Assert-Match    $anc1 ', 1 commit earlier'          'note ancestor: singular commit'
-$unk = Format-CoverageCommentFromMetrics -HeadMetrics $matchHead -BaseMetrics $matchBase -BaseSha $sha['0012e49'] -BaseMatch Unknown
-Assert-Match    $unk 'couldn''t be determined'      'note unknown: rendered'
 $exact = Format-CoverageCommentFromMetrics -HeadMetrics $matchHead -BaseMetrics $matchBase -BaseSha $sha['4021575'] -BaseMatch Exact
 Assert-NotMatch $exact '[!NOTE]'                    'note exact: none'
 $unavail = Format-CoverageCommentFromMetrics -HeadMetrics $matchHead -BaseMetrics $absent -BaseMatch Ancestor -PrBaseSha $sha['4021575'] -BaseCommitsBehind 3
