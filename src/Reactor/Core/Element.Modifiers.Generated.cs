@@ -102,6 +102,289 @@ internal static partial class ModifierEquality
 
 public partial record ElementModifiers
 {
+    private Handlers _handlers = Handlers.Empty;
+    private sealed record Handlers
+    {
+        internal static readonly Handlers Empty = new();
+        internal global::System.Action<object, Microsoft.UI.Xaml.SizeChangedEventArgs>? OnSizeChanged { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs>? OnTapped { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? OnDoubleTapped { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs>? OnRightTapped { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.HoldingRoutedEventArgs>? OnHolding { get; init; }
+        internal global::System.Action<Microsoft.UI.Xaml.UIElement, Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? OnCharacterReceived { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.RoutedEventArgs>? OnGotFocus { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.RoutedEventArgs>? OnLostFocus { get; init; }
+
+        internal Handlers Merge(Handlers other) =>
+            ReferenceEquals(other, Empty) || ReferenceEquals(this, other) ? this :
+            ReferenceEquals(this, Empty) ? other : this with
+            {
+                OnSizeChanged = other.OnSizeChanged ?? OnSizeChanged,
+                OnTapped = other.OnTapped ?? OnTapped,
+                OnDoubleTapped = other.OnDoubleTapped ?? OnDoubleTapped,
+                OnRightTapped = other.OnRightTapped ?? OnRightTapped,
+                OnHolding = other.OnHolding ?? OnHolding,
+                OnCharacterReceived = other.OnCharacterReceived ?? OnCharacterReceived,
+                OnGotFocus = other.OnGotFocus ?? OnGotFocus,
+                OnLostFocus = other.OnLostFocus ?? OnLostFocus,
+            };
+    }
+
+    public partial global::System.Action<object, Microsoft.UI.Xaml.SizeChangedEventArgs>? OnSizeChanged
+    {
+        get => _handlers.OnSizeChanged;
+        init { if (value is not null || _handlers.OnSizeChanged is not null) _handlers = _handlers with { OnSizeChanged = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs>? OnTapped
+    {
+        get => _handlers.OnTapped;
+        init { if (value is not null || _handlers.OnTapped is not null) _handlers = _handlers with { OnTapped = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? OnDoubleTapped
+    {
+        get => _handlers.OnDoubleTapped;
+        init { if (value is not null || _handlers.OnDoubleTapped is not null) _handlers = _handlers with { OnDoubleTapped = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs>? OnRightTapped
+    {
+        get => _handlers.OnRightTapped;
+        init { if (value is not null || _handlers.OnRightTapped is not null) _handlers = _handlers with { OnRightTapped = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.HoldingRoutedEventArgs>? OnHolding
+    {
+        get => _handlers.OnHolding;
+        init { if (value is not null || _handlers.OnHolding is not null) _handlers = _handlers with { OnHolding = value }; }
+    }
+    public partial global::System.Action<Microsoft.UI.Xaml.UIElement, Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? OnCharacterReceived
+    {
+        get => _handlers.OnCharacterReceived;
+        init { if (value is not null || _handlers.OnCharacterReceived is not null) _handlers = _handlers with { OnCharacterReceived = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.RoutedEventArgs>? OnGotFocus
+    {
+        get => _handlers.OnGotFocus;
+        init { if (value is not null || _handlers.OnGotFocus is not null) _handlers = _handlers with { OnGotFocus = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.RoutedEventArgs>? OnLostFocus
+    {
+        get => _handlers.OnLostFocus;
+        init { if (value is not null || _handlers.OnLostFocus is not null) _handlers = _handlers with { OnLostFocus = value }; }
+    }
+
+    private PointerHandlers _pointerHandlers = PointerHandlers.Empty;
+    private sealed record PointerHandlers
+    {
+        internal static readonly PointerHandlers Empty = new();
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerPressed { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerMoved { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerReleased { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerEntered { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerExited { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCanceled { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCaptureLost { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerWheelChanged { get; init; }
+
+        internal PointerHandlers Merge(PointerHandlers other) =>
+            ReferenceEquals(other, Empty) || ReferenceEquals(this, other) ? this :
+            ReferenceEquals(this, Empty) ? other : this with
+            {
+                OnPointerPressed = other.OnPointerPressed ?? OnPointerPressed,
+                OnPointerMoved = other.OnPointerMoved ?? OnPointerMoved,
+                OnPointerReleased = other.OnPointerReleased ?? OnPointerReleased,
+                OnPointerEntered = other.OnPointerEntered ?? OnPointerEntered,
+                OnPointerExited = other.OnPointerExited ?? OnPointerExited,
+                OnPointerCanceled = other.OnPointerCanceled ?? OnPointerCanceled,
+                OnPointerCaptureLost = other.OnPointerCaptureLost ?? OnPointerCaptureLost,
+                OnPointerWheelChanged = other.OnPointerWheelChanged ?? OnPointerWheelChanged,
+            };
+    }
+
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerPressed
+    {
+        get => _pointerHandlers.OnPointerPressed;
+        init { if (value is not null || _pointerHandlers.OnPointerPressed is not null) _pointerHandlers = _pointerHandlers with { OnPointerPressed = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerMoved
+    {
+        get => _pointerHandlers.OnPointerMoved;
+        init { if (value is not null || _pointerHandlers.OnPointerMoved is not null) _pointerHandlers = _pointerHandlers with { OnPointerMoved = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerReleased
+    {
+        get => _pointerHandlers.OnPointerReleased;
+        init { if (value is not null || _pointerHandlers.OnPointerReleased is not null) _pointerHandlers = _pointerHandlers with { OnPointerReleased = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerEntered
+    {
+        get => _pointerHandlers.OnPointerEntered;
+        init { if (value is not null || _pointerHandlers.OnPointerEntered is not null) _pointerHandlers = _pointerHandlers with { OnPointerEntered = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerExited
+    {
+        get => _pointerHandlers.OnPointerExited;
+        init { if (value is not null || _pointerHandlers.OnPointerExited is not null) _pointerHandlers = _pointerHandlers with { OnPointerExited = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCanceled
+    {
+        get => _pointerHandlers.OnPointerCanceled;
+        init { if (value is not null || _pointerHandlers.OnPointerCanceled is not null) _pointerHandlers = _pointerHandlers with { OnPointerCanceled = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCaptureLost
+    {
+        get => _pointerHandlers.OnPointerCaptureLost;
+        init { if (value is not null || _pointerHandlers.OnPointerCaptureLost is not null) _pointerHandlers = _pointerHandlers with { OnPointerCaptureLost = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerWheelChanged
+    {
+        get => _pointerHandlers.OnPointerWheelChanged;
+        init { if (value is not null || _pointerHandlers.OnPointerWheelChanged is not null) _pointerHandlers = _pointerHandlers with { OnPointerWheelChanged = value }; }
+    }
+
+    private KeyHandlers _keyHandlers = KeyHandlers.Empty;
+    private sealed record KeyHandlers
+    {
+        internal static readonly KeyHandlers Empty = new();
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnKeyDown { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnKeyUp { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyDown { get; init; }
+        internal global::System.Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyUp { get; init; }
+        internal global::System.Action<Microsoft.UI.Xaml.UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? OnAccessKeyDisplayRequested { get; init; }
+
+        internal KeyHandlers Merge(KeyHandlers other) =>
+            ReferenceEquals(other, Empty) || ReferenceEquals(this, other) ? this :
+            ReferenceEquals(this, Empty) ? other : this with
+            {
+                OnKeyDown = other.OnKeyDown ?? OnKeyDown,
+                OnKeyUp = other.OnKeyUp ?? OnKeyUp,
+                OnPreviewKeyDown = other.OnPreviewKeyDown ?? OnPreviewKeyDown,
+                OnPreviewKeyUp = other.OnPreviewKeyUp ?? OnPreviewKeyUp,
+                OnAccessKeyDisplayRequested = other.OnAccessKeyDisplayRequested ?? OnAccessKeyDisplayRequested,
+            };
+    }
+
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnKeyDown
+    {
+        get => _keyHandlers.OnKeyDown;
+        init { if (value is not null || _keyHandlers.OnKeyDown is not null) _keyHandlers = _keyHandlers with { OnKeyDown = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnKeyUp
+    {
+        get => _keyHandlers.OnKeyUp;
+        init { if (value is not null || _keyHandlers.OnKeyUp is not null) _keyHandlers = _keyHandlers with { OnKeyUp = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyDown
+    {
+        get => _keyHandlers.OnPreviewKeyDown;
+        init { if (value is not null || _keyHandlers.OnPreviewKeyDown is not null) _keyHandlers = _keyHandlers with { OnPreviewKeyDown = value }; }
+    }
+    public partial global::System.Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyUp
+    {
+        get => _keyHandlers.OnPreviewKeyUp;
+        init { if (value is not null || _keyHandlers.OnPreviewKeyUp is not null) _keyHandlers = _keyHandlers with { OnPreviewKeyUp = value }; }
+    }
+    public partial global::System.Action<Microsoft.UI.Xaml.UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? OnAccessKeyDisplayRequested
+    {
+        get => _keyHandlers.OnAccessKeyDisplayRequested;
+        init { if (value is not null || _keyHandlers.OnAccessKeyDisplayRequested is not null) _keyHandlers = _keyHandlers with { OnAccessKeyDisplayRequested = value }; }
+    }
+
+    private Interactions _interactions = Interactions.Empty;
+    private sealed record Interactions
+    {
+        internal static readonly Interactions Empty = new();
+        internal global::Microsoft.UI.Reactor.Input.PanGestureConfig? Pan { get; init; }
+        internal global::Microsoft.UI.Reactor.Input.PinchGestureConfig? Pinch { get; init; }
+        internal global::Microsoft.UI.Reactor.Input.RotateGestureConfig? Rotate { get; init; }
+        internal global::Microsoft.UI.Reactor.Input.LongPressGestureConfig? LongPress { get; init; }
+        internal global::Microsoft.UI.Reactor.Input.DragSourceConfig? DragSource { get; init; }
+        internal global::Microsoft.UI.Reactor.Input.DropTargetConfig? DropTarget { get; init; }
+        internal global::Microsoft.UI.Reactor.Input.ElementRef? XYFocusUpRef { get; init; }
+        internal global::Microsoft.UI.Reactor.Input.ElementRef? XYFocusDownRef { get; init; }
+        internal global::Microsoft.UI.Reactor.Input.ElementRef? XYFocusLeftRef { get; init; }
+        internal global::Microsoft.UI.Reactor.Input.ElementRef? XYFocusRightRef { get; init; }
+        internal global::Microsoft.UI.Reactor.Input.ElementRef? ToolTipPlacementTargetRef { get; init; }
+        internal global::Microsoft.UI.Reactor.Core.BackdropChoice? Backdrop { get; init; }
+
+        internal Interactions Merge(Interactions other) =>
+            ReferenceEquals(other, Empty) || ReferenceEquals(this, other) ? this :
+            ReferenceEquals(this, Empty) ? other : this with
+            {
+                Pan = other.Pan ?? Pan,
+                Pinch = other.Pinch ?? Pinch,
+                Rotate = other.Rotate ?? Rotate,
+                LongPress = other.LongPress ?? LongPress,
+                DragSource = other.DragSource ?? DragSource,
+                DropTarget = other.DropTarget ?? DropTarget,
+                XYFocusUpRef = other.XYFocusUpRef ?? XYFocusUpRef,
+                XYFocusDownRef = other.XYFocusDownRef ?? XYFocusDownRef,
+                XYFocusLeftRef = other.XYFocusLeftRef ?? XYFocusLeftRef,
+                XYFocusRightRef = other.XYFocusRightRef ?? XYFocusRightRef,
+                ToolTipPlacementTargetRef = other.ToolTipPlacementTargetRef ?? ToolTipPlacementTargetRef,
+                Backdrop = other.Backdrop ?? Backdrop,
+            };
+    }
+
+    public partial global::Microsoft.UI.Reactor.Input.PanGestureConfig? Pan
+    {
+        get => _interactions.Pan;
+        init { if (value is not null || _interactions.Pan is not null) _interactions = _interactions with { Pan = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Input.PinchGestureConfig? Pinch
+    {
+        get => _interactions.Pinch;
+        init { if (value is not null || _interactions.Pinch is not null) _interactions = _interactions with { Pinch = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Input.RotateGestureConfig? Rotate
+    {
+        get => _interactions.Rotate;
+        init { if (value is not null || _interactions.Rotate is not null) _interactions = _interactions with { Rotate = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Input.LongPressGestureConfig? LongPress
+    {
+        get => _interactions.LongPress;
+        init { if (value is not null || _interactions.LongPress is not null) _interactions = _interactions with { LongPress = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Input.DragSourceConfig? DragSource
+    {
+        get => _interactions.DragSource;
+        init { if (value is not null || _interactions.DragSource is not null) _interactions = _interactions with { DragSource = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Input.DropTargetConfig? DropTarget
+    {
+        get => _interactions.DropTarget;
+        init { if (value is not null || _interactions.DropTarget is not null) _interactions = _interactions with { DropTarget = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Input.ElementRef? XYFocusUpRef
+    {
+        get => _interactions.XYFocusUpRef;
+        init { if (value is not null || _interactions.XYFocusUpRef is not null) _interactions = _interactions with { XYFocusUpRef = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Input.ElementRef? XYFocusDownRef
+    {
+        get => _interactions.XYFocusDownRef;
+        init { if (value is not null || _interactions.XYFocusDownRef is not null) _interactions = _interactions with { XYFocusDownRef = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Input.ElementRef? XYFocusLeftRef
+    {
+        get => _interactions.XYFocusLeftRef;
+        init { if (value is not null || _interactions.XYFocusLeftRef is not null) _interactions = _interactions with { XYFocusLeftRef = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Input.ElementRef? XYFocusRightRef
+    {
+        get => _interactions.XYFocusRightRef;
+        init { if (value is not null || _interactions.XYFocusRightRef is not null) _interactions = _interactions with { XYFocusRightRef = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Input.ElementRef? ToolTipPlacementTargetRef
+    {
+        get => _interactions.ToolTipPlacementTargetRef;
+        init { if (value is not null || _interactions.ToolTipPlacementTargetRef is not null) _interactions = _interactions with { ToolTipPlacementTargetRef = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Core.BackdropChoice? Backdrop
+    {
+        get => _interactions.Backdrop;
+        init { if (value is not null || _interactions.Backdrop is not null) _interactions = _interactions with { Backdrop = value }; }
+    }
+
     public partial ElementModifiers Merge(ElementModifiers other)
     {
         // Merge buckets at sub-record level. Naming a shim'd property inside the with { } here
@@ -136,43 +419,14 @@ public partial record ElementModifiers
             FontFamily = other.FontFamily ?? FontFamily,
             FontSize = other.FontSize ?? FontSize,
             FontWeight = other.FontWeight ?? FontWeight,
-            OnSizeChanged = other.OnSizeChanged ?? OnSizeChanged,
-            OnPointerPressed = other.OnPointerPressed ?? OnPointerPressed,
-            OnPointerMoved = other.OnPointerMoved ?? OnPointerMoved,
-            OnPointerReleased = other.OnPointerReleased ?? OnPointerReleased,
-            OnPointerEntered = other.OnPointerEntered ?? OnPointerEntered,
-            OnPointerExited = other.OnPointerExited ?? OnPointerExited,
-            OnPointerCanceled = other.OnPointerCanceled ?? OnPointerCanceled,
-            OnPointerCaptureLost = other.OnPointerCaptureLost ?? OnPointerCaptureLost,
-            OnPointerWheelChanged = other.OnPointerWheelChanged ?? OnPointerWheelChanged,
-            OnTapped = other.OnTapped ?? OnTapped,
-            OnDoubleTapped = other.OnDoubleTapped ?? OnDoubleTapped,
-            OnRightTapped = other.OnRightTapped ?? OnRightTapped,
-            OnHolding = other.OnHolding ?? OnHolding,
-            OnKeyDown = other.OnKeyDown ?? OnKeyDown,
-            OnKeyUp = other.OnKeyUp ?? OnKeyUp,
-            OnPreviewKeyDown = other.OnPreviewKeyDown ?? OnPreviewKeyDown,
-            OnPreviewKeyUp = other.OnPreviewKeyUp ?? OnPreviewKeyUp,
-            OnCharacterReceived = other.OnCharacterReceived ?? OnCharacterReceived,
-            OnGotFocus = other.OnGotFocus ?? OnGotFocus,
-            OnLostFocus = other.OnLostFocus ?? OnLostFocus,
-            OnAccessKeyDisplayRequested = other.OnAccessKeyDisplayRequested ?? OnAccessKeyDisplayRequested,
-            Pan = other.Pan ?? Pan,
-            Pinch = other.Pinch ?? Pinch,
-            Rotate = other.Rotate ?? Rotate,
-            LongPress = other.LongPress ?? LongPress,
-            DragSource = other.DragSource ?? DragSource,
-            DropTarget = other.DropTarget ?? DropTarget,
             OnMountAction = other.OnMountAction ?? OnMountAction,
             OnUpdateAction = other.OnUpdateAction ?? OnUpdateAction,
             OnUnmountAction = other.OnUnmountAction ?? OnUnmountAction,
             Ref = other.Ref ?? Ref,
-            XYFocusUpRef = other.XYFocusUpRef ?? XYFocusUpRef,
-            XYFocusDownRef = other.XYFocusDownRef ?? XYFocusDownRef,
-            XYFocusLeftRef = other.XYFocusLeftRef ?? XYFocusLeftRef,
-            XYFocusRightRef = other.XYFocusRightRef ?? XYFocusRightRef,
-            ToolTipPlacementTargetRef = other.ToolTipPlacementTargetRef ?? ToolTipPlacementTargetRef,
-            Backdrop = other.Backdrop ?? Backdrop,
+            _handlers = _handlers.Merge(other._handlers),
+            _pointerHandlers = _pointerHandlers.Merge(other._pointerHandlers),
+            _keyHandlers = _keyHandlers.Merge(other._keyHandlers),
+            _interactions = _interactions.Merge(other._interactions),
             Accessibility = other.Accessibility is not null
                 ? (Accessibility is not null ? Accessibility.Merge(other.Accessibility) : other.Accessibility)
                 : Accessibility,
@@ -182,15 +436,59 @@ public partial record ElementModifiers
 
 public partial record LayoutModifiers
 {
+    private Insets _insets = Insets.Empty;
+    private sealed record Insets
+    {
+        internal static readonly Insets Empty = new();
+        internal double? MarginInlineStart { get; init; }
+        internal double? MarginInlineEnd { get; init; }
+        internal double? PaddingInlineStart { get; init; }
+        internal double? PaddingInlineEnd { get; init; }
+        internal global::Microsoft.UI.Xaml.Thickness? BorderInlineStart { get; init; }
+
+        internal Insets Merge(Insets other) =>
+            ReferenceEquals(other, Empty) || ReferenceEquals(this, other) ? this :
+            ReferenceEquals(this, Empty) ? other : this with
+            {
+                MarginInlineStart = other.MarginInlineStart ?? MarginInlineStart,
+                MarginInlineEnd = other.MarginInlineEnd ?? MarginInlineEnd,
+                PaddingInlineStart = other.PaddingInlineStart ?? PaddingInlineStart,
+                PaddingInlineEnd = other.PaddingInlineEnd ?? PaddingInlineEnd,
+                BorderInlineStart = other.BorderInlineStart ?? BorderInlineStart,
+            };
+    }
+
+    public partial double? MarginInlineStart
+    {
+        get => _insets.MarginInlineStart;
+        init { if (value is not null || _insets.MarginInlineStart is not null) _insets = _insets with { MarginInlineStart = value }; }
+    }
+    public partial double? MarginInlineEnd
+    {
+        get => _insets.MarginInlineEnd;
+        init { if (value is not null || _insets.MarginInlineEnd is not null) _insets = _insets with { MarginInlineEnd = value }; }
+    }
+    public partial double? PaddingInlineStart
+    {
+        get => _insets.PaddingInlineStart;
+        init { if (value is not null || _insets.PaddingInlineStart is not null) _insets = _insets with { PaddingInlineStart = value }; }
+    }
+    public partial double? PaddingInlineEnd
+    {
+        get => _insets.PaddingInlineEnd;
+        init { if (value is not null || _insets.PaddingInlineEnd is not null) _insets = _insets with { PaddingInlineEnd = value }; }
+    }
+    public partial global::Microsoft.UI.Xaml.Thickness? BorderInlineStart
+    {
+        get => _insets.BorderInlineStart;
+        init { if (value is not null || _insets.BorderInlineStart is not null) _insets = _insets with { BorderInlineStart = value }; }
+    }
+
     public partial LayoutModifiers Merge(LayoutModifiers other) => this with
     {
         RequestedTheme = other.RequestedTheme ?? RequestedTheme,
         Margin = other.Margin ?? Margin,
-        MarginInlineStart = other.MarginInlineStart ?? MarginInlineStart,
-        MarginInlineEnd = other.MarginInlineEnd ?? MarginInlineEnd,
         Padding = other.Padding ?? Padding,
-        PaddingInlineStart = other.PaddingInlineStart ?? PaddingInlineStart,
-        PaddingInlineEnd = other.PaddingInlineEnd ?? PaddingInlineEnd,
         Width = other.Width ?? Width,
         Height = other.Height ?? Height,
         MinWidth = other.MinWidth ?? MinWidth,
@@ -202,25 +500,95 @@ public partial record LayoutModifiers
         HorizontalContentAlignment = other.HorizontalContentAlignment ?? HorizontalContentAlignment,
         VerticalContentAlignment = other.VerticalContentAlignment ?? VerticalContentAlignment,
         IsVisible = other.IsVisible ?? IsVisible,
-        BorderInlineStart = other.BorderInlineStart ?? BorderInlineStart,
+        _insets = _insets.Merge(other._insets),
     };
 }
 
 public partial record VisualModifiers
 {
+    private Transforms _transforms = Transforms.Empty;
+    private sealed record Transforms
+    {
+        internal static readonly Transforms Empty = new();
+        internal global::System.Numerics.Vector3? Scale { get; init; }
+        internal float? Rotation { get; init; }
+        internal global::System.Numerics.Vector3? Translation { get; init; }
+        internal global::System.Numerics.Vector2? TransformOrigin { get; init; }
+        internal global::System.Numerics.Vector3? CenterPoint { get; init; }
+
+        internal Transforms Merge(Transforms other) =>
+            ReferenceEquals(other, Empty) || ReferenceEquals(this, other) ? this :
+            ReferenceEquals(this, Empty) ? other : this with
+            {
+                Scale = other.Scale ?? Scale,
+                Rotation = other.Rotation ?? Rotation,
+                Translation = other.Translation ?? Translation,
+                TransformOrigin = other.TransformOrigin ?? TransformOrigin,
+                CenterPoint = other.CenterPoint ?? CenterPoint,
+            };
+    }
+
+    public partial global::System.Numerics.Vector3? Scale
+    {
+        get => _transforms.Scale;
+        init { if (value is not null || _transforms.Scale is not null) _transforms = _transforms with { Scale = value }; }
+    }
+    public partial float? Rotation
+    {
+        get => _transforms.Rotation;
+        init { if (value is not null || _transforms.Rotation is not null) _transforms = _transforms with { Rotation = value }; }
+    }
+    public partial global::System.Numerics.Vector3? Translation
+    {
+        get => _transforms.Translation;
+        init { if (value is not null || _transforms.Translation is not null) _transforms = _transforms with { Translation = value }; }
+    }
+    public partial global::System.Numerics.Vector2? TransformOrigin
+    {
+        get => _transforms.TransformOrigin;
+        init { if (value is not null || _transforms.TransformOrigin is not null) _transforms = _transforms with { TransformOrigin = value }; }
+    }
+    public partial global::System.Numerics.Vector3? CenterPoint
+    {
+        get => _transforms.CenterPoint;
+        init { if (value is not null || _transforms.CenterPoint is not null) _transforms = _transforms with { CenterPoint = value }; }
+    }
+
+    private Borders _borders = Borders.Empty;
+    private sealed record Borders
+    {
+        internal static readonly Borders Empty = new();
+        internal global::Microsoft.UI.Xaml.CornerRadius? CornerRadius { get; init; }
+        internal global::Microsoft.UI.Xaml.Thickness? BorderThickness { get; init; }
+
+        internal Borders Merge(Borders other) =>
+            ReferenceEquals(other, Empty) || ReferenceEquals(this, other) ? this :
+            ReferenceEquals(this, Empty) ? other : this with
+            {
+                CornerRadius = other.CornerRadius ?? CornerRadius,
+                BorderThickness = other.BorderThickness ?? BorderThickness,
+            };
+    }
+
+    public partial global::Microsoft.UI.Xaml.CornerRadius? CornerRadius
+    {
+        get => _borders.CornerRadius;
+        init { if (value is not null || _borders.CornerRadius is not null) _borders = _borders with { CornerRadius = value }; }
+    }
+    public partial global::Microsoft.UI.Xaml.Thickness? BorderThickness
+    {
+        get => _borders.BorderThickness;
+        init { if (value is not null || _borders.BorderThickness is not null) _borders = _borders with { BorderThickness = value }; }
+    }
+
     public partial VisualModifiers Merge(VisualModifiers other) => this with
     {
         Opacity = other.Opacity ?? Opacity,
-        Scale = other.Scale ?? Scale,
-        Rotation = other.Rotation ?? Rotation,
-        Translation = other.Translation ?? Translation,
-        TransformOrigin = other.TransformOrigin ?? TransformOrigin,
-        CenterPoint = other.CenterPoint ?? CenterPoint,
-        CornerRadius = other.CornerRadius ?? CornerRadius,
         BorderBrush = other.BorderBrush ?? BorderBrush,
-        BorderThickness = other.BorderThickness ?? BorderThickness,
         Background = other.Background ?? Background,
         Foreground = other.Foreground ?? Foreground,
+        _transforms = _transforms.Merge(other._transforms),
+        _borders = _borders.Merge(other._borders),
     };
 }
 

@@ -192,6 +192,62 @@ public class LayoutModifiersTests
     }
 
     [Fact]
+    public void Direct_Cell_Does_Not_Pay_For_Unused_Modifier_Groups()
+    {
+        var bytes = Measure(() => new TestElement("cell")
+        {
+            Modifiers = new ElementModifiers
+            {
+                Layout = new LayoutModifiers { Padding = new Thickness(2, 1, 2, 1) },
+                Visual = new VisualModifiers { Opacity = 0.5 },
+            },
+        });
+
+        // Include the leaf as well as all three records. Previously 1,080 B on x64.
+        Assert.InRange(bytes / 256, 1, 672);
+    }
+
+    [Fact]
+    public void Cold_Fields_Survive_Merge_And_Clear_Back_To_Empty_Record_Equality()
+    {
+        var empty = new ElementModifiers { Layout = new LayoutModifiers(), Visual = new VisualModifiers() };
+        var first = empty with
+        {
+            OnTapped = static (_, _) => { },
+            MarginInlineStart = 0,
+            Rotation = 0,
+            BorderThickness = new Thickness(4),
+        };
+        var second = empty with
+        {
+            OnLostFocus = static (_, _) => { },
+            PaddingInlineEnd = 12,
+            Scale = new(2),
+            CornerRadius = new CornerRadius(3),
+        };
+        var merged = first.Merge(second);
+        Assert.Equal(first with
+        {
+            OnLostFocus = second.OnLostFocus,
+            PaddingInlineEnd = 12,
+            Scale = new(2),
+            CornerRadius = new CornerRadius(3),
+        }, merged);
+        Assert.Null(first.Scale);
+        Assert.Null(second.OnTapped);
+
+        var cleared = merged with
+        {
+            OnTapped = null, OnLostFocus = null,
+            MarginInlineStart = null, PaddingInlineEnd = null,
+            Rotation = null, Scale = null, BorderThickness = null, CornerRadius = null,
+        };
+        Assert.Equal(empty, cleared);
+        Assert.Equal(empty.GetHashCode(), cleared.GetHashCode());
+        Assert.Same(first.OnTapped, merged.OnTapped);
+    }
+
+    [Fact]
     public void Fluent_Layout_Updates_Allocate_Only_The_Returned_Records()
     {
         var source = new TestElement("cell")
