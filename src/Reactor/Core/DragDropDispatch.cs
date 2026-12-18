@@ -85,6 +85,13 @@ internal static class DragDropDispatch
             && oldM?.DragSource is null && oldM?.DropTarget is null)
             return;
 
+        ApplyDragDropHandlersCore(fe, oldM, m);
+    }
+
+    // Out of line: its trampolines capture `state`, so the closure object is allocated on entry.
+    // Keeping it here leaves the fast path above, taken by almost every update, allocation-free.
+    private static void ApplyDragDropHandlersCore(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m)
+    {
         var state = GetOrCreateDndState(fe);
         // #721 — if the drag SOURCE is being removed while a drag is in flight, keep the
         // previous Source config alive so the pending DropCompleted can still fire OnEnd

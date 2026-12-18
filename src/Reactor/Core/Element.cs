@@ -522,6 +522,11 @@ public abstract record Element
     {
         if (ReferenceEquals(a, b)) return true;
         if (a.GetType() != b.GetType()) return false;
+        // Own properties compare first: they are what a re-rendered element usually changes (a
+        // cell's text), and their checks are mostly managed field compares, so a changed element
+        // declines before paying for the modifier buckets and attached dictionaries. The result
+        // is the conjunction either way; only the order of the pure checks moved.
+        if (!OwnPropsShallowEqual(a, b)) return false;
         if (!ModifiersEqual(a.Modifiers, b.Modifiers)) return false;
 
         // Spec 047 §4.4 fast-path: when neither element carries an Extras bucket,
@@ -544,8 +549,7 @@ public abstract record Element
         // Animations compare last (issue #1702): equal declarations rebuilt on every render
         // compare by value, which reads WinUI transitions and brushes, so an element whose own
         // properties changed declines before paying for that.
-        return OwnPropsShallowEqual(a, b)
-            && (!hasExtras || (a.Extensions?.Animations ?? default).Equals(b.Extensions?.Animations ?? default));
+        return !hasExtras || (a.Extensions?.Animations ?? default).Equals(b.Extensions?.Animations ?? default);
     }
 
     private static bool OwnPropsShallowEqual(Element a, Element b)
@@ -790,7 +794,7 @@ public abstract record Element
             (GridElement ga, GridElement gb) =>
                 ga.RowSpacing == gb.RowSpacing
                 && ga.ColumnSpacing == gb.ColumnSpacing
-                && ReferenceEquals(ga.Definition, gb.Definition)
+                && GridElement.GridDefinitionComparer.Instance.Equals(ga.Definition, gb.Definition)
                 && ReferenceEquals(ga.Children, gb.Children)
                 && SettersEqual(ga.Setters, gb.Setters),
 
@@ -878,7 +882,7 @@ public abstract record Element
             (Core.GridElement ga, Core.GridElement gb) =>
                 ga.RowSpacing == gb.RowSpacing
                 && ga.ColumnSpacing == gb.ColumnSpacing
-                && ReferenceEquals(ga.Definition, gb.Definition)
+                && GridElement.GridDefinitionComparer.Instance.Equals(ga.Definition, gb.Definition)
                 && SettersEqual(ga.Setters, gb.Setters),
 
             (BorderElement ba, BorderElement bb) =>
@@ -1300,6 +1304,18 @@ public abstract record Element
             return b.TryGetValue(sa.SingleKey, out var sav) && Equals(sa.SingleValue, sav);
         if (b is SingleAttachedDictionary sb)
             return a.TryGetValue(sb.SingleKey, out var sbv) && Equals(sb.SingleValue, sbv);
+
+        // A plain Dictionary (an element initializer's `Attached = new Dictionary<…>`) enumerates
+        // with its struct enumerator; through the interface the enumerator is boxed on every diff.
+        if (a is Dictionary<Type, object> da)
+        {
+            foreach (var (key, valA) in da)
+            {
+                if (!b.TryGetValue(key, out var valB)) return false;
+                if (!Equals(valA, valB)) return false;
+            }
+            return true;
+        }
 
         foreach (var (key, valA) in a)
         {
