@@ -945,6 +945,7 @@ internal static class SelfTestFixtureRegistry
         ("SelfTrigReuse_InnerPanelCollectionUsesFallback", static harness => new SelfTriggeredReusedChildFixtures.InnerPanelCollectionUsesFallback(harness)),
         ("SelfTrigReuse_KeyedMemoChild", static harness => new SelfTriggeredReusedChildFixtures.KeyedMemoChild(harness)),
         ("SelfTrigReuse_DockManagerReusedPanelChild", static harness => new SelfTriggeredReusedChildFixtures.DockManagerReusedPanelChild(harness)),
+        ("GridDefinition_EqualTracksKeepDefinitions", static harness => new GridDefinitionRebuildFixture(harness)),
         ("ThemeBindingsSkip_ImmediateAncestorToggleSelfHeals", static harness => new ThemeBindingsSkipSelfHealFixtures.ImmediateAncestorToggleSelfHeals(harness)),
         ("ThemeBindingsSkip_InheritedAncestorToggleSelfHeals", static harness => new ThemeBindingsSkipSelfHealFixtures.InheritedAncestorToggleSelfHeals(harness)),
         ("ThemeBindingsSkip_WholeListEarlyOutToggleSelfHeals", static harness => new ThemeBindingsSkipSelfHealFixtures.WholeListEarlyOutToggleSelfHeals(harness)),

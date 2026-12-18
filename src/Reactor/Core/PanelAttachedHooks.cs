@@ -36,8 +36,9 @@ public partial record GridElement
         else fe.ClearValue(WinUI.Grid.ColumnSpanProperty);
     }
 
-    // Definition rebuilds RowDefinitions/ColumnDefinitions through descriptor-owned parsers,
-    // gated on reference identity so the rebuild only fires when the Definition instance changes.
+    // Definition rebuilds RowDefinitions/ColumnDefinitions through descriptor-owned parsers, only when the
+    // tracks change. Grid(columns, rows, ...) builds a new Definition every render, so comparing instances
+    // would clear and re-add every row and column on each render of an otherwise unchanged grid.
     private static partial Desc.ControlDescriptor<GridElement, WinUI.Grid> Customize(
         Desc.ControlDescriptor<GridElement, WinUI.Grid> d)
         => d.OneWay<GridDefinition>(
@@ -52,7 +53,7 @@ public partial record GridElement
                 foreach (var row in v.Rows)
                     c.RowDefinitions.Add(ParseRowDef(row));
             },
-            comparer: GridDefinitionReferenceComparer.Instance);
+            comparer: GridDefinitionComparer.Instance);
 
     private static WinUI.ColumnDefinition ParseColumnDef(GridSize def)
     {
@@ -92,11 +93,21 @@ public partial record GridElement
         return rowDef;
     }
 
-    private sealed class GridDefinitionReferenceComparer : IEqualityComparer<GridDefinition>
+    // Equal when both define the same tracks, in order. GridDefinition's own record equality compares the
+    // arrays by reference.
+    internal sealed class GridDefinitionComparer : IEqualityComparer<GridDefinition>
     {
-        public static readonly GridDefinitionReferenceComparer Instance = new();
-        public bool Equals(GridDefinition? x, GridDefinition? y) => ReferenceEquals(x, y);
-        public int GetHashCode(GridDefinition obj) => global::System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
+        public static readonly GridDefinitionComparer Instance = new();
+
+        public bool Equals(GridDefinition? x, GridDefinition? y)
+        {
+            if (ReferenceEquals(x, y)) return true;
+            if (x is null || y is null) return false;
+            return global::System.MemoryExtensions.SequenceEqual<GridSize>(x.Columns, y.Columns)
+                && global::System.MemoryExtensions.SequenceEqual<GridSize>(x.Rows, y.Rows);
+        }
+
+        public int GetHashCode(GridDefinition obj) => global::System.HashCode.Combine(obj.Columns?.Length ?? 0, obj.Rows?.Length ?? 0);
     }
 }
 
