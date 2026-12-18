@@ -1679,11 +1679,18 @@ public sealed partial class Reconciler : IDisposable
     // collection directly. Behavior — including the diagnostics ChildReconcile
     // event scope — is identical to the WinUI.Panel-based ReconcileChildren so
     // descriptor panels match the legacy hand-coded Update* methods byte-for-byte.
-    internal void ReconcilePanelChildrenInto(
+    // Returns true when the pass made no insert, remove, move or replace in the collection, so
+    // every kept control sits at its child's index and is the control the previous pass placed there.
+    internal bool ReconcilePanelChildrenInto(
         Element[] oldChildren, Element[] newChildren,
         UIElementCollection collection, Action requestRerender,
         UIElement? parentControl = null)
-        => ReconcileChildrenTraced(oldChildren, newChildren, new PanelChildCollection(collection), requestRerender, parentControl);
+    {
+        var childCollection = new PanelChildCollection(collection);
+        ReconcileChildrenTraced(oldChildren, newChildren, childCollection, requestRerender, parentControl);
+        return (childCollection.InsertCount | childCollection.RemoveCount
+            | childCollection.MoveCount | childCollection.ReplaceCount) == 0;
+    }
 
     private void ReconcileChildrenTraced(
         Element[] oldChildren, Element[] newChildren,

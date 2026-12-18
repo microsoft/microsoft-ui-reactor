@@ -397,8 +397,16 @@ namespace Microsoft.UI.Reactor.Wrappers
     [global::System.AttributeUsage(global::System.AttributeTargets.Class, AllowMultiple = false)]
     public sealed class WrapPanelChildrenAttribute : global::System.Attribute
     {
-        /// <summary>Static per-child hook: <c>void M(TControl panel, UIElement child, Element childElement)</c>.</summary>
+        /// <summary>Static per-child hook: <c>void M(TControl panel, UIElement child, Element childElement)</c>.
+        /// It runs for every child on each Update unless <see cref="ReadsAttachedOnly"/> is set.</summary>
         public string? PerChild { get; set; }
+
+        /// <summary>Declares that the <see cref="PerChild"/> hook writes nothing but what it reads from
+        /// the child element's attached hints (<c>Element.Attached</c>), so an Update that keeps every
+        /// child's control in place reruns it only for children whose hints changed. Sets the generated
+        /// strategy's <c>Panel&lt;&gt;.PerChildAttachedReadsAttachedOnly</c>; see that property for the
+        /// passes that still walk every child.</summary>
+        public bool ReadsAttachedOnly { get; set; }
 
         /// <summary>Static two-pass hook: <c>void M(TControl panel, IReadOnlyList&lt;(UIElement, Element)&gt; pairs)</c>.</summary>
         public string? AfterAll { get; set; }
