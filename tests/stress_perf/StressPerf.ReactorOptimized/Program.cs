@@ -212,9 +212,11 @@ class StockGridApp : Component
                 TextBlock(updateMs).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center).Width(120),
                 TextBlock(mem).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center).Width(120)
             ).Padding(8),
-            ScrollView(
+            // ScrollViewer (horizontal disabled) to match the Rust port's scroll_viewer and
+            // StressPerf.Direct, so the cross-framework table compares equivalent trees.
+            ScrollViewer(
                 Grid(Cols, RowDefs, children)
-            )
+            ) with { HorizontalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Disabled }
         );
     }
 }

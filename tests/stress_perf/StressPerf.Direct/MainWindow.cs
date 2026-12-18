@@ -17,6 +17,9 @@ public sealed class MainWindow : Window
     private readonly PerfTracker _perf = new();
     private readonly CliOptions _options;
     private readonly TextBlock[] _cells = new TextBlock[StockDataSource.TotalItems];
+    // Last brush direction per cell, so a tick writes Foreground only when it flips,
+    // as the Reactor and Rust reconcilers do.
+    private readonly bool[] _isUp = new bool[StockDataSource.TotalItems];
 
     private DispatcherTimer? _updateTimer;
     private DispatcherTimer? _shutdownTimer;
@@ -53,11 +56,13 @@ public sealed class MainWindow : Window
         }
     }
 
+    // Same visual tree, cell properties and per-tick writes as StressPerf.ReactorOptimized
+    // and the Rust port (windows-rs reactor_perf): a vertical stack of the controls row and
+    // a ScrollViewer (horizontal disabled, vertical auto) over a fixed-track Grid of
+    // TextBlocks, so the three columns of the cross-framework table do equivalent work.
     private void BuildUI()
     {
-        var root = new Grid();
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        var root = new StackPanel { Orientation = Orientation.Vertical };
 
         // --- Controls row ---
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Padding = new Thickness(8) };
@@ -79,7 +84,6 @@ public sealed class MainWindow : Window
         _memText = new TextBlock { Text = "Mem: -- MB", VerticalAlignment = VerticalAlignment.Center, Width = 120 };
         controls.Children.Add(_memText);
 
-        Grid.SetRow(controls, 0);
         root.Children.Add(controls);
 
         // --- Stock grid ---
@@ -98,18 +102,22 @@ public sealed class MainWindow : Window
             {
                 Text = StockDataSource.FormatCell(in item),
                 FontSize = 8,
-                Foreground = GreenBrush,
+                Foreground = item.IsUp ? GreenBrush : RedBrush,
                 Padding = new Thickness(2, 1, 2, 1),
-                TextTrimming = TextTrimming.CharacterEllipsis,
             };
+            _isUp[i] = item.IsUp;
             Grid.SetRow(tb, row);
             Grid.SetColumn(tb, col);
             grid.Children.Add(tb);
             _cells[i] = tb;
         }
 
-        var scroll = new ScrollViewer { Content = grid, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
-        Grid.SetRow(scroll, 1);
+        var scroll = new ScrollViewer
+        {
+            Content = grid,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
         root.Children.Add(scroll);
 
         Content = root;
@@ -146,7 +154,11 @@ public sealed class MainWindow : Window
             ref readonly var item = ref items[idx];
             var tb = _cells[idx];
             tb.Text = StockDataSource.FormatCell(in item);
-            tb.Foreground = item.IsUp ? GreenBrush : RedBrush;
+            if (_isUp[idx] != item.IsUp)
+            {
+                _isUp[idx] = item.IsUp;
+                tb.Foreground = item.IsUp ? GreenBrush : RedBrush;
+            }
         }
 
         _perf.EndUpdate();

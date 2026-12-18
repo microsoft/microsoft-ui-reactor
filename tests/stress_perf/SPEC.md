@@ -7,11 +7,18 @@ measuring FPS and memory under identical workloads.
 
 ## Grid Layout
 
-- **80 columns x 60 rows = 4,800 cells**
+- **70 columns x 70 rows = 4,900 cells** (`StockDataSource.Columns` / `Rows`)
 - Each cell displays: `SYMBOL $PRICE` (e.g. `AAB $142.37`)
 - Cell foreground color: **green** if price went up, **red** if it went down
-- Fixed cell size: 76 x 22 px, FontSize 10
-- Grid is wrapped in a ScrollViewer
+- Fixed cell size: 64 x 18 px tracks, FontSize 8, padding 2,1,2,1, no text trimming
+- The window holds a vertical stack: the controls row, then a ScrollViewer
+  (horizontal scrolling disabled, vertical auto) over the cell Grid
+- Each tick writes `Text` on the changed cells, and `Foreground` only when a cell's
+  up/down direction flips
+
+`StressPerf.ReactorOptimized`, `StressPerf.Direct` and the Rust port
+(`windows-rs` `reactor_perf`) all build exactly this tree, so the `/perf`
+cross-framework table compares equivalent work.
 
 ## Data Model
 
