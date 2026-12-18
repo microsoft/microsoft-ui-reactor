@@ -49,7 +49,7 @@ internal sealed class GridDefinitionRebuildFixture(Harness h) : SelfTestFixtureB
         H.ClickButton("gd-wide+");
         await Harness.Render();
         H.Check("GridDefinition_ChangedTrackRebuilds",
-            grid.ColumnDefinitions.Count == 2 && grid.ColumnDefinitions[0].Width.Value == 90,
+            grid.ColumnDefinitions.Count == 2 && global::System.Math.Abs(grid.ColumnDefinitions[0].Width.Value - 90d) < 0.001,
             $"width={grid.ColumnDefinitions[0].Width.Value}");
     }
 }
