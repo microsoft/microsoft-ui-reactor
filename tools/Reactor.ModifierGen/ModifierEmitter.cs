@@ -1045,9 +1045,9 @@ internal static class ModifierEmitter
 
     private static void EmitColdStorage(StringBuilder sb, List<ModifierSlot> slots)
     {
-        foreach (var group in slots.GroupBy(ColdGroup))
+        foreach (var group in slots.Where(s => ColdGroup(s) is not null).GroupBy(s => ColdGroup(s)!))
         {
-            if (group.Key is not { } name) continue;
+            var name = group.Key;
             var field = ColdField(name);
             // Using a shared empty record rather than null means clearing the
             // last field restores ordinary record equality and hashing even
@@ -1078,11 +1078,8 @@ internal static class ModifierEmitter
     {
         foreach (var slot in slots.Where(s => ColdGroup(s) is null))
             sb.Append(indent).Append(MergeLine(slot)).Append('\n');
-        foreach (var name in slots.Select(ColdGroup).OfType<string>().Distinct())
-        {
-            var field = ColdField(name);
+        foreach (var field in slots.Select(ColdGroup).OfType<string>().Distinct().Select(ColdField))
             sb.Append($"{indent}{field} = {field}.Merge(other.{field}),\n");
-        }
     }
 
     private static void EmitBucketMerge(StringBuilder sb, string record, List<ModifierSlot> slots)
