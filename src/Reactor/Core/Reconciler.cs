@@ -2198,6 +2198,7 @@ public sealed partial class Reconciler : IDisposable
     {
         if (IsDisposingContentDialogs) return;
         _wrappers = null;
+        _wrapperSweepScratch = null;
         IsDisposingContentDialogs = true;
         if (ContentDialogLifetimes is not { Count: > 0 } lifetimes) return;
         foreach (var lifetime in lifetimes.ToArray())

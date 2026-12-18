@@ -154,13 +154,15 @@ Rule of thumb: start with a unit test. Drop to selftest only when you need a liv
 
 For native control-identity checks, compare the control's attached `ReactorState`
 (`Reconciler.GetOrCreateReactorState`), not `RuntimeHelpers.GetHashCode` of a
-C#/WinRT wrapper. The reconciler caches wrappers for mounted controls carrying
-`ReactorState` until unmount, detach, pool return or disposal. A failed render
-can also discard the cache without unmounting the tree. Removing a control
-directly from a native collection bypasses unmount: even a full GC cannot reclaim
-its wrapper while the owning reconciler still caches it.
-A fixture that deliberately exercises a second
-projection must call `Harness.ReleaseWrapperForCollection(control)` before
+C#/WinRT wrapper. The reconciler normally releases cached wrappers on unmount,
+detach, pool return or disposal. A failed render can discard the cache too.
+Removing a control directly from a native collection bypasses unmount. As
+the cache grows, sweeps evict older unloaded controls after one sweep of
+grace, keeping the cache near twice the observed live count plus a small
+allowance and the current mount burst. GC alone does not trigger a sweep.
+
+A fixture that deliberately exercises a second projection must call
+`Harness.ReleaseWrapperForCollection(control)` before
 `GC.Collect()` and keep the original wrapper out of the collecting method's
 locals. The Stack/WrapGrid panel fixtures do this between observations and
 assert both native identity and the reordered child sequence.

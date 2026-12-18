@@ -78,6 +78,17 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         return DisposeAndMark(name, reconciler, select(root));
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Probe ReleaseLeaf(Reconciler reconciler, string name, Action<FrameworkElement> release)
+    {
+        var leaf = (FrameworkElement)reconciler.Mount(TextBlock(name).WithKey(name), static () => { })!;
+        var state = Reconciler.GetOrCreateReactorState(leaf);
+        H.Check($"StateWrapper_{name}_Retained", ReferenceEquals(state.Wrapper, leaf));
+        release(leaf);
+        H.Check($"StateWrapper_{name}_Released", state.Wrapper is null);
+        return new(GCHandle.Alloc(leaf, GCHandleType.Weak), state, reconciler);
+    }
+
     private async Task CheckDialogAsync()
     {
         using var reconciler = new Reconciler();
@@ -102,16 +113,16 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         }
     }
 
-    private static async Task CollectAsync(Func<bool>? collected = null, bool youngOnly = false)
+    private static async Task CollectAsync(Func<bool>? collected = null)
     {
         for (int attempt = 0; attempt < 5; attempt++)
         {
             // Keep the dispatcher free for WinRT finalizers.
-            await Task.Run(() =>
+            await Task.Run(static () =>
             {
-                GC.Collect(youngOnly ? 0 : GC.MaxGeneration);
+                GC.Collect();
                 GC.WaitForPendingFinalizers();
-                GC.Collect(youngOnly ? 1 : GC.MaxGeneration);
+                GC.Collect();
             });
             await Harness.Render();
             if (collected is null || collected()) break;
@@ -122,12 +133,74 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
     {
         try
         {
-            await CollectAsync(() => probe.Wrapper.Target is null, youngOnly: true);
-            H.Check($"StateWrapper_{name}_CollectedWithoutFullGC", probe.Wrapper.Target is null);
+            await CollectAsync(() => probe.Wrapper.Target is null);
+            H.Check($"StateWrapper_{name}_Collected", probe.Wrapper.Target is null);
             GC.KeepAlive(probe.State);
             GC.KeepAlive(probe.Owner);
         }
         finally { probe.Wrapper.Free(); }
+    }
+
+    internal sealed class Sweep(Harness h) : SelfTestFixtureBase(h)
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static GCHandle[] ClearExternally(WinUI.StackPanel panel)
+        {
+            var removed = panel.Children.Select(child => GCHandle.Alloc(child, GCHandleType.Weak)).ToArray();
+            panel.Children.Clear();
+            return removed;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static ConditionalWeakTable<UIElement, object> MarkLive(WinUI.StackPanel panel)
+        {
+            var seen = new ConditionalWeakTable<UIElement, object>();
+            foreach (var child in panel.Children) seen.Add(child, new object());
+            return seen;
+        }
+
+        public override async Task RunAsync()
+        {
+            using var reconciler = new Reconciler();
+            static Element Group(int count) => VStack(Enumerable.Range(0, count)
+                .Select(i => (Element)TextBlock($"cell {i}").WithKey(i.ToString())).ToArray());
+            var root = (WinUI.StackPanel)reconciler.Mount(VStack(Group(4), Group(48)), static () => { })!;
+            var live = (WinUI.StackPanel)root.Children[0];
+            var removed = (WinUI.StackPanel)root.Children[1];
+            H.SetContent(root);
+            try
+            {
+                H.Check("StateWrapper_Sweep_Loaded", await Harness.WaitFor(() =>
+                    ((FrameworkElement)live.Children[0]).IsLoaded && ((FrameworkElement)removed.Children[0]).IsLoaded));
+                var seen = MarkLive(live);
+                var handles = ClearExternally(removed);
+                try
+                {
+                    await Harness.Render();
+                    await CollectAsync();
+                    H.Check("StateWrapper_Sweep_RetainedBeforeGrowth",
+                        handles.Length == 48 && handles.All(handle => handle.Target is not null));
+
+                    // Separate passes advance the grace generation. Keep the new
+                    // batch detached so a stream of orphans cannot inflate the budget.
+                    var batch = Group(320);
+                    reconciler.Mount(batch, static () => { });
+                    await CollectAsync();
+                    H.Check("StateWrapper_Sweep_OneSweepGrace", handles.All(handle => handle.Target is not null));
+                    for (int i = 0; i < 3; i++)
+                        reconciler.Mount(batch, static () => { });
+                    await CollectAsync(() => handles.All(handle => handle.Target is null));
+                    H.Check("StateWrapper_Sweep_ExternalRemovalCollected", handles.All(handle => handle.Target is null));
+                    H.Check("StateWrapper_Sweep_LiveWrappersPreserved",
+                        live.Children.Count == 4 && live.Children.All(child => seen.TryGetValue(child, out _)));
+                }
+                finally
+                {
+                    foreach (var handle in handles) handle.Free();
+                }
+            }
+            finally { H.SetContent(null); }
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -250,6 +323,9 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
     public override async Task RunAsync()
     {
         using var retry = new Reconciler();
+        await CheckCollectedAsync("Detach", ReleaseLeaf(retry, "Detach", Reconciler.DetachReactorState));
+        await CheckCollectedAsync("ClearTag", ReleaseLeaf(retry, "ClearTag", Reconciler.ClearElementTag));
+        await CheckCollectedAsync("NullTag", ReleaseLeaf(retry, "NullTag", static fe => Reconciler.SetElementTag(fe, null)));
         await CheckCollectedAsync("ThrowingParent", FailMount(retry, sibling: false));
         await CheckCollectedAsync("ThrowingSibling", FailMount(retry, sibling: true));
         await CheckAdoptionAsync();

@@ -53,10 +53,46 @@ public sealed partial class Reconciler
     //     source becomes a no-op if it fires.
     // The dictionary supplies reusable slots keyed by native state, not RCW identity.
     // Dropping it releases every slot, even for a dialog or other side-mounted subtree
-    // no longer reachable from a host root. App code that removes a control without
-    // Reactor unmounting it can keep its wrapper here until reconciler disposal.
+    // no longer reachable from a host root. Growth sweeps bound missed releases
+    // (including external removal) to roughly twice the observed live set plus
+    // a small allowance and the current mount burst. No growth means no sweep.
     private Dictionary<ReactorState, FrameworkElement>? _wrappers = new(ReferenceEqualityComparer.Instance);
     private WeakReference<Reconciler>? _wrapperOwner;
+    private const int WrapperSweepAllowance = 128;
+    private int _wrapperSweepAt = 2 * WrapperSweepAllowance;
+    private int _wrapperGeneration;
+    private long _lastWrapperSweepPass = -1;
+    private List<ReactorState>? _wrapperSweepScratch;
+
+    private void SweepWrappers(Dictionary<ReactorState, FrameworkElement> wrappers)
+    {
+        // A whole subtree can mount before WinUI loads any of it. Give additions
+        // one sweep of grace, and never age them twice within a single pass.
+        _lastWrapperSweepPass = _passId;
+        var generation = _wrapperGeneration++;
+        var stale = _wrapperSweepScratch ??= [];
+        int live = 0;
+        try
+        {
+            foreach (var (state, control) in wrappers)
+            {
+                if (state.WrapperGeneration == generation) continue;
+                if (control.IsLoaded) live++;
+                else stale.Add(state);
+            }
+            foreach (var state in stale)
+                state.ReleaseWrapper();
+        }
+        finally
+        {
+            stale.Clear();
+        }
+
+        // Only loaded survivors earn growth budget. Doubling the entire count,
+        // including the grace cohort, would grow without bound under pure churn.
+        // Two cohorts of (live / 2 + allowance) fit alongside the live controls.
+        _wrapperSweepAt = wrappers.Count + live / 2 + WrapperSweepAllowance;
+    }
 
     // A failed pass can leave a partially mounted tree with no root to unmount.
     // Invalidate the shared handle so surviving controls can rejoin the new cache
@@ -67,6 +103,7 @@ public sealed partial class Reconciler
         _wrapperOwner?.SetTarget(null!);
         _wrapperOwner = null;
         _wrappers = new(ReferenceEqualityComparer.Instance);
+        _wrapperSweepAt = 2 * WrapperSweepAllowance;
     }
 
     private void RetainWrapper(UIElement? control)
@@ -80,6 +117,7 @@ public sealed partial class Reconciler
         // All states on one reconciler share one weak back-pointer. The attached
         // state must not root the owner, its wrapper or the rest of its tree.
         private WeakReference<Reconciler>? _owner;
+        internal int WrapperGeneration;
         internal FrameworkElement? Wrapper => _owner is not null && _owner.TryGetTarget(out var owner)
             ? owner._wrappers?.GetValueOrDefault(this) : null;
 
@@ -91,6 +129,10 @@ public sealed partial class Reconciler
             ReleaseWrapper();
             wrappers.Add(this, control);
             _owner = identity;
+            WrapperGeneration = owner._wrapperGeneration;
+            if (wrappers.Count > owner._wrapperSweepAt
+                && (owner._entryDepth == 0 || owner._lastWrapperSweepPass != owner._passId))
+                owner.SweepWrappers(wrappers);
         }
 
         internal void ReleaseWrapper()

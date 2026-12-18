@@ -268,9 +268,11 @@ wrapper observes the same `ReactorState`.
 The reconciler caches managed projections by `ReactorState` so CsWinRT can
 reuse them when reading a `UIElementCollection`. Unmount, detach and pool
 return release individual entries; disposal or a failed render can drop the
-entire cache. Removing
-a control directly from a native collection bypasses unmount and can keep its
-wrapper alive until host disposal. Native attached state, not wrapper identity,
+entire cache. If app code removes a control directly, the next growth sweeps
+can evict its wrapper once it is unloaded. New entries get one sweep of
+grace to allow mounting to finish. This keeps the cache near twice the
+observed live count plus a small allowance and the current mount burst,
+without scanning a stable tree. Native attached state, not wrapper identity,
 remains authoritative.
 
 `ReactorState` also carries the per-element `ModifierEventHandlerState`

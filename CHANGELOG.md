@@ -273,11 +273,11 @@ Conventions for contributors:
 ### Changed
 
 - **Fewer allocations when updating mounted controls (spec 047 §3).** The
-  reconciler caches managed WinRT wrappers for controls carrying `ReactorState`
-  until unmount, detach, pool return or disposal, unless a failed render
-  discards the cache earlier. Removing a native control
-  directly, bypassing Reactor's unmount, can keep its wrapper alive until host
-  disposal. Reusing wrappers cut managed allocations per render by about 28%
+  reconciler caches managed WinRT wrappers for controls carrying `ReactorState`.
+  Unmount, detach and pool return release individual wrappers. As the cache
+  grows, it evicts older unloaded controls even if app code bypassed unmount,
+  keeping roughly twice the observed live count plus a small allowance and
+  the current mount burst. Reusing wrappers cut allocations per render by about 28%
   in the StocksGrid stress benchmark at 50% updates.
 
 - **Button-family `Content` follows the element-slot rules (spec 058, issue #1801).** On
