@@ -40,6 +40,8 @@ internal sealed class BlankPerfMetrics
     public bool IsFirstFrameRecorded => _firstFrameRecorded;
     public long FirstFrameMs => ElapsedMs(_appStartTicks, _firstFrameTicks);
     public long InteractiveMs => ElapsedMs(_appStartTicks, _interactiveTicks);
+    public double FirstFrameMsPrecise => (_firstFrameTicks - _appStartTicks) * 1000.0 / Stopwatch.Frequency;
+    public double InteractiveMsPrecise => (_interactiveTicks - _appStartTicks) * 1000.0 / Stopwatch.Frequency;
     public string Summary => $"First Frame: {FirstFrameMs} ms  |  Interactive: {InteractiveMs} ms";
 
     private static long ElapsedMs(long from, long to)
