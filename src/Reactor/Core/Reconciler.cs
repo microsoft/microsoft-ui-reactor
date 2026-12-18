@@ -912,21 +912,9 @@ public sealed partial class Reconciler : IDisposable
             }
         }
         }
-        catch
-        {
-            AbandonWrappers();
-            throw;
-        }
         finally
         {
-            // A reference setter that throws during the flush skips the catch above,
-            // so abandon here too: the pass's mounts may never reach a root.
-            try { ReferenceDirtySet.EndCommitAndFlush(); }
-            catch
-            {
-                AbandonWrappers();
-                throw;
-            }
+            ReferenceDirtySet.EndCommitAndFlush();
         }
     }
 
@@ -1184,15 +1172,6 @@ public sealed partial class Reconciler : IDisposable
         // inside ReconcileImperative; overwrite defensively regardless.
         _componentNodes.Remove(replacement);
         _componentNodes[realized] = freshNode;
-        // The fresh Border is discarded. Its key may have introduced the first
-        // tag on a formerly untagged row; keep the projection on the live Border.
-        if (TryGetReactorState(replacementWrapper, out var discarded))
-        {
-            discarded.ReleaseWrapper();
-            GetOrCreateReactorState(realizedWrapper).RetainWrapper(this, realizedWrapper);
-        }
-        else
-            RetainWrapper(realizedWrapper);
         // Registry bookkeeping: while ComponentRendered is enabled the id moves onto the
         // realized wrapper. If the listener was disabled (possibly by the fresh mount's own
         // event callback), drop the mapping the mount gave the soon-discarded replacement
@@ -2208,11 +2187,9 @@ public sealed partial class Reconciler : IDisposable
     internal HashSet<V1Protocol.OverlayLifecycle.ContentDialogLifetime>? ContentDialogLifetimes;
     internal bool IsDisposingContentDialogs { get; private set; }
 
-    internal void BeginDisposal()
+    internal void RetireContentDialogs()
     {
         if (IsDisposingContentDialogs) return;
-        _wrappers = null;
-        _wrapperSweepScratch = null;
         IsDisposingContentDialogs = true;
         if (ContentDialogLifetimes is not { Count: > 0 } lifetimes) return;
         foreach (var lifetime in lifetimes.ToArray())
@@ -2239,7 +2216,7 @@ public sealed partial class Reconciler : IDisposable
     {
         _pendingRender = null;
         _activeResize = null;
-        BeginDisposal();
+        RetireContentDialogs();
         // Hosts dispose through here rather than Dispose(); a disposed reconciler's nodes are dead.
         _disposedForDiagnostics = true;
         // Issue #1291: with a RenderErrorHandler configured, every effect cleanup runs and

@@ -897,7 +897,6 @@ public sealed partial class Reconciler
                 _modifierRemovalHandled.Remove(control);
         }
 
-        RetainWrapper(result ?? control);
         return result;
     }
 

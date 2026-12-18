@@ -45,103 +45,22 @@ public sealed partial class Reconciler
     //     rent/realize flows through Ensure*Subscribed which refreshes
     //     state.Current* rather than attaching duplicates. Re-attaching on
     //     every rent would re-introduce the bug this module exists to fix.
-    //   - Unmount drops the wrapper before walking the children. A later mount
+    //   - Unmount drops the wrapper before walking the children. A later tag write
     //     restores it on reuse; a state lookup during teardown must not.
     //   - Permanent detach (XamlHost/XamlPage — not pooled, may stay rooted
     //     by app code): DetachReactorState nulls Element, clears Current*,
     //     drops state.Events. Any orphan trampoline still on the native event
     //     source becomes a no-op if it fires.
-    // The dictionary supplies reusable slots keyed by native state, not RCW identity.
-    // Dropping it releases every slot, even for a dialog or other side-mounted subtree
-    // no longer reachable from a host root. Growth sweeps bound missed releases
-    // (including external removal) to roughly twice the observed live set plus
-    // a small allowance and the current mount burst. No growth means no sweep.
-    private Dictionary<ReactorState, FrameworkElement>? _wrappers = new(ReferenceEqualityComparer.Instance);
-    private WeakReference<Reconciler>? _wrapperOwner;
-    private const int WrapperSweepAllowance = 128;
-    private int _wrapperSweepAt = 2 * WrapperSweepAllowance;
-    private int _wrapperGeneration;
-    private long _lastWrapperSweepPass = -1;
-    private List<ReactorState>? _wrapperSweepScratch;
-
-    private void SweepWrappers(Dictionary<ReactorState, FrameworkElement> wrappers)
+    internal sealed class ReactorState(UIElement? control = null)
     {
-        // A whole subtree can mount before WinUI loads any of it. Give additions
-        // one sweep of grace, and never age them twice within a single pass.
-        _lastWrapperSweepPass = _passId;
-        var generation = _wrapperGeneration++;
-        var stale = _wrapperSweepScratch ??= [];
-        int live = 0;
-        try
-        {
-            foreach (var (state, control) in wrappers)
-            {
-                if (state.WrapperGeneration == generation) continue;
-                if (control.IsLoaded) live++;
-                else stale.Add(state);
-            }
-            foreach (var state in stale)
-                state.ReleaseWrapper();
-        }
-        finally
-        {
-            stale.Clear();
-        }
-
-        // Only loaded survivors earn growth budget. Doubling the entire count,
-        // including the grace cohort, would grow without bound under pure churn.
-        // Two cohorts of (live / 2 + allowance) fit alongside the live controls.
-        _wrapperSweepAt = wrappers.Count + live / 2 + WrapperSweepAllowance;
-    }
-
-    // A failed pass can leave a partially mounted tree with no root to unmount.
-    // Invalidate the shared handle so surviving controls can rejoin the new cache
-    // on update and old tags cannot remove entries from it. Never revive disposal.
-    internal void AbandonWrappers()
-    {
-        if (_wrappers is not { Count: > 0 }) return;
-        _wrapperOwner?.SetTarget(null!);
-        _wrapperOwner = null;
-        _wrappers = new(ReferenceEqualityComparer.Instance);
-        _wrapperSweepAt = 2 * WrapperSweepAllowance;
-    }
-
-    private void RetainWrapper(UIElement? control)
-    {
-        if (_wrappers is not null && control is FrameworkElement fe && TryGetReactorState(fe, out var state))
-            state.RetainWrapper(this, fe);
-    }
-
-    internal sealed class ReactorState
-    {
-        // All states on one reconciler share one weak back-pointer. The attached
-        // state must not root the owner, its wrapper or the rest of its tree.
-        private WeakReference<Reconciler>? _owner;
-        internal int WrapperGeneration;
-        internal FrameworkElement? Wrapper => _owner is not null && _owner.TryGetTarget(out var owner)
-            ? owner._wrappers?.GetValueOrDefault(this) : null;
-
-        internal void RetainWrapper(Reconciler owner, FrameworkElement control)
-        {
-            if (owner._wrappers is not { } wrappers) return;
-            var identity = owner._wrapperOwner ??= new(owner);
-            if (ReferenceEquals(_owner, identity)) return;
-            ReleaseWrapper();
-            wrappers.Add(this, control);
-            _owner = identity;
-            WrapperGeneration = owner._wrapperGeneration;
-            if (wrappers.Count > owner._wrapperSweepAt
-                && (owner._entryDepth == 0 || owner._lastWrapperSweepPass != owner._passId))
-                owner.SweepWrappers(wrappers);
-        }
-
-        internal void ReleaseWrapper()
-        {
-            if (_owner is not null && _owner.TryGetTarget(out var owner))
-                owner._wrappers?.Remove(this);
-            _owner = null;
-        }
-
+        // A native collection does not keep managed projections alive. Retain the
+        // wrapper on its own native control so CsWinRT can reuse it after a GC.
+        // The attached state, never wrapper identity, remains authoritative.
+        // A subtree dropped without an unmount (app code removing it, a disposed
+        // host, a failed mount) keeps a native -> state -> wrapper -> native cycle.
+        // XAML and CsWinRT objects are reference-tracked, so the runtime's tracker
+        // walk collects it at the next full (gen2) GC; it is never a leak.
+        internal FrameworkElement? Wrapper = control as FrameworkElement;
         public Element? Element;
         // Target controls keep their own element for event dispatch. Flyout decorators
         // share that control, but need a separate identity for callbacks and teardown.
@@ -377,7 +296,7 @@ public sealed partial class Reconciler
     {
         if (fe.GetValue(ReactorAttached.StateProperty) is ReactorState state)
             return state;
-        state = new ReactorState();
+        state = new ReactorState(fe);
         fe.SetValue(ReactorAttached.StateProperty, state);
         return state;
     }
@@ -443,9 +362,9 @@ public sealed partial class Reconciler
         if (control.GetValue(ReactorAttached.StateProperty) is ReactorState state)
         {
             state.Element = element;
+            state.Wrapper = element is null ? null : control;
             if (element is null)
             {
-                state.ReleaseWrapper();
                 if (state.DecoratorElement is not null) V1Protocol.OverlayLifecycle.ForgetFlyoutOwner(control);
                 state.DecoratorElement = null;
                 state.ModifierTargets = null;
@@ -455,13 +374,17 @@ public sealed partial class Reconciler
             return;
         }
         if (element is null) return; // nothing to store
-        state = new ReactorState { Element = element };
+        state = new ReactorState(control) { Element = element };
         control.SetValue(ReactorAttached.StateProperty, state);
     }
 
     /// <summary>Stores a flyout decorator without replacing its target's event identity.</summary>
     internal static void SetDecoratorElementTag(FrameworkElement control, Element element)
-        => GetOrCreateReactorState(control).DecoratorElement = element;
+    {
+        var state = GetOrCreateReactorState(control);
+        state.Wrapper ??= control;
+        state.DecoratorElement = element;
+    }
 
     internal void RefreshSkippedChildState(FrameworkElement control, Element oldElement, Element newElement)
     {
@@ -530,12 +453,13 @@ public sealed partial class Reconciler
             // State already allocated (callback-bearing control, pooled reuse,
             // or echo/setter scope) — refresh the live element with no alloc.
             state.Element = element;
+            state.Wrapper ??= control;
             return;
         }
         if (!NeedsTag(element)) return;
         control.SetValue(
             ReactorAttached.StateProperty,
-            new ReactorState { Element = element });
+            new ReactorState(control) { Element = element });
     }
 
     /// <summary>
@@ -551,7 +475,7 @@ public sealed partial class Reconciler
         if (ownsTeardown && SkipsCallSiteOnlyTags && element.Extensions is not null
             && control.GetValue(ReactorAttached.StateProperty) is not ReactorState)
         {
-            control.SetValue(ReactorAttached.StateProperty, new ReactorState { Element = element });
+            control.SetValue(ReactorAttached.StateProperty, new ReactorState(control) { Element = element });
             return;
         }
         SetElementTagIfNeeded(control, element);
@@ -778,9 +702,10 @@ public sealed partial class Reconciler
         if (control.GetValue(ReactorAttached.StateProperty) is ReactorState state)
         {
             state.ListState = listState;
+            state.Wrapper ??= control;
             return;
         }
-        state = new ReactorState { ListState = listState };
+        state = new ReactorState(control) { ListState = listState };
         control.SetValue(ReactorAttached.StateProperty, state);
     }
 
@@ -799,9 +724,10 @@ public sealed partial class Reconciler
         if (control.GetValue(ReactorAttached.StateProperty) is ReactorState state)
         {
             state.ItemViewSource = viewSource;
+            state.Wrapper ??= control;
             return;
         }
-        state = new ReactorState { ItemViewSource = viewSource };
+        state = new ReactorState(control) { ItemViewSource = viewSource };
         control.SetValue(ReactorAttached.StateProperty, state);
     }
 
@@ -817,7 +743,7 @@ public sealed partial class Reconciler
         {
             if (state.DecoratorElement is not null) V1Protocol.OverlayLifecycle.ForgetFlyoutOwner(fe);
             state.Element = null;
-            state.ReleaseWrapper();
+            state.Wrapper = null;
             state.DecoratorElement = null;
             state.ModifierTargets = null;
             state.MemoTransition = null;
@@ -852,7 +778,7 @@ public sealed partial class Reconciler
 
     internal static void ClearRefreshSnapshots(ReactorState state)
     {
-        state.ReleaseWrapper();
+        state.Wrapper = null;
         state.MountedItemElements = null;
     }
 

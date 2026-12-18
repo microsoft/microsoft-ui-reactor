@@ -383,7 +383,6 @@ internal static class SelfTestFixtureRegistry
         ("PDM_Stack_KeyedSwap_PreservesIdentity", static harness => new PanelDescriptorMigrationFixtures.Stack_KeyedSwap_PreservesIdentity(harness)),
         ("PDM_Grid_KeyedSwap_PreservesIdentity_And_RowFollows", static harness => new PanelDescriptorMigrationFixtures.Grid_KeyedSwap_PreservesIdentity_And_RowFollows(harness)),
         ("StateWrapper", static harness => new ReactorStateWrapperFixture(harness)),
-        ("StateWrapper_Sweep", static harness => new ReactorStateWrapperFixture.Sweep(harness)),
         ("PDM_Canvas_KeyedReorder_PreservesIdentity_And_PositionFollows", static harness => new PanelDescriptorMigrationFixtures.Canvas_KeyedReorder_PreservesIdentity_And_PositionFollows(harness)),
         ("PDM_Canvas_AnchorClearedOnReuse", static harness => new PanelDescriptorMigrationFixtures.Canvas_AnchorClearedOnReuse(harness)),
         ("PDM_WrapGrid_KeyedReverse_PreservesIdentity", static harness => new PanelDescriptorMigrationFixtures.WrapGrid_KeyedReverse_PreservesIdentity(harness)),

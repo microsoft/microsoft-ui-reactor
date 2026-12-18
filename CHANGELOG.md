@@ -272,13 +272,13 @@ Conventions for contributors:
 
 ### Changed
 
-- **Fewer allocations when updating mounted controls (spec 047 §3).** The
-  reconciler caches managed WinRT wrappers for controls carrying `ReactorState`.
-  Unmount, detach and pool return release individual wrappers. As the cache
-  grows, it evicts older unloaded controls even if app code bypassed unmount,
-  keeping roughly twice the observed live count plus a small allowance and
-  the current mount burst. Reusing wrappers cut allocations per render by about 28%
-  in the StocksGrid stress benchmark at 50% updates.
+- **Fewer allocations when updating mounted controls (spec 047 §3).** A control
+  carrying `ReactorState` now keeps its managed WinRT wrapper until unmount, detach
+  or pool return, so reading it back from a panel reuses the wrapper instead of
+  building a new one. On the StocksGrid stress harness at 50% updates this cut
+  allocations per render by about 22% and roughly halved GC counts. A subtree app
+  code removes without Reactor unmounting it is collected at the next full GC
+  rather than earlier.
 
 - **A Grid keeps its row and column definitions when the tracks are unchanged (spec 033 §1).**
   `Grid(columns, rows, ...)` builds a new `GridDefinition` every render, and the definitions were

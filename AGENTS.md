@@ -82,7 +82,7 @@ Echo handling is a documented hybrid (spec-047 §8.3). Synchronous, exact-compar
 
 `ReactorAttached.StateProperty` stores `ReactorState` (Element pointer + `ModifierEventHandlerState` — the routed-input family, lazily allocated — + per-control `ControlEventStateBox` for control-intrinsic events) on native elements — not `FrameworkElement.Tag` or a CWT. Composition and animation bookkeeping (visual handoff, channel ownership, keyframe triggers, interaction-state trackers) lives in the lazily allocated `ReactorState.Composition` (`CompositionState`), never in a static table keyed by the control: hosts can run on separate UI threads.
 
-Each reconciler caches managed projections by `ReactorState` so CsWinRT can reuse them on `UIElementCollection` reads. The state refers weakly to the owner. Unmount, detach and pool return release individual entries; disposal or a failed render can drop the whole cache. Growth-triggered sweeps evict older unloaded controls, keeping the cache near twice the observed live count plus a small allowance and the current mount burst. Native attached state, never wrapper identity, remains authoritative.
+`ReactorState.Wrapper` keeps the control's managed projection alive so CsWinRT reuses it on `UIElementCollection` reads instead of building a new one each time. Unmount, detach and pool return clear it. A subtree dropped without an unmount keeps a native → state → wrapper → native cycle that the runtime's reference-tracker walk collects at the next full GC, so it is not a leak. Native attached state, never wrapper identity, remains authoritative.
 
 ## Key Conventions
 

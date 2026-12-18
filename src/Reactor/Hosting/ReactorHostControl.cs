@@ -1472,8 +1472,6 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
 
     private void ShowErrorFallback(Exception ex, RenderErrorSource source, string? componentName = null)
     {
-        // The built-in panel replaces the previous tree without unmounting it.
-        _reconciler.AbandonWrappers();
         // The render that failed never reaches Reconcile, so its validation claims have
         // no consumer. Withdraw them here rather than waiting for a next render that may
         // never come (issue #1262).
@@ -1569,7 +1567,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
         if (_disposed) return;
         _disposed = true;
         // Retire modal UI before user cleanup can throw or pump the dispatcher.
-        _reconciler.BeginDisposal();
+        _reconciler.RetireContentDialogs();
 
         ThemeResourceListeners.Unregister(this);
         Core.Diagnostics.ReactorHostRegistry.Unregister(this);

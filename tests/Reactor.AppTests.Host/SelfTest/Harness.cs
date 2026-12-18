@@ -40,7 +40,7 @@ internal sealed class Harness
     internal static void ReleaseWrapperForCollection(FrameworkElement control)
     {
         if (Core.Reconciler.TryGetReactorState(control, out var state))
-            state.ReleaseWrapper();
+            state.Wrapper = null;
     }
 
     /// <summary>
