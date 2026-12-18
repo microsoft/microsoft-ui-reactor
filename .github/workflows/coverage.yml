@@ -21,12 +21,12 @@ name: Coverage
 # ── Baseline model ────────────────────────────────────────────────────────────
 # A push to `main` measures main and uploads a `coverage-baseline` artifact (numbers
 # only). A PR run measures the head and uploads `coverage-data`. The poster reads the
-# head from the triggering run and the base from the newest successful push-to-main
-# `coverage-baseline` artifact, then renders `base | PR | Δ`. Trade-off vs
-# re-measuring the PR's exact base on every run: ~half the CI cost, against a small
-# staleness window (the baseline is "main as of its last coverage run"). Until the
-# first post-merge push publishes one, PRs render "baseline unavailable". See
-# tests/coverage/ci/README.md.
+# head from the triggering run and the base from the `coverage-baseline` of the main
+# commit the PR head is based on (its merge base), waiting for that run if it is still
+# going and otherwise using the nearest ancestor that has one, then renders
+# `base | PR | Δ`. Comparing against any other main commit would fold unrelated main
+# changes into the delta (#1905). Until the first post-merge push publishes one, PRs
+# render "baseline unavailable". See tests/coverage/ci/README.md.
 
 on:
   pull_request:

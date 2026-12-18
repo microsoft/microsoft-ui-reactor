@@ -30,6 +30,9 @@
       Get-CoverageStatusGlyph     emoji/glyph for a delta status.
       Format-CoverageDeltaCell    the 'Δ' table cell.
       Format-CoverageComment      the sticky base-vs-PR coverage markdown comment.
+      Test-CoverageCommitSha      whether a value is a full hex commit SHA.
+      Resolve-CoverageBaseline    pick the main baseline for a PR's merge base (or
+                                  its nearest ancestor); all its I/O is injected.
 
     A "coverage metrics" object is a [pscustomobject] with:
       Line             merged line coverage, percent (0..100), or $null.
@@ -650,6 +653,15 @@ function Format-CoverageComment {
         When set, there is intentionally no base to compare against (a manual
         branch-dispatch measure). Render the head's absolute coverage as a plain
         two-column table with no base column, delta, or "vs the base branch" wording.
+    .PARAMETER BaseMatch
+        How the baseline relates to the commit the PR is based on (Resolve-CoverageBaseline):
+        'Exact' (the PR's base itself), 'Ancestor' (an earlier main commit, BaseCommitsBehind
+        commits before PrBaseSha), or 'Unknown' (the PR's base couldn't be determined).
+        Ancestor and Unknown add a note that the delta includes changes outside the PR.
+        Empty renders no note.
+    .PARAMETER PrBaseSha / BaseCommitsBehind
+        The PR's merge base with main and how far the baseline is behind it, for the
+        'Ancestor' note.
     #>
     param(
         [AllowNull()]$BaseMetrics,
@@ -659,7 +671,10 @@ function Format-CoverageComment {
         [string]$RunUrl = '',
         [switch]$Failed,
         [switch]$BaselineUnavailable,
-        [switch]$NoBaseline
+        [switch]$NoBaseline,
+        [ValidateSet('', 'Exact', 'Ancestor', 'Unknown')][string]$BaseMatch = '',
+        [string]$PrBaseSha = '',
+        [AllowNull()]$BaseCommitsBehind = $null
     )
     $marker = $script:CoverageCommentMarker
     $flask = [char]::ConvertFromUtf32(0x1F9EA)  # test tube
@@ -720,6 +735,19 @@ function Format-CoverageComment {
             $lines.Add('> The base branch''s coverage was scored by an older version of the coverage scripts, so no delta is shown until the base branch is measured again.')
         }
         $lines.Add('')
+    } elseif ($hasBase -and $BaseMatch -eq 'Ancestor') {
+        $prBaseShort = if ($PrBaseSha) { $PrBaseSha.Substring(0, [math]::Min(7, $PrBaseSha.Length)) } else { 'unknown' }
+        $behindText = if ($null -ne $BaseCommitsBehind) {
+            $n = [long]$BaseCommitsBehind
+            if ($n -eq 1) { '1 commit' } else { "$n commits" }
+        } else { 'some commits' }
+        $lines.Add('> [!NOTE]')
+        $lines.Add("> There is no coverage baseline for this PR's base ``$prBaseShort``, so this compares against ``$baseShort``, $behindText earlier on main. The delta includes the changes in those commits.")
+        $lines.Add('')
+    } elseif ($hasBase -and $BaseMatch -eq 'Unknown') {
+        $lines.Add('> [!NOTE]')
+        $lines.Add("> This PR's base commit couldn't be determined, so this compares against the newest main baseline. The delta may include changes that aren't in this PR.")
+        $lines.Add('')
     }
 
     $baseLine   = if ($hasBase) { $BaseMetrics.Line } else { $null }
@@ -774,7 +802,8 @@ function Format-CoverageCommentFromMetrics {
                                                PR's absolute coverage and a note when
                                                the two were scored differently.
           - head present, base missing      -> BaselineUnavailable (absolute + warning).
-        Pass metrics already run through ConvertTo-SafeCoverageMetrics.
+        Pass metrics already run through ConvertTo-SafeCoverageMetrics. BaseMatch,
+        PrBaseSha and BaseCommitsBehind pass through to Format-CoverageComment.
     #>
     param(
         [AllowNull()]$HeadMetrics,
@@ -782,7 +811,10 @@ function Format-CoverageCommentFromMetrics {
         [bool]$HasBase = $true,
         [string]$HeadSha = '',
         [string]$BaseSha = '',
-        [string]$RunUrl = ''
+        [string]$RunUrl = '',
+        [ValidateSet('', 'Exact', 'Ancestor', 'Unknown')][string]$BaseMatch = '',
+        [string]$PrBaseSha = '',
+        [AllowNull()]$BaseCommitsBehind = $null
     )
     if (-not (Test-CoverageMetricsPresent $HeadMetrics)) {
         return Format-CoverageComment -Failed -HeadSha $HeadSha -RunUrl $RunUrl
@@ -792,8 +824,121 @@ function Format-CoverageCommentFromMetrics {
     }
     if (Test-CoverageMetricsPresent $BaseMetrics) {
         return Format-CoverageComment -BaseMetrics $BaseMetrics -HeadMetrics $HeadMetrics `
-            -HeadSha $HeadSha -BaseSha $BaseSha -RunUrl $RunUrl
+            -HeadSha $HeadSha -BaseSha $BaseSha -RunUrl $RunUrl `
+            -BaseMatch $BaseMatch -PrBaseSha $PrBaseSha -BaseCommitsBehind $BaseCommitsBehind
     }
     return Format-CoverageComment -HeadMetrics $HeadMetrics -BaselineUnavailable `
         -HeadSha $HeadSha -BaseSha $BaseSha -RunUrl $RunUrl
+}
+
+function Test-CoverageCommitSha {
+    <#
+    .SYNOPSIS
+        $true when $Value is a full 40- or 64-character hex commit SHA.
+    #>
+    param([AllowNull()]$Value)
+    return ($null -ne $Value -and ([string]$Value) -cmatch '^([0-9a-f]{40}|[0-9a-f]{64})$')
+}
+
+function Resolve-CoverageBaseline {
+    <#
+    .SYNOPSIS
+        Pick the main coverage baseline a PR head is compared against: the baseline of
+        the PR's merge base with main, or failing that, the nearest ancestor of it.
+    .DESCRIPTION
+        The PR run measures refs/pull/N/head, so the only baseline that isolates the
+        PR's own change is the one for the commit it is based on (the merge base). Any
+        other main commit folds unrelated main changes into the delta: an older one
+        adds the commits since, and a newer one adds other PRs' changes (issue #1905).
+
+        1. Exact: a successful baseline run for MergeBaseSha. While a run for it is
+           still queued or in progress, poll every PollSeconds, up to MaxWaitSeconds.
+        2. Ancestor: the newest successful baseline run whose commit is an ancestor
+           of MergeBaseSha, reported with how many commits it is behind. A descendant
+           (newer main) or an unrelated commit is never used.
+        3. Unknown base: when MergeBaseSha is empty (the compare API failed), the newest
+           baseline that downloads, flagged as not exact with an unknown distance.
+
+        All I/O is injected, so the selection is unit-testable:
+          GetRunsForSha   { param($sha) }      baseline-producing runs for that commit,
+                                               as objects with Id, HeadSha, Status,
+                                               Conclusion.
+          GetRecentRuns   { }                  successful baseline runs, newest first.
+          GetCommitsAhead { param($from, $to) } how many commits $to is ahead of $from
+                                               when $from is an ancestor of $to (0 when
+                                               identical), otherwise $null.
+          TryDownload     { param($runId) }    download that run's baseline; $true on
+                                               success.
+          Sleep           { param($seconds) }
+    .OUTPUTS
+        [pscustomobject] Found, Sha, RunId, Exact, CommitsBehind, WaitedSeconds.
+    #>
+    param(
+        [AllowEmptyString()][string]$MergeBaseSha = '',
+        [Parameter(Mandatory)][scriptblock]$GetRunsForSha,
+        [Parameter(Mandatory)][scriptblock]$GetRecentRuns,
+        [Parameter(Mandatory)][scriptblock]$GetCommitsAhead,
+        [Parameter(Mandatory)][scriptblock]$TryDownload,
+        [scriptblock]$Sleep = { param($seconds) Start-Sleep -Seconds $seconds },
+        [int]$MaxWaitSeconds = 0,
+        [int]$PollSeconds = 60,
+        [int]$MaxAncestorChecks = 40
+    )
+
+    function New-Result($found, $sha, $runId, $exact, $behind, $waited) {
+        [pscustomobject]@{
+            Found = $found; Sha = $sha; RunId = $runId; Exact = $exact
+            CommitsBehind = $behind; WaitedSeconds = $waited
+        }
+    }
+
+    $waited = 0
+    $tried = [System.Collections.Generic.HashSet[string]]::new()
+
+    if ($MergeBaseSha) {
+        while ($true) {
+            $runs = @(& $GetRunsForSha $MergeBaseSha | Where-Object { $_ })
+            $done = @($runs | Where-Object { $_.Status -eq 'completed' -and $_.Conclusion -eq 'success' } |
+                Sort-Object { [long]$_.Id } -Descending)
+            foreach ($run in $done) {
+                if (-not $tried.Add([string]$run.Id)) { continue }
+                if (& $TryDownload $run.Id) {
+                    return New-Result $true $MergeBaseSha $run.Id $true 0 $waited
+                }
+            }
+            $pending = @($runs | Where-Object { $_.Status -ne 'completed' })
+            if ($pending.Count -eq 0 -or $waited -ge $MaxWaitSeconds) { break }
+            $step = [math]::Min($PollSeconds, $MaxWaitSeconds - $waited)
+            & $Sleep $step
+            $waited += $step
+        }
+    }
+
+    $ahead = @{}
+    $checks = 0
+    foreach ($run in @(& $GetRecentRuns | Where-Object { $_ })) {
+        if ($tried.Contains([string]$run.Id)) { continue }
+        $sha = [string]$run.HeadSha
+        $behind = $null
+        if ($MergeBaseSha) {
+            if ($sha -eq $MergeBaseSha) {
+                $behind = 0
+            } else {
+                if (-not $ahead.ContainsKey($sha)) {
+                    if ($checks -ge $MaxAncestorChecks) { break }
+                    $checks++
+                    $ahead[$sha] = & $GetCommitsAhead $sha $MergeBaseSha
+                }
+                $behind = $ahead[$sha]
+                if ($null -eq $behind -or [long]$behind -lt 0) { continue }
+            }
+        }
+        [void]$tried.Add([string]$run.Id)
+        if (& $TryDownload $run.Id) {
+            $exact = ($null -ne $behind -and [long]$behind -eq 0)
+            return New-Result $true $sha $run.Id $exact $behind $waited
+        }
+    }
+
+    return New-Result $false '' $null $false $null $waited
 }
