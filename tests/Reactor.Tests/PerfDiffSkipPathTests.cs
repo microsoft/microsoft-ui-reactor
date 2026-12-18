@@ -501,7 +501,8 @@ public class PerfDiffSkipPathTests
     private sealed class CountingAttached
     {
         public static int EqualsCalls;
-        public override bool Equals(object? obj) { EqualsCalls++; return obj is CountingAttached; }
+        public override bool Equals(object? obj) { CountEqualsCall(); return obj is CountingAttached; }
+        private static void CountEqualsCall() => EqualsCalls++;
         public override int GetHashCode() => 0;
     }
 
