@@ -339,6 +339,7 @@
 </table></div>
 <p><strong>Remarks</strong></p>
 <p>Spec 033 §1. Use <a href="/microsoft-ui-reactor/main/reference/layout/GridSize#auto"><code>GridSize.Auto</code></a> / <a href="/microsoft-ui-reactor/main/reference/layout/GridSize#star"><code>GridSize.Star</code></a> / <a href="/microsoft-ui-reactor/main/reference/layout/GridSize#px"><code>GridSize.Px</code></a> instead of the legacy string-form (<code>"Auto"</code>/<code>"*"</code>/<code>"200"</code>) for compile-time validation and IntelliSense over the legal track shapes.</p>
+<p>The arrays are kept, not copied, and tracks are compared by value between renders, so treat them as immutable once passed: pass a new array to change a track rather than editing one in place.</p>
 <p><strong>Exceptions</strong></p>
 <div class="blume-table-scroll" tabindex="0"><table>
 <thead>
