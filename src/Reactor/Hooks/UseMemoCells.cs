@@ -260,7 +260,7 @@ public static class UseMemoCellsExtensions
         if (builder is null) throw new ArgumentNullException(nameof(builder));
         if (dependencies is null) throw new ArgumentNullException(nameof(dependencies));
 
-        var stateRef = ctx.UseRef<MemoCellsState<T>?>(null);
+        var stateRef = ctx.UseRef<MemoCellsByIndexState<T>?>(null);
         var prev = stateRef.Current;
         var depsChanged = prev is null || !RenderContext.DepsEqual(prev.Deps, dependencies);
         var count = items.Count;
@@ -296,8 +296,7 @@ public static class UseMemoCellsExtensions
             }
             changed = Dedupe(changed);
 
-            for (int i = 0; i < count; i++)
-                children[i] = prevChildren[i];
+            Array.Copy(prevChildren, children, count);
 
             // PR-C (Spec 034 §C): carry the theme-sensitive cell count forward so
             // the positional reconciler can safely structural-skip the untouched
@@ -332,7 +331,9 @@ public static class UseMemoCellsExtensions
                 changed, themeSensitiveCount, prevChildren));
         }
 
-        stateRef.Current = new MemoCellsState<T>(SnapshotItems(items), children, SnapshotDeps(dependencies));
+        // The caller supplies the change set. Unlike the value/key variants, we
+        // never compare prior items, so don't read or retain a snapshot of them.
+        stateRef.Current = new MemoCellsByIndexState<T>(children, SnapshotDeps(dependencies));
         return children;
     }
 
@@ -432,6 +433,8 @@ public static class UseMemoCellsExtensions
         // excluded — their {ThemeResource} setters self-heal natively across a skip.
         public bool AnyThemeSensitive { get; init; }
     }
+
+    private sealed record MemoCellsByIndexState<T>(Element[] Children, object[] Deps);
 
     private sealed record MemoCellsByKeyState<T, TKey>(T[] Items, Element[] Children, object[] Deps, Dictionary<TKey, int> KeyToIndex)
         where TKey : notnull;
