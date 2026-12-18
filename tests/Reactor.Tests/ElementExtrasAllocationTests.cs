@@ -44,7 +44,7 @@ public class ElementExtrasAllocationTests
     public void BehavioralExtrasBucketStaysAtItsMeasuredSize()
     {
         const int N = 50_000;
-        const double ExpectedBytes = 152.0;
+        const double ExpectedBytes = 80.0;
 
         // Warm up so the first-touch allocations of the type handle are not counted.
         for (int i = 0; i < 1_000; i++)
@@ -103,7 +103,7 @@ public class ElementExtrasAllocationTests
 
     /// <summary>
     /// Stamping gives every element from a call site the SAME bucket when the call site is
-    /// its only extra: the bucket is immutable, and a per-element ~150 B bucket was the
+    /// its only extra: the bucket is immutable, and a per-element bucket was the
     /// largest retained cost of source mapping / diagnostics mode (K perf investigation).
     /// A bucket that also carries behavior is still per element, and still keeps the site.
     /// </summary>
@@ -133,5 +133,20 @@ public class ElementExtrasAllocationTests
         Assert.Null(a.Attached);
         Assert.Null(b.Attached);
         Assert.Same(a.Extensions, b.Extensions);
+    }
+
+    [Fact]
+    public void AttachedOnlyLeavesShareEmptyAnimationsAcrossClones()
+    {
+        var a = new TextBlockElement("a") { Attached = new Dictionary<Type, object> { [typeof(int)] = 1 } };
+        var b = new TextBlockElement("b") { Attached = new Dictionary<Type, object> { [typeof(int)] = 2 } };
+        var animated = a with { ConnectedAnimationKey = "hero" };
+
+        Assert.Same(a.Extensions!.Animations, b.Extensions!.Animations);
+        Assert.Null(a.ConnectedAnimationKey);
+        Assert.Equal("hero", animated.ConnectedAnimationKey);
+        var cleared = animated with { ConnectedAnimationKey = null };
+        Assert.Equal(a, cleared);
+        Assert.Equal(a.GetHashCode(), cleared.GetHashCode());
     }
 }
