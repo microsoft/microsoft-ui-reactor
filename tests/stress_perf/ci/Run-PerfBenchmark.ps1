@@ -165,7 +165,25 @@
     script.
 
 .PARAMETER SkipBuild
-    Reuse existing binaries (skip dotnet build).
+    Reuse existing binaries (skip dotnet build / dotnet publish).
+
+.PARAMETER Aot
+    Opt in to NativeAOT for the StressPerf macro harnesses (ReactorOptimized, Direct,
+    KeyedList, Flex, DataGrid). Instead of `dotnet build` (JIT + tiered compilation)
+    each is published with `dotnet publish -c Release -p:Platform=<plat> -r win-<arch>
+    -p:PerfCiSelfContained=true -o <OutDir>\aot\<plat>\<main|head>\<short name>` and the published exe is
+    run. NativeAOT comes from each harness csproj's own <PublishAot>true</PublishAot>;
+    it is deliberately NOT passed as -p:PublishAot=true, which would flow into the
+    netstandard2.0 analyzer projects and fail with NETSDK1207. Keep -OutDir short: the
+    published exe runs from under it, and deep paths break the Windows App SDK
+    bootstrap. In compare mode both trees are published the same way. The micro-suite
+    (PerfBench.ControlModel) and row-memo bench stay `dotnet build` (JIT). Runs are
+    labelled "(NativeAOT)" in the console table and the comment.md heading and main tables,
+    and result.json records buildMode, so they are never mixed with JIT baselines.
+    -SkipBuild reuses a publish only from the same tree and platform. Publishing needs the
+    MSVC linker (Visual Studio C++ build tools; see docs/guide/native-aot.md). Default off: the JIT path, and every
+    existing CI / local baseline, is unchanged. Use it for a like-for-like read against
+    the Rust column, which is an optimized native binary.
 
 .PARAMETER SelfContained
     Build the harness self-contained (WindowsAppSDKSelfContained=true + the
@@ -213,6 +231,10 @@
 .EXAMPLE
     # Local A/B + a live Rust column from a windows-rs checkout
     pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -BaselineRoot ../main -RustRepo ../windows-rs
+
+.EXAMPLE
+    # Like-for-like C# vs Rust: publish the C# harnesses NativeAOT (keep -OutDir short)
+    pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -Aot -RustRepo ../windows-rs -OutDir C:\perfout
 #>
 [CmdletBinding()]
 param(
@@ -239,6 +261,7 @@ param(
     [string[]]$Apps = @('ReactorOptimized', 'Direct'),
     [string]$OutDir,
     [switch]$SkipBuild,
+    [switch]$Aot,
     [bool]$SelfContained = $true,
     [ValidateSet('x64', 'ARM64')]
     [string]$Platform = $(if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'ARM64' } else { 'x64' }),
@@ -264,12 +287,16 @@ New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $Compare = [bool]$BaselineRoot
 $tfmGuess = 'net10.0-windows10.0.22621.0'
 
+$BuildMode = if ($Aot) { 'NativeAOT' } else { 'JIT' }
+
+# AotDir marks a harness whose csproj sets <PublishAot>true</PublishAot>, so -Aot
+# publishes it (to <OutDir>\aot\<Platform>\<side>\<AotDir>) instead of building it.
 $AppRegistry = @{
-    ReactorOptimized = @{ AppName = 'StressPerf.ReactorOptimized'; ProjectRel = 'tests\stress_perf\StressPerf.ReactorOptimized\StressPerf.ReactorOptimized.csproj' }
-    Direct           = @{ AppName = 'StressPerf.Direct';           ProjectRel = 'tests\stress_perf\StressPerf.Direct\StressPerf.Direct.csproj' }
-    KeyedList        = @{ AppName = 'StressPerf.KeyedList';         ProjectRel = 'tests\stress_perf\StressPerf.KeyedList\StressPerf.KeyedList.csproj' }
-    Flex             = @{ AppName = 'StressPerf.Flex';              ProjectRel = 'tests\stress_perf\StressPerf.Flex\StressPerf.Flex.csproj' }
-    DataGrid         = @{ AppName = 'StressPerf.DataGrid';          ProjectRel = 'tests\stress_perf\StressPerf.DataGrid\StressPerf.DataGrid.csproj' }
+    ReactorOptimized = @{ AppName = 'StressPerf.ReactorOptimized'; ProjectRel = 'tests\stress_perf\StressPerf.ReactorOptimized\StressPerf.ReactorOptimized.csproj'; AotDir = 'ro' }
+    Direct           = @{ AppName = 'StressPerf.Direct';           ProjectRel = 'tests\stress_perf\StressPerf.Direct\StressPerf.Direct.csproj'; AotDir = 'direct' }
+    KeyedList        = @{ AppName = 'StressPerf.KeyedList';         ProjectRel = 'tests\stress_perf\StressPerf.KeyedList\StressPerf.KeyedList.csproj'; AotDir = 'keyed' }
+    Flex             = @{ AppName = 'StressPerf.Flex';              ProjectRel = 'tests\stress_perf\StressPerf.Flex\StressPerf.Flex.csproj'; AotDir = 'flex' }
+    DataGrid         = @{ AppName = 'StressPerf.DataGrid';          ProjectRel = 'tests\stress_perf\StressPerf.DataGrid\StressPerf.DataGrid.csproj'; AotDir = 'datagrid' }
     MicroControlModel = @{ AppName = 'PerfBench.ControlModel';     ProjectRel = 'tests\perf_bench\PerfBench.ControlModel\PerfBench.ControlModel.csproj' }
     RowMemo          = @{ AppName = 'PerfBench.RowMemo';            ProjectRel = 'tests\perf_bench\PerfBench.RowMemo\PerfBench.RowMemo.csproj' }
 }
@@ -287,16 +314,74 @@ function Get-RunnerInfo {
     return [pscustomobject]$info
 }
 
+function Test-AotHarness {
+    <# True when -Aot is on and this harness is NativeAOT-publishable (registry AotDir). #>
+    param([hashtable]$AppMeta)
+    return [bool]($Aot -and $AppMeta.ContainsKey('AotDir') -and $AppMeta.AotDir)
+}
+
+function Get-HarnessRid {
+    if ($Platform -eq 'ARM64') { return 'win-arm64' }
+    return 'win-x64'
+}
+
+function Get-HarnessPublishDir {
+    <# Short -o directory for an -Aot publish: <OutDir>\aot\<Platform>\<main|head>\<AotDir>.
+       Kept short on purpose (deep exe paths break the Windows App SDK bootstrap), split by
+       platform so -SkipBuild never reuses another architecture's binary, and split by side
+       so the compare-mode main and PR publishes never overwrite each other. #>
+    param([string]$TreeRoot, [hashtable]$AppMeta)
+    $side = if ($BaselineRoot -and ($TreeRoot -eq $BaselineRoot)) { 'main' } else { 'head' }
+    return [IO.Path]::Combine($OutDir, 'aot', $Platform, $side, $AppMeta.AotDir)
+}
+
+# Written next to a published exe; records which tree it was published from so an
+# -Aot -SkipBuild run against a different -Root/-BaselineRoot never reuses it.
+$script:AotSourceMarker = '.perfci-source'
+
+function Get-HarnessMissingHint {
+    <# Where Resolve-HarnessExe looked, for the "exe not found" messages. #>
+    param([string]$TreeRoot, [hashtable]$AppMeta)
+    if (Test-AotHarness -AppMeta $AppMeta) {
+        $pubExe = Join-Path (Get-HarnessPublishDir -TreeRoot $TreeRoot -AppMeta $AppMeta) ("{0}.exe" -f $AppMeta.AppName)
+        return "at $pubExe (published from $TreeRoot). -Aot -SkipBuild only reuses a publish of the same tree and platform into the same -OutDir; drop -SkipBuild to publish"
+    }
+    return "under $TreeRoot"
+}
+
+function Get-HarnessLabel {
+    <# Display/JSON label for a harness: "<Key> (NativeAOT)" when it is AOT-published so an
+       AOT number can never be mistaken for a JIT one. #>
+    param([string]$Key, [hashtable]$AppMeta)
+    if (Test-AotHarness -AppMeta $AppMeta) { return "$Key (NativeAOT)" }
+    return $Key
+}
+
 function Resolve-HarnessExe {
     param([string]$TreeRoot, [hashtable]$AppMeta)
+    if (Test-AotHarness -AppMeta $AppMeta) {
+        # Only the published NativeAOT exe counts: falling back to a JIT bin\ build would
+        # silently report JIT numbers under the NativeAOT label.
+        $pubDir = Get-HarnessPublishDir -TreeRoot $TreeRoot -AppMeta $AppMeta
+        $pubExe = Join-Path $pubDir ("{0}.exe" -f $AppMeta.AppName)
+        $marker = Join-Path $pubDir $script:AotSourceMarker
+        if ((Test-Path $pubExe) -and (Test-Path $marker) -and
+            ((Get-Content -LiteralPath $marker -Raw).Trim() -eq $TreeRoot)) { return $pubExe }
+        return $null
+    }
     $projDir = Split-Path (Join-Path $TreeRoot $AppMeta.ProjectRel)
     $binRoot = Join-Path $projDir "bin\$Platform\Release"
     if (-not (Test-Path $binRoot)) { return $null }
-    $candidates = @(Get-ChildItem -Path $binRoot -Recurse -Filter ("{0}.exe" -f $AppMeta.AppName) -ErrorAction SilentlyContinue)
+    # An -Aot publish also leaves its NativeAOT intermediate (bin\...\<rid>\native\) and
+    # publish (bin\...\<rid>\publish\) exes here; neither is a JIT build output. Match
+    # below bin\ only, so a checkout under a folder named native/publish still resolves.
+    $binFull = (Resolve-Path -LiteralPath $binRoot).ProviderPath
+    $candidates = @(Get-ChildItem -Path $binRoot -Recurse -Filter ("{0}.exe" -f $AppMeta.AppName) -ErrorAction SilentlyContinue |
+        Where-Object { [IO.Path]::GetRelativePath($binFull, $_.FullName) -notmatch '(^|[\\/])(native|publish)[\\/]' })
     if ($SelfContained) {
         # Prefer the RID-specific (self-contained) output; a stale framework-dependent
         # exe from an earlier build can otherwise win on LastWriteTime and fail to launch.
-        $ridDir = if ($Platform -eq 'ARM64') { 'win-arm64' } else { 'win-x64' }
+        $ridDir = Get-HarnessRid
         $rid = @($candidates | Where-Object { $_.FullName -match "\\$ridDir\\" })
         if ($rid.Count) { $candidates = $rid }
     }
@@ -346,12 +431,30 @@ function Build-Harness {
         }
 
         $log = Join-Path $OutDir ("build-{0}-{1}.log" -f $AppMeta.AppName, ([IO.Path]::GetFileName($TreeRoot)))
-        $buildArgs = @($proj, '-c', 'Release', "-p:Platform=$Platform", '--nologo')
-        if ($SelfContained) { $buildArgs += '-p:PerfCiSelfContained=true' }
-        & dotnet build @buildArgs 2>&1 | Tee-Object -FilePath $log | Out-Null
+        if (Test-AotHarness -AppMeta $AppMeta) {
+            # NativeAOT comes from the harness csproj's own <PublishAot>true</PublishAot>.
+            # Never add -p:PublishAot=true here: a global property flows into the
+            # netstandard2.0 analyzer ProjectReferences and fails with NETSDK1207.
+            $rid = Get-HarnessRid
+            $pubDir = Get-HarnessPublishDir -TreeRoot $TreeRoot -AppMeta $AppMeta
+            $pubMarker = Join-Path $pubDir $script:AotSourceMarker
+            if (Test-Path -LiteralPath $pubMarker) { Remove-Item -LiteralPath $pubMarker -Force }
+            Write-Log "  publish (NativeAOT, $rid) -> $pubDir" 'DarkGray'
+            $buildArgs = @('publish', $proj, '-c', 'Release', "-p:Platform=$Platform", '-r', $rid,
+                '-p:PerfCiSelfContained=true', '-o', $pubDir, '--nologo')
+        } else {
+            $pubMarker = $null
+            $buildArgs = @('build', $proj, '-c', 'Release', "-p:Platform=$Platform", '--nologo')
+            if ($SelfContained) { $buildArgs += '-p:PerfCiSelfContained=true' }
+        }
+        & dotnet @buildArgs 2>&1 | Tee-Object -FilePath $log | Out-Null
         if ($LASTEXITCODE -ne 0) {
             Write-Host (Get-Content $log -Raw) -ForegroundColor DarkRed
-            throw "dotnet build failed for $($AppMeta.AppName) in $TreeRoot (see $log)"
+            throw "dotnet $($buildArgs[0]) failed for $($AppMeta.AppName) in $TreeRoot (see $log)"
+        }
+        if ($pubMarker) {
+            $null = New-Item -ItemType Directory -Force (Split-Path $pubMarker)
+            Set-Content -LiteralPath $pubMarker -Value $TreeRoot -NoNewline
         }
     } finally {
         if ($overlayBackup -and (Test-Path $overlayBackup)) {
@@ -967,7 +1070,10 @@ $modeSuffix = if ($Compare) {
     # whatever -Apps selects, so report that instead of a misleading on/off.
     "apps={0}" -f ($Apps -join ',')
 }
-Write-Log ("mode: {0} | platform={1} | percent={2} duration={3} reps={4} warmup={5} | {6}" -f ($(if ($Compare) { 'COMPARE' } else { 'LOCAL' })), $Platform, $Percent, $Duration, $Reps, $Warmup, $modeSuffix) 'Cyan'
+Write-Log ("mode: {0} | platform={1} | build={7} | percent={2} duration={3} reps={4} warmup={5} | {6}" -f ($(if ($Compare) { 'COMPARE' } else { 'LOCAL' })), $Platform, $Percent, $Duration, $Reps, $Warmup, $modeSuffix, $BuildMode) 'Cyan'
+if ($Aot -and -not $SelfContained) {
+    Write-Log "-Aot always publishes self-contained (-p:PerfCiSelfContained=true); -SelfContained:`$false only affects the JIT-built micro/row-memo benches" 'Yellow'
+}
 
 $exit = 0
 try {
@@ -1038,10 +1144,10 @@ try {
         $mainExe = Resolve-HarnessExe -TreeRoot $BaselineRoot -AppMeta $ro
         $prExe = Resolve-HarnessExe -TreeRoot $Root -AppMeta $ro
         $directExe = Resolve-HarnessExe -TreeRoot $Root -AppMeta $direct
-        if (-not $mainExe) { throw "main ReactorOptimized exe not found under $BaselineRoot" }
-        if (-not $prExe) { throw "PR ReactorOptimized exe not found under $Root" }
+        if (-not $mainExe) { throw "main ReactorOptimized exe not found $(Get-HarnessMissingHint -TreeRoot $BaselineRoot -AppMeta $ro)" }
+        if (-not $prExe) { throw "PR ReactorOptimized exe not found $(Get-HarnessMissingHint -TreeRoot $Root -AppMeta $ro)" }
 
-        Write-Log "interleaving main/PR ReactorOptimized ($($Warmup) warmup + $($Reps) measured each)" 'Green'
+        Write-Log "interleaving main/PR $(Get-HarnessLabel -Key 'ReactorOptimized' -AppMeta $ro) ($($Warmup) warmup + $($Reps) measured each)" 'Green'
         $mainRuns = @(); $prRuns = @()
         for ($i = 1; $i -le ($Warmup + $Reps); $i++) {
             $mm = Invoke-OneRun -Exe $mainExe -AppMeta $ro -Index $i -Tag 'main'
@@ -1282,6 +1388,7 @@ try {
             Percent = $Percent; Duration = $Duration; Reps = $Reps; Warmup = $Warmup
             SkipFloorPercent = $SkipFloorPercent
             Platform = $Platform
+            BuildMode = $BuildMode
             MainSamples = $mainRuns.Count; PrSamples = $prRuns.Count
             MainFloorSamples = $mainFloorRuns.Count; PrFloorSamples = $prFloorRuns.Count
             MainKeyedSamples = $mainKeyedRuns.Count; PrKeyedSamples = $prKeyedRuns.Count
@@ -1297,7 +1404,7 @@ try {
         Set-Content -LiteralPath $commentPath -Value $comment -Encoding UTF8
         Write-Log "comment.md written -> $commentPath" 'Green'
 
-        $result = [pscustomobject]@{ main = $main; pr = $pr; winui3 = $winui3; mainFloor = $mainFloor; prFloor = $prFloor; mainKeyed = $mainKeyed; prKeyed = $prKeyed; mainFlex = $mainFlex; prFlex = $prFlex; mainDataGrid = $mainDataGrid; prDataGrid = $prDataGrid; rowMemo = $rowMemo; rust = $rust; micro = $micro; runner = $runner; context = $ctx }
+        $result = [pscustomobject]@{ buildMode = $BuildMode; main = $main; pr = $pr; winui3 = $winui3; mainFloor = $mainFloor; prFloor = $prFloor; mainKeyed = $mainKeyed; prKeyed = $prKeyed; mainFlex = $mainFlex; prFlex = $prFlex; mainDataGrid = $mainDataGrid; prDataGrid = $prDataGrid; rowMemo = $rowMemo; rust = $rust; micro = $micro; runner = $runner; context = $ctx }
         $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $OutDir 'result.json') -Encoding UTF8
 
         Write-Host "`n----- comment.md -----" -ForegroundColor DarkGray
@@ -1306,30 +1413,35 @@ try {
     else {
         # ---- Local single-tree mode ------------------------------------------
         $aggs = [ordered]@{}
+        $labels = @{}
         foreach ($key in $Apps) {
             $meta = $AppRegistry[$key]
             if (-not $SkipBuild) { Build-Harness -TreeRoot $Root -AppMeta $meta }
             $exe = Resolve-HarnessExe -TreeRoot $Root -AppMeta $meta
-            if (-not $exe) { Write-Log "exe for $key not found — skipping" 'Yellow'; continue }
+            if (-not $exe) { Write-Log "exe for $key not found $(Get-HarnessMissingHint -TreeRoot $Root -AppMeta $meta) — skipping" 'Yellow'; continue }
             $runs = Measure-Sequential -Exe $exe -AppMeta $meta -Tag $key
+            # result.json keeps the stable registry key (buildMode says JIT vs NativeAOT);
+            # only the console column header carries the "(NativeAOT)" label.
             $aggs[$key] = Measure-PerfRuns -Runs $runs
+            $labels[$key] = Get-HarnessLabel -Key $key -AppMeta $meta
         }
 
         $rust = Invoke-RustLeg
-        if ($rust) { $aggs['Rust'] = $rust }
+        if ($rust) { $aggs['Rust'] = $rust; $labels['Rust'] = 'Rust' }
 
         Write-Host ""
-        Write-Host "==== Perf results ($Platform, median of $Reps, $Warmup warmup) ====" -ForegroundColor Green
+        $buildTag = if ($Aot) { ', C# harnesses NativeAOT' } else { '' }
+        Write-Host "==== Perf results ($Platform$buildTag, median of $Reps, $Warmup warmup) ====" -ForegroundColor Green
         $rows = foreach ($m in $script:PerfMetricSpec) {
             $row = [ordered]@{ Metric = ("{0} {1}" -f $m.Label, $(if ($m.LowerIsBetter) { '(lower better)' } else { '(higher better)' })) }
-            foreach ($key in $aggs.Keys) { $row[$key] = Format-PerfNumber $aggs[$key].($m.Key) $m.Digits }
+            foreach ($key in $aggs.Keys) { $row[$labels[$key]] = Format-PerfNumber $aggs[$key].($m.Key) $m.Digits }
             [pscustomobject]$row
         }
         $rows | Format-Table -AutoSize | Out-String | Write-Host
         if ($RustRepo -and -not $rust) { Write-Host "Rust column n/a — see warnings above." -ForegroundColor DarkGray }
         elseif (-not $RustRepo) { Write-Host "Tip: pass -RustRepo <windows-rs checkout> to add a live Rust column." -ForegroundColor DarkGray }
 
-        $result = [pscustomobject]@{ apps = $aggs; runner = $runner }
+        $result = [pscustomobject]@{ buildMode = $BuildMode; apps = $aggs; runner = $runner }
         $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $OutDir 'result.json') -Encoding UTF8
         Write-Log "result.json written -> $(Join-Path $OutDir 'result.json')" 'Green'
     }
