@@ -919,7 +919,14 @@ public sealed partial class Reconciler : IDisposable
         }
         finally
         {
-            ReferenceDirtySet.EndCommitAndFlush();
+            // A reference setter that throws during the flush skips the catch above,
+            // so abandon here too: the pass's mounts may never reach a root.
+            try { ReferenceDirtySet.EndCommitAndFlush(); }
+            catch
+            {
+                AbandonWrappers();
+                throw;
+            }
         }
     }
 

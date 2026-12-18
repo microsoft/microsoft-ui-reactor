@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hosting;
+using Microsoft.UI.Reactor.Input;
 using Microsoft.UI.Xaml;
 using static Microsoft.UI.Reactor.Factories;
 using WinUI = Microsoft.UI.Xaml.Controls;
@@ -231,6 +232,31 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         }
     }
 
+    // A ref's CurrentChanged dispatch is deferred to the end-of-commit flush, so a
+    // subscriber that throws there fails the pass after every mount has completed.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Probe FailFlush(Reconciler reconciler)
+    {
+        var failure = new InvalidOperationException("failed flush");
+        Probe probe = default;
+        var cell = new ElementRef();
+        Action<FrameworkElement?> boom = target => { if (target is not null) throw failure; };
+        cell.CurrentChanged += boom;
+        var child = TextBlock("completed").WithKey("child").OnMount(fe =>
+            probe = new(GCHandle.Alloc(fe, GCHandleType.Weak), Reconciler.GetOrCreateReactorState(fe), reconciler));
+        try
+        {
+            reconciler.Reconcile(null, VStack(child, TextBlock("target").WithKey("target").Ref(cell)), null, static () => { });
+            throw new InvalidOperationException("Reconcile did not propagate the flush failure");
+        }
+        catch (InvalidOperationException ex) when (ReferenceEquals(ex, failure))
+        {
+            H.Check("StateWrapper_FlushFailureReleased", probe.State is not null && probe.State.Wrapper is null);
+            return probe;
+        }
+        finally { cell.CurrentChanged -= boom; }
+    }
+
     private sealed class Row : Component<int>
     {
         public override Element Render() => TextBlock($"row {Props}");
@@ -328,6 +354,7 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         await CheckCollectedAsync("NullTag", ReleaseLeaf(retry, "NullTag", static fe => Reconciler.SetElementTag(fe, null)));
         await CheckCollectedAsync("ThrowingParent", FailMount(retry, sibling: false));
         await CheckCollectedAsync("ThrowingSibling", FailMount(retry, sibling: true));
+        await CheckCollectedAsync("ThrowingFlush", FailFlush(retry));
         await CheckAdoptionAsync();
         await CheckFallbackAsync(embedded: false);
         await CheckFallbackAsync(embedded: true);
