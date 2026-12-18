@@ -423,6 +423,13 @@ for the same native <code>DependencyObject</code>, and anything keyed by managed
 identity would give each wrapper its own state and double-subscribe the
 native event. The attached DP lives on the native object, so every
 wrapper observes the same <code>ReactorState</code>.</p>
+<p><code>ReactorState</code> also keeps the control’s managed projection alive
+(<code>ReactorState.Wrapper</code>), so CsWinRT reuses it when the reconciler reads a
+child back from a <code>UIElementCollection</code> instead of building a new one. Unmount,
+detach and pool return clear it, and so does disposing a host. A subtree
+dropped without an unmount (app code removing it, a failed mount) keeps a native → state → wrapper → native
+cycle, which the runtime’s reference-tracker walk collects at the next full
+GC. Native attached state, not wrapper identity, remains authoritative.</p>
 <p><code>ReactorState</code> also carries the per-element <code>ModifierEventHandlerState</code>
 (the routed-input family — <code>.OnPointerPressed</code> and friends — allocated
 lazily) and a per-control <code>ControlEventStateBox</code> for control-intrinsic
