@@ -39,7 +39,8 @@ public sealed class MainWindow : Window
     {
         _options = options;
         Title = AppName;
-        AppWindow.SetPresenter(Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen);
+        var (clientWidth, clientHeight) = PerfWindow.ClientSizePx(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id));
+        AppWindow.ResizeClient(new Windows.Graphics.SizeInt32(clientWidth, clientHeight));
 
         BuildUI();
 
@@ -62,13 +63,15 @@ public sealed class MainWindow : Window
     }
 
     // Same visual tree, cell properties and per-tick writes as StressPerf.ReactorOptimized
-    // and the Rust port (windows-rs reactor_perf): a vertical stack of the controls row and
-    // a ScrollViewer (horizontal disabled, vertical auto) over a fixed-track Grid of
-    // TextBlocks, so the three columns of the cross-framework table do equivalent work
+    // and the Rust port (windows-rs reactor_perf): a Grid with an Auto controls row and a
+    // star row holding a default ScrollViewer over a fixed-track Grid of TextBlocks, so the
+    // three columns of the cross-framework table do equivalent work
     // (tests/stress_perf/SPEC.md, Grid Layout).
     private void BuildUI()
     {
-        var root = new StackPanel { Orientation = Orientation.Vertical };
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
         // --- Controls row ---
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Padding = new Thickness(8) };
@@ -90,6 +93,7 @@ public sealed class MainWindow : Window
         _memText = new TextBlock { Text = "Mem: -- MB", VerticalAlignment = VerticalAlignment.Center, Width = 120 };
         controls.Children.Add(_memText);
 
+        Grid.SetRow(controls, 0);
         root.Children.Add(controls);
 
         // --- Stock grid ---
@@ -118,12 +122,9 @@ public sealed class MainWindow : Window
             _cells[i] = tb;
         }
 
-        var scroll = new ScrollViewer
-        {
-            Content = grid,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
+        // WinUI defaults (horizontal disabled, vertical visible), like the Rust port's ScrollViewer.
+        var scroll = new ScrollViewer { Content = grid };
+        Grid.SetRow(scroll, 1);
         root.Children.Add(scroll);
 
         Content = root;

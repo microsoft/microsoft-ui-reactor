@@ -205,7 +205,7 @@ jobs:
       # deliberately; a moving ref would make the Rust numbers non-comparable. A
       # refresh must re-check the port's tree against tests/stress_perf/SPEC.md
       # (Grid Layout) and the patches in the "Prepare Rust harness" step.
-      RUST_REF: ef02ee6f600e75540653c505b8dbb6821e82c694
+      RUST_REF: 1db473b25b925546ebda3d7e530f4db5fe6dc2ee
     steps:
       # Trusted checkout: the perf scripts from the workflow's own commit (the default
       # branch for /perf). fetch-depth: 0 so the pinned baseline and the PR head can be
@@ -303,16 +303,17 @@ jobs:
             if ($patched -ne $src) {
               Write-Host "Patched main.rs: neutralized bootstrap() for the self-contained run"
             } else {
-              Write-Warning "main.rs: bootstrap() call not found (upstream may have changed) - Rust column may read n/a"
+              # Current upstream no longer calls bootstrap(); older pins did.
+              Write-Host "main.rs: no bootstrap() call to neutralize"
             }
-            # The pinned port builds an 80x60 grid; the C# harnesses' StockDataSource is 70x70
-            # (tests/stress_perf/SPEC.md, Grid Layout). Size it the same so all three columns
-            # mutate and lay out the same 4,900 cells. Its .NET-compatible Random(42) draws
-            # from COLUMNS * ROWS, so the update sequence then matches the C# one too.
+            # The C# harnesses' StockDataSource is 70x70 (tests/stress_perf/SPEC.md, Grid
+            # Layout). Older pins of the port used 80x60, so force the same 4,900 cells: its
+            # .NET-compatible Random(42) draws from COLUMNS * ROWS, so the update sequence then
+            # matches the C# one too. A no-op at the current pin, which is already 70x70.
             $sized = [regex]::Replace($patched, '(?m)^(?<decl>\s*const COLUMNS: usize = )\d+;', '${decl}70;')
             $sized = [regex]::Replace($sized, '(?m)^(?<decl>\s*const ROWS: usize = )\d+;', '${decl}70;')
             if ($sized -match '(?m)^\s*const COLUMNS: usize = 70;' -and $sized -match '(?m)^\s*const ROWS: usize = 70;') {
-              Write-Host "Patched main.rs: grid sized to 70x70 to match StockDataSource"
+              Write-Host "main.rs: grid is 70x70, matching StockDataSource"
             } else {
               Write-Warning "main.rs: COLUMNS/ROWS consts not found (upstream may have changed) - Rust column may not match the C# grid"
             }

@@ -8,19 +8,26 @@ measuring FPS and memory under identical workloads.
 ## Grid Layout
 
 - **70 columns x 70 rows = 4,900 cells** (`StockDataSource.Columns` / `Rows`)
-- Each cell displays: `SYMBOL $PRICE` (e.g. `AAB $142.37`)
+- Each cell displays: `SYMBOL PRICE` (e.g. `AAB 142.37`)
 - Cell foreground color: **green** if price went up, **red** if it went down
 - Fixed cell size: 64 x 18 px tracks, FontSize 8, padding 2,1,2,1, no text trimming
-- The window holds a vertical stack: the controls row, then a ScrollViewer
-  (horizontal scrolling disabled, vertical auto) over the cell Grid
+- The window is a normal (not full-screen) window with a 1600 x 900 DIP client area
+  (`StressPerf.Shared.PerfWindow`), so the visible cell count is the same for every
+  harness
+- The root is a `Grid` with an Auto row (the controls) and a star row holding a
+  `ScrollViewer` at WinUI's defaults (horizontal disabled, vertical visible) over the
+  cell Grid
 - Each tick writes `Text` on the changed cells, and `Foreground` only when a cell's
   up/down direction flips
 
 `StressPerf.Direct`, `StressPerf.Reactor`, `StressPerf.ReactorOptimized` and the
 Rust port (`windows-rs` `reactor_perf` at the `RUST_REF` pinned in
 `.github/workflows/perf-compare.yml`) build this tree, so the `/perf`
-cross-framework table compares equivalent work. The pinned port is 80x60 upstream;
-CI sizes it to 70x70 before building (see `tests/stress_perf/ci/README.md`).
+cross-framework table compares equivalent work. The controls row differs a little:
+the Rust port shows three text labels, the C# harnesses keep their interactive
+Start/Stop button, percent slider and three status labels. CI forces the port's grid
+to 70x70 before building, a no-op at the current pin (see
+`tests/stress_perf/ci/README.md`).
 `StressPerf.Bound`, `StressPerf.Wpf` and `StressPerf.XBind` predate this layout
 and are not part of that table.
 

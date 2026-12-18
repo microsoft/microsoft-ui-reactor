@@ -382,11 +382,12 @@ from different runners. Within a section, the tables plus footnotes are:
   It is best-effort: if the Rust build, staging, or run fails the column reads `n/a`
   and the PR-vs-`main` comparison is unaffected. The WinUI3 column is the local
   `StressPerf.Direct` build.
-  A third patch is about the workload, not the runtime: the pinned port builds an
-  80x60 grid, so CI sets its `COLUMNS`/`ROWS` to the 70x70 of `StockDataSource`.
-  With that, all three columns build the same tree and do the same work per tick
-  (see [SPEC.md, Grid Layout](../SPEC.md#grid-layout)). Pass a checkout patched the
-  same way to `-RustRepo` when you compare locally.
+  The current pin no longer calls `bootstrap()`, so that patch is a logged no-op
+  there. CI also forces the port's `COLUMNS`/`ROWS` to the 70x70 of `StockDataSource`
+  (older pins were 80x60; the current one already matches), so all three columns
+  build the same tree and do the same work per tick (see
+  [SPEC.md, Grid Layout](../SPEC.md#grid-layout)). Pass a checkout prepared the same
+  way to `-RustRepo` when you compare locally.
 
 ## Variance: trust the delta, not the absolutes
 
