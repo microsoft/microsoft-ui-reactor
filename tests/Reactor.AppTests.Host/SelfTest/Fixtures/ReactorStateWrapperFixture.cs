@@ -92,7 +92,7 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
             reconciler.Reconcile(closed, closed with { IsOpen = true }, anchor, static () => { });
             var probe = DisposeAndMark("Dialog", reconciler, (FrameworkElement)dialog!.Content);
             H.Check("StateWrapper_DialogRetired", dialog.Content is null);
-            await CheckDisposedAsync("Dialog", probe);
+            await CheckCollectedAsync("Dialog", probe);
         }
         finally
         {
@@ -118,7 +118,7 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         }
     }
 
-    private async Task CheckDisposedAsync(string name, Probe probe)
+    private async Task CheckCollectedAsync(string name, Probe probe)
     {
         try
         {
@@ -130,15 +130,139 @@ internal sealed class ReactorStateWrapperFixture(Harness h) : SelfTestFixtureBas
         finally { probe.Wrapper.Free(); }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Probe FailMount(Reconciler reconciler, bool sibling)
+    {
+        var failure = new InvalidOperationException("failed mount");
+        Probe probe = default;
+        var child = TextBlock("completed").WithKey("child").OnMount(fe =>
+            probe = new(GCHandle.Alloc(fe, GCHandleType.Weak), Reconciler.GetOrCreateReactorState(fe), reconciler));
+        void Fail(FrameworkElement _)
+        {
+            H.Check("StateWrapper_FailureAfterChild_" + sibling, probe.State.Wrapper is not null);
+            throw failure;
+        }
+
+        try
+        {
+            if (sibling)
+                reconciler.Reconcile(null, VStack(child, TextBlock("throw").WithKey("other").OnMount(Fail)), null, static () => { });
+            else
+                reconciler.Mount(VStack(child).OnMount(Fail), static () => { });
+            throw new InvalidOperationException("Mount did not propagate the failure");
+        }
+        catch (InvalidOperationException ex) when (ReferenceEquals(ex, failure))
+        {
+            H.Check("StateWrapper_FailedMountReleased_" + sibling, probe.State.Wrapper is null);
+            return probe;
+        }
+    }
+
+    private sealed class Row : Component<int>
+    {
+        public override Element Render() => TextBlock($"row {Props}");
+    }
+
+    // Split the same two calls as ElementFactory.RefreshRealizedItems to observe
+    // the temporary Border; adding an OnMount to the row would disable adoption.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Probe AdoptRow(Reconciler reconciler, WinUI.Border realized, Element previous)
+    {
+        var next = Component<Row, int>(1).WithKey("a:1");
+        var replacement = (WinUI.Border)reconciler.Reconcile(previous, next, realized, static () => { })!;
+        var discarded = Reconciler.GetOrCreateReactorState(replacement);
+        H.Check("StateWrapper_RowReplacementRetained",
+            !ReferenceEquals(realized, replacement) && ReferenceEquals(discarded.Wrapper, replacement));
+        H.Check("StateWrapper_RowAdopted", reconciler.TryAdoptRealizedReplacement(realized, replacement));
+        Reconciler.SetElementTagIfNeeded(realized, next);
+        H.Check("StateWrapper_RowTransferred", discarded.Wrapper is null && replacement.Child is null
+            && realized.Child is WinUI.TextBlock { Text: "row 1" }
+            && ReferenceEquals(Reconciler.GetOrCreateReactorState(realized).Wrapper, realized));
+        return new(GCHandle.Alloc(replacement, GCHandleType.Weak), discarded, reconciler);
+    }
+
+    private async Task CheckAdoptionAsync()
+    {
+        using var host = H.CreateHost();
+        var previous = Component<Row, int>(0).WithKey("a:0");
+        host.Mount(_ => LazyVStack(new[] { "a" }, static id => id, (_, _) => previous).Height(200));
+        try
+        {
+            await Harness.WaitFor(() => H.FindControl<WinUI.ItemsRepeater>(_ => true)?.TryGetElement(0) is WinUI.Border);
+            var repeater = H.FindControl<WinUI.ItemsRepeater>(_ => true)!;
+            var realized = (WinUI.Border)repeater.TryGetElement(0);
+            await CheckCollectedAsync("DiscardedRow", AdoptRow(host.Reconciler, realized, previous));
+            H.Check("StateWrapper_RowStillRealized", ReferenceEquals(repeater.TryGetElement(0), realized));
+        }
+        finally { H.SetContent(null); }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Probe CaptureLeaf(IDisposable owner)
+    {
+        var leaf = H.FindControl<WinUI.TextBlock>(t => t.Text == "healthy 0")!;
+        var state = Reconciler.GetOrCreateReactorState(leaf);
+        H.Check("StateWrapper_PreErrorRetained", ReferenceEquals(state.Wrapper, leaf));
+        return new(GCHandle.Alloc(leaf, GCHandleType.Weak), state, owner);
+    }
+
+    private async Task CheckFallbackAsync(bool embedded)
+    {
+        using var host = embedded ? null : H.CreateHost();
+        using var control = embedded ? new ReactorHostControl() : null;
+        Action<int>? change = null;
+        int errors = 0;
+        Element Render(RenderContext ctx)
+        {
+            var (phase, set) = ctx.UseState(0);
+            change = set;
+            if (phase == 1) throw new InvalidOperationException("root failure");
+            return VStack(TextBlock($"healthy {phase}").WithKey("leaf"));
+        }
+        RenderErrorHandler builtIn = _ => { errors++; return null; };
+        if (control is not null)
+        {
+            control.RenderErrorHandler = builtIn;
+            H.SetContent(control);
+            control.Mount(Render);
+        }
+        else
+        {
+            host!.RenderErrorHandler = builtIn;
+            host.Mount(Render);
+        }
+        try
+        {
+            await Harness.Render();
+            var probe = CaptureLeaf((IDisposable?)control ?? host!);
+            change!(1);
+            await Harness.Render();
+            H.Check("StateWrapper_DefaultFallback_" + embedded,
+                errors == 1 && H.FindText("healthy 0") is null && probe.State.Wrapper is null);
+            change(2);
+            await Harness.Render();
+            H.Check("StateWrapper_Recovery_" + embedded, H.FindText("healthy 2") is not null);
+            await CheckCollectedAsync(embedded ? "HostControlFallback" : "HostFallback", probe);
+        }
+        finally { H.SetContent(null); }
+    }
+
     public override async Task RunAsync()
     {
-        await CheckDisposedAsync("Host", DisposeHost());
-        await CheckDisposedAsync("Direct", DisposeStandalone("Direct",
+        using var retry = new Reconciler();
+        await CheckCollectedAsync("ThrowingParent", FailMount(retry, sibling: false));
+        await CheckCollectedAsync("ThrowingSibling", FailMount(retry, sibling: true));
+        await CheckAdoptionAsync();
+        await CheckFallbackAsync(embedded: false);
+        await CheckFallbackAsync(embedded: true);
+
+        await CheckCollectedAsync("Host", DisposeHost());
+        await CheckCollectedAsync("Direct", DisposeStandalone("Direct",
             TextBlock("leaf").WithKey("leaf"), static root => (FrameworkElement)root));
-        await CheckDisposedAsync("PaneHeader", DisposeStandalone("PaneHeader",
+        await CheckCollectedAsync("PaneHeader", DisposeStandalone("PaneHeader",
             NavigationView([NavItem("Home")]) with { PaneHeader = TextBlock("header").WithKey("header") },
             static root => (FrameworkElement)((WinUI.NavigationView)root).PaneHeader));
-        await CheckDisposedAsync("Flyout", DisposeStandalone("Flyout",
+        await CheckCollectedAsync("Flyout", DisposeStandalone("Flyout",
             Flyout(Button("target"), TextBlock("body").WithKey("body")),
             static root => (FrameworkElement)((WinUI.Flyout)((WinUI.Button)root).Flyout).Content));
         await CheckDialogAsync();

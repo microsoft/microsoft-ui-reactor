@@ -155,9 +155,10 @@ Rule of thumb: start with a unit test. Drop to selftest only when you need a liv
 For native control-identity checks, compare the control's attached `ReactorState`
 (`Reconciler.GetOrCreateReactorState`), not `RuntimeHelpers.GetHashCode` of a
 C#/WinRT wrapper. The reconciler caches wrappers for mounted controls carrying
-`ReactorState` until unmount, detach, pool return or disposal. Removing a control
+`ReactorState` until unmount, detach, pool return or disposal. A failed render
+can also discard the cache without unmounting the tree. Removing a control
 directly from a native collection bypasses unmount: even a full GC cannot reclaim
-its cached wrapper while the owning reconciler remains live and undisposed.
+its wrapper while the owning reconciler still caches it.
 A fixture that deliberately exercises a second
 projection must call `Harness.ReleaseWrapperForCollection(control)` before
 `GC.Collect()` and keep the original wrapper out of the collecting method's

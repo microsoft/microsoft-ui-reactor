@@ -305,6 +305,11 @@ public sealed partial class Reconciler
             QueueConnectedAnimationStart(control, element.ConnectedAnimationKey);
 
         }
+        catch
+        {
+            AbandonWrappers();
+            throw;
+        }
         finally
         {
             _reconcilingElement = prevReconcilingElement;

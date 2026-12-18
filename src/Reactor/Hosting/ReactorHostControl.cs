@@ -1472,6 +1472,8 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
 
     private void ShowErrorFallback(Exception ex, RenderErrorSource source, string? componentName = null)
     {
+        // The built-in panel replaces the previous tree without unmounting it.
+        _reconciler.AbandonWrappers();
         // The render that failed never reaches Reconcile, so its validation claims have
         // no consumer. Withdraw them here rather than waiting for a next render that may
         // never come (issue #1262).

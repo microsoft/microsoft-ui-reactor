@@ -912,6 +912,11 @@ public sealed partial class Reconciler : IDisposable
             }
         }
         }
+        catch
+        {
+            AbandonWrappers();
+            throw;
+        }
         finally
         {
             ReferenceDirtySet.EndCommitAndFlush();
@@ -1172,6 +1177,15 @@ public sealed partial class Reconciler : IDisposable
         // inside ReconcileImperative; overwrite defensively regardless.
         _componentNodes.Remove(replacement);
         _componentNodes[realized] = freshNode;
+        // The fresh Border is discarded. Its key may have introduced the first
+        // tag on a formerly untagged row; keep the projection on the live Border.
+        if (TryGetReactorState(replacementWrapper, out var discarded))
+        {
+            discarded.ReleaseWrapper();
+            GetOrCreateReactorState(realizedWrapper).RetainWrapper(this, realizedWrapper);
+        }
+        else
+            RetainWrapper(realizedWrapper);
         // Registry bookkeeping: while ComponentRendered is enabled the id moves onto the
         // realized wrapper. If the listener was disabled (possibly by the fresh mount's own
         // event callback), drop the mapping the mount gave the soon-discarded replacement

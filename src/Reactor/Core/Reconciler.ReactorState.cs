@@ -58,6 +58,17 @@ public sealed partial class Reconciler
     private Dictionary<ReactorState, FrameworkElement>? _wrappers = new(ReferenceEqualityComparer.Instance);
     private WeakReference<Reconciler>? _wrapperOwner;
 
+    // A failed pass can leave a partially mounted tree with no root to unmount.
+    // Invalidate the shared handle so surviving controls can rejoin the new cache
+    // on update and old tags cannot remove entries from it. Never revive disposal.
+    internal void AbandonWrappers()
+    {
+        if (_wrappers is not { Count: > 0 }) return;
+        _wrapperOwner?.SetTarget(null!);
+        _wrapperOwner = null;
+        _wrappers = new(ReferenceEqualityComparer.Instance);
+    }
+
     private void RetainWrapper(UIElement? control)
     {
         if (_wrappers is not null && control is FrameworkElement fe && TryGetReactorState(fe, out var state))
