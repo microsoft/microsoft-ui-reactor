@@ -1859,6 +1859,7 @@ internal sealed class TransformCompositionOwnershipFixture(Harness h) : SelfTest
         H.Check(name + "_TaintMarkerBeforeCollection", ElementPool.IsVisualTaken(target));
         var wrappers = new ConditionalWeakTable<FrameworkElement, object>();
         wrappers.Add(target, new object());
+        Harness.ReleaseWrapperForCollection(target);
         return (wrappers, (Reconciler.ReactorState)target.GetValue(Reconciler.ReactorAttached.StateProperty));
     }
 }

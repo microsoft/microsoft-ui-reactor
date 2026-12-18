@@ -34,6 +34,15 @@ internal sealed class Harness
     public int Failures => _failures;
     public void RecordFailure() => _failures++;
 
+    // Some fixtures deliberately exercise a *second* projection over the same
+    // native control. Remove only the performance cache before forcing GC; leave
+    // the native state, event subscriptions and the fresh-wrapper oracle intact.
+    internal static void ReleaseWrapperForCollection(FrameworkElement control)
+    {
+        if (Core.Reconciler.TryGetReactorState(control, out var state))
+            state.Wrapper = null;
+    }
+
     /// <summary>
     /// Assertions attempted, passing or failing. Snapshotted around each fixture by
     /// <see cref="SelfTestRunner"/> so a fixture that emitted <i>only</i> skips can be told apart
