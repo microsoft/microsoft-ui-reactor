@@ -210,6 +210,7 @@
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/ControlRegistry</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/DescriptorHandler</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/ElementPool</loc></url>
+  <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/ElementSlotOptions</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/IDecoratorElementHandler</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/IElementHandler</loc></url>
   <url><loc>https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/PoolPolicy</loc></url>

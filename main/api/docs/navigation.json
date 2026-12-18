@@ -2415,6 +2415,12 @@
             },
             {
               "kind": "page",
+              "label": "ElementSlotOptions",
+              "pageId": "filesystem:reference/18-extensibility/ElementSlotOptions.md",
+              "route": "/reference/extensibility/ElementSlotOptions"
+            },
+            {
+              "kind": "page",
               "label": "IDecoratorElementHandler",
               "pageId": "filesystem:reference/18-extensibility/IDecoratorElementHandler.md",
               "route": "/reference/extensibility/IDecoratorElementHandler"

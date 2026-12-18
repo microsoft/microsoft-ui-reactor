@@ -3302,9 +3302,12 @@ to `null` restores that text. Updating the content preserves compatible
 child controls and their component state. Replacing or removing the subtree
 runs its cleanup.
 
-Content assigned through `.Set(c => c.Content = nativeElement)` remains available
-when no Reactor `ContentElement` is declared, including when switching from an
-Element subtree to native content. For composed content, set an explicit
+Content assigned through `.Set(c => c.Content = nativeElement)` wins over both the
+text and a declared `ContentElement`, because setters run after the content slot.
+A declared element it hides stays mounted, keeps receiving updates, and is torn down
+once when the control goes away. The default automation name still comes from the
+declared element or text, so set `.AutomationName(...)` when a setter shows something
+else. Switching from an Element subtree to native content works too. For composed content, set an explicit
 `.AutomationName(...)` when it has no directly readable text caption; hidden fallback
 text is not used as the accessible name. An explicit `.AutomationName(...)` is
 preserved when switching content, even if it matches the previous visible caption.
@@ -33476,7 +33479,9 @@ public TControl Mount(MountContext ctx, TElement el)
     // only for elements that carry callbacks, a key, extensions, or reference modifiers.
     // Without this, OnUnmount would fire for some elements of a type and silently not for
     // others — the callback-free ones — which is not a contract an author can reason about.
-    if (_descriptor.OnUnmount is not null || _hasPropUnmount)
+    // An entry that tags the control itself when it has teardown to do (ElementSlot on a
+    // built-in control) doesn't force it.
+    if (_forcesTag)
         Reconciler.GetOrCreateReactorState(ctrl);
 
     // §14 Phase 3-final: when the descriptor declares an ItemsHost,
@@ -33510,7 +33515,7 @@ public TControl Mount(MountContext ctx, TElement el)
 
     var getSetters = _descriptor.GetSetters;
     if (getSetters is not null)
-        ctx.ApplySetters(getSetters(el), ctrl);
+        ApplySetters(getSetters(el), ctrl, el);
     return ctrl;
 }
 ```
@@ -33928,14 +33933,27 @@ hatches a hand-coded handler would otherwise need:
 | `.Imperative(mount, update)` | Property-level escape hatch — the lambdas receive `(control, element)` and `(control, oldEl, newEl)` so an entry can express a diff the standard builders cannot. |
 | `.ImperativeBridged(mount, update)` | Same shape with `MountContext` / `UpdateContext` available, for bindings without owned child lifetime. |
 | `.ImperativeBridged(mount, update, unmount)` | Adds property-owned teardown with an `UnmountContext`; unmount a secondary Element slot while parented, then detach it. Runs before descriptor `OnUnmount` and roots per-control ReactorState. The two-callback overload remains available for bindings without owned child lifetime. |
+| `.ElementSlot(options)` | An owned element slot: a control property that shows a child element, optionally falling back to a string (`ElementSlotOptions`: `GetChild`, `GetIcon` for an icon slot, `GetText`, `GetProperty`, `Read`, `Write`). Reactor mounts, reconciles and tears the child down. `[WrapElementSlot]`, inferred slots and the button family's `Content` all use it. |
 
 Property-owned `unmount` callbacks run before the descriptor's `OnUnmount`,
 independently of that callback. Unmount an owned slot with
-`ctx.Reconciler.UnmountChild(child)` while it is still parented, then detach it. Generated
-`[WrapElementSlot]` bindings do this automatically on terminal unmount;
-they leave constructor-owned defaults alone when no Element slot was
-declared, and a slot on a dependency property restores the local value it
-found when it releases the property. Do not also unmount the same slot in the descriptor callback.
+`ctx.Reconciler.UnmountChild(child)` while it is still parented, then detach it.
+Do not also unmount the same slot in the descriptor callback.
+
+`.ElementSlot` does all of that for you, with the same rules everywhere:
+
+- A declared element wins over the text. The slot runs with the other
+  entries, before `.Set(...)` setters, so a setter that writes the same
+  property wins over both, and the slot's own child stays mounted.
+- The slot only releases values it wrote. A value someone else put in the
+  property is left alone, and the slot's own child is still torn down.
+- A slot on a dependency property gives back the local value it found
+  before its first write (a constructor default, a setter value, a binding)
+  when it lets go, or clears the property so a style value shows. An
+  undeclared slot leaves the control's own default untouched.
+
+The options only say where the slot's values are, so code generated against
+one Reactor version keeps working, and picks up fixes, on a newer one.
 
 The entries iterate as a flat list, in declaration order. The
 descriptor's children strategy runs first when it is an items binder
@@ -35653,13 +35671,17 @@ non-notifying list becomes an observable collection at mount. Generated
 wrappers provide this automatically. Element items reconcile incrementally
 and preserve keyed control identity; see
 [Dynamic flat items](/microsoft-ui-reactor/main/how-it-works/control-reconciler-protocol#dynamic-flat-items).
-Secondary Element slots can own their teardown through
-`.ImperativeBridged(mount, update, unmount)`; `[WrapElementSlot]` generates
-that binding automatically. Unmount the owned child while it is still
-parented, then detach it. Property teardown runs before the descriptor's
-own `OnUnmount`; an undeclared generated slot leaves the control's
-constructor default untouched, and a slot on a dependency property puts
-back the local value it found (such as a constructor default) when it releases.
+A secondary Element slot, or a `Content` that takes either a string or an
+element, is an `.ElementSlot(options)` entry; `[WrapElementSlot]` and
+inferred slots generate it. Reactor owns the child's lifetime: it mounts and
+reconciles it, tears it down on removal or unmount, and releases only values
+the slot wrote. Setters run after it, so a `.Set(...)` that writes the same
+property wins. An undeclared slot leaves the control's constructor default
+untouched, and a slot on a dependency property puts back the local value it
+found (such as a constructor default) when it releases. For any other
+secondary binding that owns a child, use
+`.ImperativeBridged(mount, update, unmount)` and unmount the child while it
+is still parented, then detach it.
 
 The standard strategies cover everything in the built-in catalog. The
 `Imperative<TElement, TControl>` escape hatch exists for the case
@@ -69398,6 +69420,7 @@ Use these types to add your own controls to Reactor or to change how built-in co
 | [`ControlRegistry`](/microsoft-ui-reactor/main/reference/extensibility/ControlRegistry) | Spec 048 §8 — the global, lazy, lock-free control registry that backs the factory-as-registration pattern. |
 | [`DescriptorHandler<TElement, TControl>`](/microsoft-ui-reactor/main/reference/extensibility/DescriptorHandler) | Spec 047 §6 / §14 Phase 2 (Q1 spike) — interpreter that drives a `ControlDescriptor<TElement, TControl>` against the v1 protocol surface. |
 | [`ElementPool`](/microsoft-ui-reactor/main/reference/extensibility/ElementPool) | Per-CLR-type pool (cap 32 per lane) that recycles unmounted WinUI FrameworkElement instances. |
+| [`ElementSlotOptions<TElement, TControl>`](/microsoft-ui-reactor/main/reference/extensibility/ElementSlotOptions) | Describes an owned element slot for `ControlDescriptor.ElementSlot`: a control property that shows a Reactor child element, optionally falling back to a string. |
 | [`IDecoratorElementHandler<TElement>`](/microsoft-ui-reactor/main/reference/extensibility/IDecoratorElementHandler) | Spec 047 §14 Phase 3 completion — decorator-style V1 handler contract for elements whose returned `UIElement` identity may change on update or whose unmount disposition diverges from the standard pool-return. |
 | [`IElementHandler<TElement, TControl>`](/microsoft-ui-reactor/main/reference/extensibility/IElementHandler) | Spec 047 §4 / §14 Phase 1 (1.6) — author-facing handler contract for porting a control onto the v1 protocol. |
 | [`PoolPolicy<TControl>`](/microsoft-ui-reactor/main/reference/extensibility/PoolPolicy) | Spec 047 §13 Q18 / §14 Phase 1 (1.5) — author-facing pool policy. |
@@ -70254,6 +70277,32 @@ public ControlDescriptor<TElement, TControl> Controlled<TValue, TArgs>(Func<TEle
 | `readBack` | `Func<TControl, TValue>` |  |  |
 | `comparer` | `IEqualityComparer<TValue>?` | `null` |  |
 
+### `ElementSlot` [#elementslot]
+
+Adds an owned element slot: a control property that shows a Reactor child element, optionally falling back to a string when no element is declared. The slot mounts, reconciles and tears down its child, and releases only values it wrote. See [`ElementSlotOptions<TElement, TControl>`](/microsoft-ui-reactor/main/reference/extensibility/ElementSlotOptions) for the rules.
+
+```csharp
+descriptor.ElementSlot(new ElementSlotOptions<MyElement, MyControl>
+{
+    GetChild    = static e => e.HeaderContent,
+    GetText     = static e => e.Header,
+    GetProperty = static () => MyControl.HeaderProperty,
+    Write       = static (c, v) => c.Header = v,
+});
+```
+
+The `[WrapElementSlot]` generator emits this call. A control only pays for what its slot uses: an attached property holding the slot's own child, and another holding the value to give back, each written only when there is one. Declare [`ControlDescriptor.Factory`](#factory) or [`ControlDescriptor.PoolPolicy`](#poolpolicy) before calling this (both are init-only, so an object initializer always does).
+
+```csharp
+public ControlDescriptor<TElement, TControl> ElementSlot(ElementSlotOptions<TElement, TControl> options)
+```
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [`ElementSlotOptions<TElement, TControl>`](/microsoft-ui-reactor/main/reference/extensibility/ElementSlotOptions) |  |
+
 ### `HandCodedControlled` [#handcodedcontrolled]
 
 §14 Phase 3 (3.0.1) — escape-hatch builder for controlled (two-way) props on a control that needs a hand-authored trampoline against a user-supplied per-control event payload (`TPayload`). Required for multi-event controls (e.g. `TextBox.Text` alongside `SelectionChanged`) where the single-event fast-path `DescriptorControlledPayload` would collide if two controlled entries shared the same closed generic.
@@ -70348,7 +70397,7 @@ public ControlDescriptor<TElement, TControl> Imperative(Action<TControl, TElemen
 
 §14 Phase 3 finish — Engine (2). Bridged variant of [`ControlDescriptor.Imperative`](#imperative) — the lambdas receive the [`MountContext`](/microsoft-ui-reactor/main/reference/extensibility/lifecycle-contexts#mountcontext) / [`UpdateContext`](/microsoft-ui-reactor/main/reference/extensibility/lifecycle-contexts#updatecontext) so they can call engine-internal helpers for bindings without owned child lifetime.
 
-For an owned secondary Element slot, use [`ControlDescriptor.ImperativeBridged`](#imperativebridgedactionmountcontext-tcontrol-telement-actionupdatecontext-tcontrol-telement-telement-actionunmountcontext-tcontrol) so the mounted child also receives terminal teardown. This overload is for bindings that do not own child lifetime.
+For a control property that shows an owned child element (optionally falling back to a string), use [`ControlDescriptor.ElementSlot`](#elementslot). For other bindings that own a child, use [`ControlDescriptor.ImperativeBridged`](#imperativebridgedactionmountcontext-tcontrol-telement-actionupdatecontext-tcontrol-telement-telement-actionunmountcontext-tcontrol) so the mounted child also receives terminal teardown. This overload is for bindings that do not own child lifetime.
 
 Same no-fast-path warning as [`ControlDescriptor.Imperative`](#imperative) — the Update lambda runs on every render. Reach for the standard shapes when they fit.
 
@@ -70365,7 +70414,7 @@ public ControlDescriptor<TElement, TControl> ImperativeBridged(Action<MountConte
 
 #### `ImperativeBridged(Action<MountContext, TControl, TElement>, Action<UpdateContext, TControl, TElement, TElement>, Action<UnmountContext, TControl>)` [#imperativebridgedactionmountcontext-tcontrol-telement-actionupdatecontext-tcontrol-telement-telement-actionunmountcontext-tcontrol]
 
-Engine-bridged entry with terminal teardown, for owned secondary Element slots. Unmount the child while it is still parented, then detach it. The callback runs before, and independently of, the descriptor's [`ControlDescriptor.OnUnmount`](#onunmount) hook. Declaring this callback roots a ReactorState per control, including keyless controls without element callbacks. For example, Expander.HeaderContent owns a secondary Element child while the primary children strategy owns Content. Pair it with OneWayConditional for a string Header fallback when the Element slot is null.
+Engine-bridged entry with terminal teardown, for bindings that own a child element. A plain text-or-element slot is simpler as [`ControlDescriptor.ElementSlot`](#elementslot), which owns its child's lifetime for you. Unmount the child while it is still parented, then detach it. The callback runs before, and independently of, the descriptor's [`ControlDescriptor.OnUnmount`](#onunmount) hook. Declaring this callback roots a ReactorState per control, including keyless controls without element callbacks. For example, Expander.HeaderContent owns a secondary Element child while the primary children strategy owns Content. Pair it with OneWayConditional for a string Header fallback when the Element slot is null.
 
 ```csharp
 public ControlDescriptor<TElement, TControl> ImperativeBridged(Action<MountContext, TControl, TElement> mount, Action<UpdateContext, TControl, TElement, TElement> update, Action<UnmountContext, TControl> unmount)
@@ -70940,6 +70989,91 @@ public FrameworkElement? TryRent(Type type)
 | Name | Type | Description |
 | --- | --- | --- |
 | `type` | `Type` |  |
+
+---
+
+# ElementSlotOptions<TElement, TControl>
+Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/ElementSlotOptions
+
+Describes an owned element slot for [`ControlDescriptor.ElementSlot`](/microsoft-ui-reactor/main/reference/extensibility/ControlDescriptor#elementslot): a control property that shows a Reactor child element, optionally falling back to a string.
+
+```csharp
+public sealed class ElementSlotOptions<TElement, TControl> where TElement : Element where TControl : FrameworkElement
+```
+
+Namespace: `Microsoft.UI.Reactor.Core.V1Protocol.Descriptor`.
+
+**Learn more:** [Extending Reactor with Native Controls](/microsoft-ui-reactor/main/how-it-works/extending-reactor-controls), [The Control Reconciler Protocol](/microsoft-ui-reactor/main/how-it-works/control-reconciler-protocol)
+
+## Remarks [#remarks]
+
+The options only say where the slot's values are. Reactor owns how the slot is reconciled, so generated code that built a slot against an older Reactor keeps working, and picks up fixes, when the app moves to a newer one.
+
+Set [`ElementSlotOptions.GetChild`](#getchild) and [`ElementSlotOptions.Write`](#write), and either [`ElementSlotOptions.GetProperty`](#getproperty) or [`ElementSlotOptions.Read`](#read). An icon slot also sets [`ElementSlotOptions.GetIcon`](#geticon).
+
+The rules every slot follows:
+
+- A declared element wins over the text. The slot runs with the descriptor's properties, before `.Set(...)` setters, so a setter that writes the same property wins over both.
+- The slot only releases values it wrote. A value someone else put in the property is left alone, and the slot's own child is still torn down.
+- When a slot backed by a dependency property lets go of it, it puts back the local value the property held before the slot first wrote it (a constructor default, a setter value or a binding), or clears the property when there was none so a style value shows again.
+
+## Constructors [#constructors]
+
+### `ElementSlotOptions` [#elementslotoptions]
+
+```csharp
+public ElementSlotOptions()
+```
+
+## Properties [#properties]
+
+### `GetChild` [#getchild]
+
+The element the slot shows, or `null` when it shows none.
+
+```csharp
+public Func<TElement, Element?>? GetChild  // get, init
+```
+
+### `GetIcon` [#geticon]
+
+For an icon slot, the icon data [`ElementSlotOptions.GetChild`](#getchild) builds the element from (`Factories.Icon(data)`). Equal data keeps the mounted icon without building or reconciling an element.
+
+```csharp
+public Func<TElement, IconData?>? GetIcon  // get, init
+```
+
+### `GetProperty` [#getproperty]
+
+The dependency property behind the control property, if there is one. It is read on the UI thread when the slot first mounts. With it, the slot reads the property's local value and gives back what it found; without it, the slot releases by writing `null`.
+
+```csharp
+public Func<DependencyProperty>? GetProperty  // get, init
+```
+
+### `GetText` [#gettext]
+
+The string written while the slot shows no element, or `null` for none.
+
+```csharp
+public Func<TElement, string?>? GetText  // get, init
+```
+
+### `Read` [#read]
+
+Reads the control property. Needed when [`ElementSlotOptions.GetProperty`](#getproperty) is not set; with it, set this only when the typed getter cannot throw (it is cheaper than reading the dependency property).
+
+```csharp
+public Func<TControl, object?>? Read  // get, init
+```
+
+### `Write` [#write]
+
+Writes the control property: a mounted child, the text, or `null`.
+
+```csharp
+public Action<TControl, object?>? Write  // get, init
+```
 
 ---
 

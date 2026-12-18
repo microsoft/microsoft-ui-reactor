@@ -626,13 +626,17 @@ non-notifying list becomes an observable collection at mount. Generated
 wrappers provide this automatically. Element items reconcile incrementally
 and preserve keyed control identity; see
 <a href="/microsoft-ui-reactor/main/how-it-works/control-reconciler-protocol#dynamic-flat-items">Dynamic flat items</a>.
-Secondary Element slots can own their teardown through
-<code>.ImperativeBridged(mount, update, unmount)</code>; <code>[WrapElementSlot]</code> generates
-that binding automatically. Unmount the owned child while it is still
-parented, then detach it. Property teardown runs before the descriptor’s
-own <code>OnUnmount</code>; an undeclared generated slot leaves the control’s
-constructor default untouched, and a slot on a dependency property puts
-back the local value it found (such as a constructor default) when it releases.</p>
+A secondary Element slot, or a <code>Content</code> that takes either a string or an
+element, is an <code>.ElementSlot(options)</code> entry; <code>[WrapElementSlot]</code> and
+inferred slots generate it. Reactor owns the child’s lifetime: it mounts and
+reconciles it, tears it down on removal or unmount, and releases only values
+the slot wrote. Setters run after it, so a <code>.Set(...)</code> that writes the same
+property wins. An undeclared slot leaves the control’s constructor default
+untouched, and a slot on a dependency property puts back the local value it
+found (such as a constructor default) when it releases. For any other
+secondary binding that owns a child, use
+<code>.ImperativeBridged(mount, update, unmount)</code> and unmount the child while it
+is still parented, then detach it.</p>
 <p>The standard strategies cover everything in the built-in catalog. The
 <code>Imperative&lt;TElement, TControl&gt;</code> escape hatch exists for the case
 where none of them fit — for example, a control whose children live

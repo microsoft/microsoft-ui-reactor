@@ -369,7 +369,9 @@ cannot happen:</p>
 <span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    // only for elements that carry callbacks, a key, extensions, or reference modifiers.</span></span>
 <span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    // Without this, OnUnmount would fire for some elements of a type and silently not for</span></span>
 <span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    // others — the callback-free ones — which is not a contract an author can reason about.</span></span>
-<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (_descriptor.OnUnmount </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">is</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> not</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> null</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> ||</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> _hasPropUnmount)</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    // An entry that tags the control itself when it has teardown to do (ElementSlot on a</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    // built-in control) doesn't force it.</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (_forcesTag)</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        Reconciler.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">GetOrCreateReactorState</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(ctrl);</span></span>
 <span class="line"></span>
 <span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    // §14 Phase 3-final: when the descriptor declares an ItemsHost,</span></span>
@@ -403,7 +405,7 @@ cannot happen:</p>
 <span class="line"></span>
 <span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    var</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> getSetters</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> _descriptor.GetSetters;</span></span>
 <span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (getSetters </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">is</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> not</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> null</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span>
-<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        ctx.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ApplySetters</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">getSetters</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(el), ctrl);</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">        ApplySetters</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">getSetters</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(el), ctrl, el);</span></span>
 <span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    return</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ctrl;</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
 <p>The first loop runs the bare initial writes for every entry. The
@@ -895,15 +897,30 @@ hatches a hand-coded handler would otherwise need:</p>
 <td><code>.ImperativeBridged(mount, update, unmount)</code></td>
 <td>Adds property-owned teardown with an <code>UnmountContext</code>; unmount a secondary Element slot while parented, then detach it. Runs before descriptor <code>OnUnmount</code> and roots per-control ReactorState. The two-callback overload remains available for bindings without owned child lifetime.</td>
 </tr>
+<tr>
+<td><code>.ElementSlot(options)</code></td>
+<td>An owned element slot: a control property that shows a child element, optionally falling back to a string (<code>ElementSlotOptions</code>: <code>GetChild</code>, <code>GetIcon</code> for an icon slot, <code>GetText</code>, <code>GetProperty</code>, <code>Read</code>, <code>Write</code>). Reactor mounts, reconciles and tears the child down. <code>[WrapElementSlot]</code>, inferred slots and the button family’s <code>Content</code> all use it.</td>
+</tr>
 </tbody>
 </table></div>
 <p>Property-owned <code>unmount</code> callbacks run before the descriptor’s <code>OnUnmount</code>,
 independently of that callback. Unmount an owned slot with
-<code>ctx.Reconciler.UnmountChild(child)</code> while it is still parented, then detach it. Generated
-<code>[WrapElementSlot]</code> bindings do this automatically on terminal unmount;
-they leave constructor-owned defaults alone when no Element slot was
-declared, and a slot on a dependency property restores the local value it
-found when it releases the property. Do not also unmount the same slot in the descriptor callback.</p>
+<code>ctx.Reconciler.UnmountChild(child)</code> while it is still parented, then detach it.
+Do not also unmount the same slot in the descriptor callback.</p>
+<p><code>.ElementSlot</code> does all of that for you, with the same rules everywhere:</p>
+<ul>
+<li>A declared element wins over the text. The slot runs with the other
+entries, before <code>.Set(...)</code> setters, so a setter that writes the same
+property wins over both, and the slot’s own child stays mounted.</li>
+<li>The slot only releases values it wrote. A value someone else put in the
+property is left alone, and the slot’s own child is still torn down.</li>
+<li>A slot on a dependency property gives back the local value it found
+before its first write (a constructor default, a setter value, a binding)
+when it lets go, or clears the property so a style value shows. An
+undeclared slot leaves the control’s own default untouched.</li>
+</ul>
+<p>The options only say where the slot’s values are, so code generated against
+one Reactor version keeps working, and picks up fixes, on a newer one.</p>
 <p>The entries iterate as a flat list, in declaration order. The
 descriptor’s children strategy runs first when it is an items binder
 (so selection-tracking props see the populated collection at Mount);

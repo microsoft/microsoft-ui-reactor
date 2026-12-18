@@ -1,5 +1,5 @@
 {
-  "count": 447,
+  "count": 448,
   "generator": "blume@2.2.7",
   "pages": [
     {
@@ -2325,6 +2325,16 @@
       "title": "ElementPool",
       "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/ElementPool",
       "description": "Per-CLR-type pool (cap 32 per lane) that recycles unmounted WinUI FrameworkElement instances."
+    },
+    {
+      "contentType": "doc",
+      "json": "https://microsoft.github.io/microsoft-ui-reactor/main/api/docs/pages/reference/extensibility/ElementSlotOptions.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/ElementSlotOptions.md",
+      "route": "/reference/extensibility/ElementSlotOptions",
+      "title": "ElementSlotOptions<TElement, TControl>",
+      "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/extensibility/ElementSlotOptions"
     },
     {
       "contentType": "doc",

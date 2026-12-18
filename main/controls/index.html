@@ -332,9 +332,12 @@ control still owns focus, invocation, and checked-state visuals.</p>
 to <code>null</code> restores that text. Updating the content preserves compatible
 child controls and their component state. Replacing or removing the subtree
 runs its cleanup.</p>
-<p>Content assigned through <code>.Set(c =&gt; c.Content = nativeElement)</code> remains available
-when no Reactor <code>ContentElement</code> is declared, including when switching from an
-Element subtree to native content. For composed content, set an explicit
+<p>Content assigned through <code>.Set(c =&gt; c.Content = nativeElement)</code> wins over both the
+text and a declared <code>ContentElement</code>, because setters run after the content slot.
+A declared element it hides stays mounted, keeps receiving updates, and is torn down
+once when the control goes away. The default automation name still comes from the
+declared element or text, so set <code>.AutomationName(...)</code> when a setter shows something
+else. Switching from an Element subtree to native content works too. For composed content, set an explicit
 <code>.AutomationName(...)</code> when it has no directly readable text caption; hidden fallback
 text is not used as the accessible name. An explicit <code>.AutomationName(...)</code> is
 preserved when switching content, even if it matches the previous visible caption.</p>
