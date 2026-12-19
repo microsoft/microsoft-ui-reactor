@@ -185,7 +185,8 @@ never goes through the CLI (a benchmark host, a repro) can start with
 
 One cost is *not* zero, and the benchmark above cannot see it. `CallSite` lives in
 the shared `ElementExtras` bucket, and as a nullable struct it is stored inline, so
-it makes that bucket 24 bytes wider — 152 B/instance, measured. Any element carrying
+it makes that bucket 24 bytes wider — 80 B/instance on x64, excluding the separate
+animation record shared by elements without animations. Any element carrying
 a behavioral extra (attached properties, theme bindings, animations, resource
 overrides, context values) allocates that bucket anyway and pays the 24 bytes whether
 or not source mapping is on. Elements with no extras, which is the common leaf and

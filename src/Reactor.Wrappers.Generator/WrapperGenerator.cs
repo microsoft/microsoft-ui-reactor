@@ -438,6 +438,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // [WrapPanelChildren(PerChild=..., AfterAll=...)] — attached-property panel:
         // wire the generated Panel children strategy's per-child / two-pass attached hook.
         string? panelPerChild = null, panelAfterAll = null;
+        bool panelReadsAttachedOnly = false;
         var panelChildrenSymbol = compilation.GetTypeByMetadataName("Microsoft.UI.Reactor.Wrappers.WrapPanelChildrenAttribute");
         if (panelChildrenSymbol is not null)
         {
@@ -448,6 +449,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 {
                     if (na.Key == "PerChild" && na.Value.Value is string pc) panelPerChild = pc;
                     else if (na.Key == "AfterAll" && na.Value.Value is string aa) panelAfterAll = aa;
+                    else if (na.Key == "ReadsAttachedOnly" && na.Value.Value is bool rao) panelReadsAttachedOnly = rao;
                 }
             }
         }
@@ -734,7 +736,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             metadataProviderFqn: metadataProvider.TypeName, itemsMayBeNull: itemsMayBeNull,
             controlIsPublic: controlIsPublic,
             metadataSourceFqn: metadataSource.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-            probeControlAssembly: probeControlAssembly, command: command);
+            probeControlAssembly: probeControlAssembly, command: command,
+            panelReadsAttachedOnly: panelReadsAttachedOnly);
         var factory = factoryParameters is null
             ? null
             : new WrapperFactory(
@@ -1832,7 +1835,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         bool controlIsPublic = true,
         string? metadataSourceFqn = null,
         bool probeControlAssembly = false,
-        CommandInfo? command = null)
+        CommandInfo? command = null,
+        bool panelReadsAttachedOnly = false)
     {
         const string Element = "global::Microsoft.UI.Reactor.Core.Element";
         const string IconData = "global::Microsoft.UI.Reactor.Core.IconData";
@@ -2080,6 +2084,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine("            {");
                 if (panelPerChild is not null)
                     sb.AppendLine($"                PerChildAttached = {panelPerChild},");
+                if (panelPerChild is not null && panelReadsAttachedOnly)
+                    sb.AppendLine("                PerChildAttachedReadsAttachedOnly = true,");
                 if (panelAfterAll is not null)
                     sb.AppendLine($"                PerChildAttachedAfterAll = {panelAfterAll},");
                 sb.AppendLine("            },");
