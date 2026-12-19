@@ -235,6 +235,28 @@ function Read-HarnessMetrics {
     return $result
 }
 
+function Get-PerfRustSmokeMissing {
+    <#
+    .SYNOPSIS
+        Names of the report.txt fields the Rust column needs that a run did not produce,
+        empty when the run is usable. Used by `Run-PerfBenchmark.ps1 -RustSmoke`.
+    .DESCRIPTION
+        The Rust port has no --json mode, so its metrics must come from
+        StressPerf.Reactor.report.txt (Source 'report'). The cross-framework table shows
+        renders/sec (Total Renders / Duration, both > 0), Avg Reconcile, Avg Diff and
+        Avg Memory, so each must parse.
+    #>
+    param($Metrics)
+    $fields = 'TotalRenders', 'DurationSeconds', 'AvgReconcileMs', 'AvgDiffMs', 'AvgMemoryMB'
+    if ($null -eq $Metrics -or $Metrics.Source -ne 'report') { return @(@('report.txt') + $fields) }
+    $missing = [System.Collections.Generic.List[string]]::new()
+    foreach ($f in $fields) {
+        $v = $Metrics.$f
+        if ($null -eq $v -or (($f -eq 'TotalRenders' -or $f -eq 'DurationSeconds') -and $v -le 0)) { $missing.Add($f) }
+    }
+    return @($missing)
+}
+
 function Get-PerfMedian {
     param([Parameter(ValueFromPipeline)][AllowNull()][double[]]$Values)
     $v = @($Values | Where-Object { $null -ne $_ })
@@ -1329,7 +1351,9 @@ function Format-PerfComment {
     .PARAMETER Context    Hashtable: Percent, Duration, Reps, Warmup, SkipFloorPercent,
                           Platform, BuildMode ('JIT' or 'NativeAOT'; NativeAOT labels
                           the headings/columns), BaseSha, HeadSha, Runner, Cpu, Cores,
-                          MemoryGB, RunUrl, Timestamp, Note.
+                          MemoryGB, RunUrl, Timestamp, Note, and the toolchain footer keys
+                          (Format-PerfRunnerFooter): DotNetSdk, TargetFramework,
+                          WindowsAppSDK, WinUI, Rustc, RustRef, RustWindowsAppSDK.
     .PARAMETER IncludeCrossFramework  Render the cross-framework reference table (default
                           $true). Run-PerfBenchmark.ps1 passes $false when the cross-framework leg was not requested.
     .NOTES
@@ -1368,7 +1392,7 @@ function Format-PerfComment {
     $lines.Add("## $([char]0x26A1) Reactor perf comparison$aotTag")
     $lines.Add('')
     foreach ($bline in (Format-PerfModeBody @PSBoundParameters)) { $lines.Add($bline) }
-    foreach ($fline in (Format-PerfRunnerFooter -Context $Context)) { $lines.Add($fline) }
+    foreach ($fline in (Format-PerfRunnerFooter -Context $Context -HasRust ($null -ne $Rust))) { $lines.Add($fline) }
     $lines.Add((Format-PerfGeneratedLine -Context $Context))
 
     if ($Context.ContainsKey('Note') -and $Context.Note) {
@@ -1380,15 +1404,61 @@ function Format-PerfComment {
 }
 
 function Format-PerfRunnerFooter {
-    <# The "<sub>Runner: CPU ... </sub>" line for one runner, or nothing when the context has no runner info. #>
-    param([Parameter(Mandatory)][hashtable]$Context, [string]$Label = 'Runner')
+    <#
+    .SYNOPSIS
+        The footer lines for one runner: "<sub>Runner: CPU ...</sub>", then
+        "<sub>Toolchain: .NET SDK ... · Windows App SDK ... · Rust: ...</sub>", each only
+        when the context has something for it.
+    .DESCRIPTION
+        Toolchain keys (all optional): DotNetSdk, TargetFramework, WindowsAppSDK, WinUI,
+        Rustc, RustRef, RustWindowsAppSDK. With -HasRust (the run has a Rust result) and a
+        C# WindowsAppSDK that differs from RustWindowsAppSDK, a WARNING callout follows: the
+        cross-framework table then compares two Windows App SDK runtimes.
+    #>
+    param(
+        [Parameter(Mandatory)][hashtable]$Context,
+        [string]$Label = 'Runner',
+        [string]$ToolchainLabel = 'Toolchain',
+        [bool]$HasRust = $false
+    )
+    $has = { param([string]$k) $Context.ContainsKey($k) -and $Context[$k] }
+    $out = @()
     $ctxBits = @()
-    if ($Context.ContainsKey('Cpu') -and $Context.Cpu)       { $ctxBits += "CPU: $($Context.Cpu)" }
-    if ($Context.ContainsKey('Cores') -and $Context.Cores)   { $ctxBits += "$($Context.Cores) logical cores" }
-    if ($Context.ContainsKey('MemoryGB') -and $Context.MemoryGB) { $ctxBits += "$($Context.MemoryGB) GB RAM" }
-    if ($Context.ContainsKey('Runner') -and $Context.Runner) { $ctxBits += "runner: $($Context.Runner)" }
-    if ($ctxBits.Count -eq 0) { return @() }
-    return @("<sub>${Label}: " + ($ctxBits -join ' &middot; ') + ".</sub>")
+    if (& $has 'Cpu')      { $ctxBits += "CPU: $($Context.Cpu)" }
+    if (& $has 'Cores')    { $ctxBits += "$($Context.Cores) logical cores" }
+    if (& $has 'MemoryGB') { $ctxBits += "$($Context.MemoryGB) GB RAM" }
+    if (& $has 'Runner')   { $ctxBits += "runner: $($Context.Runner)" }
+    if ($ctxBits.Count -gt 0) { $out += "<sub>${Label}: " + ($ctxBits -join ' &middot; ') + ".</sub>" }
+
+    $tool = @()
+    if (& $has 'DotNetSdk') {
+        $tool += ".NET SDK $($Context.DotNetSdk)" + $(if (& $has 'TargetFramework') { " ($($Context.TargetFramework))" } else { '' })
+    } elseif (& $has 'TargetFramework') {
+        $tool += [string]$Context.TargetFramework
+    }
+    if (& $has 'WindowsAppSDK') {
+        $tool += "Windows App SDK $($Context.WindowsAppSDK)" + $(if (& $has 'WinUI') { " (WinUI $($Context.WinUI))" } else { '' })
+    } elseif (& $has 'WinUI') {
+        $tool += "WinUI $($Context.WinUI)"
+    }
+    $rust = @()
+    if (& $has 'Rustc')   { $rust += [string]$Context.Rustc }
+    if (& $has 'RustRef') { $rust += "windows-rs ``$($Context.RustRef)``" }
+    $rustText = $rust -join ', '
+    if (& $has 'RustWindowsAppSDK') {
+        $rustText = if ($rustText) { "$rustText (Windows App SDK $($Context.RustWindowsAppSDK))" } else { "Windows App SDK $($Context.RustWindowsAppSDK)" }
+    }
+    if ($rustText) { $tool += "Rust: $rustText" }
+    if ($tool.Count -gt 0) { $out += "<sub>${ToolchainLabel}: " + ($tool -join ' &middot; ') + ".</sub>" }
+
+    if ($HasRust -and (& $has 'WindowsAppSDK') -and (& $has 'RustWindowsAppSDK') -and
+        [string]$Context.WindowsAppSDK -ne [string]$Context.RustWindowsAppSDK) {
+        $out += ''
+        $out += '> [!WARNING]'
+        $out += "> **The cross-framework table compares different Windows App SDK runtimes:** the C# harnesses ran on $($Context.WindowsAppSDK), the Rust port on $($Context.RustWindowsAppSDK), so read its C#-vs-Rust gap with that in mind. /perf builds the C# harnesses on the Rust pin's version, so there this means the plan job could not resolve it (see its log)."
+        $out += ''
+    }
+    return $out
 }
 
 function Format-PerfGeneratedLine {
@@ -1926,6 +1996,14 @@ function ConvertTo-PerfSafeContext {
     foreach ($k in @('Platform', 'Cpu', 'Runner')) {
         if ($h.ContainsKey($k) -and $h[$k]) { $safe[$k] = ConvertTo-PerfSafeText $h[$k] 120 }
     }
+    # Toolchain footer (Format-PerfRunnerFooter). Versions and the TFM are short tokens;
+    # rustc's banner carries a commit hash and date.
+    $toolchainMax = [ordered]@{ DotNetSdk = 40; TargetFramework = 60; WindowsAppSDK = 40; WinUI = 40; Rustc = 100; RustWindowsAppSDK = 40 }
+    foreach ($k in $toolchainMax.Keys) {
+        if ($h.ContainsKey($k) -and $h[$k]) { $safe[$k] = ConvertTo-PerfSafeText $h[$k] $toolchainMax[$k] }
+    }
+    # Rendered inside a code span, so only a hex short SHA is kept.
+    if ($h.ContainsKey('RustRef') -and [string]$h.RustRef -cmatch '^[0-9a-f]{7,40}$') { $safe['RustRef'] = [string]$h.RustRef }
     if ($h.ContainsKey('Note') -and $h.Note) { $safe['Note'] = ConvertTo-PerfSafeText $h.Note 1000 }
     return $safe
 }
@@ -1991,7 +2069,9 @@ function Format-PerfMergedComment {
 
             foreach ($s in $ok) {
                 $sctx = ConvertTo-PerfSafeContext $s.Result.context
-                foreach ($rline in (Format-PerfRunnerFooter -Context $sctx -Label "Runner for ``$($s.Name)`` ($(@($s.Legs) -join ', '))")) { $section.Add($rline) }
+                $rustProp = $s.Result.PSObject.Properties['rust']
+                $shardHasRust = (@($s.Legs) -contains 'CrossFramework') -and $null -ne $rustProp -and $null -ne $rustProp.Value
+                foreach ($rline in (Format-PerfRunnerFooter -Context $sctx -Label "Runner for ``$($s.Name)`` ($(@($s.Legs) -join ', '))" -ToolchainLabel "Toolchain for ``$($s.Name)``" -HasRust $shardHasRust)) { $section.Add($rline) }
             }
             foreach ($s in $ok) {
                 $sctx = ConvertTo-PerfSafeContext $s.Result.context

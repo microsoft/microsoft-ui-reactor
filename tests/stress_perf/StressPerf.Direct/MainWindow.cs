@@ -17,6 +17,14 @@ public sealed class MainWindow : Window
     private readonly PerfTracker _perf = new();
     private readonly CliOptions _options;
     private readonly TextBlock[] _cells = new TextBlock[StockDataSource.TotalItems];
+    // Last brush direction per cell, so a tick writes Foreground only when it flips,
+    // as the Reactor and Rust reconcilers do.
+    private readonly bool[] _isUp = new bool[StockDataSource.TotalItems];
+    // StockDataSource.Update samples indices with replacement. The reconcilers (Reactor's
+    // UseMemoCellsByIndex, the Rust port's dirty.dedup()) patch each cell once per tick,
+    // so skip an index already written this tick instead of rewriting it.
+    private readonly int[] _writtenTick = new int[StockDataSource.TotalItems];
+    private int _tick;
 
     private DispatcherTimer? _updateTimer;
     private DispatcherTimer? _shutdownTimer;
@@ -31,7 +39,8 @@ public sealed class MainWindow : Window
     {
         _options = options;
         Title = AppName;
-        AppWindow.SetPresenter(Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen);
+        var (clientWidth, clientHeight) = PerfWindow.ClientSizePx(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id));
+        AppWindow.ResizeClient(new Windows.Graphics.SizeInt32(clientWidth, clientHeight));
 
         BuildUI();
 
@@ -53,6 +62,11 @@ public sealed class MainWindow : Window
         }
     }
 
+    // Same visual tree, cell properties and per-tick writes as StressPerf.ReactorOptimized
+    // and the Rust port (windows-rs reactor_perf): a Grid with an Auto controls row and a
+    // star row holding a default ScrollViewer over a fixed-track Grid of TextBlocks, so the
+    // three columns of the cross-framework table do equivalent work
+    // (tests/stress_perf/SPEC.md, Grid Layout).
     private void BuildUI()
     {
         var root = new Grid();
@@ -98,17 +112,18 @@ public sealed class MainWindow : Window
             {
                 Text = StockDataSource.FormatCell(in item),
                 FontSize = 8,
-                Foreground = GreenBrush,
+                Foreground = item.IsUp ? GreenBrush : RedBrush,
                 Padding = new Thickness(2, 1, 2, 1),
-                TextTrimming = TextTrimming.CharacterEllipsis,
             };
+            _isUp[i] = item.IsUp;
             Grid.SetRow(tb, row);
             Grid.SetColumn(tb, col);
             grid.Children.Add(tb);
             _cells[i] = tb;
         }
 
-        var scroll = new ScrollViewer { Content = grid, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
+        // WinUI defaults (horizontal disabled, vertical visible), like the Rust port's ScrollViewer.
+        var scroll = new ScrollViewer { Content = grid };
         Grid.SetRow(scroll, 1);
         root.Children.Add(scroll);
 
@@ -141,12 +156,19 @@ public sealed class MainWindow : Window
 
         // Direct update: set TextBlock properties for changed items only
         var items = _source.Items;
+        int tick = ++_tick;
         foreach (int idx in changed)
         {
+            if (_writtenTick[idx] == tick) continue;
+            _writtenTick[idx] = tick;
             ref readonly var item = ref items[idx];
             var tb = _cells[idx];
             tb.Text = StockDataSource.FormatCell(in item);
-            tb.Foreground = item.IsUp ? GreenBrush : RedBrush;
+            if (_isUp[idx] != item.IsUp)
+            {
+                _isUp[idx] = item.IsUp;
+                tb.Foreground = item.IsUp ? GreenBrush : RedBrush;
+            }
         }
 
         _perf.EndUpdate();

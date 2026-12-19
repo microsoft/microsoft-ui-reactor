@@ -150,6 +150,18 @@ Duration: 10.0s
     Assert-Equal 7.1  $r.AvgDiffMs        'Rust diff (indented line still matched)'
     Assert-Equal 190  $r.AvgMemoryMB      'Rust memory'
 
+    # Get-PerfRustSmokeMissing: the Rust report above carries every field /perf shows.
+    Assert-Equal 0 @(Get-PerfRustSmokeMissing $r).Count 'smoke: full Rust report -> nothing missing'
+    $noDiff = $r.PSObject.Copy(); $noDiff.AvgDiffMs = $null
+    Assert-Equal 'AvgDiffMs' (@(Get-PerfRustSmokeMissing $noDiff) -join ',') 'smoke: a missing Avg Diff is named'
+    $zero = $r.PSObject.Copy(); $zero.TotalRenders = 0
+    Assert-Equal 'TotalRenders' (@(Get-PerfRustSmokeMissing $zero) -join ',') 'smoke: zero renders is not a usable run'
+    $zeroDur = $r.PSObject.Copy(); $zeroDur.DurationSeconds = 0
+    Assert-Equal 'DurationSeconds' (@(Get-PerfRustSmokeMissing $zeroDur) -join ',') 'smoke: a zero duration can''t give renders/sec'
+    Assert-Equal 'report.txt' @(Get-PerfRustSmokeMissing $null)[0] 'smoke: no metrics -> report.txt missing'
+    $fromJson = $r.PSObject.Copy(); $fromJson.Source = 'json'
+    Assert-Equal 'report.txt' @(Get-PerfRustSmokeMissing $fromJson)[0] 'smoke: the Rust port must report via report.txt'
+
     # metrics.json takes precedence over report.txt when both exist.
     $json = '{"app":"StressPerf.ReactorOptimized","percent":50,"durationSeconds":10,"rendersPerSec":99.9,"totalRenders":999,"avgReconcileMs":1.1,"avgDiffMs":2.2,"avgMemoryMB":150.5,"avgFps":60,"sampleCount":5}'
     Set-Content -LiteralPath (Join-Path $tmp 'StressPerf.ReactorOptimized.metrics.json') -Value $json -Encoding UTF8
@@ -1611,10 +1623,64 @@ try {
     Assert-True (($hollow.Status -eq 'failed') -and ($hollow.Detail -like '*could not be rendered*')) 'Read-PerfShardResults: a shard whose own tables cannot render fails on its own'
     Assert-True ($evilMerged.Contains('`e-hollow` produced no result') -and $evilMerged.Contains('Keyed-list')) 'merged: a hollow shard gets a caution while its healthy section sibling still renders'
     Assert-Equal 0 $evilFailures.Count 'merged: with bad shards rejected up front, no section-wide render failure remains'
+
+    # Toolchain footer in the merged comment: one line per shard, labelled with its name,
+    # and the Windows App SDK mismatch warning only for the shard that has a Rust result.
+    $tcDir = Join-Path $shardTmp 'toolchain'
+    $tcCtx = @{ DotNetSdk = '11.0.100'; TargetFramework = 'net10.0-windows10.0.22621.0'; WindowsAppSDK = '2.2.0'; WinUI = '2.2.1'; Rustc = 'rustc 1.99.1 (abc 2026-01-01)'; RustRef = '1db473b'; RustWindowsAppSDK = '2.6.4' }
+    foreach ($spec in @(@{ Name = 'tc-aot'; Mode = 'NativeAOT'; Fields = @{ main = $main; pr = $pr; winui3 = $winui3; rust = $rust } }, @{ Name = 'tc-jit'; Mode = 'JIT'; Fields = @{ main = $main; pr = $pr } })) {
+        $d = Join-Path $tcDir "perf-$($spec.Name)"; New-Item -ItemType Directory -Force -Path $d | Out-Null
+        $r = & $mkResult $spec.Mode $spec.Fields 'CPU-TC'
+        foreach ($k in $tcCtx.Keys) { $r.context[$k] = $tcCtx[$k] }
+        $r | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $d 'result.json') -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $d 'outcome.txt') -Value 'success'
+    }
+    $tcPlan = @(
+        [pscustomobject]@{ Name = 'tc-jit'; Mode = 'jit'; BuildMode = 'JIT'; Legs = @('Headline') }
+        [pscustomobject]@{ Name = 'tc-aot'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('Headline', 'CrossFramework') }
+    )
+    $tcMerged = Format-PerfMergedComment -Shards @(Read-PerfShardResults -Plan $tcPlan -ArtifactsDir $tcDir) -Context @{}
+    Assert-True $tcMerged.Contains('<sub>Toolchain for `tc-aot`: .NET SDK 11.0.100 (net10.0-windows10.0.22621.0) &middot; Windows App SDK 2.2.0 (WinUI 2.2.1) &middot; Rust: rustc 1.99.1 (abc 2026-01-01), windows-rs `1db473b` (Windows App SDK 2.6.4).</sub>') 'merged: each shard''s toolchain footer survives result.json'
+    Assert-True $tcMerged.Contains('<sub>Toolchain for `tc-jit`:') 'merged: a shard without a Rust result still lists its toolchain'
+    Assert-Equal 1 ([regex]::Matches($tcMerged, 'compares different Windows App SDK runtimes').Count) 'merged: the Windows App SDK mismatch warning appears once, for the shard with a Rust result'
+    Assert-True ($tcMerged.IndexOf('compares different Windows App SDK runtimes') -gt $tcMerged.IndexOf('## NativeAOT')) 'merged: ...in that shard''s section'
 }
 finally {
     Remove-Item -LiteralPath $shardTmp -Recurse -Force -ErrorAction SilentlyContinue
 }
+
+# ── Toolchain footer (Format-PerfRunnerFooter) ──────────────────────────────
+$tc = @{ Cpu = 'CPU-T'; DotNetSdk = '11.0.100'; TargetFramework = 'net10.0-windows10.0.22621.0'; WindowsAppSDK = '2.6.4'; WinUI = '2.6.4' }
+$f = @(Format-PerfRunnerFooter -Context $tc)
+Assert-Equal 2 $f.Count 'footer: runner line + toolchain line'
+Assert-Equal '<sub>Toolchain: .NET SDK 11.0.100 (net10.0-windows10.0.22621.0) &middot; Windows App SDK 2.6.4 (WinUI 2.6.4).</sub>' ([string]($f | Select-Object -Index 1)) 'footer: toolchain line without Rust keys has no Rust part'
+$tcRust = $tc.Clone(); $tcRust['Rustc'] = 'rustc 1.99.1 (abc 2026-01-01)'; $tcRust['RustRef'] = '1db473b'; $tcRust['RustWindowsAppSDK'] = '2.6.4'
+$f = @(Format-PerfRunnerFooter -Context $tcRust -HasRust $true)
+Assert-Equal '<sub>Toolchain: .NET SDK 11.0.100 (net10.0-windows10.0.22621.0) &middot; Windows App SDK 2.6.4 (WinUI 2.6.4) &middot; Rust: rustc 1.99.1 (abc 2026-01-01), windows-rs `1db473b` (Windows App SDK 2.6.4).</sub>' ([string]($f | Select-Object -Index 1)) 'footer: toolchain line with the Rust part'
+Assert-True (-not (($f -join "`n").Contains('[!WARNING]'))) 'footer: matching Windows App SDKs -> no warning'
+$f = @(Format-PerfRunnerFooter -Context @{ DotNetSdk = '11.0.100' })
+Assert-Equal 1 $f.Count 'footer: no runner info -> toolchain line only'
+Assert-Equal '<sub>Toolchain: .NET SDK 11.0.100.</sub>' ([string]($f | Select-Object -First 1)) 'footer: absent parts are omitted'
+Assert-Equal 0 @(Format-PerfRunnerFooter -Context @{}).Count 'footer: empty context -> nothing'
+$tcMismatch = $tcRust.Clone(); $tcMismatch['WindowsAppSDK'] = '2.2.0'; $tcMismatch['WinUI'] = '2.2.1'
+$f = (Format-PerfRunnerFooter -Context $tcMismatch -HasRust $true) -join "`n"
+Assert-True ($f.Contains("`n`n> [!WARNING]`n> **The cross-framework table compares different Windows App SDK runtimes:** the C# harnesses ran on 2.2.0, the Rust port on 2.6.4")) 'footer: C# vs Rust Windows App SDK mismatch -> a visible WARNING callout'
+Assert-True (-not ((Format-PerfRunnerFooter -Context $tcMismatch -HasRust $false) -join "`n").Contains('[!WARNING]')) 'footer: no Rust result -> no mismatch warning'
+$cmt = Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -Context ($ctx.Clone() + @{ DotNetSdk = '11.0.100'; WindowsAppSDK = '2.2.0'; RustWindowsAppSDK = '2.6.4' })
+Assert-True $cmt.Contains('<sub>Toolchain: .NET SDK 11.0.100 &middot; Windows App SDK 2.2.0 &middot; Rust: Windows App SDK 2.6.4.</sub>') 'comment: single-run comment carries the toolchain line'
+Assert-True $cmt.Contains('compares different Windows App SDK runtimes') 'comment: single-run comment warns on a Windows App SDK mismatch with a Rust result'
+Assert-True (-not (Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $null -Context ($ctx.Clone() + @{ WindowsAppSDK = '2.2.0'; RustWindowsAppSDK = '2.6.4' })).Contains('[!WARNING]')) 'comment: no Rust result -> no mismatch warning'
+
+# ConvertTo-PerfSafeContext keeps the toolchain keys, sanitized and length-capped.
+$safeTc = ConvertTo-PerfSafeContext ([pscustomobject]@{ DotNetSdk = '11.0.100'; TargetFramework = 'net10.0-windows10.0.22621.0'; WindowsAppSDK = '2.6.4'; WinUI = '2.6.4'; Rustc = 'rustc 1.99 @evil <img src=x>' + ('z' * 300); RustRef = '1db473b'; RustWindowsAppSDK = '2.6.4'; Bogus = 'dropped' })
+foreach ($k in 'DotNetSdk', 'TargetFramework', 'WindowsAppSDK', 'WinUI', 'RustRef', 'RustWindowsAppSDK') {
+    Assert-True ($safeTc.ContainsKey($k) -and $safeTc[$k]) "safe context: keeps $k"
+}
+$safeRustc = [string]$safeTc['Rustc']
+Assert-True ((-not $safeRustc.Contains('@evil')) -and (-not $safeRustc.Contains('<img')) -and $safeRustc.EndsWith('...') -and -not $safeRustc.Contains('z' * 100)) 'safe context: Rustc is sanitized and capped'
+Assert-True (-not $safeTc.ContainsKey('Bogus')) 'safe context: unknown keys are still dropped'
+Assert-True (-not (ConvertTo-PerfSafeContext ([pscustomobject]@{ RustRef = '1db473b` @x' })).ContainsKey('RustRef')) 'safe context: a RustRef that is not a hex SHA is dropped (it renders inside a code span)'
+Assert-Equal ('w' * 37 + '...') ([string](ConvertTo-PerfSafeContext ([pscustomobject]@{ WindowsAppSDK = 'w' * 80 }))['WindowsAppSDK']) 'safe context: a version is capped short'
 
 
 if ($script:Fail -gt 0) {
