@@ -1091,9 +1091,9 @@ function Invoke-LightUiLeg {
         try { & $LaunchRun $side $w $workloads[$w] $round }
         catch { Write-Log ("  light-UI {0} {1} round #{2} launch threw ({3}) — counted as failed" -f $side, $w, $round, $_) 'Yellow'; $null }
     }
-    $mainFailed = @()
+    $mainFailed = @(); $unpaired = @()
     foreach ($w in $workloads.Keys) {
-        $mainRuns = @(); $prRuns = @(); $prAll = @(); $rustRuns = @()
+        $mainRuns = @(); $prRuns = @(); $prAll = @(); $mainAll = @(); $rustRuns = @()
         Write-Log "interleaving light-UI $w (main=$HasMain Rust=$HasRust; $WarmupCount warmup + $RepCount measured)" 'Green'
         for ($i = 1; $i -le ($WarmupCount + $RepCount); $i++) {
             # Alternate which side goes first (ABBA): running main first every round biased an
@@ -1108,6 +1108,7 @@ function Invoke-LightUiLeg {
             $rm = if ($HasRust) { & $launch 'rust' $w $i } else { $null }
             if ($i -le $WarmupCount) { Write-Log "  (light-UI warmup round #$i discarded)" 'DarkGray'; continue }
             if ($pm) { $prAll += $pm }
+            if ($mm) { $mainAll += $mm }
             if ($rm) { $rustRuns += $rm }
             if ($mm -and $pm) { $mainRuns += $mm; $prRuns += $pm }
             elseif ($HasMain -and ($mm -or $pm)) { Write-Log "  light-UI $w round #$i incomplete (main=$([bool]$mm) pr=$([bool]$pm)) — dropped from the paired CI" 'Yellow' }
@@ -1115,7 +1116,7 @@ function Invoke-LightUiLeg {
         if ($mainRuns.Count -eq 0) {
             # No pair survived: keep the PR's own runs rather than losing its column too.
             $prRuns = $prAll
-            if ($HasMain -and $prAll.Count) { $mainFailed += $w }
+            if ($HasMain -and $prAll.Count) { if ($mainAll.Count) { $unpaired += $w } else { $mainFailed += $w } }
         }
         $result[$w] = [ordered]@{
             rust = $(if ($rustRuns.Count) { Measure-LightUiRuns -Runs $rustRuns -Workload $w } else { $null })
@@ -1123,9 +1124,10 @@ function Invoke-LightUiLeg {
             pr   = $(if ($prRuns.Count) { Measure-LightUiRuns -Runs $prRuns -Workload $w } else { $null })
         }
     }
-    if ($mainFailed.Count -and -not $result.mainNote) {
-        $result.mainNote = "Every ``main`` run of the $($mainFailed -join ' and ') workload failed on this runner, so the Reactor ``main`` column reads n/a there and there is no Δ."
-    }
+    $notes = @()
+    if ($mainFailed.Count) { $notes += "Every ``main`` run of the $($mainFailed -join ' and ') workload failed on this runner, so the Reactor ``main`` column reads n/a there and there is no Δ." }
+    if ($unpaired.Count) { $notes += "No round of the $($unpaired -join ' and ') workload had both a ``main`` and a PR result, so the Reactor ``main`` column reads n/a there and there is no Δ." }
+    if ($notes.Count -and -not $result.mainNote) { $result.mainNote = $notes -join ' ' }
     if ($null -eq $result.tasks.pr -and $null -eq $result.contexts.pr) { return $null }
     # Same shape as a result.json round trip, so the single-run and merged comments match.
     return ($result | ConvertTo-Json -Depth 10 | ConvertFrom-Json)

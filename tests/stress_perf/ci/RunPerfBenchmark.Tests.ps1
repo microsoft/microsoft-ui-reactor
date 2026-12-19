@@ -841,6 +841,10 @@ $lu = Invoke-LightUiLeg -LaunchRun $mainDown -HasMain $true -HasRust $false -Mai
 Assert-True ($null -eq $lu.tasks.main -and $lu.tasks.pr.RunCount -eq 3) '[light] main failing every run still leaves the PR column'
 Assert-True ($null -eq $lu.tasks.rust) '[light] no Rust exe -> no Rust column'
 Assert-True ([string]$lu.mainNote -like '*tasks and contexts workload failed*') '[light] main failing every run explains the n/a main column'
+# main and PR both succeed, but never in the same round: no pair, and main did not "fail".
+$alternate = { param($side, $workload, $workloadArgs, $round) if (($side -eq 'main') -eq ($round % 2 -eq 0)) { & $fakeReport $workload 1 } else { $null } }
+$lu = Invoke-LightUiLeg -LaunchRun $alternate -HasMain $true -HasRust $false -MainNote $null -RepCount 4 -WarmupCount 0
+Assert-True ($null -eq $lu.tasks.main -and $lu.tasks.pr.RunCount -eq 2 -and [string]$lu.mainNote -like '*had both a ``main`` and a PR result*' -and [string]$lu.mainNote -notlike '*failed*') '[light] main runs that never pair with a PR run are not reported as failed'
 $prDown = { param($side, $workload, $workloadArgs, $round) if ($side -eq 'pr') { $null } else { & $fakeReport $workload 1 } }
 Assert-True ($null -eq (Invoke-LightUiLeg -LaunchRun $prDown -HasMain $true -HasRust $true -MainNote $null -RepCount 2 -WarmupCount 0)) '[light] no PR result for either workload -> $null (the leg is reported missing)'
 Assert-True ($src -match "if \(\`$RequestedLegs\.LightUi -and \`$null -eq \`$lightUi\)") '[light] the leg is missing only when no workload produced a PR result'
