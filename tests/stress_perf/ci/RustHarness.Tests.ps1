@@ -229,6 +229,12 @@ Assert-Throws { Format-RustRefBumpBody -Changes $bad -Smoke $okSmoke -Branch 'b'
 
 $huge = Format-RustRefBumpBody -Changes (New-Changes -Diff ('+x' * 40000)) -Smoke $okSmoke -Branch 'b'
 Assert-True ($huge.Length -lt 65536) '[body] an oversized diff still fits a GitHub PR body'
+Assert-Equal 10 (Get-MarkdownFence (ConvertTo-RustSafeLog ('`' * 500))).Length '[md] long backtick runs are split, so a fence stays at most 10 backticks'
+# Backtick runs in every fenced section must not inflate the fences past the budget.
+$ticks = New-Changes -Diff ('`' * 40000); $ticks.diffStat = '`' * 20000
+$tickSmoke = ([ordered]@{ ok = $false; stage = 'run'; error = 'e'; missing = @(); logTail = '`' * 20000 } | ConvertTo-Json | ConvertFrom-Json)
+$tickBody = Format-RustRefBumpBody -Changes $ticks -Smoke $tickSmoke -Branch 'b'
+Assert-True ($tickBody.Length -le $script:RustHarnessMaxBodyChars) "[body] long backtick runs still stay within the body budget (got $($tickBody.Length))"
 # Every section at once oversized: 700 long commit subjects, a huge stat, error and log tail.
 $big = New-Changes -Diff ('+y' * 40000)
 $big.perfCommits = @(1..700 | ForEach-Object { [pscustomobject]@{ sha = $shaB; subject = 's' * 500 } })
