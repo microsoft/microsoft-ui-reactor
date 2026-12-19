@@ -335,8 +335,8 @@ Assert-True ($sv.Runtime -eq '2.6.4' -and $sv.WebView2 -eq '1.0.4078.44') '[setu
 Remove-Item $setupRepo -Recurse -Force
 $sv = Get-RustSetupVersions -RepoRoot $setupRepo
 Assert-True ($sv.Runtime -eq '2.2.0' -and $sv.WebView2 -eq '1.0.4022.49') '[setup] missing lib.rs -> older-pin fallback versions'
-Assert-True ($src -match 'Get-RustSetupVersions -RepoRoot \$RustRepo' -and $src -match '-RuntimeVersion \$setup\.Runtime -WebView2Version \$setup\.WebView2') `
-    '[setup] Invoke-RustLeg stages the pinned checkout''s versions'
+Assert-True ($src -match 'Install-RustHarnessRuntime -RepoRoot \$RustRepo -Exe \$rustExe') `
+    '[setup] Invoke-RustLeg stages the pinned checkout''s versions (via Install-RustHarnessRuntime)'
 
 # (2) a DLL subset present but NO marker must NOT early-return — a partial prior stage has
 # to be allowed to finish. Point SystemRoot at a dir with no System32\tar.exe so the
@@ -801,6 +801,50 @@ Assert-True ($src -match 'missingLegs = \$missingLegKeys;') '[legs] result.json 
 Assert-True ($src -match 'if \(\$RequestedLegs\.Headline -and \(\$prRuns\.Count -eq 0 -or \$mainRuns\.Count -eq 0\)\)') '[legs] the no-headline-runs failure is gated on the headline leg being requested'
 Assert-True ($src -match 'legs = \$legsRun;') '[legs] result.json records the legs that ran'
 Assert-True ($src -match 'Format-PerfComment .*-IncludeCrossFramework \$RequestedLegs\.CrossFramework') '[legs] the single-run comment drops the cross-framework table when that leg was not requested'
+
+# ===========================================================================
+#  Invoke-RustSmoke — the -RustSmoke result and exit code
+# ===========================================================================
+# Run against stubs of the cross-framework leg's own helpers, so each case drives one
+# failure point. The real Get-PerfRustSmokeMissing (PerfLib) decides usability.
+$perfLibAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'PerfLib.ps1'), [ref]$null, [ref]$null)
+Invoke-Expression ($perfLibAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-PerfRustSmokeMissing' }, $true) | Select-Object -First 1).Extent.Text
+Invoke-Expression (Get-Func 'Invoke-RustSmoke')
+Invoke-Expression (Get-Func 'Install-RustHarnessRuntime')
+# RustRepo carries a reactor-setup lib.rs, so the staged versions must come from it.
+$RustRepo = Join-Path $OutDir 'smoke-repo'; $SkipBuild = $false; $Percent = 50; $Duration = 5
+$smokeSetup = [IO.Path]::Combine($RustRepo, 'crates', 'libs', 'reactor-setup', 'src')
+$null = New-Item -ItemType Directory -Force $smokeSetup | Out-Null
+Set-Content -LiteralPath (Join-Path $smokeSetup 'lib.rs') -Value "const RUNTIME_VER: &str = `"2.6.4`";`nconst WEBVIEW2_VER: &str = `"1.0.4078.44`";"
+$global:SmokeBuildThrows = $false; $global:SmokeMetrics = $null; $global:SmokeStaged = $null
+function Build-RustHarness { param($RepoRoot) if ($global:SmokeBuildThrows) { Set-Content (Join-Path $OutDir 'build-rust.err.log') 'error[E0425]: cannot find value'; throw 'cargo build failed' } }
+function Resolve-RustExe { param($RepoRoot) Join-Path $OutDir 'test_reactor_perf.exe' }
+function Stage-RustRuntime { param($ExeDir, $Platform, $RuntimeVersion, $WebView2Version) $global:SmokeStaged = "$RuntimeVersion/$WebView2Version" }
+function Invoke-OneRun { param($Exe, $AppMeta, $Index, $Tag, [switch]$NoJson) $global:SmokeMetrics }
+function Read-SmokeJson { Get-Content (Join-Path $OutDir 'rust-smoke.json') -Raw | ConvertFrom-Json }
+try {
+    $global:SmokeMetrics = [pscustomobject]@{ Source = 'report'; TotalRenders = 17; DurationSeconds = 5.1; RendersPerSec = 3.3; AvgReconcileMs = 13.8; AvgDiffMs = 13.3; AvgMemoryMB = 191.8 }
+    Assert-True ((Invoke-RustSmoke) -eq 0) '[rust-smoke] a complete report exits 0'
+    $j = Read-SmokeJson
+    Assert-True ($j.ok -and $j.stage -eq 'done' -and $j.metrics.TotalRenders -eq 17) '[rust-smoke] rust-smoke.json records ok + metrics'
+    Assert-True ($global:SmokeStaged -eq '2.6.4/1.0.4078.44') '[rust-smoke] stages the versions the checkout''s reactor-setup deploys, like the Rust column'
+
+    $global:SmokeMetrics = [pscustomobject]@{ Source = 'report'; TotalRenders = 17; DurationSeconds = 5.1; RendersPerSec = 3.3; AvgReconcileMs = 13.8; AvgDiffMs = $null; AvgMemoryMB = 191.8 }
+    Assert-True ((Invoke-RustSmoke) -eq 1) '[rust-smoke] a report missing a column field exits 1'
+    $j = Read-SmokeJson
+    Assert-True (-not $j.ok -and $j.stage -eq 'report' -and (@($j.missing) -join ',') -eq 'AvgDiffMs') '[rust-smoke] the missing field is named at the report stage'
+
+    $global:SmokeMetrics = $null
+    Assert-True ((Invoke-RustSmoke) -eq 1) '[rust-smoke] a run with no report exits 1'
+
+    $global:SmokeBuildThrows = $true
+    Assert-True ((Invoke-RustSmoke) -eq 1) '[rust-smoke] a failed cargo build exits 1'
+    $j = Read-SmokeJson
+    Assert-True ($j.stage -eq 'build' -and $j.logTail -match 'E0425') '[rust-smoke] a failed build reports the build stage and the cargo error tail'
+} finally {
+    foreach ($f in 'Build-RustHarness', 'Resolve-RustExe', 'Stage-RustRuntime', 'Invoke-OneRun', 'Read-SmokeJson') { Remove-Item "function:$f" -ErrorAction SilentlyContinue }
+}
+Assert-True ($src -match '(?m)^if \(\$RustSmoke\) \{ exit \(Invoke-RustSmoke\) \}') '[rust-smoke] -RustSmoke exits before the power plan / GC / C# legs'
 
 # cleanup
 foreach ($d in @($baseTree, $prTree, $OutDir, $exeDir)) {
