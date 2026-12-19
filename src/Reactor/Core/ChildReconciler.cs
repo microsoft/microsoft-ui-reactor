@@ -356,8 +356,8 @@ internal static class ChildReconciler
             && !reconciler.ForceRenderThroughWrapper(newEl)
             && !dirty.Contains(dirtyIndex, i, children, reconciler, ref existingControl))
         {
-            if (!reconciler.HasActiveContextValues
-                || !reconciler.ShouldDeclineSkip(existingControl ??= children.Get(i)))
+            if (!reconciler.MayHaveChangedContext
+                || !reconciler.ShouldDeclineSkip(existingControl ??= children.Get(i), newEl))
             {
                 reconciler.DebugElementsSkipped++;
                 // Refresh Tag when the element carries callbacks. The skip short-
@@ -648,9 +648,9 @@ internal static class ChildReconciler
             if (Element.CanSkipUpdate(oldEl, newEl)
                 && !reconciler.ForceRenderThroughWrapper(newEl)
                 && !DirtyContains(dirty, ref map, prefixLen, children, reconciler, ref existingControl)
-                && (!reconciler.HasActiveContextValues
+                && (!reconciler.MayHaveChangedContext
                     || map.At(prefixLen) >= childCount
-                    || !reconciler.ShouldDeclineSkip(existingControl ??= map.ControlAt(prefixLen))))
+                    || !reconciler.ShouldDeclineSkip(existingControl ??= map.ControlAt(prefixLen), newEl)))
             {
                 reconciler.DebugElementsSkipped++;
                 // Refresh the Tag when the element carries callbacks so the
@@ -705,10 +705,10 @@ internal static class ChildReconciler
             if (Element.CanSkipUpdate(oldEl, newEl)
                 && !reconciler.ForceRenderThroughWrapper(newEl)
                 && !DirtyContains(dirty, ref map, oldIdx, children, reconciler, ref existingControl)
-                && (!reconciler.HasActiveContextValues
+                && (!reconciler.MayHaveChangedContext
                     || map.At(oldIdx) < 0
                     || map.At(oldIdx) >= childCount
-                    || !reconciler.ShouldDeclineSkip(existingControl ??= map.ControlAt(oldIdx))))
+                    || !reconciler.ShouldDeclineSkip(existingControl ??= map.ControlAt(oldIdx), newEl)))
             {
                 reconciler.DebugElementsSkipped++;
                 // #721 — refresh Tag + cached gesture/drag dispatch closures on skip.

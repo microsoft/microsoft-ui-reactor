@@ -53,12 +53,19 @@ internal sealed class ContextScope
 
     internal bool HasActiveValues => _stack.Count > 0 || (_replayDepth > 0 && _everHadValues);
 
+    /// <summary>
+    /// A host snapshot is being replayed, and it (or this scope) has held a provider. Rows
+    /// reused under a replay may have been built from an older snapshot, so skip checks
+    /// inside it stay on.
+    /// </summary>
+    internal bool IsReplayingValues => _replayDepth > 0 && (_everHadValues || _stack.Count > 0);
+
     // A replayed snapshot (Replace) can be EMPTY because the host's last provider was
     // removed, while the row being realized was built under that provider. With an empty
-    // stack HasActiveValues would disable every context skip check, so a reused row that
-    // is shallow-equal would keep the removed value. While a replay is active, keep the
-    // checks on — but only once this scope has ever seen a provider, so provider-free
-    // apps pay nothing during row realization.
+    // stack a reused row that is shallow-equal would keep the removed value, so while a
+    // replay is active the checks stay on (HasActiveValues, IsReplayingValues) — but only
+    // once this scope has ever seen a provider, so provider-free apps pay nothing during
+    // row realization.
     private int _replayDepth;
     private bool _everHadValues;
 

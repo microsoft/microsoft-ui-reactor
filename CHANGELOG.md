@@ -272,6 +272,16 @@ Conventions for contributors:
 
 ### Changed
 
+- **A Context provider no longer slows down skipped children (spec 009, #1920).** While any
+  provider was active, every child the reconciler skipped paid a native read plus a walk of its
+  subtree to look for a consumer whose value changed, even in passes where no provided value
+  changed. That check now runs only below a provider (or `RequestedTheme`) that changed in the
+  current pass, and it applies the skipped child's own provided values first, so a child that
+  overrides a context no longer takes the full update path. On the contexts stress workload
+  (1,000 leaves under 16 providers) a one-leaf update went from about 4.2 ms to 0.7 ms, the same
+  as with no providers. Values a custom handler pushes through `MountContext.PushContext` /
+  `UpdateContext.PushContext` keep the previous, always-on check.
+
 - **Fewer allocations when updating mounted controls (spec 047 §3).** A control
   carrying `ReactorState` now keeps its managed WinRT wrapper until unmount, detach
   or pool return, so reading it back from a panel reuses the wrapper instead of

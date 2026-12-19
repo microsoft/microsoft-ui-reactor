@@ -37,6 +37,9 @@ public sealed partial class Reconciler
     internal IDisposable PushContextDisposable<T>(Context<T> context, T value)
     {
         var dict = new Dictionary<ContextBase, object?>(1) { [context] = value };
+        // A handler push has no previous value to compare against, so it never enters a
+        // provider change; from here on skip checks fall back to "any provider active".
+        _hasUntrackedContextPushes = true;
         _contextScope.Push(dict);
         return new PopOnDispose(_contextScope, 1);
     }
@@ -45,14 +48,34 @@ public sealed partial class Reconciler
     // without exposing the traversal stack itself.
     internal T ReadContext<T>(Context<T> context) => _contextScope.Read(context);
 
-    internal bool HasActiveContextValues => _contextScope.HasActiveValues || _providerChangeDepth > 0 || _themeChangeDepth > 0;
+    /// <summary>
+    /// Whether a skip check must look below the skipped child for a consumer that now reads
+    /// a different context value (or a virtualized host whose snapshot is out of date).
+    /// </summary>
+    /// <remarks>
+    /// Issue #1920: this used to be true whenever any provider was on the stack, so with a
+    /// single provider at the root every skipped child paid a COM read and a subtree walk
+    /// in every pass. A consumer below a skipped child can only read a new value when a
+    /// provider (or a RequestedTheme) on the current path changed in this pass: the pass
+    /// starts at the root, a provider whose values changed can't be skipped (ShallowEquals
+    /// compares ContextValues), and its Update enters a provider change for its subtree.
+    /// Two cases keep the old, coarse gate: a replayed host snapshot (a reused row may have
+    /// been built under an older snapshot), and values pushed by a handler through
+    /// <c>MountContext.PushContext</c>, which bypass that change tracking.
+    /// </remarks>
+    internal bool MayHaveChangedContext
+        => _providerChangeDepth > 0 || _themeChangeDepth > 0 || _contextScope.IsReplayingValues
+            || (_hasUntrackedContextPushes && _contextScope.HasActiveValues);
+
+    // Set once a handler pushes a context value directly (PushContextDisposable).
+    private bool _hasUntrackedContextPushes;
 
     // Depth of non-skip Updates, on the current traversal path, whose element's own
     // ContextValues differ from the previous render's (a provider added, removed or
-    // changed). Removing the LAST provider leaves the live stack empty, which used to
-    // short-circuit every context skip check (HasActiveContextValues), so a
-    // reference-stable consumer below kept the removed value. Host snapshots use the
-    // longer-lived ContextScope.ProviderGeneration instead (bumped alongside).
+    // changed). Removing the LAST provider leaves the live stack empty, so this, not the
+    // stack, is what tells a skip check below it to look for a stale consumer. Host
+    // snapshots use the longer-lived ContextScope.ProviderGeneration instead (bumped
+    // alongside).
     private int _providerChangeDepth;
 
     internal void EnterProviderChange()

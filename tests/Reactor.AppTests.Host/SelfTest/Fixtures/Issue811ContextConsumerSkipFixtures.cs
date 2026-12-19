@@ -304,14 +304,175 @@ internal static class Issue811ContextConsumerSkipFixtures
 
             H.Check("Issue811_Negative_Mount_OverlayRenderedOnce", probe.RenderCount == 1);
 
-            // Re-render from unrelated state. HasActiveContextValues is true, but the
-            // provided value is unchanged, so the reference-stable consumer must still
-            // be skipped — the coarse gate must not regress into over-rendering.
+            // Re-render from unrelated state. A provider is on the stack, but no
+            // provided value changed, so the reference-stable consumer must still
+            // be skipped — the gate must not regress into over-rendering.
             H.ClickButton("Bump tick");
             await Harness.Render();
 
             H.Check("Issue811_Negative_TickUpdated", H.FindText("tick:1") is not null);
             H.Check("Issue811_Negative_OverlayNotRerendered", probe.RenderCount == 1);
+        }
+    }
+
+    // ── Issue #1920: skip checks run only when a provider on the path changed ──
+
+    private static readonly Context<int> CountCtx = new(0);
+
+    private sealed record CountProps(Probe Probe, string Label);
+
+    private sealed class CountConsumer : Component<CountProps>
+    {
+        public override Element Render()
+        {
+            Props.Probe.RenderCount++;
+            return TextBlock($"{Props.Label}:{UseContext(CountCtx)}");
+        }
+    }
+
+    /// <summary>
+    /// Mounts <c>VStack(TextBlock(n), stable).Provide(CountCtx, provided(n))</c>, bumps
+    /// <c>n</c> once and returns how many elements took the full Update path in that pass.
+    /// </summary>
+    private static async Task<int> ModifiedOnBump(Harness h, Element stable, Func<int, int> provided, Element? sibling = null)
+    {
+        var host = h.CreateHost();
+        Action? bump = null;
+        host.Mount(ctx =>
+        {
+            var (n, setN) = ctx.UseState(0);
+            bump = () => setN(n + 1);
+            return VStack(TextBlock($"n:{n}"), sibling ?? Empty(), stable).Provide(CountCtx, provided(n));
+        });
+        await Harness.Render();
+        int before = host.Reconciler.DebugUIElementsModified;
+        bump!();
+        await Harness.Render();
+        return host.Reconciler.DebugUIElementsModified - before;
+    }
+
+    /// <summary>
+    /// A provider is active but unchanged, and a reference-stable child holds a descendant that
+    /// overrides the context for a consumer below it. The walk below a skipped child doesn't
+    /// push the providers it passes, so it used to compare that consumer against the outer
+    /// value and send the child through the full Update path every pass. With no provider
+    /// change on the path the walk doesn't run at all, and the child skips like one with no
+    /// override.
+    /// </summary>
+    internal sealed class Issue1920_UnchangedProvider_OverridingChildSkips(Harness h)
+        : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var plainProbe = new Probe();
+            int plain = await ModifiedOnBump(H,
+                Border(Border(Component<CountConsumer, CountProps>(new CountProps(plainProbe, "plain")))),
+                _ => 7);
+
+            var overrideProbe = new Probe();
+            int overriding = await ModifiedOnBump(H,
+                Border(Border(Component<CountConsumer, CountProps>(new CountProps(overrideProbe, "own"))).Provide(CountCtx, -1)),
+                _ => 7);
+
+            H.Check("Issue1920_Unchanged_ConsumersNotRerendered",
+                plainProbe.RenderCount == 1 && overrideProbe.RenderCount == 1,
+                $"plain={plainProbe.RenderCount} own={overrideProbe.RenderCount}");
+            H.Check("Issue1920_Unchanged_OverridingChildSkipped", overriding == plain,
+                $"modified: plain={plain} overriding={overriding}");
+            H.Check("Issue1920_Unchanged_OverrideStillApplied", H.FindText("own:-1") is not null);
+        }
+    }
+
+    /// <summary>
+    /// The provided value changes, but a reference-stable child overrides it for its own
+    /// consumer. The skip check pushes the child's own values before looking below it, so the
+    /// child is skipped (its consumer reads the override, which did not change) while a
+    /// consumer outside the override re-renders.
+    /// </summary>
+    internal sealed class Issue1920_ChangedProvider_OverridingChildSkips(Harness h)
+        : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var noConsumer = await ModifiedOnBump(H,
+                Border(TextBlock("no consumer")).Provide(CountCtx, -1),
+                n => n,
+                Component<CountConsumer, CountProps>(new CountProps(new Probe(), "outerA")));
+
+            var outerProbe = new Probe();
+            var innerProbe = new Probe();
+            var withConsumer = await ModifiedOnBump(H,
+                Border(Component<CountConsumer, CountProps>(new CountProps(innerProbe, "inner"))).Provide(CountCtx, -1),
+                n => n,
+                Component<CountConsumer, CountProps>(new CountProps(outerProbe, "outerB")));
+
+            H.Check("Issue1920_Changed_OuterConsumerRerendered",
+                outerProbe.RenderCount == 2 && H.FindText("outerB:1") is not null,
+                $"renders={outerProbe.RenderCount}");
+            H.Check("Issue1920_Changed_OverriddenConsumerNotRerendered",
+                innerProbe.RenderCount == 1 && H.FindText("inner:-1") is not null,
+                $"renders={innerProbe.RenderCount}");
+            H.Check("Issue1920_Changed_OverridingChildSkipped", withConsumer == noConsumer,
+                $"modified: noConsumer={noConsumer} withConsumer={withConsumer}");
+        }
+    }
+
+    private sealed record HandlerProvidedElement(int Value, Element Child) : Element;
+
+    /// <summary>
+    /// Provides <see cref="CountCtx"/> through <c>MountContext.PushContext</c> /
+    /// <c>UpdateContext.PushContext</c> instead of <c>.Provide</c>.
+    /// </summary>
+    private sealed class HandlerProvidedHandler
+        : Microsoft.UI.Reactor.Core.V1Protocol.IElementHandler<HandlerProvidedElement, Microsoft.UI.Xaml.Controls.Border>
+    {
+        public Microsoft.UI.Xaml.Controls.Border Mount(Microsoft.UI.Reactor.Core.V1Protocol.MountContext ctx, HandlerProvidedElement element)
+        {
+            using (ctx.PushContext(CountCtx, element.Value))
+                return new Microsoft.UI.Xaml.Controls.Border { Child = ctx.MountChild(element.Child) };
+        }
+
+        public void Update(Microsoft.UI.Reactor.Core.V1Protocol.UpdateContext ctx, HandlerProvidedElement oldEl,
+            HandlerProvidedElement newEl, Microsoft.UI.Xaml.Controls.Border control)
+        {
+            using (ctx.PushContext(CountCtx, newEl.Value))
+            {
+                var next = ctx.ReconcileChild(oldEl.Child, newEl.Child, control.Child);
+                if (!ReferenceEquals(next, control.Child)) control.Child = next;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A handler-pushed value has no previous value to compare against, so it never enters a
+    /// provider change. A reference-stable consumer below it must still see a new value.
+    /// </summary>
+    internal sealed class Issue1920_HandlerPushedContext_ConsumerRerenders(Harness h)
+        : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var probe = new Probe();
+            var stableConsumer = Border(Component<CountConsumer, CountProps>(new CountProps(probe, "pushed")));
+            var host = H.CreateHost();
+            host.Reconciler.RegisterHandler<HandlerProvidedElement, Microsoft.UI.Xaml.Controls.Border>(new HandlerProvidedHandler());
+            Action? bump = null;
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(1);
+                bump = () => setN(n + 1);
+                return VStack(TextBlock($"pushed-n:{n}"), new HandlerProvidedElement(n, stableConsumer));
+            });
+            await Harness.Render();
+
+            H.Check("Issue1920_Pushed_Mount", H.FindText("pushed:1") is not null && probe.RenderCount == 1);
+
+            bump!();
+            await Harness.Render();
+
+            H.Check("Issue1920_Pushed_PassRan", H.FindText("pushed-n:2") is not null);
+            H.Check("Issue1920_Pushed_ConsumerSeesNewValue", H.FindText("pushed:2") is not null && probe.RenderCount == 2,
+                $"renders={probe.RenderCount}");
         }
     }
 }

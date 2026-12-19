@@ -137,8 +137,8 @@ public sealed partial class Reconciler
         // the recursive HasConsumedContextChangedInSubtree walk only runs after the
         // cheap structural gates pass (via && short-circuiting). Elements that can't
         // be skipped (e.g. ShallowEquals false) never pay for the subtree traversal,
-        // and HasActiveContextValues short-circuits it away entirely when no provider
-        // is on the stack.
+        // and MayHaveChangedContext short-circuits it away entirely unless a provider or
+        // RequestedTheme on the current path changed in this pass (issue #1920).
         // Issue #1784: whether this element is a layer of a shared target (its parent on the control
         // published its layer state). What the layers above declare is read only for a layer, after the skip.
         bool sharedLayer = modifierParent is not null && ReferenceEquals(_sharedLayerHost, modifierParent);
@@ -148,7 +148,7 @@ public sealed partial class Reconciler
             && oldEl.HasCallbacks == newEl.HasCallbacks
             && !ForceRenderThroughWrapper(newEl)
             && !IsOnDirtyAncestorPath(control)
-            && !ShouldDeclineSkip(control)
+            && !ShouldDeclineSkip(control, newEl)
             // A layer above dropped a property: one declared here (or below) takes it over and must be written.
             && !(sharedLayer && SharedLayerAboveDroppedProperty()))
         {
