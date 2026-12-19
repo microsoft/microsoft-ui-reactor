@@ -741,6 +741,9 @@ function Stage-RustRuntime {
         #    same shared windows-reactor-setup cache + self-healing (evict truncated nupkg /
         #    partial extract) as the runtime above.
         $wpkg = 'Microsoft.Web.WebView2'; $wver = $WebView2Version; $wdll = 'Microsoft.Web.WebView2.Core.dll'
+        # A Core DLL already next to the exe may be another version (upstream's deployment or an
+        # earlier stage), so only this run's successful copy lets the marker claim $wver.
+        $webView2Staged = $false
         $wnupkg = Join-Path $cache "$wpkg.$wver.nupkg"
         if ((Test-Path $wnupkg) -and (Get-Item $wnupkg).Length -lt 1MB) {
             Remove-Item $wnupkg -Force -ErrorAction SilentlyContinue
@@ -768,7 +771,7 @@ function Stage-RustRuntime {
                 if ($LASTEXITCODE -ne 0) { $wok = $false }
             }
             if ($wok -and (Test-Path $wsrc)) {
-                try { Copy-Item -LiteralPath $wsrc -Destination $ExeDir -Force; $staged++ } catch {}
+                try { Copy-Item -LiteralPath $wsrc -Destination $ExeDir -Force; $staged++; $webView2Staged = $true } catch {}
             } else {
                 # Either tar failed on a truncated-but->1MB nupkg (partial/corrupt extract) or the
                 # package extracted cleanly but genuinely lacks the DLL. Either way evict the nupkg
@@ -792,6 +795,7 @@ function Stage-RustRuntime {
         $srcFiles = @(Get-ChildItem $msixOut -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.dll', '.pri' })
         $notCopied = @($srcFiles | Where-Object { -not (Test-Path (Join-Path $ExeDir $_.Name)) })
         $coreMissing = @($required | Where-Object { -not (Test-Path (Join-Path $ExeDir $_)) })
+        if (-not $webView2Staged) { $coreMissing = @(@($coreMissing) + $wdll | Select-Object -Unique) }
         if ($notCopied.Count -eq 0 -and $coreMissing.Count -eq 0) {
             # Completion marker: written only now that staging is fully verified, so a later
             # call can trust it and skip re-staging (a partial stage never reaches here).
