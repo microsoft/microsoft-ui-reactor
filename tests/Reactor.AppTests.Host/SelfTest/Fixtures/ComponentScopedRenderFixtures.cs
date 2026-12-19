@@ -118,13 +118,14 @@ internal static class ComponentScopedRenderFixtures
 
     private static readonly Context<int> Value = new(0);
 
-    private sealed class Middle : Component<string>
-    {
-        public static int Renders;
+    // Counts its renders in the array its props carry (same array, so the props stay equal).
+    private sealed record MiddleProps(string Label, int[] Renders);
 
+    private sealed class Middle : Component<MiddleProps>
+    {
         public override Element Render()
         {
-            Renders++;
+            Props.Renders[0]++;
             return Component<Consumer>();
         }
     }
@@ -134,9 +135,9 @@ internal static class ComponentScopedRenderFixtures
         public override Element Render() => TextBlock($"ctx-value:{UseContext(Value)}");
     }
 
-    private static async Task CheckContextReachesConsumer(Harness h, string prefix, Func<int, string, Element> wrap)
+    private static async Task CheckContextReachesConsumer(Harness h, string prefix, Func<int, MiddleProps, Element> wrap)
     {
-        Middle.Renders = 0;
+        var renders = new int[1];
         Action<int>? setValue = null;
         Action<string>? setLabel = null;
         var host = h.CreateHost();
@@ -146,10 +147,10 @@ internal static class ComponentScopedRenderFixtures
             setValue = setN;
             var (label, setL) = ctx.UseState("same props every render");
             setLabel = setL;
-            return wrap(n, label);
+            return wrap(n, new MiddleProps(label, renders));
         });
         await Harness.Render();
-        h.Check($"{prefix}_Mount", h.FindText("ctx-value:0") is not null && Middle.Renders == 1, $"middle={Middle.Renders}");
+        h.Check($"{prefix}_Mount", h.FindText("ctx-value:0") is not null && renders[0] == 1, $"middle={renders[0]}");
 
         int passes = 0;
         host.OnRenderComplete = (_, _, _) => passes++;
@@ -158,15 +159,15 @@ internal static class ComponentScopedRenderFixtures
             setValue!(n);
             await host.WaitForIdleAsync();
             h.Check($"{prefix}_Bump{n}_ConsumerUpdated", h.FindText($"ctx-value:{n}") is not null && passes == n,
-                $"passes={passes} middle={Middle.Renders}");
+                $"passes={passes} middle={renders[0]}");
         }
-        h.Check($"{prefix}_MiddleSkipped", Middle.Renders == 1, $"middle={Middle.Renders}");
+        h.Check($"{prefix}_MiddleSkipped", renders[0] == 1, $"middle={renders[0]}");
 
         // Then an unrelated re-render of the memoized component: the consumer keeps the latest value.
         setLabel!("other props");
         await host.WaitForIdleAsync();
-        h.Check($"{prefix}_LaterRenderKeepsValue", Middle.Renders == 2 && h.FindText("ctx-value:2") is not null,
-            $"middle={Middle.Renders}");
+        h.Check($"{prefix}_LaterRenderKeepsValue", renders[0] == 2 && h.FindText("ctx-value:2") is not null,
+            $"middle={renders[0]}");
     }
 
     /// <summary>
@@ -176,23 +177,21 @@ internal static class ComponentScopedRenderFixtures
     internal sealed class ContextOnSkippedComponent(Harness h) : SelfTestFixtureBase(h)
     {
         public override Task RunAsync() => CheckContextReachesConsumer(H, "ScopedRender_CtxOnComponent",
-            (n, label) => Component<Middle, string>(label).Provide(Value, n));
+            (n, props) => Component<Middle, MiddleProps>(props).Provide(Value, n));
     }
 
     /// <summary>#1917: the provider sits on a wrapper element above the memo-skipped component.</summary>
     internal sealed class ContextOnWrapper(Harness h) : SelfTestFixtureBase(h)
     {
         public override Task RunAsync() => CheckContextReachesConsumer(H, "ScopedRender_CtxOnWrapper",
-            (n, label) => Border(Component<Middle, string>(label)).Provide(Value, n));
+            (n, props) => Border(Component<Middle, MiddleProps>(props)).Provide(Value, n));
     }
 
-    private sealed class PanelMiddle : Component<string>
+    private sealed class PanelMiddle : Component<MiddleProps>
     {
-        public static int Renders;
-
         public override Element Render()
         {
-            Renders++;
+            Props.Renders[0]++;
             return VStack(TextBlock("panel-middle"), Component<Consumer>());
         }
     }
@@ -206,20 +205,20 @@ internal static class ComponentScopedRenderFixtures
     {
         public override async Task RunAsync()
         {
-            PanelMiddle.Renders = 0;
+            var renders = new int[1];
             Action<int>? setValue = null;
             var host = H.CreateHost();
             host.Mount(ctx =>
             {
                 var (n, setN) = ctx.UseState(0);
                 setValue = setN;
-                return Component<PanelMiddle, string>("same").Provide(Value, n);
+                return Component<PanelMiddle, MiddleProps>(new MiddleProps("same", renders)).Provide(Value, n);
             });
             await Harness.Render();
             setValue!(3);
             await host.WaitForIdleAsync();
-            H.Check("ScopedRender_CtxPanel_ConsumerUpdated", H.FindText("ctx-value:3") is not null && PanelMiddle.Renders == 1,
-                $"middle={PanelMiddle.Renders}");
+            H.Check("ScopedRender_CtxPanel_ConsumerUpdated", H.FindText("ctx-value:3") is not null && renders[0] == 1,
+                $"middle={renders[0]}");
         }
     }
 
@@ -371,6 +370,16 @@ internal static class ComponentScopedRenderFixtures
             (passes, misses, log, var host) = await RunMiss(H, neverReconcile: true);
             H.Check("ScopedRender_Miss_EscalatedOnce", misses == 1 && passes == 2 && host.IsIdle && log.LeafValue == 0,
                 $"passes={passes} misses={misses} value={log.LeafValue}");
+
+            // A later, independent state change on the still-missed component gets its own recovery.
+            int missesBefore = host.Reconciler.DebugScopedRenderMisses, passesAgain = 0;
+            host.OnRenderComplete = (_, _, _) => passesAgain++;
+            log.SetLeaf!(2);
+            await host.WaitForIdleAsync();
+            await Harness.Render();
+            H.Check("ScopedRender_Miss_FreshRequestRecoversAgain",
+                host.Reconciler.DebugScopedRenderMisses - missesBefore == 1 && passesAgain == 2,
+                $"passes={passesAgain} misses={host.Reconciler.DebugScopedRenderMisses - missesBefore}");
         }
     }
 

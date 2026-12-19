@@ -75,6 +75,10 @@ public sealed partial class Reconciler
         private void Request()
         {
             Node.SelfTriggered = true;
+            // A fresh state change may need recovery again even if an earlier one was missed and
+            // escalated; only the host's own recovery request (which doesn't come through here)
+            // must not retry.
+            Node.MissEscalated = false;
             Owner._componentRequestsSinceRootPass++;
             InvokeRerenderTracked(Root, Node, Owner);
         }
@@ -140,12 +144,19 @@ public sealed partial class Reconciler
     /// <summary>Called by the host for every render request.</summary>
     internal void NoteRenderRequest()
     {
-        bool fromComponent = t_componentRequest == this;
-        t_componentRequest = null;
-        if (fromComponent)
+        if (ConsumeComponentRequest(this))
             Interlocked.CompareExchange(ref _pendingRender, ComponentRequestMarker, null);
         else
             Volatile.Write(ref _pendingRender, OrdinaryRequestMarker);
+    }
+
+    // Whether the request running on this thread came from one of owner's components. Clears the
+    // tag either way, so a nested request (a synchronous first render) counts as ordinary.
+    private static bool ConsumeComponentRequest(Reconciler owner)
+    {
+        bool fromComponent = t_componentRequest == owner;
+        t_componentRequest = null;
+        return fromComponent;
     }
 
     /// <summary>

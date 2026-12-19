@@ -469,6 +469,9 @@ public sealed partial class Reconciler : IDisposable
     /// </summary>
     internal void EndRootPass()
     {
+        // A pass that threw before FinishRootPassRequests must not keep the controls and nodes
+        // it set out to reach (an error fallback may have unmounted them).
+        _passTargets?.Clear();
         if (!_resourceRefreshArmed) return;
         _resourceRefreshArmed = false;
         Interlocked.Exchange(ref _resourceRefreshPending, 1);
