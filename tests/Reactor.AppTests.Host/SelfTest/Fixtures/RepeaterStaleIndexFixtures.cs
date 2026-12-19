@@ -193,10 +193,17 @@ internal static class RepeaterStaleIndexFixtures
         if (s.ChangeWhileScrolledAway && changed.Count == initial.Count)
             h.Check(Name("NoScrollJump"), offset() >= scrollable() - 1, $"offset {offset():0} of {scrollable():0}");
 
-        // Focus is on the moved item's row: the same control, or the live one focus moved to.
+        // Focus is on the moved item's row, painted in the viewport: the same control re-placed,
+        // or the live one focus moved to. A stale pinned control sits outside the viewport.
+        bool InViewport(FrameworkElement element)
+        {
+            var y = element.TransformToVisual(viewport).TransformPoint(default).Y;
+            return y >= 0 && y < viewportHeight();
+        }
         if (s.ExpectFocusOnItem && target is not null)
             h.Check(Name("FocusOnItem"), await Harness.WaitFor(() =>
-                FocusManager.GetFocusedElement(target.XamlRoot) is Button { Content: "r2 g0" } focusedRow && IsDescendantOf(focusedRow, repeater)),
+                FocusManager.GetFocusedElement(target.XamlRoot) is Button { Content: "r2 g0" } focusedRow
+                && IsDescendantOf(focusedRow, repeater) && InViewport(focusedRow)),
                 $"focused '{(FocusManager.GetFocusedElement(target.XamlRoot) as Button)?.Content}'");
 
         if (s.ExpectFocusKept && target is not null)
