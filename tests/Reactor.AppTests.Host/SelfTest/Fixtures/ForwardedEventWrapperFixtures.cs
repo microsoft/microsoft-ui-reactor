@@ -67,6 +67,7 @@ internal static class ForwardedEventWrapperFixtures
                 ?? throw new InvalidOperationException("Native toggle did not mount");
             seen.Add(c, new object());
             c.IsOn = !c.IsOn;
+            Harness.ReleaseWrapperForCollection(c);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

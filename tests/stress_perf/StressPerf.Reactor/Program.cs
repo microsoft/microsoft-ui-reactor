@@ -12,7 +12,13 @@ if (cliOptions.Headless)
     ConsoleHelper.EnsureConsole();
 
 StockGridApp.CliOpts = cliOptions;
-ReactorApp.Run<StockGridApp>("StressPerf.Reactor", fullScreen: true);
+// Same 1600x900 DIP client area as the Rust port (StressPerf.Shared.PerfWindow).
+ReactorApp.Run<StockGridApp>("StressPerf.Reactor", configure: static host =>
+{
+    var appWindow = host.Window.AppWindow;
+    var (clientWidth, clientHeight) = PerfWindow.ClientSizePx(Microsoft.UI.Win32Interop.GetWindowFromWindowId(appWindow.Id));
+    appWindow.ResizeClient(new Windows.Graphics.SizeInt32(clientWidth, clientHeight));
+});
 
 // ---------------------------------------------------------------------------
 
@@ -151,7 +157,7 @@ class StockGridApp : Component
                 .Grid(row: r, column: c);
         }
 
-        return VStack(
+        return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
             HStack(12,
                 Button(running ? "Stop" : "Start", () => setRunning(!running)),
                 TextBlock("Update %:").VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center),
@@ -159,10 +165,15 @@ class StockGridApp : Component
                 TextBlock(fps).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center).Width(100),
                 TextBlock(updateMs).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center).Width(120),
                 TextBlock(mem).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center).Width(120)
-            ).Padding(8),
-            ScrollView(
+            ).Padding(8).Grid(row: 0),
+            // Same tree as StressPerf.ReactorOptimized (tests/stress_perf/SPEC.md, Grid Layout).
+            (ScrollViewer(
                 Grid(Cols, RowDefs, children)
-            )
+            ) with
+            {
+                HorizontalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Visible,
+            }).Grid(row: 1)
         );
     }
 }

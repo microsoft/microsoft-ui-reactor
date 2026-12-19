@@ -515,13 +515,18 @@ public abstract record Element
         return AttachedEqual(a.Attached, b.Attached)
             && ThemeBindingsEqual(a.ThemeBindings, b.ThemeBindings)
             && ResourceOverridesEqual(a.ResourceOverrides, b.ResourceOverrides)
-            && (a.Extensions?.Animations ?? default).Equals(b.Extensions?.Animations ?? default);
+            && (a.Extensions?.Animations ?? AnimationExtras.Empty) == (b.Extensions?.Animations ?? AnimationExtras.Empty);
     }
 
     internal static bool ShallowEquals(Element a, Element b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a.GetType() != b.GetType()) return false;
+        // Own properties compare first: they are what a re-rendered element usually changes (a
+        // cell's text), and their checks are mostly managed field compares, so a changed element
+        // declines before paying for the modifier buckets and attached dictionaries. The result
+        // is the conjunction either way; only the order of the pure checks moved.
+        if (!OwnPropsShallowEqual(a, b)) return false;
         if (!ModifiersEqual(a.Modifiers, b.Modifiers)) return false;
 
         // Spec 047 §4.4 fast-path: when neither element carries an Extras bucket,
@@ -544,8 +549,7 @@ public abstract record Element
         // Animations compare last (issue #1702): equal declarations rebuilt on every render
         // compare by value, which reads WinUI transitions and brushes, so an element whose own
         // properties changed declines before paying for that.
-        return OwnPropsShallowEqual(a, b)
-            && (!hasExtras || (a.Extensions?.Animations ?? default).Equals(b.Extensions?.Animations ?? default));
+        return !hasExtras || (a.Extensions?.Animations ?? AnimationExtras.Empty) == (b.Extensions?.Animations ?? AnimationExtras.Empty);
     }
 
     private static bool OwnPropsShallowEqual(Element a, Element b)
@@ -790,7 +794,7 @@ public abstract record Element
             (GridElement ga, GridElement gb) =>
                 ga.RowSpacing == gb.RowSpacing
                 && ga.ColumnSpacing == gb.ColumnSpacing
-                && ReferenceEquals(ga.Definition, gb.Definition)
+                && GridElement.GridDefinitionComparer.Instance.Equals(ga.Definition, gb.Definition)
                 && ReferenceEquals(ga.Children, gb.Children)
                 && SettersEqual(ga.Setters, gb.Setters),
 
@@ -878,7 +882,7 @@ public abstract record Element
             (Core.GridElement ga, Core.GridElement gb) =>
                 ga.RowSpacing == gb.RowSpacing
                 && ga.ColumnSpacing == gb.ColumnSpacing
-                && ReferenceEquals(ga.Definition, gb.Definition)
+                && GridElement.GridDefinitionComparer.Instance.Equals(ga.Definition, gb.Definition)
                 && SettersEqual(ga.Setters, gb.Setters),
 
             (BorderElement ba, BorderElement bb) =>
@@ -1301,6 +1305,18 @@ public abstract record Element
         if (b is SingleAttachedDictionary sb)
             return a.TryGetValue(sb.SingleKey, out var sbv) && Equals(sb.SingleValue, sbv);
 
+        // A plain Dictionary (an element initializer's `Attached = new Dictionary<…>`) enumerates
+        // with its struct enumerator; through the interface the enumerator is boxed on every diff.
+        if (a is Dictionary<Type, object> da)
+        {
+            foreach (var (key, valA) in da)
+            {
+                if (!b.TryGetValue(key, out var valB)) return false;
+                if (!Equals(valA, valB)) return false;
+            }
+            return true;
+        }
+
         foreach (var (key, valA) in a)
         {
             if (!b.TryGetValue(key, out var valB)) return false;
@@ -1663,8 +1679,12 @@ internal readonly struct ExtrasSlot : global::System.IEquatable<ExtrasSlot>
 /// declaration type compares by value (issue #1702), and an array field is held in a
 /// <see cref="Animation.ValueArray{T}"/> to compare its elements.
 /// </summary>
-internal readonly record struct AnimationExtras
+internal sealed record AnimationExtras
 {
+    // Attached properties and theme bindings don't need ten inline animation
+    // slots. Share the empty declaration until an animation shim clones it.
+    internal static readonly AnimationExtras Empty = new();
+
     internal ImplicitTransitions? ImplicitTransitions { get; init; }
     internal ThemeTransitions? ThemeTransitions { get; init; }
     internal LayoutAnimationConfig? LayoutAnimation { get; init; }
@@ -1704,7 +1724,7 @@ internal readonly record struct AnimationExtras
 public record ElementExtras
 {
     /// <summary>Animation declarations shared by record equality and shallow comparison.</summary>
-    internal AnimationExtras Animations { get; private init; }
+    internal AnimationExtras Animations { get; private init; } = AnimationExtras.Empty;
 
     /// <summary>
     /// Attached properties from parent containers (Grid.Row, Canvas.Left, etc.).
@@ -1860,7 +1880,7 @@ public record ElementExtras
     ///
     /// <para>It is NOT free, and the trade is worth stating precisely. As a nullable
     /// struct this field is stored inline, so it widens the bucket itself: measured at
-    /// 152 B/instance with it and 24 B of that attributable to this field (an 8-byte
+    /// 80 B/instance on x64 with it and 24 B of that attributable to this field (an 8-byte
     /// path reference, a 4-byte line, the nullable flag, padded). Any element carrying a
     /// behavioral extra — Attached, ThemeBindings, animations, ResourceOverrides,
     /// ContextValues — pays that whether or not source mapping is on, and whether or not
@@ -1906,7 +1926,7 @@ public record ElementExtras
     /// The bucket for an element whose only extra is its call site. Stamping (the source-map
     /// interceptors, <c>REACTOR_SOURCEMAP=1</c> / diagnostics mode) gives every element one,
     /// and the records are immutable, so elements from the same call site share one instance
-    /// instead of each retaining a ~150 B bucket. Bounded by the app's call sites. Lives in a
+    /// instead of each retaining its own bucket. Bounded by the app's call sites. Lives in a
     /// holder class so an app that never stamps never allocates the cache.
     /// </summary>
     internal static ElementExtras ForCallSiteOnly(SourceLocation site) => CallSiteOnly.Get(site);
@@ -1934,7 +1954,7 @@ public record ElementExtras
     /// </summary>
     internal bool IsBehaviorallyEmpty =>
         Attached is null
-        && Animations.Equals(default)
+        && Animations == AnimationExtras.Empty
         && ThemeBindings is null
         && ResourceOverrides is null
         && ContextValues is null;
@@ -2076,7 +2096,7 @@ public partial record ElementModifiers
     /// deferred reference-edge machinery as the XYFocus refs, so the target does not
     /// have to be mounted before this element.
     /// </summary>
-    public Microsoft.UI.Reactor.Input.ElementRef? ToolTipPlacementTargetRef { get; init; }
+    public partial Microsoft.UI.Reactor.Input.ElementRef? ToolTipPlacementTargetRef { get; init; }
     public Element? AttachedFlyout { get; init; }
     public Element? ContextFlyout { get; init; }
     public Brush? Background
@@ -2122,37 +2142,38 @@ public partial record ElementModifiers
     public FontWeight? FontWeight { get; init; }
 
     // ── Declarative event handlers (re-attached on every update) ────
-    public Action<object, SizeChangedEventArgs>? OnSizeChanged { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerPressed { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerMoved { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerReleased { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerEntered { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerExited { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCanceled { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCaptureLost { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerWheelChanged { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs>? OnTapped { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? OnDoubleTapped { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs>? OnRightTapped { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.HoldingRoutedEventArgs>? OnHolding { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnKeyDown { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnKeyUp { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyDown { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyUp { get; init; }
-    public Action<UIElement, Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? OnCharacterReceived { get; init; }
-    public Action<object, RoutedEventArgs>? OnGotFocus { get; init; }
-    public Action<object, RoutedEventArgs>? OnLostFocus { get; init; }
+    // Partial properties use generated, shared-until-written storage (ModifierEmitter.ColdGroup).
+    public partial Action<object, SizeChangedEventArgs>? OnSizeChanged { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerPressed { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerMoved { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerReleased { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerEntered { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerExited { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCanceled { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCaptureLost { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerWheelChanged { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs>? OnTapped { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? OnDoubleTapped { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs>? OnRightTapped { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.HoldingRoutedEventArgs>? OnHolding { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnKeyDown { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnKeyUp { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyDown { get; init; }
+    public partial Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyUp { get; init; }
+    public partial Action<UIElement, Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? OnCharacterReceived { get; init; }
+    public partial Action<object, RoutedEventArgs>? OnGotFocus { get; init; }
+    public partial Action<object, RoutedEventArgs>? OnLostFocus { get; init; }
 
     // ── Declarative gesture recognizers (spec 027 Tier 3) ───────────
     // Drive a single ManipulationStarted/Delta/Completed subscription per element.
-    public Microsoft.UI.Reactor.Input.PanGestureConfig? Pan { get; init; }
-    public Microsoft.UI.Reactor.Input.PinchGestureConfig? Pinch { get; init; }
-    public Microsoft.UI.Reactor.Input.RotateGestureConfig? Rotate { get; init; }
-    public Microsoft.UI.Reactor.Input.LongPressGestureConfig? LongPress { get; init; }
+    public partial Microsoft.UI.Reactor.Input.PanGestureConfig? Pan { get; init; }
+    public partial Microsoft.UI.Reactor.Input.PinchGestureConfig? Pinch { get; init; }
+    public partial Microsoft.UI.Reactor.Input.RotateGestureConfig? Rotate { get; init; }
+    public partial Microsoft.UI.Reactor.Input.LongPressGestureConfig? LongPress { get; init; }
 
     // ── Drag-and-drop (spec 027 Tier 6 — Phase 6a typed in-process) ─
-    public Microsoft.UI.Reactor.Input.DragSourceConfig? DragSource { get; init; }
-    public Microsoft.UI.Reactor.Input.DropTargetConfig? DropTarget { get; init; }
+    public partial Microsoft.UI.Reactor.Input.DragSourceConfig? DragSource { get; init; }
+    public partial Microsoft.UI.Reactor.Input.DropTargetConfig? DropTarget { get; init; }
 
     // ── Logical (BiDi-aware) layout properties ──────────────────────
     // These resolve to physical left/right based on FlowDirection at mount/update time.
@@ -2212,11 +2233,11 @@ public partial record ElementModifiers
     public int? TabIndex { get; init; }
     public string? AccessKey { get; init; }
     public Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode? XYFocusKeyboardNavigation { get; init; }
-    public Microsoft.UI.Reactor.Input.ElementRef? XYFocusUpRef { get; init; }
-    public Microsoft.UI.Reactor.Input.ElementRef? XYFocusDownRef { get; init; }
-    public Microsoft.UI.Reactor.Input.ElementRef? XYFocusLeftRef { get; init; }
-    public Microsoft.UI.Reactor.Input.ElementRef? XYFocusRightRef { get; init; }
-    public Action<UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? OnAccessKeyDisplayRequested { get; init; }
+    public partial Microsoft.UI.Reactor.Input.ElementRef? XYFocusUpRef { get; init; }
+    public partial Microsoft.UI.Reactor.Input.ElementRef? XYFocusDownRef { get; init; }
+    public partial Microsoft.UI.Reactor.Input.ElementRef? XYFocusLeftRef { get; init; }
+    public partial Microsoft.UI.Reactor.Input.ElementRef? XYFocusRightRef { get; init; }
+    public partial Action<UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? OnAccessKeyDisplayRequested { get; init; }
 
     /// <summary>
     /// Imperative ref slot (spec 027 Tier 5). The reconciler writes the mounted
@@ -2232,7 +2253,7 @@ public partial record ElementModifiers
     /// the owning <c>Window.SystemBackdrop</c>. Ignored by <c>ReactorHostControl</c>
     /// that does not own its window.
     /// </summary>
-    public BackdropChoice? Backdrop { get; init; }
+    public partial BackdropChoice? Backdrop { get; init; }
 
     // ── Accessibility — Tier 2/3 (lazy sub-record, zero allocation unless used) ─
     public AccessibilityModifiers? Accessibility { get; init; }
@@ -2268,11 +2289,11 @@ public partial record LayoutModifiers
     public HorizontalAlignment? HorizontalContentAlignment { get; init; }
     public VerticalAlignment? VerticalContentAlignment { get; init; }
     public bool? IsVisible { get; init; }
-    public double? MarginInlineStart { get; init; }
-    public double? MarginInlineEnd { get; init; }
-    public double? PaddingInlineStart { get; init; }
-    public double? PaddingInlineEnd { get; init; }
-    public Thickness? BorderInlineStart { get; init; }
+    public partial double? MarginInlineStart { get; init; }
+    public partial double? MarginInlineEnd { get; init; }
+    public partial double? PaddingInlineStart { get; init; }
+    public partial double? PaddingInlineEnd { get; init; }
+    public partial Thickness? BorderInlineStart { get; init; }
     public ElementTheme? RequestedTheme { get; init; }
 
     /// <summary>
@@ -2300,15 +2321,15 @@ public partial record VisualModifiers
     public Brush? Background { get; init; }
     public Brush? Foreground { get; init; }
     public Brush? BorderBrush { get; init; }
-    public Thickness? BorderThickness { get; init; }
-    public Microsoft.UI.Xaml.CornerRadius? CornerRadius { get; init; }
+    public partial Thickness? BorderThickness { get; init; }
+    public partial Microsoft.UI.Xaml.CornerRadius? CornerRadius { get; init; }
     public double? Opacity { get; init; }
-    public global::System.Numerics.Vector3? Scale { get; init; }
-    public float? Rotation { get; init; }
-    public global::System.Numerics.Vector3? Translation { get; init; }
-    public global::System.Numerics.Vector3? CenterPoint { get; init; }
+    public partial global::System.Numerics.Vector3? Scale { get; init; }
+    public partial float? Rotation { get; init; }
+    public partial global::System.Numerics.Vector3? Translation { get; init; }
+    public partial global::System.Numerics.Vector3? CenterPoint { get; init; }
     /// <summary>The size-relative pivot of <c>.TransformOrigin(x, y)</c> (spec 066 §8).</summary>
-    public global::System.Numerics.Vector2? TransformOrigin { get; init; }
+    public partial global::System.Numerics.Vector2? TransformOrigin { get; init; }
 
     /// <summary>
     /// Merge <paramref name="other"/> into this record, preferring
@@ -4452,7 +4473,7 @@ public partial record RichEditBoxElement(
 // sentinel-guarded props (MaximumRowsOrColumns ≥ 0, ItemWidth/ItemHeight non-NaN, [WrapManual])
 // live in PanelAttachedHooks.cs. Replaces the hand-written WrapGridDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.VariableSizedWrapGrid))]
-[global::Microsoft.UI.Reactor.Wrappers.WrapPanelChildren(PerChild = "ApplyWrapGridAttached")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapPanelChildren(PerChild = "ApplyWrapGridAttached", ReadsAttachedOnly = true)]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("MaximumRowsOrColumns")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("ItemWidth")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("ItemHeight")]
@@ -4494,7 +4515,7 @@ public partial record StackElement(
 // per-child Grid.SetRow/SetColumn strategy ([WrapPanelChildren]) and the Definition rebuild
 // ([WrapManual]) live in PanelAttachedHooks.cs. Replaces the hand-written GridDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.Grid))]
-[global::Microsoft.UI.Reactor.Wrappers.WrapPanelChildren(PerChild = "ApplyGridAttached")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapPanelChildren(PerChild = "ApplyGridAttached", ReadsAttachedOnly = true)]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Definition")]
 public partial record GridElement(
 GridDefinition Definition,
@@ -4510,6 +4531,8 @@ Element[] Children
 // props use [WrapPanelChildren] (the capability built in P5.19). FlexPadding (non-nullable Thickness)
 // is [WrapManual]. Replaces FlexPanelDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(Layout.FlexPanel))]
+// Not ReadsAttachedOnly: the docking splitter writes FlexPanel.Grow on its panes during a drag and
+// relies on the next render rewriting every child's flex props to restore them on abort.
 [global::Microsoft.UI.Reactor.Wrappers.WrapPanelChildren(PerChild = "ApplyFlexChildAttached")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("FlexPadding")]
 public partial record FlexElement(Element[] Children) : Element

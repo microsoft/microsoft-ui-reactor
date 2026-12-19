@@ -5,8 +5,9 @@ PowerShell entry point powers two things:
 
 - **In CI** — comment **`/perf`** on a pull request and
   [`.github/workflows/perf-compare.yml`](../../../.github/workflows/perf-compare.yml)
-  builds the harness on the **PR head** and on **`main`**, runs them
-  interleaved on one runner, and posts a sticky comparison comment.
+  builds every workload on the **PR head** and on **`main`**, twice (JIT and
+  NativeAOT), in parallel shards that each interleave `main` and the PR on one
+  runner, and posts one sticky comparison comment.
 - **Locally** — run [`Run-PerfBenchmark.ps1`](Run-PerfBenchmark.ps1) yourself to
   get your four numbers (and an optional A/B against a clean `main` worktree)
   before you ever push.
@@ -160,12 +161,18 @@ git worktree remove ../main
 | `-SkipFloorPercent` | `0` | Mutation percent for the skip-floor leg. At `0` the workload still mutates one cell/tick (`StockDataSource.Update` clamps the count to `Math.Max(1, …)`), so reconcile/diff isolate the O(n) per-tick child skip-walk floor the 50% leg dilutes. |
 | `-IncludeKeyedList` | `$true` | Run a **third interleaved A/B leg** on `StressPerf.KeyedList` — a ~500-row stably keyed list reordered/inserted/removed each tick — and append its own table (compare mode). Drives the child reconciler's **keyed arm** (`ReconcileKeyed` → `ReconcileKeyedMiddle`, the LIS minimal-move pass) the positional StocksGrid cells never reach. Build is best-effort; set `$false` to skip the leg. |
 | `-IncludeRowMemo` | `$true` | Run a **single-tree, best-effort leg** that builds + runs `PerfBench.RowMemo` from the **PR head only** (never the `main` baseline — `main` lacks the opt-in `Memo(key, () => row)` API this measures, so it couldn't compile there) and appends a **same-build Baseline-vs-Memo** table for the keyed row-memoization win (#327). The StocksGrid legs can't show it — they never opt into the API, so it reads within-noise. Build + run are best-effort; set `$false` to skip. |
+| `-IncludeHeadline` | `$true` | Run the headline StocksGrid A/B leg and its allocation table (compare mode). Turning it off also turns off the skip-floor and cross-framework legs, which reuse its exes and PR aggregate. |
+| `-IncludeCrossFramework` | `$true` | Measure vanilla WinUI3 (`StressPerf.Direct`) and, with `-RustRepo`, the Rust port on this runner, and render the cross-framework table (compare mode). Needs the headline leg. |
+| `-Legs` | _(unset)_ | Run exactly these compare-mode legs: `Headline`, `SkipFloor`, `KeyedList`, `Flex`, `DataGrid`, `Micro`, `RowMemo`, `CrossFramework` (a list or one comma-separated string). This is how a `/perf` shard picks its slice ([`perf-shards.json`](perf-shards.json)). `SkipFloor` and `CrossFramework` need `Headline`. Cannot be combined with an `-Include*` switch. |
 | `-Apps` | `ReactorOptimized,Direct` | Single-tree mode only: which harnesses to run (`ReactorOptimized`, `Direct`, `KeyedList`). |
 | `-Platform` | host arch | Target architecture (`x64` or `ARM64`). Defaults to your machine's native arch so the WinUI harness runs without emulation. |
-| `-SelfContained` | `$true` | Build with the bundled WinApp runtime (no machine-wide install). |
-| `-SkipBuild` | off | Reuse existing binaries (skip `dotnet build`). |
+| `-SelfContained` | `$true` | Build with the bundled WinApp runtime (no machine-wide install). Ignored for the StressPerf harnesses under `-Aot`, which always publish self-contained. |
+| `-SkipBuild` | off | Reuse existing binaries (skip `dotnet build` / `dotnet publish`). |
+| `-Aot` | off | Publish the C# StressPerf harnesses (`ReactorOptimized`, `Direct`, `KeyedList`, `Flex`, `DataGrid`) with **NativeAOT** (`dotnet publish -c Release -p:Platform=<plat> -r win-<arch> -p:PerfCiSelfContained=true -o <OutDir>/aot/<plat>/<main\|head>/<short name>`) and run the published exe, instead of `dotnet build` (JIT). Both sides are published the same way in compare mode. The console table and the `comment.md` heading and main tables are labelled `(NativeAOT)`, and `result.json` records `buildMode`. Keep `-OutDir` short. See [JIT vs NativeAOT](#jit-vs-nativeaot). |
 | `-PinAffinity` | off | Pin each run to one CPU core (can hurt on small runners). |
 | `-RustRepo` | _(unset)_ | Path to a [`microsoft/windows-rs`](https://github.com/microsoft/windows-rs) checkout. Builds + runs its `reactor_perf` harness to add a **live** Rust column (best-effort). |
+| `-RustSmoke` | off | Only smoke-test the Rust column: build `-RustRepo`'s harness, stage its runtime, run it once and check its report has every field the column shows. Writes `rust-smoke.json`; exits 0 only when the run is usable. Builds and runs nothing C#. Used by the [weekly bump](#keeping-the-rust-reference-current). |
+| `-WindowsAppSDKVersion` / `-WinUIVersion` | _(empty)_ | Build every C# harness (both trees, JIT and NativeAOT, micro-suite and row-memo too) with `-p:WindowsAppSDKVersion=<v>` / `-p:WindowsAppSDKWinUIVersion=<w>`. Empty = the tree's `Directory.Build.props` default. When both are empty and `-RustRepo` has `crates/libs/reactor-setup/src/lib.rs`, both are derived from it (see [One Windows App SDK](#one-windows-app-sdk-for-every-table)). `/perf` always passes them. |
 | `-DefenderExclude` | off | Add a temporary Defender exclusion on the output tree (removed afterward). CI-only; opt-in locally. |
 | `-OutDir` | `ci/out` | Where logs, `result.json` and `comment.md` land. |
 | `-HeadSha` / `-BaseSha` / `-RunUrl` | _(empty)_ | Context echoed into the comment footer (compare mode). |
@@ -173,9 +180,44 @@ git worktree remove ../main
 ### Outputs
 
 - **Console table** — median per metric, per app (plus a live Rust column when `-RustRepo` is set).
-- **`out/result.json`** — machine-readable medians + run-to-run spread + runner identity.
+- **`out/result.json`** — machine-readable medians + run-to-run spread + runner identity, plus `buildMode` (`JIT` or `NativeAOT`). App keys stay the same under `-Aot`.
 - **`out/comment.md`** _(compare mode only)_ — the rendered sticky comment.
-- **`out/*.log`** — per-build and per-run stdout/stderr for debugging.
+- **`out/*.log`** — per-build and per-run stdout/stderr for debugging. Each `build-*.log` starts with the exact `dotnet` command line.
+
+### JIT vs NativeAOT
+
+By default the C# harnesses are built with `dotnet build`, so they run JIT-compiled
+with tiered compilation. The Rust `windows-reactor` column is an optimized native
+binary, so a default run is not like-for-like: JIT compilation and background tiering
+take UI-thread time inside the measured window. On one local x64 desktop (i9-10900K),
+NativeAOT alone raised `StressPerf.ReactorOptimized` renders/sec by about 9%. Pass `-Aot` when the
+question is "C# vs Rust". `/perf` runs both: its NativeAOT shards pass `-Aot` and its
+JIT shards don't, and the comment keeps the two in separate sections. JIT and NativeAOT
+numbers must never be compared with each other. That is why an AOT run says so in the console
+table, the `comment.md` heading, its main and cross-framework tables and footnote, and
+`result.json` (`buildMode`). The per-workload sections in `comment.md` sit under that
+heading and are not labelled separately.
+
+- NativeAOT comes from each harness csproj's own `<PublishAot>true</PublishAot>`
+  (all five StressPerf harnesses set it). The script never passes
+  `-p:PublishAot=true`: a global property flows into the `netstandard2.0` analyzer
+  projects and fails with `NETSDK1207`.
+- The published exe runs from `<OutDir>/aot/<plat>/<main|head>/<short name>`, where the
+  short name is `ro`, `direct`, `keyed`, `flex` or `datagrid`. Deep exe paths break the
+  Windows App SDK bootstrap, so pass a short `-OutDir` (for example `C:\perfout`) when
+  your checkout path is long.
+- `-Aot -SkipBuild` reuses a publish only when it came from the same tree and platform
+  (a marker file next to the exe records the source tree). Otherwise the harness is
+  reported as not found.
+- Publishing calls the MSVC linker, so the Visual Studio C++ build tools must be
+  installed (plus the ARM64 tools for `-Platform ARM64`). See
+  [Native AOT](../../../docs/guide/native-aot.md).
+- The `PerfBench.ControlModel` micro-suite and `PerfBench.RowMemo` stay JIT builds
+  under `-Aot`; they measure steady state after warm-up and are not compared with Rust.
+
+```pwsh
+pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -Aot -RustRepo ../windows-rs -OutDir C:\perfout
+```
 
 ## How `/perf` works in CI
 
@@ -189,16 +231,53 @@ git worktree remove ../main
    self-contained csproj block), `Run-PerfBenchmark.ps1` overlays the harness
    `.csproj` from the trusted baseline over the PR tree's copy before building
    (compare mode only), restoring it afterwards — see below.
-3. It captures the PR **head SHA up front** (as the trigger fires), checks out the
-   default branch (trusted perf scripts + the `main` baseline), sets up .NET 10,
-   fetches the PR head via `refs/pull/N/head` into a worktree (so forks work) and
-   **re-verifies the fetched head still equals the pinned SHA** before building, so
-   the commit that gets benchmarked is the one that existed at trigger time. It
-   then runs `Run-PerfBenchmark.ps1` in compare mode.
-4. It posts — or **updates in place** on re-runs, via the hidden
-   `<!-- reactor-perf-compare -->` marker — one sticky comment. The rendered
-   comparison is published only when the benchmark run succeeds; otherwise the
-   step posts a neutral, workflow-generated fallback pointing at the logs.
+3. A small **`plan`** job captures the PR **head SHA up front** (as the trigger
+   fires), runs the PerfLib tests, reads the shard plan
+   ([`perf-shards.json`](perf-shards.json)), and resolves the Windows App SDK the
+   pinned Rust port deploys (see [One Windows App SDK](#one-windows-app-sdk-for-every-table)).
+4. One **`bench`** job per shard runs in parallel on its own `windows-latest`
+   runner. Each checks out the trusted perf scripts from the workflow's commit,
+   puts the pinned `main` baseline (the default branch's head; for `/perf` that is
+   the trigger commit) in one worktree, fetches the PR head via `refs/pull/N/head`
+   into another (so forks work), and **re-verifies the fetched head still equals
+   the pinned SHA** before building, so the commit that gets benchmarked is the one
+   that existed at trigger time. It then runs `Run-PerfBenchmark.ps1` in compare
+   mode with the shard's `-Legs` (plus `-Aot` for a NativeAOT shard) and uploads
+   its output folder, `result.json` included, as the `perf-<shard>` artifact. The
+   bench jobs get a read-only `GITHUB_TOKEN`. The PR code they run can still write
+   that job's artifact and, on the Rust shard, the Rust build cache, so review a
+   fork PR before commenting `/perf` on it.
+5. A final **`comment`** job runs `Merge-PerfResults.ps1` over every shard's
+   `result.json` (read as data, with its strings sanitized) and posts — or
+   **updates in place** on re-runs, via the hidden `<!-- reactor-perf-compare -->`
+   marker — one sticky comment. A shard that failed gets a caution in its section,
+   a shard missing some legs gets a warning, and the other shards still publish.
+   Only if the `plan` job fails (for example it rejects a head that advanced after
+   the trigger) does a neutral fallback comment point at the logs instead.
+
+#### Shards
+
+| Shard | Build | Legs |
+|---|---|---|
+| `jit-stocks` | JIT | headline StocksGrid + allocation, skip-floor, row-memo |
+| `jit-workloads` | JIT | keyed-list, flex, DataGrid |
+| `jit-micro` | JIT | reconciler micro-suite |
+| `aot-stocks` | NativeAOT | headline StocksGrid + allocation, skip-floor, cross-framework (WinUI3 + Rust) |
+| `aot-keyed` / `aot-flex` / `aot-datagrid` | NativeAOT | one workload each |
+
+The pairing rule is what makes this safe: a Δ only ever compares `main` and PR
+runs that were interleaved **on one runner**. Shards run on different machines,
+so no number is pooled or paired across shards, and the cross-framework table
+lives in `aot-stocks` so its WinUI3, Rust and Reactor columns share a runner and
+are all native code. The micro-suite and row-memo bench are JIT builds by design
+and run once. The NativeAOT workloads get a shard each because a NativeAOT publish
+costs several minutes per harness per side; splitting them keeps every shard well
+inside the old single-job time. Before this split, `/perf` was one job of
+roughly 50–70 minutes (about 29 of them in the micro-suite).
+
+To change the split, edit `perf-shards.json`; `Read-PerfShardPlan` validates it
+(unique names, known legs, no leg twice in one build mode) and `PerfLib.Tests.ps1`
+checks that each mode still covers every A/B leg.
 
 In compare mode the PR tree supplies everything it normally would — `src/Reactor/`
 (the code under measurement) **and** the harness/workload sources under
@@ -212,12 +291,43 @@ change is still compiled in via the harness's relative `ProjectReference`. (A PR
 that deliberately edits the harness *sources* still has those changes measured —
 only the project file comes from baseline.) The perf scripts and the `main`
 baseline also come from the trusted default branch. The `author_association` gate
-is the primary security control, because the job has a write token; the head SHA
-is additionally pinned to the trigger-time commit and re-verified before building.
+is the primary security control; the head SHA is additionally pinned to the
+trigger-time commit and re-verified before building, and the only jobs with a
+write token (`plan`, `comment`) never build or run PR code.
+
+#### One Windows App SDK for every table
+
+The C# harnesses and the Rust port must run on the same Windows App SDK, or the
+cross-framework table measures two runtimes. The Rust pin is the source of truth: the
+`plan` job reads `RUNTIME_VER` from `crates/libs/reactor-setup/src/lib.rs` at the
+[`rust-ref.txt`](rust-ref.txt) commit, asks nuget.org which
+`Microsoft.WindowsAppSDK.WinUI` that `Microsoft.WindowsAppSDK` version depends on (falling
+back to the same version), and every shard passes both to `Run-PerfBenchmark.ps1`
+(`-WindowsAppSDKVersion` / `-WinUIVersion`). `Build-Harness` then adds
+`-p:WindowsAppSDKVersion` and `-p:WindowsAppSDKWinUIVersion` to every harness build and
+publish, on both trees, so all tables of a run share one runtime. `Directory.Build.props`
+is never edited, so the product floor stays where it is, and a pin bump moves `/perf` to
+the new runtime with no other change. Resolution is best-effort: if it fails, the plan job
+logs a warning and the shards build on the repo default.
+
+Each section's footer has a `Toolchain` line per shard: the .NET SDK (`dotnet --version`
+in the PR tree) and target framework, the Windows App SDK and WinUI the C# harnesses built
+on, and, for the shard that ran the Rust port, `rustc --version`, the windows-rs commit and
+the Windows App SDK it deploys. If the C# and Rust Windows App SDKs differ where a Rust
+result exists, a warning says so.
+
+Locally, a `-RustRepo` checkout supplies the same versions. Switching
+`-WindowsAppSDKVersion` between runs in one checkout can leave the other version's
+generated XAML in `obj\`, which can break the build with `CS0759` in
+`StressPerf.Direct`'s `App.g.cs`. Clean the harness outputs first
+(`git clean -fdX tests/stress_perf`). CI trees are always fresh.
 
 ### The comment
 
-Several tables plus footnotes:
+One section per build, **JIT (`dotnet build`)** then **NativeAOT (`dotnet publish`)**,
+each holding the tables below from that build's shards, followed by a runner line and a
+toolchain line per shard. Read each Δ inside its own table; absolute numbers in different tables can come
+from different runners. Within a section, the tables plus footnotes are:
 
 - **Regression vs `main`** — `Metric | main | This PR | Δ (95% CI) | Status`,
   where Status is direction-aware (`✅ improvement` / `⚠️ regression` / `≈ within
@@ -275,13 +385,13 @@ Several tables plus footnotes:
   by default — pending the band calibration that arms it (see the section above).
   Omitted when the micro leg is disabled or
   fails to produce results for both sides.
-- **Cross-framework reference** — `vanilla WinUI3 | Rust windows-reactor |
-  Reactor (this PR)` on the same StocksGrid workload, **all measured live on the
+- **Cross-framework reference** (NativeAOT section only) — `vanilla WinUI3 | Rust windows-reactor |
+  Reactor (main) | Reactor (this PR)` on the same StocksGrid workload, **all measured live on the
   same runner**. The Rust column builds and runs the
   [`microsoft/windows-rs`](https://github.com/microsoft/windows-rs) `reactor_perf`
-  harness (a port of this workload), pinned in CI to a known-good commit. Because
+  harness (a port of this workload) at the commit pinned in [`rust-ref.txt`](rust-ref.txt). Because
   that harness is built self-contained, two things are patched into the pinned
-  checkout before it builds: its `build.rs` is set to
+  checkout before it builds (`Set-RustHarnessPatches` in [`RustHarness.ps1`](RustHarness.ps1)): its `build.rs` is set to
   `windows_reactor_setup::as_self_contained()`, and the single `bootstrap()` call
   in its `main()` is commented out. The second patch matters as much as the first:
   the harness `main()` otherwise calls the framework-dependent Windows App SDK
@@ -301,7 +411,75 @@ Several tables plus footnotes:
   separate `Microsoft.Web.WebView2` package, mirroring upstream `deploy_webview2`).
   It is best-effort: if the Rust build, staging, or run fails the column reads `n/a`
   and the PR-vs-`main` comparison is unaffected. The WinUI3 column is the local
-  `StressPerf.Direct` build.
+  `StressPerf.Direct` build. All three columns run on the Windows App SDK the pin
+  deploys ([One Windows App SDK](#one-windows-app-sdk-for-every-table)). Staging only
+  writes its completion marker once every runtime file was copied in that run and matches
+  the payload byte for byte, so a DLL left by another runtime version can't pass for it.
+  The current pin no longer calls `bootstrap()`, so that patch is a logged no-op
+  there. CI also forces the port's `COLUMNS`/`ROWS` to the 70x70 of `StockDataSource`
+  (older pins were 80x60; the current one already matches), so all three columns
+  build the same tree and do the same work per tick (see
+  [SPEC.md, Grid Layout](../SPEC.md#grid-layout)). Pass a checkout prepared the same
+  way to `-RustRepo` when you compare locally:
+
+  ```powershell
+  . tests/stress_perf/ci/RustHarness.ps1
+  # Deletes -Dir if it exists, then clones the pinned commit and patches it. Use a scratch path.
+  Initialize-RustHarness -Dir C:\src\windows-rs-perf
+  ```
+
+## Keeping the Rust reference current
+
+The pin in [`rust-ref.txt`](rust-ref.txt) keeps the Rust numbers comparable between runs, but it
+has to move with `windows-reactor`. Left alone it once fell 655 commits behind windows-rs
+`master` while the port changed its grid, window, layout and startup (#1914).
+[`perf-rust-ref-bump.yml`](../../../.github/workflows/perf-rust-ref-bump.yml) proposes a bump
+every Monday, or on demand from the Actions tab (with optional `ref`, `force` and `dry-run`
+inputs):
+
+1. **`detect`** (read-only token, no persisted credentials) runs
+   [`Invoke-RustRefBump.ps1`](Invoke-RustRefBump.ps1). It resolves windows-rs `master`, stops if
+   that matches the pin, fetches history back to the pin, applies the same patches `/perf`
+   applies, and collects the `reactor_perf` commits and diff plus the `crates/libs/reactor`
+   commit count and the Windows App SDK each pin deploys (`RUNTIME_VER`). A separate step then runs `Run-PerfBenchmark.ps1 -RustSmoke`, which uses the
+   Rust column's own build, runtime staging and run code for one 5-second run and checks the
+   report has every field the column shows. The job uses no actions (it clones this repo with
+   plain `git`), so the upstream build has no Actions runtime token or JavaScript action to
+   tamper with. The smoke result says it comes from the build under test, and only decides
+   whether the PR opens as a draft.
+2. **`publish`** (write token, clean checkout, never builds windows-rs) runs
+   [`Publish-RustRefBump.ps1`](Publish-RustRefBump.ps1). It updates `rust-ref.txt`, force-pushes
+   `bot/perf-rust-ref` with that one change, and opens or refreshes one PR (a draft if the
+   smoke run failed). When Actions may not create PRs here, it keeps a "Perf Rust reference
+   bump ready to open" issue with a one-click link instead, and closes that issue once a PR
+   tracks the bump or the bump lands. It never merges. While the bump PR is open and someone
+   else has pushed to the bot branch, it stops force-pushing it and leaves a note on the PR.
+   Once that PR is merged or closed, the next run recreates the branch. Every push is leased
+   to the head it inspected.
+
+The pin lives in `rust-ref.txt` rather than in `perf-compare.yml` because the workflow token
+can't push changes to workflow files.
+
+Reviewing the bump PR is the part that can't be automated. Its body carries this checklist:
+
+- If `reactor_perf/src/main.rs` changed the tree it builds, realign `StressPerf.Direct`,
+  `StressPerf.Reactor`, `StressPerf.ReactorOptimized` and [SPEC.md](../SPEC.md#grid-layout) in
+  the same PR. Compare grid size, window size and mode, root layout and scroll host, cell
+  properties, and per-tick writes.
+- Run `/perf` with the bot branch's workflow:
+  `gh workflow run perf-compare.yml --ref bot/perf-rust-ref -f pr_number=<N>`. A `/perf`
+  comment runs the default branch's workflow, which still reads the old pin.
+- When the new pin deploys another Windows App SDK (the body's table shows old → new),
+  `/perf` builds the C# harnesses on it automatically. Check in that `/perf` run that every
+  harness still restores and builds on it before merging.
+- Note that the Rust column baseline resets (and the StocksGrid one, if the C# harnesses moved).
+
+Like the NuGet update PRs, a bump PR opened with the workflow token doesn't start CI by itself.
+Close and reopen it, or push a commit. To preview a bump locally:
+
+```powershell
+pwsh tests/stress_perf/ci/Invoke-RustRefBump.ps1 -WorkDir C:\src\rrb -Smoke -BodyPath C:\src\rrb\body.md
+```
 
 ## Variance: trust the delta, not the absolutes
 
@@ -310,7 +488,8 @@ between runs and machines. We do not own them, so the design leans on
 **relative** measurement and several mitigations:
 
 - **Same-runner A/B** — PR and `main` are built and measured on the *same*
-  machine in the *same* job, so machine-class differences cancel.
+  machine in the *same* shard job, so machine-class differences cancel. Shards
+  run in parallel on different runners, so a Δ is never computed across shards.
 - **Interleaving** — runs alternate `main, PR, main, PR, …` so slow time
   windows hit both sides roughly equally, and each `main`/PR pair is measured
   back-to-back so the **paired** delta cancels time-correlated drift.
@@ -336,8 +515,12 @@ default `-Reps 12` (drop to e.g. `-Reps 3` only for a quick smoke run).
 | File | Role |
 |---|---|
 | [`Run-PerfBenchmark.ps1`](Run-PerfBenchmark.ps1) | Orchestrator — build, run, interleave, render. Used by both the workflow and humans. |
-| [`PerfLib.ps1`](PerfLib.ps1) | Pure, side-effect-free helpers (parse, median, spread, paired-Δ 95% CI stats, direction-aware delta, micro-suite parse/compare, comment renderer) + the sticky-comment marker. |
-| `PerfLib.Tests.ps1` / `RunPerfBenchmark.Tests.ps1` | Dependency-free unit tests for the helpers + orchestrator branching (run on a Linux runner via `perf-lib-tests.yml`). |
+| [`PerfLib.ps1`](PerfLib.ps1) | Pure, side-effect-free helpers (parse, median, spread, paired-Δ 95% CI stats, direction-aware delta, micro-suite parse/compare, comment renderer, shard plan + merged comment) + the sticky-comment marker. |
+| [`perf-shards.json`](perf-shards.json) | The `/perf` shard plan: which legs each parallel job runs, in which build. |
+| [`Merge-PerfResults.ps1`](Merge-PerfResults.ps1) | Renders the sticky comment from every shard's `result.json` (the workflow's `comment` job). |
+| [`RustHarness.ps1`](RustHarness.ps1) | The Rust reference: the [`rust-ref.txt`](rust-ref.txt) pin, the `reactor_perf` prep patches (shared by `/perf` and the weekly bump), the Windows App SDK the pin deploys, and the bump PR body. |
+| [`Invoke-RustRefBump.ps1`](Invoke-RustRefBump.ps1) / [`Publish-RustRefBump.ps1`](Publish-RustRefBump.ps1) | The `detect` and `publish` halves of `perf-rust-ref-bump.yml`. |
+| `PerfLib.Tests.ps1` / `RunPerfBenchmark.Tests.ps1` / `RustHarness.Tests.ps1` | Dependency-free unit tests for the helpers + orchestrator branching (run on a Linux runner via `perf-lib-tests.yml`). |
 | [`PerfBench.ControlModel`](../../perf_bench/PerfBench.ControlModel) | The reconciler micro-suite (spec-047 M1–M13) the micro leg builds + runs per side. Lives under `tests/perf_bench/`; `/perf` consumes its JSON-Lines output. |
 
 ## Troubleshooting
@@ -362,6 +545,8 @@ default `-Reps 12` (drop to e.g. `-Reps 3` only for a quick smoke run).
   if upstream `windows-rs` moves that call and the patch's regex stops matching,
   the bootstrapper's load-time import on `Microsoft.WindowsAppRuntime.Bootstrap.dll`
   returns — and on the runtime-less runner the loader fails with `0xC0000135`. The
-  "Prepare Rust harness" step logs a warning when the `main()` patch finds no match;
-  re-point the regex at the relocated call. See issue #674.
+  "Prepare Rust harness" step prints `main.rs: no bootstrap() call to neutralize` when the
+  patch finds no call. That is expected at the current pin, which no longer calls it, but
+  together with a `0xC0000135` exit it means the call moved: re-point the regex in
+  `Update-RustHarnessMainRs` (`RustHarness.ps1`) at it. See issue #674.
 - **Scripts won't parse.** Use `pwsh` (PowerShell 7+), not `powershell.exe` 5.1.

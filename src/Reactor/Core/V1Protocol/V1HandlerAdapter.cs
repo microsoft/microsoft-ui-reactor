@@ -379,14 +379,24 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
                 var newChildren = newList as Element[] ?? global::System.Linq.Enumerable.ToArray(newList);
                 var oldChildren = oldList as Element[] ?? global::System.Linq.Enumerable.ToArray(oldList);
 
-                reconciler.ReconcilePanelChildrenInto(oldChildren, newChildren, collection, requestRerender, control);
+                bool keptInPlace = reconciler.ReconcilePanelChildrenInto(oldChildren, newChildren, collection, requestRerender, control);
+
+                var attached = panel.PerChildAttached;
+                var afterAll = panel.PerChildAttachedAfterAll;
+                // A hook that reads only the child's attached hints has nothing to redo for a
+                // child that kept its control and its hints: rerun it for the rest only, without
+                // reading every child back from the panel. (After-all hooks need every pair.)
+                if (attached is not null && afterAll is null && panel.PerChildAttachedReadsAttachedOnly
+                    && keptInPlace
+                    && !reconciler.HasExitingControls
+                    && !reconciler.ForceFullRenderActive
+                    && ApplyChangedAttached(attached, control, collection, oldChildren, newChildren))
+                    return;
 
                 // Re-apply per-child attached props by walking filtered-new
                 // children (null / EmptyElement skipped) in lockstep with the
                 // live collection — ChildReconciler leaves the collection in
                 // filtered-new order. Identical to the legacy Update* post-pass.
-                var attached = panel.PerChildAttached;
-                var afterAll = panel.PerChildAttachedAfterAll;
                 if (attached is not null || afterAll is not null)
                 {
                     var pairs = afterAll is null
@@ -446,6 +456,49 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
             case ItemsHost<TElement, TControl> ih:
                 ItemsHostReconciliation.Bind(ih, newEl, control, reconciler, requestRerender, isMount: false);
                 return;
+        }
+    }
+
+    /// <summary>
+    /// The Update post-pass for a <see cref="Panel{TElement,TControl}.PerChildAttachedReadsAttachedOnly"/>
+    /// hook after a pass that kept every control in place: each filtered child sits at its index
+    /// and carries the attached props its old element's hints produced, so only a child whose
+    /// hints changed, or whose update ran its own setters, is read back and rewritten. Returns
+    /// false, having run nothing, when the old and new children or the collection do not line up
+    /// one to one; the caller then walks every child.
+    /// </summary>
+    private static bool ApplyChangedAttached(
+        Action<TControl, UIElement, Element> attached, TControl control,
+        UIElementCollection collection, Element[] oldChildren, Element[] newChildren)
+    {
+        int kept = CountKept(newChildren);
+        if (kept != CountKept(oldChildren) || kept != collection.Count)
+            return false;
+
+        int oi = 0, live = 0;
+        for (int ni = 0; ni < newChildren.Length; ni++)
+        {
+            var newEl = newChildren[ni];
+            if (newEl is null or EmptyElement) continue;
+            Element oldEl;
+            do { oldEl = oldChildren[oi++]; } while (oldEl is null or EmptyElement);
+            // A child whose update can run its own setters or OnUpdate callback may have written the
+            // DPs the hook owns, so it is rewritten as the full walk would. That includes a reused
+            // (reference-equal) child, which still updates when it leads to a self-triggered component.
+            if ((!ReferenceEquals(oldEl, newEl) && !Element.AttachedEqual(oldEl.Attached, newEl.Attached))
+                || Reconciler.HasSetters(newEl)
+                || newEl.Modifiers?.OnUpdateAction is not null)
+                attached(control, collection[live], newEl);
+            live++;
+        }
+        return true;
+
+        static int CountKept(Element[] children)
+        {
+            int n = 0;
+            foreach (var child in children)
+                if (child is not null and not EmptyElement) n++;
+            return n;
         }
     }
 

@@ -136,11 +136,13 @@ jobs:
         with:
           persist-credentials: false
 
-      # Node 22.13.0 exactly, not '22'. Four of the six projects here declare a
+      # Node 22.18.0 exactly, not '22'. Four of the six projects here declare a
       # Node engine -- the three React Native harnesses require
       # `^22.13.0 || ^24.3.0 || >= 26.0.0` via @react-native/eslint-config, and
-      # the HeadTrax service requires `^20.19.0 || ^22.13.0 || ^23.5.0`.
-      # 22.13.0 is the lowest version satisfying both, so pinning it exercises
+      # the HeadTrax service requires `^22.18.0` (Apollo Server 6 needs
+      # >=22.18, GraphQL.js 17 skips Node 23, and better-sqlite3 11 has no
+      # prebuilt binary past Node 23). 22.18.0 is the lowest version
+      # satisfying both, so pinning it exercises
       # the floor those projects actually claim to support; `node-version: '22'`
       # resolves to the newest 22.x and would happily run code relying on APIs
       # added well after that floor. (src/vscode-reactor declares only
@@ -154,7 +156,7 @@ jobs:
       # i.e. Node 18/20/22/23 -- and only compiles when none matches.)
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22.13.0'
+          node-version: '22.18.0'
           cache: npm
           cache-dependency-path: ${{ matrix.project.dir }}/package-lock.json
 

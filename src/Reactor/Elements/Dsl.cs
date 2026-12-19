@@ -752,6 +752,8 @@ public static partial class Factories
     /// <see cref="GridSize.Px(double)"/> instead of the legacy string-form
     /// (<c>"Auto"</c>/<c>"*"</c>/<c>"200"</c>) for compile-time validation and
     /// IntelliSense over the legal track shapes.
+    /// <para>The arrays are kept, not copied, and tracks are compared by value between renders, so treat
+    /// them as immutable once passed: pass a new array to change a track rather than editing one in place.</para>
     /// </remarks>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="columns"/> or <paramref name="rows"/> is null.</exception>
     public static GridElement Grid(

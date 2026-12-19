@@ -293,6 +293,7 @@ internal class KeyedListDiagnostics_RowsKeysAndWarnings(Harness h) : SelfTestFix
             ?? throw new InvalidOperationException("Expected ItemsView in visual tree.");
         var wrappers = new ConditionalWeakTable<WinUI.ItemsView, object>();
         wrappers.Add(control, new object());
+        Harness.ReleaseWrapperForCollection(control);
         return wrappers;
     }
 

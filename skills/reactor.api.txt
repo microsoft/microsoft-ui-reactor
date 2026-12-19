@@ -4172,6 +4172,7 @@ Action<TControl, IReadOnlyList<ValueTuple<UIElement, Element>>> PerChildAttached
 Action<TControl, UIElement, Element> PerChildAttached { get; init; }
 Func<TControl, UIElementCollection> GetCollection { get; init; }
 Func<TElement, IReadOnlyList<Element>> GetChildren { get; init; }
+bool PerChildAttachedReadsAttachedOnly { get; init; }
 Deconstruct(ref Func<TElement, IReadOnlyList<Element>> GetChildren, ref Func<TControl, UIElementCollection> GetCollection) → void
 Equals(ChildrenStrategy<TElement, TControl> other) → bool
 Equals(Panel<TElement, TControl> other) → bool

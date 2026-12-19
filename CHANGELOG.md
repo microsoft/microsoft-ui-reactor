@@ -272,6 +272,32 @@ Conventions for contributors:
 
 ### Changed
 
+- **Fewer allocations when updating mounted controls (spec 047 §3).** A control
+  carrying `ReactorState` now keeps its managed WinRT wrapper until unmount, detach
+  or pool return, so reading it back from a panel reuses the wrapper instead of
+  building a new one. On the StocksGrid stress harness at 50% updates this cut
+  allocations per render by about 22%, cut gen0/gen1 GCs by about a third and
+  halved gen2 GCs. A subtree app code removes without Reactor unmounting it is
+  collected at the next full GC rather than earlier.
+
+- **A Grid keeps its row and column definitions when the tracks are unchanged (spec 033 §1).**
+  `Grid(columns, rows, ...)` builds a new `GridDefinition` every render, and the definitions were
+  compared by instance, so every render cleared and re-added all `RowDefinitions` and
+  `ColumnDefinitions` (140 native objects per render on the 70x70 StocksGrid stress harness). They
+  are now compared by track value, so an imperative edit to those definition objects survives a
+  re-render that leaves the tracks unchanged. Treat the track arrays as immutable once passed.
+
+- **Grid, Canvas and VariableSizedWrapGrid no longer rewrite every child's attached props on each
+  update (spec 047 §14).** The panel post-pass used to read every child back from the panel and
+  rewrite its `Grid.Row`/`Column` or `Canvas.Left`/`Top` after each update, which made a large grid
+  that changes a few cells pay for all of them (about a fifth of the reconcile time on the
+  4,900-cell StocksGrid stress harness). When a pass keeps every control in place, only children
+  whose attached hints changed, or whose own `.Set(...)` setters ran, are rewritten now. Third-party
+  `Panel<>` strategies opt in with the new `Panel<>.PerChildAttachedReadsAttachedOnly` (or
+  `[WrapPanelChildren(ReadsAttachedOnly = true)]`); without it, their `PerChildAttached` hook still
+  runs for every child. A write to one of those attached DPs from a ref or effect is no longer
+  overwritten on every render, only when the hook next runs for that child.
+
 - **Button-family `Content` follows the element-slot rules (spec 058, issue #1801).** On
   `Button`, `HyperlinkButton`, `RepeatButton`, `ToggleButton`, `ThreeStateToggleButton`,
   `DropDownButton`, `SplitButton`, `ToggleSplitButton`, `CheckBox`, `ThreeStateCheckBox` and
