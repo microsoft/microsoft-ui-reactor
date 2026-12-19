@@ -81,13 +81,16 @@ public static class ControlRegistry
 
     /// <summary>
     /// True once any base-derived entry has been added to <see cref="s_baseEntries"/>.
-    /// Set after the add, and <see cref="s_baseEntries"/> is never removed from, so a
-    /// reader that sees <c>true</c> also sees the entry.
+    /// Every base-derived registration sets it after its <c>TryAdd</c> returns, whether
+    /// or not it won, and <see cref="s_baseEntries"/> is never removed from, so a reader
+    /// that sees <c>true</c> also sees the entry.
     ///
     /// <para><see cref="TryResolve"/> checks this on every exact-type miss, which every
     /// composition primitive (components, memo, error boundaries) hits on every mount and
     /// update. <see cref="ConcurrentDictionary{TKey,TValue}.IsEmpty"/> takes every lock in
-    /// the dictionary when it is empty, the normal case, so it can't be used there (#1922).</para>
+    /// the dictionary when it is empty, which it stays until a base-derived control
+    /// (templated list, LazyStack, ItemsRepeater, ItemsView, or a third-party
+    /// <see cref="RegisterForDerivedTypes{TBase,TControl}"/>) is first used (#1922).</para>
     /// </summary>
     private static volatile bool s_hasBaseEntries;
 
@@ -293,10 +296,12 @@ public static class ControlRegistry
         Func<IV1HandlerEntry> adapterFactory = () =>
             new V1HandlerAdapter<TBase, TControl>(handlerFactory());
 
-        if (s_baseEntries.TryAdd(typeof(TBase), adapterFactory))
+        var added = s_baseEntries.TryAdd(typeof(TBase), adapterFactory);
+        // Set on a duplicate too: the winner's entry is already in, and this caller may
+        // dispatch before the winner gets to set it.
+        s_hasBaseEntries = true;
+        if (added)
         {
-            s_hasBaseEntries = true;
-
             // Invalidate any prior "no base match" cache entries so a
             // derived type that previously missed will pick this base up
             // on its next dispatch. Exact-match cache entries don't apply
@@ -319,9 +324,11 @@ public static class ControlRegistry
         Func<IV1HandlerEntry> adapterFactory = () =>
             new V1DecoratorHandlerAdapter<TBase>(handlerFactory());
 
-        if (s_baseEntries.TryAdd(typeof(TBase), adapterFactory))
+        var added = s_baseEntries.TryAdd(typeof(TBase), adapterFactory);
+        // Set on a duplicate too, as in RegisterForDerivedTypes.
+        s_hasBaseEntries = true;
+        if (added)
         {
-            s_hasBaseEntries = true;
             s_baseCache.Clear();
             s_sourceTargetResolvers.Clear();
             global::System.Threading.Interlocked.Increment(ref s_registryGeneration);
