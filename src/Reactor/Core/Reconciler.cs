@@ -1616,8 +1616,11 @@ public sealed partial class Reconciler : IDisposable
         // A virtualized host has no realized consumer for rows it has yet to realize,
         // so its own snapshot stands in for them: if the providers above it changed,
         // decline the skip so the Update path re-snapshots before the next realization.
+        // A host whose rows are pending a refresh after a provider change declines too, even
+        // when none of its rows reads a changed value, so the refresh runs and clears it.
         if (TryGetContextCapture(control) is { } capture
-            && (capture.IsStale(_contextScope) || capture.ThemeGeneration != _themeGeneration))
+            && (capture.IsStale(_contextScope) || capture.ThemeGeneration != _themeGeneration
+                || capture.PendingRowRefreshOwner is not null))
             return true;
 
         bool found = false;
@@ -1635,8 +1638,23 @@ public sealed partial class Reconciler : IDisposable
         return found;
     }
 
-    internal bool ShouldDeclineSkip(UIElement control)
-        => HasActiveContextValues && HasConsumedContextChangedInSubtree(control);
+    /// <summary>
+    /// Whether the skip of a reference-equal child must be declined because a consumer in its
+    /// subtree (or a virtualized host's snapshot) no longer matches the providers above it.
+    /// Pass the skipped element as <paramref name="skipped"/> when there is one: the skip runs
+    /// before its own <c>ContextValues</c> are pushed, so they are pushed here for the walk,
+    /// otherwise a consumer below a child that overrides a context compares against the
+    /// parent's value and the child takes the full Update path for nothing.
+    /// </summary>
+    internal bool ShouldDeclineSkip(UIElement control, Element? skipped = null)
+    {
+        if (!MayHaveChangedContext) return false;
+        if (skipped?.ContextValues is not { Count: > 0 } own)
+            return HasConsumedContextChangedInSubtree(control);
+        _contextScope.Push(own);
+        try { return HasConsumedContextChangedInSubtree(control); }
+        finally { _contextScope.Pop(own.Count); }
+    }
 
     /// <summary>
     /// Calls ShouldUpdate(oldProps, newProps) on a Component&lt;TProps&gt; via interface dispatch.
@@ -2216,6 +2234,7 @@ public sealed partial class Reconciler : IDisposable
     {
         _pendingRender = null;
         _activeResize = null;
+        ReleasePendingRowRefreshes();
         RetireContentDialogs();
         // Hosts dispose through here rather than Dispose(); a disposed reconciler's nodes are dead.
         _disposedForDiagnostics = true;

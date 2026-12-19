@@ -39,6 +39,7 @@ internal static class NavigationHostLifecycle
             LastRenderedRoute = currentRoute,
             CurrentChildElement = childElement,
             CurrentChildControl = childControl,
+            ChildContextStamp = reconciler.ContextStamp,
             RouteMap = routeMap,
             RequestRerender = requestRerender,
             HostTransition = element.Transition,
@@ -150,6 +151,7 @@ internal static class NavigationHostLifecycle
             }
 
             node.CurrentChildElement = newChildElement;
+            node.ChildContextStamp = reconciler.ContextStamp;
         }
         else
         {
@@ -180,6 +182,7 @@ internal static class NavigationHostLifecycle
 
             var oldChildControl = node.CurrentChildControl;
             var oldChildElement = node.CurrentChildElement;
+            var oldChildStamp = node.ChildContextStamp;
             var previousRoute = node.LastRenderedRoute;
 
             // Collect lifecycle hooks from old page BEFORE detach/unmount
@@ -210,6 +213,11 @@ internal static class NavigationHostLifecycle
                 newChildElement = cached.LastElement;
                 node.Cache.Remove(currentRoute);
                 wasCacheHit = true;
+                // Issue #1920: skip checks only look for stale consumers below a provider that
+                // changed in the current pass, and the cached page missed every pass since it
+                // was last reconciled. If a provider or theme changed anywhere meanwhile,
+                // recheck the restored page now.
+                bool contextMayHaveChanged = cached.ContextStamp != reconciler.ContextStamp;
                 if (connectedKey is not null && newChildControl is { } cachedControl)
                 {
                     // Route payloads can change while the page is cached (for
@@ -220,13 +228,19 @@ internal static class NavigationHostLifecycle
                     foreach (var candidate in candidates) reconciler.ClaimNavigationConnectedElement(candidate);
                     try
                     {
-                        newChildControl = reconciler.Reconcile(newChildElement, refreshedElement, cachedControl, requestRerender);
+                        using (reconciler.EnterContextRecheck(contextMayHaveChanged))
+                            newChildControl = reconciler.Reconcile(newChildElement, refreshedElement, cachedControl, requestRerender);
                         newChildElement = refreshedElement;
                     }
                     finally
                     {
                         foreach (var candidate in candidates) reconciler.ReleaseNavigationConnectedElement(candidate);
                     }
+                }
+                else if (contextMayHaveChanged && newChildControl is { } restoredControl && newChildElement is not null)
+                {
+                    using (reconciler.EnterContextRecheck(true))
+                        newChildControl = reconciler.Reconcile(newChildElement, newChildElement, restoredControl, requestRerender);
                 }
             }
             else
@@ -248,6 +262,7 @@ internal static class NavigationHostLifecycle
             // Update node state immediately
             node.CurrentChildElement = newChildElement;
             node.CurrentChildControl = newChildControl;
+            node.ChildContextStamp = reconciler.ContextStamp;
             node.LastRenderedRoute = currentRoute;
 
             // Action to finalize the old page (cache or unmount)
@@ -264,6 +279,7 @@ internal static class NavigationHostLifecycle
                     {
                         MountedControl = oldCtrl,
                         LastElement = oldElem,
+                        ContextStamp = oldChildStamp,
                         LastAccessed = DateTime.UtcNow,
                         CacheMode = node.CacheMode,
                     });

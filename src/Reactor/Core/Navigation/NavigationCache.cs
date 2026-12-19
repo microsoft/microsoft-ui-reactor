@@ -12,6 +12,8 @@ internal struct CachedPage
     public Element? LastElement;
     public DateTime LastAccessed;
     public NavigationCacheMode CacheMode;
+    /// <summary>The reconciler's <c>ContextStamp</c> when the page was last reconciled.</summary>
+    public (long Provider, long Theme) ContextStamp;
 }
 
 /// <summary>
