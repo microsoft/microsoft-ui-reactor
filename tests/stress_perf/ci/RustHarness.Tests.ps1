@@ -169,6 +169,14 @@ Assert-Throws { Format-RustRefBumpBody -Changes $bad -Smoke $okSmoke -Branch 'b'
 
 $huge = Format-RustRefBumpBody -Changes (New-Changes -Diff ('+x' * 40000)) -Smoke $okSmoke -Branch 'b'
 Assert-True ($huge.Length -lt 65536) '[body] an oversized diff still fits a GitHub PR body'
+# Every section at once oversized: 700 long commit subjects, a huge stat, error and log tail.
+$big = New-Changes -Diff ('+y' * 40000)
+$big.perfCommits = @(1..700 | ForEach-Object { [pscustomobject]@{ sha = $shaB; subject = 's' * 500 } })
+$big.diffStat = 'z' * 20000
+$bigSmoke = ([ordered]@{ ok = $false; stage = 'run'; error = 'e' * 20000; missing = @(); logTail = 'l' * 20000 } | ConvertTo-Json | ConvertFrom-Json)
+$all = Format-RustRefBumpBody -Changes $big -Smoke $bigSmoke -Branch 'b' -RunUrl 'https://example.test/run/1'
+Assert-True ($all.Length -le $script:RustHarnessMaxBodyChars) "[body] every section oversized still stays within the body budget (got $($all.Length))"
+Assert-True ($all -match 'and 650 more in the \[full compare\]' -and $all -match 'Truncated\. See the \[full compare\]') '[body] cut sections link the full compare'
 
 # ── Get-RustRefPublishAction ────────────────────────────────────────────────────
 $bot = $script:RustRefBotEmail

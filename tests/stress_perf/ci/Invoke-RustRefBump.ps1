@@ -124,7 +124,7 @@ try {
     if (-not $changed -and -not $Force) {
         Write-Host 'rust-ref.txt already pins this commit. Nothing to do.'
         Set-StepOutput 'prepared' 'false'
-        return
+        exit 0
     }
 
     # ── 2. History from the new commit back to the pin ───────────────────────────

@@ -55,9 +55,11 @@ function Close-TrackingIssue([string]$Reason) {
     }
 }
 
+# Every path below ends with `exit 0` (or throws): Actions' pwsh wrapper exits with
+# $LASTEXITCODE, which a gh failure this script caught and handled would otherwise leave set.
 if ($Reconcile) {
     Close-TrackingIssue 'the Rust reference is already current, so there is nothing left to open.'
-    return
+    exit 0
 }
 
 if ($NewRef -cnotmatch '^[0-9a-f]{40}$') { throw "Invalid new ref '$NewRef'." }
@@ -103,14 +105,14 @@ Write-Host "publish action: $action (branch head: $(if ($branchExists) { $branch
 if ($action -eq 'landed') {
     Write-Host "$DefaultBranch already pins $NewRef. Nothing to publish."
     Close-TrackingIssue 'the Rust reference bump already landed.'
-    return
+    exit 0
 }
 
 if ($action -eq 'stale') {
     $msg = "$DefaultBranch now pins $defaultRef, not $($changes.oldRef) as when this run detected the bump, so publishing would roll it back. Skipped; the next run re-detects."
     Write-Host "::warning::$msg"
     Add-Summary @('## Perf Rust reference bump', '', $msg)
-    return
+    exit 0
 }
 
 if ($action -eq 'hands-off') {
@@ -126,7 +128,7 @@ if ($action -eq 'hands-off') {
             gh pr comment $prior.number --repo $Repo --body $note
         }
     }
-    return
+    exit 0
 }
 
 # ── Push the bump (or keep the branch as it is) ──────────────────────────────────
@@ -223,3 +225,4 @@ if ($prOk) {
     }
 }
 Remove-Item -LiteralPath 'pr-body.md', 'issue-body.md' -ErrorAction SilentlyContinue
+exit 0

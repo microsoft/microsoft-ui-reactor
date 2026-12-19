@@ -23,7 +23,9 @@ $script:RustHarnessPerfPath = 'crates/tests/libs/reactor_perf'
 $script:RustHarnessLibPath = 'crates/libs/reactor'
 # StockDataSource is 70x70 (tests/stress_perf/SPEC.md, Grid Layout).
 $script:RustHarnessGridSize = 70
-# Keeps the PR body well under GitHub's 65,536-character limit.
+# GitHub rejects PR and issue bodies over 65,536 characters. The bump body stays under
+# this budget, which leaves room for the fallback issue's wrapper around it.
+$script:RustHarnessMaxBodyChars = 60000
 $script:RustHarnessMaxDiffChars = 30000
 
 function Get-RustRefFilePath {
@@ -181,6 +183,13 @@ function ConvertTo-RustSafeMarkdown {
     $t
 }
 
+function Limit-RustText {
+    <# -Text cut to -Max characters, with a marker when it was cut. #>
+    param([AllowEmptyString()][string]$Text, [int]$Max)
+    if ([string]$Text -and $Text.Length -gt $Max) { return $Text.Substring(0, [math]::Max(0, $Max)) + ' [...]' }
+    [string]$Text
+}
+
 function Format-RustSmokeNumber {
     param($Value, [int]$Digits = 1)
     $d = 0.0
@@ -267,7 +276,7 @@ function Format-RustRefBumpBody {
         # names and field-shaped `missing` entries are rendered verbatim.
         $stage = [string](Get-RustProp $Smoke 'stage')
         if ($stage -notin 'setup', 'build', 'stage', 'run', 'report') { $stage = 'unknown' }
-        $err = ConvertTo-RustSafeMarkdown ([string](Get-RustProp $Smoke 'error'))
+        $err = ConvertTo-RustSafeMarkdown (Limit-RustText ([string](Get-RustProp $Smoke 'error')) 1000)
         $missing = @(Get-RustProp $Smoke 'missing') | Where-Object { $_ -is [string] -and $_ -cmatch '^[A-Za-z.]{1,40}$' }
         $line = "❌ The smoke run failed at the ``$stage`` stage"
         if ($err) { $line += ": $err" }
@@ -279,7 +288,7 @@ function Format-RustRefBumpBody {
         $b.Add('This PR opens as a draft. The /perf Rust column would read n/a at this ref until the prep step in `tests/stress_perf/ci/RustHarness.ps1` or the staging in `Run-PerfBenchmark.ps1` is fixed.')
         $tail = [string](Get-RustProp $Smoke 'logTail')
         if ($tail) {
-            $tail = ConvertTo-RustSafeLog $tail
+            $tail = ConvertTo-RustSafeLog (Limit-RustText $tail 6000)
             $f = Get-MarkdownFence $tail
             $b.Add('')
             $b.Add('<details><summary>Log tail</summary>')
@@ -319,12 +328,15 @@ function Format-RustRefBumpBody {
         if ([bool](Get-RustProp $Changes 'mainRsChanged')) { $b.Add('⚠️ `src/main.rs` changed. Check its tree against the C# harnesses.') }
         else { $b.Add('`src/main.rs` is unchanged.') }
         $b.Add('')
+        $listed = 0
         foreach ($c in $commits) {
             $sha = [string](Get-RustProp $c 'sha')
             if ($sha -cnotmatch '^[0-9a-f]{40}$') { continue }
-            $b.Add("- $(& $link $sha) $(ConvertTo-RustSafeMarkdown ([string](Get-RustProp $c 'subject')))")
+            if ($listed -ge 50) { $b.Add("- ...and $(@($commits).Count - $listed) more in the [full compare]($repo/compare/$old...$new)"); break }
+            $b.Add("- $(& $link $sha) $(ConvertTo-RustSafeMarkdown (Limit-RustText ([string](Get-RustProp $c 'subject')) 200))")
+            $listed++
         }
-        $stat = [string](Get-RustProp $Changes 'diffStat')
+        $stat = Limit-RustText ([string](Get-RustProp $Changes 'diffStat')) 4000
         if ($stat) {
             $f = Get-MarkdownFence $stat
             $b.Add('')
@@ -332,8 +344,11 @@ function Format-RustRefBumpBody {
             $b.Add($stat)
             $b.Add($f)
         }
-        if ($diff.Length -gt $script:RustHarnessMaxDiffChars) { $diff = $diff.Substring(0, $script:RustHarnessMaxDiffChars) }
-        $diff = ConvertTo-RustSafeLog $diff
+        # The diff gets whatever the rest of the body leaves of the budget.
+        $room = [math]::Min($script:RustHarnessMaxDiffChars, $script:RustHarnessMaxBodyChars - ($b -join "`n").Length - 1500)
+        $cut = [string](Get-RustProp $Changes 'diff')
+        $omitted = [bool](Get-RustProp $Changes 'diffTruncated') -or $cut.Length -gt $room
+        $diff = ConvertTo-RustSafeLog $(if ($cut.Length -gt $room) { $cut.Substring(0, [math]::Max(0, $room)) } else { $cut })
         $f = Get-MarkdownFence $diff
         $b.Add('')
         $b.Add('<details><summary>Diff</summary>')
@@ -341,7 +356,7 @@ function Format-RustRefBumpBody {
         $b.Add("${f}diff")
         $b.Add($diff)
         $b.Add($f)
-        if ([bool](Get-RustProp $Changes 'diffTruncated') -or ([string](Get-RustProp $Changes 'diff')).Length -gt $script:RustHarnessMaxDiffChars) {
+        if ($omitted) {
             $b.Add('')
             $b.Add("Truncated. See the [full compare]($repo/compare/$old...$new).")
         }
