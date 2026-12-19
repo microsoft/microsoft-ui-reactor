@@ -66,6 +66,7 @@ Invoke-Expression (Get-Func 'Resolve-HarnessExe')
 Invoke-Expression (Get-Func 'Get-HarnessWinAppSdkArgs')
 Invoke-Expression (Get-Func 'Build-Harness')
 Invoke-Expression (Get-Func 'Get-StagedFileMismatch')
+Invoke-Expression (Get-Func 'Get-StagedRustRuntimeVersion')
 Invoke-Expression (Get-Func 'Stage-RustRuntime')
 Invoke-Expression (Get-Func 'Get-RustSetupVersions')
 Invoke-Expression (Get-Func 'Get-CentralWinAppSdkVersions')
@@ -345,6 +346,17 @@ Assert-True ($src -match '\(\$RustRepo, ''crates'', ''libs'', ''reactor-setup'',
 # The /perf shards pass the plan job's resolved versions to every Run-PerfBenchmark.ps1 call.
 $wfText = Get-Content -LiteralPath ([IO.Path]::Combine($PSScriptRoot, '..', '..', '..', '.github', 'workflows', 'perf-compare.yml')) -Raw
 Assert-True ($wfText -match 'Resolve-RustWindowsAppSdkVersions -Ref') '[wasdk] plan job resolves the versions from the Rust pin'
+Assert-True ($wfText -match '(?s)Resolve-RustWindowsAppSdkVersions -Ref.*?finally \{[^}]*\$global:LASTEXITCODE = 0') '[wasdk] plan step resets LASTEXITCODE so a handled gh failure stays best-effort'
+# The footer's Rust runtime is the staged one from the completion marker, never the declared one.
+$mdir = Join-Path ([IO.Path]::GetTempPath()) 'perfci-staged-ver'
+$null = New-Item -ItemType Directory -Force $mdir | Out-Null
+Assert-True ($null -eq (Get-StagedRustRuntimeVersion -ExeDir $mdir)) '[toolchain] no marker -> Rust runtime unknown'
+Set-Content -LiteralPath (Join-Path $mdir '.perfci-runtime-staged') -Value 'runtime=2.7.1;webview2=1.0.4078.44' -NoNewline
+Assert-True ((Get-StagedRustRuntimeVersion -ExeDir $mdir) -eq '2.7.1') '[toolchain] marker -> staged Rust runtime version'
+Remove-Item $mdir -Recurse -Force
+Assert-True ($src -match '\$staged = Get-StagedRustRuntimeVersion -ExeDir') '[toolchain] RustWindowsAppSDK comes from the staged marker'
+$tcFn = Get-Func 'Get-PerfToolchainContext'
+Assert-True (($tcFn -match 'dotnet --version') -and ($tcFn -notmatch 'Push-Location -LiteralPath \$TreeRoot')) '[toolchain] .NET SDK queried from Build-Harness''s working directory'
 Assert-True ($wfText -match 'windows_app_sdk: \$\{\{ steps\.wasdk\.outputs\.windows_app_sdk \}\}' -and $wfText -match 'winui: \$\{\{ steps\.wasdk\.outputs\.winui \}\}') '[wasdk] plan job exposes both as job outputs'
 $benchCalls = [regex]::Matches($wfText, '\./tests/stress_perf/ci/Run-PerfBenchmark\.ps1(?<args>(?:[^\r\n]*`\r?\n)*[^\r\n]*)')
 Assert-True ($benchCalls.Count -ge 1) '[wasdk] found the shard Run-PerfBenchmark.ps1 call'

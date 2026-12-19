@@ -214,6 +214,10 @@ jobs:
             "winui=$($v.WinUI)"                   | Out-File $env:GITHUB_OUTPUT -Append
           } catch {
             Write-Host "::warning::Could not resolve the Rust pin's Windows App SDK ($($_.Exception.Message)); the C# harnesses build on the repo default."
+          } finally {
+            # A handled native failure (e.g. gh api before the raw-content fallback) leaves
+            # $LASTEXITCODE nonzero, which would fail this best-effort step.
+            $global:LASTEXITCODE = 0
           }
 
   bench:
