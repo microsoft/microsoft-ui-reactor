@@ -1,4 +1,4 @@
-// Tests for FitParentChartMarginRule, FitParentUnsizedStackRule and FitParentScopedResizeCaptureRule,
+// Tests for FitParentChartMarginRule, FitParentUnsizedStackRule and FitParentMeasuredCaptureRule,
 // the `mur check` mirrors of REACTOR_CHART_001, REACTOR_LAYOUT_001 (issue #174) and REACTOR_LAYOUT_002. The diagnostics come from the real
 // analyzers over the live Reactor and Reactor.Advanced assemblies, and reach the rules the way
 // `mur check` reads them: printed as MSBuild output lines and parsed back with
@@ -93,21 +93,21 @@ public class FitParentRulesTests
     [InlineData("ActualWidth / panel.ActualHeight > 1", "use the builder's width argument 'w' and height argument 'h' for 'wide'", "'wide' reads ActualHeight and ActualWidth outside the builder")]
     [InlineData("ActualSize.X > 450", "use the builder's width argument 'w' for 'wide'", "'wide' reads ActualSize outside the builder")]
     [InlineData("ActualWidth > 450", "use the builder's width argument for 'wide'", "'wide' reads ActualWidth outside the builder", "(_, _)")]
-    public async Task Scoped_resize_capture_rule_names_the_builder_argument(string measure, string text, string evidence, string parameters = "(w, h)")
+    public async Task Measured_capture_rule_names_the_builder_argument(string measure, string text, string evidence, string parameters = "(w, h)")
     {
         var (diags, c) = await AnalyzeMembersAsync($$"""
             static Element M(FrameworkElement panel)
             {
                 bool wide = panel.{{measure}};
-                return FitParent({{parameters}} => wide ? TextBlock("wide") : TextBlock("compact"), new FitParentOptions { ScopedResize = true });
+                return FitParent({{parameters}} => wide ? TextBlock("wide") : TextBlock("compact"));
             }
             """);
         var diag = Assert.Single(diags);
-        Assert.Equal(FitParentScopedResizeCaptureAnalyzer.DiagnosticId, diag.Code);
+        Assert.Equal(FitParentMeasuredCaptureAnalyzer.DiagnosticId, diag.Code);
 
         var s = RunRule(diag, c);
         Assert.NotNull(s);
-        Assert.Equal("FitParentScopedResizeCaptureRule", s!.SuggesterName);
+        Assert.Equal("FitParentMeasuredCaptureRule", s!.SuggesterName);
         Assert.Equal(text, s.Text);
         Assert.Contains(evidence, s.Evidence, StringComparison.Ordinal);
         Assert.Contains("analyzer:REACTOR_LAYOUT_002", s.Evidence, StringComparison.Ordinal);
@@ -117,21 +117,23 @@ public class FitParentRulesTests
     }
 
     [Fact]
-    public async Task Scoped_resize_capture_is_quiet_without_scoped_resize_against_live_reactor()
+    public async Task Measured_capture_fires_with_options_against_live_reactor()
     {
-        var (diags, _) = await AnalyzeMembersAsync("""
+        var (diags, c) = await AnalyzeMembersAsync("""
             static Element M(FrameworkElement panel)
             {
                 bool wide = panel.ActualWidth > 450;
                 return FitParent((w, h) => wide ? TextBlock("wide") : TextBlock("compact"), new FitParentOptions { ScaleDuringResize = true });
             }
             """);
-        Assert.Empty(diags);
+        var diag = Assert.Single(diags);
+        Assert.Equal(FitParentMeasuredCaptureAnalyzer.DiagnosticId, diag.Code);
+        Assert.Equal("use the builder's width argument 'w' for 'wide'", RunRule(diag, c)!.Text);
     }
 
     private static Suggestion? RunRule(CheckCommand.Diag diag, CSharpCompilation c)
     {
-        var registry = RuleRegistry.Of(new IRulePattern[] { new FitParentChartMarginRule(), new FitParentUnsizedStackRule(), new FitParentScopedResizeCaptureRule() });
+        var registry = RuleRegistry.Of(new IRulePattern[] { new FitParentChartMarginRule(), new FitParentUnsizedStackRule(), new FitParentMeasuredCaptureRule() });
         return new SuggesterOrchestrator(rules: registry).SuggestAgainst(diag, c);
     }
 
@@ -169,7 +171,7 @@ static class Probe
         Assert.True(errors.Length == 0, string.Join("\n", errors.Select(e => e.ToString())));
 
         var analyzers = ImmutableArray.Create<DiagnosticAnalyzer>(
-            new FitParentChartMarginAnalyzer(), new FitParentUnsizedStackAnalyzer(), new FitParentScopedResizeCaptureAnalyzer());
+            new FitParentChartMarginAnalyzer(), new FitParentUnsizedStackAnalyzer(), new FitParentMeasuredCaptureAnalyzer());
         var diagnostics = await compilation.WithAnalyzers(analyzers)
             .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
         // The shape csc prints: `file(line,col): warning ID: message [project]`, one per line.

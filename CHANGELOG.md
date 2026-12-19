@@ -54,9 +54,10 @@ Conventions for contributors:
   a debounced resize (`FitParentOptions.Debounce`, 150 ms default, clamped to 10 s) and scaling
   the previous content in between (`ScaleDuringResize`). An opt-in `FitParentOptions.Throttle`
   also rebuilds periodically while a resize continues, so content can follow a drag at a bounded
-  cost. Chart builders gain a matching
+  cost. A resize renders only the FitParent: it calls the last builder with the new size, and
+  the enclosing components don't render. Chart builders gain a matching
   `.FitParent()` extension for `PieChart`, `LineChart`/`BarChart`/`AreaChart`, `TreeChart` and
-  `ForceGraph`; a stable `ForceGraph` builder under `.FitParent()` re-centres its free nodes on
+  `ForceGraph`; a `ForceGraph` builder under `.FitParent()` re-centres its free nodes on
   resize instead of re-seeding (without `.FitParent()`, a size change leaves the nodes as they
   are). See the layout and charting guides (#174).
 
@@ -70,13 +71,12 @@ Conventions for contributors:
   `.FitParent()` when that can't reorder side effects. `mur check` mirrors
   both with `FitParentUnsizedStackRule` and `FitParentChartMarginRule`.
 
-- **`REACTOR_LAYOUT_002` suggests the builder's own size under `ScopedResize` (#174).** An Info
+- **`REACTOR_LAYOUT_002` suggests the FitParent builder's own size (#174).** An Info
   hint for a FitParent builder that reads a local the parent computed from `ActualWidth`,
   `ActualHeight`, `ActualSize` or `RenderSize`, as in `bool wide = panel.ActualWidth > 450;`. A
-  scoped resize reruns only the builder, so that local keeps its old value. It fires only when the
-  options provably set `ScopedResize = true`, has no code fix since the measured element may
-  deliberately differ from the slot, and `mur check` mirrors it with
-  `FitParentScopedResizeCaptureRule`.
+  resize reruns only the builder, so that local keeps its old value. It has no code fix since the
+  measured element may deliberately differ from the slot, and `mur check` mirrors it with
+  `FitParentMeasuredCaptureRule`.
 
 - **`REACTOR_MOD_004` flags a property modifier that a later declaration replaces (issue #1784).**
   An Info hint, like `REACTOR_MOD_001`, for dead values such as the `100` in
@@ -271,6 +271,20 @@ Conventions for contributors:
   [threat model](docs/security/threat-model.md) link to it (PR #1880).
 
 ### Changed
+
+- **A state change renders only the component that owns it (#1921).** Before, a setter in
+  any component also re-rendered every component above it and the root, and each of them
+  reconciled all of its children, even when their props were unchanged. Now only the
+  component that set state renders. The pass still starts at the root, but an ancestor
+  whose own render can be skipped (unchanged props or memo dependencies, or an element it
+  was handed again unchanged, including a function component or a `ShouldUpdate` that
+  always returns true) walks down its existing output to the component instead of
+  rendering. When only components asked for a pass, the root's `Render()` is skipped too, and
+  a list whose children array is unchanged visits only the children that lead to the change.
+  Ancestors' effects don't run. **Behavior change:** a parent or root `Render()` that read
+  shared mutable state and relied on a child's setState to refresh it won't run for that
+  update any more. Move that value into state or a context. A component in flyout or popup
+  content, which isn't in the root's visual tree, still makes its ancestors render.
 
 - **Fewer allocations when updating mounted controls (spec 047 §3).** A control
   carrying `ReactorState` now keeps its managed WinRT wrapper until unmount, detach
@@ -793,6 +807,13 @@ Conventions for contributors:
   API accepts it. Code that only names the type should delete the reference.
 
 ### Fixed
+
+- **A context change reaches its consumers below a component that skips its render (#1917).**
+  A `Component<TProps>` or `Memo` between a provider and its consumers with unchanged props
+  skipped its whole subtree, so the consumers kept the old value until something else rendered
+  that component. The skipped component now walks down to them, whether the provider sits on its
+  element or on a wrapper above it (spec 009, "context changes must bypass memoization").
+  Consumers in flyout content below it aren't covered yet (#1927).
 
 - Line/Bar/Area and Tree charts whose size is at or below their own margins (40/20 by 20/30
   for line, bar and area charts; 40 on every side for trees) draw an empty canvas instead of

@@ -285,6 +285,10 @@ internal static void Reconcile(
     // component. Resolved once here (default when nothing in the pass self-triggered).
     var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
 
+    if (ReferenceEquals(oldChildren, newChildren)
+        && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
+        return;
+
     if (hasKeys)
         ReconcileKeyed(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, dirty);
     // The slot walk also steps past controls an earlier pass left playing an exit
@@ -565,6 +569,10 @@ internal static void Reconcile(
     // skip arms below must still descend into them, or the pass never reaches the
     // component. Resolved once here (default when nothing in the pass self-triggered).
     var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
+
+    if (ReferenceEquals(oldChildren, newChildren)
+        && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
+        return;
 
     if (hasKeys)
         ReconcileKeyed(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, dirty);

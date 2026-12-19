@@ -418,7 +418,6 @@ FitParent(
     {
         Debounce = TimeSpan.FromMilliseconds(250),
         ScaleDuringResize = false,
-        ScopedResize = true,
     })
     .Height(200)
 ```
@@ -428,27 +427,20 @@ FitParent(
 | `Debounce` | 150 ms | Quiet period after the last size change before the rebuild. Clamped to `[0, 10 s]` (values above 10 s become 10 s; nothing throws). `<= TimeSpan.Zero` commits every usable change immediately, with no transient scale. |
 | `Throttle` | `TimeSpan.Zero` (off) | Also rebuild during a continuous resize, about once per `Throttle`, counted from when the resize started or the previous rebuild finished. The content is scaled in between, and the latest size lands within one window of the drag stopping. Clamped to `[0, 10 s]`. It needs a positive `Debounce` (a zero debounce already commits every change, so it is ignored); a throttle longer than the debounce only matters for a drag that never pauses for the debounce. |
 | `ScaleDuringResize` | `true` | Scale the previous content about its centre while a rebuild is pending. `false` shows the old content unscaled, clipped to the host, until the commit. |
-| `ScopedResize` | `false` | Allow a resize to reuse the surrounding page instead of rendering it again. |
 
-**What a resize rebuilds.** By default, a commit requests a root render.
-That runs the enclosing components, even a `Memo`, and can rebuild unrelated
-function components on the page. Requests can batch into one pass.
-
-Set `ScopedResize = true` when the builder can use the last rendered inputs
-and the new size without running the page's render code or effects again.
-This includes the first usable size. Reactor can then follow the existing
-tree down to the FitParent and rebuild its content. A normal state update,
-another FitParent committing in the same batch, or a resource refresh still
-requests a normal page render. Keep the debounce for expensive charts:
-scoping avoids rebuilding the page, not the chart itself. Read the size from
+**What a resize rebuilds.** A commit, including the first usable size, is
+the FitParent's own state change, so like any state change it renders only
+the FitParent. Reactor follows the existing tree down to it and calls the
+builder it already has with the new size. The enclosing components don't
+render and their effects don't run. Keep the debounce for expensive charts:
+this avoids rebuilding the page, not the chart itself. Read the size from
 the builder's `w` and `h` arguments, not from a local the page computed from
-`ActualWidth` or `ActualHeight`, which keeps its old value on a scoped resize.
+`ActualWidth` or `ActualHeight`, which keeps its old value on a resize.
 The [`REACTOR_LAYOUT_002`](analyzers.md#reactor_layout_002) analyzer suggests
 this.
 
 To follow a continuous drag, keep a positive `Debounce` and set `Throttle`
-to, for example, 50 ms. This limits how often the chart rebuilds, whether
-or not you enable `ScopedResize`.
+to, for example, 50 ms. This limits how often the chart rebuilds.
 
 ### When to use Viewbox instead
 
