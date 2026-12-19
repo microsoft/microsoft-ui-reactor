@@ -825,7 +825,7 @@ function Stage-RustRuntime { param($ExeDir, $Platform, $RuntimeVersion, $WebView
 function Invoke-OneRun { param($Exe, $AppMeta, $Index, $Tag, [switch]$NoJson) Set-Content (Get-HarnessRunLog -AppName $AppMeta.AppName -Tag $Tag -Index $Index -Stream 'err') 'thread main panicked at grid.rs'; $global:SmokeMetrics }
 function Read-SmokeJson { Get-Content (Join-Path $OutDir 'rust-smoke.json') -Raw | ConvertFrom-Json }
 try {
-    $global:SmokeMetrics = [pscustomobject]@{ Source = 'report'; TotalRenders = 17; DurationSeconds = 5.1; RendersPerSec = 3.3; AvgReconcileMs = 13.8; AvgDiffMs = 13.3; AvgMemoryMB = 191.8 }
+    $global:SmokeMetrics = [pscustomobject]@{ Source = 'report'; TotalRenders = 17; DurationSeconds = 5.1; RendersPerSec = 3.3; AvgReconcileMs = 13.8; AvgDiffMs = 13.3; AvgMemoryMB = 191.8; ExitCode = 0; TimedOut = $false }
     Assert-True ((Invoke-RustSmoke) -eq 0) '[rust-smoke] a complete report exits 0'
     $j = Read-SmokeJson
     Assert-True ($j.ok -and $j.stage -eq 'done' -and $j.metrics.TotalRenders -eq 17) '[rust-smoke] rust-smoke.json records ok + metrics'
@@ -836,6 +836,15 @@ try {
     $j = Read-SmokeJson
     Assert-True (-not $j.ok -and $j.stage -eq 'report' -and (@($j.missing) -join ',') -eq 'AvgDiffMs') '[rust-smoke] the missing field is named at the report stage'
     Assert-True ($j.logTail -match 'grid\.rs') '[rust-smoke] a report-stage failure carries the run''s stderr tail'
+
+    # A complete report from a run that then crashed or hung is still a failed smoke run.
+    $global:SmokeMetrics = [pscustomobject]@{ Source = 'report'; TotalRenders = 17; DurationSeconds = 5.1; RendersPerSec = 3.3; AvgReconcileMs = 13.8; AvgDiffMs = 13.3; AvgMemoryMB = 191.8; ExitCode = -1073741819; TimedOut = $false }
+    Assert-True ((Invoke-RustSmoke) -eq 1) '[rust-smoke] a complete report from a crashed run exits 1'
+    $j = Read-SmokeJson
+    Assert-True ($j.stage -eq 'run' -and $j.error -match '0xC0000005' -and $j.exitCode -eq -1073741819 -and $j.logTail -match 'grid\.rs') '[rust-smoke] a crash after the report names the run stage, the exit code and the stderr tail'
+    $global:SmokeMetrics = [pscustomobject]@{ Source = 'report'; TotalRenders = 17; DurationSeconds = 5.1; RendersPerSec = 3.3; AvgReconcileMs = 13.8; AvgDiffMs = 13.3; AvgMemoryMB = 191.8; ExitCode = $null; TimedOut = $true }
+    Assert-True ((Invoke-RustSmoke) -eq 1) '[rust-smoke] a complete report from a run that had to be killed exits 1'
+    Assert-True ((Read-SmokeJson).error -match 'did not exit in time') '[rust-smoke] a timeout is named'
 
     $global:SmokeMetrics = $null
     Assert-True ((Invoke-RustSmoke) -eq 1) '[rust-smoke] a run with no report exits 1'

@@ -862,7 +862,7 @@ function Invoke-RustSmoke {
        code, checked against the fields the Rust column shows. Writes rust-smoke.json to
        -OutDir and returns the exit code (0 = usable). `stage` names the step that failed. #>
     $result = [ordered]@{
-        ok = $false; stage = 'setup'; error = $null; missing = @(); metrics = $null
+        ok = $false; stage = 'setup'; error = $null; missing = @(); metrics = $null; exitCode = $null
         percent = $Percent; duration = $Duration; logTail = $null
     }
     $logTail = {
@@ -890,10 +890,21 @@ function Invoke-RustSmoke {
                 AvgReconcileMs = $m.AvgReconcileMs; AvgDiffMs = $m.AvgDiffMs; AvgMemoryMB = $m.AvgMemoryMB
             }
         }
+        $stderrLog = Get-HarnessRunLog -AppName 'StressPerf.Reactor' -Tag 'rust-smoke' -Index 1 -Stream 'err'
         if ($result.missing.Count -gt 0) {
             $result.stage = 'report'
-            $result.logTail = & $logTail (Get-HarnessRunLog -AppName 'StressPerf.Reactor' -Tag 'rust-smoke' -Index 1 -Stream 'err')
+            $result.logTail = & $logTail $stderrLog
             throw "The run's report is missing $($result.missing -join ', ')."
+        }
+        # The report alone isn't enough: the run must also end on its own, with exit code 0.
+        $timedOut = [bool]($m.PSObject.Properties['TimedOut'] -and $m.TimedOut)
+        $exitCode = if ($m.PSObject.Properties['ExitCode']) { $m.ExitCode } else { $null }
+        $result.exitCode = $exitCode
+        if ($timedOut -or $exitCode -ne 0) {
+            $result.stage = 'run'
+            $result.logTail = & $logTail $stderrLog
+            if ($timedOut) { throw 'The run wrote its report but did not exit in time, so it was killed.' }
+            throw ('The run wrote its report but exited with code {0} (0x{1:X8}).' -f $exitCode, [int]$exitCode)
         }
         $result.stage = 'done'
         $result.ok = $true
@@ -939,7 +950,8 @@ function Invoke-OneRun {
         if ($PinAffinity) { $proc.ProcessorAffinity = [IntPtr]([int64]1 -shl (($Index - 1) % [Environment]::ProcessorCount)) }
     } catch {}
 
-    if (-not $proc.WaitForExit($timeoutSec * 1000)) {
+    $timedOut = -not $proc.WaitForExit($timeoutSec * 1000)
+    if ($timedOut) {
         Write-Log "  TIMEOUT after ${timeoutSec}s — killing $($AppMeta.AppName)" 'Yellow'
         try { $proc.Kill($true) } catch { try { $proc.Kill() } catch {} }
         Start-Sleep -Seconds 2
@@ -951,6 +963,10 @@ function Invoke-OneRun {
         if (Test-Path $stderr) { Get-Content $stderr -Tail 8 | ForEach-Object { Write-Host "      $_" -ForegroundColor DarkYellow } }
         return $null
     }
+    # How the process ended, for -RustSmoke (a complete report from a run that then crashed
+    # or hung is not a healthy harness). The measurement legs ignore these.
+    $metrics | Add-Member -NotePropertyName ExitCode -NotePropertyValue $(if ($timedOut) { $null } else { $proc.ExitCode }) -Force
+    $metrics | Add-Member -NotePropertyName TimedOut -NotePropertyValue $timedOut -Force
     Write-Log ("  -> renders/sec={0}  reconcile={1}  diff={2}  mem={3}  ({4})" -f `
         (Format-PerfNumber $metrics.RendersPerSec 2), (Format-PerfNumber $metrics.AvgReconcileMs 1), `
         (Format-PerfNumber $metrics.AvgDiffMs 1), (Format-PerfNumber $metrics.AvgMemoryMB 1), $metrics.Source) 'DarkGray'
