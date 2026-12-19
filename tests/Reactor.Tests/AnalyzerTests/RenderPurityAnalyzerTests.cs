@@ -50,6 +50,7 @@ namespace Microsoft.UI.Reactor.Core
         protected internal virtual bool ShouldUpdate() => false;
         protected (T Value, Action<T> Set) UseState<T>(T initialValue, bool threadSafe = false) => (initialValue, _ => { });
         protected (T Value, Action<Func<T, T>> Update) UseReducer<T>(T initialValue, bool threadSafe = false) => (initialValue, _ => { });
+        protected (TState Value, Action<TAction> Dispatch) UseReducer<TState, TAction>(Func<TState, TAction, TState> reducer, TState initialValue) => (initialValue, _ => { });
         protected void UseEffect(Action effect, params object[] dependencies) { }
         protected void UseEffect(Func<Action> effectWithCleanup, params object[] dependencies) { }
         protected T UseMemo<T>(Func<T> factory, params object[] dependencies) => factory();
@@ -731,18 +732,22 @@ class Panel : Component
     int {|REACTOR_STATE_005:_cleanup|};
     int {|REACTOR_STATE_005:_noop|};
     int {|REACTOR_STATE_005:_constant|};
+    int _dispatched;
 
     public override Element Render()
     {
         var (tick, setTick) = UseState(0);
         var (_, refresh) = UseReducer(0);
+        var (_, dispatch) = UseReducer<int, int>((n, delta) => n + delta, 0);
         bool flag = tick > 0;
         UseEffect(() => () => _cleanup = 0);
         return VStack(
-            TextBlock($""{_branch} {_inline} {_animated} {_discarded} {_deferred} {_cleanup} {_noop} {_constant}""),
+            TextBlock($""{_branch} {_inline} {_animated} {_discarded} {_deferred} {_cleanup} {_noop} {_constant} {_dispatched}""),
             // Setting the current value, or a constant after the first click, schedules nothing.
             Button(""noop"", () => { _noop++; setTick(tick); }),
             Button(""constant"", () => { _constant++; setTick(5); }),
+            // A reducer action, not the next state: it changes the state every time.
+            Button(""dispatch"", () => { _dispatched++; dispatch(1); }),
             // The setter runs on only one branch after the write.
             Button(""branch"", () => { _branch++; if (flag) setTick(1); }),
             // A callback that runs on the spot, then the component's setter.
@@ -862,6 +867,8 @@ static class Settings
     public static void Load() { Title = ""Loaded""; Color = ""Blue""; }
 }
 
+static class Contexts { public static readonly Context<Cart> Cart = new(new Cart()); }
+
 class Shop : Component
 {
     public override Element Render() => TextBlock({|REACTOR_STATE_004:Settings.Cart|}.Count.ToString());
@@ -878,6 +885,9 @@ class Panel : Component
     {
         // The setter's slot holds the mutated list itself: HOOKS_010's problem, not an unrelated setter.
         var (_, setCart) = UseState(Settings.Cart);
+        var (total, setTotal) = UseState(0);
+        var shared = UseContext(Contexts.Cart);
+        var (_, setShared) = UseState(shared);
         // Stored, not called back.
         var later = UseRef<Action>(() => _stored++);
         var alsoLater = UseRef<Action>(Increment);
@@ -888,6 +898,10 @@ class Panel : Component
             // nameof never reads the field.
             Button(nameof(_count) + _stored, () => _count++),
             Button(""cart"", () => { Settings.Cart.Add(""x""); setCart(Settings.Cart); }),
+            // A count read off the list is its own slot, so this setter is unrelated.
+            Button(""total"", () => { {|REACTOR_STATE_003:Settings.Cart.Add(""y"")|}; setTotal(Settings.Cart.Count); }),
+            // The slot holds the context object itself.
+            Button(""ctx"", () => { shared.Owner = ""z""; setShared(shared); }),
             // Resources runs its callback on the spot, during render.
             TextBlock(""x"").Resources(r => r.Set(""Bg"", {|REACTOR_STATE_004:Settings.Color|})));
     }

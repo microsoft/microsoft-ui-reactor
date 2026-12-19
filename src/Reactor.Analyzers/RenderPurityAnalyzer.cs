@@ -227,7 +227,7 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                     state.RecordStaticChange(root.Symbol!);
                 if (where.Kind == ContextKind.Deferred
                     && state.FindSetterAfter(operation.Syntax, where.Boundary!, model, ct) is { } setter
-                    && !SetterHoldsRoot(setter, root, state, model, ct))
+                    && !SetterHoldsRoot(setter, root, path, state, model, ct))
                 {
                     // `cart.Owner = x` changes Owner, not the whole cart.
                     if (Unwrap(target ?? operation) is IPropertyReferenceOperation { Property.IsIndexer: false } assigned)
@@ -253,18 +253,27 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Whether the setter's slot holds the mutated object itself (<c>setCart(Store.Cart)</c> after
-    /// <c>Store.Cart.Add(x)</c>). That isn't an unrelated setter; it's the same-reference problem
-    /// <c>REACTOR_HOOKS_010</c> describes.
+    /// Whether the setter passes back the mutated object itself, or an object that contains it
+    /// (<c>setCart(Store.Cart)</c> after <c>Store.Cart.Items.Add(x)</c>). That isn't an unrelated
+    /// setter; it's the same-reference problem <c>REACTOR_HOOKS_010</c> describes. A value read off
+    /// the object (<c>setTotal(Store.Cart.Items.Count)</c>) is a separate slot and doesn't count.
     /// </summary>
-    private static bool SetterHoldsRoot(Setter setter, Root root, CompilationState state, SemanticModel model, CancellationToken ct)
+    private static bool SetterHoldsRoot(Setter setter, Root root, List<string> mutationPath, CompilationState state, SemanticModel model, CancellationToken ct)
     {
-        if (root.Kind != RootKind.Static || setter.Call.ArgumentList.Arguments.Count != 1)
+        if (root.Kind is not (RootKind.Static or RootKind.Context) || setter.Call.ArgumentList.Arguments.Count != 1)
             return false;
         if (model.GetOperation(setter.Call.ArgumentList.Arguments[0].Expression, ct) is not { } argument)
             return false;
-        var argumentRoot = ResolveRoot(argument, state, ct, new List<string>());
-        return argumentRoot.Kind == RootKind.Static && SameStatic(argumentRoot.Symbol!, root.Symbol!);
+        var argumentPath = new List<string>();
+        var argumentRoot = ResolveRoot(argument, state, ct, argumentPath);
+        if (argumentRoot.Kind != root.Kind)
+            return false;
+        var sameRoot = root.Kind == RootKind.Static
+            ? SameStatic(argumentRoot.Symbol!, root.Symbol!)
+            : argumentRoot.Origin == root.Origin;
+        return sameRoot
+            && argumentPath.Count <= mutationPath.Count
+            && argumentPath.SequenceEqual(mutationPath.Take(argumentPath.Count));
     }
 
     private static void RecordDirectWrite(IOperation target, IOperation write, CompilationState state, TypeState typeState, CancellationToken ct)
@@ -588,14 +597,18 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
 
     private readonly struct Root
     {
-        public Root(RootKind kind, ISymbol? symbol)
+        public Root(RootKind kind, ISymbol? symbol, SyntaxNode? origin = null)
         {
             Kind = kind;
             Symbol = symbol;
+            Origin = origin;
         }
 
         public RootKind Kind { get; }
         public ISymbol? Symbol { get; }
+
+        /// <summary>For a context value, the <c>UseContext</c> call it came from.</summary>
+        public SyntaxNode? Origin { get; }
     }
 
     /// <summary>
@@ -649,7 +662,7 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                     current = receiver;
                     continue;
                 case IInvocationOperation invocation when symbols.IsUseContext(invocation.TargetMethod):
-                    return new Root(RootKind.Context, null);
+                    return new Root(RootKind.Context, null, invocation.Syntax);
                 case ILocalReferenceOperation local when aliasHops++ < 3 && state.GetAlias(local, ct) is { } value:
                     current = value;
                     continue;
@@ -1330,8 +1343,9 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
 
         /// <summary>
         /// The hook setter <paramref name="call"/> invokes, or <see langword="null"/>. With
-        /// <paramref name="requireChange"/>, a call that visibly can't change the state (a constant,
-        /// which stops changing after the first click, or the current value) doesn't count.
+        /// <paramref name="requireChange"/>, a <c>UseState</c>/<c>UsePersisted</c> setter call that
+        /// visibly can't change the state (a constant, which stops changing after the first click, or
+        /// the current value) doesn't count.
         /// </summary>
         private Setter? SetterCalled(InvocationExpressionSyntax call, SemanticModel model, CancellationToken ct, bool requireChange)
         {
@@ -1339,7 +1353,10 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                 || model.GetSymbolInfo(callee, ct).Symbol is not ILocalSymbol local
                 || StatePair(local, model, ct) is not { Index: 1 } pair)
                 return null;
-            if (requireChange && call.ArgumentList.Arguments.Count == 1)
+            // Only a UseState/UsePersisted setter takes the next state; a reducer takes an updater or
+            // an action, which can change the state every time.
+            if (requireChange && call.ArgumentList.Arguments.Count == 1
+                && model.GetSymbolInfo(pair.HookCall, ct).Symbol is IMethodSymbol { Name: "UseState" or "UsePersisted" })
             {
                 var argument = call.ArgumentList.Arguments[0].Expression;
                 if (model.GetConstantValue(argument, ct).HasValue
