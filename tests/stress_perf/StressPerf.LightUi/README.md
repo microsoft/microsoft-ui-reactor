@@ -60,7 +60,7 @@ differ, because the frameworks do:
 - **The interval ends at the end of the render pass.** The Rust port stops the clock in the
   target's post-commit effect, after its native property writes. Reactor flushes a nested
   component's effects right after its `Render()`, before its output is reconciled onto WinUI,
-  so stopping there would leave those writes out. The effect only marks the action; the clock
+  so stopping there would leave those writes out (#1918). The effect only marks the action; the clock
   stops in `ReactorHost.OnRenderComplete` for that pass. Layout, virtualized row realization
   and presentation still come after.
 - **Messages are reducer dispatches.** A Rust component handles a message in `update` on a
@@ -72,7 +72,7 @@ differ, because the frameworks do:
 - **`Forest` renders with the root and reuses its tree.** Reactor's component memo skip does
   not look for context consumers below a skipped component, so with the default `ShouldUpdate`
   a broad update would commit with no leaf updated (they catch up on the next pass that renders
-  `Forest`) and the leaf-count check fails. `Forest` opts out of the memo skip, and returns the
+  `Forest`) and the leaf-count check fails (#1917). `Forest` opts out of the memo skip, and returns the
   tree it built on its first render, as Rust's `Forest` keeps its one view. The reconciler skips
   each unchanged leaf by reference, and its context check sends through only the leaves whose
   consumed values changed.

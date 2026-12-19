@@ -171,7 +171,7 @@ internal static class ContextsWorkload
         // the tree it built on its first render, as Rust's Forest keeps its one view: the
         // reconciler then skips each unchanged leaf by reference, and its context check sends
         // through exactly the leaves whose consumed values changed. Return to the default once
-        // Reactor propagates context through component memo skips.
+        // Reactor propagates context through component memo skips (#1917).
         protected override bool ShouldUpdate(Shared? oldProps, Shared? newProps) => true;
 
         private Element? _tree;

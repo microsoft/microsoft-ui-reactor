@@ -194,8 +194,8 @@ internal static class TaskViewer
         /// <summary>
         /// Ends the interval at the end of the render pass whose effect matched. Reactor flushes a
         /// nested component's effects right after its Render(), before its output is reconciled
-        /// onto WinUI, so stamping in the effect would stop the clock before the native property
-        /// writes the Rust port's post-commit effect includes.
+        /// onto WinUI (#1918), so stamping in the effect would stop the clock before the native
+        /// property writes the Rust port's post-commit effect includes.
         /// </summary>
         public void PassComplete()
         {
