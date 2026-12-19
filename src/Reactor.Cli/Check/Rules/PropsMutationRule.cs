@@ -22,18 +22,22 @@ internal sealed partial class PropsMutationRule : IRulePattern
     [GeneratedRegex(@"^'(?<target>.+?)' changes an object received through Props, which belongs to the parent\.", RegexOptions.Singleline)]
     private static partial Regex MessagePattern();
 
+    // During render the analyzer names the object to copy, which for `Props.Items[0] = x` is the list.
+    [GeneratedRegex(@"so work on a copy of '(?<receiver>.+?)' instead\.$", RegexOptions.Singleline)]
+    private static partial Regex CopyPattern();
+
     public RuleSuggestion TryMatch(in RuleContext ctx)
     {
         if (ctx.Diagnostic.Id != DiagnosticId) return RuleSuggestion.Silent;
 
-        var match = MessagePattern().Match(ctx.Diagnostic.GetMessage());
+        var message = ctx.Diagnostic.GetMessage();
+        var match = MessagePattern().Match(message);
         if (!match.Success) return RuleSuggestion.Silent;
 
-        // During render the analyzer says to work on a copy; in a handler, to go through the parent.
         var target = match.Groups["target"].Value;
         return new RuleSuggestion(
-            Text: ctx.Diagnostic.GetMessage().Contains("work on a copy instead", StringComparison.Ordinal)
-                ? $"work on a copy of '{target}' instead of changing it"
+            Text: CopyPattern().Match(message) is { Success: true } copy
+                ? $"work on a copy of '{copy.Groups["receiver"].Value}' instead of changing it"
                 : $"don't change '{target}', ask the parent through a callback prop",
             Confidence: 0.8,
             Evidence: Truncate($"'{target}' belongs to the parent"));

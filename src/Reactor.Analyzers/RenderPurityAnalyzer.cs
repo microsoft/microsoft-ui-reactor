@@ -214,7 +214,7 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
         {
             case RootKind.Props:
                 var advice = state.Classify(operation.Syntax, model, ct).Kind == ContextKind.Render
-                    ? "Render shouldn't change it, so work on a copy instead"
+                    ? $"Render shouldn't change it, so work on a copy of '{Collapse(instance.Syntax.ToString())}' instead"
                     : "Ask the parent to make the change through a callback in the props, or copy the value into state";
                 context.ReportDiagnostic(Diagnostic.Create(
                     PropsMutationRule, operation.Syntax.GetLocation(), DescribeTarget(operation, instance), advice));
@@ -226,7 +226,8 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                 if (root.Kind == RootKind.Static && where.Kind != ContextKind.Render && !IsInStaticConstructor(operation))
                     state.RecordStaticChange(root.Symbol!);
                 if (where.Kind == ContextKind.Deferred
-                    && state.FindSetterAfter(operation.Syntax, where.Boundary!, model, ct) is { } setter)
+                    && state.FindSetterAfter(operation.Syntax, where.Boundary!, model, ct) is { } setter
+                    && !SetterHoldsRoot(setter, root, state, model, ct))
                 {
                     // `cart.Owner = x` changes Owner, not the whole cart.
                     if (Unwrap(target ?? operation) is IPropertyReferenceOperation { Property.IsIndexer: false } assigned)
@@ -249,6 +250,21 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                 RecordFieldWrite((IFieldSymbol)root.Symbol!, operation, state, typeState, ct);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Whether the setter's slot holds the mutated object itself (<c>setCart(Store.Cart)</c> after
+    /// <c>Store.Cart.Add(x)</c>). That isn't an unrelated setter; it's the same-reference problem
+    /// <c>REACTOR_HOOKS_010</c> describes.
+    /// </summary>
+    private static bool SetterHoldsRoot(Setter setter, Root root, CompilationState state, SemanticModel model, CancellationToken ct)
+    {
+        if (root.Kind != RootKind.Static || setter.Call.ArgumentList.Arguments.Count != 1)
+            return false;
+        if (model.GetOperation(setter.Call.ArgumentList.Arguments[0].Expression, ct) is not { } argument)
+            return false;
+        var argumentRoot = ResolveRoot(argument, state, ct, new List<string>());
+        return argumentRoot.Kind == RootKind.Static && SameStatic(argumentRoot.Symbol!, root.Symbol!);
     }
 
     private static void RecordDirectWrite(IOperation target, IOperation write, CompilationState state, TypeState typeState, CancellationToken ct)
@@ -296,7 +312,7 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeMemberRead(OperationAnalysisContext context, CompilationState state, TypeState typeState)
     {
         var operation = context.Operation;
-        if (IsWriteTarget(operation))
+        if (IsWriteTarget(operation) || IsInNameof(operation))
             return;
 
         ISymbol? member;
@@ -385,6 +401,8 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeLocalReference(OperationAnalysisContext context, CompilationState state, TypeState typeState)
     {
         var reference = (ILocalReferenceOperation)context.Operation;
+        if (IsInNameof(reference))
+            return;
         var local = reference.Local;
         var ct = context.CancellationToken;
         var model = reference.SemanticModel!;
@@ -439,7 +457,7 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
         IOperation current = reference;
         while (current.Parent is IDelegateCreationOperation or IConversionOperation)
             current = current.Parent;
-        if (current.Parent is IArgumentOperation { Parent: { } call } && IsReactorCall(call) && !IsSynchronousCallback(call))
+        if (current.Parent is IArgumentOperation { Parent: { } call } argument && IsReactorCall(call) && !IsSynchronousCallback(call) && !IsStoredValueArgument(argument))
             typeState.RecordHandlerMethod(reference.Method);
     }
 
@@ -493,7 +511,7 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                     .SelectMany(s => s.DescendantNodes().OfType<InvocationExpressionSyntax>())
                     .Any(call => call.ArgumentList.Arguments.Count == 0
                         && call.Expression is IdentifierNameSyntax { Identifier.ValueText: "ShouldUpdate" }
-                            or MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ShouldUpdate", Expression: ThisExpressionSyntax or BaseExpressionSyntax });
+                            or MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ShouldUpdate", Expression: ThisExpressionSyntax });
                 if (forwards)
                     return (true, true);
             }
@@ -804,10 +822,28 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
     private static bool IsReactorNamespace(ISymbol symbol)
         => CommandDebounceAnalyzer.IsReactorNamespace(symbol.ContainingNamespace?.ToDisplayString());
 
+    /// <summary>
+    /// Whether an argument fills a parameter of a generic type (<c>UseRef&lt;T&gt;(T initial)</c>,
+    /// <c>UseState&lt;T&gt;(T initial)</c>): a delegate passed there is stored, not called back.
+    /// </summary>
+    private static bool IsStoredValueArgument(IOperation? argument)
+        => argument is IArgumentOperation { Parameter: { } parameter } && parameter.OriginalDefinition.Type is ITypeParameterSymbol;
+
+    /// <summary>Whether the operation sits inside a <c>nameof</c>, which never reads a value.</summary>
+    private static bool IsInNameof(IOperation operation)
+    {
+        for (var current = operation.Parent; current is not null; current = current.Parent)
+        {
+            if (current is INameOfOperation)
+                return true;
+        }
+        return false;
+    }
+
     // Reactor APIs that run their callback on the spot, so a lambda passed to them is part of
     // whatever context calls them rather than a handler of its own.
     private static readonly ImmutableHashSet<string> SynchronousCallbacks =
-        ImmutableHashSet.Create("UseMemo", "WithAnimation", "WithAnimationAsync", "Animate");
+        ImmutableHashSet.Create("UseMemo", "Resources", "WithAnimation", "WithAnimationAsync", "Animate");
 
     private static bool IsSynchronousCallback(IOperation call)
         => call is IInvocationOperation invocation && SynchronousCallbacks.Contains(invocation.TargetMethod.Name);
@@ -915,11 +951,14 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
 
     private sealed class Setter
     {
-        public Setter(string name, SyntaxNode? owner)
+        public Setter(string name, SyntaxNode? owner, InvocationExpressionSyntax call)
         {
             Name = name;
             Owner = owner;
+            Call = call;
         }
+
+        public InvocationExpressionSyntax Call { get; }
 
         public string Name { get; }
 
@@ -1172,21 +1211,30 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                 parent = parent.Parent!;
 
             IMethodSymbol? reactorTarget = null;
-            if (parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: { } call } }
+            if (parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: { } call } } argumentSyntax
                 && call is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax
                 && model.GetSymbolInfo(call, ct).Symbol is IMethodSymbol target
                 && IsReactorNamespace(target))
+            {
+                // `UseRef<Action>(() => …)` stores the delegate; nothing says when it runs.
+                if (IsStoredValueArgument(model.GetOperation(argumentSyntax, ct)))
+                    return LambdaKind.Other;
                 reactorTarget = target;
+            }
 
-            // UseMemo, WithAnimation and Animate run their callback on the spot, whatever it returns.
+            // UseMemo, Resources, WithAnimation and Animate run their callback on the spot,
+            // whatever it returns.
             if (reactorTarget is not null && SynchronousCallbacks.Contains(reactorTarget.Name))
                 return LambdaKind.Transparent;
 
             if (Symbols.IsElement(method.ReturnType))
             {
-                return method.Parameters.Length == 1 && Symbols.IsRenderContext(method.Parameters[0].Type)
-                    ? LambdaKind.RenderFunction
-                    : LambdaKind.Transparent;
+                // A render function counts only when a Reactor API renders it (Memo, RenderEachTime),
+                // and a builder only when it's handed to a call (ForEach, Select). One stored in a
+                // variable may run whenever.
+                if (method.Parameters.Length == 1 && Symbols.IsRenderContext(method.Parameters[0].Type))
+                    return reactorTarget is not null ? LambdaKind.RenderFunction : LambdaKind.Other;
+                return parent is ArgumentSyntax ? LambdaKind.Transparent : LambdaKind.Other;
             }
 
             if (!Symbols.IsDeferredReturn(method))
@@ -1252,7 +1300,7 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                                     && (n is not AnonymousFunctionExpressionSyntax nested || KindOf(nested, model, ct) == LambdaKind.Transparent))
                                 .OfType<InvocationExpressionSyntax>())
                             {
-                                if (SetterCalled(call, model, ct) is { } setter && (!ownSetterOnly || setter.Owner is null))
+                                if (SetterCalled(call, model, ct, requireChange: ownSetterOnly) is { } setter && (!ownSetterOnly || setter.Owner is null))
                                     return setter;
                             }
                         }
@@ -1267,7 +1315,7 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                         .OfType<InvocationExpressionSyntax>();
                     foreach (var call in calls)
                     {
-                        if (SetterCalled(call, model, ct) is { } setter && (!ownSetterOnly || setter.Owner is null))
+                        if (SetterCalled(call, model, ct, requireChange: ownSetterOnly) is { } setter && (!ownSetterOnly || setter.Owner is null))
                             return setter;
                     }
                 }
@@ -1280,13 +1328,25 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                     .Any(n => n is ReturnStatementSyntax or ThrowStatementSyntax or BreakStatementSyntax or ContinueStatementSyntax or GotoStatementSyntax);
         }
 
-        private Setter? SetterCalled(InvocationExpressionSyntax call, SemanticModel model, CancellationToken ct)
+        /// <summary>
+        /// The hook setter <paramref name="call"/> invokes, or <see langword="null"/>. With
+        /// <paramref name="requireChange"/>, a call that visibly can't change the state (a constant,
+        /// which stops changing after the first click, or the current value) doesn't count.
+        /// </summary>
+        private Setter? SetterCalled(InvocationExpressionSyntax call, SemanticModel model, CancellationToken ct, bool requireChange)
         {
             if (call.Expression is not IdentifierNameSyntax callee
                 || model.GetSymbolInfo(callee, ct).Symbol is not ILocalSymbol local
                 || StatePair(local, model, ct) is not { Index: 1 } pair)
                 return null;
-            return new Setter(local.Name, HookOwner(pair.HookCall, model, ct));
+            if (requireChange && call.ArgumentList.Arguments.Count == 1)
+            {
+                var argument = call.ArgumentList.Arguments[0].Expression;
+                if (model.GetConstantValue(argument, ct).HasValue
+                    || (argument is IdentifierNameSyntax { Identifier.ValueText: var name } && name == pair.Partner))
+                    return null;
+            }
+            return new Setter(local.Name, HookOwner(pair.HookCall, model, ct), call);
         }
 
         /// <summary>
@@ -1357,12 +1417,12 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
             }
 
             // REACTOR_STATE_004: once per static per render scope, in source order.
-            var reported = new HashSet<(ISymbol, SyntaxNode)>(new MemberScopeComparer());
-            foreach (var read in reads.Where(r => !r.IsHookArgument && changed.Any(c => SameStatic(c, r.Member))))
-            {
-                if (reported.Add((read.Member, read.Scope)))
-                    context.ReportDiagnostic(Diagnostic.Create(MutableStaticReadRule, read.Location, read.Member.Name));
-            }
+            var firstReads = reads
+                .Where(r => !r.IsHookArgument && changed.Any(c => SameStatic(c, r.Member)))
+                .GroupBy(r => (r.Member, r.Scope), new MemberScopeComparer())
+                .Select(g => g.First());
+            foreach (var read in firstReads)
+                context.ReportDiagnostic(Diagnostic.Create(MutableStaticReadRule, read.Location, read.Member.Name));
 
             // REACTOR_STATE_003: a static only matters when another component reads, during render,
             // the part of it that changed.

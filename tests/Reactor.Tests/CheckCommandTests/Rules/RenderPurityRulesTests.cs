@@ -60,6 +60,22 @@ public class RenderPurityRulesTests
             "'Props.Items' belongs to the parent"
         },
         {
+            "REACTOR_STATE_002", "PropsMutationRule",
+            """
+            record ItemsProps(List<string> Items);
+            class Renamed : Component<ItemsProps>
+            {
+                public override Element Render()
+                {
+                    Props.Items[0] = "first";
+                    return TextBlock(Props.Items[0]);
+                }
+            }
+            """,
+            "work on a copy of 'Props.Items' instead of changing it",
+            "'Props.Items[0]' belongs to the parent"
+        },
+        {
             "REACTOR_STATE_003", "SharedMutationSetterRule", SharedStatic,
             "keep 'Store.Cart' in state or a context and pass a new value",
             "'setClicks' only re-renders its own component"
@@ -163,6 +179,18 @@ public class RenderPurityRulesTests
             }
             """,
             "override ShouldUpdate(int oldProps, int newProps) instead",
+            "the parameterless ShouldUpdate() is never called"
+        },
+        {
+            "REACTOR_STATE_008", "PropsShouldUpdateRule",
+            """
+            class Pair : Component<(int oldProps, int newProps)>
+            {
+                protected override bool ShouldUpdate() => true;
+                public override Element Render() => TextBlock(Props.oldProps.ToString());
+            }
+            """,
+            "override ShouldUpdate((int oldProps, int newProps) oldProps, (int oldProps, int newProps) newProps) instead",
             "the parameterless ShouldUpdate() is never called"
         },
         {

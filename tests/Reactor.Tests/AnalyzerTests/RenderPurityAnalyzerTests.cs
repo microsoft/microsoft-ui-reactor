@@ -53,6 +53,7 @@ namespace Microsoft.UI.Reactor.Core
         protected void UseEffect(Action effect, params object[] dependencies) { }
         protected void UseEffect(Func<Action> effectWithCleanup, params object[] dependencies) { }
         protected T UseMemo<T>(Func<T> factory, params object[] dependencies) => factory();
+        protected Ref<T> UseRef<T>(T initialValue) => new Ref<T> { Current = initialValue };
         protected T UseContext<T>(Context<T> context) => default!;
         protected T UseObservable<T>(T source) where T : System.ComponentModel.INotifyPropertyChanged => source;
     }
@@ -76,6 +77,13 @@ namespace Microsoft.UI.Reactor
         public static Element RenderEachTime(Func<RenderContext, Element> render) => render(new RenderContext());
         public static Element ForEach<T>(IEnumerable<T> items, Func<T, Element> builder) => VStack(items.Select(builder).ToArray());
         public static Element Component<T, TProps>(TProps props) where T : Component<TProps>, new() => VStack();
+    }
+
+    public sealed class ResourceBuilder { public ResourceBuilder Set(string key, object value) => this; }
+
+    public static class ElementExtensions
+    {
+        public static T Resources<T>(this T element, Action<ResourceBuilder> configure) where T : Element { configure(new ResourceBuilder()); return element; }
     }
 
     public static class AnimationScope
@@ -222,7 +230,7 @@ class Sorter : Component<ItemsProps>
         ExpectedDiagnostics =
         {
             new DiagnosticResult(RenderPurityAnalyzer.PropsMutationId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
-                .WithLocation(0).WithArguments("Props.Items", "Render shouldn't change it, so work on a copy instead"),
+                .WithLocation(0).WithArguments("Props.Items", "Render shouldn't change it, so work on a copy of 'Props.Items' instead"),
             new DiagnosticResult(RenderPurityAnalyzer.PropsMutationId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
                 .WithLocation(1).WithArguments("Props.Items", "Ask the parent to make the change through a callback in the props, or copy the value into state"),
         },
@@ -721,21 +729,26 @@ class Panel : Component
     int _discarded;
     int _deferred;
     int {|REACTOR_STATE_005:_cleanup|};
+    int {|REACTOR_STATE_005:_noop|};
+    int {|REACTOR_STATE_005:_constant|};
 
     public override Element Render()
     {
         var (tick, setTick) = UseState(0);
-        var (_, refresh) = UseState(0);
+        var (_, refresh) = UseReducer(0);
         bool flag = tick > 0;
         UseEffect(() => () => _cleanup = 0);
         return VStack(
-            TextBlock($""{_branch} {_inline} {_animated} {_discarded} {_deferred} {_cleanup}""),
+            TextBlock($""{_branch} {_inline} {_animated} {_discarded} {_deferred} {_cleanup} {_noop} {_constant}""),
+            // Setting the current value, or a constant after the first click, schedules nothing.
+            Button(""noop"", () => { _noop++; setTick(tick); }),
+            Button(""constant"", () => { _constant++; setTick(5); }),
             // The setter runs on only one branch after the write.
             Button(""branch"", () => { _branch++; if (flag) setTick(1); }),
             // A callback that runs on the spot, then the component's setter.
-            Button(""animated"", () => { AnimationScope.WithAnimation(null, () => _animated++); setTick(2); }),
+            Button(""animated"", () => { AnimationScope.WithAnimation(null, () => _animated++); setTick(tick + 2); }),
             // The value half is discarded, but the setter still re-renders this component.
-            Button(""discarded"", () => { _discarded++; refresh(1); }),
+            Button(""discarded"", () => { _discarded++; refresh(n => n + 1); }),
             // Declared but never invoked here: nothing says when it runs.
             Button(""deferred"", () => { Action later = () => _deferred++; }),
             // An inline render function's own setter re-renders only that function.
@@ -838,4 +851,56 @@ class Both : Component<P>
                 .WithLocation(0).WithArguments("Both", "P", "P?", "Move this logic into"),
         },
     }.RunAsync(TestContext.Current.CancellationToken);
+
+    [Fact]
+    public Task Round_Two_Timing_And_Setter_Cases() => Verify(@"
+static class Settings
+{
+    public static string Title = ""App"";
+    public static string Color = ""Red"";
+    public static readonly List<string> Cart = new();
+    public static void Load() { Title = ""Loaded""; Color = ""Blue""; }
+}
+
+class Shop : Component
+{
+    public override Element Render() => TextBlock({|REACTOR_STATE_004:Settings.Cart|}.Count.ToString());
+}
+
+class Panel : Component
+{
+    int _count;
+    int _stored;
+
+    void Increment() => _stored++;
+
+    public override Element Render()
+    {
+        // The setter's slot holds the mutated list itself: HOOKS_010's problem, not an unrelated setter.
+        var (_, setCart) = UseState(Settings.Cart);
+        // Stored, not called back.
+        var later = UseRef<Action>(() => _stored++);
+        var alsoLater = UseRef<Action>(Increment);
+        // Stored render functions nothing renders here.
+        Func<RenderContext, Element> render = ctx => TextBlock(Settings.Title);
+        Func<Element> build = () => TextBlock(Settings.Title);
+        return VStack(
+            // nameof never reads the field.
+            Button(nameof(_count) + _stored, () => _count++),
+            Button(""cart"", () => { Settings.Cart.Add(""x""); setCart(Settings.Cart); }),
+            // Resources runs its callback on the spot, during render.
+            TextBlock(""x"").Resources(r => r.Set(""Bg"", {|REACTOR_STATE_004:Settings.Color|})));
+    }
+}");
+
+    [Fact]
+    public Task Base_ShouldUpdate_Call_Does_Not_Count_As_Forwarding() => Verify(@"
+record P(string Name);
+
+class BaseCall : Component<P>
+{
+    protected internal override bool {|REACTOR_STATE_008:ShouldUpdate|}() => true;
+    protected internal override bool ShouldUpdate(P? oldProps, P? newProps) => base.ShouldUpdate() || !Equals(oldProps, newProps);
+    public override Element Render() => TextBlock(Props.Name);
+}");
 }

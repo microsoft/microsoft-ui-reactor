@@ -20,8 +20,9 @@ internal sealed partial class PropsShouldUpdateRule : IRulePattern
     public IReadOnlyList<string> DeclaredTargets { get; } = new[] { "Microsoft.UI.Reactor.Core.Component`1" };
 
     // The analyzer spells out the parameter type, `P?` for a reference type and `P` for a value type,
-    // and says to move the logic when the props-aware override already exists.
-    [GeneratedRegex(@"^'(?<type>[^']+)' is a Component<.+?>, so Reactor calls ShouldUpdate\(oldProps, newProps\).*? (?<verb>Override|Move this logic into) ShouldUpdate\((?<parameter>.+?) oldProps,", RegexOptions.Singleline)]
+    // and says to move the logic when the props-aware override already exists. The type can itself
+    // contain ` oldProps,` (a tuple), so the match runs to the end and both halves must agree.
+    [GeneratedRegex(@"^'(?<type>[^']+)' is a Component<.+?>, so Reactor calls ShouldUpdate\(oldProps, newProps\) and never this parameterless override\. (?<verb>Override|Move this logic into) ShouldUpdate\((?<parameter>.+) oldProps, \k<parameter> newProps\) instead\.$", RegexOptions.Singleline)]
     private static partial Regex MessagePattern();
 
     public RuleSuggestion TryMatch(in RuleContext ctx)
