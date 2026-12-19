@@ -78,7 +78,7 @@ public class RenderPurityRulesTests
                 }
             }
             """,
-            "have the context's provider replace 'cart' with a new value",
+            "have the provider replace the whole context value instead of changing 'cart'",
             "'setClicks' only re-renders its own component"
         },
         {
@@ -107,8 +107,8 @@ public class RenderPurityRulesTests
                 public override Element Render() => TextBlock("b");
             }
             """,
-            "remove the ShouldUpdate() override from 'Badge'",
-            "'Badge' re-renders on every parent render"
+            "move what 'Badge' reads into state, a context or an observable, then remove ShouldUpdate()",
+            "'Badge' skips its update check"
         },
         {
             "REACTOR_STATE_007", "HandlerLocalWriteRule",
@@ -163,6 +163,20 @@ public class RenderPurityRulesTests
             }
             """,
             "override ShouldUpdate(int oldProps, int newProps) instead",
+            "the parameterless ShouldUpdate() is never called"
+        },
+        {
+            "REACTOR_STATE_008", "PropsShouldUpdateRule",
+            """
+            record NameProps(string Name);
+            class Named : Component<NameProps>
+            {
+                protected override bool ShouldUpdate() => true;
+                protected override bool ShouldUpdate(NameProps? oldProps, NameProps? newProps) => !Equals(oldProps, newProps);
+                public override Element Render() => TextBlock(Props.Name);
+            }
+            """,
+            "move this logic into the existing ShouldUpdate(NameProps? oldProps, NameProps? newProps)",
             "the parameterless ShouldUpdate() is never called"
         },
     };

@@ -45,7 +45,9 @@ internal sealed partial class HandlerLocalWriteRule : IRulePattern
         return new RuleSuggestion(
             Text: $"hold '{local}' in UseState, or UseRef if it isn't rendered",
             Confidence: 0.85,
-            Evidence: Truncate($"the next render resets '{local}'"));
+            Evidence: Truncate(message.Contains("starts again from its initial value", StringComparison.Ordinal)
+                ? $"the next render resets '{local}'"
+                : $"changing '{local}' doesn't schedule a render"));
     }
 
     static string Truncate(string s) => s.Length <= 64 ? s : s[..61] + "...";

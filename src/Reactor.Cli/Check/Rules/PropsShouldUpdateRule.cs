@@ -19,8 +19,9 @@ internal sealed partial class PropsShouldUpdateRule : IRulePattern
     public IReadOnlyList<string> DiagnosticCodes { get; } = new[] { DiagnosticId };
     public IReadOnlyList<string> DeclaredTargets { get; } = new[] { "Microsoft.UI.Reactor.Core.Component`1" };
 
-    // The analyzer spells out the parameter type, `P?` for a reference type and `P` for a value type.
-    [GeneratedRegex(@"^'(?<type>[^']+)' is a Component<.+?>, so Reactor calls ShouldUpdate\(oldProps, newProps\).*? Override ShouldUpdate\((?<parameter>.+?) oldProps,", RegexOptions.Singleline)]
+    // The analyzer spells out the parameter type, `P?` for a reference type and `P` for a value type,
+    // and says to move the logic when the props-aware override already exists.
+    [GeneratedRegex(@"^'(?<type>[^']+)' is a Component<.+?>, so Reactor calls ShouldUpdate\(oldProps, newProps\).*? (?<verb>Override|Move this logic into) ShouldUpdate\((?<parameter>.+?) oldProps,", RegexOptions.Singleline)]
     private static partial Regex MessagePattern();
 
     public RuleSuggestion TryMatch(in RuleContext ctx)
@@ -31,8 +32,11 @@ internal sealed partial class PropsShouldUpdateRule : IRulePattern
         if (!match.Success) return RuleSuggestion.Silent;
 
         var parameter = match.Groups["parameter"].Value;
+        var overload = $"ShouldUpdate({parameter} oldProps, {parameter} newProps)";
         return new RuleSuggestion(
-            Text: $"override ShouldUpdate({parameter} oldProps, {parameter} newProps) instead",
+            Text: match.Groups["verb"].Value == "Override"
+                ? $"override {overload} instead"
+                : $"move this logic into the existing {overload}",
             Confidence: 0.95,
             Evidence: "the parameterless ShouldUpdate() is never called");
     }

@@ -350,7 +350,7 @@ and a setter only promises to re-render its own component, so the
 components that read the object can keep showing the old value. Keep the
 data in state or a context and pass a new value, or make it observable
 with `UseObservable` or `UseCollection`. For a context value, the provider
-should keep it in state and provide a new value. The rule reports only
+should keep the whole value in state and provide a new one. The rule reports only
 when the setter runs after the change and the other component reads the
 part that changed. It needs the whole project, so the editor shows it only
 with full-solution analysis on.
@@ -371,22 +371,25 @@ A component field is read during render and changed in an event handler,
 an effect, or a method passed as a callback. Reactor doesn't track fields,
 so the change only shows up when something else re-renders the component.
 Keep the value in `UseState`, or in `UseRef` if it shouldn't affect the
-output. A handler that calls this component's own setter after the write
-isn't reported, since that setter re-renders the component.
+output. A handler that always calls this component's own setter after the
+write isn't reported, since that setter re-renders the component. A setter
+from an inline `Memo` or `RenderEachTime` function doesn't count: it
+re-renders only that function.
 
 #### REACTOR_STATE_006
 
 A component without props overrides `ShouldUpdate()` to always return
-`true`, so it re-renders every time its parent does. Context reads through
-`UseContext` already re-render it when the value changes. If it depends on
-other shared data, move that data into state, a context or an observable,
-and remove the override.
+`true`, so it skips its update check and re-renders whenever its parent's
+render reaches it. Context reads through `UseContext` already re-render it
+when the value changes. If it depends on other shared data, move that data
+into state, a context or an observable first, then remove the override.
 
 #### REACTOR_STATE_007
 
 A handler changes a local variable that render also reads, for example
 `int count = 0;` and `Button($"{count}", () => count++)`. Changing a local
-doesn't re-render, and the next render starts again from its initial value.
+doesn't schedule a render. A local declared in the render body is also
+declared again on the next render, so it starts from its initial value.
 Keep the value in `UseState`, or in `UseRef` if it shouldn't affect the
 output. If the local is the value half of `var (count, setCount) =
 UseState(0)`, call `setCount` instead of assigning it.
@@ -396,8 +399,10 @@ UseState(0)`, call `setCount` instead of assigning it.
 A `Component<TProps>` overrides the parameterless `ShouldUpdate()`. Reactor
 calls `ShouldUpdate(oldProps, newProps)` for a component with props, so the
 override never runs. Override `ShouldUpdate(TProps? oldProps, TProps?
-newProps)` instead. For value-type props such as `int`, the parameters are
-plain `int`.
+newProps)` instead, or move the logic into that override if it already
+exists. For value-type props such as `int`, the parameters are plain `int`.
+An override that calls `ShouldUpdate()` from the props-aware one isn't
+reported.
 
 #### REACTOR_CTX_001
 

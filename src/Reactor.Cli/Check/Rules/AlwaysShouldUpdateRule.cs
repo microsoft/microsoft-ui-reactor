@@ -30,11 +30,12 @@ internal sealed partial class AlwaysShouldUpdateRule : IRulePattern
         var match = MessagePattern().Match(ctx.Diagnostic.GetMessage());
         if (!match.Success) return RuleSuggestion.Silent;
 
+        // Removing the override first could leave the component stale, so the move comes first.
         var type = match.Groups["type"].Value;
         return new RuleSuggestion(
-            Text: $"remove the ShouldUpdate() override from '{type}'",
+            Text: $"move what '{type}' reads into state, a context or an observable, then remove ShouldUpdate()",
             Confidence: 0.6,
-            Evidence: Truncate($"'{type}' re-renders on every parent render"));
+            Evidence: Truncate($"'{type}' skips its update check"));
     }
 
     static string Truncate(string s) => s.Length <= 64 ? s : s[..61] + "...";

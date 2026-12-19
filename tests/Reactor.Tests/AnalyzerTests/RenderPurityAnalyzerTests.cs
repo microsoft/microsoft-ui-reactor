@@ -605,9 +605,9 @@ class Fine : Component<P>
         {
             // A value type takes no '?': ShouldUpdate(TProps?, TProps?) on an unconstrained TProps is (int, int).
             new DiagnosticResult(RenderPurityAnalyzer.DeadShouldUpdateId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
-                .WithLocation(0).WithArguments("WithProps", "P", "P?"),
+                .WithLocation(0).WithArguments("WithProps", "P", "P?", "Override"),
             new DiagnosticResult(RenderPurityAnalyzer.DeadShouldUpdateId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
-                .WithLocation(1).WithArguments("WithValueProps", "int", "int"),
+                .WithLocation(1).WithArguments("WithValueProps", "int", "int", "Override"),
         },
     }.RunAsync(TestContext.Current.CancellationToken);
 
@@ -657,14 +657,26 @@ class Counter : Component
         var (value, setValue) = UseState(0);
         return Button($""{count} {value}"", () => { {|#0:count|}++; {|#1:value|} = 5; });
     }
+}
+
+static class Helpers
+{
+    public static Element Toggle()
+    {
+        bool on = false;
+        return RenderEachTime(ctx => Button(on ? ""on"" : ""off"", () => {|#2:on|} = !on));
+    }
 }",
         ReferenceAssemblies = ReferenceAssemblies.Net.Net80,
         ExpectedDiagnostics =
         {
             new DiagnosticResult(RenderPurityAnalyzer.CapturedLocalWriteId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
-                .WithLocation(0).WithArguments("count", "Keep it in UseState, or in UseRef if it shouldn't affect the output"),
+                .WithLocation(0).WithArguments("count", "Changing it doesn't re-render, and the next render starts again from its initial value.", "Keep it in UseState, or in UseRef if it shouldn't affect the output"),
             new DiagnosticResult(RenderPurityAnalyzer.CapturedLocalWriteId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
-                .WithLocation(1).WithArguments("value", "It holds a hook's current value, so call 'setValue' instead"),
+                .WithLocation(1).WithArguments("value", "Changing it doesn't re-render, and the next render starts again from its initial value.", "It holds a hook's current value, so call 'setValue' instead"),
+            // Captured from outside the render function: it keeps its value, but nothing re-renders.
+            new DiagnosticResult(RenderPurityAnalyzer.CapturedLocalWriteId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                .WithLocation(2).WithArguments("on", "Changing it doesn't schedule a render, so the output only catches up when something else re-renders it.", "Keep it in UseState, or in UseRef if it shouldn't affect the output"),
         },
     }.RunAsync(TestContext.Current.CancellationToken);
 
@@ -694,4 +706,136 @@ class Form : Component<P>
             ForEach(items, item => TextBlock(item)));
     }
 }");
+
+    // ────────────────────────────────────────────────────────────
+    // Timing and ownership edge cases (review round 1)
+    // ────────────────────────────────────────────────────────────
+
+    [Fact]
+    public Task Setter_Only_Covers_A_Write_It_Always_Follows_From_The_Same_Owner() => Verify(@"
+class Panel : Component
+{
+    int {|REACTOR_STATE_005:_branch|};
+    int {|REACTOR_STATE_005:_inline|};
+    int _animated;
+    int _discarded;
+    int _deferred;
+    int {|REACTOR_STATE_005:_cleanup|};
+
+    public override Element Render()
+    {
+        var (tick, setTick) = UseState(0);
+        var (_, refresh) = UseState(0);
+        bool flag = tick > 0;
+        UseEffect(() => () => _cleanup = 0);
+        return VStack(
+            TextBlock($""{_branch} {_inline} {_animated} {_discarded} {_deferred} {_cleanup}""),
+            // The setter runs on only one branch after the write.
+            Button(""branch"", () => { _branch++; if (flag) setTick(1); }),
+            // A callback that runs on the spot, then the component's setter.
+            Button(""animated"", () => { AnimationScope.WithAnimation(null, () => _animated++); setTick(2); }),
+            // The value half is discarded, but the setter still re-renders this component.
+            Button(""discarded"", () => { _discarded++; refresh(1); }),
+            // Declared but never invoked here: nothing says when it runs.
+            Button(""deferred"", () => { Action later = () => _deferred++; }),
+            // An inline render function's own setter re-renders only that function.
+            Memo(ctx =>
+            {
+                var (inner, setInner) = ctx.UseState(0);
+                return Button($""{inner}"", () => { _inline++; setInner(inner + 1); });
+            }));
+    }
+}");
+
+    [Fact]
+    public Task UseMemo_Factories_Run_During_Render() => Verify(@"
+static class Settings
+{
+    public static string Title = ""App"";
+    public static void Load() => Title = ""Loaded"";
+}
+
+class Header : Component
+{
+    Action? _onSave;
+
+    public override Element Render()
+    {
+        var save = UseMemo(() => { _onSave = () => { }; return _onSave; });
+        var title = UseMemo(() => {|REACTOR_STATE_004:Settings.Title|});
+        return Button(title + (_onSave is null), save);
+    }
+}");
+
+    [Fact]
+    public Task Shared_Mutation_Respects_Exits_Generic_Statics_Getters_And_Inline_Owners() => Verify(@"
+static class Store
+{
+    public static readonly Cart[] Carts = { new Cart() };
+    public static List<string> Fresh => new();
+    public static readonly List<string> Log = new();
+}
+
+static class Store<T> { public static readonly List<string> Items = new(); }
+
+class Header : Component
+{
+    public override Element Render() => VStack(
+        TextBlock({|REACTOR_STATE_004:Store.Carts|}[0]?.Owner ?? """"),
+        TextBlock(Store.Fresh.Count.ToString()),
+        TextBlock(Store<int>.Items.Count.ToString()));
+}
+
+class Editor : Component
+{
+    public override Element Render()
+    {
+        var (tick, setTick) = UseState(0);
+        bool flag = tick > 0;
+        return VStack(
+            // Header reads Owner, not Items.
+            Button(""items"", () => { Store.Carts[0].Items.Add(""x""); setTick(1); }),
+            // A fresh list per call: nothing shared changes.
+            Button(""fresh"", () => { Store.Fresh.Add(""x""); setTick(2); }),
+            // Store<string> is not the Store<int> Header reads.
+            Button(""generic"", () => { Store<string>.Items.Add(""x""); setTick(3); }),
+            // The setter can't run after this write.
+            Button(""exit"", () => { if (flag) { Store.Carts[0].Owner = ""a""; return; } setTick(4); }),
+            Button(""owner"", () => { {|REACTOR_STATE_003:Store.Carts[0].Owner = ""b""|}; setTick(5); }),
+            // The parent's Render reads the log; this inline function's setter doesn't re-render it.
+            Memo(ctx =>
+            {
+                var (n, setN) = ctx.UseState(0);
+                return Button(""log"", () => { {|REACTOR_STATE_003:Store.Log.Add(""x"")|}; setN(n + 1); });
+            }),
+            TextBlock({|REACTOR_STATE_004:Store.Log|}.Count.ToString()));
+    }
+}");
+
+    [Fact]
+    public Task ShouldUpdate_Forwarding_And_Existing_Props_Overrides() => new CSharpAnalyzerTest<RenderPurityAnalyzer, DefaultVerifier>
+    {
+        TestCode = Stubs + @"
+record P(string Name);
+
+class Forwards : Component<P>
+{
+    protected internal override bool ShouldUpdate() => true;
+    protected internal override bool ShouldUpdate(P? oldProps, P? newProps) => ShouldUpdate() || !Equals(oldProps, newProps);
+    public override Element Render() => TextBlock(Props.Name);
+}
+
+class Both : Component<P>
+{
+    protected internal override bool {|#0:ShouldUpdate|}() => true;
+    protected internal override bool ShouldUpdate(P? oldProps, P? newProps) => !Equals(oldProps, newProps);
+    public override Element Render() => TextBlock(Props.Name);
+}",
+        ReferenceAssemblies = ReferenceAssemblies.Net.Net80,
+        ExpectedDiagnostics =
+        {
+            new DiagnosticResult(RenderPurityAnalyzer.DeadShouldUpdateId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                .WithLocation(0).WithArguments("Both", "P", "P?", "Move this logic into"),
+        },
+    }.RunAsync(TestContext.Current.CancellationToken);
 }

@@ -33,8 +33,8 @@ internal sealed partial class SharedMutationSetterRule : IRulePattern
         // A context value already lives in a context, so the fix is in its provider.
         var target = match.Groups["target"].Value;
         return new RuleSuggestion(
-            Text: message.Contains("Have the provider keep it in state", StringComparison.Ordinal)
-                ? $"have the context's provider replace '{target}' with a new value"
+            Text: message.Contains("Have the provider keep the whole value", StringComparison.Ordinal)
+                ? $"have the provider replace the whole context value instead of changing '{target}'"
                 : $"keep '{target}' in state or a context and pass a new value",
             Confidence: 0.75,
             Evidence: Truncate($"'{match.Groups["setter"].Value}' only re-renders its own component"));
