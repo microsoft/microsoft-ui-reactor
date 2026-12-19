@@ -500,6 +500,15 @@ Conventions for contributors:
   index source is now an immutable range instead of an allocated integer list, reducing
   mount/count-change storage. Custom key selectors retain keyed reconciliation (spec 042 §4).
 
+- A keyed `LazyVStack` / `LazyHStack` / `ItemsRepeater<T>` list that reverses or sorts most of
+  its rows now applies the reorder as one collection `Reset` that keeps every row, instead of
+  one `Move` per row. Rebuilding a keyed list's rows (mount, or the churn and duplicate-key
+  bailouts) also raises one `Reset` instead of one event per row. On the light-UI benchmark,
+  reversing 1,000 rows takes about an eighth of the reconcile time it did (~13 ms to ~1.7 ms)
+  and allocates ~24 KB instead of ~500 KB. `ListView`, `GridView` and `ItemsView` keep per-row moves so their
+  selection and scroll position survive, and so do reorders inside an `Animate(...)`
+  (spec 042 §4, issue #1919).
+
 - `UseState` setters and both `UseReducer` callbacks defer marshaling closures
   until an off-thread call needs the UI dispatcher. UI-thread and `threadSafe: true`
   invocations avoid those allocations, including unchanged values; callback identity,
