@@ -13,7 +13,9 @@
          commit counts and the reactor_perf diff need no full clone.
       3. Check out the new commit and apply Set-RustHarnessPatches (RustHarness.ps1), the
          same code perf-compare.yml runs.
-      4. Collect the reactor_perf commits and diff, and the crates/libs/reactor commit count.
+      4. Collect the reactor_perf commits and diff, the crates/libs/reactor commit count, and
+         the Windows App SDK each pin deploys (RUNTIME_VER), which /perf builds the C#
+         harnesses on.
       5. With -Smoke, run `Run-PerfBenchmark.ps1 -RustSmoke` against the prepared checkout.
          CI runs that as its own step instead, so the upstream build never shares a step
          with these outputs.
@@ -178,6 +180,13 @@ try {
     $truncated = $diff.Length -gt $script:RustHarnessMaxDiffChars
     if ($truncated) { $diff = $diff.Substring(0, $script:RustHarnessMaxDiffChars) }
 
+    # The Windows App SDK each pin deploys. /perf builds the C# harnesses on the new one.
+    $setupLib = $script:RustHarnessSetupLibPath
+    $newSetup = Get-RustSetupVersionsFromText -Text $(if (Test-Path -LiteralPath (Join-Path $dir $setupLib)) { Get-Content -LiteralPath (Join-Path $dir $setupLib) -Raw } else { '' })
+    $oldSetupText = & git -C $dir show "${oldRef}:$setupLib" 2>$null
+    $oldSetup = Get-RustSetupVersionsFromText -Text $(if ($LASTEXITCODE -eq 0) { @($oldSetupText) -join "`n" } else { '' })
+    $global:LASTEXITCODE = 0
+
     $changes = [ordered]@{
         oldRef = $oldRef; newRef = $newRef; isAncestor = $isAncestor
         totalCommits = $totalCommits; reactorCommits = $reactorCommits; perfCommits = $perfCommits
@@ -186,6 +195,7 @@ try {
             mainRsFound = $patch.MainRsFound; bootstrapNeutralized = $patch.BootstrapNeutralized
             gridBefore = $patch.GridBefore; gridMatched = $patch.GridMatched
         }
+        windowsAppSdk = [ordered]@{ old = $oldSetup.Runtime; new = $newSetup.Runtime }
     }
     $changesJson = $changes | ConvertTo-Json -Depth 5 -Compress
     Set-StepOutput 'changes_b64' ([Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($changesJson)))
@@ -195,6 +205,7 @@ try {
     Write-Host ''
     Write-Host ("commits: {0} total, {1} in {2}, {3} in {4}" -f ($totalCommits ?? 'n/a'), ($reactorCommits ?? 'n/a'), $script:RustHarnessLibPath, $perfCommits.Count, $perfPath)
     Write-Host ("reactor_perf src/main.rs changed: {0}; upstream grid: {1}" -f $mainRsChanged, ($patch.GridBefore ?? 'not found'))
+    Write-Host ("Windows App SDK deployed: {0} -> {1}" -f ($oldSetup.Runtime ?? 'unknown'), ($newSetup.Runtime ?? 'unknown'))
     if ($diffStat) { Write-Host $diffStat }
 
     # ── 5. Optional local smoke run ──────────────────────────────────────────────

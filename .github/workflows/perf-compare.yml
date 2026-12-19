@@ -22,7 +22,9 @@
 # and the Rust `windows-reactor` port (test_reactor_perf from microsoft/windows-rs), both
 # measured live on that shard's runner, and a light-UI cross-framework section: the Rust
 # port's `--workload tasks|contexts` against StressPerf.LightUi (Reactor main and PR), timed
-# per scripted action from dispatch to commit. See tests/stress_perf/ci/README.md for the
+# per scripted action from dispatch to commit. Every C# harness builds on the Windows App SDK
+# the pinned Rust port deploys (resolved by the plan job), and each section's footer shows the
+# .NET SDK, Windows App SDK and Rust toolchain. See tests/stress_perf/ci/README.md for the
 # authoritative comment layout.
 #
 # ── Shards ───────────────────────────────────────────────────────────────────
@@ -99,6 +101,8 @@ jobs:
       head_sha: ${{ steps.pin.outputs.head_sha }}
       base_sha: ${{ steps.shards.outputs.base_sha }}
       shards: ${{ steps.shards.outputs.shards }}
+      windows_app_sdk: ${{ steps.wasdk.outputs.windows_app_sdk }}
+      winui: ${{ steps.wasdk.outputs.winui }}
     steps:
       # Acknowledge the trigger so the author knows it was picked up.
       - name: React to /perf comment
@@ -187,6 +191,30 @@ jobs:
           Write-Host "baseline: $baseSha"
           "shards=$json"        | Out-File $env:GITHUB_OUTPUT -Append
           "base_sha=$baseSha"   | Out-File $env:GITHUB_OUTPUT -Append
+
+      # One Windows App SDK for every table: every shard builds the C# harnesses (main and
+      # PR, JIT and NativeAOT) on the version the pinned Rust port deploys (RUNTIME_VER in
+      # windows-rs reactor-setup at the rust-ref.txt commit), with the WinUI sub-package
+      # that metapackage depends on in nuget.org. A pin bump moves it with no other edit.
+      # Best-effort: on failure the outputs stay empty, the shards build on the repo
+      # default, and the comment's toolchain footer shows the mismatch.
+      - name: Resolve Windows App SDK from the Rust pin
+        id: wasdk
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . ./tests/stress_perf/ci/RustHarness.ps1
+          try {
+            $pin = Get-PerfRustRef -Text (Get-Content -LiteralPath (Get-RustRefFilePath) -Raw)
+            $v = Resolve-RustWindowsAppSdkVersions -Ref $pin
+            $winuiNote = if ($v.WinUIFromNuGet) { 'from nuget.org' } else { 'nuget.org unreadable, assumed equal' }
+            Write-Host "windows-rs@$pin deploys Windows App SDK $($v.WindowsAppSDK); WinUI $($v.WinUI) ($winuiNote)"
+            "windows_app_sdk=$($v.WindowsAppSDK)" | Out-File $env:GITHUB_OUTPUT -Append
+            "winui=$($v.WinUI)"                   | Out-File $env:GITHUB_OUTPUT -Append
+          } catch {
+            Write-Host "::warning::Could not resolve the Rust pin's Windows App SDK ($($_.Exception.Message)); the C# harnesses build on the repo default."
+          }
 
   bench:
     name: Benchmark ${{ matrix.shard.name }}
@@ -293,6 +321,8 @@ jobs:
       # job post a caution for this shard. All context flows in via env (never
       # interpolated into the script body). -OutDir stays short: -Aot runs the
       # published exes from under it, and deep paths break the WinAppSDK bootstrap.
+      # -WindowsAppSDKVersion / -WinUIVersion come from the plan job (the Rust pin's
+      # Windows App SDK); empty means the repo default.
       - name: Run perf benchmark (${{ matrix.shard.name }})
         id: bench
         continue-on-error: true
@@ -303,6 +333,8 @@ jobs:
           HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
           BASE_SHA: ${{ needs.plan.outputs.base_sha }}
           RUST_REPO: ${{ steps.rust.outputs.rust_repo }}
+          WINDOWS_APP_SDK: ${{ needs.plan.outputs.windows_app_sdk }}
+          WINUI_VERSION: ${{ needs.plan.outputs.winui }}
           SHARD_MODE: ${{ matrix.shard.mode }}
           SHARD_LEGS: ${{ join(matrix.shard.legs, ',') }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -316,6 +348,8 @@ jobs:
             -Legs ($env:SHARD_LEGS -split ',') `
             -Percent 50 -Duration 10 -Reps 12 -Warmup 2 -PinAffinity `
             -RustRepo "$env:RUST_REPO" `
+            -WindowsAppSDKVersion "$env:WINDOWS_APP_SDK" `
+            -WinUIVersion "$env:WINUI_VERSION" `
             -DefenderExclude `
             -HeadSha $env:HEAD_SHA `
             -BaseSha $env:BASE_SHA `

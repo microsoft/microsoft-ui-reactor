@@ -249,6 +249,20 @@
     run. Writes rust-smoke.json to -OutDir and exits 0 only when the run is usable.
     perf-rust-ref-bump.yml uses it to validate a new windows-rs pin.
 
+.PARAMETER WindowsAppSDKVersion
+    Windows App SDK to build every C# harness on (main and PR, JIT and NativeAOT, the
+    micro-suite and row-memo bench too), passed as -p:WindowsAppSDKVersion. Empty = the
+    tree's Directory.Build.props default. /perf passes the version the pinned Rust port
+    deploys (RustHarness.ps1 Resolve-RustWindowsAppSdkVersions), so every table of a run,
+    including the cross-framework one, runs on one runtime. When this and -WinUIVersion
+    are both empty and -RustRepo has crates/libs/reactor-setup/src/lib.rs, both are
+    derived from that checkout the same way. Directory.Build.props is never edited.
+
+.PARAMETER WinUIVersion
+    Microsoft.WindowsAppSDK.WinUI version, passed as -p:WindowsAppSDKWinUIVersion. When
+    only -WindowsAppSDKVersion is set, it is the WinUI dependency of that metapackage on
+    nuget.org, else the same version.
+
 .PARAMETER DefenderExclude
     Opt in to a best-effort Microsoft Defender exclusion on -Root for the run
     (restored on exit). Off by default; intended for ephemeral CI runners, not
@@ -322,6 +336,10 @@ param(
     [switch]$PinAffinity,
     [string]$RustRepo = '',
     [switch]$RustSmoke,
+    [ValidatePattern('^$|^\d+(\.\d+){1,3}(-[0-9A-Za-z][0-9A-Za-z.-]*)?$')]
+    [string]$WindowsAppSDKVersion = '',
+    [ValidatePattern('^$|^\d+(\.\d+){1,3}(-[0-9A-Za-z][0-9A-Za-z.-]*)?$')]
+    [string]$WinUIVersion = '',
     [switch]$DefenderExclude,
     [string]$HeadSha = '',
     [string]$BaseSha = '',
@@ -332,6 +350,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'PerfLib.ps1')
+. (Join-Path $PSScriptRoot 'RustHarness.ps1')
 
 # -Legs is the /perf shard form: it names exactly the compare-mode legs to run and turns
 # every other one off (Resolve-PerfIncludeSwitches).
@@ -521,7 +540,15 @@ function Build-Harness {
             $buildArgs = @('build', $proj, '-c', 'Release', "-p:Platform=$Platform", '--nologo')
             if ($SelfContained) { $buildArgs += '-p:PerfCiSelfContained=true' }
         }
-        & dotnet @buildArgs 2>&1 | Tee-Object -FilePath $log | Out-Null
+        # One Windows App SDK for every harness of the run (main and PR trees alike), so no
+        # table compares two runtimes. Empty = the tree's Directory.Build.props default.
+        $buildArgs += (Get-HarnessWinAppSdkArgs)
+        if ($WindowsAppSDKVersion -or $WinUIVersion) {
+            Write-Log "  Windows App SDK override: $((Get-HarnessWinAppSdkArgs) -join ' ')" 'DarkGray'
+        }
+        # The command line heads the log, so the uploaded artifact shows what was built.
+        Set-Content -LiteralPath $log -Value "dotnet $($buildArgs -join ' ')"
+        & dotnet @buildArgs 2>&1 | Tee-Object -FilePath $log -Append | Out-Null
         if ($LASTEXITCODE -ne 0) {
             Write-Host (Get-Content $log -Raw) -ForegroundColor DarkRed
             throw "dotnet $($buildArgs[0]) failed for $($AppMeta.AppName) in $TreeRoot (see $log)"
@@ -580,11 +607,99 @@ function Get-RustSetupVersions {
     $versions = @{ Runtime = $ver; WebView2 = '1.0.4022.49' }
     $lib = if ($RepoRoot) { [IO.Path]::Combine($RepoRoot, 'crates', 'libs', 'reactor-setup', 'src', 'lib.rs') } else { $null }
     if ($lib -and (Test-Path -LiteralPath $lib)) {
-        $src = Get-Content -LiteralPath $lib -Raw
-        if ($src -match 'const RUNTIME_VER: &str = "(?<v>[^"]+)";') { $versions.Runtime = $Matches.v }
-        if ($src -match 'const WEBVIEW2_VER: &str = "(?<v>[^"]+)";') { $versions.WebView2 = $Matches.v }
+        # Shared with the /perf plan job (Resolve-RustWindowsAppSdkVersions), so the runtime
+        # staged here is the one the C# harnesses were built on.
+        $parsed = Get-RustSetupVersionsFromText -Text (Get-Content -LiteralPath $lib -Raw)
+        if ($parsed.Runtime) { $versions.Runtime = $parsed.Runtime }
+        if ($parsed.WebView2) { $versions.WebView2 = $parsed.WebView2 }
     }
     return $versions
+}
+
+function Get-HarnessWinAppSdkArgs {
+    <# The -p overrides Build-Harness adds to every harness build/publish: one per set
+       version (-WindowsAppSDKVersion / -WinUIVersion), none when both are empty (the tree's
+       Directory.Build.props default). #>
+    $p = @()
+    if ($WindowsAppSDKVersion) { $p += "-p:WindowsAppSDKVersion=$WindowsAppSDKVersion" }
+    if ($WinUIVersion) { $p += "-p:WindowsAppSDKWinUIVersion=$WinUIVersion" }
+    return , $p
+}
+
+function Get-CentralWinAppSdkVersions {
+    <# The unconditional WindowsAppSDKVersion / WindowsAppSDKWinUIVersion in a tree's
+       Directory.Build.props ($null each when unreadable). #>
+    param([string]$TreeRoot)
+    $out = @{ WindowsAppSDK = $null; WinUI = $null }
+    $props = [IO.Path]::Combine($TreeRoot, 'Directory.Build.props')
+    if (-not (Test-Path -LiteralPath $props)) { return $out }
+    try {
+        $doc = [xml](Get-Content -LiteralPath $props -Raw)
+        $read = {
+            param([string]$Name)
+            foreach ($n in @($doc.SelectNodes("//*[local-name()='$Name']"))) {
+                $conditional = $false
+                for ($a = $n; $a -is [System.Xml.XmlElement]; $a = $a.ParentNode) { if ($a.HasAttribute('Condition')) { $conditional = $true; break } }
+                if (-not $conditional) { return $n.InnerText.Trim() }
+            }
+            $null
+        }
+        $out.WindowsAppSDK = & $read 'WindowsAppSDKVersion'
+        $out.WinUI = & $read 'WindowsAppSDKWinUIVersion'
+    } catch { }
+    return $out
+}
+
+function Get-PerfToolchainContext {
+    <# Footer facts for comment.md / result.json context: the .NET SDK and target framework
+       the PR tree builds with, the effective Windows App SDK + WinUI (override, else the PR
+       tree's central values), and, when -RustRepo is set, rustc, the windows-rs short SHA and
+       the Windows App SDK its reactor-setup deploys. Absent facts are left out. #>
+    param([string]$TreeRoot, [string]$RustRoot)
+    $ctx = @{}
+    try {
+        Push-Location -LiteralPath $TreeRoot
+        try { $v = (& dotnet --version 2>$null | Select-Object -First 1); if ($LASTEXITCODE -eq 0 -and $v) { $ctx.DotNetSdk = ([string]$v).Trim() } }
+        finally { Pop-Location }
+    } catch { }
+    $csproj = Join-Path $TreeRoot $AppRegistry.ReactorOptimized.ProjectRel
+    if (Test-Path -LiteralPath $csproj) {
+        $m = [regex]::Match((Get-Content -LiteralPath $csproj -Raw), '<TargetFramework>\s*([^<\s]+)\s*</TargetFramework>')
+        if ($m.Success) { $ctx.TargetFramework = $m.Groups[1].Value }
+    }
+    $central = Get-CentralWinAppSdkVersions -TreeRoot $TreeRoot
+    $wasdk = if ($WindowsAppSDKVersion) { $WindowsAppSDKVersion } else { $central.WindowsAppSDK }
+    $winui = if ($WinUIVersion) { $WinUIVersion } else { $central.WinUI }
+    if ($wasdk) { $ctx.WindowsAppSDK = $wasdk }
+    if ($winui) { $ctx.WinUI = $winui }
+    if ($RustRoot -and (Test-Path -LiteralPath $RustRoot)) {
+        try {
+            Push-Location -LiteralPath $RustRoot
+            try { $rv = (& rustc --version 2>$null | Select-Object -First 1); if ($LASTEXITCODE -eq 0 -and $rv) { $ctx.Rustc = ([string]$rv).Trim() } }
+            finally { Pop-Location }
+        } catch { }
+        try { $sha = (& git -C $RustRoot rev-parse --short=7 HEAD 2>$null | Select-Object -First 1); if ($LASTEXITCODE -eq 0 -and $sha) { $ctx.RustRef = ([string]$sha).Trim() } } catch { }
+        $lib = [IO.Path]::Combine($RustRoot, 'crates', 'libs', 'reactor-setup', 'src', 'lib.rs')
+        if (Test-Path -LiteralPath $lib) {
+            $rt = (Get-RustSetupVersionsFromText -Text (Get-Content -LiteralPath $lib -Raw)).Runtime
+            if ($rt) { $ctx.RustWindowsAppSDK = $rt }
+        }
+    }
+    $global:LASTEXITCODE = 0
+    return $ctx
+}
+
+function Get-StagedFileMismatch {
+    <# Names of -SourceFiles whose copy in -DestDir is missing or differs from the source
+       (length, then SHA-256). Stage-RustRuntime gates its completion marker on this, so a
+       stale same-name file (another runtime version) never passes for the staged one. #>
+    param([AllowEmptyCollection()][System.IO.FileInfo[]]$SourceFiles = @(), [string]$DestDir)
+    @(foreach ($f in @($SourceFiles)) {
+            $dest = Join-Path $DestDir $f.Name
+            if (-not (Test-Path -LiteralPath $dest -PathType Leaf)) { $f.Name; continue }
+            if ((Get-Item -LiteralPath $dest).Length -ne $f.Length) { $f.Name; continue }
+            if ((Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash) { $f.Name }
+        })
 }
 
 function Stage-RustRuntime {
@@ -616,8 +731,8 @@ function Stage-RustRuntime {
     # is restaged rather than trusted.
     $markerValue = "runtime=$RuntimeVersion;webview2=$WebView2Version"
     # Idempotency is gated on a positive completion marker that we write ONLY after a
-    # full, verified stage (below) — NOT on the presence of a subset of DLLs. The per-file
-    # copy loop intentionally swallows errors, so a prior *partial* stage could leave a few
+    # full, verified stage (below) — NOT on the presence of a subset of DLLs. A copy that
+    # fails is recorded rather than aborting the stage, so a prior *partial* stage could leave a few
     # runtime DLLs present while others are missing, which still faults the loader at
     # process start; keying the early-return on a DLL subset would wrongly short-circuit
     # that incomplete state and never finish staging. The marker only exists once every
@@ -757,11 +872,17 @@ function Stage-RustRuntime {
             return
         }
 
-        # 4. Copy the runtime DLLs + resource indices next to the exe.
+        # 4. Copy the runtime DLLs + resource indices next to the exe. A failed copy is
+        #    recorded, not just skipped: an older same-name DLL already next to the exe (an
+        #    earlier stage of another version, or upstream's own deployment) would otherwise
+        #    survive and still pass for this version.
         $staged = 0
-        Get-ChildItem $msixOut -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Extension -in '.dll', '.pri' } |
-            ForEach-Object { try { Copy-Item -LiteralPath $_.FullName -Destination $ExeDir -Force; $staged++ } catch {} }
+        $copyFailed = @()
+        $srcFiles = @(Get-ChildItem $msixOut -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.dll', '.pri' })
+        foreach ($f in $srcFiles) {
+            try { Copy-Item -LiteralPath $f.FullName -Destination $ExeDir -Force -ErrorAction Stop; $staged++ }
+            catch { $copyFailed += $f.Name }
+        }
 
         # 5. Stage the WebView2 Core DLL (issue #674). The embedded app.manifest declares
         #    Microsoft.Web.WebView2.Core.dll as a load-time SxS <file>, but unlike the other
@@ -822,23 +943,27 @@ function Stage-RustRuntime {
         }
 
         # Verify completeness against the actual MSIX payload for this package version (not
-        # just one sentinel): every runtime file we copied (.dll AND .pri) from the MSIX root
-        # must now sit next to the exe, and the required core DLL set must be present — so a
-        # swallowed .pri copy failure also blocks the completion marker.
-        $srcFiles = @(Get-ChildItem $msixOut -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.dll', '.pri' })
-        $notCopied = @($srcFiles | Where-Object { -not (Test-Path (Join-Path $ExeDir $_.Name)) })
+        # just one sentinel): every runtime file (.dll AND .pri) from the MSIX root must have
+        # been copied in THIS run and must now match its source next to the exe (length +
+        # SHA-256), and the required core DLL set must be present. A swallowed copy failure,
+        # or a stale same-name file from another version, blocks the completion marker the
+        # same way a WebView2 Core DLL not copied in this run ($webView2Staged) does.
+        $notCopied = @(@($copyFailed) + @(Get-StagedFileMismatch -SourceFiles $srcFiles -DestDir $ExeDir) | Where-Object { $_ } | Select-Object -Unique)
         $coreMissing = @($required | Where-Object { -not (Test-Path (Join-Path $ExeDir $_)) })
         if (-not $webView2Staged) { $coreMissing = @(@($coreMissing) + $wdll | Select-Object -Unique) }
-        if ($notCopied.Count -eq 0 -and $coreMissing.Count -eq 0) {
+        if ($srcFiles.Count -gt 0 -and $notCopied.Count -eq 0 -and $coreMissing.Count -eq 0) {
             # Completion marker: written only now that staging is fully verified, so a later
             # call can trust it and skip re-staging (a partial stage never reaches here).
             Set-Content -LiteralPath $marker -Value $markerValue -NoNewline -ErrorAction SilentlyContinue
             Write-Log "  staged $staged self-contained file(s) next to test_reactor_perf.exe (WinAppSDK runtime $stagedRuntime + WebView2 Core $WebView2Version)" 'Green'
         } else {
-            # List exactly what's missing — MSIX payload files by name plus any required core /
-            # SxS file (e.g. the WebView2 Core DLL) — so a partial stage is diagnosable from the log.
-            $missing = @(@($notCopied | ForEach-Object { $_.Name }) + @($coreMissing) | Where-Object { $_ } | Select-Object -Unique)
-            Write-Log "  runtime staging incomplete (copied $staged; missing: $($missing -join ', ')) — Rust column may read n/a (#674)" 'Yellow'
+            # List exactly what's wrong — MSIX payload files whose copy failed or that don't
+            # match their source, plus any required core / SxS file (e.g. the WebView2 Core
+            # DLL) — so a partial stage is diagnosable from the log.
+            $missing = @(@($notCopied) + @($coreMissing) | Where-Object { $_ } | Select-Object -Unique)
+            if ($srcFiles.Count -eq 0) { $missing = @('the MSIX payload has no .dll/.pri files') + $missing }
+            $failedPart = if ($copyFailed.Count) { "copy failed: $($copyFailed -join ', '); " } else { '' }
+            Write-Log "  runtime staging incomplete (copied $staged; ${failedPart}missing or not matching the payload: $($missing -join ', ')) — Rust column may read n/a (#674)" 'Yellow'
         }
     } catch {
         Write-Log "  Rust runtime staging failed ($($_.Exception.Message)) — Rust column may read n/a (#674)" 'Yellow'
@@ -1412,6 +1537,33 @@ if ($Aot -and -not $SelfContained) {
     Write-Log "-Aot always publishes self-contained (-p:PerfCiSelfContained=true); -SelfContained:`$false only affects the JIT-built micro/row-memo benches" 'Yellow'
 }
 
+# ── Windows App SDK for every C# harness ─────────────────────────────────────
+# /perf passes the version the pinned Rust port deploys. Locally, a -RustRepo checkout
+# supplies it the same way, so the cross-framework table never mixes two runtimes.
+if (-not $WindowsAppSDKVersion -and -not $WinUIVersion -and $RustRepo) {
+    $rustSetupLib = [IO.Path]::Combine($RustRepo, 'crates', 'libs', 'reactor-setup', 'src', 'lib.rs')
+    if (Test-Path -LiteralPath $rustSetupLib) {
+        try {
+            $derived = Resolve-RustWindowsAppSdkVersions -LibText (Get-Content -LiteralPath $rustSetupLib -Raw)
+            $WindowsAppSDKVersion = $derived.WindowsAppSDK
+            $WinUIVersion = $derived.WinUI
+            $winuiSource = if ($derived.WinUIFromNuGet) { 'its nuget.org WinUI dependency' } else { 'nuget.org unreadable, WinUI assumed equal' }
+            Write-Log "Windows App SDK from -RustRepo's reactor-setup: $WindowsAppSDKVersion (WinUI $WinUIVersion; $winuiSource)" 'Cyan'
+        } catch {
+            Write-Log "could not derive the Windows App SDK from -RustRepo ($($_.Exception.Message)) — building on the repo default" 'Yellow'
+        }
+    }
+} elseif ($WindowsAppSDKVersion -and -not $WinUIVersion) {
+    $winuiDep = Get-WinAppSdkWinUIVersion -Version $WindowsAppSDKVersion
+    $WinUIVersion = if ($winuiDep) { $winuiDep } else { $WindowsAppSDKVersion }
+}
+if ($WindowsAppSDKVersion -or $WinUIVersion) {
+    Write-Log "C# harnesses build on Windows App SDK $(if ($WindowsAppSDKVersion) { $WindowsAppSDKVersion } else { '(repo default)' }), WinUI $(if ($WinUIVersion) { $WinUIVersion } else { '(repo default)' }) ($((Get-HarnessWinAppSdkArgs) -join ' '))" 'Cyan'
+} else {
+    $centralWasdk = Get-CentralWinAppSdkVersions -TreeRoot $Root
+    Write-Log "C# harnesses build on the repo-default Windows App SDK $($centralWasdk.WindowsAppSDK) (WinUI $($centralWasdk.WinUI))" 'Cyan'
+}
+
 $exit = 0
 try {
     if ($Compare) {
@@ -1828,6 +1980,11 @@ try {
             Runner = $runner.Runner; Cpu = $runner.Cpu; Cores = $runner.Cores; MemoryGB = $runner.MemoryGB
             RunUrl = $RunUrl; Timestamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); Note = $note
         }
+        # Toolchain footer: .NET SDK + TFM + Windows App SDK, and rustc / windows-rs / the
+        # Rust port's Windows App SDK when this run's cross-framework or light-UI leg used -RustRepo.
+        $rustRoot = if (($IncludeCrossFramework -or $IncludeLightUi) -and $RustRepo) { $RustRepo } else { '' }
+        $toolchain = Get-PerfToolchainContext -TreeRoot $Root -RustRoot $rustRoot
+        foreach ($k in $toolchain.Keys) { $ctx[$k] = $toolchain[$k] }
         $comment = Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -Micro $micro -MicroOmitReason $microOmitReason -MainFloor $mainFloor -PrFloor $prFloor -MainKeyed $mainKeyed -PrKeyed $prKeyed -MainFlex $mainFlex -PrFlex $prFlex -MainDataGrid $mainDataGrid -PrDataGrid $prDataGrid -RowMemo $rowMemo -LightUi $lightUi -Context $ctx -IncludeCrossFramework $RequestedLegs.CrossFramework
         $commentPath = Join-Path $OutDir 'comment.md'
         Set-Content -LiteralPath $commentPath -Value $comment -Encoding UTF8

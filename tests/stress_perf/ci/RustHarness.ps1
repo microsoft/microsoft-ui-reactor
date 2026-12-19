@@ -14,13 +14,23 @@
         plus the diff summary) and Publish-RustRefBump.ps1 (Set-PerfRustRef,
         Format-RustRefBumpBody).
 
-    Everything except Initialize-RustHarness and Set-RustHarnessPatches is pure.
+    The pin is also the source of truth for the Windows App SDK every /perf table runs on:
+    perf-compare.yml's plan job calls Resolve-RustWindowsAppSdkVersions and every shard
+    builds the C# harnesses on that version (Run-PerfBenchmark.ps1 -WindowsAppSDKVersion).
+
+    Everything except Initialize-RustHarness, Set-RustHarnessPatches and the network
+    wrappers (Get-RustSetupLibText, Get-WinAppSdkWinUIVersion,
+    Resolve-RustWindowsAppSdkVersions) is pure.
     Tests: RustHarness.Tests.ps1 (headless, cross-platform, no network).
 #>
 
 $script:RustHarnessRepoUrl = 'https://github.com/microsoft/windows-rs'
 $script:RustHarnessPerfPath = 'crates/tests/libs/reactor_perf'
 $script:RustHarnessLibPath = 'crates/libs/reactor'
+# windows_reactor_setup: its RUNTIME_VER / WEBVIEW2_VER consts are what the port deploys.
+$script:RustHarnessSetupLibPath = 'crates/libs/reactor-setup/src/lib.rs'
+# A NuGet package version: 2 to 4 numeric parts, optional prerelease label.
+$script:RustHarnessVersionPattern = '^\d+(\.\d+){1,3}(-[0-9A-Za-z][0-9A-Za-z.-]*)?$'
 # StockDataSource is 70x70 (tests/stress_perf/SPEC.md, Grid Layout).
 $script:RustHarnessGridSize = 70
 # GitHub rejects PR and issue bodies over 65,536 characters. The bump body stays under
@@ -59,6 +69,134 @@ function Set-PerfRustRef {
     if ($NewRef -cnotmatch '^[0-9a-f]{40}$') { throw "New ref '$NewRef' is not a full lowercase 40-hex SHA." }
     $old = Get-PerfRustRef -Text $Text
     [regex]::Replace($Text, "(?m)^(?<pre>[ \t]*)$old(?<post>[ \t]*\r?)$", "`${pre}$NewRef`${post}")
+}
+
+function Test-RustVersionString {
+    <# True when -Value looks like a NuGet package version (see $script:RustHarnessVersionPattern). #>
+    param([AllowNull()][AllowEmptyString()][string]$Value)
+    [bool]($Value -and $Value -cmatch $script:RustHarnessVersionPattern)
+}
+
+function Get-RustSetupVersionsFromText {
+    <#
+    .SYNOPSIS
+        The versions windows_reactor_setup deploys, from the text of
+        crates/libs/reactor-setup/src/lib.rs: Runtime (`const RUNTIME_VER`, the
+        Microsoft.WindowsAppSDK.Runtime package, which ships in lockstep with the
+        Microsoft.WindowsAppSDK metapackage) and WebView2 (`const WEBVIEW2_VER`).
+    .OUTPUTS
+        Runtime and WebView2; each is $null when its const is missing, commented out or
+        not a version.
+    #>
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    $read = {
+        param([string]$Name)
+        $m = [regex]::Match([string]$Text, "(?m)^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?const $Name[ \t]*:[ \t]*&(?:'static[ \t]+)?str[ \t]*=[ \t]*`"(?<v>[^`"\r\n]*)`"[ \t]*;")
+        if ($m.Success -and (Test-RustVersionString $m.Groups['v'].Value)) { return $m.Groups['v'].Value }
+        $null
+    }
+    [pscustomobject]@{ Runtime = (& $read 'RUNTIME_VER'); WebView2 = (& $read 'WEBVIEW2_VER') }
+}
+
+function Get-NuGetDependencyVersion {
+    <#
+    .SYNOPSIS
+        The version of -DependencyId a package depends on, from a nuget.org v2 OData entry
+        (https://www.nuget.org/api/v2/Packages(Id='<id>',Version='<v>')), whose
+        `Dependencies` property lists `id:version:framework` separated by `|`.
+    .DESCRIPTION
+        A range yields its lower bound: `[2.6.4]` and `[2.6.4, )` give 2.6.4. Returns $null
+        when the entry has no Dependencies, the dependency is not listed, or it has no
+        lower bound.
+    #>
+    param(
+        [AllowNull()][AllowEmptyString()][string]$Xml,
+        [string]$DependencyId = 'Microsoft.WindowsAppSDK.WinUI'
+    )
+    $m = [regex]::Match([string]$Xml, '<(?:[\w.-]+:)?Dependencies(?:\s[^>]*)?>(?<v>[^<]*)</(?:[\w.-]+:)?Dependencies>')
+    if (-not $m.Success) { return $null }
+    foreach ($dep in ($m.Groups['v'].Value -split '\|')) {
+        $parts = @($dep.Trim() -split ':')
+        if ($parts.Count -lt 2 -or $parts[0].Trim() -ne $DependencyId) { continue }
+        $lower = (($parts[1].Trim().TrimStart('[', '(') -split ',')[0]).Trim().TrimEnd(']', ')').Trim()
+        if (Test-RustVersionString $lower) { return $lower }
+    }
+    $null
+}
+
+function Get-RustSetupLibText {
+    <#
+    .SYNOPSIS
+        Text of reactor-setup/src/lib.rs at the windows-rs commit -Ref, through `gh api`
+        (uses GH_TOKEN when set), else raw.githubusercontent.com. $null when both fail.
+        Network.
+    #>
+    param([Parameter(Mandatory)][string]$Ref)
+    if ($Ref -cnotmatch '^[0-9a-f]{40}$') { throw "windows-rs ref '$Ref' is not a full lowercase 40-hex SHA." }
+    $path = $script:RustHarnessSetupLibPath
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+        try {
+            $b64 = & gh api "repos/microsoft/windows-rs/contents/${path}?ref=$Ref" --jq '.content' 2>$null
+            if ($LASTEXITCODE -eq 0 -and $b64) {
+                return [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(((@($b64) -join '') -replace '\s', '')))
+            }
+        } catch { }
+    }
+    try {
+        return [string](Invoke-RestMethod -Uri "https://raw.githubusercontent.com/microsoft/windows-rs/$Ref/$path" -TimeoutSec 60)
+    } catch {
+        return $null
+    }
+}
+
+function Get-WinAppSdkWinUIVersion {
+    <#
+    .SYNOPSIS
+        The Microsoft.WindowsAppSDK.WinUI version the Microsoft.WindowsAppSDK -Version
+        metapackage depends on, from nuget.org (Get-NuGetDependencyVersion). $null when it
+        can't be read. Network.
+    #>
+    param([Parameter(Mandatory)][string]$Version)
+    if (-not (Test-RustVersionString $Version)) { return $null }
+    try {
+        $r = Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/Packages(Id='Microsoft.WindowsAppSDK',Version='$Version')" -UseBasicParsing -TimeoutSec 60
+        $content = $r.Content
+        if ($content -is [byte[]]) { $content = [System.Text.Encoding]::UTF8.GetString($content) }
+        return (Get-NuGetDependencyVersion -Xml ([string]$content))
+    } catch {
+        return $null
+    }
+}
+
+function Resolve-RustWindowsAppSdkVersions {
+    <#
+    .SYNOPSIS
+        The Windows App SDK the Rust port deploys, as the two versions the C# harnesses
+        build on (-p:WindowsAppSDKVersion / -p:WindowsAppSDKWinUIVersion).
+    .DESCRIPTION
+        Reads RUNTIME_VER from -LibText, or from reactor-setup lib.rs at the windows-rs
+        commit -Ref when -LibText is empty, then asks nuget.org which
+        Microsoft.WindowsAppSDK.WinUI that metapackage depends on. WinUI falls back to the
+        Windows App SDK version when NuGet can't be read. Throws when lib.rs can't be read
+        or has no RUNTIME_VER. Network.
+    .OUTPUTS
+        WindowsAppSDK, WinUI, WinUIFromNuGet (false when WinUI is the fallback), WebView2.
+    #>
+    param([string]$Ref, [AllowNull()][AllowEmptyString()][string]$LibText)
+    if (-not $LibText) {
+        if (-not $Ref) { throw 'Resolve-RustWindowsAppSdkVersions needs -Ref or -LibText.' }
+        $LibText = Get-RustSetupLibText -Ref $Ref
+        if (-not $LibText) { throw "Could not read $($script:RustHarnessSetupLibPath) at windows-rs@$Ref." }
+    }
+    $v = Get-RustSetupVersionsFromText -Text $LibText
+    if (-not $v.Runtime) { throw "No RUNTIME_VER in $($script:RustHarnessSetupLibPath)$(if ($Ref) { " at windows-rs@$Ref" })." }
+    $winui = Get-WinAppSdkWinUIVersion -Version $v.Runtime
+    [pscustomobject]@{
+        WindowsAppSDK  = $v.Runtime
+        WinUI          = $(if ($winui) { $winui } else { $v.Runtime })
+        WinUIFromNuGet = [bool]$winui
+        WebView2       = $v.WebView2
+    }
 }
 
 function Update-RustHarnessMainRs {
@@ -207,12 +345,16 @@ function Get-RustProp {
 }
 
 function Format-RustRefBumpChecklist {
-    <# The bump PR's review checklist, as markdown lines. #>
-    param([Parameter(Mandatory)][string]$Branch)
+    <# The bump PR's review checklist, as markdown lines. -NewWindowsAppSdk is set when the new
+       pin deploys a different Windows App SDK than the old one. #>
+    param([Parameter(Mandatory)][string]$Branch, [string]$NewWindowsAppSdk)
     @(
         '- [ ] Read the `reactor_perf` changes. If `src/main.rs` changed the tree it builds, realign `StressPerf.Direct`, `StressPerf.Reactor`, `StressPerf.ReactorOptimized` and `tests/stress_perf/SPEC.md` (Grid Layout) in this PR. Compare grid size, window size and mode, root layout and scroll host, cell properties, and per-tick writes.'
         '- [ ] If `src/tasks.rs` or `src/contexts.rs` changed, realign `StressPerf.LightUi` (tree, script, timing boundary and report columns; see its README).'
         "- [ ] Run /perf with this branch's workflow: ``gh workflow run perf-compare.yml --ref $Branch -f pr_number=<this PR>``. A ``/perf`` comment runs the default branch's workflow, which still measures the old pin."
+        if ($NewWindowsAppSdk) {
+            "- [ ] The new pin deploys Windows App SDK $NewWindowsAppSdk. ``/perf`` builds every C# harness on that version automatically (the plan job reads it from the pin), so check the /perf run above restored and built all of them on it, on both the JIT and NativeAOT shards, before merging."
+        }
         '- [ ] Note in the merge commit that the Rust column baseline resets (and the StocksGrid one too, if the C# harnesses were realigned).'
     )
 }
@@ -224,7 +366,8 @@ function Format-RustRefBumpBody {
     .PARAMETER Changes
         The `changes` object Invoke-RustRefBump.ps1 emits: oldRef, newRef, isAncestor,
         totalCommits, reactorCommits, perfCommits[{sha,subject}], diffStat, diff,
-        diffTruncated, mainRsChanged, patch{mainRsFound,bootstrapNeutralized,gridBefore,gridMatched}.
+        diffTruncated, mainRsChanged, patch{mainRsFound,bootstrapNeutralized,gridBefore,gridMatched},
+        windowsAppSdk{old,new} (RUNTIME_VER of each pin; absent or $null when unread).
     .PARAMETER Smoke
         rust-smoke.json from `Run-PerfBenchmark.ps1 -RustSmoke`, or $null when it didn't run.
     #>
@@ -255,6 +398,22 @@ function Format-RustRefBumpBody {
         $b.Add("| ``$perf`` commits | $(@(Get-RustProp $Changes 'perfCommits').Where({ $_ }).Count) |")
     } else {
         $b.Add("| Commits | n/a, the old pin isn't an ancestor of the new one ([compare]($repo/compare/$old...$new)) |")
+    }
+    # Values come from upstream source text, so only version-shaped ones are rendered.
+    $wasdk = Get-RustProp $Changes 'windowsAppSdk'
+    $wasdkOld = [string](Get-RustProp $wasdk 'old'); $wasdkNew = [string](Get-RustProp $wasdk 'new')
+    if (-not (Test-RustVersionString $wasdkOld)) { $wasdkOld = '' }
+    if (-not (Test-RustVersionString $wasdkNew)) { $wasdkNew = '' }
+    $wasdkChanged = $wasdkNew -and $wasdkNew -ne $wasdkOld
+    if ($null -eq $wasdk) {
+        # A changes object from before the field existed: say nothing rather than guess.
+    } elseif (-not $wasdkNew) {
+        $b.Add('| Windows App SDK | ⚠️ unknown: `RUNTIME_VER` not found in `crates/libs/reactor-setup/src/lib.rs`, so `/perf` builds the C# harnesses on this repo''s default |')
+    } elseif ($wasdkChanged) {
+        $from = if ($wasdkOld) { $wasdkOld } else { 'unknown' }
+        $b.Add("| Windows App SDK | $from → **$wasdkNew** (``/perf`` builds the C# harnesses on it) |")
+    } else {
+        $b.Add("| Windows App SDK | $wasdkNew (unchanged) |")
     }
     $b.Add('')
 
@@ -314,7 +473,7 @@ function Format-RustRefBumpBody {
 
     $b.Add('### Review checklist')
     $b.Add('')
-    foreach ($l in (Format-RustRefBumpChecklist -Branch $Branch)) { $b.Add($l) }
+    foreach ($l in (Format-RustRefBumpChecklist -Branch $Branch -NewWindowsAppSdk $(if ($wasdkChanged) { $wasdkNew } else { '' }))) { $b.Add($l) }
     $b.Add('')
     $b.Add('> CI does not start on its own for a PR opened with the workflow token. Close and reopen the PR, or push a commit, to run it. While this PR is open, realignment commits pushed here stop the weekly run from force-pushing this branch.')
     $b.Add('')
