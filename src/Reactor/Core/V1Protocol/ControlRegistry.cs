@@ -80,6 +80,18 @@ public static class ControlRegistry
     private static volatile bool s_hasDecoratorRegistrations;
 
     /// <summary>
+    /// True once any base-derived entry has been added to <see cref="s_baseEntries"/>.
+    /// Set after the add, and <see cref="s_baseEntries"/> is never removed from, so a
+    /// reader that sees <c>true</c> also sees the entry.
+    ///
+    /// <para><see cref="TryResolve"/> checks this on every exact-type miss, which every
+    /// composition primitive (components, memo, error boundaries) hits on every mount and
+    /// update. <see cref="ConcurrentDictionary{TKey,TValue}.IsEmpty"/> takes every lock in
+    /// the dictionary when it is empty, the normal case, so it can't be used there (#1922).</para>
+    /// </summary>
+    private static volatile bool s_hasBaseEntries;
+
+    /// <summary>
     /// Bumped whenever a registration invalidates <see cref="s_sourceTargetResolvers"/>.
     /// <see cref="TryGetSourceTarget"/> reads it before resolving and publishes only if it is
     /// unchanged, so a resolve that raced an invalidation is discarded rather than
@@ -283,6 +295,8 @@ public static class ControlRegistry
 
         if (s_baseEntries.TryAdd(typeof(TBase), adapterFactory))
         {
+            s_hasBaseEntries = true;
+
             // Invalidate any prior "no base match" cache entries so a
             // derived type that previously missed will pick this base up
             // on its next dispatch. Exact-match cache entries don't apply
@@ -307,6 +321,7 @@ public static class ControlRegistry
 
         if (s_baseEntries.TryAdd(typeof(TBase), adapterFactory))
         {
+            s_hasBaseEntries = true;
             s_baseCache.Clear();
             s_sourceTargetResolvers.Clear();
             global::System.Threading.Interlocked.Increment(ref s_registryGeneration);
@@ -340,7 +355,7 @@ public static class ControlRegistry
         if (s_entries.TryGetValue(elementType, out entry)) return true;
         // §3.4 base-derived fallback. Skip the walk fast-path when no
         // base-derived entries have ever been registered.
-        if (s_baseEntries.IsEmpty) { entry = null; return false; }
+        if (!s_hasBaseEntries) { entry = null; return false; }
         if (s_baseCache.TryGetValue(elementType, out var cached))
         {
             entry = cached;
