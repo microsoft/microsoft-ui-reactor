@@ -1300,6 +1300,199 @@ function Format-PerfRowMemoSection {
     return $lines.ToArray()
 }
 
+# ── Light-UI cross-framework workloads (StressPerf.LightUi vs the Rust port) ──
+# StocksGrid is dominated by WinUI's own layout/text/render work, so framework overhead
+# barely moves its renders/sec. The Rust port (windows-rs reactor_perf) also has two light
+# workloads, `--workload tasks` and `--workload contexts`, that time each scripted action
+# from dispatch to the end of the target component's commit. StressPerf.LightUi ports them
+# to C# Reactor with the same tree, script, warmup and report layout, so one parser reads
+# both. Each report row is one action; the LightUi leg runs every exe several times and
+# takes the median of the per-run figures.
+
+# A light-UI cell is flagged only when its paired 95% CI clears +-this band. The section has
+# 22 cells (11 actions x latency and bytes), so plain 'CI excludes 0' flags about one of them by
+# chance on every run; an identical-code A/A run on one machine did exactly that (+9.1%, CI
+# [+0.6, +17.7]). Real changes worth flagging here are larger than this band.
+$script:LightUiMinEffectPct = 5.0
+
+$script:LightUiTaskActions = @('Select', 'Type', 'Status', 'Filter', 'ClearFilter', 'UpdateRow', 'Reverse', 'Close', 'Open')
+$script:LightUiContextActions = @('broad', 'local')
+
+function Read-LightUiReport {
+    <#
+    .SYNOPSIS
+        Parse one light-UI report (Rust TaskViewer.Reactor / Contexts.Reactor .report.txt, or
+        StressPerf.LightUi.<workload>.report.txt) into per-action rows.
+    .DESCRIPTION
+        Both ports print the same columns. tasks: action samples median_ms p95_ms mean_app_ms
+        mean_bytes app_bytes mean_calls [views]. contexts: action samples median_ms p95_ms
+        mean_bytes mean_calls median_live median_private median_working live_first live_last.
+        mean_calls is 'n/a' in the C# report (.NET has no allocation-call counter) and reads
+        $null. Returns $null when the file is missing or any expected action row is absent, so
+        a truncated report never feeds a partial table.
+    .OUTPUTS
+        [pscustomobject]@{ Workload; Rows = @( @{ Action; Samples; MedianMs; P95Ms; MeanBytes; Calls; ... } ) } or $null.
+    #>
+    param([AllowNull()][string]$Path, [Parameter(Mandatory)][ValidateSet('tasks', 'contexts')][string]$Workload)
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $null }
+    $num = '([0-9]+(?:\.[0-9]+)?)'
+    $calls = '([0-9]+(?:\.[0-9]+)?|n/a)'
+    $pattern = if ($Workload -eq 'tasks') {
+        "^\s*([A-Za-z]+)\s+(\d+)\s+$num\s+$num\s+$num\s+$num\s+$num\s+$calls\s+\[([^\]]*)\]\s*$"
+    } else {
+        "^\s*(broad|local)\s+(\d+)\s+$num\s+$num\s+$num\s+$calls\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$"
+    }
+    $expected = if ($Workload -eq 'tasks') { $script:LightUiTaskActions } else { $script:LightUiContextActions }
+    $rows = @{}
+    foreach ($line in [System.IO.File]::ReadLines($Path)) {
+        $m = [regex]::Match($line, $pattern)
+        if (-not $m.Success -or $expected -notcontains $m.Groups[1].Value) { continue }
+        $g = $m.Groups
+        $callsVal = if ($Workload -eq 'tasks') { $g[8].Value } else { $g[6].Value }
+        $row = [ordered]@{
+            Action    = $g[1].Value
+            Samples   = [int]$g[2].Value
+            MedianMs  = ConvertTo-PerfDouble $g[3].Value
+            P95Ms     = ConvertTo-PerfDouble $g[4].Value
+            MeanBytes = ConvertTo-PerfDouble $(if ($Workload -eq 'tasks') { $g[6].Value } else { $g[5].Value })
+            Calls     = if ($callsVal -eq 'n/a') { $null } else { ConvertTo-PerfDouble $callsVal }
+        }
+        if ($Workload -eq 'tasks') {
+            $row.MeanAppMs = ConvertTo-PerfDouble $g[5].Value
+            $row.AppBytes = ConvertTo-PerfDouble $g[7].Value
+            $row.Views = @($g[9].Value -split ',' | ForEach-Object { ConvertTo-PerfDouble $_ })
+        } else {
+            $row.MedianLive = [double]$g[7].Value
+            $row.MedianPrivate = [double]$g[8].Value
+            $row.MedianWorking = [double]$g[9].Value
+        }
+        $rows[$row.Action] = [pscustomobject]$row
+    }
+    foreach ($a in $expected) { if (-not $rows.ContainsKey($a)) { return $null } }
+    return [pscustomobject]@{ Workload = $Workload; Rows = @($expected | ForEach-Object { $rows[$_] }) }
+}
+
+function Measure-LightUiRuns {
+    <#
+    .SYNOPSIS
+        Collapse several parsed runs of one light-UI workload (Read-LightUiReport, index-aligned,
+        $null for a failed run) into per-action medians plus the ordered per-run samples a
+        paired main-vs-PR CI needs. $null when no run parsed.
+    #>
+    param([Parameter(Mandatory)][AllowEmptyCollection()][AllowNull()][object[]]$Runs, [Parameter(Mandatory)][ValidateSet('tasks', 'contexts')][string]$Workload)
+    $ok = @($Runs | Where-Object { $null -ne $_ })
+    if ($ok.Count -eq 0) { return $null }
+    $expected = if ($Workload -eq 'tasks') { $script:LightUiTaskActions } else { $script:LightUiContextActions }
+    $actions = foreach ($a in $expected) {
+        $agg = [ordered]@{ Action = $a }
+        foreach ($k in @('MedianMs', 'P95Ms', 'MeanBytes', 'Calls')) {
+            $ordered = @($Runs | ForEach-Object {
+                    if ($null -eq $_) { $null } else { ($_.Rows | Where-Object Action -eq $a | Select-Object -First 1).$k }
+                })
+            $agg[$k] = Get-PerfMedian @($ordered | Where-Object { $null -ne $_ } | ForEach-Object { [double]$_ })
+            $agg["${k}Samples"] = $ordered
+        }
+        [pscustomobject]$agg
+    }
+    return [pscustomobject]@{ Workload = $Workload; RunCount = $ok.Count; Actions = @($actions) }
+}
+
+function Get-PerfProp {
+    <# A property of a pscustomobject or a key of a hashtable, or $null when absent (Set-StrictMode-safe). #>
+    param([AllowNull()]$Object, [Parameter(Mandatory)][string]$Name)
+    if ($null -eq $Object) { return $null }
+    if ($Object -is [System.Collections.IDictionary]) { if ($Object.Contains($Name)) { return $Object[$Name] } else { return $null } }
+    $p = $Object.PSObject.Properties[$Name]
+    if ($null -eq $p) { return $null }
+    return $p.Value
+}
+
+function Format-PerfLightUiSection {
+    <#
+    .SYNOPSIS
+        Render the light-UI cross-framework tables: Rust windows-reactor, Reactor `main` and
+        Reactor (this PR) on the tasks and contexts workloads, with a paired main-vs-PR Δ.
+    .PARAMETER LightUi
+        @{ tasks = @{ rust; main; pr }; contexts = @{ rust; main; pr }; tasksArgs; contextsArgs;
+        reps; warmup; mainNote } where rust/main/pr are Measure-LightUiRuns outputs (or $null).
+        Returns nothing when $null or when neither workload has a PR result.
+    .PARAMETER BuildMode  'NativeAOT' or 'JIT': how the C# harness was built, for the label.
+    #>
+    param([AllowNull()]$LightUi, [string]$BuildMode = 'NativeAOT')
+    if ($null -eq $LightUi) { return @() }
+    $workloads = [ordered]@{
+        tasks    = @{ Title = 'Task viewer'; Args = (Get-PerfProp $LightUi 'tasksArgs'); Label = { param($a) $a } }
+        contexts = @{ Title = 'Context propagation'; Args = (Get-PerfProp $LightUi 'contextsArgs'); Label = { param($a) if ($a -eq 'broad') { 'broad (root providers change)' } else { 'local (one leaf''s state)' } } }
+    }
+    $present = @($workloads.Keys | Where-Object { $null -ne (Get-PerfProp (Get-PerfProp $LightUi $_) 'pr') })
+    if ($present.Count -eq 0) { return @() }
+
+    $lines = [System.Collections.Generic.List[string]]::new()
+    # The Rust port is native code; a JIT C# build is labelled so it is never read as like-for-like.
+    $buildLabel = if ($BuildMode -eq 'JIT') { 'JIT build, not like-for-like with the native Rust binary' } else { 'NativeAOT' }
+    $reps = Get-PerfProp $LightUi 'reps'; $warmup = Get-PerfProp $LightUi 'warmup'
+    $lines.Add('### Light UI cross-framework (commit latency per action)')
+    $lines.Add('')
+    $lines.Add("StocksGrid is dominated by WinUI's own layout and text rendering, so framework overhead barely moves renders/sec there. These two workloads from the Rust port (``test_reactor_perf --workload tasks|contexts``) keep the UI small and time each scripted action **from dispatch to the end of the target component's commit** (Rust: its post-commit effect; Reactor: the end of the render pass in which its effect ran), excluding later layout and presentation. The C# side is ``StressPerf.LightUi`` ($buildLabel), a port of the same tree and script. Each exe ran $reps times after $warmup warmup run(s), interleaved on this runner; cells are the median across runs of each run's median (and p95) commit time. &Delta; pairs ``main`` and PR run by run, alternating which goes first; a cell is flagged only when its 95% CI clears &plusmn;$($script:LightUiMinEffectPct)%.")
+    $lines.Add('')
+    foreach ($gone in @($workloads.Keys | Where-Object { $present -notcontains $_ })) {
+        $lines.Add('> [!WARNING]')
+        $lines.Add("> The $($workloads[$gone].Title.ToLowerInvariant()) workload produced no PR result on this runner, so its table is missing. See the run log and the shard's artifact.")
+        $lines.Add('')
+    }
+    $mainNote = Get-PerfProp $LightUi 'mainNote'
+    if ($mainNote) {
+        $lines.Add("> [!NOTE]")
+        $lines.Add("> $mainNote")
+        $lines.Add('')
+    }
+    $down = [char]0x2193
+    foreach ($w in $present) {
+        $spec = $workloads[$w]
+        $set = Get-PerfProp $LightUi $w
+        $rust = Get-PerfProp $set 'rust'; $main = Get-PerfProp $set 'main'; $pr = Get-PerfProp $set 'pr'
+        $argText = if ($spec.Args) { " (``$($spec.Args)``)" } else { '' }
+        $lines.Add("#### $($spec.Title)$argText")
+        $lines.Add('')
+        $lines.Add("| Action | Rust ``windows-reactor`` | Reactor ``main`` | Reactor (this PR) | &Delta; median (95% CI) | Status |")
+        $lines.Add('|---|--:|--:|--:|--:|:--|')
+        $alloc = [System.Collections.Generic.List[string]]::new()
+        foreach ($a in @(Get-PerfProp $pr 'Actions')) {
+            $name = [string]$a.Action
+            $find = { param($agg) if ($null -eq $agg) { $null } else { @(Get-PerfProp $agg 'Actions') | Where-Object { $_.Action -eq $name } | Select-Object -First 1 } }
+            $r = & $find $rust; $m = & $find $main; $p = $a
+            $msCell = { param($row) if ($null -eq $row -or $null -eq $row.MedianMs) { 'n/a' } else { "$(Format-PerfNumber $row.MedianMs 2) ms <sub>p95 $(Format-PerfNumber $row.P95Ms 2)</sub>" } }
+            $delta = if ($null -ne $m) {
+                Get-PerfDelta -Baseline $m.MedianMs -Candidate $p.MedianMs -LowerIsBetter $true `
+                    -BaselineSamples @($m.MedianMsSamples) -CandidateSamples @($p.MedianMsSamples) -RequirePairedCI -MinEffectPct $script:LightUiMinEffectPct
+            } else { [pscustomobject]@{ DeltaPct = $null; Status = 'na' } }
+            $label = & $spec.Label $name
+            $lines.Add(('| {0} {1} | {2} | {3} | {4} | {5} | {6} |' -f $label, $down, (& $msCell $r), (& $msCell $m), (& $msCell $p), (Format-PerfDeltaCell $delta), (Get-PerfStatusGlyph $delta.Status)))
+
+            $kb = { param($row) if ($null -eq $row -or $null -eq $row.MeanBytes) { 'n/a' } else { "$(Format-PerfNumber ($row.MeanBytes / 1024.0) 1) KB" } }
+            $rustKb = & $kb $r
+            if ($null -ne $r -and $null -ne $r.Calls) { $rustKb += " <sub>$(Format-PerfNumber $r.Calls 0) allocs</sub>" }
+            $aDelta = if ($null -ne $m) {
+                Get-PerfDelta -Baseline $m.MeanBytes -Candidate $p.MeanBytes -LowerIsBetter $true `
+                    -BaselineSamples @($m.MeanBytesSamples) -CandidateSamples @($p.MeanBytesSamples) -RequirePairedCI -MinEffectPct $script:LightUiMinEffectPct
+            } else { [pscustomobject]@{ DeltaPct = $null; Status = 'na' } }
+            $alloc.Add(('| {0} {1} | {2} | {3} | {4} | {5} | {6} |' -f $label, $down, $rustKb, (& $kb $m), (& $kb $p), (Format-PerfDeltaCell $aDelta), (Get-PerfStatusGlyph $aDelta.Status)))
+        }
+        $lines.Add('')
+        $lines.Add('<details><summary>Allocated per action</summary>')
+        $lines.Add('')
+        $lines.Add('| Action | Rust `windows-reactor` | Reactor `main` | Reactor (this PR) | &Delta; (95% CI) | Status |')
+        $lines.Add('|---|--:|--:|--:|--:|:--|')
+        foreach ($l in $alloc) { $lines.Add($l) }
+        $lines.Add('')
+        $lines.Add('</details>')
+        $lines.Add('')
+    }
+    $lines.Add("<sub>Light UI: Rust bytes and allocs are process-wide Rust allocator traffic; C# bytes are managed bytes allocated on the UI thread (``GC.GetAllocatedBytesForCurrentThread``), and .NET has no allocation-call counter. Neither counts WinUI's native allocations. Commit time includes dispatcher delay and native property application but not layout, virtualized row realization or presentation. Tree, script and the deliberate differences between the ports: ``tests/stress_perf/StressPerf.LightUi/README.md``.</sub>")
+    $lines.Add('')
+    return $lines.ToArray()
+}
+
 function Format-PerfComment {
     <#
     .SYNOPSIS
@@ -1353,6 +1546,7 @@ function Format-PerfComment {
         [AllowNull()][pscustomobject]$MainDataGrid,
         [AllowNull()][pscustomobject]$PrDataGrid,
         [AllowNull()][pscustomobject]$RowMemo,
+        [AllowNull()]$LightUi,
         [Parameter(Mandatory)][hashtable]$Context,
         [bool]$IncludeCrossFramework = $true
     )
@@ -1428,6 +1622,7 @@ function Format-PerfModeBody {
         [AllowNull()][pscustomobject]$MainDataGrid,
         [AllowNull()][pscustomobject]$PrDataGrid,
         [AllowNull()][pscustomobject]$RowMemo,
+        [AllowNull()]$LightUi,
         [Parameter(Mandatory)][hashtable]$Context,
         [bool]$IncludeCrossFramework = $true
     )
@@ -1575,6 +1770,10 @@ function Format-PerfModeBody {
         & $add ''
     }
 
+    # ── Light-UI cross-framework tables (StressPerf.LightUi vs the Rust port) ──
+    # Independent of the headline leg: the LightUi leg runs its own exes on its own shard.
+    foreach ($lline in (Format-PerfLightUiSection -LightUi $LightUi -BuildMode $(if ($aot) { 'NativeAOT' } else { 'JIT' }))) { & $add $lline }
+
     # ── Footnotes ────────────────────────────────────────────────────────────
     $up = [char]0x2191; $down = [char]0x2193
     $rustNote = if ($null -ne $Rust) {
@@ -1615,8 +1814,9 @@ function Format-PerfModeBody {
 # computed inside one shard, so nothing is paired across runners.
 
 # Every selectable compare-mode leg, in comment order. SkipFloor and CrossFramework reuse
-# the headline leg's StocksGrid exes / PR aggregate, so they require Headline.
-$script:PerfLegNames = @('Headline', 'SkipFloor', 'KeyedList', 'Flex', 'DataGrid', 'Micro', 'RowMemo', 'CrossFramework')
+# the headline leg's StocksGrid exes / PR aggregate, so they require Headline. LightUi runs
+# its own exes (StressPerf.LightUi and the Rust port's light workloads), so it does not.
+$script:PerfLegNames = @('Headline', 'SkipFloor', 'KeyedList', 'Flex', 'DataGrid', 'Micro', 'RowMemo', 'CrossFramework', 'LightUi')
 $script:PerfLegsNeedingHeadline = @('SkipFloor', 'CrossFramework')
 
 # result.json fields each leg owns. The merged comment takes a field only from the shard
@@ -1630,6 +1830,7 @@ $script:PerfLegFields = [ordered]@{
     Micro          = @('micro', 'microOmitReason')
     RowMemo        = @('rowMemo')
     CrossFramework = @('winui3', 'rust')
+    LightUi        = @('lightUi')
 }
 
 # result.json field -> Format-PerfModeBody parameter.
@@ -1637,6 +1838,7 @@ $script:PerfResultFieldParams = @{
     main = 'Main'; pr = 'Pr'; winui3 = 'WinUI3'; rust = 'Rust'; micro = 'Micro'; microOmitReason = 'MicroOmitReason'
     mainFloor = 'MainFloor'; prFloor = 'PrFloor'; mainKeyed = 'MainKeyed'; prKeyed = 'PrKeyed'
     mainFlex = 'MainFlex'; prFlex = 'PrFlex'; mainDataGrid = 'MainDataGrid'; prDataGrid = 'PrDataGrid'; rowMemo = 'RowMemo'
+    lightUi = 'LightUi'
 }
 
 function Resolve-PerfLegs {

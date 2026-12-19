@@ -163,12 +163,15 @@ git worktree remove ../main
 | `-IncludeRowMemo` | `$true` | Run a **single-tree, best-effort leg** that builds + runs `PerfBench.RowMemo` from the **PR head only** (never the `main` baseline — `main` lacks the opt-in `Memo(key, () => row)` API this measures, so it couldn't compile there) and appends a **same-build Baseline-vs-Memo** table for the keyed row-memoization win (#327). The StocksGrid legs can't show it — they never opt into the API, so it reads within-noise. Build + run are best-effort; set `$false` to skip. |
 | `-IncludeHeadline` | `$true` | Run the headline StocksGrid A/B leg and its allocation table (compare mode). Turning it off also turns off the skip-floor and cross-framework legs, which reuse its exes and PR aggregate. |
 | `-IncludeCrossFramework` | `$true` | Measure vanilla WinUI3 (`StressPerf.Direct`) and, with `-RustRepo`, the Rust port on this runner, and render the cross-framework table (compare mode). Needs the headline leg. |
-| `-Legs` | _(unset)_ | Run exactly these compare-mode legs: `Headline`, `SkipFloor`, `KeyedList`, `Flex`, `DataGrid`, `Micro`, `RowMemo`, `CrossFramework` (a list or one comma-separated string). This is how a `/perf` shard picks its slice ([`perf-shards.json`](perf-shards.json)). `SkipFloor` and `CrossFramework` need `Headline`. Cannot be combined with an `-Include*` switch. |
-| `-Apps` | `ReactorOptimized,Direct` | Single-tree mode only: which harnesses to run (`ReactorOptimized`, `Direct`, `KeyedList`). |
+| `-IncludeLightUi` | `True` | Run the **light-UI cross-framework** leg (compare mode): `StressPerf.LightUi` from both trees and, with `-RustRepo`, the Rust port's `--workload tasks` / `--workload contexts`, interleaved round by round, and render per-action commit latency and allocation tables. Independent of the headline leg. A `main` that predates the harness only empties its column. |
+| `-LightReps` | `6` | Measured rounds for the light-UI leg. Each round runs `main`, PR and Rust once per workload, alternating whether `main` or the PR goes first (keep it even); the `main`/PR per-run medians feed the paired 95% CI. |
+| `-LightWarmup` | `1` | Light-UI warmup rounds discarded first. |
+| `-Legs` | _(unset)_ | Run exactly these compare-mode legs: `Headline`, `SkipFloor`, `KeyedList`, `Flex`, `DataGrid`, `Micro`, `RowMemo`, `CrossFramework`, `LightUi` (a list or one comma-separated string). This is how a `/perf` shard picks its slice ([`perf-shards.json`](perf-shards.json)). `SkipFloor` and `CrossFramework` need `Headline`. Cannot be combined with an `-Include*` switch. |
+| `-Apps` | `ReactorOptimized,Direct` | Single-tree mode only: which harnesses to run (`ReactorOptimized`, `Direct`, `KeyedList`). The light-UI workloads run only in compare mode (`-Legs LightUi`) or by launching `StressPerf.LightUi.exe` directly. |
 | `-Platform` | host arch | Target architecture (`x64` or `ARM64`). Defaults to your machine's native arch so the WinUI harness runs without emulation. |
 | `-SelfContained` | `$true` | Build with the bundled WinApp runtime (no machine-wide install). Ignored for the StressPerf harnesses under `-Aot`, which always publish self-contained. |
 | `-SkipBuild` | off | Reuse existing binaries (skip `dotnet build` / `dotnet publish`). |
-| `-Aot` | off | Publish the C# StressPerf harnesses (`ReactorOptimized`, `Direct`, `KeyedList`, `Flex`, `DataGrid`) with **NativeAOT** (`dotnet publish -c Release -p:Platform=<plat> -r win-<arch> -p:PerfCiSelfContained=true -o <OutDir>/aot/<plat>/<main\|head>/<short name>`) and run the published exe, instead of `dotnet build` (JIT). Both sides are published the same way in compare mode. The console table and the `comment.md` heading and main tables are labelled `(NativeAOT)`, and `result.json` records `buildMode`. Keep `-OutDir` short. See [JIT vs NativeAOT](#jit-vs-nativeaot). |
+| `-Aot` | off | Publish the C# StressPerf harnesses (`ReactorOptimized`, `Direct`, `KeyedList`, `Flex`, `DataGrid`, `LightUi`) with **NativeAOT** (`dotnet publish -c Release -p:Platform=<plat> -r win-<arch> -p:PerfCiSelfContained=true -o <OutDir>/aot/<plat>/<main\|head>/<short name>`) and run the published exe, instead of `dotnet build` (JIT). Both sides are published the same way in compare mode. The console table and the `comment.md` heading and main tables are labelled `(NativeAOT)`, and `result.json` records `buildMode`. Keep `-OutDir` short. See [JIT vs NativeAOT](#jit-vs-nativeaot). |
 | `-PinAffinity` | off | Pin each run to one CPU core (can hurt on small runners). |
 | `-RustRepo` | _(unset)_ | Path to a [`microsoft/windows-rs`](https://github.com/microsoft/windows-rs) checkout. Builds + runs its `reactor_perf` harness to add a **live** Rust column (best-effort). |
 | `-DefenderExclude` | off | Add a temporary Defender exclusion on the output tree (removed afterward). CI-only; opt-in locally. |
@@ -197,11 +200,11 @@ table, the `comment.md` heading, its main and cross-framework tables and footnot
 heading and are not labelled separately.
 
 - NativeAOT comes from each harness csproj's own `<PublishAot>true</PublishAot>`
-  (all five StressPerf harnesses set it). The script never passes
+  (all six StressPerf harnesses set it). The script never passes
   `-p:PublishAot=true`: a global property flows into the `netstandard2.0` analyzer
   projects and fails with `NETSDK1207`.
 - The published exe runs from `<OutDir>/aot/<plat>/<main|head>/<short name>`, where the
-  short name is `ro`, `direct`, `keyed`, `flex` or `datagrid`. Deep exe paths break the
+  short name is `ro`, `direct`, `keyed`, `flex`, `datagrid` or `light`. Deep exe paths break the
   Windows App SDK bootstrap, so pass a short `-OutDir` (for example `C:\perfout`) when
   your checkout path is long.
 - `-Aot -SkipBuild` reuses a publish only when it came from the same tree and platform
@@ -242,7 +245,7 @@ pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -Aot -RustRepo ../windows-rs -Ou
    mode with the shard's `-Legs` (plus `-Aot` for a NativeAOT shard) and uploads
    its output folder, `result.json` included, as the `perf-<shard>` artifact. The
    bench jobs get a read-only `GITHUB_TOKEN`. The PR code they run can still write
-   that job's artifact and, on the Rust shard, the Rust build cache, so review a
+   that job's artifact and, on the Rust shards (`aot-stocks`, `aot-light`), the Rust build cache, so review a
    fork PR before commenting `/perf` on it.
 5. A final **`comment`** job runs `Merge-PerfResults.ps1` over every shard's
    `result.json` (read as data, with its strings sanitized) and posts — or
@@ -261,6 +264,7 @@ pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -Aot -RustRepo ../windows-rs -Ou
 | `jit-micro` | JIT | reconciler micro-suite |
 | `aot-stocks` | NativeAOT | headline StocksGrid + allocation, skip-floor, cross-framework (WinUI3 + Rust) |
 | `aot-keyed` / `aot-flex` / `aot-datagrid` | NativeAOT | one workload each |
+| `aot-light` | NativeAOT | light-UI cross-framework (`StressPerf.LightUi` main + PR, Rust `tasks`/`contexts`) |
 
 The pairing rule is what makes this safe: a Δ only ever compares `main` and PR
 runs that were interleaved **on one runner**. Shards run on different machines,
@@ -388,6 +392,20 @@ from different runners. Within a section, the tables plus footnotes are:
   build the same tree and do the same work per tick (see
   [SPEC.md, Grid Layout](../SPEC.md#grid-layout)). Pass a checkout prepared the same
   way to `-RustRepo` when you compare locally.
+- **Light UI cross-framework** (in `/perf`, NativeAOT section only, `aot-light` shard; a local run without `-Aot` labels the C# column as a JIT build) — the Rust port's two
+  light workloads (`test_reactor_perf --workload tasks` and `--workload contexts`) against
+  [`StressPerf.LightUi`](../StressPerf.LightUi/README.md), their C# Reactor port, from `main` and the
+  PR. StocksGrid is dominated by WinUI's own layout and text rendering, so it barely shows
+  framework overhead; these keep the UI small and time each scripted action **from dispatch to
+  the end of the target component's commit**. One table per workload, one row per action:
+  median (p95) commit ms for Rust, Reactor `main` and Reactor (this PR), plus a paired
+  `main`-vs-PR Δ with a 95% CI. A collapsed table under each gives allocated bytes per action
+  (Rust's allocator calls too; .NET has no allocation-call counter). Each exe runs
+  `-LightWarmup` + `-LightReps` rounds interleaved on the shard's runner, alternating whether `main` or
+  the PR goes first (an identical-code A/A run with `main` always first showed a 4-10% bias). With
+  22 cells per comment, a cell is flagged only when its 95% CI clears &plusmn;5%, so chance noise stays
+  unflagged. A `main` without the
+  harness (before it merges) reads n/a with a note. Omitted when the PR harness produces no report.
 
 ## Variance: trust the delta, not the absolutes
 
