@@ -156,6 +156,13 @@ and report missing native guard symbols.
 | `REACTOR_PERSIST_001` | Warning | 2-arg UsePersisted defaults to Application scope; specify scope | `UsePersistedScopeAnalyzer.cs` |
 | `REACTOR_DESC_001` | Warning | ControlRegistry.Register* lambda should be static (trim hygiene) | `StaticRegisterLambdaAnalyzer.cs` |
 | `REACTOR_STATE_001` | Warning | INotifyPropertyChanged on a Component is invisible to the render loop | `ComponentInpcAnalyzer.cs` |
+| `REACTOR_STATE_002` | Warning | Component mutates an object it received through `Props` (a mutator call, member or indexer assignment, followed through single-value locals and `foreach` variables; observable and Reactor-owned objects are skipped) | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_003` | Warning | A handler mutates a shared object in place and then calls an unrelated setter: a static another component reads during render, or a `UseContext` value. Reported at compilation end, once every render-time reader is known | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_004` | Info | Render reads a static that other code assigns or mutates in place outside render and static constructors (values passed straight to a `Use*` hook and `Context<T>` tokens are skipped). Reported at compilation end | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_005` | Warning | Component field read during render and written in a handler, an effect, or a method group passed to a Reactor API | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_006` | Info | Propless component's `ShouldUpdate()` always returns `true` | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_007` | Warning | Local written by a handler and read during render (a fresh collection mutated in place counts as a write) | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_008` | Warning | Parameterless `ShouldUpdate()` override on a `Component<TProps>`, which the reconciler never calls | `RenderPurityAnalyzer.cs` |
 | `REACTOR_THREAD_002` | Warning | Blocking a Task (.Result/.Wait) in Render/effect | `BlockingTaskAnalyzer.cs` |
 | `REACTOR_OPT_001` | Info | Selection sentinel literal force-asserts instead of Optional<T>.Unset | `OptionalSentinelAnalyzer.cs` |
 | `REACTOR_CMD_001` | Info | Raw-init Command + own click callback both set (callback wins; command never runs) | `RawCommandCallbackAnalyzer.cs` |
@@ -199,6 +206,24 @@ and report missing native guard symbols.
 (variable hook counts across early returns, async boundaries inside `UseEffect`);
 they now ship — `_002` flags a hook after a single-guard early return, `_003`
 flags an `async`-void `UseEffect` body (spec 060 §4.1).
+
+`RenderPurityAnalyzer` (`REACTOR_STATE_002` to `_008`, issue #1924) finds code
+that relies on a setter re-rendering more than its own component: code that
+changes data it doesn't own, or reads shared mutable data during render.
+Today a setter also re-renders the component's ancestors, which hides some of
+these bugs; once issue #1921 makes a setter re-render only its own component,
+that code stops refreshing. The analyzer works on
+`IOperation` and decides when each read or write runs: during render (a
+`Render` override or a `RenderContext => Element` render function, seen
+through lambdas that return an `Element` and through `WithAnimation` and
+`Animate`), in a handler (a lambda that returns `void`, a task or an `Action`
+and is passed straight to a Reactor API, or one subscribed to an event with
+`+=`), or in an ordinary method. Any other lambda in between makes the timing
+unknown, and the rules stay quiet. `_003` needs a setter that runs after the
+write on the same path and, for a static, a reader in another type whose
+member path overlaps the write. `_003` and `_004` need the whole compilation
+(who reads a static during render, and who changes it), so they report at
+compilation end and show in the IDE only with full-solution analysis.
 
 `REACTOR_MOD_003` checks `ModifierInfo.ControlGate` for common modifier writes.
 When a `ThemeRef` overload has a separate receiver list,
