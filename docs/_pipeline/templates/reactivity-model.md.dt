@@ -80,6 +80,12 @@ A few details matter for understanding the model:
   components' state changes; they re-render when their own slots
   change, when their parent re-renders, or when a context value they
   consume changes — and not otherwise.
+- **Only the owner renders.** A setter renders the component that owns
+  the slot, not its parent or the root. The render pass still starts
+  at the root, but every component above the one that changed skips its
+  own `Render()` and walks down the output it already has, so its
+  effects don't run either. A parent that needs to see a child's change
+  should hold that state itself, or read it from a context.
 - **Equality short-circuits.** If you set `count` to its current value,
   no rerender. This is why hook-driven re-renders compose cleanly:
   passing the same slot value through three parent renders does not

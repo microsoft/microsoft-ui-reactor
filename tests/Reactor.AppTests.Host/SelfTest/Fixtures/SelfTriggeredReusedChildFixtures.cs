@@ -34,6 +34,7 @@ internal static partial class SelfTriggeredReusedChildFixtures
         public int Renders;
         public Action<int>? SetCount;
         public Action? OnRender;
+        public Action? OnClick;
     }
 
     private sealed record CounterProps(string Name, Probe Probe);
@@ -49,7 +50,7 @@ internal static partial class SelfTriggeredReusedChildFixtures
             Props.Probe.OnRender?.Invoke();
             return VStack(
                 TextBlock($"{Props.Name}:{count}"),
-                Button($"{Props.Name}+", () => setCount(count + 1)));
+                Button($"{Props.Name}+", () => { setCount(count + 1); Props.Probe.OnClick?.Invoke(); }));
         }
     }
 
@@ -199,7 +200,9 @@ internal static partial class SelfTriggeredReusedChildFixtures
 
     /// <summary>
     /// Keyed suffix arm: the head's key changes on every render, so the prefix loop stops at
-    /// index 0 and the reused keyed child at the end is reached by the suffix loop.
+    /// index 0 and the reused keyed child at the end is reached by the suffix loop. A child's
+    /// click renders only the child (#1921), so the click also bumps the root's own state to
+    /// make the root render and re-key the head in the same pass.
     /// </summary>
     internal sealed class KeyedSuffix(Harness h) : SelfTestFixtureBase(h)
     {
@@ -210,9 +213,14 @@ internal static partial class SelfTriggeredReusedChildFixtures
             int pass = 0;
 
             var host = H.CreateHost();
-            host.Mount(ctx => VStack(
-                TextBlock("keySuf-head").WithKey($"keySuf-head-{++pass}"),
-                stable));
+            host.Mount(ctx =>
+            {
+                var (bumps, setBumps) = ctx.UseState(0);
+                probe.OnClick = () => setBumps(bumps + 1);
+                return VStack(
+                    TextBlock("keySuf-head").WithKey($"keySuf-head-{++pass}"),
+                    stable);
+            });
             await Harness.Render();
 
             await ClickTwiceAndCheck(H, "SelfTrigReuse_KeySuf", "keySuf", probe);

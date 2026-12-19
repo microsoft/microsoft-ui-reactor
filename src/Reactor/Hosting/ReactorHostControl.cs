@@ -1065,8 +1065,8 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
             // being built stays pending for the render it queues instead of being taken by this
             // pass, whose render may already have read the old resources.
             _reconciler.BeginRootPass();
-            bool reuseRoot = _reconciler.TryReuseRootForResize(!hotReloadRender && !_showingErrorContent && !_releaseReplacedTreeOnNullRender
-                && _currentTree is not null && _currentControl is not null);
+            bool reuseRoot = _reconciler.BeginRootPassRequests(!hotReloadRender && !_showingErrorContent && !_releaseReplacedTreeOnNullRender
+                && _currentTree is not null && _currentControl is not null, _currentControl);
 
             _phaseSw.Restart();
 
@@ -1217,7 +1217,8 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
                     _currentControl,
                     _requestRenderAction ??= RequestRender
                 );
-                if (reuseRoot) _reconciler.FinishScopedResize();
+                // A component the pass missed gets the full render its request used to make.
+                if (_reconciler.FinishRootPassRequests()) RequestRender();
             }
             finally
             {
