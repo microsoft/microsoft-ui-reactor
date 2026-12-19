@@ -1488,6 +1488,7 @@ try {
     }
     $section = (Format-PerfLightUiSection -LightUi $light) -join "`n"
     Assert-Match $section '### Light UI cross-framework' 'Format-PerfLightUiSection: heading'
+    Assert-True ($section.Contains('&Delta; paired mean (95% CI)') -and $section.Contains('can differ from the change between the two median cells')) 'Format-PerfLightUiSection: the latency Δ is labelled as a paired mean, not a difference of the medians shown'
     Assert-True $section.Contains('#### Task viewer (`--workload tasks --count 1000 --cycles 20`)') 'Format-PerfLightUiSection: task table names its workload args'
     Assert-Match $section '| Select ↓ | 0.65 ms <sub>p95 0.88</sub> | n/a | 0.65 ms <sub>p95 0.88</sub> | — | — |' 'Format-PerfLightUiSection: Rust, missing main and PR cells; no Δ without main'
     Assert-Match $section '26.9 KB <sub>144 allocs</sub>' 'Format-PerfLightUiSection: Rust bytes carry its allocator calls'

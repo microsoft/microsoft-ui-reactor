@@ -1465,7 +1465,7 @@ function Format-PerfLightUiSection {
     $reps = Get-PerfProp $LightUi 'reps'; $warmup = Get-PerfProp $LightUi 'warmup'
     $lines.Add('### Light UI cross-framework (commit latency per action)')
     $lines.Add('')
-    $lines.Add("StocksGrid is dominated by WinUI's own layout and text rendering, so framework overhead barely moves renders/sec there. These two workloads from the Rust port (``test_reactor_perf --workload tasks|contexts``) keep the UI small and time each scripted action **from dispatch to the end of the target component's commit** (Rust: its post-commit effect; Reactor: the end of the render pass in which its effect ran), excluding later layout and presentation. The C# side is ``StressPerf.LightUi`` ($buildLabel), a port of the same tree and script. Each exe ran $reps times after $warmup warmup run(s), interleaved on this runner; cells are the median across runs of each run's median (and p95) commit time. &Delta; pairs ``main`` and PR run by run, alternating which goes first; a cell is flagged only when its 95% CI clears &plusmn;$($script:LightUiMinEffectPct)%.")
+    $lines.Add("StocksGrid is dominated by WinUI's own layout and text rendering, so framework overhead barely moves renders/sec there. These two workloads from the Rust port (``test_reactor_perf --workload tasks|contexts``) keep the UI small and time each scripted action **from dispatch to the end of the target component's commit** (Rust: its post-commit effect; Reactor: the end of the render pass in which its effect ran), excluding later layout and presentation. The C# side is ``StressPerf.LightUi`` ($buildLabel), a port of the same tree and script. Each exe ran $reps times after $warmup warmup run(s), interleaved on this runner; cells are the median across runs of each run's median (and p95) commit time. &Delta; is the mean of the run-by-run changes between ``main`` and PR (alternating which goes first), so it can differ from the change between the two median cells; a cell is flagged only when its 95% CI clears &plusmn;$($script:LightUiMinEffectPct)%.")
     $lines.Add('')
     foreach ($gone in @($workloads.Keys | Where-Object { $present -notcontains $_ })) {
         $lines.Add('> [!WARNING]')
@@ -1497,7 +1497,7 @@ function Format-PerfLightUiSection {
             $lines.Add("> Some runs failed, so these columns rest on fewer runs than planned: $($short -join ', '). See the run log.")
             $lines.Add('')
         }
-        $lines.Add("| Action | Rust ``windows-reactor`` | Reactor ``main`` | Reactor (this PR) | &Delta; median (95% CI) | Status |")
+        $lines.Add("| Action | Rust ``windows-reactor`` | Reactor ``main`` | Reactor (this PR) | &Delta; paired mean (95% CI) | Status |")
         $lines.Add('|---|--:|--:|--:|--:|:--|')
         $alloc = [System.Collections.Generic.List[string]]::new()
         foreach ($a in @(Get-PerfProp $pr 'Actions')) {
