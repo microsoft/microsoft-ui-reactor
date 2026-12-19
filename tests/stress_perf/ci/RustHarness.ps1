@@ -364,12 +364,27 @@ function ConvertTo-RustSafeLog {
 $script:RustRefBotName = 'github-actions[bot]'
 $script:RustRefBotEmail = '41898282+github-actions[bot]@users.noreply.github.com'
 
+function Get-RustRefBranchEmails {
+    <# Author and committer emails of every commit in a GitHub compare response. A
+       maintainer who amends the bot's commit keeps the bot as author but becomes its
+       committer, so both must count. #>
+    param($Compare)
+    @(@(Get-RustProp $Compare 'commits') | Where-Object { $_ } | ForEach-Object {
+            $c = Get-RustProp $_ 'commit'
+            Get-RustProp (Get-RustProp $c 'author') 'email'
+            Get-RustProp (Get-RustProp $c 'committer') 'email'
+        } | Where-Object { $_ })
+}
+
 function Get-RustRefPublishAction {
     <#
     .SYNOPSIS
         What the publish job does with the bot branch.
     .OUTPUTS
         'landed'    the default branch already pins -NewRef; push nothing.
+        'stale'     the default branch's pin moved since detect read -DetectedOldRef, so
+                    the bump (and its change summary) is out of date; push nothing, the
+                    next run re-detects.
         'hands-off' the bot branch's PR is open and has commits by someone else
                     (realignment work for the bump); never force-push over them.
         'refresh'   keep the branch head (and any /perf result on it) and refresh the PR
@@ -378,6 +393,12 @@ function Get-RustRefPublishAction {
         'push'      (re)create the bot branch with one commit and force-push it. Commits by
                     others are only dropped once their PR is merged or closed; GitHub keeps
                     them under refs/pull/<n>/head.
+    .PARAMETER DetectedOldRef
+        The pin the detect job compared against (changes.oldRef).
+    .PARAMETER AuthorEmails
+        Author and committer emails of the bot branch's commits that aren't on the default
+        branch. A maintainer who amends the bot's commit keeps its author but becomes its
+        committer, so both count.
     .PARAMETER PriorPrState
         State of the newest same-repo PR from the bot branch: OPEN, CLOSED, MERGED, or
         empty when there is none.
@@ -385,6 +406,7 @@ function Get-RustRefPublishAction {
     param(
         [Parameter(Mandatory)][string]$DefaultRef,
         [Parameter(Mandatory)][string]$NewRef,
+        [string]$DetectedOldRef,
         [bool]$BranchExists,
         [string]$BranchRef,
         [int]$BehindBy,
@@ -392,6 +414,7 @@ function Get-RustRefPublishAction {
         [string]$PriorPrState
     )
     if ($DefaultRef -eq $NewRef) { return 'landed' }
+    if ($DetectedOldRef -and $DefaultRef -ne $DetectedOldRef) { return 'stale' }
     if (-not $BranchExists) { return 'push' }
     $foreign = @($AuthorEmails | Where-Object { $_ -ne $script:RustRefBotEmail }).Count -gt 0
     if ($foreign -and $PriorPrState -eq 'OPEN') {

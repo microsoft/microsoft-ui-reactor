@@ -173,7 +173,12 @@ Assert-True ($huge.Length -lt 65536) '[body] an oversized diff still fits a GitH
 # ── Get-RustRefPublishAction ────────────────────────────────────────────────────
 $bot = $script:RustRefBotEmail
 Assert-Equal 'landed'    (Get-RustRefPublishAction -DefaultRef $shaB -NewRef $shaB -BranchExists $true -BranchRef $shaB) '[publish] default branch already pins it -> landed'
-Assert-Equal 'push'      (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaB -BranchExists $false) '[publish] no bot branch -> push'
+Assert-Equal 'push'      (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaB -DetectedOldRef $shaA -BranchExists $false) '[publish] no bot branch -> push'
+Assert-Equal 'stale'     (Get-RustRefPublishAction -DefaultRef ('d' * 40) -NewRef $shaB -DetectedOldRef $shaA -BranchExists $false) '[publish] default pin moved after detect -> stale, never a rollback'
+$amended = "{`"behind_by`":0,`"commits`":[{`"commit`":{`"author`":{`"email`":`"$bot`"},`"committer`":{`"email`":`"dev@example.com`"}}}]}" | ConvertFrom-Json
+$amendedEmails = Get-RustRefBranchEmails -Compare $amended
+Assert-True ($amendedEmails -contains 'dev@example.com') '[publish] a maintainer who amended the bot commit is seen as its committer'
+Assert-Equal 'hands-off' (Get-RustRefPublishAction -DefaultRef $shaA -NewRef ('c' * 40) -BranchExists $true -BranchRef $shaB -AuthorEmails $amendedEmails -PriorPrState 'OPEN') '[publish] a maintainer-amended bot commit on an open PR -> hands-off'
 $shaC = 'c' * 40
 $human = @($bot, 'dev@example.com')
 Assert-Equal 'hands-off' (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaC -BranchExists $true -BranchRef $shaB -AuthorEmails $human -PriorPrState 'OPEN') '[publish] maintainer commits on an open bump PR -> hands-off'

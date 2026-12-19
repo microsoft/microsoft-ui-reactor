@@ -85,7 +85,7 @@ $branchRef = $null; $behindBy = 0; $emails = @()
 if ($branchExists) {
     $cmp = gh api "repos/$Repo/compare/$DefaultBranch...$branchSha" | ConvertFrom-Json
     $behindBy = [int]$cmp.behind_by
-    $emails = @($cmp.commits | ForEach-Object { $_.commit.author.email })
+    $emails = Get-RustRefBranchEmails -Compare $cmp
     git fetch -q --no-tags --depth 1 origin "refs/heads/$Branch"
     try { $branchRef = Get-PerfRustRef -Text ((git show "FETCH_HEAD:$refFile") -join "`n") }
     catch { Write-Host "The bot branch's rust-ref.txt doesn't parse ($($_.Exception.Message))." }
@@ -97,12 +97,19 @@ $prJson = gh pr list --repo $Repo --head $Branch --base $DefaultBranch --state a
 $prior = if ($prJson -and $prJson.Trim() -ne 'null') { $prJson | ConvertFrom-Json } else { $null }
 $priorState = if ($prior) { [string]$prior.state } else { '' }
 
-$action = Get-RustRefPublishAction -DefaultRef $defaultRef -NewRef $NewRef -BranchExists $branchExists -BranchRef $branchRef -BehindBy $behindBy -AuthorEmails $emails -PriorPrState $priorState
+$action = Get-RustRefPublishAction -DefaultRef $defaultRef -NewRef $NewRef -DetectedOldRef $changes.oldRef -BranchExists $branchExists -BranchRef $branchRef -BehindBy $behindBy -AuthorEmails $emails -PriorPrState $priorState
 Write-Host "publish action: $action (branch head: $(if ($branchExists) { $branchSha } else { 'none' }), PR: $(if ($prior) { "#$($prior.number) $priorState" } else { 'none' }))"
 
 if ($action -eq 'landed') {
     Write-Host "$DefaultBranch already pins $NewRef. Nothing to publish."
     Close-TrackingIssue 'the Rust reference bump already landed.'
+    return
+}
+
+if ($action -eq 'stale') {
+    $msg = "$DefaultBranch now pins $defaultRef, not $($changes.oldRef) as when this run detected the bump, so publishing would roll it back. Skipped; the next run re-detects."
+    Write-Host "::warning::$msg"
+    Add-Summary @('## Perf Rust reference bump', '', $msg)
     return
 }
 
