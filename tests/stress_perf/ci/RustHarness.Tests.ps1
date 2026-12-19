@@ -116,15 +116,61 @@ Assert-True ($closing -notmatch '(?i)\b(fixes|closes)\b') '[md] closing keywords
 Assert-True ($closing -match 'microsoft/microsoft-ui-reactor#1914') '[md] an already-qualified ref keeps its text'
 Assert-Equal '\[x\](https://e.test) &lt;img src=x>' (ConvertTo-RustSafeMarkdown '[x](https://e.test) <img src=x>') '[md] links and HTML are neutralized'
 
+# ── Get-RustSetupVersionsFromText / Get-NuGetDependencyVersion ──────────────────
+$lib = "const RUNTIME_PKG: &str = `"Microsoft.WindowsAppSDK.Runtime`";`nconst RUNTIME_VER: &str = `"2.6.4`";`nconst WEBVIEW2_PKG: &str = `"Microsoft.Web.WebView2`";`nconst WEBVIEW2_VER: &str = `"1.0.4078.44`";`n"
+$sv = Get-RustSetupVersionsFromText -Text $lib
+Assert-Equal '2.6.4' $sv.Runtime '[setup] RUNTIME_VER is read from reactor-setup lib.rs'
+Assert-Equal '1.0.4078.44' $sv.WebView2 '[setup] WEBVIEW2_VER is read from reactor-setup lib.rs'
+$sv = Get-RustSetupVersionsFromText -Text "pub(crate) const RUNTIME_VER: &'static str = `"2.7.0-preview1`";`r`n"
+Assert-Equal '2.7.0-preview1' $sv.Runtime '[setup] a pub(crate) &''static str const with a prerelease version is read'
+$sv = Get-RustSetupVersionsFromText -Text "const WEBVIEW2_VER: &str = `"1.0.4078.44`";`n"
+Assert-True ($null -eq $sv.Runtime -and $sv.WebView2 -eq '1.0.4078.44') '[setup] a missing RUNTIME_VER reads as $null, the other const still reads'
+$sv = Get-RustSetupVersionsFromText -Text "// const RUNTIME_VER: &str = `"2.9.0`";`nconst RUNTIME_VER: &str = `"2.6.4`";`n"
+Assert-Equal '2.6.4' $sv.Runtime '[setup] a commented-out const is ignored'
+$sv = Get-RustSetupVersionsFromText -Text "const RUNTIME_VER: &str = `"2.6.4; rm -rf`";`n"
+Assert-True ($null -eq $sv.Runtime) '[setup] a value that is not a version is rejected'
+Assert-True ($null -eq (Get-RustSetupVersionsFromText -Text '').Runtime) '[setup] empty text -> $null'
+
+function New-NuGetEntry([string]$Deps) {
+    "<?xml version=`"1.0`" encoding=`"utf-8`"?><entry xmlns=`"http://www.w3.org/2005/Atom`" xmlns:d=`"http://schemas.microsoft.com/ado/2007/08/dataservices`" xmlns:m=`"http://schemas.microsoft.com/ado/2007/08/dataservices/metadata`"><m:properties><d:Id>Microsoft.WindowsAppSDK</d:Id><d:Dependencies>$Deps</d:Dependencies><d:Description>Microsoft.WindowsAppSDK.WinUI:9.9.9</d:Description></m:properties></entry>"
+}
+$deps264 = 'Microsoft.WindowsAppSDK.Base:[2.6.4]|Microsoft.WindowsAppSDK.Foundation:2.6.4|Microsoft.WindowsAppSDK.WinUIEx:7.7.7|Microsoft.WindowsAppSDK.WinUI:2.6.4|Microsoft.WindowsAppSDK.Runtime:[2.6.4]'
+Assert-Equal '2.6.4' (Get-NuGetDependencyVersion -Xml (New-NuGetEntry $deps264)) '[nuget] WinUI dependency read from the OData entry'
+Assert-Equal '2.2.1' (Get-NuGetDependencyVersion -Xml (New-NuGetEntry 'Microsoft.WindowsAppSDK.Base:2.0.4|Microsoft.WindowsAppSDK.WinUI:2.2.1:net8.0|Microsoft.WindowsAppSDK.Runtime:[2.2.0]')) '[nuget] WinUI versioned apart from the metapackage (2.2.0 -> 2.2.1), with a framework suffix'
+Assert-Equal '2.6.5' (Get-NuGetDependencyVersion -Xml (New-NuGetEntry 'Microsoft.WindowsAppSDK.WinUI:[2.6.5]')) '[nuget] an exact range [v] yields v'
+Assert-Equal '2.6.5' (Get-NuGetDependencyVersion -Xml (New-NuGetEntry 'Microsoft.WindowsAppSDK.WinUI:[2.6.5, )')) '[nuget] an open range yields its lower bound'
+Assert-True ($null -eq (Get-NuGetDependencyVersion -Xml (New-NuGetEntry 'Microsoft.WindowsAppSDK.WinUI:(, 3.0)'))) '[nuget] a range with no lower bound -> $null'
+Assert-True ($null -eq (Get-NuGetDependencyVersion -Xml (New-NuGetEntry 'Microsoft.WindowsAppSDK.Base:[2.6.4]|Microsoft.WindowsAppSDK.Runtime:[2.6.4]'))) '[nuget] no WinUI dependency -> $null (never another package''s version)'
+Assert-True ($null -eq (Get-NuGetDependencyVersion -Xml (New-NuGetEntry ''))) '[nuget] empty Dependencies -> $null'
+Assert-True ($null -eq (Get-NuGetDependencyVersion -Xml '<html>Not found</html>')) '[nuget] a non-entry response -> $null'
+Assert-Equal '2.6.4' (Get-NuGetDependencyVersion -Xml (New-NuGetEntry $deps264) -DependencyId 'Microsoft.WindowsAppSDK.Runtime') '[nuget] any dependency id can be read'
+
+# Resolve-RustWindowsAppSdkVersions, with the nuget.org lookup stubbed (network-free).
+$realWinUI = ${function:Get-WinAppSdkWinUIVersion}
+try {
+    ${function:Get-WinAppSdkWinUIVersion} = { param([string]$Version) if ($Version -eq '2.2.0') { '2.2.1' } else { $null } }
+    $rv = Resolve-RustWindowsAppSdkVersions -LibText "const RUNTIME_VER: &str = `"2.2.0`";"
+    Assert-True ($rv.WindowsAppSDK -eq '2.2.0' -and $rv.WinUI -eq '2.2.1' -and $rv.WinUIFromNuGet) '[resolve] WinUI comes from the metapackage''s NuGet dependency'
+    $rv = Resolve-RustWindowsAppSdkVersions -LibText $lib
+    Assert-True ($rv.WindowsAppSDK -eq '2.6.4' -and $rv.WinUI -eq '2.6.4' -and -not $rv.WinUIFromNuGet -and $rv.WebView2 -eq '1.0.4078.44') '[resolve] unreadable NuGet -> WinUI falls back to the Windows App SDK version'
+    Assert-Throws { Resolve-RustWindowsAppSdkVersions -LibText 'const OTHER: &str = "1.0";' } '[resolve] lib.rs without RUNTIME_VER throws (the plan job then leaves the repo default)'
+    Assert-Throws { Resolve-RustWindowsAppSdkVersions } '[resolve] neither -Ref nor -LibText throws'
+    Assert-Throws { Get-RustSetupLibText -Ref 'master' } '[resolve] a non-SHA ref is rejected before any request'
+} finally {
+    ${function:Get-WinAppSdkWinUIVersion} = $realWinUI
+}
+
 # ── Format-RustRefBumpBody ──────────────────────────────────────────────────────
 function New-Changes {
-    param([string]$Diff = "diff --git a/x b/x`n+fn f() {}", [bool]$MainRsChanged = $true, [string]$GridBefore = '70x70', [bool]$Truncated = $false)
-    ([ordered]@{
+    param([string]$Diff = "diff --git a/x b/x`n+fn f() {}", [bool]$MainRsChanged = $true, [string]$GridBefore = '70x70', [bool]$Truncated = $false, $WindowsAppSdk = $null)
+    $c = [ordered]@{
         oldRef = $shaA; newRef = $shaB; isAncestor = $true; totalCommits = 655; reactorCommits = 260
         perfCommits = @([ordered]@{ sha = $shaB; subject = 'Simplify Reactor view context ownership (#5456)' })
         diffStat = ' src/main.rs | 2 +-'; diff = $Diff; diffTruncated = $Truncated; mainRsChanged = $MainRsChanged
         patch = [ordered]@{ mainRsFound = $true; bootstrapNeutralized = $false; gridBefore = $GridBefore; gridMatched = $true }
-    } | ConvertTo-Json -Depth 5 | ConvertFrom-Json)
+    }
+    if ($null -ne $WindowsAppSdk) { $c['windowsAppSdk'] = $WindowsAppSdk }
+    ($c | ConvertTo-Json -Depth 5 | ConvertFrom-Json)
 }
 $okSmoke = '{"ok":true,"stage":"done","missing":[],"percent":50,"duration":5,"metrics":{"TotalRenders":17,"DurationSeconds":5.1,"RendersPerSec":3.3333,"AvgReconcileMs":13.8,"AvgDiffMs":13.3,"AvgMemoryMB":191.8}}' | ConvertFrom-Json
 $body = Format-RustRefBumpBody -Changes (New-Changes) -Smoke $okSmoke -Branch 'bot/perf-rust-ref' -RunUrl 'https://example.test/run/1'
@@ -155,6 +201,20 @@ Assert-True ($body -match 'treat it as a signal, not proof') '[body] says the sm
 
 $body = Format-RustRefBumpBody -Changes (New-Changes) -Smoke $null -Branch 'b'
 Assert-True ($body -match '⚠️ The smoke run did not report a result') '[body] a missing smoke result is called out'
+Assert-True ($body -notmatch 'Windows App SDK') '[body] a changes object without windowsAppSdk says nothing about it'
+
+# The Windows App SDK the new pin deploys: /perf builds the C# harnesses on it.
+$body = Format-RustRefBumpBody -Changes (New-Changes -WindowsAppSdk ([ordered]@{ old = '2.2.0'; new = '2.6.4' })) -Smoke $okSmoke -Branch 'bot/perf-rust-ref'
+Assert-True ($body -match '\| Windows App SDK \| 2\.2\.0 → \*\*2\.6\.4\*\*') '[body] a changed Windows App SDK shows old -> new'
+Assert-True ($body -match '(?m)^- \[ \] The new pin deploys Windows App SDK 2\.6\.4\. `/perf` builds every C# harness on that version automatically') '[body] a changed Windows App SDK adds the /perf build checklist line'
+Assert-True ($body -match 'restored and built all of them on it') '[body] the checklist line asks to confirm the harnesses build on it'
+$body = Format-RustRefBumpBody -Changes (New-Changes -WindowsAppSdk ([ordered]@{ old = '2.6.4'; new = '2.6.4' })) -Smoke $okSmoke -Branch 'b'
+Assert-True ($body -match '\| Windows App SDK \| 2\.6\.4 \(unchanged\) \|') '[body] an unchanged Windows App SDK is stated'
+Assert-True ($body -notmatch 'The new pin deploys Windows App SDK') '[body] an unchanged Windows App SDK adds no checklist line'
+$body = Format-RustRefBumpBody -Changes (New-Changes -WindowsAppSdk ([ordered]@{ old = '2.6.4'; new = $null })) -Smoke $okSmoke -Branch 'b'
+Assert-True ($body -match '⚠️ unknown: `RUNTIME_VER` not found') '[body] an unreadable new RUNTIME_VER is flagged'
+$body = Format-RustRefBumpBody -Changes (New-Changes -WindowsAppSdk ([ordered]@{ old = '2.6.4'; new = "2.7.0 |`nFixes #1" })) -Smoke $okSmoke -Branch 'b'
+Assert-True ($body -notmatch 'Fixes #1' -and $body -match '⚠️ unknown') '[body] a forged (non-version) RUNTIME_VER is not rendered'
 
 $body = Format-RustRefBumpBody -Changes (New-Changes -Diff '' -MainRsChanged $false) -Smoke $okSmoke -Branch 'b'
 Assert-True ($body -match 'No changes under `crates/tests/libs/reactor_perf`') '[body] an unchanged port says no realignment is needed'

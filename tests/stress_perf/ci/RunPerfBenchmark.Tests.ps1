@@ -56,21 +56,26 @@ function Write-Log { param($Message, $Color) $global:LogLines.Add([string]$Messa
 # Stub `dotnet`: record the .csproj content the build actually saw + the full argv, honor a forced exit code.
 function dotnet { $global:SAW = Get-Content $args[1] -Raw; $global:SAWDOTNET = @($args); $global:LASTEXITCODE = $global:ForceExit }
 
+. (Join-Path $PSScriptRoot 'RustHarness.ps1')
 Invoke-Expression (Get-Func 'Test-AotHarness')
 Invoke-Expression (Get-Func 'Get-HarnessRid')
 Invoke-Expression (Get-Func 'Get-HarnessPublishDir')
 Invoke-Expression (Get-Func 'Get-HarnessMissingHint')
 Invoke-Expression (Get-Func 'Get-HarnessLabel')
 Invoke-Expression (Get-Func 'Resolve-HarnessExe')
+Invoke-Expression (Get-Func 'Get-HarnessWinAppSdkArgs')
 Invoke-Expression (Get-Func 'Build-Harness')
+Invoke-Expression (Get-Func 'Get-StagedFileMismatch')
 Invoke-Expression (Get-Func 'Stage-RustRuntime')
 Invoke-Expression (Get-Func 'Get-RustSetupVersions')
+Invoke-Expression (Get-Func 'Get-CentralWinAppSdkVersions')
 
 # ===========================================================================
 #  Build-Harness — compare-mode .csproj overlay / restore
 # ===========================================================================
 # Script-scope inputs Build-Harness reads.
 $Platform = 'x64'; $SelfContained = $true; $Aot = $false
+$WindowsAppSDKVersion = ''; $WinUIVersion = ''
 $OutDir = Join-Path ([IO.Path]::GetTempPath()) 'perfci-bh-out'
 $null = New-Item -ItemType Directory -Force $OutDir | Out-Null
 
@@ -294,6 +299,80 @@ Assert-True ($src -cmatch 'BuildMode = \$BuildMode')                       '[aot
 Assert-True (([regex]::Matches($src, 'buildMode = \$BuildMode')).Count -ge 2) '[aot] result.json records buildMode in both modes'
 
 # ===========================================================================
+#  Windows App SDK override (-WindowsAppSDKVersion / -WinUIVersion)
+# ===========================================================================
+# Both set -> both -p overrides on every build and publish, both sides; empty -> none, so
+# the tree's Directory.Build.props default applies.
+$global:ForceExit = 0
+New-Tree $prTree 'PRORIG'; New-Tree $baseTree 'TRUSTED'
+$wasdkArgs = { @($global:SAWDOTNET | Where-Object { $_ -match '^-p:WindowsAppSDK(WinUI)?Version=' }) }
+$BaselineRoot = ''
+Build-Harness -TreeRoot $prTree -AppMeta $meta
+Assert-True (@(& $wasdkArgs).Count -eq 0) '[wasdk] no override -> no -p:WindowsAppSDK* (repo default)'
+$WindowsAppSDKVersion = '2.6.4'; $WinUIVersion = '2.6.5'
+try {
+    $BaselineRoot = $baseTree
+    foreach ($side in $baseTree, $prTree) {
+        foreach ($aotOn in $false, $true) {
+            $Aot = $aotOn
+            Build-Harness -TreeRoot $side -AppMeta $aotMeta
+            $tag = "$(if ($side -eq $baseTree) { 'main' } else { 'PR' }) $(if ($aotOn) { 'publish' } else { 'build' })"
+            Assert-True ($global:SAWDOTNET[0] -eq $(if ($aotOn) { 'publish' } else { 'build' })) "[wasdk] $tag ran"
+            Assert-True ($global:SAWDOTNET -contains '-p:WindowsAppSDKVersion=2.6.4') "[wasdk] $tag passes -p:WindowsAppSDKVersion"
+            Assert-True ($global:SAWDOTNET -contains '-p:WindowsAppSDKWinUIVersion=2.6.5') "[wasdk] $tag passes -p:WindowsAppSDKWinUIVersion"
+            Assert-True (@(& $wasdkArgs).Count -eq 2) "[wasdk] $tag passes each override once"
+        }
+    }
+    $Aot = $false
+    Build-Harness -TreeRoot $prTree -AppMeta $meta
+    Assert-True (@(& $wasdkArgs).Count -eq 2) '[wasdk] a non-AOT bench (micro / row-memo) gets the overrides too'
+    $buildLog = Join-Path $OutDir ("build-RO-{0}.log" -f [IO.Path]::GetFileName($prTree))
+    Assert-True ((Get-Content -LiteralPath $buildLog -Raw) -match '-p:WindowsAppSDKVersion=2\.6\.4') '[wasdk] the build log records the command line with the override'
+    $WinUIVersion = ''
+    Build-Harness -TreeRoot $prTree -AppMeta $meta
+    Assert-True ((@(& $wasdkArgs) -join ' ') -eq '-p:WindowsAppSDKVersion=2.6.4') '[wasdk] only the set version is overridden'
+} finally {
+    $WindowsAppSDKVersion = ''; $WinUIVersion = ''; $Aot = $false; $BaselineRoot = ''
+}
+foreach ($pn in 'WindowsAppSDKVersion', 'WinUIVersion') {
+    $pp = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq $pn } | Select-Object -First 1
+    Assert-True ($null -ne $pp -and $pp.DefaultValue.Extent.Text -eq "''") "[wasdk] -$pn is declared, empty by default"
+}
+# Never write the product floor: the override is a build property only.
+Assert-True ($src -notmatch 'Set-Content[^\r\n]*Directory\.Build\.props') '[wasdk] Directory.Build.props is never edited'
+Assert-True ($src -match '\(\$RustRepo, ''crates'', ''libs'', ''reactor-setup'', ''src'', ''lib\.rs''\)[\s\S]{0,300}Resolve-RustWindowsAppSdkVersions -LibText') '[wasdk] a -RustRepo checkout supplies the version locally'
+
+# The /perf shards pass the plan job's resolved versions to every Run-PerfBenchmark.ps1 call.
+$wfText = Get-Content -LiteralPath ([IO.Path]::Combine($PSScriptRoot, '..', '..', '..', '.github', 'workflows', 'perf-compare.yml')) -Raw
+Assert-True ($wfText -match 'Resolve-RustWindowsAppSdkVersions -Ref') '[wasdk] plan job resolves the versions from the Rust pin'
+Assert-True ($wfText -match 'windows_app_sdk: \$\{\{ steps\.wasdk\.outputs\.windows_app_sdk \}\}' -and $wfText -match 'winui: \$\{\{ steps\.wasdk\.outputs\.winui \}\}') '[wasdk] plan job exposes both as job outputs'
+$benchCalls = [regex]::Matches($wfText, '\./tests/stress_perf/ci/Run-PerfBenchmark\.ps1(?<args>(?:[^\r\n]*`\r?\n)*[^\r\n]*)')
+Assert-True ($benchCalls.Count -ge 1) '[wasdk] found the shard Run-PerfBenchmark.ps1 call'
+foreach ($c in $benchCalls) {
+    Assert-True ($c.Groups['args'].Value -match '-WindowsAppSDKVersion "\$env:WINDOWS_APP_SDK"' -and $c.Groups['args'].Value -match '-WinUIVersion "\$env:WINUI_VERSION"') '[wasdk] every shard call passes -WindowsAppSDKVersion and -WinUIVersion'
+}
+Assert-True ($wfText -match 'WINDOWS_APP_SDK: \$\{\{ needs\.plan\.outputs\.windows_app_sdk \}\}' -and $wfText -match 'WINUI_VERSION: \$\{\{ needs\.plan\.outputs\.winui \}\}') '[wasdk] the shard env reads the plan job outputs'
+
+# Get-CentralWinAppSdkVersions: the unconditional central values, never a conditional override.
+$propsTree = Join-Path ([IO.Path]::GetTempPath()) 'perfci-central-props'
+$null = New-Item -ItemType Directory -Force $propsTree | Out-Null
+Set-Content -LiteralPath (Join-Path $propsTree 'Directory.Build.props') -Value @'
+<Project>
+  <PropertyGroup Condition="'$(X)' == 'y'"><WindowsAppSDKVersion>9.9.9</WindowsAppSDKVersion></PropertyGroup>
+  <PropertyGroup>
+    <WindowsAppSDKVersion>2.2.0</WindowsAppSDKVersion>
+    <WindowsAppSDKWinUIVersion Condition="'$(Y)' == 'z'">8.8.8</WindowsAppSDKWinUIVersion>
+    <WindowsAppSDKWinUIVersion>2.2.1</WindowsAppSDKWinUIVersion>
+  </PropertyGroup>
+</Project>
+'@
+$central = Get-CentralWinAppSdkVersions -TreeRoot $propsTree
+Assert-True ($central.WindowsAppSDK -eq '2.2.0' -and $central.WinUI -eq '2.2.1') '[wasdk] central versions skip conditional definitions'
+Remove-Item $propsTree -Recurse -Force
+$central = Get-CentralWinAppSdkVersions -TreeRoot ([IO.Path]::Combine($PSScriptRoot, '..', '..', '..'))
+Assert-True ($central.WindowsAppSDK -match '^\d+\.\d+' -and $central.WinUI -match '^\d+\.\d+') '[wasdk] the repo''s own Directory.Build.props yields both central versions'
+
+# ===========================================================================
 #  Stage-RustRuntime — completion-marker idempotency gate (network-free)
 # ===========================================================================
 # Early-return requires BOTH the completion marker AND the core DLLs present next to the
@@ -395,6 +474,38 @@ Assert-True (@($global:LogLines | Where-Object { $_ -match 'already staged' }).C
 Assert-True (-not (Test-Path $marker4)) `
     '[stage] WebView2 Core DLL missing -> stale marker dropped before restage'
 Remove-Item $exeDir4 -Recurse -Force -ErrorAction SilentlyContinue
+
+# (5) Get-StagedFileMismatch gates the completion marker on the payload actually landing:
+# every source file must sit next to the exe with the same bytes. A stale same-name DLL from
+# another version (same or different length) left behind by a failed copy must not pass.
+$payload = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-payload'
+$exeDir5 = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-exedir5'
+foreach ($d in $payload, $exeDir5) { if (Test-Path $d) { Remove-Item $d -Recurse -Force }; $null = New-Item -ItemType Directory -Force $d | Out-Null }
+Set-Content -LiteralPath (Join-Path $payload 'a.dll') -Value 'NEW-A' -NoNewline
+Set-Content -LiteralPath (Join-Path $payload 'b.dll') -Value 'NEW-B' -NoNewline
+Set-Content -LiteralPath (Join-Path $payload 'c.pri') -Value 'NEW-C' -NoNewline
+Set-Content -LiteralPath (Join-Path $payload 'd.dll') -Value 'NEW-D' -NoNewline
+Set-Content -LiteralPath (Join-Path $exeDir5 'a.dll') -Value 'NEW-A' -NoNewline   # copied this run
+Set-Content -LiteralPath (Join-Path $exeDir5 'b.dll') -Value 'OLD-B' -NoNewline   # stale, same length
+Set-Content -LiteralPath (Join-Path $exeDir5 'c.pri') -Value 'OLD-C-LONGER' -NoNewline   # stale, other length
+$srcSet = @(Get-ChildItem -LiteralPath $payload -File)
+$mismatch = @(Get-StagedFileMismatch -SourceFiles $srcSet -DestDir $exeDir5)
+Assert-True ($mismatch -contains 'b.dll') '[stage] stale same-name file with the same length -> mismatch (hash)'
+Assert-True ($mismatch -contains 'c.pri') '[stage] stale same-name file with another length -> mismatch'
+Assert-True ($mismatch -contains 'd.dll') '[stage] payload file absent next to the exe -> mismatch'
+Assert-True (-not ($mismatch -contains 'a.dll')) '[stage] identical copy -> no mismatch'
+foreach ($f in $srcSet) { Copy-Item -LiteralPath $f.FullName -Destination $exeDir5 -Force }
+Assert-True (@(Get-StagedFileMismatch -SourceFiles $srcSet -DestDir $exeDir5).Count -eq 0) '[stage] full fresh copy -> no mismatch'
+Assert-True (@(Get-StagedFileMismatch -SourceFiles @() -DestDir $exeDir5).Count -eq 0) '[stage] empty payload -> nothing to report'
+Remove-Item $payload, $exeDir5 -Recurse -Force -ErrorAction SilentlyContinue
+
+# The marker gate uses it, a failed copy is recorded (never swallowed), and the incomplete
+# log names the files.
+$stageSrc = Get-Func 'Stage-RustRuntime'
+Assert-True ($stageSrc -match 'catch \{ \$copyFailed \+= \$f\.Name \}') '[stage] a failed runtime copy is recorded'
+Assert-True ($stageSrc -notmatch 'Copy-Item[^\r\n]*\$staged\+\+ \} catch \{\}') '[stage] no runtime copy failure is swallowed'
+Assert-True ($stageSrc -match '\$notCopied = @\(@\(\$copyFailed\) \+ @\(Get-StagedFileMismatch -SourceFiles \$srcFiles -DestDir \$ExeDir\)') '[stage] the marker gate requires this run''s copies to match the payload'
+Assert-True ($stageSrc -match 'copy failed: \$\(\$copyFailed -join') '[stage] the incomplete log lists the failed copies'
 
 # ===========================================================================
 #  Invoke-MicroRun — output-integrity discard paths (timeout / non-zero exit)

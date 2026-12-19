@@ -160,7 +160,10 @@ Shared library consumed by all three apps:
 WinUI variants (`Direct`, `Bound`, `DirectX`, `Reactor`,
 `ReactorOptimized`, `ReactorGrid`, `VirtualList.Reactor`) target
 `net10.0-windows10.0.22621.0` and pick up the repo-wide
-`WindowsAppSDKVersion` from `Directory.Build.props`. The WPF variant
+`WindowsAppSDKVersion` from `Directory.Build.props`. `/perf` overrides it
+(`-p:WindowsAppSDKVersion` / `-p:WindowsAppSDKWinUIVersion`) with the version
+the pinned Rust port deploys, so the cross-framework table compares one
+runtime (see `ci/README.md`). The WPF variant
 targets `net10.0-windows`; `PresentTracer` is plain `net10.0`. The
 shared scaffold (`StressPerf.Shared`) is `net10.0-windows`.
 
