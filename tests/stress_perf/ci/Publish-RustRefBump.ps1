@@ -88,8 +88,9 @@ if ($branchExists) {
     $cmp = gh api "repos/$Repo/compare/$DefaultBranch...$branchSha" | ConvertFrom-Json
     $behindBy = [int]$cmp.behind_by
     $emails = Get-RustRefBranchEmails -Compare $cmp
-    git fetch -q --no-tags --depth 1 origin "refs/heads/$Branch"
-    try { $branchRef = Get-PerfRustRef -Text ((git show "FETCH_HEAD:$refFile") -join "`n") }
+    # The inspected commit, not the branch name: a push in between must not change what we read.
+    git fetch -q --no-tags --depth 1 origin $branchSha
+    try { $branchRef = Get-PerfRustRef -Text ((git show "${branchSha}:$refFile") -join "`n") }
     catch { Write-Host "The bot branch's rust-ref.txt doesn't parse ($($_.Exception.Message))." }
 }
 
@@ -148,6 +149,15 @@ if ($action -eq 'push') {
     $lease = if ($branchExists) { $branchSha } else { '' }
     git push "--force-with-lease=refs/heads/${Branch}:$lease" origin "HEAD:refs/heads/$Branch"
 } else {
+    # No push, so no lease protects this path. If someone pushed after the inspection above,
+    # $emails no longer describes the head, so don't overwrite the PR's body or draft state.
+    $nowSha = ((git ls-remote origin "refs/heads/$Branch") -join "`n" -split '\s+')[0]
+    if ($nowSha -cne $branchSha) {
+        $msg = "$Branch moved from $branchSha to $(if ($nowSha) { $nowSha } else { 'nothing' }) during this run, so the PR was left alone. The next run re-inspects it."
+        Write-Host "::warning::$msg"
+        Add-Summary @('## Perf Rust reference bump', '', $msg)
+        exit 0
+    }
     Write-Host "$Branch already proposes $NewRef on top of $DefaultBranch. Keeping its head."
 }
 
