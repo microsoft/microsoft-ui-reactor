@@ -21,7 +21,7 @@ Namespace: `Microsoft.UI.Reactor.Core.V1Protocol.Descriptor`.
 
 ## Remarks
 
-Spec 048 §7 — **unsealed** so the built-in catalog can expose a thin, `new()`-constructible registration subclass per descriptor (e.g. `TextBlockDescriptorHandler(): DescriptorHandler<…>(TextBlockDescriptor.Descriptor)`). That subclass is what the `Reg` shim instantiates via its `static () => new THandler()` lambda, so the descriptor path registers through the exact same zero-closure mechanism as a hand-coded handler. The base interpreter has no virtual members the subclass overrides; unsealing carries no dispatch cost (calls already route through the [`IElementHandler<TElement, TControl>`](IElementHandler.md) interface via the adapter).
+Spec 048 §7 — **unsealed** so the built-in catalog can expose a thin, `new()`-constructible registration subclass per descriptor (e.g. `TextBlockDescriptorHandler() : DescriptorHandler<…>(TextBlockDescriptor.Descriptor)`). That subclass is what the `Reg` shim instantiates via its `static () => new THandler()` lambda, so the descriptor path registers through the exact same zero-closure mechanism as a hand-coded handler. The base interpreter has no virtual members the subclass overrides; unsealing carries no dispatch cost (calls already route through the [`IElementHandler<TElement, TControl>`](IElementHandler.md) interface via the adapter).
 
 ## Constructors
 

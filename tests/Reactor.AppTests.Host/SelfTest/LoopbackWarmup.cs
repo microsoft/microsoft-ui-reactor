@@ -15,8 +15,8 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest;
 /// process starts has taken up to 53 s, synchronously on the UI thread inside
 /// <see cref="LoopbackHttpListener.ProbeFreePort"/> and <see cref="HttpListener.Start"/>,
 /// and its first request more. NativeAOT on the same runner image never took over 262 ms.
-/// The cost is paid once per process: when the preview-server fixture had already paid it,
-/// the devtools fixture after it took ~150 ms. So the warm-up runs that path here, where
+/// The cost is paid once per process: when one network fixture had already paid it, the
+/// next one took ~150 ms. So the warm-up runs that path here, where
 /// nothing is timing it, and whichever fixture comes first no longer inherits the stall.</para>
 /// <para>It doesn't fail the run. A warm-up that fails at the network level
 /// (<see cref="IsNetworkFailure"/>) or outlives <see cref="Bound"/> is reported and the run
@@ -105,8 +105,8 @@ internal static class LoopbackWarmup
 
     private static async Task WarmAsync(Steps steps)
     {
-        // The calls the devtools MCP server and the preview capture server make, including
-        // the HTTP.sys timeouts both set on the listener before it starts.
+        // The calls the preview capture server makes, including the HTTP.sys timeouts it
+        // sets on the listener before it starts.
         var port = LoopbackHttpListener.ProbeFreePort();
         steps.Mark("probe port");
         RandomNumberGenerator.Fill(new byte[32]);
@@ -135,8 +135,8 @@ internal static class LoopbackWarmup
     }
 
     /// <summary>
-    /// The servers' <c>ConfigureTimeouts</c> (DevtoolsMcpServer.cs, PreviewCaptureServer.cs),
-    /// which are private: the same <see cref="HttpListener.TimeoutManager"/> values.
+    /// The preview capture server's <c>ConfigureTimeouts</c> (PreviewCaptureServer.cs), which
+    /// is private: the same <see cref="HttpListener.TimeoutManager"/> values.
     /// </summary>
     private static void ConfigureTimeouts(HttpListener listener)
     {
