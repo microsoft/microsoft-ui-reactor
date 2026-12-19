@@ -632,16 +632,16 @@ function Get-CentralWinAppSdkVersions {
 
 function Get-PerfToolchainContext {
     <# Footer facts for comment.md / result.json context: the .NET SDK and target framework
-       the PR tree builds with, the effective Windows App SDK + WinUI (override, else the PR
-       tree's central values), and, when -RustRepo is set, rustc, the windows-rs short SHA and
-       the Windows App SDK its reactor-setup deploys. Absent facts are left out. #>
+       that builds the harnesses (queried from the directory Build-Harness invokes dotnet from,
+       so its global.json selection matches), the target framework, the effective Windows App
+       SDK + WinUI (override, else the PR tree's central values), and, when -RustRepo is set,
+       rustc, the windows-rs short SHA and the Windows App SDK actually staged next to the Rust
+       exe (from Stage-RustRuntime's verified completion marker; unknown without one). Absent
+       facts are left out. #>
     param([string]$TreeRoot, [string]$RustRoot)
     $ctx = @{}
-    try {
-        Push-Location -LiteralPath $TreeRoot
-        try { $v = (& dotnet --version 2>$null | Select-Object -First 1); if ($LASTEXITCODE -eq 0 -and $v) { $ctx.DotNetSdk = ([string]$v).Trim() } }
-        finally { Pop-Location }
-    } catch { }
+    # Same working directory as Build-Harness's `& dotnet @buildArgs` (no Push-Location).
+    try { $v = (& dotnet --version 2>$null | Select-Object -First 1); if ($LASTEXITCODE -eq 0 -and $v) { $ctx.DotNetSdk = ([string]$v).Trim() } } catch { }
     $csproj = Join-Path $TreeRoot $AppRegistry.ReactorOptimized.ProjectRel
     if (Test-Path -LiteralPath $csproj) {
         $m = [regex]::Match((Get-Content -LiteralPath $csproj -Raw), '<TargetFramework>\s*([^<\s]+)\s*</TargetFramework>')
@@ -659,14 +659,28 @@ function Get-PerfToolchainContext {
             finally { Pop-Location }
         } catch { }
         try { $sha = (& git -C $RustRoot rev-parse --short=7 HEAD 2>$null | Select-Object -First 1); if ($LASTEXITCODE -eq 0 -and $sha) { $ctx.RustRef = ([string]$sha).Trim() } } catch { }
-        $lib = [IO.Path]::Combine($RustRoot, 'crates', 'libs', 'reactor-setup', 'src', 'lib.rs')
-        if (Test-Path -LiteralPath $lib) {
-            $rt = (Get-RustSetupVersionsFromText -Text (Get-Content -LiteralPath $lib -Raw)).Runtime
-            if ($rt) { $ctx.RustWindowsAppSDK = $rt }
+        # The runtime actually staged (it can differ from what reactor-setup declares when
+        # the pinned download failed and a newer cached one was used), never the declared one.
+        $rustExe = Resolve-RustExe -RepoRoot $RustRoot
+        if ($rustExe) {
+            $staged = Get-StagedRustRuntimeVersion -ExeDir (Split-Path $rustExe)
+            if ($staged) { $ctx.RustWindowsAppSDK = $staged }
         }
     }
     $global:LASTEXITCODE = 0
     return $ctx
+}
+
+function Get-StagedRustRuntimeVersion {
+    <# The WinAppSDK runtime version recorded in Stage-RustRuntime's completion marker
+       ("runtime=<v>;webview2=<w>") next to the Rust exe, or $null when there is no verified
+       stage to read. #>
+    param([string]$ExeDir)
+    $marker = Join-Path $ExeDir '.perfci-runtime-staged'
+    if (-not (Test-Path -LiteralPath $marker)) { return $null }
+    $m = [regex]::Match((Get-Content -LiteralPath $marker -Raw), '(?:^|;)runtime=(?<v>[0-9][0-9A-Za-z.-]*)(?:;|$)')
+    if ($m.Success) { return $m.Groups['v'].Value }
+    return $null
 }
 
 function Get-StagedFileMismatch {
