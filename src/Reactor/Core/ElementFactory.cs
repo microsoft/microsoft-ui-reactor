@@ -36,7 +36,7 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
     // fallback so it cannot pin mount-time provider values for the list's lifetime.
     private ContextCapture? _hostCapture;
     private ContextCapture? _ownCapture;
-    // Reconciler.ContextStamp at the last RefreshRealizedItems that reconciled the rows.
+    // Reconciler.ContextStamp at the last RefreshRealizedItems that reached every realized row.
     private (long Provider, long Theme) _refreshStamp;
 
     ContextCapture? IContextCapturingFactory.ContextCapture
@@ -386,15 +386,19 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
         // (Theme.NotifyResourcesChanged) is a one-shot pass with no later settle to catch up,
         // so it reconciles the realized rows even mid-scroll.
         if (!_reconciler.ResourceRefreshActive && ShouldSkipRefresh?.Invoke() == true)
+        {
+            // Issue #1920: skip checks only look for stale consumers below a provider that
+            // changed in the current pass. If one changed since the rows were last refreshed,
+            // keep the rows pending so later passes can't skip this host before a refresh
+            // reaches them.
+            if (_refreshStamp != _reconciler.ContextStamp && RowCapture is { } deferred)
+                _reconciler.SetPendingRowRefresh(deferred, true);
             return;
+        }
 
         using var realizationTheme = _reconciler.EnterRealizationTheme(repeater);
-        // Issue #1920: skip checks only look for stale consumers below a provider that changed
-        // in the current pass. A refresh skipped above (mid-scroll) misses that pass, so the
-        // retry rechecks the realized rows if a provider or theme changed since the last one.
         var stamp = _reconciler.ContextStamp;
-        using var recheck = _reconciler.EnterContextRecheck(_refreshStamp != stamp);
-        _refreshStamp = stamp;
+        bool reachedEveryRow = true;
         // Snapshot the keys we currently believe are realized; each key's
         // control comes from _controlByKey on the keyed path, and from the
         // repeater's TryGetElement on the legacy int-index path.
@@ -443,6 +447,9 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
                 // whatever state value the user landed on at the moment
                 // of the transient null. Skip this iteration but keep
                 // the entry so the next refresh pass can pick it back up.
+                // (A keyed row with no control isn't realized; it is rebuilt through
+                // GetElement, which replays the host's snapshot.)
+                if (_listState is null) reachedEveryRow = false;
                 continue;
             }
 
@@ -547,7 +554,20 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
             if (child is FrameworkElement realizedElement)
                 Reconciler.GetOrCreateReactorState(realizedElement).RealizationTheme = realizationTheme.Theme;
         }
+
+        if (reachedEveryRow)
+        {
+            _refreshStamp = stamp;
+            if (RowCapture is { PendingRowRefreshOwner: not null } refreshed)
+                _reconciler.SetPendingRowRefresh(refreshed, false);
+        }
+        else if (stamp != _refreshStamp && RowCapture is { } missed)
+            _reconciler.SetPendingRowRefresh(missed, true);
     }
+
+    // The capture the pending-row-refresh bookkeeping is keyed by. Only a host capture: it is
+    // cleared when the host is detached, which drops the pending entry with it.
+    private ContextCapture? RowCapture => _hostCapture;
 
     // ── Deferred row re-realization (issue #919) ─────────────────────
     //

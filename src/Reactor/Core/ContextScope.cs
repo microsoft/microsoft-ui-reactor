@@ -255,7 +255,15 @@ internal sealed class ContextCapture
     {
         Entries = [];
         Generation = long.MinValue;
+        // A host leaving Reactor's ownership can't refresh its rows any more.
+        PendingRowRefreshOwner?.SetPendingRowRefresh(this, false);
     }
+
+    /// <summary>
+    /// The reconciler holding this host's rows as pending a refresh after a provider change
+    /// (see <c>Reconciler.SetPendingRowRefresh</c>), or null.
+    /// </summary>
+    internal Reconciler? PendingRowRefreshOwner { get; set; }
 
     /// <param name="scope">The live stack at an ancestor of (or at) the host.</param>
     internal bool IsStale(ContextScope scope)

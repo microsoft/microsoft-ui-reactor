@@ -531,8 +531,9 @@ internal static class Issue811ContextConsumerSkipFixtures
 
     /// <summary>
     /// A provider changes while a lazy list defers refreshing its realized rows (as the data
-    /// grid does mid-scroll). The next refresh, in a pass where no provider changed, must still
-    /// recheck the rows that missed the change.
+    /// grid does mid-scroll). The list element is reference-stable, so later passes would skip
+    /// it outright; the next pass, in which no provider changed, must still reach the rows that
+    /// missed the change.
     /// </summary>
     internal sealed class Issue1920_DeferredRowRefresh_SeesProviderChange(Harness h)
         : SelfTestFixtureBase(h)
@@ -542,6 +543,7 @@ internal static class Issue811ContextConsumerSkipFixtures
             var probe = new Probe();
             var stableRow = Border(Component<CountConsumer, CountProps>(new CountProps(probe, "lazyrow"))).WithKey("r");
             var items = new[] { "r" };
+            var stableList = LazyVStack(items, static s => s, (_, _) => stableRow).Height(200);
             var host = H.CreateHost();
             Action? bump = null, tick = null;
             host.Mount(ctx =>
@@ -550,10 +552,7 @@ internal static class Issue811ContextConsumerSkipFixtures
                 var (t, setT) = ctx.UseState(0);
                 bump = () => setN(n + 1);
                 tick = () => setT(t + 1);
-                return VStack(
-                        TextBlock($"lazy-tick:{t}"),
-                        LazyVStack(items, static s => s, (_, _) => stableRow).Height(200))
-                    .Provide(CountCtx, n);
+                return VStack(TextBlock($"lazy-tick:{t}"), stableList).Provide(CountCtx, n);
             });
             await Harness.Render();
             H.Check("Issue1920_Deferred_Mount", await Harness.WaitFor(() => H.FindText("lazyrow:1") is not null));

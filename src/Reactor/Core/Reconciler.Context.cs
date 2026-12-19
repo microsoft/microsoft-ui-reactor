@@ -59,19 +59,38 @@ public sealed partial class Reconciler
     /// provider (or a RequestedTheme) on the current path changed in this pass: the pass
     /// starts at the root, a provider whose values changed can't be skipped (ShallowEquals
     /// compares ContextValues), and its Update enters a provider change for its subtree.
-    /// That holds only for subtrees the pass that changed the provider reached. A subtree
-    /// held outside the traversal (a cached navigation page, rows whose refresh was
-    /// deferred) records <see cref="ContextStamp"/> and comes back through
-    /// <see cref="EnterContextRecheck"/>. Two more cases keep the checks on: a replayed host
-    /// snapshot (a reused row may have been built under an older snapshot), and values a
-    /// handler pushes through <c>MountContext.PushContext</c>, which bypass change tracking.
+    /// That holds only for subtrees the pass that changed the provider reached. A cached
+    /// navigation page records <see cref="ContextStamp"/> and comes back through
+    /// <see cref="EnterContextRecheck"/>; a virtualized host whose row refresh missed the change
+    /// stays in the pending-row-refresh set until a refresh reaches its rows. Two more cases
+    /// keep the checks on: a replayed host snapshot (a reused row may have been built under an
+    /// older snapshot), and values a handler pushes through <c>MountContext.PushContext</c>,
+    /// which bypass change tracking.
     /// </remarks>
     internal bool MayHaveChangedContext
         => _providerChangeDepth > 0 || _themeChangeDepth > 0 || _contextScope.IsReplayingValues
-            || _untrackedPushDepth > 0;
+            || _untrackedPushDepth > 0 || _pendingRowRefreshes is { Count: > 0 };
 
     // Handler-pushed values currently on the stack (PushContextDisposable).
     private int _untrackedPushDepth;
+
+    // Virtualized hosts (by capture) whose realized rows missed a provider or theme change:
+    // the row refresh was deferred (ElementFactory.ShouldSkipRefresh, the data grid
+    // mid-scroll) or couldn't reach every row. While any is pending, skip checks stay on, so
+    // an ancestor (or the host itself, when its element is reference-stable) declines its skip
+    // on the walk that finds the stale rows, and the host's next refresh reaches them.
+    private HashSet<ContextCapture>? _pendingRowRefreshes;
+
+    internal void SetPendingRowRefresh(ContextCapture capture, bool pending)
+    {
+        if (pending)
+        {
+            (_pendingRowRefreshes ??= new()).Add(capture);
+            capture.PendingRowRefreshOwner = this;
+        }
+        else if (_pendingRowRefreshes?.Remove(capture) == true)
+            capture.PendingRowRefreshOwner = null;
+    }
 
     /// <summary>
     /// Advances whenever a provider or a RequestedTheme changes anywhere. A subtree the
