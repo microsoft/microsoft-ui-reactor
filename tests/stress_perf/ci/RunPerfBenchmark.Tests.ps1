@@ -64,6 +64,7 @@ Invoke-Expression (Get-Func 'Get-HarnessLabel')
 Invoke-Expression (Get-Func 'Resolve-HarnessExe')
 Invoke-Expression (Get-Func 'Build-Harness')
 Invoke-Expression (Get-Func 'Stage-RustRuntime')
+Invoke-Expression (Get-Func 'Get-RustSetupVersions')
 
 # ===========================================================================
 #  Build-Harness — compare-mode .csproj overlay / restore
@@ -303,14 +304,39 @@ Assert-True (([regex]::Matches($src, 'buildMode = \$BuildMode')).Count -ge 2) '[
 $exeDir = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-exedir'
 if (Test-Path $exeDir) { Remove-Item $exeDir -Recurse -Force }
 $null = New-Item -ItemType Directory -Force $exeDir | Out-Null
-Set-Content -LiteralPath (Join-Path $exeDir '.perfci-runtime-staged') -Value 'x' -NoNewline
+Set-Content -LiteralPath (Join-Path $exeDir '.perfci-runtime-staged') -Value 'runtime=2.6.4;webview2=1.0.4078.44' -NoNewline
 foreach ($f in 'microsoft.ui.xaml.dll', 'Microsoft.WindowsAppRuntime.dll', 'Microsoft.Web.WebView2.Core.dll') {
     Set-Content -LiteralPath (Join-Path $exeDir $f) -Value 'x' -NoNewline
 }
 $global:LogLines.Clear()
-Stage-RustRuntime -ExeDir $exeDir -Platform 'x64'
+Stage-RustRuntime -ExeDir $exeDir -Platform 'x64' -RuntimeVersion '2.6.4' -WebView2Version '1.0.4078.44'
 Assert-True (@($global:LogLines | Where-Object { $_ -match 'already staged' }).Count -ge 1) `
     '[stage] marker + core DLLs present -> idempotent early-return (no download)'
+
+# (1b) the same complete stage, but recorded for other versions (an earlier pin), must be
+# restaged at the requested versions, never trusted. Force the tar probe to miss so it bails
+# network-free right after the gate.
+$savedSysRoot = $env:SystemRoot
+$env:SystemRoot = [IO.Path]::GetTempPath()
+$global:LogLines.Clear()
+try { Stage-RustRuntime -ExeDir $exeDir -Platform 'x64' -RuntimeVersion '2.7.0' -WebView2Version '1.0.4078.44' } finally { $env:SystemRoot = $savedSysRoot }
+Assert-True (@($global:LogLines | Where-Object { $_ -match 'already staged' }).Count -eq 0) `
+    '[stage] marker for other versions -> does NOT early-return (no runtime downgrade/upgrade mix)'
+Assert-True (-not (Test-Path (Join-Path $exeDir '.perfci-runtime-staged'))) `
+    '[stage] marker for other versions -> dropped before restage'
+
+# Get-RustSetupVersions: the versions come from the pinned checkout's reactor-setup source.
+$setupRepo = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-setup'
+$setupSrc = [IO.Path]::Combine($setupRepo, 'crates', 'libs', 'reactor-setup', 'src')
+$null = New-Item -ItemType Directory -Force $setupSrc | Out-Null
+Set-Content -LiteralPath (Join-Path $setupSrc 'lib.rs') -Value "const RUNTIME_PKG: &str = `"Microsoft.WindowsAppSDK.Runtime`";`nconst RUNTIME_VER: &str = `"2.6.4`";`nconst WEBVIEW2_VER: &str = `"1.0.4078.44`";"
+$sv = Get-RustSetupVersions -RepoRoot $setupRepo
+Assert-True ($sv.Runtime -eq '2.6.4' -and $sv.WebView2 -eq '1.0.4078.44') '[setup] versions read from reactor-setup lib.rs'
+Remove-Item $setupRepo -Recurse -Force
+$sv = Get-RustSetupVersions -RepoRoot $setupRepo
+Assert-True ($sv.Runtime -eq '2.2.0' -and $sv.WebView2 -eq '1.0.4022.49') '[setup] missing lib.rs -> older-pin fallback versions'
+Assert-True ($src -match 'Get-RustSetupVersions -RepoRoot \$RustRepo' -and $src -match '-RuntimeVersion \$setup\.Runtime -WebView2Version \$setup\.WebView2') `
+    '[setup] Invoke-RustLeg stages the pinned checkout''s versions'
 
 # (2) a DLL subset present but NO marker must NOT early-return — a partial prior stage has
 # to be allowed to finish. Point SystemRoot at a dir with no System32\tar.exe so the
@@ -337,7 +363,7 @@ $exeDir3 = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-exedir3'
 if (Test-Path $exeDir3) { Remove-Item $exeDir3 -Recurse -Force }
 $null = New-Item -ItemType Directory -Force $exeDir3 | Out-Null
 $marker3 = Join-Path $exeDir3 '.perfci-runtime-staged'
-Set-Content -LiteralPath $marker3 -Value 'x' -NoNewline
+Set-Content -LiteralPath $marker3 -Value 'runtime=2.2.0;webview2=1.0.4022.49' -NoNewline
 $savedSysRoot = $env:SystemRoot
 $env:SystemRoot = [IO.Path]::GetTempPath()
 $global:LogLines.Clear()
@@ -356,7 +382,7 @@ $exeDir4 = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-exedir4'
 if (Test-Path $exeDir4) { Remove-Item $exeDir4 -Recurse -Force }
 $null = New-Item -ItemType Directory -Force $exeDir4 | Out-Null
 $marker4 = Join-Path $exeDir4 '.perfci-runtime-staged'
-Set-Content -LiteralPath $marker4 -Value 'x' -NoNewline
+Set-Content -LiteralPath $marker4 -Value 'runtime=2.2.0;webview2=1.0.4022.49' -NoNewline
 foreach ($f in 'microsoft.ui.xaml.dll', 'Microsoft.WindowsAppRuntime.dll') {
     Set-Content -LiteralPath (Join-Path $exeDir4 $f) -Value 'x' -NoNewline
 }
