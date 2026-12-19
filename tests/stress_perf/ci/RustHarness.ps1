@@ -496,7 +496,7 @@ function Format-RustRefBumpBody {
             $b.Add("- $(& $link $sha) $(ConvertTo-RustSafeMarkdown (Limit-RustText ([string](Get-RustProp $c 'subject')) 200))")
             $listed++
         }
-        $stat = Limit-RustText ([string](Get-RustProp $Changes 'diffStat')) 4000
+        $stat = ConvertTo-RustSafeLog (Limit-RustText ([string](Get-RustProp $Changes 'diffStat')) 4000)
         if ($stat) {
             $f = Get-MarkdownFence $stat
             $b.Add('')
@@ -530,9 +530,13 @@ function Format-RustRefBumpBody {
 }
 
 function ConvertTo-RustSafeLog {
-    <# Text for a code block: control characters other than tab/newline are dropped. #>
+    <# Text for a code block: control characters other than tab/newline are dropped, and
+       backtick runs longer than 9 are split with a zero-width space, so Get-MarkdownFence
+       never needs more than 10 backticks (an unbounded run would grow both fences past the
+       body budget and lose the PR and the fallback issue). #>
     param([AllowEmptyString()][string]$Text)
-    [regex]::Replace([string]$Text, '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]', '')
+    $t = [regex]::Replace([string]$Text, '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]', '')
+    [regex]::Replace($t, '`{9}(?=`)', ('`' * 9) + [char]0x200B)
 }
 
 # Author of the bump commits Publish-RustRefBump.ps1 pushes.
