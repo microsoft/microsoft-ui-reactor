@@ -542,7 +542,9 @@ function Get-RustSetupVersions {
        downgraded runtime. Falls back to the versions older pins deployed when the file or a
        constant is missing. #>
     param([string]$RepoRoot)
-    $versions = @{ Runtime = '2.2.0'; WebView2 = '1.0.4022.49' }
+    # Literal pin shape read by WinAppSDKReferenceGuardTests (never below the central floor).
+    $pkg = 'Microsoft.WindowsAppSDK.Runtime'; $ver = '2.2.0'
+    $versions = @{ Runtime = $ver; WebView2 = '1.0.4022.49' }
     $lib = if ($RepoRoot) { [IO.Path]::Combine($RepoRoot, 'crates', 'libs', 'reactor-setup', 'src', 'lib.rs') } else { $null }
     if ($lib -and (Test-Path -LiteralPath $lib)) {
         $src = Get-Content -LiteralPath $lib -Raw
