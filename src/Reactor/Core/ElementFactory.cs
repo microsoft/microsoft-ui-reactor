@@ -36,6 +36,8 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
     // fallback so it cannot pin mount-time provider values for the list's lifetime.
     private ContextCapture? _hostCapture;
     private ContextCapture? _ownCapture;
+    // Reconciler.ContextStamp at the last RefreshRealizedItems that reconciled the rows.
+    private (long Provider, long Theme) _refreshStamp;
 
     ContextCapture? IContextCapturingFactory.ContextCapture
     {
@@ -320,6 +322,7 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
         _requestRerender = requestRerender;
         _pool = pool;
         _ownCapture = reconciler.CaptureLiveContext();
+        _refreshStamp = reconciler.ContextStamp;
     }
 
     /// <summary>
@@ -386,6 +389,12 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
             return;
 
         using var realizationTheme = _reconciler.EnterRealizationTheme(repeater);
+        // Issue #1920: skip checks only look for stale consumers below a provider that changed
+        // in the current pass. A refresh skipped above (mid-scroll) misses that pass, so the
+        // retry rechecks the realized rows if a provider or theme changed since the last one.
+        var stamp = _reconciler.ContextStamp;
+        using var recheck = _reconciler.EnterContextRecheck(_refreshStamp != stamp);
+        _refreshStamp = stamp;
         // Snapshot the keys we currently believe are realized; each key's
         // control comes from _controlByKey on the keyed path, and from the
         // repeater's TryGetElement on the legacy int-index path.

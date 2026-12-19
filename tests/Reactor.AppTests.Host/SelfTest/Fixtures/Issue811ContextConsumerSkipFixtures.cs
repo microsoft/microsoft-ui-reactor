@@ -377,7 +377,7 @@ internal static class Issue811ContextConsumerSkipFixtures
             H.Check("Issue1920_Unchanged_ConsumersNotRerendered",
                 plainProbe.RenderCount == 1 && overrideProbe.RenderCount == 1,
                 $"plain={plainProbe.RenderCount} own={overrideProbe.RenderCount}");
-            H.Check("Issue1920_Unchanged_OverridingChildSkipped", overriding == plain,
+            H.Check("Issue1920_Unchanged_OverridingChildSkipped", plain > 0 && overriding == plain,
                 $"modified: plain={plain} overriding={overriding}");
             H.Check("Issue1920_Unchanged_OverrideStillApplied", H.FindText("own:-1") is not null);
         }
@@ -472,6 +472,109 @@ internal static class Issue811ContextConsumerSkipFixtures
 
             H.Check("Issue1920_Pushed_PassRan", H.FindText("pushed-n:2") is not null);
             H.Check("Issue1920_Pushed_ConsumerSeesNewValue", H.FindText("pushed:2") is not null && probe.RenderCount == 2,
+                $"renders={probe.RenderCount}");
+        }
+    }
+
+    /// <summary>
+    /// A provider above a caching NavigationHost changes while a page sits in the cache. The
+    /// restored page missed that pass, so it must be rechecked when it comes back rather than
+    /// keep the old value until the provider changes again.
+    /// </summary>
+    internal sealed class Issue1920_CachedNavigationPage_SeesProviderChangedWhileCached(Harness h)
+        : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var probe = new Probe();
+            var stablePage = Border(Component<CountConsumer, CountProps>(new CountProps(probe, "navpage")));
+            var nav = new Microsoft.UI.Reactor.Navigation.NavigationHandle<string>(
+                new Microsoft.UI.Reactor.Navigation.NavigationStack<string>("a"));
+            var host = H.CreateHost();
+            Action? bump = null, tick = null;
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(1);
+                var (t, setT) = ctx.UseState(0);
+                bump = () => setN(n + 1);
+                tick = () => setT(t + 1);
+                return VStack(
+                        TextBlock($"nav-tick:{t}"),
+                        NavigationHost(nav, route => route == "a" ? stablePage : TextBlock("page-b")) with
+                        {
+                            Transition = Microsoft.UI.Reactor.Navigation.NavigationTransition.None,
+                            CacheMode = Microsoft.UI.Reactor.Navigation.NavigationCacheMode.Enabled,
+                        })
+                    .Provide(CountCtx, n);
+            });
+            await Harness.Render();
+            H.Check("Issue1920_NavCache_Mount", H.FindText("navpage:1") is not null);
+
+            nav.Navigate("b");
+            H.Check("Issue1920_NavCache_Navigated", await Harness.WaitFor(() =>
+                H.FindText("page-b") is not null && H.FindText("navpage:1") is null));
+
+            bump!();
+            await Harness.Render();
+
+            nav.GoBack();
+            H.Check("Issue1920_NavCache_RestoredPageSeesNewValue",
+                await Harness.WaitFor(() => H.FindText("navpage:2") is not null),
+                $"renders={probe.RenderCount}");
+
+            tick!();
+            await Harness.Render();
+            H.Check("Issue1920_NavCache_StaysCurrent",
+                H.FindText("nav-tick:1") is not null && H.FindText("navpage:2") is not null);
+        }
+    }
+
+    /// <summary>
+    /// A provider changes while a lazy list defers refreshing its realized rows (as the data
+    /// grid does mid-scroll). The next refresh, in a pass where no provider changed, must still
+    /// recheck the rows that missed the change.
+    /// </summary>
+    internal sealed class Issue1920_DeferredRowRefresh_SeesProviderChange(Harness h)
+        : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var probe = new Probe();
+            var stableRow = Border(Component<CountConsumer, CountProps>(new CountProps(probe, "lazyrow"))).WithKey("r");
+            var items = new[] { "r" };
+            var host = H.CreateHost();
+            Action? bump = null, tick = null;
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(1);
+                var (t, setT) = ctx.UseState(0);
+                bump = () => setN(n + 1);
+                tick = () => setT(t + 1);
+                return VStack(
+                        TextBlock($"lazy-tick:{t}"),
+                        LazyVStack(items, static s => s, (_, _) => stableRow).Height(200))
+                    .Provide(CountCtx, n);
+            });
+            await Harness.Render();
+            H.Check("Issue1920_Deferred_Mount", await Harness.WaitFor(() => H.FindText("lazyrow:1") is not null));
+
+            var factory = H.FindControl<Microsoft.UI.Xaml.Controls.ItemsRepeater>(_ => true)?.ItemTemplate
+                as Microsoft.UI.Reactor.Core.ElementFactory<string>;
+            H.Check("Issue1920_Deferred_FactoryFound", factory is not null);
+            if (factory is null) return;
+
+            bool deferring = true;
+            factory.ShouldSkipRefresh = () => deferring;
+            bump!();
+            await Harness.Render();
+            H.Check("Issue1920_Deferred_RefreshWasSkipped", H.FindText("lazyrow:1") is not null,
+                "the provider-change pass reached the row anyway, so this fixture no longer tests a deferred refresh");
+
+            deferring = false;
+            tick!();
+            await Harness.Render();
+            H.Check("Issue1920_Deferred_RetryPassRan", H.FindText("lazy-tick:1") is not null);
+            H.Check("Issue1920_Deferred_RowSeesNewValue", H.FindText("lazyrow:2") is not null,
                 $"renders={probe.RenderCount}");
         }
     }

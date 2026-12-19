@@ -914,6 +914,8 @@ internal static class SelfTestFixtureRegistry
         ("Issue1920_UnchangedProvider_OverridingChildSkips", static harness => new Issue811ContextConsumerSkipFixtures.Issue1920_UnchangedProvider_OverridingChildSkips(harness)),
         ("Issue1920_ChangedProvider_OverridingChildSkips", static harness => new Issue811ContextConsumerSkipFixtures.Issue1920_ChangedProvider_OverridingChildSkips(harness)),
         ("Issue1920_HandlerPushedContext_ConsumerRerenders", static harness => new Issue811ContextConsumerSkipFixtures.Issue1920_HandlerPushedContext_ConsumerRerenders(harness)),
+        ("Issue1920_CachedNavigationPage_SeesProviderChangedWhileCached", static harness => new Issue811ContextConsumerSkipFixtures.Issue1920_CachedNavigationPage_SeesProviderChangedWhileCached(harness)),
+        ("Issue1920_DeferredRowRefresh_SeesProviderChange", static harness => new Issue811ContextConsumerSkipFixtures.Issue1920_DeferredRowRefresh_SeesProviderChange(harness)),
         ("VirtualizedCtx_LazyVStack_RowsSeeProvider", static harness => new VirtualizedRowContextFixtures.LazyVStack_RowsSeeProvider(harness)),
         ("VirtualizedCtx_LazyVStack_ProviderChangeWhileSkipped", static harness => new VirtualizedRowContextFixtures.LazyVStack_ProviderChangeWhileSkipped(harness)),
         ("VirtualizedCtx_LazyVStack_OnlyProviderRemovedWhileSkipped", static harness => new VirtualizedRowContextFixtures.LazyVStack_OnlyProviderRemovedWhileSkipped(harness)),
