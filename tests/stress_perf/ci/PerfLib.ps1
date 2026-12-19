@@ -235,6 +235,28 @@ function Read-HarnessMetrics {
     return $result
 }
 
+function Get-PerfRustSmokeMissing {
+    <#
+    .SYNOPSIS
+        Names of the report.txt fields the Rust column needs that a run did not produce,
+        empty when the run is usable. Used by `Run-PerfBenchmark.ps1 -RustSmoke`.
+    .DESCRIPTION
+        The Rust port has no --json mode, so its metrics must come from
+        StressPerf.Reactor.report.txt (Source 'report'). The cross-framework table shows
+        renders/sec (Total Renders / Duration, both > 0), Avg Reconcile, Avg Diff and
+        Avg Memory, so each must parse.
+    #>
+    param($Metrics)
+    $fields = 'TotalRenders', 'DurationSeconds', 'AvgReconcileMs', 'AvgDiffMs', 'AvgMemoryMB'
+    if ($null -eq $Metrics -or $Metrics.Source -ne 'report') { return @(@('report.txt') + $fields) }
+    $missing = [System.Collections.Generic.List[string]]::new()
+    foreach ($f in $fields) {
+        $v = $Metrics.$f
+        if ($null -eq $v -or (($f -eq 'TotalRenders' -or $f -eq 'DurationSeconds') -and $v -le 0)) { $missing.Add($f) }
+    }
+    return @($missing)
+}
+
 function Get-PerfMedian {
     param([Parameter(ValueFromPipeline)][AllowNull()][double[]]$Values)
     $v = @($Values | Where-Object { $null -ne $_ })

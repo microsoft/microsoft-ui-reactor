@@ -21,8 +21,8 @@ measuring FPS and memory under identical workloads.
   up/down direction flips
 
 `StressPerf.Direct`, `StressPerf.Reactor`, `StressPerf.ReactorOptimized` and the
-Rust port (`windows-rs` `reactor_perf` at the `RUST_REF` pinned in
-`.github/workflows/perf-compare.yml`) build this tree, so the `/perf`
+Rust port (`windows-rs` `reactor_perf` at the commit pinned in
+`tests/stress_perf/ci/rust-ref.txt`) build this tree, so the `/perf`
 cross-framework table compares equivalent work. The controls row differs a little:
 the Rust port shows three text labels, the C# harnesses keep their interactive
 Start/Stop button, percent slider and three status labels. CI forces the port's grid

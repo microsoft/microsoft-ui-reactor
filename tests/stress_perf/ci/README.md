@@ -174,6 +174,7 @@ git worktree remove ../main
 | `-Aot` | off | Publish the C# StressPerf harnesses (`ReactorOptimized`, `Direct`, `KeyedList`, `Flex`, `DataGrid`, `LightUi`) with **NativeAOT** (`dotnet publish -c Release -p:Platform=<plat> -r win-<arch> -p:PerfCiSelfContained=true -o <OutDir>/aot/<plat>/<main\|head>/<short name>`) and run the published exe, instead of `dotnet build` (JIT). Both sides are published the same way in compare mode. The console table and the `comment.md` heading and main tables are labelled `(NativeAOT)`, and `result.json` records `buildMode`. Keep `-OutDir` short. See [JIT vs NativeAOT](#jit-vs-nativeaot). |
 | `-PinAffinity` | off | Pin each run to one CPU core (can hurt on small runners). |
 | `-RustRepo` | _(unset)_ | Path to a [`microsoft/windows-rs`](https://github.com/microsoft/windows-rs) checkout. Builds + runs its `reactor_perf` harness to add a **live** Rust column (best-effort). |
+| `-RustSmoke` | off | Only smoke-test the Rust column: build `-RustRepo`'s harness, stage its runtime, run it once and check its report has every field the column shows. Writes `rust-smoke.json`; exits 0 only when the run is usable. Builds and runs nothing C#. Used by the [weekly bump](#keeping-the-rust-reference-current). |
 | `-DefenderExclude` | off | Add a temporary Defender exclusion on the output tree (removed afterward). CI-only; opt-in locally. |
 | `-OutDir` | `ci/out` | Where logs, `result.json` and `comment.md` land. |
 | `-HeadSha` / `-BaseSha` / `-RunUrl` | _(empty)_ | Context echoed into the comment footer (compare mode). |
@@ -363,9 +364,9 @@ from different runners. Within a section, the tables plus footnotes are:
   Reactor (main) | Reactor (this PR)` on the same StocksGrid workload, **all measured live on the
   same runner**. The Rust column builds and runs the
   [`microsoft/windows-rs`](https://github.com/microsoft/windows-rs) `reactor_perf`
-  harness (a port of this workload), pinned in CI to a known-good commit. Because
+  harness (a port of this workload) at the commit pinned in [`rust-ref.txt`](rust-ref.txt). Because
   that harness is built self-contained, two things are patched into the pinned
-  checkout before it builds: its `build.rs` is set to
+  checkout before it builds (`Set-RustHarnessPatches` in [`RustHarness.ps1`](RustHarness.ps1)): its `build.rs` is set to
   `windows_reactor_setup::as_self_contained()`, and the single `bootstrap()` call
   in its `main()` is commented out. The second patch matters as much as the first:
   the harness `main()` otherwise calls the framework-dependent Windows App SDK
@@ -391,7 +392,13 @@ from different runners. Within a section, the tables plus footnotes are:
   (older pins were 80x60; the current one already matches), so all three columns
   build the same tree and do the same work per tick (see
   [SPEC.md, Grid Layout](../SPEC.md#grid-layout)). Pass a checkout prepared the same
-  way to `-RustRepo` when you compare locally.
+  way to `-RustRepo` when you compare locally:
+
+  ```powershell
+  . tests/stress_perf/ci/RustHarness.ps1
+  # Deletes -Dir if it exists, then clones the pinned commit and patches it. Use a scratch path.
+  Initialize-RustHarness -Dir C:\src\windows-rs-perf
+  ```
 - **Light UI cross-framework** (in `/perf`, NativeAOT section only, `aot-light` shard; a local run without `-Aot` labels the C# column as a JIT build) — the Rust port's two
   light workloads (`test_reactor_perf --workload tasks` and `--workload contexts`) against
   [`StressPerf.LightUi`](../StressPerf.LightUi/README.md), their C# Reactor port, from `main` and the
@@ -406,6 +413,58 @@ from different runners. Within a section, the tables plus footnotes are:
   22 cells per comment, a cell is flagged only when its 95% CI clears &plusmn;5%, so chance noise stays
   unflagged. A `main` without the
   harness (before it merges) reads n/a with a note. Omitted when the PR harness produces no report.
+
+## Keeping the Rust reference current
+
+The pin in [`rust-ref.txt`](rust-ref.txt) keeps the Rust numbers comparable between runs, but it
+has to move with `windows-reactor`. Left alone it once fell 655 commits behind windows-rs
+`master` while the port changed its grid, window, layout and startup (#1914).
+[`perf-rust-ref-bump.yml`](../../../.github/workflows/perf-rust-ref-bump.yml) proposes a bump
+every Monday, or on demand from the Actions tab (with optional `ref`, `force` and `dry-run`
+inputs):
+
+1. **`detect`** (read-only token, no persisted credentials) runs
+   [`Invoke-RustRefBump.ps1`](Invoke-RustRefBump.ps1). It resolves windows-rs `master`, stops if
+   that matches the pin, fetches history back to the pin, applies the same patches `/perf`
+   applies, and collects the `reactor_perf` commits and diff plus the `crates/libs/reactor`
+   commit count. A separate step then runs `Run-PerfBenchmark.ps1 -RustSmoke`, which uses the
+   Rust column's own build, runtime staging and run code for one 5-second run and checks the
+   report has every field the column shows. The job uses no actions (it clones this repo with
+   plain `git`), so the upstream build has no Actions runtime token or JavaScript action to
+   tamper with. The smoke result says it comes from the build under test, and only decides
+   whether the PR opens as a draft.
+2. **`publish`** (write token, clean checkout, never builds windows-rs) runs
+   [`Publish-RustRefBump.ps1`](Publish-RustRefBump.ps1). It updates `rust-ref.txt`, force-pushes
+   `bot/perf-rust-ref` with that one change, and opens or refreshes one PR (a draft if the
+   smoke run failed). When Actions may not create PRs here, it keeps a "Perf Rust reference
+   bump ready to open" issue with a one-click link instead, and closes that issue once a PR
+   tracks the bump or the bump lands. It never merges. While the bump PR is open and someone
+   else has pushed to the bot branch, it stops force-pushing it and leaves a note on the PR.
+   Once that PR is merged or closed, the next run recreates the branch. Every push is leased
+   to the head it inspected.
+
+The pin lives in `rust-ref.txt` rather than in `perf-compare.yml` because the workflow token
+can't push changes to workflow files.
+
+Reviewing the bump PR is the part that can't be automated. Its body carries this checklist:
+
+- If `reactor_perf/src/main.rs` changed the tree it builds, realign `StressPerf.Direct`,
+  `StressPerf.Reactor`, `StressPerf.ReactorOptimized` and [SPEC.md](../SPEC.md#grid-layout) in
+  the same PR. Compare grid size, window size and mode, root layout and scroll host, cell
+  properties, and per-tick writes.
+- If `reactor_perf/src/tasks.rs` or `contexts.rs` changed, realign
+  [`StressPerf.LightUi`](../StressPerf.LightUi/README.md) in the same PR.
+- Run `/perf` with the bot branch's workflow:
+  `gh workflow run perf-compare.yml --ref bot/perf-rust-ref -f pr_number=<N>`. A `/perf`
+  comment runs the default branch's workflow, which still reads the old pin.
+- Note that the Rust column baseline resets (and the StocksGrid one, if the C# harnesses moved).
+
+Like the NuGet update PRs, a bump PR opened with the workflow token doesn't start CI by itself.
+Close and reopen it, or push a commit. To preview a bump locally:
+
+```powershell
+pwsh tests/stress_perf/ci/Invoke-RustRefBump.ps1 -WorkDir C:\src\rrb -Smoke -BodyPath C:\src\rrb\body.md
+```
 
 ## Variance: trust the delta, not the absolutes
 
@@ -444,7 +503,9 @@ default `-Reps 12` (drop to e.g. `-Reps 3` only for a quick smoke run).
 | [`PerfLib.ps1`](PerfLib.ps1) | Pure, side-effect-free helpers (parse, median, spread, paired-Δ 95% CI stats, direction-aware delta, micro-suite parse/compare, comment renderer, shard plan + merged comment) + the sticky-comment marker. |
 | [`perf-shards.json`](perf-shards.json) | The `/perf` shard plan: which legs each parallel job runs, in which build. |
 | [`Merge-PerfResults.ps1`](Merge-PerfResults.ps1) | Renders the sticky comment from every shard's `result.json` (the workflow's `comment` job). |
-| `PerfLib.Tests.ps1` / `RunPerfBenchmark.Tests.ps1` | Dependency-free unit tests for the helpers + orchestrator branching (run on a Linux runner via `perf-lib-tests.yml`). |
+| [`RustHarness.ps1`](RustHarness.ps1) | The Rust reference: the [`rust-ref.txt`](rust-ref.txt) pin, the `reactor_perf` prep patches (shared by `/perf` and the weekly bump) and the bump PR body. |
+| [`Invoke-RustRefBump.ps1`](Invoke-RustRefBump.ps1) / [`Publish-RustRefBump.ps1`](Publish-RustRefBump.ps1) | The `detect` and `publish` halves of `perf-rust-ref-bump.yml`. |
+| `PerfLib.Tests.ps1` / `RunPerfBenchmark.Tests.ps1` / `RustHarness.Tests.ps1` | Dependency-free unit tests for the helpers + orchestrator branching (run on a Linux runner via `perf-lib-tests.yml`). |
 | [`PerfBench.ControlModel`](../../perf_bench/PerfBench.ControlModel) | The reconciler micro-suite (spec-047 M1–M13) the micro leg builds + runs per side. Lives under `tests/perf_bench/`; `/perf` consumes its JSON-Lines output. |
 
 ## Troubleshooting
@@ -469,6 +530,8 @@ default `-Reps 12` (drop to e.g. `-Reps 3` only for a quick smoke run).
   if upstream `windows-rs` moves that call and the patch's regex stops matching,
   the bootstrapper's load-time import on `Microsoft.WindowsAppRuntime.Bootstrap.dll`
   returns — and on the runtime-less runner the loader fails with `0xC0000135`. The
-  "Prepare Rust harness" step logs a warning when the `main()` patch finds no match;
-  re-point the regex at the relocated call. See issue #674.
+  "Prepare Rust harness" step prints `main.rs: no bootstrap() call to neutralize` when the
+  patch finds no call. That is expected at the current pin, which no longer calls it, but
+  together with a `0xC0000135` exit it means the call moved: re-point the regex in
+  `Update-RustHarnessMainRs` (`RustHarness.ps1`) at it. See issue #674.
 - **Scripts won't parse.** Use `pwsh` (PowerShell 7+), not `powershell.exe` 5.1.

@@ -201,13 +201,6 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
-    env:
-      # Pinned microsoft/windows-rs commit whose `test_reactor_perf` crate backs
-      # the Rust column (a port of this harness — same StocksGrid + CLI). Refresh
-      # deliberately; a moving ref would make the Rust numbers non-comparable. A
-      # refresh must re-check the port's tree against tests/stress_perf/SPEC.md
-      # (Grid Layout) and the patches in the "Prepare Rust harness" step.
-      RUST_REF: 1db473b25b925546ebda3d7e530f4db5fe6dc2ee
     steps:
       # Trusted checkout: the perf scripts from the workflow's own commit (the default
       # branch for /perf). fetch-depth: 0 so the pinned baseline and the PR head can be
@@ -266,64 +259,24 @@ jobs:
           Write-Host "head=$pinned tree=$prTree base=$env:BASE_SHA tree=$baseTree"
 
       # Shards with a Rust column only (CrossFramework: StocksGrid; LightUi: the port's tasks /
-      # contexts workloads). Clone the pinned windows-rs and flip its perf harness
-      # to self-contained so the Rust column needs no machine-wide WinAppSDK runtime
-      # (mirrors the C# self-contained trick). Best-effort: on any failure the rust_repo
-      # output is empty and the Rust column reads n/a — the C# comparison is unaffected.
+      # contexts workloads). Clone windows-rs at the commit pinned in
+      # tests/stress_perf/ci/rust-ref.txt and patch its perf harness to build self-contained
+      # (so the Rust column needs no machine-wide WinAppSDK runtime, like the C# harnesses)
+      # and to build the same 70x70 grid. The patches live in RustHarness.ps1, which the
+      # weekly bump workflow (perf-rust-ref-bump.yml) also uses to validate a new pin; see
+      # Update-RustHarnessMainRs there for why each one is needed. The pin and the script
+      # come from this trusted checkout, never the PR. Best-effort: on any failure the
+      # rust_repo output is empty and the Rust column reads n/a. The C# comparison is
+      # unaffected.
       - name: Prepare Rust harness (windows-rs port)
         id: rust
         if: contains(matrix.shard.legs, 'CrossFramework') || contains(matrix.shard.legs, 'LightUi')
         continue-on-error: true
         shell: pwsh
         run: |
+          . ./tests/stress_perf/ci/RustHarness.ps1
           $dir = Join-Path $env:RUNNER_TEMP 'windows-rs'
-          if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
-          New-Item -ItemType Directory -Path $dir | Out-Null
-          git -C $dir init -q
-          git -C $dir remote add origin https://github.com/microsoft/windows-rs
-          git -C $dir fetch --depth 1 origin $env:RUST_REF 2>&1 | Out-Host
-          git -C $dir checkout -q FETCH_HEAD
-          $buildRs = Join-Path $dir 'crates/tests/libs/reactor_perf/build.rs'
-          if (-not (Test-Path $buildRs)) { throw "reactor_perf/build.rs missing in windows-rs@$env:RUST_REF" }
-          # as_self_contained() is the upstream-supported, benchmark-neutral setup
-          # used by the windows-rs reactor samples (see docs/crates/windows-reactor-setup.md).
-          Set-Content -LiteralPath $buildRs -Value 'fn main() { windows_reactor_setup::as_self_contained(); }' -Encoding UTF8
-          # The harness main() unconditionally calls bootstrap() (MddBootstrapInitialize2)
-          # to locate a *machine-wide* WinAppSDK runtime. as_self_contained() never stages
-          # the framework-dependent bootstrapper, so on the runtime-less runner the exe
-          # carries an unsatisfiable load-time import -> 0xC0000135 (DLL-not-found), exits
-          # instantly with 0-byte output, and the watchdog reports n/a. (Even if the
-          # bootstrap DLL were staged, MddBootstrapInitialize2 fail-fasts headless with no
-          # machine-wide package -> 0xC0000602.) Self-contained apps don't need it: the
-          # embedded reg-free manifest activates the runtime app-local. Neutralize the one
-          # call so the self-contained harness launches. Benchmark-neutral (it only changes
-          # runtime discovery, not the measured StockGrid workload) and best-effort: warn,
-          # don't fail, if upstream ever drops the line.
-          $mainRs = Join-Path $dir 'crates/tests/libs/reactor_perf/src/main.rs'
-          if (Test-Path $mainRs) {
-            $src = Get-Content -LiteralPath $mainRs -Raw
-            $patched = [regex]::Replace($src, '(?m)^(?<indent>[ \t]*)bootstrap\(\)\?;', '${indent}// bootstrap()?; // perf CI self-contained: reg-free manifest provides the runtime app-local; the framework-dependent bootstrapper is not staged and would fail with no machine-wide WinAppSDK runtime')
-            if ($patched -ne $src) {
-              Write-Host "Patched main.rs: neutralized bootstrap() for the self-contained run"
-            } else {
-              # Current upstream no longer calls bootstrap(); older pins did.
-              Write-Host "main.rs: no bootstrap() call to neutralize"
-            }
-            # The C# harnesses' StockDataSource is 70x70 (tests/stress_perf/SPEC.md, Grid
-            # Layout). Older pins of the port used 80x60, so force the same 4,900 cells: its
-            # .NET-compatible Random(42) draws from COLUMNS * ROWS, so the update sequence then
-            # matches the C# one too. A no-op at the current pin, which is already 70x70.
-            $sized = [regex]::Replace($patched, '(?m)^(?<decl>\s*const COLUMNS: usize = )\d+;', '${decl}70;')
-            $sized = [regex]::Replace($sized, '(?m)^(?<decl>\s*const ROWS: usize = )\d+;', '${decl}70;')
-            if ($sized -match '(?m)^\s*const COLUMNS: usize = 70;' -and $sized -match '(?m)^\s*const ROWS: usize = 70;') {
-              Write-Host "main.rs: grid is 70x70, matching StockDataSource"
-            } else {
-              Write-Warning "main.rs: COLUMNS/ROWS consts not found (upstream may have changed) - Rust column may not match the C# grid"
-            }
-            Set-Content -LiteralPath $mainRs -Value $sized -Encoding UTF8 -NoNewline
-          } else {
-            Write-Warning "reactor_perf/src/main.rs missing in windows-rs@$env:RUST_REF - Rust column may read n/a"
-          }
+          $null = Initialize-RustHarness -Dir $dir
           "rust_repo=$dir" | Out-File $env:GITHUB_OUTPUT -Append
           Write-Host "Rust harness ready at $dir"
 
