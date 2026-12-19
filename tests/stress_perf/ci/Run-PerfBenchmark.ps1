@@ -534,6 +534,24 @@ function Resolve-RustExe {
     return $null
 }
 
+function Get-RustSetupVersions {
+    <# The WinAppSDK runtime and WebView2 package versions the pinned windows-rs checkout's
+       windows_reactor_setup deploys (RUNTIME_VER / WEBVIEW2_VER in
+       crates/libs/reactor-setup/src/lib.rs). Stage-RustRuntime must stage these same versions:
+       staging older ones over upstream's deployment would silently run the Rust column on a
+       downgraded runtime. Falls back to the versions older pins deployed when the file or a
+       constant is missing. #>
+    param([string]$RepoRoot)
+    $versions = @{ Runtime = '2.2.0'; WebView2 = '1.0.4022.49' }
+    $lib = if ($RepoRoot) { [IO.Path]::Combine($RepoRoot, 'crates', 'libs', 'reactor-setup', 'src', 'lib.rs') } else { $null }
+    if ($lib -and (Test-Path -LiteralPath $lib)) {
+        $src = Get-Content -LiteralPath $lib -Raw
+        if ($src -match 'const RUNTIME_VER: &str = "(?<v>[^"]+)";') { $versions.Runtime = $Matches.v }
+        if ($src -match 'const WEBVIEW2_VER: &str = "(?<v>[^"]+)";') { $versions.WebView2 = $Matches.v }
+    }
+    return $versions
+}
+
 function Stage-RustRuntime {
     <# Stage the Windows App SDK self-contained runtime DLLs next to the Rust
        test_reactor_perf.exe, with hard verification + loud logging (issue #674).
@@ -556,9 +574,12 @@ function Stage-RustRuntime {
        file is present. The embedded manifest also declares Microsoft.Web.WebView2.Core.dll,
        which ships in the SEPARATE Microsoft.Web.WebView2 package (not the runtime MSIX), so we
        stage it too — mirroring upstream windows_reactor_setup::deploy_webview2. #>
-    param([string]$ExeDir, [string]$Platform)
+    param([string]$ExeDir, [string]$Platform, [string]$RuntimeVersion = '2.2.0', [string]$WebView2Version = '1.0.4022.49')
 
     $arch = if ($Platform -match 'arm64') { 'arm64' } else { 'x64' }
+    # The marker records the versions it staged, so a stage of other versions (an earlier pin)
+    # is restaged rather than trusted.
+    $markerValue = "runtime=$RuntimeVersion;webview2=$WebView2Version"
     # Idempotency is gated on a positive completion marker that we write ONLY after a
     # full, verified stage (below) — NOT on the presence of a subset of DLLs. The per-file
     # copy loop intentionally swallows errors, so a prior *partial* stage could leave a few
@@ -571,6 +592,10 @@ function Stage-RustRuntime {
     $required = @('microsoft.ui.xaml.dll', 'Microsoft.WindowsAppRuntime.dll', 'Microsoft.Web.WebView2.Core.dll')
     $sentinel = 'microsoft.ui.xaml.dll'
     $marker = Join-Path $ExeDir '.perfci-runtime-staged'
+    if ((Test-Path $marker) -and ((Get-Content -LiteralPath $marker -Raw -ErrorAction SilentlyContinue) -ne $markerValue)) {
+        Write-Log "  Rust runtime staged for other versions — re-staging $markerValue" 'Yellow'
+        Remove-Item $marker -Force -ErrorAction SilentlyContinue
+    }
     if (Test-Path $marker) {
         if (-not ($required | Where-Object { -not (Test-Path (Join-Path $ExeDir $_)) })) {
             Write-Log "  Rust runtime already staged next to exe (completion marker present)" 'DarkGray'
@@ -595,7 +620,7 @@ function Stage-RustRuntime {
         #    the shared windows-reactor-setup cache (e.g. local experimentation) fall back to
         #    the highest *version* — never the largest file, which is arbitrary and could stage
         #    a mismatched runtime and reintroduce 0xC0000135. Else download the pinned version.
-        $pkg = 'Microsoft.WindowsAppSDK.Runtime'; $ver = '2.2.0'
+        $pkg = 'Microsoft.WindowsAppSDK.Runtime'; $ver = $RuntimeVersion
         $nupkg = $null
         $pinned = Join-Path $cache "$pkg.$ver.nupkg"
         if (Test-Path $pinned) {
@@ -708,7 +733,7 @@ function Stage-RustRuntime {
         #    win-<arch>/native_uap/Microsoft.Web.WebView2.Core.dll next to the exe, reusing the
         #    same shared windows-reactor-setup cache + self-healing (evict truncated nupkg /
         #    partial extract) as the runtime above.
-        $wpkg = 'Microsoft.Web.WebView2'; $wver = '1.0.4022.49'; $wdll = 'Microsoft.Web.WebView2.Core.dll'
+        $wpkg = 'Microsoft.Web.WebView2'; $wver = $WebView2Version; $wdll = 'Microsoft.Web.WebView2.Core.dll'
         $wnupkg = Join-Path $cache "$wpkg.$wver.nupkg"
         if ((Test-Path $wnupkg) -and (Get-Item $wnupkg).Length -lt 1MB) {
             Remove-Item $wnupkg -Force -ErrorAction SilentlyContinue
@@ -763,8 +788,8 @@ function Stage-RustRuntime {
         if ($notCopied.Count -eq 0 -and $coreMissing.Count -eq 0) {
             # Completion marker: written only now that staging is fully verified, so a later
             # call can trust it and skip re-staging (a partial stage never reaches here).
-            Set-Content -LiteralPath $marker -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
-            Write-Log "  staged $staged self-contained file(s) next to test_reactor_perf.exe (WinAppSDK runtime + WebView2 Core)" 'Green'
+            Set-Content -LiteralPath $marker -Value $markerValue -NoNewline -ErrorAction SilentlyContinue
+            Write-Log "  staged $staged self-contained file(s) next to test_reactor_perf.exe (WinAppSDK runtime $RuntimeVersion + WebView2 Core $WebView2Version)" 'Green'
         } else {
             # List exactly what's missing — MSIX payload files by name plus any required core /
             # SxS file (e.g. the WebView2 Core DLL) — so a partial stage is diagnosable from the log.
@@ -785,7 +810,8 @@ function Invoke-RustLeg {
         if (-not $SkipBuild) { Build-RustHarness -RepoRoot $RustRepo }
         $rustExe = Resolve-RustExe -RepoRoot $RustRepo
         if (-not $rustExe) { Write-Log "test_reactor_perf.exe not found after build — Rust column n/a" 'Yellow'; return $null }
-        Stage-RustRuntime -ExeDir (Split-Path $rustExe) -Platform $Platform
+        $setup = Get-RustSetupVersions -RepoRoot $RustRepo
+        Stage-RustRuntime -ExeDir (Split-Path $rustExe) -Platform $Platform -RuntimeVersion $setup.Runtime -WebView2Version $setup.WebView2
         Write-Log "Rust windows-reactor (test_reactor_perf)" 'Green'
         # The Rust port writes StressPerf.Reactor.report.txt next to its exe and has
         # no --json mode, so run with -NoJson and read the report.
