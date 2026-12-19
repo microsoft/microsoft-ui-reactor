@@ -363,7 +363,7 @@ $exeDir3 = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-exedir3'
 if (Test-Path $exeDir3) { Remove-Item $exeDir3 -Recurse -Force }
 $null = New-Item -ItemType Directory -Force $exeDir3 | Out-Null
 $marker3 = Join-Path $exeDir3 '.perfci-runtime-staged'
-Set-Content -LiteralPath $marker3 -Value 'x' -NoNewline
+Set-Content -LiteralPath $marker3 -Value 'runtime=2.2.0;webview2=1.0.4022.49' -NoNewline
 $savedSysRoot = $env:SystemRoot
 $env:SystemRoot = [IO.Path]::GetTempPath()
 $global:LogLines.Clear()
@@ -382,7 +382,7 @@ $exeDir4 = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-exedir4'
 if (Test-Path $exeDir4) { Remove-Item $exeDir4 -Recurse -Force }
 $null = New-Item -ItemType Directory -Force $exeDir4 | Out-Null
 $marker4 = Join-Path $exeDir4 '.perfci-runtime-staged'
-Set-Content -LiteralPath $marker4 -Value 'x' -NoNewline
+Set-Content -LiteralPath $marker4 -Value 'runtime=2.2.0;webview2=1.0.4022.49' -NoNewline
 foreach ($f in 'microsoft.ui.xaml.dll', 'Microsoft.WindowsAppRuntime.dll') {
     Set-Content -LiteralPath (Join-Path $exeDir4 $f) -Value 'x' -NoNewline
 }
