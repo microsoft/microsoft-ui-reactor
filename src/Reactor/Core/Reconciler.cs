@@ -1616,8 +1616,11 @@ public sealed partial class Reconciler : IDisposable
         // A virtualized host has no realized consumer for rows it has yet to realize,
         // so its own snapshot stands in for them: if the providers above it changed,
         // decline the skip so the Update path re-snapshots before the next realization.
+        // A host whose rows are pending a refresh after a provider change declines too, even
+        // when none of its rows reads a changed value, so the refresh runs and clears it.
         if (TryGetContextCapture(control) is { } capture
-            && (capture.IsStale(_contextScope) || capture.ThemeGeneration != _themeGeneration))
+            && (capture.IsStale(_contextScope) || capture.ThemeGeneration != _themeGeneration
+                || capture.PendingRowRefreshOwner is not null))
             return true;
 
         bool found = false;
@@ -2231,6 +2234,7 @@ public sealed partial class Reconciler : IDisposable
     {
         _pendingRender = null;
         _activeResize = null;
+        ReleasePendingRowRefreshes();
         RetireContentDialogs();
         // Hosts dispose through here rather than Dispose(); a disposed reconciler's nodes are dead.
         _disposedForDiagnostics = true;

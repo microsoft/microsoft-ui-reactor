@@ -577,4 +577,62 @@ internal static class Issue811ContextConsumerSkipFixtures
                 $"renders={probe.RenderCount}");
         }
     }
+
+    /// <summary>
+    /// A deferred row refresh after a provider change whose rows consume nothing. No walk finds
+    /// a stale consumer, so the host itself must decline its skip while pending, or the
+    /// pending state (and with it every skip check in the app) would never clear. Disposing
+    /// the host's reconciler also releases it.
+    /// </summary>
+    internal sealed class Issue1920_DeferredRowRefresh_ContextFreeRowsClearPending(Harness h)
+        : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var items = new[] { "r" };
+            var stableList = LazyVStack(items, static s => s, static (_, _) => TextBlock("plainrow")).Height(200);
+            var host = H.CreateHost();
+            Action? bump = null, tick = null;
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(1);
+                var (t, setT) = ctx.UseState(0);
+                bump = () => setN(n + 1);
+                tick = () => setT(t + 1);
+                return VStack(TextBlock($"plain-tick:{t}"), stableList).Provide(CountCtx, n);
+            });
+            await Harness.Render();
+            H.Check("Issue1920_ContextFree_Mount", await Harness.WaitFor(() => H.FindText("plainrow") is not null));
+
+            var factory = H.FindControl<Microsoft.UI.Xaml.Controls.ItemsRepeater>(_ => true)?.ItemTemplate
+                as Microsoft.UI.Reactor.Core.ElementFactory<string>;
+            var capture = (factory as Microsoft.UI.Reactor.Core.IContextCapturingFactory)?.ContextCapture;
+            H.Check("Issue1920_ContextFree_HostCaptureFound", factory is not null && capture is not null);
+            if (factory is null || capture is null) return;
+            var reconciler = host.Reconciler;
+            H.Check("Issue1920_ContextFree_ChecksOffAtRest", !reconciler.MayHaveChangedContext);
+
+            bool deferring = true;
+            factory.ShouldSkipRefresh = () => deferring;
+            bump!();
+            await Harness.Render();
+            H.Check("Issue1920_ContextFree_PendingWhileDeferred", reconciler.MayHaveChangedContext
+                && capture.PendingRowRefreshOwner is not null);
+
+            deferring = false;
+            tick!();
+            await Harness.Render();
+            H.Check("Issue1920_ContextFree_RetryPassRan", H.FindText("plain-tick:1") is not null);
+            H.Check("Issue1920_ContextFree_PendingClearedAfterRefresh", !reconciler.MayHaveChangedContext
+                && capture.PendingRowRefreshOwner is null);
+
+            deferring = true;
+            bump!();
+            await Harness.Render();
+            H.Check("Issue1920_ContextFree_PendingAgain", capture.PendingRowRefreshOwner is not null);
+            host.Dispose();
+            H.Check("Issue1920_ContextFree_DisposeReleasesPending", capture.PendingRowRefreshOwner is null
+                && !reconciler.MayHaveChangedContext);
+        }
+    }
 }

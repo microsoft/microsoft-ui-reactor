@@ -92,6 +92,15 @@ public sealed partial class Reconciler
             capture.PendingRowRefreshOwner = null;
     }
 
+    // Disposal drops the tree without detaching its hosts, so their captures never clear.
+    private void ReleasePendingRowRefreshes()
+    {
+        if (_pendingRowRefreshes is not { } pending) return;
+        foreach (var capture in pending)
+            capture.PendingRowRefreshOwner = null;
+        _pendingRowRefreshes = null;
+    }
+
     /// <summary>
     /// Advances whenever a provider or a RequestedTheme changes anywhere. A subtree the
     /// traversal didn't reach records this when it was last reconciled; a different value
