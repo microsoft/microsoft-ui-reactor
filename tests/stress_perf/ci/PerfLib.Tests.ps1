@@ -1482,6 +1482,7 @@ try {
     Assert-Match $section '| broad (root providers change) ↓ | n/a | 10.00 ms <sub>p95 20.00</sub> | 5.00 ms <sub>p95 10.00</sub> | -50.0%' 'Format-PerfLightUiSection: paired Δ vs main'
     Assert-Match $section 'improvement' 'Format-PerfLightUiSection: a CI clear of 0 flags an improvement'
     Assert-True (-not $section.Contains('``')) 'Format-PerfLightUiSection: no doubled backticks (code spans render)'
+    Assert-True ($section.Contains('fewer runs than planned: Rust 2/3, PR 2/3.') -and ([regex]::Matches($section, 'fewer runs than planned').Count -eq 1)) 'Format-PerfLightUiSection: warns only for the workload whose columns rest on fewer runs than planned'
     # Bytes move opposite to latency here (PR allocates 2x), so a mis-wired metric or swapped side fails.
     Assert-Match $section '| broad (root providers change) ↓ | n/a | 1.0 KB | 2.0 KB | +100.0%' 'Format-PerfLightUiSection: allocation row shows main, PR and the paired bytes Δ'
     Assert-True $section.Contains('+100.0% <sub>95% CI [+100.0, +100.0]</sub> | ⚠️ regression |') 'Format-PerfLightUiSection: an allocation increase is flagged as a regression'

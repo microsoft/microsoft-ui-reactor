@@ -1454,6 +1454,17 @@ function Format-PerfLightUiSection {
         $argText = if ($spec.Args) { " (``$($spec.Args)``)" } else { '' }
         $lines.Add("#### $($spec.Title)$argText")
         $lines.Add('')
+        # A failed launch drops that run (and, for main/PR, its pair), so say when a column
+        # rests on fewer runs than planned instead of presenting it as a full measurement.
+        $short = @(foreach ($col in @(@('Rust', $rust), @('main', $main), @('PR', $pr))) {
+                $n = Get-PerfProp $col[1] 'RunCount'
+                if ($null -ne $n -and $null -ne $reps -and [int]$n -lt [int]$reps) { "$($col[0]) $n/$reps" }
+            })
+        if ($short.Count) {
+            $lines.Add('> [!WARNING]')
+            $lines.Add("> Some runs failed, so these columns rest on fewer runs than planned: $($short -join ', '). See the run log.")
+            $lines.Add('')
+        }
         $lines.Add("| Action | Rust ``windows-reactor`` | Reactor ``main`` | Reactor (this PR) | &Delta; median (95% CI) | Status |")
         $lines.Add('|---|--:|--:|--:|--:|:--|')
         $alloc = [System.Collections.Generic.List[string]]::new()
