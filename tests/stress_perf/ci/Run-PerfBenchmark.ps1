@@ -226,6 +226,14 @@
     its `test_reactor_perf` crate (cargo, release) and fills the Rust
     cross-framework column with a live measurement. Omit to leave it n/a.
 
+.PARAMETER RustSmoke
+    Smoke-test the Rust column only: build -RustRepo's `test_reactor_perf` (unless
+    -SkipBuild), stage its runtime and run it once for -Duration seconds at -Percent,
+    the same way the cross-framework leg does. Then check its report has every field
+    the Rust column shows (Get-PerfRustSmokeMissing) and exit. Nothing C# is built or
+    run. Writes rust-smoke.json to -OutDir and exits 0 only when the run is usable.
+    perf-rust-ref-bump.yml uses it to validate a new windows-rs pin.
+
 .PARAMETER DefenderExclude
     Opt in to a best-effort Microsoft Defender exclusion on -Root for the run
     (restored on exit). Off by default; intended for ephemeral CI runners, not
@@ -256,6 +264,10 @@
 .EXAMPLE
     # Like-for-like C# vs Rust: publish the C# harnesses NativeAOT (keep -OutDir short)
     pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -Aot -RustRepo ../windows-rs -OutDir C:\perfout
+
+.EXAMPLE
+    # Does a windows-rs checkout (prepared with RustHarness.ps1) still produce a Rust column?
+    pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -RustSmoke -RustRepo C:\src\windows-rs-perf -Duration 5
 #>
 [CmdletBinding()]
 param(
@@ -291,6 +303,7 @@ param(
     [string]$Platform = $(if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'ARM64' } else { 'x64' }),
     [switch]$PinAffinity,
     [string]$RustRepo = '',
+    [switch]$RustSmoke,
     [switch]$DefenderExclude,
     [string]$HeadSha = '',
     [string]$BaseSha = '',
@@ -735,8 +748,8 @@ function Stage-RustRuntime {
         #    16 manifest files it does NOT ship in the WinAppSDK runtime MSIX — it lives in the
         #    SEPARATE Microsoft.Web.WebView2 package. The runtime copy above can never produce
         #    it, so the loader faults with 0xC0000135 at process start. Mirror upstream
-        #    windows_reactor_setup::deploy_webview2 (reactor-setup/src/lib.rs @ the pinned
-        #    RUST_REF): stage Microsoft.Web.WebView2 <ver> and copy its
+        #    windows_reactor_setup::deploy_webview2 (reactor-setup/src/lib.rs @ the commit
+        #    pinned in rust-ref.txt): stage Microsoft.Web.WebView2 <ver> and copy its
         #    win-<arch>/native_uap/Microsoft.Web.WebView2.Core.dll next to the exe, reusing the
         #    same shared windows-reactor-setup cache + self-healing (evict truncated nupkg /
         #    partial extract) as the runtime above.
@@ -812,6 +825,15 @@ function Stage-RustRuntime {
     }
 }
 
+function Install-RustHarnessRuntime {
+    <# Stage the runtime the pinned checkout's windows_reactor_setup deploys next to its
+       test_reactor_perf.exe. Shared by the Rust column (Invoke-RustLeg) and -RustSmoke, so a
+       smoke run validates exactly what /perf runs. #>
+    param([string]$RepoRoot, [string]$Exe)
+    $setup = Get-RustSetupVersions -RepoRoot $RepoRoot
+    Stage-RustRuntime -ExeDir (Split-Path $Exe) -Platform $Platform -RuntimeVersion $setup.Runtime -WebView2Version $setup.WebView2
+}
+
 function Invoke-RustLeg {
     <# Build + run the windows-rs `test_reactor_perf` crate for the Rust column.
        Best-effort: any failure logs a warning and yields $null (column reads n/a). #>
@@ -821,8 +843,7 @@ function Invoke-RustLeg {
         if (-not $SkipBuild) { Build-RustHarness -RepoRoot $RustRepo }
         $rustExe = Resolve-RustExe -RepoRoot $RustRepo
         if (-not $rustExe) { Write-Log "test_reactor_perf.exe not found after build — Rust column n/a" 'Yellow'; return $null }
-        $setup = Get-RustSetupVersions -RepoRoot $RustRepo
-        Stage-RustRuntime -ExeDir (Split-Path $rustExe) -Platform $Platform -RuntimeVersion $setup.Runtime -WebView2Version $setup.WebView2
+        Install-RustHarnessRuntime -RepoRoot $RustRepo -Exe $rustExe
         Write-Log "Rust windows-reactor (test_reactor_perf)" 'Green'
         # The Rust port writes StressPerf.Reactor.report.txt next to its exe and has
         # no --json mode, so run with -NoJson and read the report.
@@ -836,6 +857,73 @@ function Invoke-RustLeg {
     }
 }
 
+function Invoke-RustSmoke {
+    <# -RustSmoke: one Rust run through the cross-framework leg's own build, staging and run
+       code, checked against the fields the Rust column shows. Writes rust-smoke.json to
+       -OutDir and returns the exit code (0 = usable). `stage` names the step that failed. #>
+    $result = [ordered]@{
+        ok = $false; stage = 'setup'; error = $null; missing = @(); metrics = $null; exitCode = $null
+        percent = $Percent; duration = $Duration; logTail = $null
+    }
+    $logTail = {
+        param([string]$Path)
+        if ($Path -and (Test-Path -LiteralPath $Path)) { (@(Get-Content -LiteralPath $Path -Tail 40) -join "`n").Trim() }
+    }
+    try {
+        if (-not $RustRepo -or -not (Test-Path -LiteralPath $RustRepo)) { throw "-RustSmoke needs -RustRepo pointing at a windows-rs checkout (got '$RustRepo')." }
+        $result.stage = 'build'
+        if (-not $SkipBuild) {
+            try { Build-RustHarness -RepoRoot $RustRepo }
+            catch { $result.logTail = & $logTail (Join-Path $OutDir 'build-rust.err.log'); throw }
+        }
+        $exe = Resolve-RustExe -RepoRoot $RustRepo
+        if (-not $exe) { throw 'test_reactor_perf.exe not found after the build.' }
+        $result.stage = 'stage'
+        Install-RustHarnessRuntime -RepoRoot $RustRepo -Exe $exe
+        $result.stage = 'run'
+        Write-Log "Rust smoke run (test_reactor_perf)" 'Green'
+        $m = Invoke-OneRun -Exe $exe -AppMeta @{ AppName = 'StressPerf.Reactor' } -Index 1 -Tag 'rust-smoke' -NoJson
+        $result.missing = @(Get-PerfRustSmokeMissing -Metrics $m)
+        if ($m) {
+            $result.metrics = [ordered]@{
+                TotalRenders = $m.TotalRenders; DurationSeconds = $m.DurationSeconds; RendersPerSec = $m.RendersPerSec
+                AvgReconcileMs = $m.AvgReconcileMs; AvgDiffMs = $m.AvgDiffMs; AvgMemoryMB = $m.AvgMemoryMB
+            }
+        }
+        $stderrLog = Get-HarnessRunLog -AppName 'StressPerf.Reactor' -Tag 'rust-smoke' -Index 1 -Stream 'err'
+        if ($result.missing.Count -gt 0) {
+            $result.stage = 'report'
+            $result.logTail = & $logTail $stderrLog
+            throw "The run's report is missing $($result.missing -join ', ')."
+        }
+        # The report alone isn't enough: the run must also end on its own, with exit code 0.
+        $timedOut = [bool]($m.PSObject.Properties['TimedOut'] -and $m.TimedOut)
+        $exitCode = if ($m.PSObject.Properties['ExitCode']) { $m.ExitCode } else { $null }
+        $result.exitCode = $exitCode
+        if ($timedOut -or $exitCode -ne 0) {
+            $result.stage = 'run'
+            $result.logTail = & $logTail $stderrLog
+            if ($timedOut) { throw 'The run wrote its report but did not exit in time, so it was killed.' }
+            throw ('The run wrote its report but exited with code {0} (0x{1:X8}).' -f $exitCode, [int]$exitCode)
+        }
+        $result.stage = 'done'
+        $result.ok = $true
+        Write-Log "Rust smoke run OK: every Rust column field is present" 'Green'
+    } catch {
+        $result.error = $_.Exception.Message
+        Write-Log "Rust smoke run failed at '$($result.stage)': $($result.error)" 'Red'
+    }
+    $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $OutDir 'rust-smoke.json') -Encoding UTF8
+    if ($result.ok) { return 0 }
+    return 1
+}
+
+function Get-HarnessRunLog {
+    <# Path of one harness run's redirected stdout ('out') or stderr ('err') log. #>
+    param([string]$AppName, [string]$Tag, [int]$Index, [ValidateSet('out', 'err')][string]$Stream)
+    Join-Path $OutDir ("run-{0}-{1}-{2}.{3}.log" -f $AppName, $Tag, $Index, $Stream)
+}
+
 function Invoke-OneRun {
     <# Run the harness once; return a metric object (Read-HarnessMetrics) or $null. #>
     param([string]$Exe, [hashtable]$AppMeta, [int]$Index, [string]$Tag, [switch]$NoJson, [double]$RunPercent = $Percent)
@@ -846,8 +934,8 @@ function Invoke-OneRun {
         if (Test-Path $p) { Remove-Item $p -Force -ErrorAction SilentlyContinue }
     }
 
-    $stdout = Join-Path $OutDir ("run-{0}-{1}-{2}.out.log" -f $AppMeta.AppName, $Tag, $Index)
-    $stderr = Join-Path $OutDir ("run-{0}-{1}-{2}.err.log" -f $AppMeta.AppName, $Tag, $Index)
+    $stdout = Get-HarnessRunLog -AppName $AppMeta.AppName -Tag $Tag -Index $Index -Stream 'out'
+    $stderr = Get-HarnessRunLog -AppName $AppMeta.AppName -Tag $Tag -Index $Index -Stream 'err'
     $inv = [System.Globalization.CultureInfo]::InvariantCulture
     # The Rust port has no --json mode; it always writes report.txt. C# harnesses get --json.
     $harnessArgs = @('--headless', '--percent', $RunPercent.ToString($inv), '--duration', $Duration.ToString($inv))
@@ -862,7 +950,8 @@ function Invoke-OneRun {
         if ($PinAffinity) { $proc.ProcessorAffinity = [IntPtr]([int64]1 -shl (($Index - 1) % [Environment]::ProcessorCount)) }
     } catch {}
 
-    if (-not $proc.WaitForExit($timeoutSec * 1000)) {
+    $timedOut = -not $proc.WaitForExit($timeoutSec * 1000)
+    if ($timedOut) {
         Write-Log "  TIMEOUT after ${timeoutSec}s — killing $($AppMeta.AppName)" 'Yellow'
         try { $proc.Kill($true) } catch { try { $proc.Kill() } catch {} }
         Start-Sleep -Seconds 2
@@ -874,6 +963,10 @@ function Invoke-OneRun {
         if (Test-Path $stderr) { Get-Content $stderr -Tail 8 | ForEach-Object { Write-Host "      $_" -ForegroundColor DarkYellow } }
         return $null
     }
+    # How the process ended, for -RustSmoke (a complete report from a run that then crashed
+    # or hung is not a healthy harness). The measurement legs ignore these.
+    $metrics | Add-Member -NotePropertyName ExitCode -NotePropertyValue $(if ($timedOut) { $null } else { $proc.ExitCode }) -Force
+    $metrics | Add-Member -NotePropertyName TimedOut -NotePropertyValue $timedOut -Force
     Write-Log ("  -> renders/sec={0}  reconcile={1}  diff={2}  mem={3}  ({4})" -f `
         (Format-PerfNumber $metrics.RendersPerSec 2), (Format-PerfNumber $metrics.AvgReconcileMs 1), `
         (Format-PerfNumber $metrics.AvgDiffMs 1), (Format-PerfNumber $metrics.AvgMemoryMB 1), $metrics.Source) 'DarkGray'
@@ -1104,6 +1197,9 @@ function Invoke-MicroInterleaved {
     }
     return @{ MainJson = $MainOut; PrJson = $PrOut; Reps = $kept }
 }
+
+# ── Rust smoke mode: no C# harness, no power plan / GC / Defender changes ─────
+if ($RustSmoke) { exit (Invoke-RustSmoke) }
 
 # ── Power plan + Defender (best-effort, restored on exit) ────────────────────
 $prevScheme = $null
