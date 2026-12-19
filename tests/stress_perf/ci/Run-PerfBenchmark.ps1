@@ -629,23 +629,32 @@ function Stage-RustRuntime {
         $base = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { $env:TEMP }
         $cache = Join-Path $base 'windows-reactor-setup\temp'
 
-        # 1. Locate the runtime nupkg. Prefer the pinned version ($pkg.$ver.nupkg) when it is
-        #    already cached, so runs are reproducible and match the version this script would
-        #    otherwise download. Only if the pinned copy is absent but other versions linger in
-        #    the shared windows-reactor-setup cache (e.g. local experimentation) fall back to
-        #    the highest *version* — never the largest file, which is arbitrary and could stage
-        #    a mismatched runtime and reintroduce 0xC0000135. Else download the pinned version.
+        # 1. Locate the runtime nupkg: the pinned version ($pkg.$ver.nupkg) from the cache, else
+        #    downloaded, so runs measure exactly the runtime upstream deploys. Only if that
+        #    download fails, fall back to a newer cached version of the same major (the highest
+        #    *version*, never the largest file) and log it loudly; the completion marker then
+        #    records that version, so the next run retries the pinned one rather than trusting it.
         $pkg = 'Microsoft.WindowsAppSDK.Runtime'; $ver = $RuntimeVersion
         $nupkg = $null
         $pinned = Join-Path $cache "$pkg.$ver.nupkg"
+        if ((Test-Path $pinned) -and (Get-Item $pinned).Length -lt 1MB) { Remove-Item $pinned -Force -ErrorAction SilentlyContinue }
+        if (-not (Test-Path $pinned)) {
+            $null = New-Item -ItemType Directory -Force -Path $cache -ErrorAction SilentlyContinue
+            $url = "https://www.nuget.org/api/v2/package/$pkg/$ver"
+            Write-Log "  staging WinAppSDK runtime for Rust harness: downloading $pkg $ver" 'DarkGray'
+            $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+            try {
+                if (Test-Path $curl) { & $curl -s -L -o $pinned $url }
+                else { Invoke-WebRequest -Uri $url -OutFile $pinned }
+            } catch { }
+            if ((Test-Path $pinned) -and (Get-Item $pinned).Length -lt 1MB) { Remove-Item $pinned -Force -ErrorAction SilentlyContinue }
+        }
         if (Test-Path $pinned) {
             $nupkg = $pinned
         } elseif (Test-Path $cache) {
-            # Fall back to a cached copy, but only one that can actually load what this
-            # build produces: 2.x services in place, so a cached version BELOW the pin
-            # (and any other major) cannot satisfy an app built against $ver. Taking
-            # the highest cached version unconditionally would silently stage 2.1.3 for
-            # a 2.2.0 build and fail at runtime with 0xC0000135.
+            # Only a version that can load what this build produces: 2.x services in place, so
+            # a cached version BELOW the pin (and any other major) cannot satisfy an app built
+            # against $ver and would fail at runtime with 0xC0000135.
             $minVer = [version]$ver
             $nupkg = Get-ChildItem $cache -Filter "$pkg.*.nupkg" -File -ErrorAction SilentlyContinue |
                 ForEach-Object {
@@ -656,15 +665,11 @@ function Stage-RustRuntime {
                 Where-Object { $_.Ver.Major -eq $minVer.Major -and $_.Ver -ge $minVer } |
                 Sort-Object Ver -Descending |
                 Select-Object -First 1 -ExpandProperty File
+            if ($nupkg) { Write-Log "  WinAppSDK runtime $ver unavailable — staging cached $([IO.Path]::GetFileNameWithoutExtension($nupkg)) instead; Rust numbers may not match the pinned runtime" 'Yellow' }
         }
-        if (-not $nupkg) {
-            $null = New-Item -ItemType Directory -Force -Path $cache -ErrorAction SilentlyContinue
-            $nupkg = $pinned
-            $url = "https://www.nuget.org/api/v2/package/$pkg/$ver"
-            Write-Log "  staging WinAppSDK runtime for Rust harness: downloading $pkg $ver" 'DarkGray'
-            $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
-            if (Test-Path $curl) { & $curl -s -L -o $nupkg $url }
-            else { Invoke-WebRequest -Uri $url -OutFile $nupkg }
+        if ($nupkg) {
+            $stagedRuntime = [IO.Path]::GetFileNameWithoutExtension($nupkg).Substring($pkg.Length + 1)
+            $markerValue = "runtime=$stagedRuntime;webview2=$WebView2Version"
         }
         if (-not $nupkg -or -not (Test-Path $nupkg) -or (Get-Item $nupkg).Length -lt 1MB) {
             # A truncated/partial nupkg (failed download or corrupt cache entry) would be
@@ -804,7 +809,7 @@ function Stage-RustRuntime {
             # Completion marker: written only now that staging is fully verified, so a later
             # call can trust it and skip re-staging (a partial stage never reaches here).
             Set-Content -LiteralPath $marker -Value $markerValue -NoNewline -ErrorAction SilentlyContinue
-            Write-Log "  staged $staged self-contained file(s) next to test_reactor_perf.exe (WinAppSDK runtime $RuntimeVersion + WebView2 Core $WebView2Version)" 'Green'
+            Write-Log "  staged $staged self-contained file(s) next to test_reactor_perf.exe (WinAppSDK runtime $stagedRuntime + WebView2 Core $WebView2Version)" 'Green'
         } else {
             # List exactly what's missing — MSIX payload files by name plus any required core /
             # SxS file (e.g. the WebView2 Core DLL) — so a partial stage is diagnosable from the log.
