@@ -1,5 +1,7 @@
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.V1Protocol;
+using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Reactor.AppTests.Host.SelfTest;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -184,6 +186,83 @@ internal static class ComponentScopedRenderFixtures
             (n, label) => Border(Component<Middle, string>(label)).Provide(Value, n));
     }
 
+    private sealed class PanelMiddle : Component<string>
+    {
+        public static int Renders;
+
+        public override Element Render()
+        {
+            Renders++;
+            return VStack(TextBlock("panel-middle"), Component<Consumer>());
+        }
+    }
+
+    /// <summary>
+    /// #1917 through a panel: the memo-skipped component's output is a panel whose children array
+    /// is reused, so the dirty-only child pass must not run while a provider changed (nothing is
+    /// self-triggered, and the consumer is found only by the full walk's context check).
+    /// </summary>
+    internal sealed class ContextThroughReusedPanel(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            PanelMiddle.Renders = 0;
+            Action<int>? setValue = null;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(0);
+                setValue = setN;
+                return Component<PanelMiddle, string>("same").Provide(Value, n);
+            });
+            await Harness.Render();
+            setValue!(3);
+            await host.WaitForIdleAsync();
+            H.Check("ScopedRender_CtxPanel_ConsumerUpdated", H.FindText("ctx-value:3") is not null && PanelMiddle.Renders == 1,
+                $"middle={PanelMiddle.Renders}");
+        }
+    }
+
+    private sealed class CountedChild : Component<int[]>
+    {
+        public override Element Render()
+        {
+            Props[0]++;
+            return TextBlock("counted-child");
+        }
+    }
+
+    /// <summary>
+    /// A forced pass (hot reload) that also walks a memoized children array toward a component
+    /// that set state must still re-render the siblings, so the dirty-only child pass must not
+    /// skip them.
+    /// </summary>
+    internal sealed class ForcedPassReachesMemoizedChildren(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var renders = new int[1];
+            var log = new Log();
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var children = ctx.UseMemo(() => new Element[]
+                {
+                    Component<FlyoutCounter, LogProps>(new LogProps(log)),
+                    Component<CountedChild, int[]>(renders),
+                }, Array.Empty<object>());
+                return VStack(children);
+            });
+            await host.WaitForIdleAsync();
+            int before = renders[0];
+            log.SetLeaf!(1);
+            host.RequestRender(force: true);
+            await host.WaitForIdleAsync();
+            H.Check("ScopedRender_Forced_MemoizedChildRendered", renders[0] > before && log.LeafValue == 1,
+                $"renders={renders[0] - before} value={log.LeafValue}");
+        }
+    }
+
     private sealed record RowProps(int Index, int[] Renders);
 
     private sealed class Row : Component<RowProps>
@@ -222,6 +301,98 @@ internal static class ComponentScopedRenderFixtures
                 $"rendered={string.Join(",", renders.Select((r, i) => (r, i)).Where(p => p.r != 1).Select(p => p.i))}");
             H.Check("ScopedRender_Keyed_DirtyOnlyPass", host.Reconciler.DebugDirtyOnlyChildPasses > before,
                 $"passes={host.Reconciler.DebugDirtyOnlyChildPasses - before}");
+        }
+    }
+
+    private sealed record LazyHostElement(Element Child, bool NeverReconcile) : Element;
+
+    // Reconciles its child only when its own element changes, so a pass that reuses the element
+    // never reaches a component below it: the safety net has to catch that.
+    private sealed class LazyHostHandler : IElementHandler<LazyHostElement, Microsoft.UI.Xaml.Controls.Border>
+    {
+        public Microsoft.UI.Xaml.Controls.Border Mount(MountContext ctx, LazyHostElement element)
+            => new() { Child = ctx.MountChild(element.Child) };
+
+        public void Update(UpdateContext ctx, LazyHostElement oldEl, LazyHostElement newEl, Microsoft.UI.Xaml.Controls.Border control)
+        {
+            if (ReferenceEquals(oldEl, newEl) || newEl.NeverReconcile) return;
+            var next = ctx.ReconcileChild(oldEl.Child, newEl.Child, control.Child);
+            if (!ReferenceEquals(next, control.Child)) control.Child = next;
+        }
+    }
+
+    private sealed class EchoCounter : Component<LogProps>
+    {
+        public override Element Render()
+        {
+            var log = Props.Log;
+            log.Leaf++;
+            var (count, setCount) = UseState(0);
+            var (echo, setEcho) = UseState(0);
+            log.SetLeaf = setCount;
+            log.LeafValue = count;
+            // Sets its own state again after each render, so the node is marked again during the
+            // pass that reached it: that is not a miss.
+            UseEffect(() => { if (echo != count) setEcho(count); }, count, echo);
+            return TextBlock($"echo:{count}/{echo}");
+        }
+    }
+
+    private static async Task<(int Passes, int Misses, Log Log, ReactorHost Host)> RunMiss(Harness h, bool neverReconcile)
+    {
+        var log = new Log();
+        var host = h.CreateHost();
+        host.Reconciler.RegisterHandler<LazyHostElement, Microsoft.UI.Xaml.Controls.Border>(new LazyHostHandler());
+        host.Mount(_ => new LazyHostElement(
+            Component<FlyoutCounter, LogProps>(new LogProps(log)),
+            neverReconcile));
+        await host.WaitForIdleAsync();
+        int passes = 0, misses = host.Reconciler.DebugScopedRenderMisses;
+        host.OnRenderComplete = (_, _, _) => passes++;
+        log.SetLeaf!(1);
+        await host.WaitForIdleAsync();
+        await Harness.Render();
+        return (passes, host.Reconciler.DebugScopedRenderMisses - misses, log, host);
+    }
+
+    /// <summary>
+    /// A container that never walks down to a component the pass set out to reach: the pass
+    /// misses it, its ancestors are marked, and one more full pass delivers the update. A
+    /// container that never reconciles its child is escalated once, not in a loop.
+    /// </summary>
+    internal sealed class MissedComponentGetsOneFullPass(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var (passes, misses, log, _) = await RunMiss(H, neverReconcile: false);
+            H.Check("ScopedRender_Miss_Delivered", log.LeafValue == 1 && misses == 1 && passes == 2,
+                $"passes={passes} misses={misses} value={log.LeafValue}");
+
+            (passes, misses, log, var host) = await RunMiss(H, neverReconcile: true);
+            H.Check("ScopedRender_Miss_EscalatedOnce", misses == 1 && passes == 2 && host.IsIdle && log.LeafValue == 0,
+                $"passes={passes} misses={misses} value={log.LeafValue}");
+        }
+    }
+
+    /// <summary>
+    /// Negative control for the safety net: a component the pass reached, whose effect sets its
+    /// own state again during that pass, is not counted as a miss.
+    /// </summary>
+    internal sealed class ReMarkedComponentIsNotAMiss(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var log = new Log();
+            var host = H.CreateHost();
+            host.Mount(_ => VStack(Component<EchoCounter, LogProps>(new LogProps(log))));
+            await host.WaitForIdleAsync();
+            int misses = host.Reconciler.DebugScopedRenderMisses;
+            log.SetLeaf!(1);
+            await host.WaitForIdleAsync();
+            await Harness.Render();
+            H.Check("ScopedRender_ReMarked_NotAMiss", H.FindText("echo:1/1") is not null
+                && host.Reconciler.DebugScopedRenderMisses == misses,
+                $"misses={host.Reconciler.DebugScopedRenderMisses - misses}");
         }
     }
 

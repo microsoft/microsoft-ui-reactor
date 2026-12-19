@@ -279,12 +279,12 @@ Conventions for contributors:
   whose own render can be skipped (unchanged props or memo dependencies, or an element it
   was handed again unchanged, including a function component or a `ShouldUpdate` that
   always returns true) walks down its existing output to the component instead of
-  rendering. When only components asked for a pass, the root's `Render()` is skipped too.
+  rendering. When only components asked for a pass, the root's `Render()` is skipped too, and
+  a list whose children array is unchanged visits only the children that lead to the change.
   Ancestors' effects don't run. **Behavior change:** a parent or root `Render()` that read
   shared mutable state and relied on a child's setState to refresh it won't run for that
-  update any more. Move that value into state or a context. A component inside a closed
-  flyout or popup, which the pass can't reach from the root, still makes its ancestors
-  render.
+  update any more. Move that value into state or a context. A component in flyout or popup
+  content, which isn't in the root's visual tree, still makes its ancestors render.
 
 - **Fewer allocations when updating mounted controls (spec 047 §3).** A control
   carrying `ReactorState` now keeps its managed WinRT wrapper until unmount, detach
@@ -813,6 +813,7 @@ Conventions for contributors:
   skipped its whole subtree, so the consumers kept the old value until something else rendered
   that component. The skipped component now walks down to them, whether the provider sits on its
   element or on a wrapper above it (spec 009, "context changes must bypass memoization").
+  Consumers in flyout content below it aren't covered yet (#1927).
 
 - Line/Bar/Area and Tree charts whose size is at or below their own margins (40/20 by 20/30
   for line, bar and area charts; 40 on every side for trees) draw an empty canvas instead of

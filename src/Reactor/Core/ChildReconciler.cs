@@ -33,8 +33,7 @@ internal static class ChildReconciler
         IChildCollection children,
         Reconciler reconciler,
         Action requestRerender,
-        UIElement? parentControl = null,
-        bool reusedContainer = false)
+        UIElement? parentControl = null)
     {
         // Filter out nulls and EmptyElements, keeping each kept child's slot (ChildSlots)
         var oldFiltered = Filter(oldChildren, out var oldSlots);
@@ -63,7 +62,7 @@ internal static class ChildReconciler
         // component. Resolved once here (default when nothing in the pass self-triggered).
         var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
 
-        if (reusedContainer && ReferenceEquals(oldChildren, newChildren)
+        if (ReferenceEquals(oldChildren, newChildren)
             && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
             return;
 
@@ -84,15 +83,17 @@ internal static class ChildReconciler
         reconciler.HoldsExitingControlIn(children);
 
     /// <summary>
-    /// A container whose element was handed back unchanged, with the very same children array: a
-    /// component above skipped its render and is walking its existing output down to pending
-    /// work (issue #1921). Every child is reference-equal to the one it mounted, so only the
+    /// The very same children array the container mounted: a component above skipped its render
+    /// and is walking its existing output down to pending work (issue #1921), or a parent reused
+    /// a memoized array. Every child is reference-equal to the one it mounted, so only the
     /// children on the dirty-ancestor path have anything to do. Visits just those, instead of
     /// walking every sibling (O(dirty) rather than O(children)). Returns false, leaving the
     /// full walk to run, whenever a sibling could still need a visit: a hot-reload or resource
-    /// refresh pass, an animation ambient, active context values (a consumer below a sibling
-    /// may read a changed one), controls an exit transition left in the collection, a slot
-    /// without a control, or dirty children that had to be probed one by one.
+    /// refresh pass, an animation ambient, active context values or a theme change on the path
+    /// (a consumer or theme-keyed override below a sibling may need it), a child carrying
+    /// callbacks, a flyout or gesture slots (its skip refreshes them), controls an exit
+    /// transition left in the collection, a slot without a control, or dirty children that had
+    /// to be probed one by one.
     /// </summary>
     private static bool ReconcileDirtyOnly(
         Element[] children,
@@ -113,6 +114,17 @@ internal static class ChildReconciler
         foreach (var index in indices)
         {
             if ((uint)index >= (uint)children.Length) return false;
+        }
+
+        // A skipped child can still need its live callbacks refreshed: the same element can stand
+        // for different mounted state when a caller reconciles fresh output against itself (a
+        // keyed Memo re-running its factory toward a dirty descendant). The full walk's skip arm
+        // does that refresh, so leave such a list to it.
+        foreach (var child in children)
+        {
+            if (child.HasCallbacks || Reconciler.IsFlyoutDecorator(child)
+                || GestureDispatch.HasGestureOrDragSlots(child.Modifiers))
+                return false;
         }
 
         foreach (var index in indices)

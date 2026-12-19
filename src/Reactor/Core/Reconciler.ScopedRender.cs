@@ -75,6 +75,7 @@ public sealed partial class Reconciler
         private void Request()
         {
             Node.SelfTriggered = true;
+            Owner._componentRequestsSinceRootPass++;
             InvokeRerenderTracked(Root, Node, Owner);
         }
     }
@@ -99,6 +100,9 @@ public sealed partial class Reconciler
     // Stamped onto every component node the reconciler reaches, so a node a pass reached and
     // then re-marked (its effect set state again) is not mistaken for one it missed.
     private int _rootPassId;
+    // Component requests (UI thread) since the last root pass. Zero means no node was marked by a
+    // setter, so the pre-pass scan has nothing to collect.
+    private int _componentRequestsSinceRootPass;
 
     /// <summary>Component requests a root pass failed to reach and re-requested with a full render.</summary>
     internal int DebugScopedRenderMisses { get; set; }
@@ -112,7 +116,6 @@ public sealed partial class Reconciler
     /// </summary>
     private Action CreateComponentRerender(ComponentNode node, Action requestRerender)
     {
-        node.ParentRerender = requestRerender;
         if (node.Rerender is { } cached && ReferenceEquals(cached.Parent, requestRerender))
             return cached.Callback;
         var created = new ComponentRerender(this, node, requestRerender);
@@ -135,9 +138,8 @@ public sealed partial class Reconciler
     }
 
     /// <summary>Called by the host for every render request.</summary>
-    internal void NoteRenderRequest(bool rendering)
+    internal void NoteRenderRequest()
     {
-        _ = rendering;
         bool fromComponent = t_componentRequest == this;
         t_componentRequest = null;
         if (fromComponent)
@@ -154,7 +156,7 @@ public sealed partial class Reconciler
     /// </summary>
     internal void EscalateAncestors(ComponentNode node)
     {
-        for (var parent = node.ParentRerender;
+        for (var parent = node.Rerender?.Parent;
              parent?.Target is ComponentRerender above && above.Owner == this;
              parent = above.Parent)
         {
@@ -173,6 +175,8 @@ public sealed partial class Reconciler
         _rootPassId++;
         bool componentOnly = ReferenceEquals(Interlocked.Exchange(ref _pendingRender, null), ComponentRequestMarker);
         _passTargets?.Clear();
+        if (_componentRequestsSinceRootPass == 0) return false;
+        _componentRequestsSinceRootPass = 0;
         bool escalated = false;
         foreach (var (control, node) in _componentNodes)
         {

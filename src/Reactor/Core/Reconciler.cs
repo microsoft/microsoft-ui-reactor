@@ -1625,24 +1625,20 @@ public sealed partial class Reconciler : IDisposable
     // descriptor panels match the legacy hand-coded Update* methods byte-for-byte.
     // Returns true when the pass made no insert, remove, move or replace in the collection, so
     // every kept control sits at its child's index and is the control the previous pass placed there.
-    // reusedContainer: the panel's element is the one it mounted (a component above skipped its
-    // render and is descending toward pending work), so an unchanged children array only needs its
-    // dirty children visited.
     internal bool ReconcilePanelChildrenInto(
         Element[] oldChildren, Element[] newChildren,
         UIElementCollection collection, Action requestRerender,
-        UIElement? parentControl = null, bool reusedContainer = false)
+        UIElement? parentControl = null)
     {
         var childCollection = new PanelChildCollection(collection);
-        ReconcileChildrenTraced(oldChildren, newChildren, childCollection, requestRerender, parentControl, reusedContainer);
+        ReconcileChildrenTraced(oldChildren, newChildren, childCollection, requestRerender, parentControl);
         return (childCollection.InsertCount | childCollection.RemoveCount
             | childCollection.MoveCount | childCollection.ReplaceCount) == 0;
     }
 
     private void ReconcileChildrenTraced(
         Element[] oldChildren, Element[] newChildren,
-        PanelChildCollection childCollection, Action requestRerender, UIElement? parentControl,
-        bool reusedContainer = false)
+        PanelChildCollection childCollection, Action requestRerender, UIElement? parentControl)
     {
         // Skip the try/finally and event emits when neither provider wants the span.
         bool traceSource = Diagnostics.ReactorEventSource.Log.IsEnabled(
@@ -1653,12 +1649,12 @@ public sealed partial class Reconciler : IDisposable
         {
             if (!_perfTally)
             {
-                ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl, reusedContainer);
+                ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl);
                 CountPerfMoves(childCollection);
                 return;
             }
             // Only the enclosing Reconcile span's edit tally wants this container's counts.
-            try { ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl, reusedContainer); }
+            try { ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl); }
             finally { _perfEdits.Add(childCollection); }
             CountPerfMoves(childCollection);
             return;
@@ -1667,7 +1663,7 @@ public sealed partial class Reconciler : IDisposable
             Diagnostics.ReactorEventSource.Log.ChildReconcileStart(oldChildren.Length, newChildren.Length);
         if (tracePerf)
             Diagnostics.ReactorPerfTrace.ChildReconcileStart((uint)oldChildren.Length, (uint)newChildren.Length);
-        try { ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl, reusedContainer); }
+        try { ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl); }
         finally
         {
             if (traceSource)
@@ -2060,9 +2056,7 @@ public sealed partial class Reconciler : IDisposable
         /// Accessed from background threads (UseState callbacks) — use volatile field.</summary>
         private volatile bool _selfTriggered;
         public bool SelfTriggered { get => _selfTriggered; set => _selfTriggered = value; }
-        /// <summary>The rerender callback the node was last mounted or updated under (its parent's).</summary>
-        public Action? ParentRerender { get; set; }
-        /// <summary>The node's own rerender callback, cached while <see cref="ParentRerender"/> is unchanged.</summary>
+        /// <summary>The node's own rerender callback, cached while its parent's callback is unchanged.</summary>
         public ComponentRerender? Rerender { get; set; }
         /// <summary>The root pass that last reconciled this node (see <c>BeginRootPassRequests</c>).</summary>
         public int ReconciledPass { get; set; }

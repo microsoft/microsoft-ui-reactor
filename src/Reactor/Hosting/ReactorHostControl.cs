@@ -826,7 +826,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
     {
         if (_disposed) return;
 
-        _reconciler.NoteRenderRequest(_isRendering);
+        _reconciler.NoteRenderRequest();
         // Before the flag is set below: Note reads it to see whether a pass was already pending.
         _perfRequests.Note();
 

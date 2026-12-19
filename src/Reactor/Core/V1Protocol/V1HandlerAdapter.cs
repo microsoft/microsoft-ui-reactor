@@ -379,17 +379,10 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
                 var newChildren = newList as Element[] ?? global::System.Linq.Enumerable.ToArray(newList);
                 var oldChildren = oldList as Element[] ?? global::System.Linq.Enumerable.ToArray(oldList);
 
-                // A reused panel element (a component above skipped its render and is walking down to
-                // pending work) with the same children array only visits its dirty children.
-                bool reusedPanel = ReferenceEquals(oldEl, newEl) && ReferenceEquals(oldChildren, newChildren);
-                bool keptInPlace = reconciler.ReconcilePanelChildrenInto(oldChildren, newChildren, collection, requestRerender, control,
-                    reusedContainer: reusedPanel);
+                bool keptInPlace = reconciler.ReconcilePanelChildrenInto(oldChildren, newChildren, collection, requestRerender, control);
 
                 var attached = panel.PerChildAttached;
                 var afterAll = panel.PerChildAttachedAfterAll;
-                // The same children with the same attached hints, each still in its slot: nothing to reapply.
-                if (reusedPanel && keptInPlace && !reconciler.HasExitingControls && !reconciler.ForceFullRenderActive)
-                    return;
                 // A hook that reads only the child's attached hints has nothing to redo for a
                 // child that kept its control and its hints: rerun it for the rest only, without
                 // reading every child back from the panel. (After-all hooks need every pair.)

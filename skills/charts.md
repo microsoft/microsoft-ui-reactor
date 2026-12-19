@@ -129,9 +129,10 @@ LineChart(sales, d => d.Month, d => d.Revenue)
   Read the size from the builder's `w`/`h`, not from a local the page measured
   with `ActualWidth`/`ActualHeight`, which goes stale (`REACTOR_LAYOUT_002`).
 - ForceGraph: `OnReady` fires once per resize commit (make it idempotent);
-  the `ForceNode` list is mutated in place; a stable builder (a field or
-  `UseMemo`, not an inline one inside `Memo`) re-centres free nodes, fixed
-  `Fx`/`Fy` nodes stay put.
+  the `ForceNode` list is mutated in place; a resize re-centres free nodes of the
+  builder the FitParent last rendered (fixed `Fx`/`Fy` nodes stay put). A render of
+  the enclosing component recreates an inline builder and re-seeds it, so hoist it to a
+  field or `UseMemo` to keep the simulation across those renders.
 - Prefer `Viewbox(chart)` only when scaled strokes and text are acceptable.
 
 ## Make D3 do the work
