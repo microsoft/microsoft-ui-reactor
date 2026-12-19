@@ -948,14 +948,19 @@ function Invoke-LightUiRun {
         # thread (Rust has none), skewing the cross-framework read. Invoke-MicroRun skips it too.
         $proc.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::High
     } catch {}
+    $timedOut = $false
     if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
         Write-Log "  TIMEOUT after ${TimeoutSec}s — killing $(Split-Path $Exe -Leaf)" 'Yellow'
         try { $proc.Kill($true) } catch { try { $proc.Kill() } catch {} }
         Start-Sleep -Seconds 2
+        $timedOut = $true
     }
-    $parsed = Read-LightUiReport -Path $report -Workload $Workload
+    # Both ports write the report before they shut down, so a crash or hang on the way out
+    # can leave a complete report behind: only a clean, in-time exit counts as a run.
+    $parsed = if (-not $timedOut -and $proc.ExitCode -eq 0) { Read-LightUiReport -Path $report -Workload $Workload } else { $null }
     if ($null -eq $parsed) {
-        Write-Log "  no light-UI report for [$Tag #$Index] $Workload (exit=$($proc.ExitCode))" 'Yellow'
+        $why = if ($timedOut) { 'timed out' } elseif ($proc.ExitCode -ne 0) { "exit=$($proc.ExitCode)" } else { 'no parseable report' }
+        Write-Log "  light-UI run failed for [$Tag #$Index] $Workload ($why)" 'Yellow'
         foreach ($p in @($errFile, $stderr)) {
             if (Test-Path $p) { Get-Content $p -Tail 8 | ForEach-Object { Write-Host "      $_" -ForegroundColor DarkYellow } }
         }

@@ -845,6 +845,39 @@ Assert-True ($null -eq (Invoke-LightUiLeg -LaunchRun $prDown -HasMain $true -Has
 Assert-True ($src -match "if \(\`$RequestedLegs\.LightUi -and \`$null -eq \`$lightUi\)") '[light] the leg is missing only when no workload produced a PR result'
 Assert-True (($src -match '\$lightPrExe = if \(\$lightPrBuilt\)') -and ($src -match '\$lightMainExe = if \(\$lightMainBuilt\)') -and ($src -match '\$lightMainBuilt = \$false')) '[light] a failed light-UI build never falls back to an exe an earlier run left behind'
 
+# Invoke-LightUiRun: a complete report counts only after a clean, in-time exit (the ports
+# write it before shutting down, so a crash or hang on the way out can leave one behind).
+Invoke-Expression (Get-Func 'Get-LightUiReportPath')
+Invoke-Expression (Get-Func 'Invoke-LightUiRun')
+$lightExeDir = Join-Path ([System.IO.Path]::GetTempPath()) ("perf-light-run-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $lightExeDir | Out-Null
+$lightExe = Join-Path $lightExeDir 'StressPerf.LightUi.exe'
+$global:LightReportText = @('action samples median_ms p95_ms mean_bytes mean_calls median_live median_private median_working live_first live_last',
+    'broad 50 9.9 14.1 1000 n/a 1 2 3 4 5', 'local 50 0.1 0.2 100 n/a 1 2 3 4 5')
+function Start-Process {
+    param([string]$FilePath, [string[]]$ArgumentList, [switch]$PassThru, [string]$RedirectStandardOutput, [string]$RedirectStandardError, $WindowStyle)
+    Set-Content -LiteralPath (Join-Path (Split-Path $FilePath) 'StressPerf.LightUi.contexts.report.txt') -Value $global:LightReportText
+    $exit = $global:LightExit; $wait = $global:LightWait
+    [pscustomobject]@{ PriorityClass = $null } |
+        Add-Member -MemberType NoteProperty -Name ExitCode -Value $exit -PassThru |
+        Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param($ms) $wait }.GetNewClosure() -PassThru |
+        Add-Member -MemberType ScriptMethod -Name Kill -Value { param($entireTree) } -PassThru
+}
+function Start-Sleep { param([int]$Seconds, [int]$Milliseconds) }
+try {
+    $runArgs = @{ Exe = $lightExe; Workload = 'contexts'; WorkloadArgs = @('--workload', 'contexts'); Tag = 'pr'; Index = 1 }
+    $global:LightExit = 0; $global:LightWait = $true
+    Assert-True ($null -ne (Invoke-LightUiRun @runArgs)) '[light] a clean exit with a complete report is a run'
+    $global:LightExit = -1073741189; $global:LightWait = $true
+    Assert-True ($null -eq (Invoke-LightUiRun @runArgs)) '[light] a non-zero exit is a failed run even with a complete report'
+    $global:LightExit = 0; $global:LightWait = $false
+    Assert-True ($null -eq (Invoke-LightUiRun @runArgs)) '[light] a timeout is a failed run even with a complete report'
+}
+finally {
+    Remove-Item function:Start-Process, function:Start-Sleep -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $lightExeDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # cleanup
 foreach ($d in @($baseTree, $prTree, $OutDir, $exeDir)) {
     if (Test-Path $d) { Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue }
