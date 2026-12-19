@@ -143,7 +143,11 @@ namespace StressPerf.LightUi
 
         public static void Fail(string workload, string message)
         {
-            try { File.WriteAllText(global::System.IO.Path.Combine(AppContext.BaseDirectory, $"StressPerf.LightUi.{workload}.error.txt"), message); } catch { }
+            try { File.WriteAllText(global::System.IO.Path.Combine(AppContext.BaseDirectory, $"StressPerf.LightUi.{workload}.error.txt"), message); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"could not write the error file: {ex.Message}");
+            }
             Console.Error.WriteLine(message);
             Environment.Exit(1);
         }
