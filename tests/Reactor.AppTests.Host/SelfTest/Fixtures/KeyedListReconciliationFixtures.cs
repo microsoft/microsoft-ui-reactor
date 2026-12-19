@@ -702,6 +702,85 @@ internal static class KeyedListReconciliationFixtures
         }
     }
 
+    // Issue #1919 — reversing a keyed ItemsRepeater list applies as one Reset that keeps the rows,
+    // instead of one Move per row, and the repeater re-places the realized rows by key (the
+    // collection's IKeyIndexMapping) rather than clearing them through the element factory.
+    internal class LazyVStack_Reverse_OneResetKeepsRealizedRows(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var forward = Enumerable.Range(0, 20).Select(i => new Item($"r{i}", $"Row {i}")).ToArray();
+            var reversed = forward.Reverse().ToArray();
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (flipped, setFlipped) = ctx.UseState(false);
+                return VStack(
+                    Button("Reverse", () => setFlipped(true)),
+                    LazyVStack<Item>(flipped ? reversed : forward, i => i.Id, (i, _) =>
+                        TextBlock(i.Label).Height(20)).Height(600));
+            });
+            await Harness.Render();
+
+            var rep = H.FindControl<WinXC.ItemsRepeater>(_ => true);
+            H.Check("KLR_LazyVStack_Reverse_AllRealized",
+                rep is not null && Enumerable.Range(0, 20).All(i => rep.TryGetElement(i) is TextBlock));
+            if (rep is null) return;
+            var before = forward.ToDictionary(i => i.Id, i => rep.TryGetElement(Array.IndexOf(forward, i)));
+            var rec = new CollectionChangedRecorder();
+            rec.Subscribe(rep);
+            int cleared = 0;
+            rep.ElementClearing += (_, _) => cleared++;
+
+            H.ClickButton("Reverse");
+            await Harness.Render();
+
+            H.Check("KLR_LazyVStack_Reverse_OneReset",
+                rec.Count(NotifyCollectionChangedAction.Reset) == 1 && rec.Total == 1);
+            H.Check("KLR_LazyVStack_Reverse_RowsInNewOrder",
+                Enumerable.Range(0, 20).All(i => rep.TryGetElement(i) is TextBlock { Text: var text } && text == reversed[i].Label));
+            H.Check("KLR_LazyVStack_Reverse_SameControls",
+                Enumerable.Range(0, 20).All(i => ReferenceEquals(rep.TryGetElement(i), before[reversed[i].Id])));
+            Console.WriteLine($"# reverse cleared={cleared}");
+            H.Check("KLR_LazyVStack_Reverse_NoRowCleared", cleared == 0);
+            double Top(int i) => rep.TryGetElement(i)!.TransformToVisual(rep).TransformPoint(default).Y;
+            H.Check("KLR_LazyVStack_Reverse_LaidOutInOrder",
+                Enumerable.Range(1, 19).All(i => Top(i) > Top(i - 1)));
+        }
+    }
+
+    // The ListView keeps one Move per row: a Reset would drop its selection and scroll anchoring.
+    internal class ListView_Reverse_KeepsMoves(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var forward = Enumerable.Range(0, 20).Select(i => new Item($"r{i}", $"Row {i}")).ToArray();
+            var reversed = forward.Reverse().ToArray();
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (flipped, setFlipped) = ctx.UseState(false);
+                return VStack(
+                    Button("Reverse", () => setFlipped(true)),
+                    ListView<Item>(flipped ? reversed : forward, i => i.Id, (i, _) => TextBlock(i.Label)).Height(300));
+            });
+            await Harness.Render();
+
+            var lv = H.FindControl<WinXC.ListView>(_ => true);
+            var rec = new CollectionChangedRecorder();
+            if (lv is not null) rec.Subscribe(lv);
+
+            H.ClickButton("Reverse");
+            await Harness.Render();
+
+            H.Check("KLR_ListView_Reverse_NoReset",
+                rec.Count(NotifyCollectionChangedAction.Reset) == 0 && rec.Count(NotifyCollectionChangedAction.Move) >= 8);
+            var state = lv is not null ? Reconciler.GetListState(lv) : null;
+            H.Check("KLR_ListView_Reverse_FinalOrder",
+                state is not null && state.LastKeys.SequenceEqual(reversed.Select(i => i.Id)));
+        }
+    }
+
     // ────────────────────────────────────────────────────────────────────
     //  GridView — match LazyVStack/ListView coverage on move + remove.
     // ────────────────────────────────────────────────────────────────────

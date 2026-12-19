@@ -117,6 +117,78 @@ public class ReactorListStateTests
     }
 
     [Fact]
+    public void Reset_Raises_One_Reset_Event_Not_One_Per_Row()
+    {
+        // Mount and the churn bailout both rebuild through Reset; one event per row used to
+        // cross into WinRT for each of them (issue #1919).
+        var state = new ReactorListState();
+        state.Reset([(0, "a"), (1, "b")]);
+        var actions = new List<global::System.Collections.Specialized.NotifyCollectionChangedAction>();
+        state.Source.CollectionChanged += (_, e) => actions.Add(e.Action);
+
+        state.Reset([(0, "x"), (1, "y"), (2, "z")]);
+
+        Assert.Equal([global::System.Collections.Specialized.NotifyCollectionChangedAction.Reset], actions);
+        Assert.Equal(["x", "y", "z"], state.Source.Select(r => r.Key));
+    }
+
+    [Fact]
+    public void Unique_Ids_Are_The_Keys_With_A_Non_Empty_Id_For_The_Empty_Key()
+    {
+        var state = new ReactorListState();
+        state.Reset([(0, "a"), (1, ""), (2, "\0" + "0")]);
+        Microsoft.UI.Xaml.Controls.IKeyIndexMapping mapping = state.Source;
+
+        var ids = Enumerable.Range(0, 3).Select(mapping.KeyFromIndex).ToArray();
+
+        Assert.Equal("a", ids[0]);
+        Assert.NotEqual("", ids[1]);
+        Assert.Equal("\0" + "0", ids[2]);
+        Assert.Equal(3, ids.Distinct(StringComparer.Ordinal).Count());
+        for (int i = 0; i < ids.Length; i++)
+            Assert.Equal(i, mapping.IndexFromKey(ids[i]));
+        Assert.Equal(-1, mapping.IndexFromKey("missing"));
+    }
+
+    [Fact]
+    public void Unique_Ids_Are_Per_Row_While_Keys_Repeat()
+    {
+        // ItemsRepeater pools elements by these ids across a Reset. While a duplicate-key bailout
+        // keeps two rows with one key, the element factory can't tell their controls apart, so
+        // no row may be matched by key across the Reset that ends that state.
+        var state = new ReactorListState();
+        state.Reset([(0, "a"), (1, "dup"), (2, "dup")]);
+        Microsoft.UI.Xaml.Controls.IKeyIndexMapping mapping = state.Source;
+
+        var ids = Enumerable.Range(0, 3).Select(mapping.KeyFromIndex).ToArray();
+
+        Assert.DoesNotContain("a", ids);
+        Assert.DoesNotContain("dup", ids);
+        Assert.Equal(3, ids.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(ids, Enumerable.Range(0, 3).Select(mapping.KeyFromIndex));
+        for (int i = 0; i < ids.Length; i++)
+            Assert.Equal(i, mapping.IndexFromKey(ids[i]));
+
+        state.Reset([(0, "a"), (1, "dup")]);
+
+        Assert.Equal(["a", "dup"], Enumerable.Range(0, 2).Select(mapping.KeyFromIndex));
+    }
+
+    [Fact]
+    public void IndexFromKey_Finds_A_Row_Whose_Index_Is_Not_Refreshed_Yet()
+    {
+        // The diff refreshes Index after each Move, but the bound control hears the Move first.
+        var state = new ReactorListState();
+        state.Reset([(0, "a"), (1, "b"), (2, "c")]);
+        Microsoft.UI.Xaml.Controls.IKeyIndexMapping mapping = state.Source;
+
+        state.Source.Move(0, 2);
+
+        Assert.Equal(2, mapping.IndexFromKey("a"));
+        Assert.Equal(0, mapping.IndexFromKey("b"));
+    }
+
+    [Fact]
     public void Source_Move_Raises_Move_Action_Not_Insert_Plus_Remove()
     {
         // This is the WinUI contract — Move on the OC produces a single Move

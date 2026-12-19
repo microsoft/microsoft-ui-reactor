@@ -39,6 +39,12 @@ internal sealed class ReactorRow
     public AnimationKind? PendingEnterAnimation { get; set; }
 
     /// <summary>
+    /// This row's <see cref="Microsoft.UI.Xaml.Controls.IKeyIndexMapping"/> unique id while its list holds
+    /// duplicate keys (see <see cref="ReactorRowCollection.IdOf"/>). Zero until needed.
+    /// </summary>
+    internal int DuplicateSerial { get; set; }
+
+    /// <summary>
     /// Human-readable identity for debugger watch windows, the
     /// <see cref="DebuggerDisplayAttribute"/> on this type, and diagnostic
     /// logging. Deliberately kept off <see cref="ToString"/> — see the
@@ -85,7 +91,7 @@ internal sealed class ReactorListState
     /// <c>CollectionChanged</c>, which is what drives incremental container
     /// add / remove / move animations.
     /// </summary>
-    public ObservableCollection<ReactorRow> Source { get; } = new();
+    public ReactorRowCollection Source { get; }
 
     /// <summary>
     /// Key → row lookup. Rebuilt incrementally during each diff so the
@@ -146,14 +152,27 @@ internal sealed class ReactorListState
     /// </summary>
     internal bool PinnedIndicesMayBeStale { get; set; }
 
-    public ReactorListState() => Source.CollectionChanged += (_, e) =>
+    /// <summary>
+    /// Lets <see cref="KeyedListDiff"/> apply a reorder that would take many <c>Move</c>s as one
+    /// <c>Reset</c> that keeps every surviving <see cref="ReactorRow"/> (issue #1919). Set by the
+    /// <c>ItemsRepeater</c> hosts, which re-place their realized rows after a <c>Reset</c>. Left
+    /// off for <c>ListView</c> / <c>GridView</c> / <c>ItemsView</c>, whose selection, focus and
+    /// scroll anchoring a <c>Reset</c> would drop.
+    /// </summary>
+    internal bool ReorderWithReset { get; set; }
+
+    public ReactorListState()
     {
-        StructureChanged = true;
-        HasDefaultPositionalKeys = false;
-        if (e.Action is not (global::System.Collections.Specialized.NotifyCollectionChangedAction.Add
-            or global::System.Collections.Specialized.NotifyCollectionChangedAction.Replace))
-            PinnedIndicesMayBeStale = true;
-    };
+        Source = new ReactorRowCollection(this);
+        Source.CollectionChanged += (_, e) =>
+        {
+            StructureChanged = true;
+            HasDefaultPositionalKeys = false;
+            if (e.Action is not (global::System.Collections.Specialized.NotifyCollectionChangedAction.Add
+                or global::System.Collections.Specialized.NotifyCollectionChangedAction.Replace))
+                PinnedIndicesMayBeStale = true;
+        };
+    }
 
     /// <summary>
     /// Reset the state to a fresh set of (index, key) pairs. Used during
@@ -167,23 +186,24 @@ internal sealed class ReactorListState
     /// </param>
     public void Reset(IEnumerable<(int Index, string Key)> rows)
     {
-        Source.Clear();
         ByKey.Clear();
         LastKeys.Clear();
 
-        int i = 0;
+        var built = new List<ReactorRow>(rows.TryGetNonEnumeratedCount(out var count) ? count : 0);
         foreach (var (_, key) in rows)
         {
-            var row = new ReactorRow { Index = i, Key = key };
-            Source.Add(row);
+            var row = new ReactorRow { Index = built.Count, Key = key };
+            built.Add(row);
             // Preserve the first-occurrence row when the caller passes
             // duplicate keys; the diff's bailout path handles that case
             // by rebuilding state via this method, so we must remain
             // tolerant. ByKey then points at the canonical (first) row.
-            if (!ByKey.ContainsKey(key))
-                ByKey.Add(key, row);
+            ByKey.TryAdd(key, row);
             LastKeys.Add(key);
-            i++;
         }
+
+        // One Reset rather than a Clear plus one Add per row: each event crosses into WinRT and
+        // is handled synchronously by the bound control (issue #1919).
+        Source.ReplaceAll(global::System.Runtime.InteropServices.CollectionsMarshal.AsSpan(built));
     }
 }

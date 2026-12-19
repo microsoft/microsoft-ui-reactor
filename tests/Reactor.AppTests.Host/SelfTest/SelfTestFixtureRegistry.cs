@@ -326,6 +326,8 @@ internal static class SelfTestFixtureRegistry
         ("VirtualListRange_RefreshesCallbackAndGeometry", static harness => new VirtualListRangeFixtures.RefreshesCallbackAndGeometry(harness)),
         ("VirtualListRange_AddsInitiallyMissingCallback", static harness => new VirtualListRangeFixtures.AddsInitiallyMissingCallback(harness)),
         ("KLR_GridView_MoveOne_EmitsSingleMove", static harness => new KeyedListReconciliationFixtures.GridView_MoveOne_EmitsSingleMove(harness)),
+        ("KLR_LazyVStack_Reverse_OneResetKeepsRealizedRows", static harness => new KeyedListReconciliationFixtures.LazyVStack_Reverse_OneResetKeepsRealizedRows(harness)),
+        ("KLR_ListView_Reverse_KeepsMoves", static harness => new KeyedListReconciliationFixtures.ListView_Reverse_KeepsMoves(harness)),
         ("KLR_FlexColumn_KeyedChildren_SurvivorIdentityPreserved", static harness => new KeyedListReconciliationFixtures.FlexColumn_KeyedChildren_SurvivorIdentityPreserved(harness)),
         ("KLR_FlexColumn_KeyedChildren_RemoveMiddle_SurvivorsKeepIdentity", static harness => new KeyedListReconciliationFixtures.FlexColumn_KeyedChildren_RemoveMiddle_SurvivorsKeepIdentity(harness)),
         ("KLR_FlexColumn_KeyedChildren_Swap_SurvivorsKeepIdentity", static harness => new KeyedListReconciliationFixtures.FlexColumn_KeyedChildren_Swap_SurvivorsKeepIdentity(harness)),

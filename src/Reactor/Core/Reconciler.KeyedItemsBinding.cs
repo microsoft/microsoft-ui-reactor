@@ -451,7 +451,8 @@ public sealed partial class Reconciler
 
     private ReactorListState BuildListStateForKeyedSource(IKeyedItemSource source, object control)
     {
-        var state = new ReactorListState();
+        // A bare ItemsRepeater has no selection or scroll anchoring for a Reset to drop.
+        var state = new ReactorListState { ReorderWithReset = control is WinUI.ItemsRepeater };
         state.Reset(KeyedListDiff.SeedKeys(
             source, source.ItemCount, static (s, i) => s.GetKeyAt(i),
             _logger, control.GetType().Name, control, KeyedListAttributionFor(source as Element)));
