@@ -90,6 +90,19 @@ Conventions for contributors:
   `.HAlign`, `.VAlign`, `.Center`, `.Size` and `.WithBorder`. A code fix removes the dead call. `mur check` mirrors the hint with `OverlappingModifierRule`
   when a project raises it to a warning, since builds don't print Info diagnostics.
 
+- **Render-purity analyzers for code that relied on ancestors re-rendering (issue #1924).** Once a
+  state setter re-renders only the component that owns it (#1921), code that read shared
+  mutable data during render, or changed data it doesn't own and then called an unrelated setter,
+  stops refreshing. `REACTOR_STATE_002` warns when a component changes an object it received
+  through `Props`. `REACTOR_STATE_003` warns when a handler changes a static another component
+  renders, or a context value, in place and then calls a setter for other state.
+  `REACTOR_STATE_004` (Info) notes render reading a static that other code changes.
+  `REACTOR_STATE_005` warns about a component field that render reads and a handler or effect
+  writes, and `REACTOR_STATE_007` about a local that a handler writes and render reads.
+  `REACTOR_STATE_006` (Info) notes a propless `ShouldUpdate()` that always returns `true`, and
+  `REACTOR_STATE_008` warns that a parameterless `ShouldUpdate()` override on a
+  `Component<TProps>` is never called. `mur check` mirrors each one.
+
 - **`Markdown(...)` renders GitHub alerts (issue #1864).** A block quote whose first line is
   exactly `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` (case-insensitive)
   now renders as a styled alert with an icon, a title and a theme-colored inline-start border,

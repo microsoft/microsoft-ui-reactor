@@ -304,7 +304,9 @@ sees the change and doesn't re-render. Worse, the next time the parent
 *does* re-render and pass `Items` down again, your local mutation has
 silently changed the parent's snapshot. The fix is to call back through
 the prop's setter: take an `Action<Item> OnAdd` prop and have the parent
-own the list via [`UseState`](hooks.md).
+own the list via [`UseState`](hooks.md). The
+[`REACTOR_STATE_002`](analyzers.md#reactor_state_002) analyzer warns when a
+component changes an object it received through `Props`.
 
 ### Creating components inside render
 

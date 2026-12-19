@@ -472,8 +472,8 @@ class MutatingPropsDont : Component<ItemsProps>
     public override Element Render()
     {
         // Don't — this mutates the parent's collection, so the parent never
-        // sees the change and doesn't re-render.
-        Props.Items.Add("new item");
+        // sees the change and doesn't re-render. REACTOR_STATE_002 flags it.
+        // Props.Items.Add("new item");
         return VStack(4, ForEach(Props.Items, (item, i) => TextBlock(item).WithKey($"{i}-{item}")));
     }
 }
@@ -485,7 +485,9 @@ sees the change and doesn't re-render. Worse, the next time the parent
 *does* re-render and pass `Items` down again, your local mutation has
 silently changed the parent's snapshot. The fix is to call back through
 the prop's setter: take an `Action<Item> OnAdd` prop and have the parent
-own the list via [`UseState`](hooks.md).
+own the list via [`UseState`](hooks.md). The
+[`REACTOR_STATE_002`](analyzers.md#reactor_state_002) analyzer warns when a
+component changes an object it received through `Props`.
 
 ### Creating components inside render
 
