@@ -135,12 +135,12 @@ try {
     $null = Invoke-Git -C $dir remote add origin $repoUrl
     $depth = 100
     $null = Invoke-Git -C $dir fetch -q --no-tags --filter=blob:none --depth $depth origin $newRef
-    # In a partial clone `cat-file -e` would fetch the pin on demand, so ask whether it's
-    # an ancestor instead: that only succeeds once the fetched history reaches it.
+    # Look for the pin among the commits fetched so far. In a partial clone, `cat-file -e`
+    # or `merge-base` would fetch the missing pin (and its history) on demand; rev-list
+    # only walks what is already local.
     $isAncestor = $false
     while ($true) {
-        & git -C $dir merge-base --is-ancestor $oldRef $newRef 2>$null
-        if ($LASTEXITCODE -eq 0) { $isAncestor = $true; break }
+        if ((Invoke-Git -C $dir rev-list $newRef) -split "`n" -contains $oldRef) { $isAncestor = $true; break }
         if ($depth -ge $MaxDepth) { break }
         $step = [math]::Min(500, $MaxDepth - $depth)
         $null = Invoke-Git -C $dir fetch -q --no-tags --filter=blob:none --deepen $step origin $newRef
@@ -171,7 +171,10 @@ try {
     $diffStat = Invoke-Git -C $dir diff --stat=120 $oldRef $newRef -- $perfPath
     $diff = Invoke-Git -C $dir diff $oldRef $newRef -- $perfPath
     & git -C $dir diff --quiet $oldRef $newRef -- "$perfPath/src/main.rs"
+    if ($LASTEXITCODE -gt 1) { throw "git diff of src/main.rs failed (exit $LASTEXITCODE)" }
     $mainRsChanged = ($LASTEXITCODE -eq 1)
+    # `diff --quiet` exits 1 for "changed"; don't let that become the script's exit code.
+    $global:LASTEXITCODE = 0
     $truncated = $diff.Length -gt $script:RustHarnessMaxDiffChars
     if ($truncated) { $diff = $diff.Substring(0, $script:RustHarnessMaxDiffChars) }
 
@@ -215,3 +218,5 @@ try {
 finally {
     [Console]::OutputEncoding = $prevEncoding
 }
+# Actions' pwsh wrapper exits with $LASTEXITCODE, so finish on an explicit success.
+exit 0

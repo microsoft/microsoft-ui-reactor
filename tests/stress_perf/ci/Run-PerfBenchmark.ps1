@@ -267,7 +267,7 @@
 
 .EXAMPLE
     # Does a windows-rs checkout (prepared with RustHarness.ps1) still produce a Rust column?
-    pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -RustSmoke -RustRepo C:\src\windows-rs -Duration 5
+    pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -RustSmoke -RustRepo C:\src\windows-rs-perf -Duration 5
 #>
 [CmdletBinding()]
 param(
@@ -883,7 +883,7 @@ function Invoke-RustSmoke {
         }
         if ($result.missing.Count -gt 0) {
             $result.stage = 'report'
-            $result.logTail = & $logTail (Join-Path $OutDir 'run-StressPerf.Reactor-rust-smoke-1.err.log')
+            $result.logTail = & $logTail (Get-HarnessRunLog -AppName 'StressPerf.Reactor' -Tag 'rust-smoke' -Index 1 -Stream 'err')
             throw "The run's report is missing $($result.missing -join ', ')."
         }
         $result.stage = 'done'
@@ -898,6 +898,12 @@ function Invoke-RustSmoke {
     return 1
 }
 
+function Get-HarnessRunLog {
+    <# Path of one harness run's redirected stdout ('out') or stderr ('err') log. #>
+    param([string]$AppName, [string]$Tag, [int]$Index, [ValidateSet('out', 'err')][string]$Stream)
+    Join-Path $OutDir ("run-{0}-{1}-{2}.{3}.log" -f $AppName, $Tag, $Index, $Stream)
+}
+
 function Invoke-OneRun {
     <# Run the harness once; return a metric object (Read-HarnessMetrics) or $null. #>
     param([string]$Exe, [hashtable]$AppMeta, [int]$Index, [string]$Tag, [switch]$NoJson, [double]$RunPercent = $Percent)
@@ -908,8 +914,8 @@ function Invoke-OneRun {
         if (Test-Path $p) { Remove-Item $p -Force -ErrorAction SilentlyContinue }
     }
 
-    $stdout = Join-Path $OutDir ("run-{0}-{1}-{2}.out.log" -f $AppMeta.AppName, $Tag, $Index)
-    $stderr = Join-Path $OutDir ("run-{0}-{1}-{2}.err.log" -f $AppMeta.AppName, $Tag, $Index)
+    $stdout = Get-HarnessRunLog -AppName $AppMeta.AppName -Tag $Tag -Index $Index -Stream 'out'
+    $stderr = Get-HarnessRunLog -AppName $AppMeta.AppName -Tag $Tag -Index $Index -Stream 'err'
     $inv = [System.Globalization.CultureInfo]::InvariantCulture
     # The Rust port has no --json mode; it always writes report.txt. C# harnesses get --json.
     $harnessArgs = @('--headless', '--percent', $RunPercent.ToString($inv), '--duration', $Duration.ToString($inv))

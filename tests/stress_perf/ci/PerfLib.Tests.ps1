@@ -156,6 +156,8 @@ Duration: 10.0s
     Assert-Equal 'AvgDiffMs' (@(Get-PerfRustSmokeMissing $noDiff) -join ',') 'smoke: a missing Avg Diff is named'
     $zero = $r.PSObject.Copy(); $zero.TotalRenders = 0
     Assert-Equal 'TotalRenders' (@(Get-PerfRustSmokeMissing $zero) -join ',') 'smoke: zero renders is not a usable run'
+    $zeroDur = $r.PSObject.Copy(); $zeroDur.DurationSeconds = 0
+    Assert-Equal 'DurationSeconds' (@(Get-PerfRustSmokeMissing $zeroDur) -join ',') 'smoke: a zero duration can''t give renders/sec'
     Assert-Equal 'report.txt' @(Get-PerfRustSmokeMissing $null)[0] 'smoke: no metrics -> report.txt missing'
     $fromJson = $r.PSObject.Copy(); $fromJson.Source = 'json'
     Assert-Equal 'report.txt' @(Get-PerfRustSmokeMissing $fromJson)[0] 'smoke: the Rust port must report via report.txt'

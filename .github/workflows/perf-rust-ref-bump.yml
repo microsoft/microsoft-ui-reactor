@@ -24,8 +24,11 @@
 #   the port's tree changed, realign the C# harnesses and SPEC.md in the same PR, and run
 #   /perf with the bot branch's workflow (`gh workflow run perf-compare.yml --ref
 #   bot/perf-rust-ref -f pr_number=N`), because a `/perf` comment runs the default branch's
-#   workflow, which measures the old pin. If anyone else pushes to the bot branch, the
-#   weekly run stops force-pushing it and only leaves a note on the PR.
+#   workflow, which measures the old pin. While the bump PR is open, if anyone else pushes
+#   to the bot branch, the weekly run stops force-pushing it and only leaves a note on the
+#   PR. Every push is leased to the head it inspected, so a concurrent push is never lost.
+#   /perf is left to a maintainer on purpose: a full shard fleet every week would cost more
+#   than the bump is worth when nobody is looking at it.
 #
 # CI on the opened PR:
 #   A PR opened with the default GITHUB_TOKEN does not trigger pull_request CI. The detect
@@ -34,10 +37,14 @@
 #
 # Security, two jobs:
 #   `detect` builds and runs not-yet-reviewed windows-rs code (cargo build scripts run
-#   arbitrary code). It has `contents: read` only and no persisted credentials. Its trusted
-#   outputs (the refs and the change summary) come from the step BEFORE the build; the
-#   smoke step's output is only rendered as text. `publish` holds the write token on a
-#   clean checkout and never builds or runs windows-rs code.
+#   arbitrary code). It has `contents: read` only and uses no actions at all: the repo is
+#   cloned anonymously by a `run` step, so no credential is on disk, and there is no
+#   JavaScript action (not even a checkout post-step) that upstream code could tamper with
+#   to reach the Actions runtime token and write caches. Its trusted outputs (the refs and
+#   the change summary) come from the step BEFORE the build. The smoke step's output is
+#   sanitized before it's rendered, and its verdict only picks draft vs. ready; the PR body
+#   says it's the build's own report. `publish` holds the write token on a clean checkout
+#   and never builds or runs windows-rs code.
 
 name: Perf Rust reference bump
 
@@ -86,20 +93,26 @@ jobs:
       new_ref: ${{ steps.resolve.outputs.new_ref }}
       changes_b64: ${{ steps.resolve.outputs.changes_b64 }}
       smoke_b64: ${{ steps.smoke.outputs.smoke_b64 }}
+    defaults:
+      run:
+        shell: pwsh
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Always the default branch's pin and scripts, even for a dispatch from another ref.
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
+      # A plain anonymous clone instead of actions/checkout (see the header). Always the
+      # default branch's pin and scripts, even for a dispatch from another ref.
+      - name: Clone (default branch, no credentials)
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # Into the (empty) workspace, where later steps run.
+          git clone --quiet --depth 1 --single-branch --branch $env:DEFAULT_BRANCH $env:REPO_URL .
+          if ($LASTEXITCODE -ne 0) { throw "git clone failed (exit $LASTEXITCODE)" }
 
       # Pre-build, so these outputs can't be touched by upstream build scripts. Clones
       # windows-rs history back to the pin, applies the same patches /perf applies
       # (RustHarness.ps1), and summarizes the reactor_perf changes.
       - name: Resolve and prepare windows-rs
         id: resolve
-        shell: pwsh
         env:
           INPUT_REF: ${{ github.event.inputs.ref }}
           INPUT_FORCE: ${{ github.event.inputs.force }}
@@ -112,13 +125,13 @@ jobs:
           if ($env:INPUT_FORCE -eq 'true') { $bump['Force'] = $true }
           ./tests/stress_perf/ci/Invoke-RustRefBump.ps1 @bump
 
-      # Untrusted: builds and runs upstream code. Same build, staging and run code as the
-      # /perf Rust column (Run-PerfBenchmark.ps1), then checks the report has every field
-      # the column shows. Never fails the job; a failed smoke run opens a draft PR.
+      # Untrusted: builds and runs upstream code, so it's the last step of this job. Same
+      # build, staging and run code as the /perf Rust column (Run-PerfBenchmark.ps1), then
+      # checks the report has every field the column shows. The log tails the PR body needs
+      # travel in rust-smoke.json. Never fails the job; a failed smoke run opens a draft PR.
       - name: Build and smoke-run test_reactor_perf
         id: smoke
         if: steps.resolve.outputs.prepared == 'true'
-        shell: pwsh
         env:
           RUST_REPO: ${{ steps.resolve.outputs.rust_repo }}
           OUT_DIR: ${{ runner.temp }}\rrb-smoke
@@ -134,15 +147,6 @@ jobs:
           $line | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           if (-not $ok) { Write-Host "::warning::$line" }
           exit 0
-
-      - name: Upload smoke logs
-        if: always() && steps.resolve.outputs.prepared == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-ref-bump-smoke
-          path: ${{ runner.temp }}\rrb-smoke
-          if-no-files-found: ignore
-          retention-days: 14
 
   # ───────────────────────────────────────────────────────────────────────────
   # Job 2: push the bot branch and open/refresh the PR (or the tracking issue),

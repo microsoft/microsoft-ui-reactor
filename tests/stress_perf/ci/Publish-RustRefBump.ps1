@@ -8,8 +8,9 @@
 .DESCRIPTION
     Runs in the workflow's `publish` job, which holds the write token, on a clean checkout
     of the default branch. It never builds or runs windows-rs code. -ChangesB64 comes from
-    the detect job's pre-build step; -SmokeB64 comes from the step that built and ran the
-    upstream harness, so it is only rendered as text, never trusted for anything else.
+    the detect job's pre-build step. -SmokeB64 comes from the step that built and ran the
+    upstream harness, so it is sanitized before it's rendered, and its verdict only picks
+    draft vs. ready-for-review (the PR body says the verdict is the build's own report).
 
     With -Reconcile it only closes a stale tracking issue (the bump landed, or there is
     nothing to bump).
@@ -74,23 +75,30 @@ $short = $NewRef.Substring(0, 9)
 $refFile = 'tests/stress_perf/ci/rust-ref.txt'
 $text = Get-Content -LiteralPath $refFile -Raw
 $defaultRef = Get-PerfRustRef -Text $text
-$branchExists = $false; $branchRef = $null; $behindBy = 0; $emails = @()
-try {
-    $cmp = gh api "repos/$Repo/compare/$DefaultBranch...$Branch" 2>$null | ConvertFrom-Json
-    $branchExists = $true
+# The head we inspect is the head we may overwrite: the push below is leased to it, so a
+# commit pushed in between makes the push fail instead of being lost. Any failure while
+# inspecting an existing branch stops the run (fail closed) rather than reading as "absent".
+$remoteLine = (git ls-remote origin "refs/heads/$Branch") -join "`n"
+$branchSha = ($remoteLine -split '\s+')[0]
+$branchExists = $branchSha -cmatch '^[0-9a-f]{40}$'
+$branchRef = $null; $behindBy = 0; $emails = @()
+if ($branchExists) {
+    $cmp = gh api "repos/$Repo/compare/$DefaultBranch...$branchSha" | ConvertFrom-Json
     $behindBy = [int]$cmp.behind_by
     $emails = @($cmp.commits | ForEach-Object { $_.commit.author.email })
-    git fetch -q --no-tags --depth 1 origin $Branch
-    $branchRef = Get-PerfRustRef -Text ((git show "FETCH_HEAD:$refFile") -join "`n")
-} catch {
-    Write-Host "No usable $Branch branch yet ($($_.Exception.Message)); it will be created."
-    $branchExists = $false
+    git fetch -q --no-tags --depth 1 origin "refs/heads/$Branch"
+    try { $branchRef = Get-PerfRustRef -Text ((git show "FETCH_HEAD:$refFile") -join "`n") }
+    catch { Write-Host "The bot branch's rust-ref.txt doesn't parse ($($_.Exception.Message))." }
 }
-$action = Get-RustRefPublishAction -DefaultRef $defaultRef -NewRef $NewRef -BranchExists $branchExists -BranchRef $branchRef -BehindBy $behindBy -AuthorEmails $emails
-Write-Host "publish action: $action"
 
-$prJson = gh pr list --repo $Repo --head $Branch --state all --json number,state --jq 'sort_by(.number) | last'
+# Only this repo's own bot-branch PRs into the default branch: a fork PR can use the same
+# branch name, and `gh pr list --head` matches on the name alone.
+$prJson = gh pr list --repo $Repo --head $Branch --base $DefaultBranch --state all --json number,state,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)] | sort_by(.number) | last'
 $prior = if ($prJson -and $prJson.Trim() -ne 'null') { $prJson | ConvertFrom-Json } else { $null }
+$priorState = if ($prior) { [string]$prior.state } else { '' }
+
+$action = Get-RustRefPublishAction -DefaultRef $defaultRef -NewRef $NewRef -BranchExists $branchExists -BranchRef $branchRef -BehindBy $behindBy -AuthorEmails $emails -PriorPrState $priorState
+Write-Host "publish action: $action (branch head: $(if ($branchExists) { $branchSha } else { 'none' }), PR: $(if ($prior) { "#$($prior.number) $priorState" } else { 'none' }))"
 
 if ($action -eq 'landed') {
     Write-Host "$DefaultBranch already pins $NewRef. Nothing to publish."
@@ -122,7 +130,9 @@ if ($action -eq 'push') {
     git checkout -q -B $Branch
     git add $refFile
     git commit -q -m "perf-ci: bump the Rust reference to windows-rs $short" -m "Pins tests/stress_perf/ci/rust-ref.txt to microsoft/windows-rs@$NewRef. Opened by perf-rust-ref-bump.yml."
-    git push --force origin $Branch
+    # Leased to the head inspected above (or to "no branch" when there was none).
+    $lease = if ($branchExists) { $branchSha } else { '' }
+    git push "--force-with-lease=refs/heads/${Branch}:$lease" origin "HEAD:refs/heads/$Branch"
 } else {
     Write-Host "$Branch already proposes $NewRef on top of $DefaultBranch. Keeping its head."
 }
@@ -142,18 +152,28 @@ function Sync-Pr([int]$Number) {
     } catch { Write-Host "Draft-state toggle skipped: $($_.Exception.Message)" }
 }
 
+function New-BumpPr {
+    $draft = @(); if (-not $validated) { $draft = @('--draft') }
+    gh pr create --repo $Repo --base $DefaultBranch --head $Branch --title $title --body-file pr-body.md --label performance --label ci @draft
+}
+
 $prOk = $false
 try {
     if ($prior -and $prior.state -eq 'OPEN') {
         Write-Host "Refreshing open PR #$($prior.number)."
         Sync-Pr $prior.number
-    } elseif ($prior -and $prior.state -eq 'CLOSED') {
-        Write-Host "Reopening PR #$($prior.number)."
-        gh pr reopen $prior.number --repo $Repo
-        Sync-Pr $prior.number
+    } elseif ($prior -and $prior.state -eq 'CLOSED' -and $action -eq 'refresh') {
+        # Same head as when it was closed, so it can be reopened; else open a new one.
+        try {
+            gh pr reopen $prior.number --repo $Repo
+            Write-Host "Reopened PR #$($prior.number)."
+            Sync-Pr $prior.number
+        } catch {
+            Write-Host "Reopen failed ($($_.Exception.Message)); opening a new PR."
+            New-BumpPr
+        }
     } else {
-        $draft = @(); if (-not $validated) { $draft = @('--draft') }
-        gh pr create --repo $Repo --base $DefaultBranch --head $Branch --title $title --body-file pr-body.md --label performance --label ci @draft
+        New-BumpPr
     }
     $prOk = $true
 } catch {
@@ -175,13 +195,14 @@ if ($prOk) {
             $num = [regex]::Match(($created -join "`n"), '/issues/(\d+)').Groups[1].Value
             if (-not $num) { throw "Could not parse the new issue number from: $created" }
         }
-        $prBody = "Bumps the /perf Rust reference to microsoft/windows-rs@$NewRef.`n`nCloses #$num, which has the smoke result, the review checklist and the reactor_perf diff."
+        $checklist = (Format-RustRefBumpChecklist -Branch $Branch) -join "`n"
+        $prBody = "Bumps the /perf Rust reference to microsoft/windows-rs@$NewRef.`n`nCloses #$num, which has the smoke result and the reactor_perf diff.`n`n### Review checklist`n`n$checklist"
         $link = "$compareUrl&title=$([Uri]::EscapeDataString($title))&body=$([Uri]::EscapeDataString($prBody))"
         $lines = @(
             "The weekly Rust reference bump pushed ``$Branch``, but GitHub Actions can't open pull requests in this repo, so someone has to open it.",
             '',
             "### ▶ [Open the pull request]($link)",
-            "Merging that PR closes this issue. Copy the checklist below into it.",
+            "Its body already has the review checklist, and merging it closes this issue.",
             '',
             '---',
             '',

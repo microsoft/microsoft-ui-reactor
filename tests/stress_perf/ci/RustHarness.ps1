@@ -165,14 +165,20 @@ function Get-MarkdownFence {
 function ConvertTo-RustSafeMarkdown {
     <#
     .SYNOPSIS
-        Upstream commit text made safe for this repo's markdown: `#123` becomes
-        microsoft/windows-rs#123 (a bare number would link an issue here), `@` can't
-        mention anyone, and newlines collapse.
+        Upstream text made safe for this repo's markdown. `#123` becomes
+        microsoft/windows-rs#123 (a bare number would link an issue here), closing
+        keywords (fixes, closes, resolves...) are broken up so merging the bump can't close
+        anything here, `@` can't mention anyone, `[`, `]` and `<` can't form links or HTML,
+        and newlines collapse.
     #>
     param([AllowEmptyString()][string]$Text)
+    $zw = [string][char]0x200B
     $t = ([string]$Text -replace '[\r\n]+', ' ').Trim()
     $t = [regex]::Replace($t, '(?<![\w/])#(\d+)', 'microsoft/windows-rs#$1')
-    $t -replace '@', ('@' + [char]0x200B)
+    $t = [regex]::Replace($t, '(?i)\b(?<first>c)(?<rest>lose[sd]?)\b|\b(?<first>f)(?<rest>ix(?:e[sd])?)\b|\b(?<first>r)(?<rest>esolve[sd]?)\b', { param($m) $m.Groups['first'].Value + $zw + $m.Groups['rest'].Value })
+    $t = $t -replace '@', ('@' + $zw)
+    $t = $t -replace '\[', '\[' -replace '\]', '\]' -replace '<', '&lt;'
+    $t
 }
 
 function Format-RustSmokeNumber {
@@ -191,10 +197,20 @@ function Get-RustProp {
     $null
 }
 
+function Format-RustRefBumpChecklist {
+    <# The bump PR's review checklist, as markdown lines. #>
+    param([Parameter(Mandatory)][string]$Branch)
+    @(
+        '- [ ] Read the `reactor_perf` changes. If `src/main.rs` changed the tree it builds, realign `StressPerf.Direct`, `StressPerf.Reactor`, `StressPerf.ReactorOptimized` and `tests/stress_perf/SPEC.md` (Grid Layout) in this PR. Compare grid size, window size and mode, root layout and scroll host, cell properties, and per-tick writes.'
+        "- [ ] Run /perf with this branch's workflow: ``gh workflow run perf-compare.yml --ref $Branch -f pr_number=<this PR>``. A ``/perf`` comment runs the default branch's workflow, which still measures the old pin."
+        '- [ ] Note in the merge commit that the Rust column baseline resets (and the StocksGrid one too, if the C# harnesses were realigned).'
+    )
+}
+
 function Format-RustRefBumpBody {
     <#
     .SYNOPSIS
-        Markdown body of the RUST_REF bump PR (and its fallback tracking issue).
+        Markdown body of the rust-ref.txt bump PR (and its fallback tracking issue).
     .PARAMETER Changes
         The `changes` object Invoke-RustRefBump.ps1 emits: oldRef, newRef, isAncestor,
         totalCommits, reactorCommits, perfCommits[{sha,subject}], diffStat, diff,
@@ -234,6 +250,8 @@ function Format-RustRefBumpBody {
 
     $b.Add('### Smoke run')
     $b.Add('')
+    $b.Add('_The build under test reports this result, so treat it as a signal, not proof._')
+    $b.Add('')
     $smokeOk = [bool](Get-RustProp $Smoke 'ok')
     if ($null -eq $Smoke) {
         $b.Add('⚠️ The smoke run did not report a result. See the workflow run.')
@@ -245,9 +263,12 @@ function Format-RustRefBumpBody {
             (Format-RustSmokeNumber (Get-RustProp $m 'RendersPerSec') 1), (Format-RustSmokeNumber (Get-RustProp $m 'AvgReconcileMs') 2),
             (Format-RustSmokeNumber (Get-RustProp $m 'AvgDiffMs') 2), (Format-RustSmokeNumber (Get-RustProp $m 'AvgMemoryMB') 1)))
     } else {
+        # The smoke JSON comes from the step that ran upstream code, so only known stage
+        # names and field-shaped `missing` entries are rendered verbatim.
         $stage = [string](Get-RustProp $Smoke 'stage')
+        if ($stage -notin 'setup', 'build', 'stage', 'run', 'report') { $stage = 'unknown' }
         $err = ConvertTo-RustSafeMarkdown ([string](Get-RustProp $Smoke 'error'))
-        $missing = @(Get-RustProp $Smoke 'missing') | Where-Object { $_ }
+        $missing = @(Get-RustProp $Smoke 'missing') | Where-Object { $_ -is [string] -and $_ -cmatch '^[A-Za-z.]{1,40}$' }
         $line = "❌ The smoke run failed at the ``$stage`` stage"
         if ($err) { $line += ": $err" }
         if ($missing) {
@@ -283,11 +304,9 @@ function Format-RustRefBumpBody {
 
     $b.Add('### Review checklist')
     $b.Add('')
-    $b.Add('- [ ] Read the `reactor_perf` changes below. If `src/main.rs` changed the tree it builds, realign `StressPerf.Direct`, `StressPerf.Reactor`, `StressPerf.ReactorOptimized` and `tests/stress_perf/SPEC.md` (Grid Layout) in this PR. Compare grid size, window size and mode, root layout and scroll host, cell properties, and per-tick writes.')
-    $b.Add("- [ ] Run /perf with this branch's workflow: ``gh workflow run perf-compare.yml --ref $Branch -f pr_number=<this PR>``. A ``/perf`` comment runs the default branch's workflow, which still measures the old pin.")
-    $b.Add('- [ ] Note in the merge commit that the Rust column baseline resets (and the StocksGrid one too, if the C# harnesses were realigned).')
+    foreach ($l in (Format-RustRefBumpChecklist -Branch $Branch)) { $b.Add($l) }
     $b.Add('')
-    $b.Add('> CI does not start on its own for a PR opened with the workflow token. Close and reopen the PR, or push a commit, to run it. Pushing realignment commits here also stops the weekly run from force-pushing this branch.')
+    $b.Add('> CI does not start on its own for a PR opened with the workflow token. Close and reopen the PR, or push a commit, to run it. While this PR is open, realignment commits pushed here stop the weekly run from force-pushing this branch.')
     $b.Add('')
 
     $b.Add("### ``$perf`` changes")
@@ -351,11 +370,17 @@ function Get-RustRefPublishAction {
         What the publish job does with the bot branch.
     .OUTPUTS
         'landed'    the default branch already pins -NewRef; push nothing.
-        'hands-off' the bot branch has commits by someone else (realignment work for the
-                    bump); never force-push over them.
-        'refresh'   the bot branch already proposes -NewRef on top of the current default
-                    branch; keep its head (and any /perf result on it), refresh the PR text.
-        'push'      (re)create the bot branch with one commit and force-push it.
+        'hands-off' the bot branch's PR is open and has commits by someone else
+                    (realignment work for the bump); never force-push over them.
+        'refresh'   keep the branch head (and any /perf result on it) and refresh the PR
+                    text: the branch already proposes -NewRef on top of the current default
+                    branch, or it has someone else's commits but already pins -NewRef.
+        'push'      (re)create the bot branch with one commit and force-push it. Commits by
+                    others are only dropped once their PR is merged or closed; GitHub keeps
+                    them under refs/pull/<n>/head.
+    .PARAMETER PriorPrState
+        State of the newest same-repo PR from the bot branch: OPEN, CLOSED, MERGED, or
+        empty when there is none.
     #>
     param(
         [Parameter(Mandatory)][string]$DefaultRef,
@@ -363,11 +388,16 @@ function Get-RustRefPublishAction {
         [bool]$BranchExists,
         [string]$BranchRef,
         [int]$BehindBy,
-        [string[]]$AuthorEmails = @()
+        [string[]]$AuthorEmails = @(),
+        [string]$PriorPrState
     )
     if ($DefaultRef -eq $NewRef) { return 'landed' }
     if (-not $BranchExists) { return 'push' }
-    if (@($AuthorEmails | Where-Object { $_ -ne $script:RustRefBotEmail }).Count -gt 0) { return 'hands-off' }
-    if ($BehindBy -eq 0 -and $BranchRef -eq $NewRef) { return 'refresh' }
+    $foreign = @($AuthorEmails | Where-Object { $_ -ne $script:RustRefBotEmail }).Count -gt 0
+    if ($foreign -and $PriorPrState -eq 'OPEN') {
+        if ($BranchRef -eq $NewRef) { return 'refresh' }
+        return 'hands-off'
+    }
+    if (-not $foreign -and $BehindBy -eq 0 -and $BranchRef -eq $NewRef) { return 'refresh' }
     'push'
 }

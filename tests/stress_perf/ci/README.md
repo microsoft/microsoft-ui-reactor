@@ -392,7 +392,8 @@ from different runners. Within a section, the tables plus footnotes are:
 
   ```powershell
   . tests/stress_perf/ci/RustHarness.ps1
-  Initialize-RustHarness -Dir C:\src\windows-rs   # clones the pinned commit and patches it
+  # Deletes -Dir if it exists, then clones the pinned commit and patches it. Use a scratch path.
+  Initialize-RustHarness -Dir C:\src\windows-rs-perf
   ```
 
 ## Keeping the Rust reference current
@@ -410,15 +411,19 @@ inputs):
    applies, and collects the `reactor_perf` commits and diff plus the `crates/libs/reactor`
    commit count. A separate step then runs `Run-PerfBenchmark.ps1 -RustSmoke`, which uses the
    Rust column's own build, runtime staging and run code for one 5-second run and checks the
-   report has every field the column shows. Its logs are uploaded as the
-   `rust-ref-bump-smoke` artifact.
+   report has every field the column shows. The job uses no actions (it clones this repo with
+   plain `git`), so the upstream build has no Actions runtime token or JavaScript action to
+   tamper with. The smoke result says it comes from the build under test, and only decides
+   whether the PR opens as a draft.
 2. **`publish`** (write token, clean checkout, never builds windows-rs) runs
    [`Publish-RustRefBump.ps1`](Publish-RustRefBump.ps1). It updates `rust-ref.txt`, force-pushes
    `bot/perf-rust-ref` with that one change, and opens or refreshes one PR (a draft if the
    smoke run failed). When Actions may not create PRs here, it keeps a "Perf Rust reference
    bump ready to open" issue with a one-click link instead, and closes that issue once a PR
-   tracks the bump or the bump lands. It never merges. If anyone else has pushed to the bot
-   branch, it stops force-pushing it and leaves a note on the PR.
+   tracks the bump or the bump lands. It never merges. While the bump PR is open and someone
+   else has pushed to the bot branch, it stops force-pushing it and leaves a note on the PR.
+   Once that PR is merged or closed, the next run recreates the branch. Every push is leased
+   to the head it inspected.
 
 The pin lives in `rust-ref.txt` rather than in `perf-compare.yml` because the workflow token
 can't push changes to workflow files.
@@ -505,6 +510,8 @@ default `-Reps 12` (drop to e.g. `-Reps 3` only for a quick smoke run).
   if upstream `windows-rs` moves that call and the patch's regex stops matching,
   the bootstrapper's load-time import on `Microsoft.WindowsAppRuntime.Bootstrap.dll`
   returns — and on the runtime-less runner the loader fails with `0xC0000135`. The
-  "Prepare Rust harness" step logs a warning when the `main()` patch finds no match;
-  re-point the regex in `Update-RustHarnessMainRs` (`RustHarness.ps1`) at the relocated call. See issue #674.
+  "Prepare Rust harness" step prints `main.rs: no bootstrap() call to neutralize` when the
+  patch finds no call. That is expected at the current pin, which no longer calls it, but
+  together with a `0xC0000135` exit it means the call moved: re-point the regex in
+  `Update-RustHarnessMainRs` (`RustHarness.ps1`) at it. See issue #674.
 - **Scripts won't parse.** Use `pwsh` (PowerShell 7+), not `powershell.exe` 5.1.

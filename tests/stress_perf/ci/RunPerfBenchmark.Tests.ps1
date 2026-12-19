@@ -521,6 +521,7 @@ Assert-True ($microWire -match 'the micro leg threw')               '[micro-wiri
 # so a floor run can't silently re-measure the 50% workload. Stub Start-Process
 # to capture the ArgumentList, plus the two PerfLib helpers Invoke-OneRun calls
 # (Read-HarnessMetrics / Format-PerfNumber) that aren't loaded in this file.
+Invoke-Expression (Get-Func 'Get-HarnessRunLog')
 Invoke-Expression (Get-Func 'Invoke-OneRun')
 $Percent = 50; $Duration = 10; $PinAffinity = $false
 $roMeta = @{ AppName = 'RO' }
@@ -820,7 +821,8 @@ $global:SmokeBuildThrows = $false; $global:SmokeMetrics = $null; $global:SmokeSt
 function Build-RustHarness { param($RepoRoot) if ($global:SmokeBuildThrows) { Set-Content (Join-Path $OutDir 'build-rust.err.log') 'error[E0425]: cannot find value'; throw 'cargo build failed' } }
 function Resolve-RustExe { param($RepoRoot) Join-Path $OutDir 'test_reactor_perf.exe' }
 function Stage-RustRuntime { param($ExeDir, $Platform, $RuntimeVersion, $WebView2Version) $global:SmokeStaged = "$RuntimeVersion/$WebView2Version" }
-function Invoke-OneRun { param($Exe, $AppMeta, $Index, $Tag, [switch]$NoJson) $global:SmokeMetrics }
+# Writes stderr where the real Invoke-OneRun redirects it (same Get-HarnessRunLog call).
+function Invoke-OneRun { param($Exe, $AppMeta, $Index, $Tag, [switch]$NoJson) Set-Content (Get-HarnessRunLog -AppName $AppMeta.AppName -Tag $Tag -Index $Index -Stream 'err') 'thread main panicked at grid.rs'; $global:SmokeMetrics }
 function Read-SmokeJson { Get-Content (Join-Path $OutDir 'rust-smoke.json') -Raw | ConvertFrom-Json }
 try {
     $global:SmokeMetrics = [pscustomobject]@{ Source = 'report'; TotalRenders = 17; DurationSeconds = 5.1; RendersPerSec = 3.3; AvgReconcileMs = 13.8; AvgDiffMs = 13.3; AvgMemoryMB = 191.8 }
@@ -833,6 +835,7 @@ try {
     Assert-True ((Invoke-RustSmoke) -eq 1) '[rust-smoke] a report missing a column field exits 1'
     $j = Read-SmokeJson
     Assert-True (-not $j.ok -and $j.stage -eq 'report' -and (@($j.missing) -join ',') -eq 'AvgDiffMs') '[rust-smoke] the missing field is named at the report stage'
+    Assert-True ($j.logTail -match 'grid\.rs') '[rust-smoke] a report-stage failure carries the run''s stderr tail'
 
     $global:SmokeMetrics = $null
     Assert-True ((Invoke-RustSmoke) -eq 1) '[rust-smoke] a run with no report exits 1'
@@ -845,6 +848,7 @@ try {
     foreach ($f in 'Build-RustHarness', 'Resolve-RustExe', 'Stage-RustRuntime', 'Invoke-OneRun', 'Read-SmokeJson') { Remove-Item "function:$f" -ErrorAction SilentlyContinue }
 }
 Assert-True ($src -match '(?m)^if \(\$RustSmoke\) \{ exit \(Invoke-RustSmoke\) \}') '[rust-smoke] -RustSmoke exits before the power plan / GC / C# legs'
+Assert-True ($src -match '\$stderr = Get-HarnessRunLog ') '[rust-smoke] Invoke-OneRun redirects stderr to the Get-HarnessRunLog path the smoke run reads'
 
 # cleanup
 foreach ($d in @($baseTree, $prTree, $OutDir, $exeDir)) {

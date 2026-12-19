@@ -111,6 +111,10 @@ Assert-Equal 'Fix it (microsoft/windows-rs#5507)' (ConvertTo-RustSafeMarkdown 'F
 Assert-Equal 'see microsoft/windows-rs#1' (ConvertTo-RustSafeMarkdown 'see microsoft/windows-rs#1') '[md] an already-qualified ref is kept'
 Assert-True (-not ((ConvertTo-RustSafeMarkdown 'thanks @kennykerr') -match '@kennykerr')) '[md] an @mention is broken up'
 Assert-Equal "a`tb`nc" (ConvertTo-RustSafeLog "a`tb`n$([char]0x1b)c") '[md] control characters are dropped from logs'
+$closing = ConvertTo-RustSafeMarkdown 'Port it (fixes microsoft/microsoft-ui-reactor#1914, Closes https://github.com/microsoft/microsoft-ui-reactor/issues/2)'
+Assert-True ($closing -notmatch '(?i)\b(fixes|closes)\b') '[md] closing keywords are broken up, so merging the bump closes nothing here'
+Assert-True ($closing -match 'microsoft/microsoft-ui-reactor#1914') '[md] an already-qualified ref keeps its text'
+Assert-Equal '\[x\](https://e.test) &lt;img src=x>' (ConvertTo-RustSafeMarkdown '[x](https://e.test) <img src=x>') '[md] links and HTML are neutralized'
 
 # ── Format-RustRefBumpBody ──────────────────────────────────────────────────────
 function New-Changes {
@@ -141,6 +145,14 @@ Assert-True ($body -match '❌ The smoke run failed at the `report` stage' -and 
 Assert-True ($body -match 'thread main panicked') '[body] a failed smoke run includes its log tail'
 Assert-True ($body -match 'upstream grid is 80x60, forced to 70x70') '[body] a changed upstream grid is called out'
 
+# The smoke JSON is written by the step that ran upstream code: only known stages and
+# field-shaped names reach the body verbatim.
+$forged = ([ordered]@{ ok = $false; stage = "run`` stage`nFixes #1"; error = 'boom'; missing = @('AvgDiffMs', "x``)`nCloses #2") } | ConvertTo-Json | ConvertFrom-Json)
+$body = Format-RustRefBumpBody -Changes (New-Changes) -Smoke $forged -Branch 'b'
+Assert-True ($body -match 'failed at the `unknown` stage' -and $body -notmatch 'Fixes #1' -and $body -notmatch 'Closes #2') '[body] forged smoke stage/missing values are not rendered'
+Assert-True ($body -match 'Missing report fields: `AvgDiffMs`\.') '[body] valid missing field names still render'
+Assert-True ($body -match 'treat it as a signal, not proof') '[body] says the smoke verdict is the build''s own report'
+
 $body = Format-RustRefBumpBody -Changes (New-Changes) -Smoke $null -Branch 'b'
 Assert-True ($body -match '⚠️ The smoke run did not report a result') '[body] a missing smoke result is called out'
 
@@ -162,7 +174,12 @@ Assert-True ($huge.Length -lt 65536) '[body] an oversized diff still fits a GitH
 $bot = $script:RustRefBotEmail
 Assert-Equal 'landed'    (Get-RustRefPublishAction -DefaultRef $shaB -NewRef $shaB -BranchExists $true -BranchRef $shaB) '[publish] default branch already pins it -> landed'
 Assert-Equal 'push'      (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaB -BranchExists $false) '[publish] no bot branch -> push'
-Assert-Equal 'hands-off' (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaB -BranchExists $true -BranchRef $shaA -AuthorEmails @($bot, 'dev@example.com')) '[publish] a maintainer commit on the branch -> hands-off'
+$shaC = 'c' * 40
+$human = @($bot, 'dev@example.com')
+Assert-Equal 'hands-off' (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaC -BranchExists $true -BranchRef $shaB -AuthorEmails $human -PriorPrState 'OPEN') '[publish] maintainer commits on an open bump PR -> hands-off'
+Assert-Equal 'refresh'   (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaB -BranchExists $true -BranchRef $shaB -BehindBy 4 -AuthorEmails $human -PriorPrState 'OPEN') '[publish] maintainer commits that already pin the new ref -> refresh, no wrong hands-off note'
+Assert-Equal 'push'      (Get-RustRefPublishAction -DefaultRef $shaB -NewRef $shaC -BranchExists $true -BranchRef $shaB -BehindBy 1 -AuthorEmails $human -PriorPrState 'MERGED') '[publish] maintainer commits left by a squash-merged bump -> push (the bot resumes)'
+Assert-Equal 'push'      (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaC -BranchExists $true -BranchRef $shaB -AuthorEmails $human -PriorPrState 'CLOSED') '[publish] maintainer commits on a closed bump PR -> push'
 Assert-Equal 'refresh'   (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaB -BranchExists $true -BranchRef $shaB -BehindBy 0 -AuthorEmails @($bot)) '[publish] branch already proposes it on current base -> refresh'
 Assert-Equal 'push'      (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaB -BranchExists $true -BranchRef $shaB -BehindBy 3 -AuthorEmails @($bot)) '[publish] branch behind the default branch -> push'
 Assert-Equal 'push'      (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaB -BranchExists $true -BranchRef $shaA -BehindBy 0 -AuthorEmails @($bot)) '[publish] branch proposes an older commit -> push'
@@ -172,6 +189,30 @@ $wf = Join-Path $PSScriptRoot '..' '..' '..' '.github' 'workflows'
 $compare = Get-Content -LiteralPath (Join-Path $wf 'perf-compare.yml') -Raw
 Assert-True ($compare -match 'Initialize-RustHarness -Dir') '[workflow] perf-compare.yml prepares the Rust harness with Initialize-RustHarness'
 Assert-True ($compare -notmatch 'RUST_REF:') '[workflow] perf-compare.yml has no second pin (rust-ref.txt is the only one)'
+
+# ── perf-rust-ref-bump.yml calls the scripts with parameters they declare ───────
+# The scheduled workflow can't run before merge, so a renamed parameter would only show
+# up as a failed Monday run. Check every -Name the workflow passes on each (backtick-continued)
+# command line, and the @bump keys.
+$bump = Get-Content -LiteralPath (Join-Path $wf 'perf-rust-ref-bump.yml') -Raw
+function Get-ScriptParams([string]$Name) {
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $Name), [ref]$null, [ref]$null)
+    @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+}
+foreach ($script in 'Invoke-RustRefBump.ps1', 'Run-PerfBenchmark.ps1', 'Publish-RustRefBump.ps1') {
+    $declared = Get-ScriptParams $script
+    $calls = [regex]::Matches($bump, "\./tests/stress_perf/ci/$([regex]::Escape($script))(?<args>(?:[^\r\n]*``\r?\n)*[^\r\n]*)")
+    Assert-True ($calls.Count -gt 0) "[workflow] perf-rust-ref-bump.yml calls $script"
+    foreach ($c in $calls) {
+        foreach ($m in [regex]::Matches($c.Groups['args'].Value, '(?<![\w-])-(?<n>[A-Za-z]\w*)')) {
+            Assert-True ($declared -contains $m.Groups['n'].Value) "[workflow] $script declares -$($m.Groups['n'].Value)"
+        }
+    }
+}
+$bumpKeys = [regex]::Match($bump, '(?s)\$bump = @\{(?<body>.*?)\n\s*\}').Groups['body'].Value
+$keys = @([regex]::Matches($bumpKeys, '(?m)^\s*(?<k>\w+)\s*=') | ForEach-Object { $_.Groups['k'].Value }) + @([regex]::Matches($bump, "\`$bump\['(?<k>\w+)'\]") | ForEach-Object { $_.Groups['k'].Value })
+Assert-True ($keys.Count -ge 4) '[workflow] found the @bump splat keys'
+foreach ($k in $keys) { Assert-True ((Get-ScriptParams 'Invoke-RustRefBump.ps1') -contains $k) "[workflow] Invoke-RustRefBump.ps1 declares -$k (splatted)" }
 
 Write-Host ''
 if ($script:Fail -gt 0) {
