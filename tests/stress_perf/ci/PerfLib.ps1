@@ -1429,6 +1429,16 @@ function Get-PerfProp {
     return $p.Value
 }
 
+function Test-PerfLightUiHasRust {
+    <# True when a light-UI result (Format-PerfLightUiSection's -LightUi shape) has a Rust
+       column for either workload, so the footer's Windows App SDK mismatch warning applies. #>
+    param([AllowNull()]$LightUi)
+    foreach ($w in 'tasks', 'contexts') {
+        if ($null -ne (Get-PerfProp (Get-PerfProp $LightUi $w) 'rust')) { return $true }
+    }
+    return $false
+}
+
 function Format-PerfLightUiSection {
     <#
     .SYNOPSIS
@@ -1597,7 +1607,7 @@ function Format-PerfComment {
     $lines.Add("## $([char]0x26A1) Reactor perf comparison$aotTag")
     $lines.Add('')
     foreach ($bline in (Format-PerfModeBody @PSBoundParameters)) { $lines.Add($bline) }
-    foreach ($fline in (Format-PerfRunnerFooter -Context $Context -HasRust ($null -ne $Rust))) { $lines.Add($fline) }
+    foreach ($fline in (Format-PerfRunnerFooter -Context $Context -HasRust (($null -ne $Rust) -or (Test-PerfLightUiHasRust $LightUi)))) { $lines.Add($fline) }
     $lines.Add((Format-PerfGeneratedLine -Context $Context))
 
     if ($Context.ContainsKey('Note') -and $Context.Note) {
@@ -2283,7 +2293,8 @@ function Format-PerfMergedComment {
             foreach ($s in $ok) {
                 $sctx = ConvertTo-PerfSafeContext $s.Result.context
                 $rustProp = $s.Result.PSObject.Properties['rust']
-                $shardHasRust = (@($s.Legs) -contains 'CrossFramework') -and $null -ne $rustProp -and $null -ne $rustProp.Value
+                $shardHasRust = ((@($s.Legs) -contains 'CrossFramework') -and $null -ne $rustProp -and $null -ne $rustProp.Value) -or
+                    ((@($s.Legs) -contains 'LightUi') -and (Test-PerfLightUiHasRust (Get-PerfProp $s.Result 'lightUi')))
                 foreach ($rline in (Format-PerfRunnerFooter -Context $sctx -Label "Runner for ``$($s.Name)`` ($(@($s.Legs) -join ', '))" -ToolchainLabel "Toolchain for ``$($s.Name)``" -HasRust $shardHasRust)) { $section.Add($rline) }
             }
             foreach ($s in $ok) {

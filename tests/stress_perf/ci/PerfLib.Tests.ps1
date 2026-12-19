@@ -1522,6 +1522,20 @@ try {
     $mergedBody = (Format-PerfModeBody @mergedArgs) -join "`n"
     Assert-Match $mergedBody '#### Task viewer' 'merged: a LightUi shard renders its tables from result.json'
     Assert-True (-not $mergedBody.Contains('Cross-framework reference')) 'merged: a LightUi-only shard does not render the StocksGrid cross-framework table'
+
+    # The Windows App SDK mismatch warning also covers the light-UI Rust columns, with no
+    # StocksGrid Rust result, in the single-run and merged comments.
+    $wasdkMismatch = @{ WindowsAppSDK = '2.2.0'; RustWindowsAppSDK = '2.6.4' }
+    $lightCmt = Format-PerfComment -Main $null -Pr $null -WinUI3 $null -Rust $null -LightUi $light -Context ($ctx.Clone() + $wasdkMismatch) -IncludeCrossFramework $false
+    Assert-True $lightCmt.Contains('compares different Windows App SDK runtimes') 'comment: a light-UI Rust column alone triggers the Windows App SDK mismatch warning'
+    $savedRust = $light.tasks.rust; $light.tasks.rust = $null
+    $noRustCmt = Format-PerfComment -Main $null -Pr $null -WinUI3 $null -Rust $null -LightUi $light -Context ($ctx.Clone() + $wasdkMismatch) -IncludeCrossFramework $false
+    Assert-True (-not $noRustCmt.Contains('compares different Windows App SDK runtimes')) 'comment: a light-UI result with no Rust column -> no mismatch warning'
+    $light.tasks.rust = $savedRust
+    $lightShard = [pscustomobject]@{ buildMode = 'NativeAOT'; legs = @('LightUi'); lightUi = $light; context = [pscustomobject]@{ Duration = 10; Reps = 12; Warmup = 2; WindowsAppSDK = '2.2.0'; RustWindowsAppSDK = '2.6.4' } } |
+        ConvertTo-Json -Depth 12 | ConvertFrom-Json
+    $lightMerged = Format-PerfMergedComment -Context @{} -Shards @([pscustomobject]@{ Name = 'aot-light'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('LightUi'); Status = 'success'; Detail = ''; Result = (ConvertTo-PerfSafeTree $lightShard) })
+    Assert-True $lightMerged.Contains('compares different Windows App SDK runtimes') 'merged: a LightUi shard with a Rust column gets the Windows App SDK mismatch warning'
 }
 finally {
     Remove-Item -LiteralPath $lightTmp -Recurse -Force -ErrorAction SilentlyContinue
