@@ -1625,20 +1625,24 @@ public sealed partial class Reconciler : IDisposable
     // descriptor panels match the legacy hand-coded Update* methods byte-for-byte.
     // Returns true when the pass made no insert, remove, move or replace in the collection, so
     // every kept control sits at its child's index and is the control the previous pass placed there.
+    // reusedContainer: the panel's element is the one it mounted (a component above skipped its
+    // render and is descending toward pending work), so an unchanged children array only needs its
+    // dirty children visited.
     internal bool ReconcilePanelChildrenInto(
         Element[] oldChildren, Element[] newChildren,
         UIElementCollection collection, Action requestRerender,
-        UIElement? parentControl = null)
+        UIElement? parentControl = null, bool reusedContainer = false)
     {
         var childCollection = new PanelChildCollection(collection);
-        ReconcileChildrenTraced(oldChildren, newChildren, childCollection, requestRerender, parentControl);
+        ReconcileChildrenTraced(oldChildren, newChildren, childCollection, requestRerender, parentControl, reusedContainer);
         return (childCollection.InsertCount | childCollection.RemoveCount
             | childCollection.MoveCount | childCollection.ReplaceCount) == 0;
     }
 
     private void ReconcileChildrenTraced(
         Element[] oldChildren, Element[] newChildren,
-        PanelChildCollection childCollection, Action requestRerender, UIElement? parentControl)
+        PanelChildCollection childCollection, Action requestRerender, UIElement? parentControl,
+        bool reusedContainer = false)
     {
         // Skip the try/finally and event emits when neither provider wants the span.
         bool traceSource = Diagnostics.ReactorEventSource.Log.IsEnabled(
@@ -1649,12 +1653,12 @@ public sealed partial class Reconciler : IDisposable
         {
             if (!_perfTally)
             {
-                ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl);
+                ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl, reusedContainer);
                 CountPerfMoves(childCollection);
                 return;
             }
             // Only the enclosing Reconcile span's edit tally wants this container's counts.
-            try { ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl); }
+            try { ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl, reusedContainer); }
             finally { _perfEdits.Add(childCollection); }
             CountPerfMoves(childCollection);
             return;
@@ -1663,7 +1667,7 @@ public sealed partial class Reconciler : IDisposable
             Diagnostics.ReactorEventSource.Log.ChildReconcileStart(oldChildren.Length, newChildren.Length);
         if (tracePerf)
             Diagnostics.ReactorPerfTrace.ChildReconcileStart((uint)oldChildren.Length, (uint)newChildren.Length);
-        try { ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl); }
+        try { ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl, reusedContainer); }
         finally
         {
             if (traceSource)

@@ -132,16 +132,19 @@ internal static class ComponentScopedRenderFixtures
         public override Element Render() => TextBlock($"ctx-value:{UseContext(Value)}");
     }
 
-    private static async Task CheckContextReachesConsumer(Harness h, string prefix, Func<int, Element> wrap)
+    private static async Task CheckContextReachesConsumer(Harness h, string prefix, Func<int, string, Element> wrap)
     {
         Middle.Renders = 0;
         Action<int>? setValue = null;
+        Action<string>? setLabel = null;
         var host = h.CreateHost();
         host.Mount(ctx =>
         {
             var (n, setN) = ctx.UseState(0);
             setValue = setN;
-            return wrap(n);
+            var (label, setL) = ctx.UseState("same props every render");
+            setLabel = setL;
+            return wrap(n, label);
         });
         await Harness.Render();
         h.Check($"{prefix}_Mount", h.FindText("ctx-value:0") is not null && Middle.Renders == 1, $"middle={Middle.Renders}");
@@ -156,6 +159,12 @@ internal static class ComponentScopedRenderFixtures
                 $"passes={passes} middle={Middle.Renders}");
         }
         h.Check($"{prefix}_MiddleSkipped", Middle.Renders == 1, $"middle={Middle.Renders}");
+
+        // Then an unrelated re-render of the memoized component: the consumer keeps the latest value.
+        setLabel!("other props");
+        await host.WaitForIdleAsync();
+        h.Check($"{prefix}_LaterRenderKeepsValue", Middle.Renders == 2 && h.FindText("ctx-value:2") is not null,
+            $"middle={Middle.Renders}");
     }
 
     /// <summary>
@@ -165,14 +174,55 @@ internal static class ComponentScopedRenderFixtures
     internal sealed class ContextOnSkippedComponent(Harness h) : SelfTestFixtureBase(h)
     {
         public override Task RunAsync() => CheckContextReachesConsumer(H, "ScopedRender_CtxOnComponent",
-            n => Component<Middle, string>("same props every render").Provide(Value, n));
+            (n, label) => Component<Middle, string>(label).Provide(Value, n));
     }
 
     /// <summary>#1917: the provider sits on a wrapper element above the memo-skipped component.</summary>
     internal sealed class ContextOnWrapper(Harness h) : SelfTestFixtureBase(h)
     {
         public override Task RunAsync() => CheckContextReachesConsumer(H, "ScopedRender_CtxOnWrapper",
-            n => Border(Component<Middle, string>("same props every render")).Provide(Value, n));
+            (n, label) => Border(Component<Middle, string>(label)).Provide(Value, n));
+    }
+
+    private sealed record RowProps(int Index, int[] Renders);
+
+    private sealed class Row : Component<RowProps>
+    {
+        public override Element Render()
+        {
+            Props.Renders[Props.Index]++;
+            var (count, setCount) = UseState(0);
+            return Button($"row-{Props.Index}:{count}", () => setCount(count + 1));
+        }
+    }
+
+    /// <summary>
+    /// A keyed list owned by a component that skips its render: clicking one row visits only that
+    /// row (the dirty-only child pass), renders it alone, and no sibling renders.
+    /// </summary>
+    internal sealed class KeyedListVisitsOnlyDirtyRow(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            const int Count = 50;
+            var renders = new int[Count];
+            var host = H.CreateHost();
+            host.Mount(_ => VStack(Enumerable.Range(0, Count)
+                .Select(i => (Element)Component<Row, RowProps>(new RowProps(i, renders)).WithKey($"row{i}"))
+                .ToArray()));
+            await Harness.Render();
+            H.Check("ScopedRender_Keyed_Mount", renders.All(r => r == 1) && H.FindText("row-17:0") is not null);
+
+            int before = host.Reconciler.DebugDirtyOnlyChildPasses;
+            H.ClickButton("row-17:0");
+            await Harness.Render();
+            H.Check("ScopedRender_Keyed_RowUpdated", H.FindText("row-17:1") is not null && renders[17] == 2,
+                $"row17={renders[17]}");
+            H.Check("ScopedRender_Keyed_SiblingsSkipped", renders.Where((_, i) => i != 17).All(r => r == 1),
+                $"rendered={string.Join(",", renders.Select((r, i) => (r, i)).Where(p => p.r != 1).Select(p => p.i))}");
+            H.Check("ScopedRender_Keyed_DirtyOnlyPass", host.Reconciler.DebugDirtyOnlyChildPasses > before,
+                $"passes={host.Reconciler.DebugDirtyOnlyChildPasses - before}");
+        }
     }
 
     private sealed class FlyoutCounter : Component<LogProps>

@@ -103,6 +103,9 @@ public sealed partial class Reconciler
     /// <summary>Component requests a root pass failed to reach and re-requested with a full render.</summary>
     internal int DebugScopedRenderMisses { get; set; }
 
+    /// <summary>Child reconciles that visited only the dirty children of a reused container.</summary>
+    internal int DebugDirtyOnlyChildPasses { get; set; }
+
     /// <summary>
     /// The rerender callback for <paramref name="node"/>'s hooks and subtree. Cached on the node,
     /// so a component that re-renders under the same parent hands out the same delegate.

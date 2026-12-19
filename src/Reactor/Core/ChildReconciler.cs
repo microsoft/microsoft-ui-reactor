@@ -33,7 +33,8 @@ internal static class ChildReconciler
         IChildCollection children,
         Reconciler reconciler,
         Action requestRerender,
-        UIElement? parentControl = null)
+        UIElement? parentControl = null,
+        bool reusedContainer = false)
     {
         // Filter out nulls and EmptyElements, keeping each kept child's slot (ChildSlots)
         var oldFiltered = Filter(oldChildren, out var oldSlots);
@@ -62,6 +63,10 @@ internal static class ChildReconciler
         // component. Resolved once here (default when nothing in the pass self-triggered).
         var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
 
+        if (reusedContainer && ReferenceEquals(oldChildren, newChildren)
+            && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
+            return;
+
         if (hasKeys)
             ReconcileKeyed(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, dirty);
         // The slot walk also steps past controls an earlier pass left playing an exit
@@ -77,6 +82,49 @@ internal static class ChildReconciler
 
     private static bool HoldsExitingControls(IChildCollection children, Reconciler reconciler) =>
         reconciler.HoldsExitingControlIn(children);
+
+    /// <summary>
+    /// A container whose element was handed back unchanged, with the very same children array: a
+    /// component above skipped its render and is walking its existing output down to pending
+    /// work (issue #1921). Every child is reference-equal to the one it mounted, so only the
+    /// children on the dirty-ancestor path have anything to do. Visits just those, instead of
+    /// walking every sibling (O(dirty) rather than O(children)). Returns false, leaving the
+    /// full walk to run, whenever a sibling could still need a visit: a hot-reload or resource
+    /// refresh pass, an animation ambient, active context values (a consumer below a sibling
+    /// may read a changed one), controls an exit transition left in the collection, a slot
+    /// without a control, or dirty children that had to be probed one by one.
+    /// </summary>
+    private static bool ReconcileDirtyOnly(
+        Element[] children,
+        IChildCollection collection,
+        Reconciler reconciler,
+        Action requestRerender,
+        AnimationKind? ambientKind,
+        in DirtyChildIndices dirty)
+    {
+        if (ambientKind is not null
+            || reconciler.ForceFullRenderActive
+            || reconciler.HasActiveContextValues
+            || dirty.ToIndices() is not { } indices
+            || collection.Count != children.Length
+            || HoldsExitingControls(collection, reconciler))
+            return false;
+
+        foreach (var index in indices)
+        {
+            if ((uint)index >= (uint)children.Length) return false;
+        }
+
+        foreach (var index in indices)
+        {
+            // Old and new are the same element, so this can only update in place; it never
+            // replaces the control or re-inserts one for an exit transition.
+            UpdateChildAt(children[index], children[index], index, index, collection, reconciler, requestRerender, dirty);
+        }
+        reconciler.DebugElementsSkipped += children.Length - indices.Length;
+        reconciler.DebugDirtyOnlyChildPasses++;
+        return true;
+    }
 
     /// <summary>
     /// Unkeyed reconciliation when a conditional child (null / <see cref="EmptyElement"/> /
@@ -1424,6 +1472,15 @@ internal readonly struct DirtyChildIndices
 
     /// <summary>True when no child of the container leads to pending work.</summary>
     internal bool IsEmpty => _indexPlusOne == 0 && _indices is null && !_probeEachChild;
+
+    /// <summary>
+    /// The dirty indices in ascending order, or <see langword="null"/> for
+    /// <see cref="ProbeEachChild"/>. Empty when nothing is dirty.
+    /// </summary>
+    internal int[]? ToIndices() =>
+        _probeEachChild ? null
+        : _indexPlusOne != 0 ? [_indexPlusOne - 1]
+        : _indices ?? [];
 
     /// <summary>
     /// Whether the child at <paramref name="panelIndex"/> leads to a self-triggered component.
