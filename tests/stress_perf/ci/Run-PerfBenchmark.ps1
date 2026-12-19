@@ -1373,15 +1373,23 @@ try {
         # Rust columns still render.
         $lightMeta = $AppRegistry.LightUi
         $lightMainNote = $null
+        # A failed build must not fall back to an exe an earlier run left behind.
+        $lightPrBuilt = $true; $lightMainBuilt = $true
         if ($IncludeLightUi -and -not $SkipBuild) {
             try { Build-Harness -TreeRoot $Root -AppMeta $lightMeta }
-            catch { Write-Log "light-UI harness build failed on the PR head ($_) — omitting the light-UI tables" 'Yellow' }
+            catch {
+                Write-Log "light-UI harness build failed on the PR head ($_) — omitting the light-UI tables" 'Yellow'
+                $lightPrBuilt = $false
+            }
             if (Test-Path (Join-Path $BaselineRoot $lightMeta.ProjectRel)) {
                 try { Build-Harness -TreeRoot $BaselineRoot -AppMeta $lightMeta }
                 catch {
                     Write-Log "light-UI harness build failed on main ($_) — the Reactor main column will read n/a" 'Yellow'
                     $lightMainNote = 'The `StressPerf.LightUi` build failed on `main`, so the Reactor `main` column reads n/a and there is no Δ.'
+                    $lightMainBuilt = $false
                 }
+            } else {
+                $lightMainBuilt = $false
             }
         }
         $mainRuns = @(); $prRuns = @()
@@ -1543,8 +1551,8 @@ try {
         $lightUi = $null
         if ($IncludeLightUi) {
             try {
-                $lightPrExe = Resolve-HarnessExe -TreeRoot $Root -AppMeta $lightMeta
-                $lightMainExe = Resolve-HarnessExe -TreeRoot $BaselineRoot -AppMeta $lightMeta
+                $lightPrExe = if ($lightPrBuilt) { Resolve-HarnessExe -TreeRoot $Root -AppMeta $lightMeta } else { $null }
+                $lightMainExe = if ($lightMainBuilt) { Resolve-HarnessExe -TreeRoot $BaselineRoot -AppMeta $lightMeta } else { $null }
                 if (-not $lightMainExe -and -not $lightMainNote) {
                     $lightMainNote = if (Test-Path (Join-Path $BaselineRoot $lightMeta.ProjectRel)) {
                         'No `StressPerf.LightUi` exe was found for `main`, so the Reactor `main` column reads n/a and there is no Δ.'

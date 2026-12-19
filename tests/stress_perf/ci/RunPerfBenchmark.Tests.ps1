@@ -843,6 +843,7 @@ Assert-True ([string]$lu.mainNote -like '*tasks and contexts workload failed*') 
 $prDown = { param($side, $workload, $workloadArgs, $round) if ($side -eq 'pr') { $null } else { & $fakeReport $workload 1 } }
 Assert-True ($null -eq (Invoke-LightUiLeg -LaunchRun $prDown -HasMain $true -HasRust $true -MainNote $null -RepCount 2 -WarmupCount 0)) '[light] no PR result for either workload -> $null (the leg is reported missing)'
 Assert-True ($src -match "if \(\`$RequestedLegs\.LightUi -and \`$null -eq \`$lightUi\)") '[light] the leg is missing only when no workload produced a PR result'
+Assert-True (($src -match '\$lightPrExe = if \(\$lightPrBuilt\)') -and ($src -match '\$lightMainExe = if \(\$lightMainBuilt\)') -and ($src -match '\$lightMainBuilt = \$false')) '[light] a failed light-UI build never falls back to an exe an earlier run left behind'
 
 # cleanup
 foreach ($d in @($baseTree, $prTree, $OutDir, $exeDir)) {
