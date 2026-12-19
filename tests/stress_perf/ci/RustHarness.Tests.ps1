@@ -282,6 +282,10 @@ foreach ($script in 'Invoke-RustRefBump.ps1', 'Run-PerfBenchmark.ps1', 'Publish-
         }
     }
 }
+$pub = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Publish-RustRefBump.ps1') -Raw
+Assert-True (($pub -match 'git fetch -q --no-tags --depth 1 origin \$branchSha') -and ($pub -match 'git show "\$\{branchSha\}:') -and ($pub -notmatch 'FETCH_HEAD')) '[publish] reads rust-ref.txt from the inspected SHA, not the moving branch'
+Assert-True ($pub -match '(?s)Keeping its head|\$nowSha') '[publish] has a no-push path'
+Assert-True ($pub -match '(?s)\} else \{\s*#[^\n]*\n(?:\s*#[^\n]*\n)*\s*\$nowSha = .*?git ls-remote.*?if \(\$nowSha -cne \$branchSha\) \{.*?exit 0.*?Keeping its head') '[publish] no-push refresh rechecks the remote head and skips if it moved'
 $bumpKeys = [regex]::Match($bump, '(?s)\$bump = @\{(?<body>.*?)\n\s*\}').Groups['body'].Value
 $keys = @([regex]::Matches($bumpKeys, '(?m)^\s*(?<k>\w+)\s*=') | ForEach-Object { $_.Groups['k'].Value }) + @([regex]::Matches($bump, "\`$bump\['(?<k>\w+)'\]") | ForEach-Object { $_.Groups['k'].Value })
 Assert-True ($keys.Count -ge 4) '[workflow] found the @bump splat keys'
