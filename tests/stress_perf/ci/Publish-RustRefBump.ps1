@@ -116,10 +116,15 @@ if ($action -eq 'stale') {
 }
 
 if ($action -eq 'hands-off') {
-    $msg = "windows-rs moved to $NewRef, but $Branch has commits from someone other than the bot, so this run did not force-push it. Update $refFile on that branch by hand to take the newer commit."
+    $msg = if ($branchRef -eq $NewRef) {
+        "$Branch already pins $NewRef and has commits from someone other than the bot, so this run left the branch and its PR alone."
+    } else {
+        "windows-rs moved to $NewRef, but $Branch has commits from someone other than the bot, so this run did not force-push it. Update $refFile on that branch by hand to take the newer commit."
+    }
     Write-Host "::warning::$msg"
     Add-Summary @('## Perf Rust reference bump', '', $msg)
-    if ($prior -and $prior.state -eq 'OPEN') {
+    # A note only when there is something newer to take than what the branch pins.
+    if ($prior -and $prior.state -eq 'OPEN' -and $branchRef -ne $NewRef) {
         # One note per proposed commit, so the weekly run doesn't repeat itself.
         $marker = "<!-- perf-rust-ref-bump:hands-off:$NewRef -->"
         $seen = gh api "repos/$Repo/issues/$($prior.number)/comments" --paginate --jq '.[].body' | Select-String -SimpleMatch $marker

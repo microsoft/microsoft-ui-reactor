@@ -190,7 +190,7 @@ Assert-Equal 'hands-off' (Get-RustRefPublishAction -DefaultRef $shaA -NewRef ('c
 $shaC = 'c' * 40
 $human = @($bot, 'dev@example.com')
 Assert-Equal 'hands-off' (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaC -BranchExists $true -BranchRef $shaB -AuthorEmails $human -PriorPrState 'OPEN') '[publish] maintainer commits on an open bump PR -> hands-off'
-Assert-Equal 'refresh'   (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaB -BranchExists $true -BranchRef $shaB -BehindBy 4 -AuthorEmails $human -PriorPrState 'OPEN') '[publish] maintainer commits that already pin the new ref -> refresh, no wrong hands-off note'
+Assert-Equal 'hands-off' (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaB -BranchExists $true -BranchRef $shaB -BehindBy 4 -AuthorEmails $human -PriorPrState 'OPEN') '[publish] maintainer commits that already pin the new ref -> hands-off: their PR''s text and draft state stay theirs'
 Assert-Equal 'push'      (Get-RustRefPublishAction -DefaultRef $shaB -NewRef $shaC -BranchExists $true -BranchRef $shaB -BehindBy 1 -AuthorEmails $human -PriorPrState 'MERGED') '[publish] maintainer commits left by a squash-merged bump -> push (the bot resumes)'
 Assert-Equal 'push'      (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaC -BranchExists $true -BranchRef $shaB -AuthorEmails $human -PriorPrState 'CLOSED') '[publish] maintainer commits on a closed bump PR -> push'
 Assert-Equal 'refresh'   (Get-RustRefPublishAction -DefaultRef $shaA -NewRef $shaB -BranchExists $true -BranchRef $shaB -BehindBy 0 -AuthorEmails @($bot)) '[publish] branch already proposes it on current base -> refresh'

@@ -192,12 +192,17 @@ jobs:
             -SummaryPath $env:GITHUB_STEP_SUMMARY
 
   # ───────────────────────────────────────────────────────────────────────────
-  # Job 3: nothing to bump, so close a fallback tracking issue left from an
-  # earlier bump that has since landed.
+  # Job 3: master equals the pin, so any earlier bump has landed: close a
+  # fallback tracking issue left from it. Only for a check of master; a dispatch
+  # of some other ref that happens to equal the pin says nothing about an
+  # outstanding bump.
   # ───────────────────────────────────────────────────────────────────────────
   reconcile:
     needs: detect
-    if: needs.detect.outputs.changed != 'true' && !(github.event_name == 'workflow_dispatch' && github.event.inputs['dry-run'] == 'true')
+    if: >-
+      needs.detect.outputs.changed != 'true' &&
+      (github.event_name == 'schedule' || github.event.inputs.ref == '' || github.event.inputs.ref == 'master') &&
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs['dry-run'] == 'true')
     runs-on: ubuntu-latest
     permissions:
       issues: write

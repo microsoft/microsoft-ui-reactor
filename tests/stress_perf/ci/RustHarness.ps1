@@ -401,10 +401,12 @@ function Get-RustRefPublishAction {
                     the bump (and its change summary) is out of date; push nothing, the
                     next run re-detects.
         'hands-off' the bot branch's PR is open and has commits by someone else
-                    (realignment work for the bump); never force-push over them.
-        'refresh'   keep the branch head (and any /perf result on it) and refresh the PR
-                    text: the branch already proposes -NewRef on top of the current default
-                    branch, or it has someone else's commits but already pins -NewRef.
+                    (realignment work for the bump); leave the branch and the PR as they
+                    are. This run's smoke result came from the default branch's scripts, not
+                    theirs, so it must not touch the PR's text or draft state either.
+        'refresh'   the bot-only branch already proposes -NewRef on top of the current
+                    default branch; keep its head (and any /perf result on it) and refresh
+                    the PR text.
         'push'      (re)create the bot branch with one commit and force-push it. Commits by
                     others are only dropped once their PR is merged or closed; GitHub keeps
                     them under refs/pull/<n>/head.
@@ -432,10 +434,7 @@ function Get-RustRefPublishAction {
     if ($DetectedOldRef -and $DefaultRef -ne $DetectedOldRef) { return 'stale' }
     if (-not $BranchExists) { return 'push' }
     $foreign = @($AuthorEmails | Where-Object { $_ -ne $script:RustRefBotEmail }).Count -gt 0
-    if ($foreign -and $PriorPrState -eq 'OPEN') {
-        if ($BranchRef -eq $NewRef) { return 'refresh' }
-        return 'hands-off'
-    }
+    if ($foreign -and $PriorPrState -eq 'OPEN') { return 'hands-off' }
     if (-not $foreign -and $BehindBy -eq 0 -and $BranchRef -eq $NewRef) { return 'refresh' }
     'push'
 }
