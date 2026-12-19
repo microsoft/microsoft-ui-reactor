@@ -20,6 +20,14 @@ var options = LightUiOptions.Parse(args);
 if (options.Headless)
     ConsoleHelper.EnsureConsole();
 
+// A render error would otherwise leave Reactor's fallback text on screen and the run hanging
+// until the runner's timeout. Fail the run at once with the exception instead.
+ReactorApp.DefaultRenderErrorHandler = error =>
+{
+    Probe.Fail(options.Workload, error.Exception.ToString());
+    return null;
+};
+
 switch (options.Workload)
 {
     case "tasks":
