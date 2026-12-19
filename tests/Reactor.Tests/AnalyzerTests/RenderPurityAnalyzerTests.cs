@@ -39,6 +39,11 @@ namespace Microsoft.UI.Reactor.Core
     public sealed class Context<T> : ContextBase { public Context(T defaultValue) { } }
     public sealed class Ref<T> { public T Current { get; set; } = default!; }
 
+    public static class Animation
+    {
+        public static void Animate(int kind, Action action) => action();
+    }
+
     public abstract class Component
     {
         public abstract Element Render();
@@ -46,6 +51,8 @@ namespace Microsoft.UI.Reactor.Core
         protected (T Value, Action<T> Set) UseState<T>(T initialValue, bool threadSafe = false) => (initialValue, _ => { });
         protected (T Value, Action<Func<T, T>> Update) UseReducer<T>(T initialValue, bool threadSafe = false) => (initialValue, _ => { });
         protected void UseEffect(Action effect, params object[] dependencies) { }
+        protected void UseEffect(Func<Action> effectWithCleanup, params object[] dependencies) { }
+        protected T UseMemo<T>(Func<T> factory, params object[] dependencies) => factory();
         protected T UseContext<T>(Context<T> context) => default!;
         protected T UseObservable<T>(T source) where T : System.ComponentModel.INotifyPropertyChanged => source;
     }
@@ -63,6 +70,7 @@ namespace Microsoft.UI.Reactor
     {
         public static Element TextBlock(string text) => new TextElement(text);
         public static Element Button(string label, Action onClick) => new ButtonElement(label, onClick);
+        public static Element AsyncButton(string label, Func<System.Threading.Tasks.Task> onClick) => new TextElement(label);
         public static Element VStack(params Element[] children) => new StackElement(children);
         public static Element Memo(Func<RenderContext, Element> render, params object?[] dependencies) => render(new RenderContext());
         public static Element RenderEachTime(Func<RenderContext, Element> render) => render(new RenderContext());
@@ -77,6 +85,7 @@ namespace Microsoft.UI.Reactor
 }
 
 class Cart { public List<string> Items { get; } = new(); public string Owner { get; set; } = """"; }
+class Source { public event EventHandler? Changed; }
 class ObservableCart : System.ComponentModel.INotifyPropertyChanged
 {
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
@@ -149,7 +158,14 @@ class MutatingPropsDont : Component<ItemsProps>
 
     [Fact]
     public Task Props_Reads_Copies_Observables_And_Refs_Do_Not_Flag() => Verify(@"
-record Props(List<string> Items, ObservableCollection<string> Live, ObservableCart Model, Ref<string> Target, (int X, int Y) Point);
+record Props(List<string> Items, ObservableCollection<string> Live, ObservableCart Model, Ref<string> Target, (int X, int Y) Point, Basket Basket);
+
+class Basket
+{
+    readonly List<string> _items = new();
+    // A hand-written getter hands back a copy, so changing it can't reach the parent.
+    public List<string> Items => new(_items);
+}
 
 class Reader : Component<Props>
 {
@@ -167,8 +183,68 @@ class Reader : Component<Props>
             Props.Target.Current = ""t"";
             var point = Props.Point;
             point.X = 3;
+            Props.Basket.Items.Add(""w"");
             setItems(copy);
         });
+    }
+}");
+
+    [Fact]
+    public Task Props_Mutation_Of_A_Struct_Array_Element_And_An_Auto_Property_Flags() => Verify(@"
+struct Point { public int X; }
+class Box { public List<string> Raw { get; } = new(); }
+record Props(Point[] Points, Box Box);
+
+class Editor : Component<Props>
+{
+    public override Element Render() => Button(""go"", () =>
+    {
+        {|REACTOR_STATE_002:Props.Points[0].X = 3|};
+        {|REACTOR_STATE_002:Props.Box.Raw.Add(""x"")|};
+    });
+}");
+
+    [Fact]
+    public Task Props_Advice_Depends_On_Whether_The_Mutation_Runs_During_Render() => new CSharpAnalyzerTest<RenderPurityAnalyzer, DefaultVerifier>
+    {
+        TestCode = Stubs + @"
+record ItemsProps(List<string> Items);
+
+class Sorter : Component<ItemsProps>
+{
+    public override Element Render()
+    {
+        {|#0:Props.Items.Sort()|};
+        return Button(""add"", () => {|#1:Props.Items.Add(""x"")|});
+    }
+}",
+        ReferenceAssemblies = ReferenceAssemblies.Net.Net80,
+        ExpectedDiagnostics =
+        {
+            new DiagnosticResult(RenderPurityAnalyzer.PropsMutationId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                .WithLocation(0).WithArguments("Props.Items", "Render shouldn't change it, so work on a copy instead"),
+            new DiagnosticResult(RenderPurityAnalyzer.PropsMutationId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                .WithLocation(1).WithArguments("Props.Items", "Ask the parent to make the change through a callback in the props, or copy the value into state"),
+        },
+    }.RunAsync(TestContext.Current.CancellationToken);
+
+    [Fact]
+    public Task Component_Nested_In_Another_Type_Reports_Each_Diagnostic_Once() => Verify(@"
+record ItemsProps(List<string> Items);
+
+static class Screens
+{
+    public class Child : Component<ItemsProps>
+    {
+        public override Element Render()
+        {
+            int count = 0;
+            return Button($""{count}"", () =>
+            {
+                {|REACTOR_STATE_002:Props.Items.Add(""x"")|};
+                {|REACTOR_STATE_007:count|}++;
+            });
+        }
     }
 }");
 
@@ -260,6 +336,37 @@ class AddButton : Component
     }
 }");
 
+    [Fact]
+    public Task Shared_Mutation_Needs_A_Reader_Of_The_Changed_Part_And_A_Setter_On_The_Same_Path() => Verify(@"
+static class Store { public static readonly Cart Cart = new(); }
+
+class Header : Component
+{
+    // Reads Owner, which nothing here changes in place, so Items.Add can't make it stale.
+    public override Element Render() => TextBlock({|REACTOR_STATE_004:Store.Cart|}.Owner);
+}
+
+class AddButton : Component
+{
+    public override Element Render()
+    {
+        var (clicks, setClicks) = UseState(0);
+        bool flag = clicks > 1;
+        return VStack(
+            Button(""a"", () => { Store.Cart.Items.Add(""a""); setClicks(clicks + 1); }),
+            // The setter runs on the other branch, never after the write.
+            Button(""b"", () => { if (flag) Store.Cart.Owner = ""b""; else setClicks(0); }),
+            Button(""c"", () =>
+            {
+                if (flag)
+                {
+                    {|REACTOR_STATE_003:Store.Cart.Owner = ""c""|};
+                }
+                setClicks(clicks + 1);
+            }));
+    }
+}");
+
     // ────────────────────────────────────────────────────────────
     // REACTOR_STATE_004 — render reads a static that changes
     // ────────────────────────────────────────────────────────────
@@ -288,23 +395,27 @@ static class Settings
 {
     public static string Unchanged = ""App"";
     public static string SetInStaticCtor;
+    public static readonly List<string> SeededInStaticCtor = new();
     public static int RenderCount;
     public static ObservableCart Model { get; set; } = new();
-    public static readonly Context<string> Theme = new(""light"");
-    static Settings() { SetInStaticCtor = ""x""; }
-    public static void Load() => Model = new ObservableCart();
+    public static Context<string> Theme = new(""light"");
+    static Settings() { SetInStaticCtor = ""x""; SeededInStaticCtor.Add(""y""); }
+    public static void Load() { Model = new ObservableCart(); Theme = new(""dark""); }
 }
 
 class Header : Component
 {
     public override Element Render()
     {
+        // Changed only during render: a render counter, not shared state.
         Settings.RenderCount++;
         var model = UseObservable(Settings.Model);
         var theme = UseContext(Settings.Theme);
         return VStack(
             TextBlock(Settings.Unchanged),
-            TextBlock(Settings.SetInStaticCtor),
+            TextBlock(Settings.SetInStaticCtor + Settings.SeededInStaticCtor.Count),
+            TextBlock(Settings.RenderCount.ToString()),
+            TextBlock(Settings.Theme.ToString()),
             TextBlock(model.Owner + theme),
             Button(""Reload"", () => Settings.Load()));
     }
@@ -346,19 +457,71 @@ class Counter : Component
     int {|#1:_other|};
     public override Element Render()
     {
-        UseEffect(() => _count = 1);
-        return Button(_count.ToString() + _other, () => _other++);
+        UseEffect(() => {|#2:_count = 1|});
+        return Button(_count.ToString() + _other, () => {|#3:_other++|});
     }
 }",
         ReferenceAssemblies = ReferenceAssemblies.Net.Net80,
         ExpectedDiagnostics =
         {
+            // The second location is the write, so the IDE can jump to it from the field.
             new DiagnosticResult(RenderPurityAnalyzer.FieldAsStateId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
-                .WithLocation(0).WithArguments("_count", "an effect"),
+                .WithLocation(0).WithLocation(2).WithArguments("_count", "an effect"),
             new DiagnosticResult(RenderPurityAnalyzer.FieldAsStateId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
-                .WithLocation(1).WithArguments("_other", "a handler"),
+                .WithLocation(1).WithLocation(3).WithArguments("_other", "a handler"),
         },
     }.RunAsync(TestContext.Current.CancellationToken);
+
+    [Fact]
+    public Task Field_Written_By_An_Event_Subscription_Async_Handler_Or_Cleanup_Effect_Flags() => Verify(@"
+class Meter : Component
+{
+    int {|REACTOR_STATE_005:_width|};
+    int _height;
+    bool {|REACTOR_STATE_005:_busy|};
+    string {|REACTOR_STATE_005:_status|} = """";
+    Action? _callback;
+
+    public Meter(Source source)
+    {
+        source.Changed += (s, e) => _width++;
+        // A delegate field, not an event: nothing says when this runs.
+        _callback += () => _height++;
+    }
+
+    public override Element Render()
+    {
+        UseEffect(() => { _status = ""mounted""; return () => { }; });
+        return VStack(
+            TextBlock($""{_width} {_height} {_busy} {_status}""),
+            AsyncButton(""go"", async () => { await System.Threading.Tasks.Task.Yield(); _busy = true; }));
+    }
+}");
+
+    [Fact]
+    public Task Fields_Refreshed_By_A_Setter_Built_By_A_Sync_Callback_Or_Handed_To_A_Hook_Do_Not_Flag() => Verify(@"
+class Panel : Component
+{
+    int _selected;
+    string _label = """";
+    string _logText = """";
+    int _sum;
+
+    string BuildLabel() { _label = ""built""; return _label; }
+
+    public override Element Render()
+    {
+        var (tick, setTick) = UseState(0);
+        var label = UseMemo(BuildLabel);
+        var (log, setLog) = UseState(_logText);
+        new List<int> { 1, 2 }.ForEach(i => _sum += i);
+        return VStack(
+            TextBlock($""{_selected} {_label} {label} {log} {_sum} {tick}""),
+            // The handler calls this component's own setter afterwards, so the new value shows.
+            Button(""select"", () => { _selected = 2; setTick(tick + 1); }),
+            Button(""log"", () => _logText = ""more""));
+    }
+}");
 
     [Fact]
     public Task Fields_Written_During_Render_In_Constructors_Or_Plain_Methods_Do_Not_Flag() => Verify(@"
@@ -415,20 +578,38 @@ class C : Component
 }");
 
     [Fact]
-    public Task Parameterless_ShouldUpdate_On_A_Component_With_Props_Flags() => Verify(@"
+    public Task Parameterless_ShouldUpdate_On_A_Component_With_Props_Flags() => new CSharpAnalyzerTest<RenderPurityAnalyzer, DefaultVerifier>
+    {
+        TestCode = Stubs + @"
 record P(string Name);
 
 class WithProps : Component<P>
 {
-    protected internal override bool {|REACTOR_STATE_008:ShouldUpdate|}() => true;
+    protected internal override bool {|#0:ShouldUpdate|}() => true;
     public override Element Render() => TextBlock(Props.Name);
+}
+
+class WithValueProps : Component<int>
+{
+    protected internal override bool {|#1:ShouldUpdate|}() => false;
+    public override Element Render() => TextBlock(Props.ToString());
 }
 
 class Fine : Component<P>
 {
     protected internal override bool ShouldUpdate(P? oldProps, P? newProps) => true;
     public override Element Render() => TextBlock(Props.Name);
-}");
+}",
+        ReferenceAssemblies = ReferenceAssemblies.Net.Net80,
+        ExpectedDiagnostics =
+        {
+            // A value type takes no '?': ShouldUpdate(TProps?, TProps?) on an unconstrained TProps is (int, int).
+            new DiagnosticResult(RenderPurityAnalyzer.DeadShouldUpdateId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                .WithLocation(0).WithArguments("WithProps", "P", "P?"),
+            new DiagnosticResult(RenderPurityAnalyzer.DeadShouldUpdateId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                .WithLocation(1).WithArguments("WithValueProps", "int", "int"),
+        },
+    }.RunAsync(TestContext.Current.CancellationToken);
 
     // ────────────────────────────────────────────────────────────
     // REACTOR_STATE_007 — local written by a handler, read during render
@@ -465,6 +646,29 @@ static class Helpers
 }");
 
     [Fact]
+    public Task Assigning_A_Hook_Value_Local_Points_To_Its_Setter() => new CSharpAnalyzerTest<RenderPurityAnalyzer, DefaultVerifier>
+    {
+        TestCode = Stubs + @"
+class Counter : Component
+{
+    public override Element Render()
+    {
+        int count = 0;
+        var (value, setValue) = UseState(0);
+        return Button($""{count} {value}"", () => { {|#0:count|}++; {|#1:value|} = 5; });
+    }
+}",
+        ReferenceAssemblies = ReferenceAssemblies.Net.Net80,
+        ExpectedDiagnostics =
+        {
+            new DiagnosticResult(RenderPurityAnalyzer.CapturedLocalWriteId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                .WithLocation(0).WithArguments("count", "Keep it in UseState, or in UseRef if it shouldn't affect the output"),
+            new DiagnosticResult(RenderPurityAnalyzer.CapturedLocalWriteId, Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)
+                .WithLocation(1).WithArguments("value", "It holds a hook's current value, so call 'setValue' instead"),
+        },
+    }.RunAsync(TestContext.Current.CancellationToken);
+
+    [Fact]
     public Task Locals_Read_Only_In_Handlers_Or_Written_Synchronously_Do_Not_Flag() => Verify(@"
 record P(List<string> Items);
 
@@ -475,11 +679,15 @@ class Form : Component<P>
         string draft = """";
         int total = 0;
         var doubled = new[] { 1, 2 }.Select(x => { total += x; return x * 2; }).ToList();
+        int sum = 0;
+        doubled.ForEach(x => sum += x);
         var opacity = 1.0;
         AnimationScope.WithAnimation(null, () => opacity = 0.5);
+        var scale = 1.0;
+        Animation.Animate(0, () => scale = 2.0);
         var items = Props.Items;
         return VStack(
-            TextBlock($""{total} {opacity} {doubled.Count}""),
+            TextBlock($""{total} {sum} {opacity} {scale} {doubled.Count}""),
             Button(""edit"", () => draft = ""typed""),
             Button(""save"", () => System.Console.WriteLine(draft)),
             Button(""local"", () => { var mine = 0; mine++; System.Console.WriteLine(mine); }),

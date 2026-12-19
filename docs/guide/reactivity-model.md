@@ -239,7 +239,10 @@ public abstract class Component
     /// <summary>
     /// Controls whether this propless component should re-render when its parent re-renders.
     /// Default: false — propless components only re-render from their own state changes or context changes.
-    /// Override and return true to always re-render when the parent re-renders.
+    /// Override and return true to always re-render when the parent re-renders. That is rarely
+    /// needed: context reads through UseContext are already tracked, and other data the component
+    /// shows belongs in state, a context or an observable. A <see cref="Component{TProps}"/> never
+    /// calls this overload; it uses <c>ShouldUpdate(oldProps, newProps)</c>.
     /// </summary>
     protected internal virtual bool ShouldUpdate() => false;
 ```
@@ -262,10 +265,14 @@ Give a class-typed props type its own `Equals` override if you want
 structural comparison rather than identity.
 
 Override `ShouldUpdate()` to opt a propless component back in (rare —
-the typical reason is a context value the component implicitly reads
-that you want it to pick up), or override the two-argument form to
-replace the default props comparison. Don't reach for either to
-memoize: use
+context reads through `UseContext` already re-render it when the value
+changes, so you don't need it for those, and
+[`REACTOR_STATE_006`](analyzers.md#reactor_state_006) notes an override
+that always returns `true`), or override the two-argument form to
+replace the default props comparison. A component with props never calls
+the parameterless form
+([`REACTOR_STATE_008`](analyzers.md#reactor_state_008)). Don't reach for
+either to memoize: use
 [`UseMemo`](hooks.md) on the expensive computation, or hoist state
 upward so the parent doesn't need to re-render for an unrelated
 change.

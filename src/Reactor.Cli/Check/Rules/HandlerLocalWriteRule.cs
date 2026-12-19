@@ -21,14 +21,27 @@ internal sealed partial class HandlerLocalWriteRule : IRulePattern
     [GeneratedRegex(@"^'(?<local>[^']+)' is a local that this handler changes and render reads\.", RegexOptions.Singleline)]
     private static partial Regex MessagePattern();
 
+    // The value half of `var (value, setValue) = UseState(…)` names its setter.
+    [GeneratedRegex(@"so call '(?<setter>[^']+)' instead", RegexOptions.Singleline)]
+    private static partial Regex SetterPattern();
+
     public RuleSuggestion TryMatch(in RuleContext ctx)
     {
         if (ctx.Diagnostic.Id != DiagnosticId) return RuleSuggestion.Silent;
 
-        var match = MessagePattern().Match(ctx.Diagnostic.GetMessage());
+        var message = ctx.Diagnostic.GetMessage();
+        var match = MessagePattern().Match(message);
         if (!match.Success) return RuleSuggestion.Silent;
 
         var local = match.Groups["local"].Value;
+        if (SetterPattern().Match(message) is { Success: true } setter)
+        {
+            return new RuleSuggestion(
+                Text: $"call '{setter.Groups["setter"].Value}' instead of assigning '{local}'",
+                Confidence: 0.9,
+                Evidence: Truncate($"assigning '{local}' doesn't update the state"));
+        }
+
         return new RuleSuggestion(
             Text: $"hold '{local}' in UseState, or UseRef if it isn't rendered",
             Confidence: 0.85,

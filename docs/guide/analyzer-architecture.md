@@ -248,17 +248,22 @@ they now ship — `_002` flags a hook after a single-guard early return, `_003`
 flags an `async`-void `UseEffect` body (spec 060 §4.1).
 
 `RenderPurityAnalyzer` (`REACTOR_STATE_002` to `_008`, issue #1924) finds code
-that leaned on ancestors re-rendering after a child's setter, which stopped
-working when a setter began to render only its own component. It works on
+that relies on a setter re-rendering more than its own component: code that
+changes data it doesn't own, or reads shared mutable data during render.
+Today a setter also re-renders the component's ancestors, which hides some of
+these bugs; once issue #1921 makes a setter re-render only its own component,
+that code stops refreshing. The analyzer works on
 `IOperation` and decides when each read or write runs: during render (a
 `Render` override or a `RenderContext => Element` render function, seen
-through lambdas that return an `Element` and through `WithAnimation`), in a
-handler (a lambda that returns `void`, a task or an `Action` and is passed
-straight to a Reactor API, or one subscribed with `+=`), or in an ordinary
-method. Any other lambda in between makes the timing unknown, and the rules
-stay quiet. `_003` and `_004` need the whole compilation (who reads a static
-during render, and who changes it), so they report at compilation end and
-show in the IDE only with full-solution analysis.
+through lambdas that return an `Element` and through `WithAnimation` and
+`Animate`), in a handler (a lambda that returns `void`, a task or an `Action`
+and is passed straight to a Reactor API, or one subscribed to an event with
+`+=`), or in an ordinary method. Any other lambda in between makes the timing
+unknown, and the rules stay quiet. `_003` needs a setter that runs after the
+write on the same path and, for a static, a reader in another type whose
+member path overlaps the write. `_003` and `_004` need the whole compilation
+(who reads a static during render, and who changes it), so they report at
+compilation end and show in the IDE only with full-solution analysis.
 
 `REACTOR_MOD_003` checks `ModifierInfo.ControlGate` for common modifier writes.
 When a `ThemeRef` overload has a separate receiver list,

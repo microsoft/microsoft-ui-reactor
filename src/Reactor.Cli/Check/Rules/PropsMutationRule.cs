@@ -19,7 +19,7 @@ internal sealed partial class PropsMutationRule : IRulePattern
     public IReadOnlyList<string> DiagnosticCodes { get; } = new[] { DiagnosticId };
     public IReadOnlyList<string> DeclaredTargets { get; } = new[] { "Microsoft.UI.Reactor.Core.Component`1" };
 
-    [GeneratedRegex(@"^'(?<target>.+?)' changes an object received through Props\.", RegexOptions.Singleline)]
+    [GeneratedRegex(@"^'(?<target>.+?)' changes an object received through Props, which belongs to the parent\.", RegexOptions.Singleline)]
     private static partial Regex MessagePattern();
 
     public RuleSuggestion TryMatch(in RuleContext ctx)
@@ -29,9 +29,12 @@ internal sealed partial class PropsMutationRule : IRulePattern
         var match = MessagePattern().Match(ctx.Diagnostic.GetMessage());
         if (!match.Success) return RuleSuggestion.Silent;
 
+        // During render the analyzer says to work on a copy; in a handler, to go through the parent.
         var target = match.Groups["target"].Value;
         return new RuleSuggestion(
-            Text: $"don't change '{target}', ask the parent through a callback prop",
+            Text: ctx.Diagnostic.GetMessage().Contains("work on a copy instead", StringComparison.Ordinal)
+                ? $"work on a copy of '{target}' instead of changing it"
+                : $"don't change '{target}', ask the parent through a callback prop",
             Confidence: 0.8,
             Evidence: Truncate($"'{target}' belongs to the parent"));
     }

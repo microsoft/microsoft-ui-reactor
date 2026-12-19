@@ -90,10 +90,11 @@ Conventions for contributors:
   `.HAlign`, `.VAlign`, `.Center`, `.Size` and `.WithBorder`. A code fix removes the dead call. `mur check` mirrors the hint with `OverlappingModifierRule`
   when a project raises it to a warning, since builds don't print Info diagnostics.
 
-- **Render-purity analyzers for code that relied on ancestors re-rendering (issue #1924).** Once a
-  state setter re-renders only the component that owns it (#1921), code that read shared
-  mutable data during render, or changed data it doesn't own and then called an unrelated setter,
-  stops refreshing. `REACTOR_STATE_002` warns when a component changes an object it received
+- **Render-purity analyzers for code that relies on ancestors re-rendering (issue #1924).** Code
+  that reads shared mutable data during render, or changes data it doesn't own and then calls an
+  unrelated setter, only refreshes because a setter also re-renders the component's ancestors. It
+  stops refreshing once a setter re-renders only its own component (#1921). These rules point at
+  it. `REACTOR_STATE_002` warns when a component changes an object it received
   through `Props`. `REACTOR_STATE_003` warns when a handler changes a static another component
   renders, or a context value, in place and then calls a setter for other state.
   `REACTOR_STATE_004` (Info) notes render reading a static that other code changes.

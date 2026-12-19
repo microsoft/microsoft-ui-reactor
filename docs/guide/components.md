@@ -170,8 +170,11 @@ records means structural equality. Override `ShouldUpdate` when you want
 coarser control, like ignoring cosmetic prop changes.
 
 For propless `Component`, `ShouldUpdate()` returns `false` by default,
-meaning the component only re-renders from its own state changes. Override
-and return `true` to re-render whenever the parent re-renders.
+meaning the component only re-renders from its own state changes and the
+contexts it reads with `UseContext`. Override and return `true` to
+re-render whenever the parent re-renders, which you rarely need: data that
+should refresh the component belongs in state, a context or an observable
+([`REACTOR_STATE_006`](analyzers.md#reactor_state_006)).
 
 ## Callback props and memoization
 
@@ -473,7 +476,7 @@ class MutatingPropsDont : Component<ItemsProps>
     {
         // Don't — this mutates the parent's collection, so the parent never
         // sees the change and doesn't re-render. REACTOR_STATE_002 flags it.
-        // Props.Items.Add("new item");
+        Props.Items.Add("new item");
         return VStack(4, ForEach(Props.Items, (item, i) => TextBlock(item).WithKey($"{i}-{item}")));
     }
 }

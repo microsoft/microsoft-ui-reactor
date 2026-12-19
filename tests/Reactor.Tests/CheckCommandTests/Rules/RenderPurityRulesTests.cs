@@ -44,9 +44,42 @@ public class RenderPurityRulesTests
             "'Props.Items' belongs to the parent"
         },
         {
+            "REACTOR_STATE_002", "PropsMutationRule",
+            """
+            record ItemsProps(List<string> Items);
+            class Sorted : Component<ItemsProps>
+            {
+                public override Element Render()
+                {
+                    Props.Items.Sort();
+                    return TextBlock(Props.Items[0]);
+                }
+            }
+            """,
+            "work on a copy of 'Props.Items' instead of changing it",
+            "'Props.Items' belongs to the parent"
+        },
+        {
             "REACTOR_STATE_003", "SharedMutationSetterRule", SharedStatic,
             "keep 'Store.Cart' in state or a context and pass a new value",
-            "'setClicks' re-renders only its own component"
+            "'setClicks' only re-renders its own component"
+        },
+        {
+            "REACTOR_STATE_003", "SharedMutationSetterRule",
+            """
+            static class Contexts { public static readonly Context<List<string>> Cart = new(new List<string>()); }
+            class AddButton : Component
+            {
+                public override Element Render()
+                {
+                    var cart = UseContext(Contexts.Cart);
+                    var (clicks, setClicks) = UseState(0);
+                    return Button("Add", () => { cart.Add("apple"); setClicks(clicks + 1); });
+                }
+            }
+            """,
+            "have the context's provider replace 'cart' with a new value",
+            "'setClicks' only re-renders its own component"
         },
         {
             "REACTOR_STATE_004", "MutableStaticReadRule", SharedStatic,
@@ -93,6 +126,21 @@ public class RenderPurityRulesTests
             "the next render resets 'count'"
         },
         {
+            "REACTOR_STATE_007", "HandlerLocalWriteRule",
+            """
+            class Counter : Component
+            {
+                public override Element Render()
+                {
+                    var (count, setCount) = UseState(0);
+                    return Button($"{count}", () => count++);
+                }
+            }
+            """,
+            "call 'setCount' instead of assigning 'count'",
+            "assigning 'count' doesn't update the state"
+        },
+        {
             "REACTOR_STATE_008", "PropsShouldUpdateRule",
             """
             record NameProps(string Name);
@@ -103,6 +151,18 @@ public class RenderPurityRulesTests
             }
             """,
             "override ShouldUpdate(NameProps? oldProps, NameProps? newProps) instead",
+            "the parameterless ShouldUpdate() is never called"
+        },
+        {
+            "REACTOR_STATE_008", "PropsShouldUpdateRule",
+            """
+            class Page : Component<int>
+            {
+                protected override bool ShouldUpdate() => true;
+                public override Element Render() => TextBlock(Props.ToString());
+            }
+            """,
+            "override ShouldUpdate(int oldProps, int newProps) instead",
             "the parameterless ShouldUpdate() is never called"
         },
     };

@@ -331,21 +331,29 @@ use one of the observable bridges in [State management](data-system.md).
 #### REACTOR_STATE_002
 
 A component adds to, removes from, or assigns into an object it received
-through `Props`. The parent owns that object, so the parent doesn't
-re-render, and neither do other components that show it. A setter in this
-component re-renders only this component. Give the component a callback in
-its props and let the parent make the change, or copy the value into
-state. See [Components](components.md).
+through `Props`. The parent owns that object, and changing it doesn't
+schedule a render, so the parent and other components that show it keep
+the old value until something else re-renders them. A setter in this
+component is for this component's own state, and once
+[#1921](https://github.com/microsoft/microsoft-ui-reactor/issues/1921)
+lands it re-renders only this component. In a handler, give the component
+a callback in its props and let the parent make the change, or copy the
+value into state. During render, work on a copy. See
+[Components](components.md).
 
 #### REACTOR_STATE_003
 
 A handler changes a shared object in place and then calls a setter for
 some other state. The object is a static that another component reads
-during render, or a context value. A setter re-renders only its own
-component, so the components that read the object keep showing the old
-value. Keep the data in state or a context and pass a new value, or make
-it observable with `UseObservable` or `UseCollection`. This rule needs the
-whole project, so the editor shows it only with full-solution analysis on.
+during render, or a context value. The change doesn't schedule a render,
+and a setter only promises to re-render its own component, so the
+components that read the object can keep showing the old value. Keep the
+data in state or a context and pass a new value, or make it observable
+with `UseObservable` or `UseCollection`. For a context value, the provider
+should keep it in state and provide a new value. The rule reports only
+when the setter runs after the change and the other component reads the
+part that changed. It needs the whole project, so the editor shows it only
+with full-solution analysis on.
 
 #### REACTOR_STATE_004
 
@@ -353,9 +361,9 @@ Render reads a static field or property that other code assigns, or whose
 object other code changes in place. Changing a static doesn't re-render
 anything, so the output can go stale. Keep the value in state, provide it
 through a [context](context.md), or wrap an observable source with
-`UseObservable`. Statics that nothing changes after they're initialized
-aren't reported. Like `REACTOR_STATE_003`, the editor shows it only with
-full-solution analysis on.
+`UseObservable`. Statics that are only set in their initializer or a
+static constructor aren't reported. Like `REACTOR_STATE_003`, the editor
+shows it only with full-solution analysis on.
 
 #### REACTOR_STATE_005
 
@@ -363,7 +371,8 @@ A component field is read during render and changed in an event handler,
 an effect, or a method passed as a callback. Reactor doesn't track fields,
 so the change only shows up when something else re-renders the component.
 Keep the value in `UseState`, or in `UseRef` if it shouldn't affect the
-output.
+output. A handler that calls this component's own setter after the write
+isn't reported, since that setter re-renders the component.
 
 #### REACTOR_STATE_006
 
@@ -379,14 +388,16 @@ A handler changes a local variable that render also reads, for example
 `int count = 0;` and `Button($"{count}", () => count++)`. Changing a local
 doesn't re-render, and the next render starts again from its initial value.
 Keep the value in `UseState`, or in `UseRef` if it shouldn't affect the
-output.
+output. If the local is the value half of `var (count, setCount) =
+UseState(0)`, call `setCount` instead of assigning it.
 
 #### REACTOR_STATE_008
 
 A `Component<TProps>` overrides the parameterless `ShouldUpdate()`. Reactor
 calls `ShouldUpdate(oldProps, newProps)` for a component with props, so the
 override never runs. Override `ShouldUpdate(TProps? oldProps, TProps?
-newProps)` instead.
+newProps)` instead. For value-type props such as `int`, the parameters are
+plain `int`.
 
 #### REACTOR_CTX_001
 

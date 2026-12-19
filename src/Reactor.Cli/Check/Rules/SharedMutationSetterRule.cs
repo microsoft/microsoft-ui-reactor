@@ -19,21 +19,25 @@ internal sealed partial class SharedMutationSetterRule : IRulePattern
     public IReadOnlyList<string> DiagnosticCodes { get; } = new[] { DiagnosticId };
     public IReadOnlyList<string> DeclaredTargets { get; } = new[] { "Microsoft.UI.Reactor.Core.Component" };
 
-    [GeneratedRegex(@"^'(?<target>.+?)' is changed in place and then '(?<setter>[^']+)' is called,", RegexOptions.Singleline)]
+    [GeneratedRegex(@"^'(?<target>.+?)' is changed in place and then '(?<setter>[^']+)' is called\.", RegexOptions.Singleline)]
     private static partial Regex MessagePattern();
 
     public RuleSuggestion TryMatch(in RuleContext ctx)
     {
         if (ctx.Diagnostic.Id != DiagnosticId) return RuleSuggestion.Silent;
 
-        var match = MessagePattern().Match(ctx.Diagnostic.GetMessage());
+        var message = ctx.Diagnostic.GetMessage();
+        var match = MessagePattern().Match(message);
         if (!match.Success) return RuleSuggestion.Silent;
 
+        // A context value already lives in a context, so the fix is in its provider.
         var target = match.Groups["target"].Value;
         return new RuleSuggestion(
-            Text: $"keep '{target}' in state or a context and pass a new value",
+            Text: message.Contains("Have the provider keep it in state", StringComparison.Ordinal)
+                ? $"have the context's provider replace '{target}' with a new value"
+                : $"keep '{target}' in state or a context and pass a new value",
             Confidence: 0.75,
-            Evidence: Truncate($"'{match.Groups["setter"].Value}' re-renders only its own component"));
+            Evidence: Truncate($"'{match.Groups["setter"].Value}' only re-renders its own component"));
     }
 
     static string Truncate(string s) => s.Length <= 64 ? s : s[..61] + "...";
