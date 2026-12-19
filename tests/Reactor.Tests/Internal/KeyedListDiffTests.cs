@@ -621,6 +621,47 @@ public class KeyedListDiffTests
         }
     }
 
+    [Theory]
+    [InlineData(20, 7, false)]  // below the 8-move floor
+    [InlineData(20, 8, true)]   // at the floor, 8 * 4 > 20
+    [InlineData(100, 25, false)] // a quarter of the list exactly
+    [InlineData(100, 26, true)]  // over a quarter
+    public void ReorderWithReset_Takes_The_Reset_At_The_Floor_And_Ratio(int count, int moves, bool reset)
+    {
+        // Moving the first row to just after k[moves] makes the survivor walk move each row it
+        // passes: exactly `moves` Moves.
+        var keys = Keys(count);
+        var next = keys.Skip(1).Take(moves).Append(keys[0]).Concat(keys.Skip(moves + 1)).ToArray();
+        var s = SeedRepeater(keys);
+        var rec = new Recorder(s);
+
+        var stats = KeyedListDiff.Apply(s, Items(next), Key);
+
+        Assert.Equal(moves, stats.Moves);
+        Assert.Equal(reset ? 1 : 0, rec.Count(NotifyCollectionChangedAction.Reset));
+        Assert.Equal(reset ? 0 : moves, rec.Count(NotifyCollectionChangedAction.Move));
+        AssertKeysMatch(s, next);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_Diff_From_A_Duplicate_Key_State_Rebuilds(bool repeater)
+    {
+        // A duplicate bailout leaves Source with two rows for "d" and ByKey with the first. The
+        // survivor walk's map would keep the last, so the first was never removed: a phantom row.
+        var keys = Keys(20).Prepend("d").ToArray();
+        keys[10] = "d";
+        var s = Seed(keys);
+        s.ReorderWithReset = repeater;
+        var next = keys.Distinct().Reverse().ToArray();
+
+        var stats = KeyedListDiff.Apply(s, Items(next), Key);
+
+        Assert.True(stats.Bailout);
+        AssertKeysMatch(s, next);
+    }
+
     [Fact]
     public void ReorderWithReset_Keeps_Surviving_Row_Instances_Across_Insert_And_Remove()
     {

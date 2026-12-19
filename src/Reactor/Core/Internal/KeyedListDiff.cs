@@ -277,6 +277,12 @@ internal static class KeyedListDiff
             return Bailout(state, newItems, keySelector);
         }
 
+        // The old state still holds duplicate keys (a duplicate bailout left them; ByKey keeps
+        // the first row of a key, the survivor map below would keep the last, and a row that is
+        // in neither would never be removed). The new keys are distinct, so rebuild once.
+        if (state.ByKey.Count != oldCount)
+            return Bailout(state, newItems, keySelector);
+
         // ── Fast path 3: empty → non-empty (mount-shaped diff) ─────────
         if (oldCount == 0)
         {

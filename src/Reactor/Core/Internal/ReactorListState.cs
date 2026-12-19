@@ -39,12 +39,6 @@ internal sealed class ReactorRow
     public AnimationKind? PendingEnterAnimation { get; set; }
 
     /// <summary>
-    /// This row's <see cref="Microsoft.UI.Xaml.Controls.IKeyIndexMapping"/> unique id while its list holds
-    /// duplicate keys (see <see cref="ReactorRowCollection.IdOf"/>). Zero until needed.
-    /// </summary>
-    internal int DuplicateSerial { get; set; }
-
-    /// <summary>
     /// Human-readable identity for debugger watch windows, the
     /// <see cref="DebuggerDisplayAttribute"/> on this type, and diagnostic
     /// logging. Deliberately kept off <see cref="ToString"/> — see the
@@ -163,7 +157,7 @@ internal sealed class ReactorListState
 
     public ReactorListState()
     {
-        Source = new ReactorRowCollection(this);
+        Source = new ReactorRowCollection();
         Source.CollectionChanged += (_, e) =>
         {
             StructureChanged = true;
