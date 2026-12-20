@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // HeadTrax GraphQL Service
-// Serves employee data from SQLite via Apollo Server 5 + Express.
+// Serves employee data from SQLite via Apollo Server 6 + Express.
 //
 // Usage:
 //   npm start              # default port 4000, db = ./headtrax.db

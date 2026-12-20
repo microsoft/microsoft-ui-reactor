@@ -463,6 +463,7 @@ internal static class AnimatedIconStateFixtures
     {
         if (FindContentButton(h) is not { } button) return false;
         seen.Add(button, WrapperMark);
+        Harness.ReleaseWrapperForCollection(button);
         return true;
     }
 

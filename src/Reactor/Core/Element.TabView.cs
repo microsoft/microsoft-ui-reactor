@@ -8,7 +8,7 @@ namespace Microsoft.UI.Reactor.Core;
 
 // Spec 058 §15 (P5.25) — TabView's bespoke surface: the TabItemsHost (Tabs → TabViewItem
 // containers with pinnable headers/icons), value-diff SelectedIndex, the TabStripHeader/Footer
-// Element slots (.ImperativeBridged), and the 4 drag/close/add events. Reproduced verbatim from
+// Element slots (generated ElementSlot entries), and the 4 drag/close/add events. Reproduced verbatim from
 // the deleted TabViewDescriptor. The 6 simple props auto-map (in Element.cs).
 public partial record TabViewElement
 {
@@ -126,11 +126,10 @@ public partial record TabViewElement
                     tvi.IconSource = newItem.Icon is null ? null : V1.IconResolver.ResolveIconSource(newItem.Icon);
             });
         // TabStripHeader / TabStripFooter are declared via [WrapElementSlot] — the
-        // generator emits their mount/reconcile ImperativeBridged entries. They can't be
+        // generator emits an ElementSlot entry for each. They can't be
         // NamedSlots/SingleContent children: a control has exactly one ChildrenStrategy and
-        // TabView's is already the tab ItemsHost. Secondary single-element slots that write a
-        // dedicated control property therefore ride the imperative bridge (see
-        // docs/guide/extensibility-preview.md — secondary-slot decision).
+        // TabView's is already the tab ItemsHost, so secondary single-element slots that write a
+        // dedicated control property are property entries instead.
         return d
             .OneWay(
                 get: static e => ResolveFillAlignment(e),

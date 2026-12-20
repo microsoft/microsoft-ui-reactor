@@ -134,7 +134,8 @@ public sealed partial class Reconciler
         typeof(ToggleSwitchElement),
     ];
 
-    private static bool HasSetters(Element element) => element switch
+    // Conservative: true for an element type not listed here, whose setters are not looked up.
+    internal static bool HasSetters(Element element) => element switch
     {
         BorderElement e => e.Setters.Length > 0,
         StackElement e => e.Setters.Length > 0,

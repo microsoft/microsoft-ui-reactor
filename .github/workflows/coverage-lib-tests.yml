@@ -1,6 +1,7 @@
-# Fast, headless unit tests for CoverageLib.ps1 + Measure-Coverage.ps1 — the pure
-# cobertura parser / percent-format / delta / comment-renderer that backs the
-# automatic coverage comparison comment (coverage.yml). No build and no
+# Fast, headless unit tests for CoverageLib.ps1, Find-CoverageBaseline.ps1 and
+# Measure-Coverage.ps1: the cobertura parser, percent formatting, delta math,
+# comment renderer and baseline lookup behind the automatic coverage comparison
+# comment (coverage.yml). No build and no
 # instrumentation, so this runs on a cheap Linux runner in seconds and guards the
 # parsing + formatting + delta logic on every change under tests/coverage/ci/**.
 #
@@ -36,6 +37,10 @@ jobs:
       - name: Run CoverageLib unit tests
         shell: pwsh
         run: ./tests/coverage/ci/CoverageLib.Tests.ps1
+
+      - name: Run Find-CoverageBaseline unit tests
+        shell: pwsh
+        run: ./tests/coverage/ci/Find-CoverageBaseline.Tests.ps1
 
       - name: Run Measure-Coverage unit tests
         shell: pwsh

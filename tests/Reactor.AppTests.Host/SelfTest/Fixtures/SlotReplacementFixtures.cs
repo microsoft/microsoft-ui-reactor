@@ -986,6 +986,7 @@ internal static class SlotReplacementFixtures
                 ?? throw new InvalidOperationException("Expected a mounted TextBlock child.");
             var wrappers = new ConditionalWeakTable<WinXC.TextBlock, object>();
             wrappers.Add(child, new object());
+            Harness.ReleaseWrapperForCollection(child);
             return wrappers;
         }
 

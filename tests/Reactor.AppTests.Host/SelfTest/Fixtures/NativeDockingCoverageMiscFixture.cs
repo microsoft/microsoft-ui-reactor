@@ -306,14 +306,11 @@ internal static class NativeDockingCoverageMiscFixtures
                 onTabClosing: null);
             host.Mount(_ => tbRendered);
             await Harness.Render();
-            // TabView lazy-realizes the selected pane's body on Normal-priority
-            // dispatcher messages scheduled by layout; on contended CI a single
-            // Render() pump can race the realization (rare, ~timing-dependent —
-            // surfaced once under the V1-ON selftest gate). A second pump drains
-            // the straggler so FindText reliably sees the realized body.
-            await Harness.Render();
+            // A newly mounted TabView fills its content presenter from its
+            // Loaded handler, which can land after Render()'s last layout pass,
+            // so wait for the body rather than pumping a fixed count (#1882).
             H.Check("TabRenderer_TitleBarChrome_BodyRendered",
-                H.FindText("body-tw1") is not null);
+                await Harness.WaitFor(() => H.FindText("body-tw1") is not null));
 
             // Render the Flat variant — different setter array.
             var flatRendered = DockTabGroupRenderer.Render(
@@ -323,9 +320,8 @@ internal static class NativeDockingCoverageMiscFixtures
                 onTabClosing: null);
             host.Mount(_ => flatRendered);
             await Harness.Render();
-            await Harness.Render();
             H.Check("TabRenderer_FlatChrome_BodyRendered",
-                H.FindText("body-tw1") is not null);
+                await Harness.WaitFor(() => H.FindText("body-tw1") is not null));
 
             // Group with explicit SelectedIndex out-of-range — falls back to 0.
             var explicitlySelected = new DockTabGroup(allTw.Documents, SelectedIndex: 99);

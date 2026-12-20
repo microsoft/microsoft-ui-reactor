@@ -13,10 +13,12 @@
         result.json. Good for "what are my four numbers right now, and how do
         they line up against vanilla WinUI3 and the Rust reference?".
 
-      * Compare (with -BaselineRoot): builds + runs StressPerf.ReactorOptimized
-        in BOTH trees, INTERLEAVED on the same machine (main, PR, main, PR, ...)
-        to cancel time-correlated drift, plus vanilla WinUI3 once, then renders
-        the two-table sticky comment to comment.md for the workflow to post.
+      * Compare (with -BaselineRoot): builds + runs the selected legs (-Legs, or the
+        -Include* switches, all on by default) in BOTH trees, INTERLEAVED on the same
+        machine (main, PR, main, PR, ...) to cancel time-correlated drift, then writes
+        comment.md and result.json. The /perf workflow runs this once per shard
+        (perf-shards.json) and posts the comment Merge-PerfResults.ps1 renders from all
+        shards' result.json files; a single run's comment.md is just an artifact there.
 
     Variance mitigations (we don't own CI runners): same-runner A/B, interleaved
     reps, warm-up discard, median of N with a paired 95%-confidence-interval band
@@ -154,18 +156,55 @@
     within-noise. Default $true; build + run are best-effort (any failure just omits the
     table, leaving the rest of the comment unaffected). Disable with -IncludeRowMemo:$false.
 
+.PARAMETER IncludeHeadline
+    Run the headline StocksGrid A/B leg (StressPerf.ReactorOptimized at -Percent) and its
+    allocation table (compare mode). Default $true. Turning it off also turns off the
+    skip-floor and cross-framework legs, which reuse its exes and PR aggregate; the
+    remaining legs still render. /perf shards get the same effect by leaving Headline out
+    of -Legs. Passing -IncludeSkipFloor or -IncludeCrossFramework explicitly with it off
+    is an error.
+
+.PARAMETER IncludeCrossFramework
+    Measure vanilla WinUI3 (StressPerf.Direct, PR head) and, with -RustRepo, the Rust
+    port on this runner, and render the cross-framework reference table (compare mode).
+    Default $true; requires the headline leg.
+
+.PARAMETER Legs
+    Run exactly these compare-mode legs and no others: Headline, SkipFloor, KeyedList, Flex,
+    DataGrid, Micro, RowMemo, CrossFramework (case-insensitive). This is how a /perf shard
+    (tests/stress_perf/ci/perf-shards.json) selects its slice. SkipFloor and CrossFramework
+    need Headline. Cannot be combined with any -Include* switch. When omitted, the -Include*
+    switches decide (all on by default).
+
 .PARAMETER Apps
     Which harnesses to run in single-tree mode: ReactorOptimized, Direct, KeyedList,
-    Flex, DataGrid. Ignored in compare mode (which always does ReactorOptimized both sides +
-    Direct once for the WinUI3 column, and — unless -IncludeKeyedList:$false /
-    -IncludeFlex:$false / -IncludeDataGrid:$false — KeyedList, Flex and DataGrid both sides).
+    Flex, DataGrid. Ignored in compare mode, where -Legs or the -Include* switches (all on
+    by default) pick the legs.
 
 .PARAMETER OutDir
     Where logs, comment.md and result.json land. Defaults to ci\out next to this
     script.
 
 .PARAMETER SkipBuild
-    Reuse existing binaries (skip dotnet build).
+    Reuse existing binaries (skip dotnet build / dotnet publish).
+
+.PARAMETER Aot
+    Opt in to NativeAOT for the StressPerf macro harnesses (ReactorOptimized, Direct,
+    KeyedList, Flex, DataGrid). Instead of `dotnet build` (JIT + tiered compilation)
+    each is published with `dotnet publish -c Release -p:Platform=<plat> -r win-<arch>
+    -p:PerfCiSelfContained=true -o <OutDir>\aot\<plat>\<main|head>\<short name>` and the published exe is
+    run. NativeAOT comes from each harness csproj's own <PublishAot>true</PublishAot>;
+    it is deliberately NOT passed as -p:PublishAot=true, which would flow into the
+    netstandard2.0 analyzer projects and fail with NETSDK1207. Keep -OutDir short: the
+    published exe runs from under it, and deep paths break the Windows App SDK
+    bootstrap. In compare mode both trees are published the same way. The micro-suite
+    (PerfBench.ControlModel) and row-memo bench stay `dotnet build` (JIT). Runs are
+    labelled "(NativeAOT)" in the console table and the comment.md heading and main tables,
+    and result.json records buildMode, so they are never mixed with JIT baselines.
+    -SkipBuild reuses a publish only from the same tree and platform. Publishing needs the
+    MSVC linker (Visual Studio C++ build tools; see docs/guide/native-aot.md). Default off: the JIT path, and every
+    existing CI / local baseline, is unchanged. Use it for a like-for-like read against
+    the Rust column, which is an optimized native binary.
 
 .PARAMETER SelfContained
     Build the harness self-contained (WindowsAppSDKSelfContained=true + the
@@ -186,6 +225,28 @@
     Path to a microsoft/windows-rs checkout. When set, the script builds + runs
     its `test_reactor_perf` crate (cargo, release) and fills the Rust
     cross-framework column with a live measurement. Omit to leave it n/a.
+
+.PARAMETER RustSmoke
+    Smoke-test the Rust column only: build -RustRepo's `test_reactor_perf` (unless
+    -SkipBuild), stage its runtime and run it once for -Duration seconds at -Percent,
+    the same way the cross-framework leg does. Then check its report has every field
+    the Rust column shows (Get-PerfRustSmokeMissing) and exit. Nothing C# is built or
+    run. Writes rust-smoke.json to -OutDir and exits 0 only when the run is usable.
+    perf-rust-ref-bump.yml uses it to validate a new windows-rs pin.
+
+.PARAMETER WindowsAppSDKVersion
+    Windows App SDK to build every C# harness on (main and PR, JIT and NativeAOT, the
+    micro-suite and row-memo bench too), passed as -p:WindowsAppSDKVersion. Empty = the
+    tree's Directory.Build.props default. /perf passes the version the pinned Rust port
+    deploys (RustHarness.ps1 Resolve-RustWindowsAppSdkVersions), so every table of a run,
+    including the cross-framework one, runs on one runtime. When this and -WinUIVersion
+    are both empty and -RustRepo has crates/libs/reactor-setup/src/lib.rs, both are
+    derived from that checkout the same way. Directory.Build.props is never edited.
+
+.PARAMETER WinUIVersion
+    Microsoft.WindowsAppSDK.WinUI version, passed as -p:WindowsAppSDKWinUIVersion. When
+    only -WindowsAppSDKVersion is set, it is the WinUI dependency of that metapackage on
+    nuget.org, else the same version.
 
 .PARAMETER DefenderExclude
     Opt in to a best-effort Microsoft Defender exclusion on -Root for the run
@@ -213,6 +274,14 @@
 .EXAMPLE
     # Local A/B + a live Rust column from a windows-rs checkout
     pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -BaselineRoot ../main -RustRepo ../windows-rs
+
+.EXAMPLE
+    # Like-for-like C# vs Rust: publish the C# harnesses NativeAOT (keep -OutDir short)
+    pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -Aot -RustRepo ../windows-rs -OutDir C:\perfout
+
+.EXAMPLE
+    # Does a windows-rs checkout (prepared with RustHarness.ps1) still produce a Rust column?
+    pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 -RustSmoke -RustRepo C:\src\windows-rs-perf -Duration 5
 #>
 [CmdletBinding()]
 param(
@@ -235,15 +304,24 @@ param(
     [bool]$IncludeFlex = $true,
     [bool]$IncludeDataGrid = $true,
     [bool]$IncludeRowMemo = $true,
+    [bool]$IncludeHeadline = $true,
+    [bool]$IncludeCrossFramework = $true,
+    [string[]]$Legs,
     [ValidateSet('ReactorOptimized', 'Direct', 'KeyedList', 'Flex', 'DataGrid')]
     [string[]]$Apps = @('ReactorOptimized', 'Direct'),
     [string]$OutDir,
     [switch]$SkipBuild,
+    [switch]$Aot,
     [bool]$SelfContained = $true,
     [ValidateSet('x64', 'ARM64')]
     [string]$Platform = $(if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'ARM64' } else { 'x64' }),
     [switch]$PinAffinity,
     [string]$RustRepo = '',
+    [switch]$RustSmoke,
+    [ValidatePattern('^$|^\d+(\.\d+){1,3}(-[0-9A-Za-z][0-9A-Za-z.-]*)?$')]
+    [string]$WindowsAppSDKVersion = '',
+    [ValidatePattern('^$|^\d+(\.\d+){1,3}(-[0-9A-Za-z][0-9A-Za-z.-]*)?$')]
+    [string]$WinUIVersion = '',
     [switch]$DefenderExclude,
     [string]$HeadSha = '',
     [string]$BaseSha = '',
@@ -254,7 +332,25 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'PerfLib.ps1')
+. (Join-Path $PSScriptRoot 'RustHarness.ps1')
 
+# -Legs is the /perf shard form: it names exactly the compare-mode legs to run and turns
+# every other one off (Resolve-PerfIncludeSwitches).
+$includeParamFor = [ordered]@{
+    Headline = 'IncludeHeadline'; SkipFloor = 'IncludeSkipFloor'; KeyedList = 'IncludeKeyedList'; Flex = 'IncludeFlex'
+    DataGrid = 'IncludeDataGrid'; Micro = 'IncludeMicro'; RowMemo = 'IncludeRowMemo'; CrossFramework = 'IncludeCrossFramework'
+}
+$includeNow = @{}
+foreach ($leg in $includeParamFor.Keys) { $includeNow[$leg] = (Get-Variable -Name $includeParamFor[$leg] -ValueOnly) }
+# What was asked for, before a failed build switches a best-effort leg off; a requested
+# leg that ends up with no table is called out in the comment note.
+$resolveArgs = @{
+    Include       = $includeNow
+    BoundIncludes = @($includeParamFor.Values | Where-Object { $PSBoundParameters.ContainsKey($_) })
+}
+if ($PSBoundParameters.ContainsKey('Legs')) { $resolveArgs['Legs'] = [string[]]@($Legs) }
+$RequestedLegs = Resolve-PerfIncludeSwitches @resolveArgs
+foreach ($leg in $includeParamFor.Keys) { Set-Variable -Name $includeParamFor[$leg] -Value $RequestedLegs[$leg] }
 if (-not $Root)   { $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path }
 if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'out' }
 $Root = (Resolve-Path $Root).Path
@@ -264,12 +360,16 @@ New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $Compare = [bool]$BaselineRoot
 $tfmGuess = 'net10.0-windows10.0.22621.0'
 
+$BuildMode = if ($Aot) { 'NativeAOT' } else { 'JIT' }
+
+# AotDir marks a harness whose csproj sets <PublishAot>true</PublishAot>, so -Aot
+# publishes it (to <OutDir>\aot\<Platform>\<side>\<AotDir>) instead of building it.
 $AppRegistry = @{
-    ReactorOptimized = @{ AppName = 'StressPerf.ReactorOptimized'; ProjectRel = 'tests\stress_perf\StressPerf.ReactorOptimized\StressPerf.ReactorOptimized.csproj' }
-    Direct           = @{ AppName = 'StressPerf.Direct';           ProjectRel = 'tests\stress_perf\StressPerf.Direct\StressPerf.Direct.csproj' }
-    KeyedList        = @{ AppName = 'StressPerf.KeyedList';         ProjectRel = 'tests\stress_perf\StressPerf.KeyedList\StressPerf.KeyedList.csproj' }
-    Flex             = @{ AppName = 'StressPerf.Flex';              ProjectRel = 'tests\stress_perf\StressPerf.Flex\StressPerf.Flex.csproj' }
-    DataGrid         = @{ AppName = 'StressPerf.DataGrid';          ProjectRel = 'tests\stress_perf\StressPerf.DataGrid\StressPerf.DataGrid.csproj' }
+    ReactorOptimized = @{ AppName = 'StressPerf.ReactorOptimized'; ProjectRel = 'tests\stress_perf\StressPerf.ReactorOptimized\StressPerf.ReactorOptimized.csproj'; AotDir = 'ro' }
+    Direct           = @{ AppName = 'StressPerf.Direct';           ProjectRel = 'tests\stress_perf\StressPerf.Direct\StressPerf.Direct.csproj'; AotDir = 'direct' }
+    KeyedList        = @{ AppName = 'StressPerf.KeyedList';         ProjectRel = 'tests\stress_perf\StressPerf.KeyedList\StressPerf.KeyedList.csproj'; AotDir = 'keyed' }
+    Flex             = @{ AppName = 'StressPerf.Flex';              ProjectRel = 'tests\stress_perf\StressPerf.Flex\StressPerf.Flex.csproj'; AotDir = 'flex' }
+    DataGrid         = @{ AppName = 'StressPerf.DataGrid';          ProjectRel = 'tests\stress_perf\StressPerf.DataGrid\StressPerf.DataGrid.csproj'; AotDir = 'datagrid' }
     MicroControlModel = @{ AppName = 'PerfBench.ControlModel';     ProjectRel = 'tests\perf_bench\PerfBench.ControlModel\PerfBench.ControlModel.csproj' }
     RowMemo          = @{ AppName = 'PerfBench.RowMemo';            ProjectRel = 'tests\perf_bench\PerfBench.RowMemo\PerfBench.RowMemo.csproj' }
 }
@@ -287,16 +387,74 @@ function Get-RunnerInfo {
     return [pscustomobject]$info
 }
 
+function Test-AotHarness {
+    <# True when -Aot is on and this harness is NativeAOT-publishable (registry AotDir). #>
+    param([hashtable]$AppMeta)
+    return [bool]($Aot -and $AppMeta.ContainsKey('AotDir') -and $AppMeta.AotDir)
+}
+
+function Get-HarnessRid {
+    if ($Platform -eq 'ARM64') { return 'win-arm64' }
+    return 'win-x64'
+}
+
+function Get-HarnessPublishDir {
+    <# Short -o directory for an -Aot publish: <OutDir>\aot\<Platform>\<main|head>\<AotDir>.
+       Kept short on purpose (deep exe paths break the Windows App SDK bootstrap), split by
+       platform so -SkipBuild never reuses another architecture's binary, and split by side
+       so the compare-mode main and PR publishes never overwrite each other. #>
+    param([string]$TreeRoot, [hashtable]$AppMeta)
+    $side = if ($BaselineRoot -and ($TreeRoot -eq $BaselineRoot)) { 'main' } else { 'head' }
+    return [IO.Path]::Combine($OutDir, 'aot', $Platform, $side, $AppMeta.AotDir)
+}
+
+# Written next to a published exe; records which tree it was published from so an
+# -Aot -SkipBuild run against a different -Root/-BaselineRoot never reuses it.
+$script:AotSourceMarker = '.perfci-source'
+
+function Get-HarnessMissingHint {
+    <# Where Resolve-HarnessExe looked, for the "exe not found" messages. #>
+    param([string]$TreeRoot, [hashtable]$AppMeta)
+    if (Test-AotHarness -AppMeta $AppMeta) {
+        $pubExe = Join-Path (Get-HarnessPublishDir -TreeRoot $TreeRoot -AppMeta $AppMeta) ("{0}.exe" -f $AppMeta.AppName)
+        return "at $pubExe (published from $TreeRoot). -Aot -SkipBuild only reuses a publish of the same tree and platform into the same -OutDir; drop -SkipBuild to publish"
+    }
+    return "under $TreeRoot"
+}
+
+function Get-HarnessLabel {
+    <# Display/JSON label for a harness: "<Key> (NativeAOT)" when it is AOT-published so an
+       AOT number can never be mistaken for a JIT one. #>
+    param([string]$Key, [hashtable]$AppMeta)
+    if (Test-AotHarness -AppMeta $AppMeta) { return "$Key (NativeAOT)" }
+    return $Key
+}
+
 function Resolve-HarnessExe {
     param([string]$TreeRoot, [hashtable]$AppMeta)
+    if (Test-AotHarness -AppMeta $AppMeta) {
+        # Only the published NativeAOT exe counts: falling back to a JIT bin\ build would
+        # silently report JIT numbers under the NativeAOT label.
+        $pubDir = Get-HarnessPublishDir -TreeRoot $TreeRoot -AppMeta $AppMeta
+        $pubExe = Join-Path $pubDir ("{0}.exe" -f $AppMeta.AppName)
+        $marker = Join-Path $pubDir $script:AotSourceMarker
+        if ((Test-Path $pubExe) -and (Test-Path $marker) -and
+            ((Get-Content -LiteralPath $marker -Raw).Trim() -eq $TreeRoot)) { return $pubExe }
+        return $null
+    }
     $projDir = Split-Path (Join-Path $TreeRoot $AppMeta.ProjectRel)
     $binRoot = Join-Path $projDir "bin\$Platform\Release"
     if (-not (Test-Path $binRoot)) { return $null }
-    $candidates = @(Get-ChildItem -Path $binRoot -Recurse -Filter ("{0}.exe" -f $AppMeta.AppName) -ErrorAction SilentlyContinue)
+    # An -Aot publish also leaves its NativeAOT intermediate (bin\...\<rid>\native\) and
+    # publish (bin\...\<rid>\publish\) exes here; neither is a JIT build output. Match
+    # below bin\ only, so a checkout under a folder named native/publish still resolves.
+    $binFull = (Resolve-Path -LiteralPath $binRoot).ProviderPath
+    $candidates = @(Get-ChildItem -Path $binRoot -Recurse -Filter ("{0}.exe" -f $AppMeta.AppName) -ErrorAction SilentlyContinue |
+        Where-Object { [IO.Path]::GetRelativePath($binFull, $_.FullName) -notmatch '(^|[\\/])(native|publish)[\\/]' })
     if ($SelfContained) {
         # Prefer the RID-specific (self-contained) output; a stale framework-dependent
         # exe from an earlier build can otherwise win on LastWriteTime and fail to launch.
-        $ridDir = if ($Platform -eq 'ARM64') { 'win-arm64' } else { 'win-x64' }
+        $ridDir = Get-HarnessRid
         $rid = @($candidates | Where-Object { $_.FullName -match "\\$ridDir\\" })
         if ($rid.Count) { $candidates = $rid }
     }
@@ -346,12 +504,38 @@ function Build-Harness {
         }
 
         $log = Join-Path $OutDir ("build-{0}-{1}.log" -f $AppMeta.AppName, ([IO.Path]::GetFileName($TreeRoot)))
-        $buildArgs = @($proj, '-c', 'Release', "-p:Platform=$Platform", '--nologo')
-        if ($SelfContained) { $buildArgs += '-p:PerfCiSelfContained=true' }
-        & dotnet build @buildArgs 2>&1 | Tee-Object -FilePath $log | Out-Null
+        if (Test-AotHarness -AppMeta $AppMeta) {
+            # NativeAOT comes from the harness csproj's own <PublishAot>true</PublishAot>.
+            # Never add -p:PublishAot=true here: a global property flows into the
+            # netstandard2.0 analyzer ProjectReferences and fails with NETSDK1207.
+            $rid = Get-HarnessRid
+            $pubDir = Get-HarnessPublishDir -TreeRoot $TreeRoot -AppMeta $AppMeta
+            $pubMarker = Join-Path $pubDir $script:AotSourceMarker
+            if (Test-Path -LiteralPath $pubMarker) { Remove-Item -LiteralPath $pubMarker -Force }
+            Write-Log "  publish (NativeAOT, $rid) -> $pubDir" 'DarkGray'
+            $buildArgs = @('publish', $proj, '-c', 'Release', "-p:Platform=$Platform", '-r', $rid,
+                '-p:PerfCiSelfContained=true', '-o', $pubDir, '--nologo')
+        } else {
+            $pubMarker = $null
+            $buildArgs = @('build', $proj, '-c', 'Release', "-p:Platform=$Platform", '--nologo')
+            if ($SelfContained) { $buildArgs += '-p:PerfCiSelfContained=true' }
+        }
+        # One Windows App SDK for every harness of the run (main and PR trees alike), so no
+        # table compares two runtimes. Empty = the tree's Directory.Build.props default.
+        $buildArgs += (Get-HarnessWinAppSdkArgs)
+        if ($WindowsAppSDKVersion -or $WinUIVersion) {
+            Write-Log "  Windows App SDK override: $((Get-HarnessWinAppSdkArgs) -join ' ')" 'DarkGray'
+        }
+        # The command line heads the log, so the uploaded artifact shows what was built.
+        Set-Content -LiteralPath $log -Value "dotnet $($buildArgs -join ' ')"
+        & dotnet @buildArgs 2>&1 | Tee-Object -FilePath $log -Append | Out-Null
         if ($LASTEXITCODE -ne 0) {
             Write-Host (Get-Content $log -Raw) -ForegroundColor DarkRed
-            throw "dotnet build failed for $($AppMeta.AppName) in $TreeRoot (see $log)"
+            throw "dotnet $($buildArgs[0]) failed for $($AppMeta.AppName) in $TreeRoot (see $log)"
+        }
+        if ($pubMarker) {
+            $null = New-Item -ItemType Directory -Force (Split-Path $pubMarker)
+            Set-Content -LiteralPath $pubMarker -Value $TreeRoot -NoNewline
         }
     } finally {
         if ($overlayBackup -and (Test-Path $overlayBackup)) {
@@ -390,6 +574,128 @@ function Resolve-RustExe {
     return $null
 }
 
+function Get-RustSetupVersions {
+    <# The WinAppSDK runtime and WebView2 package versions the pinned windows-rs checkout's
+       windows_reactor_setup deploys (RUNTIME_VER / WEBVIEW2_VER in
+       crates/libs/reactor-setup/src/lib.rs). Stage-RustRuntime must stage these same versions:
+       staging older ones over upstream's deployment would silently run the Rust column on a
+       downgraded runtime. Falls back to the versions older pins deployed when the file or a
+       constant is missing. #>
+    param([string]$RepoRoot)
+    # Literal pin shape read by WinAppSDKReferenceGuardTests (never below the central floor).
+    $pkg = 'Microsoft.WindowsAppSDK.Runtime'; $ver = '2.2.0'
+    $versions = @{ Runtime = $ver; WebView2 = '1.0.4022.49' }
+    $lib = if ($RepoRoot) { [IO.Path]::Combine($RepoRoot, 'crates', 'libs', 'reactor-setup', 'src', 'lib.rs') } else { $null }
+    if ($lib -and (Test-Path -LiteralPath $lib)) {
+        # Shared with the /perf plan job (Resolve-RustWindowsAppSdkVersions), so the runtime
+        # staged here is the one the C# harnesses were built on.
+        $parsed = Get-RustSetupVersionsFromText -Text (Get-Content -LiteralPath $lib -Raw)
+        if ($parsed.Runtime) { $versions.Runtime = $parsed.Runtime }
+        if ($parsed.WebView2) { $versions.WebView2 = $parsed.WebView2 }
+    }
+    return $versions
+}
+
+function Get-HarnessWinAppSdkArgs {
+    <# The -p overrides Build-Harness adds to every harness build/publish: one per set
+       version (-WindowsAppSDKVersion / -WinUIVersion), none when both are empty (the tree's
+       Directory.Build.props default). #>
+    $p = @()
+    if ($WindowsAppSDKVersion) { $p += "-p:WindowsAppSDKVersion=$WindowsAppSDKVersion" }
+    if ($WinUIVersion) { $p += "-p:WindowsAppSDKWinUIVersion=$WinUIVersion" }
+    return , $p
+}
+
+function Get-CentralWinAppSdkVersions {
+    <# The unconditional WindowsAppSDKVersion / WindowsAppSDKWinUIVersion in a tree's
+       Directory.Build.props ($null each when unreadable). #>
+    param([string]$TreeRoot)
+    $out = @{ WindowsAppSDK = $null; WinUI = $null }
+    $props = [IO.Path]::Combine($TreeRoot, 'Directory.Build.props')
+    if (-not (Test-Path -LiteralPath $props)) { return $out }
+    try {
+        $doc = [xml](Get-Content -LiteralPath $props -Raw)
+        $read = {
+            param([string]$Name)
+            foreach ($n in @($doc.SelectNodes("//*[local-name()='$Name']"))) {
+                $conditional = $false
+                for ($a = $n; $a -is [System.Xml.XmlElement]; $a = $a.ParentNode) { if ($a.HasAttribute('Condition')) { $conditional = $true; break } }
+                if (-not $conditional) { return $n.InnerText.Trim() }
+            }
+            $null
+        }
+        $out.WindowsAppSDK = & $read 'WindowsAppSDKVersion'
+        $out.WinUI = & $read 'WindowsAppSDKWinUIVersion'
+    } catch { }
+    return $out
+}
+
+function Get-PerfToolchainContext {
+    <# Footer facts for comment.md / result.json context: the .NET SDK and target framework
+       that builds the harnesses (queried from the directory Build-Harness invokes dotnet from,
+       so its global.json selection matches), the target framework, the effective Windows App
+       SDK + WinUI (override, else the PR tree's central values), and, when -RustRepo is set,
+       rustc, the windows-rs short SHA and the Windows App SDK actually staged next to the Rust
+       exe (from Stage-RustRuntime's verified completion marker; unknown without one). Absent
+       facts are left out. #>
+    param([string]$TreeRoot, [string]$RustRoot)
+    $ctx = @{}
+    # Same working directory as Build-Harness's `& dotnet @buildArgs` (no Push-Location).
+    try { $v = (& dotnet --version 2>$null | Select-Object -First 1); if ($LASTEXITCODE -eq 0 -and $v) { $ctx.DotNetSdk = ([string]$v).Trim() } } catch { }
+    $csproj = Join-Path $TreeRoot $AppRegistry.ReactorOptimized.ProjectRel
+    if (Test-Path -LiteralPath $csproj) {
+        $m = [regex]::Match((Get-Content -LiteralPath $csproj -Raw), '<TargetFramework>\s*([^<\s]+)\s*</TargetFramework>')
+        if ($m.Success) { $ctx.TargetFramework = $m.Groups[1].Value }
+    }
+    $central = Get-CentralWinAppSdkVersions -TreeRoot $TreeRoot
+    $wasdk = if ($WindowsAppSDKVersion) { $WindowsAppSDKVersion } else { $central.WindowsAppSDK }
+    $winui = if ($WinUIVersion) { $WinUIVersion } else { $central.WinUI }
+    if ($wasdk) { $ctx.WindowsAppSDK = $wasdk }
+    if ($winui) { $ctx.WinUI = $winui }
+    if ($RustRoot -and (Test-Path -LiteralPath $RustRoot)) {
+        try {
+            Push-Location -LiteralPath $RustRoot
+            try { $rv = (& rustc --version 2>$null | Select-Object -First 1); if ($LASTEXITCODE -eq 0 -and $rv) { $ctx.Rustc = ([string]$rv).Trim() } }
+            finally { Pop-Location }
+        } catch { }
+        try { $sha = (& git -C $RustRoot rev-parse --short=7 HEAD 2>$null | Select-Object -First 1); if ($LASTEXITCODE -eq 0 -and $sha) { $ctx.RustRef = ([string]$sha).Trim() } } catch { }
+        # The runtime actually staged (it can differ from what reactor-setup declares when
+        # the pinned download failed and a newer cached one was used), never the declared one.
+        $rustExe = Resolve-RustExe -RepoRoot $RustRoot
+        if ($rustExe) {
+            $staged = Get-StagedRustRuntimeVersion -ExeDir (Split-Path $rustExe)
+            if ($staged) { $ctx.RustWindowsAppSDK = $staged }
+        }
+    }
+    $global:LASTEXITCODE = 0
+    return $ctx
+}
+
+function Get-StagedRustRuntimeVersion {
+    <# The WinAppSDK runtime version recorded in Stage-RustRuntime's completion marker
+       ("runtime=<v>;webview2=<w>") next to the Rust exe, or $null when there is no verified
+       stage to read. #>
+    param([string]$ExeDir)
+    $marker = Join-Path $ExeDir '.perfci-runtime-staged'
+    if (-not (Test-Path -LiteralPath $marker)) { return $null }
+    $m = [regex]::Match((Get-Content -LiteralPath $marker -Raw), '(?:^|;)runtime=(?<v>[0-9][0-9A-Za-z.-]*)(?:;|$)')
+    if ($m.Success) { return $m.Groups['v'].Value }
+    return $null
+}
+
+function Get-StagedFileMismatch {
+    <# Names of -SourceFiles whose copy in -DestDir is missing or differs from the source
+       (length, then SHA-256). Stage-RustRuntime gates its completion marker on this, so a
+       stale same-name file (another runtime version) never passes for the staged one. #>
+    param([AllowEmptyCollection()][System.IO.FileInfo[]]$SourceFiles = @(), [string]$DestDir)
+    @(foreach ($f in @($SourceFiles)) {
+            $dest = Join-Path $DestDir $f.Name
+            if (-not (Test-Path -LiteralPath $dest -PathType Leaf)) { $f.Name; continue }
+            if ((Get-Item -LiteralPath $dest).Length -ne $f.Length) { $f.Name; continue }
+            if ((Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash) { $f.Name }
+        })
+}
+
 function Stage-RustRuntime {
     <# Stage the Windows App SDK self-contained runtime DLLs next to the Rust
        test_reactor_perf.exe, with hard verification + loud logging (issue #674).
@@ -412,12 +718,15 @@ function Stage-RustRuntime {
        file is present. The embedded manifest also declares Microsoft.Web.WebView2.Core.dll,
        which ships in the SEPARATE Microsoft.Web.WebView2 package (not the runtime MSIX), so we
        stage it too — mirroring upstream windows_reactor_setup::deploy_webview2. #>
-    param([string]$ExeDir, [string]$Platform)
+    param([string]$ExeDir, [string]$Platform, [string]$RuntimeVersion = '2.2.0', [string]$WebView2Version = '1.0.4022.49')
 
     $arch = if ($Platform -match 'arm64') { 'arm64' } else { 'x64' }
+    # The marker records the versions it staged, so a stage of other versions (an earlier pin)
+    # is restaged rather than trusted.
+    $markerValue = "runtime=$RuntimeVersion;webview2=$WebView2Version"
     # Idempotency is gated on a positive completion marker that we write ONLY after a
-    # full, verified stage (below) — NOT on the presence of a subset of DLLs. The per-file
-    # copy loop intentionally swallows errors, so a prior *partial* stage could leave a few
+    # full, verified stage (below) — NOT on the presence of a subset of DLLs. A copy that
+    # fails is recorded rather than aborting the stage, so a prior *partial* stage could leave a few
     # runtime DLLs present while others are missing, which still faults the loader at
     # process start; keying the early-return on a DLL subset would wrongly short-circuit
     # that incomplete state and never finish staging. The marker only exists once every
@@ -427,6 +736,10 @@ function Stage-RustRuntime {
     $required = @('microsoft.ui.xaml.dll', 'Microsoft.WindowsAppRuntime.dll', 'Microsoft.Web.WebView2.Core.dll')
     $sentinel = 'microsoft.ui.xaml.dll'
     $marker = Join-Path $ExeDir '.perfci-runtime-staged'
+    if ((Test-Path $marker) -and ((Get-Content -LiteralPath $marker -Raw -ErrorAction SilentlyContinue) -ne $markerValue)) {
+        Write-Log "  Rust runtime staged for other versions — re-staging $markerValue" 'Yellow'
+        Remove-Item $marker -Force -ErrorAction SilentlyContinue
+    }
     if (Test-Path $marker) {
         if (-not ($required | Where-Object { -not (Test-Path (Join-Path $ExeDir $_)) })) {
             Write-Log "  Rust runtime already staged next to exe (completion marker present)" 'DarkGray'
@@ -445,23 +758,32 @@ function Stage-RustRuntime {
         $base = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { $env:TEMP }
         $cache = Join-Path $base 'windows-reactor-setup\temp'
 
-        # 1. Locate the runtime nupkg. Prefer the pinned version ($pkg.$ver.nupkg) when it is
-        #    already cached, so runs are reproducible and match the version this script would
-        #    otherwise download. Only if the pinned copy is absent but other versions linger in
-        #    the shared windows-reactor-setup cache (e.g. local experimentation) fall back to
-        #    the highest *version* — never the largest file, which is arbitrary and could stage
-        #    a mismatched runtime and reintroduce 0xC0000135. Else download the pinned version.
-        $pkg = 'Microsoft.WindowsAppSDK.Runtime'; $ver = '2.2.0'
+        # 1. Locate the runtime nupkg: the pinned version ($pkg.$ver.nupkg) from the cache, else
+        #    downloaded, so runs measure exactly the runtime upstream deploys. Only if that
+        #    download fails, fall back to a newer cached version of the same major (the highest
+        #    *version*, never the largest file) and log it loudly; the completion marker then
+        #    records that version, so the next run retries the pinned one rather than trusting it.
+        $pkg = 'Microsoft.WindowsAppSDK.Runtime'; $ver = $RuntimeVersion
         $nupkg = $null
         $pinned = Join-Path $cache "$pkg.$ver.nupkg"
+        if ((Test-Path $pinned) -and (Get-Item $pinned).Length -lt 1MB) { Remove-Item $pinned -Force -ErrorAction SilentlyContinue }
+        if (-not (Test-Path $pinned)) {
+            $null = New-Item -ItemType Directory -Force -Path $cache -ErrorAction SilentlyContinue
+            $url = "https://www.nuget.org/api/v2/package/$pkg/$ver"
+            Write-Log "  staging WinAppSDK runtime for Rust harness: downloading $pkg $ver" 'DarkGray'
+            $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+            try {
+                if (Test-Path $curl) { & $curl -s -L -o $pinned $url }
+                else { Invoke-WebRequest -Uri $url -OutFile $pinned }
+            } catch { }
+            if ((Test-Path $pinned) -and (Get-Item $pinned).Length -lt 1MB) { Remove-Item $pinned -Force -ErrorAction SilentlyContinue }
+        }
         if (Test-Path $pinned) {
             $nupkg = $pinned
         } elseif (Test-Path $cache) {
-            # Fall back to a cached copy, but only one that can actually load what this
-            # build produces: 2.x services in place, so a cached version BELOW the pin
-            # (and any other major) cannot satisfy an app built against $ver. Taking
-            # the highest cached version unconditionally would silently stage 2.1.3 for
-            # a 2.2.0 build and fail at runtime with 0xC0000135.
+            # Only a version that can load what this build produces: 2.x services in place, so
+            # a cached version BELOW the pin (and any other major) cannot satisfy an app built
+            # against $ver and would fail at runtime with 0xC0000135.
             $minVer = [version]$ver
             $nupkg = Get-ChildItem $cache -Filter "$pkg.*.nupkg" -File -ErrorAction SilentlyContinue |
                 ForEach-Object {
@@ -472,15 +794,11 @@ function Stage-RustRuntime {
                 Where-Object { $_.Ver.Major -eq $minVer.Major -and $_.Ver -ge $minVer } |
                 Sort-Object Ver -Descending |
                 Select-Object -First 1 -ExpandProperty File
+            if ($nupkg) { Write-Log "  WinAppSDK runtime $ver unavailable — staging cached $([IO.Path]::GetFileNameWithoutExtension($nupkg)) instead; Rust numbers may not match the pinned runtime" 'Yellow' }
         }
-        if (-not $nupkg) {
-            $null = New-Item -ItemType Directory -Force -Path $cache -ErrorAction SilentlyContinue
-            $nupkg = $pinned
-            $url = "https://www.nuget.org/api/v2/package/$pkg/$ver"
-            Write-Log "  staging WinAppSDK runtime for Rust harness: downloading $pkg $ver" 'DarkGray'
-            $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
-            if (Test-Path $curl) { & $curl -s -L -o $nupkg $url }
-            else { Invoke-WebRequest -Uri $url -OutFile $nupkg }
+        if ($nupkg) {
+            $stagedRuntime = [IO.Path]::GetFileNameWithoutExtension($nupkg).Substring($pkg.Length + 1)
+            $markerValue = "runtime=$stagedRuntime;webview2=$WebView2Version"
         }
         if (-not $nupkg -or -not (Test-Path $nupkg) -or (Get-Item $nupkg).Length -lt 1MB) {
             # A truncated/partial nupkg (failed download or corrupt cache entry) would be
@@ -548,23 +866,32 @@ function Stage-RustRuntime {
             return
         }
 
-        # 4. Copy the runtime DLLs + resource indices next to the exe.
+        # 4. Copy the runtime DLLs + resource indices next to the exe. A failed copy is
+        #    recorded, not just skipped: an older same-name DLL already next to the exe (an
+        #    earlier stage of another version, or upstream's own deployment) would otherwise
+        #    survive and still pass for this version.
         $staged = 0
-        Get-ChildItem $msixOut -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Extension -in '.dll', '.pri' } |
-            ForEach-Object { try { Copy-Item -LiteralPath $_.FullName -Destination $ExeDir -Force; $staged++ } catch {} }
+        $copyFailed = @()
+        $srcFiles = @(Get-ChildItem $msixOut -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.dll', '.pri' })
+        foreach ($f in $srcFiles) {
+            try { Copy-Item -LiteralPath $f.FullName -Destination $ExeDir -Force -ErrorAction Stop; $staged++ }
+            catch { $copyFailed += $f.Name }
+        }
 
         # 5. Stage the WebView2 Core DLL (issue #674). The embedded app.manifest declares
         #    Microsoft.Web.WebView2.Core.dll as a load-time SxS <file>, but unlike the other
         #    16 manifest files it does NOT ship in the WinAppSDK runtime MSIX — it lives in the
         #    SEPARATE Microsoft.Web.WebView2 package. The runtime copy above can never produce
         #    it, so the loader faults with 0xC0000135 at process start. Mirror upstream
-        #    windows_reactor_setup::deploy_webview2 (reactor-setup/src/lib.rs @ the pinned
-        #    RUST_REF): stage Microsoft.Web.WebView2 <ver> and copy its
+        #    windows_reactor_setup::deploy_webview2 (reactor-setup/src/lib.rs @ the commit
+        #    pinned in rust-ref.txt): stage Microsoft.Web.WebView2 <ver> and copy its
         #    win-<arch>/native_uap/Microsoft.Web.WebView2.Core.dll next to the exe, reusing the
         #    same shared windows-reactor-setup cache + self-healing (evict truncated nupkg /
         #    partial extract) as the runtime above.
-        $wpkg = 'Microsoft.Web.WebView2'; $wver = '1.0.4022.49'; $wdll = 'Microsoft.Web.WebView2.Core.dll'
+        $wpkg = 'Microsoft.Web.WebView2'; $wver = $WebView2Version; $wdll = 'Microsoft.Web.WebView2.Core.dll'
+        # A Core DLL already next to the exe may be another version (upstream's deployment or an
+        # earlier stage), so only this run's successful copy lets the marker claim $wver.
+        $webView2Staged = $false
         $wnupkg = Join-Path $cache "$wpkg.$wver.nupkg"
         if ((Test-Path $wnupkg) -and (Get-Item $wnupkg).Length -lt 1MB) {
             Remove-Item $wnupkg -Force -ErrorAction SilentlyContinue
@@ -592,7 +919,7 @@ function Stage-RustRuntime {
                 if ($LASTEXITCODE -ne 0) { $wok = $false }
             }
             if ($wok -and (Test-Path $wsrc)) {
-                try { Copy-Item -LiteralPath $wsrc -Destination $ExeDir -Force; $staged++ } catch {}
+                try { Copy-Item -LiteralPath $wsrc -Destination $ExeDir -Force; $staged++; $webView2Staged = $true } catch {}
             } else {
                 # Either tar failed on a truncated-but->1MB nupkg (partial/corrupt extract) or the
                 # package extracted cleanly but genuinely lacks the DLL. Either way evict the nupkg
@@ -610,26 +937,40 @@ function Stage-RustRuntime {
         }
 
         # Verify completeness against the actual MSIX payload for this package version (not
-        # just one sentinel): every runtime file we copied (.dll AND .pri) from the MSIX root
-        # must now sit next to the exe, and the required core DLL set must be present — so a
-        # swallowed .pri copy failure also blocks the completion marker.
-        $srcFiles = @(Get-ChildItem $msixOut -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.dll', '.pri' })
-        $notCopied = @($srcFiles | Where-Object { -not (Test-Path (Join-Path $ExeDir $_.Name)) })
+        # just one sentinel): every runtime file (.dll AND .pri) from the MSIX root must have
+        # been copied in THIS run and must now match its source next to the exe (length +
+        # SHA-256), and the required core DLL set must be present. A swallowed copy failure,
+        # or a stale same-name file from another version, blocks the completion marker the
+        # same way a WebView2 Core DLL not copied in this run ($webView2Staged) does.
+        $notCopied = @(@($copyFailed) + @(Get-StagedFileMismatch -SourceFiles $srcFiles -DestDir $ExeDir) | Where-Object { $_ } | Select-Object -Unique)
         $coreMissing = @($required | Where-Object { -not (Test-Path (Join-Path $ExeDir $_)) })
-        if ($notCopied.Count -eq 0 -and $coreMissing.Count -eq 0) {
+        if (-not $webView2Staged) { $coreMissing = @(@($coreMissing) + $wdll | Select-Object -Unique) }
+        if ($srcFiles.Count -gt 0 -and $notCopied.Count -eq 0 -and $coreMissing.Count -eq 0) {
             # Completion marker: written only now that staging is fully verified, so a later
             # call can trust it and skip re-staging (a partial stage never reaches here).
-            Set-Content -LiteralPath $marker -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
-            Write-Log "  staged $staged self-contained file(s) next to test_reactor_perf.exe (WinAppSDK runtime + WebView2 Core)" 'Green'
+            Set-Content -LiteralPath $marker -Value $markerValue -NoNewline -ErrorAction SilentlyContinue
+            Write-Log "  staged $staged self-contained file(s) next to test_reactor_perf.exe (WinAppSDK runtime $stagedRuntime + WebView2 Core $WebView2Version)" 'Green'
         } else {
-            # List exactly what's missing — MSIX payload files by name plus any required core /
-            # SxS file (e.g. the WebView2 Core DLL) — so a partial stage is diagnosable from the log.
-            $missing = @(@($notCopied | ForEach-Object { $_.Name }) + @($coreMissing) | Where-Object { $_ } | Select-Object -Unique)
-            Write-Log "  runtime staging incomplete (copied $staged; missing: $($missing -join ', ')) — Rust column may read n/a (#674)" 'Yellow'
+            # List exactly what's wrong — MSIX payload files whose copy failed or that don't
+            # match their source, plus any required core / SxS file (e.g. the WebView2 Core
+            # DLL) — so a partial stage is diagnosable from the log.
+            $missing = @(@($notCopied) + @($coreMissing) | Where-Object { $_ } | Select-Object -Unique)
+            if ($srcFiles.Count -eq 0) { $missing = @('the MSIX payload has no .dll/.pri files') + $missing }
+            $failedPart = if ($copyFailed.Count) { "copy failed: $($copyFailed -join ', '); " } else { '' }
+            Write-Log "  runtime staging incomplete (copied $staged; ${failedPart}missing or not matching the payload: $($missing -join ', ')) — Rust column may read n/a (#674)" 'Yellow'
         }
     } catch {
         Write-Log "  Rust runtime staging failed ($($_.Exception.Message)) — Rust column may read n/a (#674)" 'Yellow'
     }
+}
+
+function Install-RustHarnessRuntime {
+    <# Stage the runtime the pinned checkout's windows_reactor_setup deploys next to its
+       test_reactor_perf.exe. Shared by the Rust column (Invoke-RustLeg) and -RustSmoke, so a
+       smoke run validates exactly what /perf runs. #>
+    param([string]$RepoRoot, [string]$Exe)
+    $setup = Get-RustSetupVersions -RepoRoot $RepoRoot
+    Stage-RustRuntime -ExeDir (Split-Path $Exe) -Platform $Platform -RuntimeVersion $setup.Runtime -WebView2Version $setup.WebView2
 }
 
 function Invoke-RustLeg {
@@ -641,7 +982,7 @@ function Invoke-RustLeg {
         if (-not $SkipBuild) { Build-RustHarness -RepoRoot $RustRepo }
         $rustExe = Resolve-RustExe -RepoRoot $RustRepo
         if (-not $rustExe) { Write-Log "test_reactor_perf.exe not found after build — Rust column n/a" 'Yellow'; return $null }
-        Stage-RustRuntime -ExeDir (Split-Path $rustExe) -Platform $Platform
+        Install-RustHarnessRuntime -RepoRoot $RustRepo -Exe $rustExe
         Write-Log "Rust windows-reactor (test_reactor_perf)" 'Green'
         # The Rust port writes StressPerf.Reactor.report.txt next to its exe and has
         # no --json mode, so run with -NoJson and read the report.
@@ -655,6 +996,73 @@ function Invoke-RustLeg {
     }
 }
 
+function Invoke-RustSmoke {
+    <# -RustSmoke: one Rust run through the cross-framework leg's own build, staging and run
+       code, checked against the fields the Rust column shows. Writes rust-smoke.json to
+       -OutDir and returns the exit code (0 = usable). `stage` names the step that failed. #>
+    $result = [ordered]@{
+        ok = $false; stage = 'setup'; error = $null; missing = @(); metrics = $null; exitCode = $null
+        percent = $Percent; duration = $Duration; logTail = $null
+    }
+    $logTail = {
+        param([string]$Path)
+        if ($Path -and (Test-Path -LiteralPath $Path)) { (@(Get-Content -LiteralPath $Path -Tail 40) -join "`n").Trim() }
+    }
+    try {
+        if (-not $RustRepo -or -not (Test-Path -LiteralPath $RustRepo)) { throw "-RustSmoke needs -RustRepo pointing at a windows-rs checkout (got '$RustRepo')." }
+        $result.stage = 'build'
+        if (-not $SkipBuild) {
+            try { Build-RustHarness -RepoRoot $RustRepo }
+            catch { $result.logTail = & $logTail (Join-Path $OutDir 'build-rust.err.log'); throw }
+        }
+        $exe = Resolve-RustExe -RepoRoot $RustRepo
+        if (-not $exe) { throw 'test_reactor_perf.exe not found after the build.' }
+        $result.stage = 'stage'
+        Install-RustHarnessRuntime -RepoRoot $RustRepo -Exe $exe
+        $result.stage = 'run'
+        Write-Log "Rust smoke run (test_reactor_perf)" 'Green'
+        $m = Invoke-OneRun -Exe $exe -AppMeta @{ AppName = 'StressPerf.Reactor' } -Index 1 -Tag 'rust-smoke' -NoJson
+        $result.missing = @(Get-PerfRustSmokeMissing -Metrics $m)
+        if ($m) {
+            $result.metrics = [ordered]@{
+                TotalRenders = $m.TotalRenders; DurationSeconds = $m.DurationSeconds; RendersPerSec = $m.RendersPerSec
+                AvgReconcileMs = $m.AvgReconcileMs; AvgDiffMs = $m.AvgDiffMs; AvgMemoryMB = $m.AvgMemoryMB
+            }
+        }
+        $stderrLog = Get-HarnessRunLog -AppName 'StressPerf.Reactor' -Tag 'rust-smoke' -Index 1 -Stream 'err'
+        if ($result.missing.Count -gt 0) {
+            $result.stage = 'report'
+            $result.logTail = & $logTail $stderrLog
+            throw "The run's report is missing $($result.missing -join ', ')."
+        }
+        # The report alone isn't enough: the run must also end on its own, with exit code 0.
+        $timedOut = [bool]($m.PSObject.Properties['TimedOut'] -and $m.TimedOut)
+        $exitCode = if ($m.PSObject.Properties['ExitCode']) { $m.ExitCode } else { $null }
+        $result.exitCode = $exitCode
+        if ($timedOut -or $exitCode -ne 0) {
+            $result.stage = 'run'
+            $result.logTail = & $logTail $stderrLog
+            if ($timedOut) { throw 'The run wrote its report but did not exit in time, so it was killed.' }
+            throw ('The run wrote its report but exited with code {0} (0x{1:X8}).' -f $exitCode, [int]$exitCode)
+        }
+        $result.stage = 'done'
+        $result.ok = $true
+        Write-Log "Rust smoke run OK: every Rust column field is present" 'Green'
+    } catch {
+        $result.error = $_.Exception.Message
+        Write-Log "Rust smoke run failed at '$($result.stage)': $($result.error)" 'Red'
+    }
+    $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $OutDir 'rust-smoke.json') -Encoding UTF8
+    if ($result.ok) { return 0 }
+    return 1
+}
+
+function Get-HarnessRunLog {
+    <# Path of one harness run's redirected stdout ('out') or stderr ('err') log. #>
+    param([string]$AppName, [string]$Tag, [int]$Index, [ValidateSet('out', 'err')][string]$Stream)
+    Join-Path $OutDir ("run-{0}-{1}-{2}.{3}.log" -f $AppName, $Tag, $Index, $Stream)
+}
+
 function Invoke-OneRun {
     <# Run the harness once; return a metric object (Read-HarnessMetrics) or $null. #>
     param([string]$Exe, [hashtable]$AppMeta, [int]$Index, [string]$Tag, [switch]$NoJson, [double]$RunPercent = $Percent)
@@ -665,8 +1073,8 @@ function Invoke-OneRun {
         if (Test-Path $p) { Remove-Item $p -Force -ErrorAction SilentlyContinue }
     }
 
-    $stdout = Join-Path $OutDir ("run-{0}-{1}-{2}.out.log" -f $AppMeta.AppName, $Tag, $Index)
-    $stderr = Join-Path $OutDir ("run-{0}-{1}-{2}.err.log" -f $AppMeta.AppName, $Tag, $Index)
+    $stdout = Get-HarnessRunLog -AppName $AppMeta.AppName -Tag $Tag -Index $Index -Stream 'out'
+    $stderr = Get-HarnessRunLog -AppName $AppMeta.AppName -Tag $Tag -Index $Index -Stream 'err'
     $inv = [System.Globalization.CultureInfo]::InvariantCulture
     # The Rust port has no --json mode; it always writes report.txt. C# harnesses get --json.
     $harnessArgs = @('--headless', '--percent', $RunPercent.ToString($inv), '--duration', $Duration.ToString($inv))
@@ -681,7 +1089,8 @@ function Invoke-OneRun {
         if ($PinAffinity) { $proc.ProcessorAffinity = [IntPtr]([int64]1 -shl (($Index - 1) % [Environment]::ProcessorCount)) }
     } catch {}
 
-    if (-not $proc.WaitForExit($timeoutSec * 1000)) {
+    $timedOut = -not $proc.WaitForExit($timeoutSec * 1000)
+    if ($timedOut) {
         Write-Log "  TIMEOUT after ${timeoutSec}s — killing $($AppMeta.AppName)" 'Yellow'
         try { $proc.Kill($true) } catch { try { $proc.Kill() } catch {} }
         Start-Sleep -Seconds 2
@@ -693,6 +1102,10 @@ function Invoke-OneRun {
         if (Test-Path $stderr) { Get-Content $stderr -Tail 8 | ForEach-Object { Write-Host "      $_" -ForegroundColor DarkYellow } }
         return $null
     }
+    # How the process ended, for -RustSmoke (a complete report from a run that then crashed
+    # or hung is not a healthy harness). The measurement legs ignore these.
+    $metrics | Add-Member -NotePropertyName ExitCode -NotePropertyValue $(if ($timedOut) { $null } else { $proc.ExitCode }) -Force
+    $metrics | Add-Member -NotePropertyName TimedOut -NotePropertyValue $timedOut -Force
     Write-Log ("  -> renders/sec={0}  reconcile={1}  diff={2}  mem={3}  ({4})" -f `
         (Format-PerfNumber $metrics.RendersPerSec 2), (Format-PerfNumber $metrics.AvgReconcileMs 1), `
         (Format-PerfNumber $metrics.AvgDiffMs 1), (Format-PerfNumber $metrics.AvgMemoryMB 1), $metrics.Source) 'DarkGray'
@@ -924,6 +1337,9 @@ function Invoke-MicroInterleaved {
     return @{ MainJson = $MainOut; PrJson = $PrOut; Reps = $kept }
 }
 
+# ── Rust smoke mode: no C# harness, no power plan / GC / Defender changes ─────
+if ($RustSmoke) { exit (Invoke-RustSmoke) }
+
 # ── Power plan + Defender (best-effort, restored on exit) ────────────────────
 $prevScheme = $null
 try {
@@ -956,18 +1372,51 @@ Write-Log ("runner: {0} | {1} cores | {2} GB | {3}" -f $runner.Cpu, $runner.Core
 $modeSuffix = if ($Compare) {
     # COMPARE mode runs the interleaved A/B legs, so the skip-floor / keyed-list
     # opt-out switches are what actually decide which legs run.
-    "skip-floor={0} | keyed-list={1} | flex={2} | datagrid={3} | row-memo={4}" -f `
+    "headline={5} | skip-floor={0} | keyed-list={1} | flex={2} | datagrid={3} | row-memo={4} | micro={6} | cross-framework={7}" -f `
         $(if ($IncludeSkipFloor) { "on (--percent $SkipFloorPercent)" } else { 'off' }), `
         $(if ($IncludeKeyedList) { 'on' } else { 'off' }), `
         $(if ($IncludeFlex) { 'on' } else { 'off' }), `
         $(if ($IncludeDataGrid) { 'on' } else { 'off' }), `
-        $(if ($IncludeRowMemo) { 'on (PR head only)' } else { 'off' })
+        $(if ($IncludeRowMemo) { 'on (PR head only)' } else { 'off' }), `
+        $(if ($IncludeHeadline) { 'on' } else { 'off' }), `
+        $(if ($IncludeMicro) { 'on' } else { 'off' }), `
+        $(if ($IncludeCrossFramework) { 'on' } else { 'off' })
 } else {
     # LOCAL mode ignores the interleaved-leg switches entirely; the workload set is
     # whatever -Apps selects, so report that instead of a misleading on/off.
     "apps={0}" -f ($Apps -join ',')
 }
-Write-Log ("mode: {0} | platform={1} | percent={2} duration={3} reps={4} warmup={5} | {6}" -f ($(if ($Compare) { 'COMPARE' } else { 'LOCAL' })), $Platform, $Percent, $Duration, $Reps, $Warmup, $modeSuffix) 'Cyan'
+Write-Log ("mode: {0} | platform={1} | build={7} | percent={2} duration={3} reps={4} warmup={5} | {6}" -f ($(if ($Compare) { 'COMPARE' } else { 'LOCAL' })), $Platform, $Percent, $Duration, $Reps, $Warmup, $modeSuffix, $BuildMode) 'Cyan'
+if ($Aot -and -not $SelfContained) {
+    Write-Log "-Aot always publishes self-contained (-p:PerfCiSelfContained=true); -SelfContained:`$false only affects the JIT-built micro/row-memo benches" 'Yellow'
+}
+
+# ── Windows App SDK for every C# harness ─────────────────────────────────────
+# /perf passes the version the pinned Rust port deploys. Locally, a -RustRepo checkout
+# supplies it the same way, so the cross-framework table never mixes two runtimes.
+if (-not $WindowsAppSDKVersion -and -not $WinUIVersion -and $RustRepo) {
+    $rustSetupLib = [IO.Path]::Combine($RustRepo, 'crates', 'libs', 'reactor-setup', 'src', 'lib.rs')
+    if (Test-Path -LiteralPath $rustSetupLib) {
+        try {
+            $derived = Resolve-RustWindowsAppSdkVersions -LibText (Get-Content -LiteralPath $rustSetupLib -Raw)
+            $WindowsAppSDKVersion = $derived.WindowsAppSDK
+            $WinUIVersion = $derived.WinUI
+            $winuiSource = if ($derived.WinUIFromNuGet) { 'its nuget.org WinUI dependency' } else { 'nuget.org unreadable, WinUI assumed equal' }
+            Write-Log "Windows App SDK from -RustRepo's reactor-setup: $WindowsAppSDKVersion (WinUI $WinUIVersion; $winuiSource)" 'Cyan'
+        } catch {
+            Write-Log "could not derive the Windows App SDK from -RustRepo ($($_.Exception.Message)) — building on the repo default" 'Yellow'
+        }
+    }
+} elseif ($WindowsAppSDKVersion -and -not $WinUIVersion) {
+    $winuiDep = Get-WinAppSdkWinUIVersion -Version $WindowsAppSDKVersion
+    $WinUIVersion = if ($winuiDep) { $winuiDep } else { $WindowsAppSDKVersion }
+}
+if ($WindowsAppSDKVersion -or $WinUIVersion) {
+    Write-Log "C# harnesses build on Windows App SDK $(if ($WindowsAppSDKVersion) { $WindowsAppSDKVersion } else { '(repo default)' }), WinUI $(if ($WinUIVersion) { $WinUIVersion } else { '(repo default)' }) ($((Get-HarnessWinAppSdkArgs) -join ' '))" 'Cyan'
+} else {
+    $centralWasdk = Get-CentralWinAppSdkVersions -TreeRoot $Root
+    Write-Log "C# harnesses build on the repo-default Windows App SDK $($centralWasdk.WindowsAppSDK) (WinUI $($centralWasdk.WinUI))" 'Cyan'
+}
 
 $exit = 0
 try {
@@ -982,9 +1431,11 @@ try {
         $rowMemoMeta = $AppRegistry.RowMemo
 
         if (-not $SkipBuild) {
-            Build-Harness -TreeRoot $BaselineRoot -AppMeta $ro
-            Build-Harness -TreeRoot $Root -AppMeta $ro
-            Build-Harness -TreeRoot $Root -AppMeta $direct
+            if ($IncludeHeadline) {
+                Build-Harness -TreeRoot $BaselineRoot -AppMeta $ro
+                Build-Harness -TreeRoot $Root -AppMeta $ro
+            }
+            if ($IncludeCrossFramework) { Build-Harness -TreeRoot $Root -AppMeta $direct }
         }
         if ($IncludeMicro -and -not $SkipBuild) {
             try {
@@ -1035,22 +1486,25 @@ try {
                 $IncludeRowMemo = $false
             }
         }
-        $mainExe = Resolve-HarnessExe -TreeRoot $BaselineRoot -AppMeta $ro
-        $prExe = Resolve-HarnessExe -TreeRoot $Root -AppMeta $ro
-        $directExe = Resolve-HarnessExe -TreeRoot $Root -AppMeta $direct
-        if (-not $mainExe) { throw "main ReactorOptimized exe not found under $BaselineRoot" }
-        if (-not $prExe) { throw "PR ReactorOptimized exe not found under $Root" }
-
-        Write-Log "interleaving main/PR ReactorOptimized ($($Warmup) warmup + $($Reps) measured each)" 'Green'
         $mainRuns = @(); $prRuns = @()
-        for ($i = 1; $i -le ($Warmup + $Reps); $i++) {
-            $mm = Invoke-OneRun -Exe $mainExe -AppMeta $ro -Index $i -Tag 'main'
-            $pm = Invoke-OneRun -Exe $prExe -AppMeta $ro -Index $i -Tag 'pr'
-            if ($i -le $Warmup) { Write-Log "  (warmup pair #$i discarded)" 'DarkGray'; continue }
-            # Keep the A/B pair index-aligned: the paired CI zips main[i] vs pr[i], so a
-            # one-sided failure must drop BOTH halves of the pair, not shift later runs.
-            if ($mm -and $pm) { $mainRuns += $mm; $prRuns += $pm }
-            elseif ($mm -or $pm) { Write-Log "  pair #$i incomplete (main=$([bool]$mm) pr=$([bool]$pm)) — dropped to keep the paired CI aligned" 'Yellow' }
+        $directExe = $null
+        if ($IncludeCrossFramework) { $directExe = Resolve-HarnessExe -TreeRoot $Root -AppMeta $direct }
+        if ($IncludeHeadline) {
+            $mainExe = Resolve-HarnessExe -TreeRoot $BaselineRoot -AppMeta $ro
+            $prExe = Resolve-HarnessExe -TreeRoot $Root -AppMeta $ro
+            if (-not $mainExe) { throw "main ReactorOptimized exe not found $(Get-HarnessMissingHint -TreeRoot $BaselineRoot -AppMeta $ro)" }
+            if (-not $prExe) { throw "PR ReactorOptimized exe not found $(Get-HarnessMissingHint -TreeRoot $Root -AppMeta $ro)" }
+
+            Write-Log "interleaving main/PR $(Get-HarnessLabel -Key 'ReactorOptimized' -AppMeta $ro) ($($Warmup) warmup + $($Reps) measured each)" 'Green'
+            for ($i = 1; $i -le ($Warmup + $Reps); $i++) {
+                $mm = Invoke-OneRun -Exe $mainExe -AppMeta $ro -Index $i -Tag 'main'
+                $pm = Invoke-OneRun -Exe $prExe -AppMeta $ro -Index $i -Tag 'pr'
+                if ($i -le $Warmup) { Write-Log "  (warmup pair #$i discarded)" 'DarkGray'; continue }
+                # Keep the A/B pair index-aligned: the paired CI zips main[i] vs pr[i], so a
+                # one-sided failure must drop BOTH halves of the pair, not shift later runs.
+                if ($mm -and $pm) { $mainRuns += $mm; $prRuns += $pm }
+                elseif ($mm -or $pm) { Write-Log "  pair #$i incomplete (main=$([bool]$mm) pr=$([bool]$pm)) — dropped to keep the paired CI aligned" 'Yellow' }
+            }
         }
 
         # Second interleaved A/B leg at near-zero mutation. Same two exes, same paired
@@ -1187,14 +1641,17 @@ try {
         }
 
         $winRuns = @()
-        if ($directExe) {
-            Write-Log "vanilla WinUI3 (StressPerf.Direct)" 'Green'
-            $winRuns = Measure-Sequential -Exe $directExe -AppMeta $direct -Tag 'winui3' -RepCount $RefReps -WarmupCount $RefWarmup
-        } else {
-            Write-Log "StressPerf.Direct exe not found — WinUI3 column will read n/a" 'Yellow'
-        }
+        $rust = $null
+        if ($IncludeCrossFramework) {
+            if ($directExe) {
+                Write-Log "vanilla WinUI3 (StressPerf.Direct)" 'Green'
+                $winRuns = Measure-Sequential -Exe $directExe -AppMeta $direct -Tag 'winui3' -RepCount $RefReps -WarmupCount $RefWarmup
+            } else {
+                Write-Log "StressPerf.Direct exe not found — WinUI3 column will read n/a" 'Yellow'
+            }
 
-        $rust = Invoke-RustLeg
+            $rust = Invoke-RustLeg
+        }
 
         # Reconciler micro-suite (ns-resolution, WinUI-undiluted). Best-effort: any
         # failure here leaves $micro = $null and the macro comment is unaffected.
@@ -1251,8 +1708,8 @@ try {
             }
         }
 
-        $main = Measure-PerfRuns -Runs $mainRuns
-        $pr = Measure-PerfRuns -Runs $prRuns
+        $main = if ($IncludeHeadline) { Measure-PerfRuns -Runs $mainRuns } else { $null }
+        $pr = if ($IncludeHeadline) { Measure-PerfRuns -Runs $prRuns } else { $null }
         $winui3 = if ($winRuns.Count) { Measure-PerfRuns -Runs $winRuns } else { $null }
         $mainFloor = if ($mainFloorRuns.Count) { Measure-PerfRuns -Runs $mainFloorRuns } else { $null }
         $prFloor = if ($prFloorRuns.Count) { Measure-PerfRuns -Runs $prFloorRuns } else { $null }
@@ -1263,25 +1720,49 @@ try {
         $mainDataGrid = if ($mainDataGridRuns.Count) { Measure-PerfRuns -Runs $mainDataGridRuns } else { $null }
         $prDataGrid = if ($prDataGridRuns.Count) { Measure-PerfRuns -Runs $prDataGridRuns } else { $null }
 
-        $note = $null
-        if ($prRuns.Count -eq 0 -or $mainRuns.Count -eq 0) {
-            $note = 'One or both of the main/PR ReactorOptimized runs produced no metrics — the harness may have failed to open a window on this runner. See the workflow run log and the uploaded ``perf-logs`` artifact.'
+        $notes = @()
+        if ($RequestedLegs.Headline -and ($prRuns.Count -eq 0 -or $mainRuns.Count -eq 0)) {
+            $notes += 'One or both of the main/PR ReactorOptimized runs produced no metrics — the harness may have failed to open a window on this runner. See the workflow run log and the uploaded ``perf-*`` artifact.'
             $exit = 1
         }
-        else {
+        elseif ($RequestedLegs.Headline) {
             $short = @()
             if ($mainRuns.Count -lt $Reps) { $short += "main $($mainRuns.Count)/$Reps" }
             if ($prRuns.Count -lt $Reps) { $short += "PR $($prRuns.Count)/$Reps" }
             if ($short.Count) {
-                $note = "Some measured runs produced no metrics ($($short -join ', ')); the reported median uses fewer than $Reps samples, so treat the delta with extra caution. See the uploaded ``perf-logs`` artifact."
+                $notes += "Some measured runs produced no metrics ($($short -join ', ')); the reported median uses fewer than $Reps samples, so treat the delta with extra caution. See the uploaded ``perf-*`` artifact."
                 $exit = 1
             }
         }
+        # The other legs are best-effort (a failure omits only their table), but a requested
+        # table must never vanish silently, least of all in a /perf shard that exists to run it.
+        # $missingLegKeys (canonical leg names) goes into result.json so the merged comment
+        # can warn and Merge-PerfResults.ps1 can turn the check red.
+        $missingLegs = @(); $missingLegKeys = @()
+        $microEmpty = ($null -eq $micro -or @($micro).Count -eq 0)
+        if ($RequestedLegs.Micro -and $microEmpty -and -not $microOmitReason) {
+            # A failed micro build turns the leg off before it runs; give the section its
+            # visible "omitted" callout instead of letting it disappear.
+            $microOmitReason = 'the PerfBench.ControlModel build failed on one or both sides (see the build log in the uploaded artifact)'
+        }
+        if ($RequestedLegs.Headline -and ($mainRuns.Count -eq 0 -or $prRuns.Count -eq 0)) { $missingLegKeys += 'Headline' }
+        if ($RequestedLegs.SkipFloor -and ($null -eq $mainFloor -or $null -eq $prFloor)) { $missingLegs += 'skip-floor'; $missingLegKeys += 'SkipFloor' }
+        if ($RequestedLegs.KeyedList -and ($null -eq $mainKeyed -or $null -eq $prKeyed)) { $missingLegs += 'keyed-list'; $missingLegKeys += 'KeyedList' }
+        if ($RequestedLegs.Flex -and ($null -eq $mainFlex -or $null -eq $prFlex)) { $missingLegs += 'flex'; $missingLegKeys += 'Flex' }
+        if ($RequestedLegs.DataGrid -and ($null -eq $mainDataGrid -or $null -eq $prDataGrid)) { $missingLegs += 'datagrid'; $missingLegKeys += 'DataGrid' }
+        if ($RequestedLegs.Micro -and $microEmpty) { $missingLegKeys += 'Micro' }
+        if ($RequestedLegs.RowMemo -and $null -eq $rowMemo) { $missingLegs += 'row-memo'; $missingLegKeys += 'RowMemo' }
+        if ($RequestedLegs.CrossFramework -and $null -eq $winui3) { $missingLegs += 'vanilla WinUI3 (cross-framework)'; $missingLegKeys += 'CrossFramework' }
+        if ($missingLegs.Count) {
+            $notes += "Requested leg(s) produced no result this run, so their tables are missing: $($missingLegs -join ', '). See the workflow run log and the uploaded ``perf-*`` artifact."
+        }
+        $note = if ($notes.Count) { $notes -join ' ' } else { $null }
 
         $ctx = @{
             Percent = $Percent; Duration = $Duration; Reps = $Reps; Warmup = $Warmup
             SkipFloorPercent = $SkipFloorPercent
             Platform = $Platform
+            BuildMode = $BuildMode
             MainSamples = $mainRuns.Count; PrSamples = $prRuns.Count
             MainFloorSamples = $mainFloorRuns.Count; PrFloorSamples = $prFloorRuns.Count
             MainKeyedSamples = $mainKeyedRuns.Count; PrKeyedSamples = $prKeyedRuns.Count
@@ -1292,13 +1773,21 @@ try {
             Runner = $runner.Runner; Cpu = $runner.Cpu; Cores = $runner.Cores; MemoryGB = $runner.MemoryGB
             RunUrl = $RunUrl; Timestamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); Note = $note
         }
-        $comment = Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -Micro $micro -MicroOmitReason $microOmitReason -MainFloor $mainFloor -PrFloor $prFloor -MainKeyed $mainKeyed -PrKeyed $prKeyed -MainFlex $mainFlex -PrFlex $prFlex -MainDataGrid $mainDataGrid -PrDataGrid $prDataGrid -RowMemo $rowMemo -Context $ctx
+        # Toolchain footer: .NET SDK + TFM + Windows App SDK, and rustc / windows-rs / the
+        # Rust port's Windows App SDK when this run's cross-framework leg used -RustRepo.
+        $rustRoot = if ($IncludeCrossFramework -and $RustRepo) { $RustRepo } else { '' }
+        $toolchain = Get-PerfToolchainContext -TreeRoot $Root -RustRoot $rustRoot
+        foreach ($k in $toolchain.Keys) { $ctx[$k] = $toolchain[$k] }
+        $comment = Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -Micro $micro -MicroOmitReason $microOmitReason -MainFloor $mainFloor -PrFloor $prFloor -MainKeyed $mainKeyed -PrKeyed $prKeyed -MainFlex $mainFlex -PrFlex $prFlex -MainDataGrid $mainDataGrid -PrDataGrid $prDataGrid -RowMemo $rowMemo -Context $ctx -IncludeCrossFramework $RequestedLegs.CrossFramework
         $commentPath = Join-Path $OutDir 'comment.md'
         Set-Content -LiteralPath $commentPath -Value $comment -Encoding UTF8
         Write-Log "comment.md written -> $commentPath" 'Green'
 
-        $result = [pscustomobject]@{ main = $main; pr = $pr; winui3 = $winui3; mainFloor = $mainFloor; prFloor = $prFloor; mainKeyed = $mainKeyed; prKeyed = $prKeyed; mainFlex = $mainFlex; prFlex = $prFlex; mainDataGrid = $mainDataGrid; prDataGrid = $prDataGrid; rowMemo = $rowMemo; rust = $rust; micro = $micro; runner = $runner; context = $ctx }
-        $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $OutDir 'result.json') -Encoding UTF8
+        # result.json is also the /perf shard hand-off: Format-PerfMergedComment rebuilds the
+        # comment from these fields, so every Format-PerfComment input must be in here.
+        $legsRun = @($RequestedLegs.Keys | Where-Object { $RequestedLegs[$_] })
+        $result = [pscustomobject]@{ buildMode = $BuildMode; legs = $legsRun; main = $main; pr = $pr; winui3 = $winui3; mainFloor = $mainFloor; prFloor = $prFloor; mainKeyed = $mainKeyed; prKeyed = $prKeyed; mainFlex = $mainFlex; prFlex = $prFlex; mainDataGrid = $mainDataGrid; prDataGrid = $prDataGrid; rowMemo = $rowMemo; rust = $rust; micro = $micro; microOmitReason = $microOmitReason; missingLegs = $missingLegKeys; runner = $runner; context = $ctx }
+        $result | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutDir 'result.json') -Encoding UTF8
 
         Write-Host "`n----- comment.md -----" -ForegroundColor DarkGray
         Write-Host $comment
@@ -1306,30 +1795,35 @@ try {
     else {
         # ---- Local single-tree mode ------------------------------------------
         $aggs = [ordered]@{}
+        $labels = @{}
         foreach ($key in $Apps) {
             $meta = $AppRegistry[$key]
             if (-not $SkipBuild) { Build-Harness -TreeRoot $Root -AppMeta $meta }
             $exe = Resolve-HarnessExe -TreeRoot $Root -AppMeta $meta
-            if (-not $exe) { Write-Log "exe for $key not found — skipping" 'Yellow'; continue }
+            if (-not $exe) { Write-Log "exe for $key not found $(Get-HarnessMissingHint -TreeRoot $Root -AppMeta $meta) — skipping" 'Yellow'; continue }
             $runs = Measure-Sequential -Exe $exe -AppMeta $meta -Tag $key
+            # result.json keeps the stable registry key (buildMode says JIT vs NativeAOT);
+            # only the console column header carries the "(NativeAOT)" label.
             $aggs[$key] = Measure-PerfRuns -Runs $runs
+            $labels[$key] = Get-HarnessLabel -Key $key -AppMeta $meta
         }
 
         $rust = Invoke-RustLeg
-        if ($rust) { $aggs['Rust'] = $rust }
+        if ($rust) { $aggs['Rust'] = $rust; $labels['Rust'] = 'Rust' }
 
         Write-Host ""
-        Write-Host "==== Perf results ($Platform, median of $Reps, $Warmup warmup) ====" -ForegroundColor Green
+        $buildTag = if ($Aot) { ', C# harnesses NativeAOT' } else { '' }
+        Write-Host "==== Perf results ($Platform$buildTag, median of $Reps, $Warmup warmup) ====" -ForegroundColor Green
         $rows = foreach ($m in $script:PerfMetricSpec) {
             $row = [ordered]@{ Metric = ("{0} {1}" -f $m.Label, $(if ($m.LowerIsBetter) { '(lower better)' } else { '(higher better)' })) }
-            foreach ($key in $aggs.Keys) { $row[$key] = Format-PerfNumber $aggs[$key].($m.Key) $m.Digits }
+            foreach ($key in $aggs.Keys) { $row[$labels[$key]] = Format-PerfNumber $aggs[$key].($m.Key) $m.Digits }
             [pscustomobject]$row
         }
         $rows | Format-Table -AutoSize | Out-String | Write-Host
         if ($RustRepo -and -not $rust) { Write-Host "Rust column n/a — see warnings above." -ForegroundColor DarkGray }
         elseif (-not $RustRepo) { Write-Host "Tip: pass -RustRepo <windows-rs checkout> to add a live Rust column." -ForegroundColor DarkGray }
 
-        $result = [pscustomobject]@{ apps = $aggs; runner = $runner }
+        $result = [pscustomobject]@{ buildMode = $BuildMode; apps = $aggs; runner = $runner }
         $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $OutDir 'result.json') -Encoding UTF8
         Write-Log "result.json written -> $(Join-Path $OutDir 'result.json')" 'Green'
     }

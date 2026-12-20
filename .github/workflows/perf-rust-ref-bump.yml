@@ -1,0 +1,229 @@
+# Weekly bump of the Rust reference behind the /perf cross-framework column.
+#
+# Why this exists:
+#   /perf compares C# Reactor with the Rust `windows-reactor` port (microsoft/windows-rs
+#   crates/tests/libs/reactor_perf) at the commit pinned in tests/stress_perf/ci/rust-ref.txt.
+#   The pin is deliberate, since a moving ref would make the Rust numbers non-comparable
+#   between runs, but nothing moved it, and it once drifted 655 commits (six months) behind
+#   windows-rs master while the port changed its grid, window, layout and startup (#1914).
+#   This workflow proposes a reviewed bump to master once a week.
+#
+# Why the pin is in rust-ref.txt and not in perf-compare.yml:
+#   The workflow token can't push changes to .github/workflows/*. Keeping the pin in a
+#   plain file lets the bot branch carry only that one-line change.
+#
+# Opening the PR (and what happens when Actions can't):
+#   Same approach as windows-nuget-updates.yml. The publish job always pushes the bot
+#   branch, then opens or refreshes one PR. If Actions may not create PRs in this repo, it
+#   keeps one tracking ISSUE instead, with a one-click link that opens the PR. The job
+#   summary always has the link too. An optional DEPS_BOT_TOKEN secret (PAT or App token)
+#   makes the PR fully automatic. Nothing here ever merges or enables auto-merge.
+#
+# Reviewing the bump PR:
+#   Its body has the smoke result, the reactor_perf commits and diff, and a checklist: if
+#   the port's tree changed, realign the C# harnesses and SPEC.md in the same PR, and run
+#   /perf with the bot branch's workflow (`gh workflow run perf-compare.yml --ref
+#   bot/perf-rust-ref -f pr_number=N`), because a `/perf` comment runs the default branch's
+#   workflow, which measures the old pin. While the bump PR is open, if anyone else pushes
+#   to the bot branch, the weekly run stops force-pushing it and only leaves a note on the
+#   PR. Every push is leased to the head it inspected, so a concurrent push is never lost.
+#   /perf is left to a maintainer on purpose: a full shard fleet every week would cost more
+#   than the bump is worth when nobody is looking at it.
+#
+# CI on the opened PR:
+#   A PR opened with the default GITHUB_TOKEN does not trigger pull_request CI. The detect
+#   job validates the bump itself (cargo build + a headless smoke run), and the PR opens as
+#   a draft when that fails. Close and reopen the PR, or push a commit, to run full CI.
+#
+# Security, two jobs:
+#   `detect` builds and runs not-yet-reviewed windows-rs code (cargo build scripts run
+#   arbitrary code). It has `contents: read` only and uses no actions at all: the repo is
+#   cloned anonymously by a `run` step, so no credential is on disk, and there is no
+#   JavaScript action (not even a checkout post-step) that upstream code could tamper with
+#   to reach the Actions runtime token and write caches. Its trusted outputs (the refs and
+#   the change summary) come from the step BEFORE the build. The smoke step's output is
+#   sanitized before it's rendered, and its verdict only picks draft vs. ready; the PR body
+#   says it's the build's own report. `publish` holds the write token on a clean checkout
+#   and never builds or runs windows-rs code.
+
+name: Perf Rust reference bump
+
+on:
+  schedule:
+    # Mondays 06:43 UTC, weekly, after the NuGet update run.
+    - cron: '43 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'windows-rs branch or full commit SHA to propose'
+        type: string
+        default: master
+      force:
+        description: 'Validate even when it equals the current pin (nothing is published then)'
+        type: boolean
+        default: false
+      dry-run:
+        description: 'Detect and validate, but do not push a branch or open a PR'
+        type: boolean
+        default: false
+
+concurrency:
+  group: perf-rust-ref-bump
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  # Force-pushed each run, so the PR shows exactly one commit on top of the default branch.
+  PR_BRANCH: bot/perf-rust-ref
+  ISSUE_TITLE: Perf Rust reference bump ready to open
+
+jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # Job 1: resolve, prepare, build and smoke-run the new commit, with no write
+  # credential anywhere in the job.
+  # ───────────────────────────────────────────────────────────────────────────
+  detect:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.resolve.outputs.changed }}
+      new_ref: ${{ steps.resolve.outputs.new_ref }}
+      changes_b64: ${{ steps.resolve.outputs.changes_b64 }}
+      smoke_b64: ${{ steps.smoke.outputs.smoke_b64 }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # A plain anonymous clone instead of actions/checkout (see the header). Always the
+      # default branch's pin and scripts, even for a dispatch from another ref.
+      - name: Clone (default branch, no credentials)
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # Into the (empty) workspace, where later steps run.
+          git clone --quiet --depth 1 --single-branch --branch $env:DEFAULT_BRANCH $env:REPO_URL .
+          if ($LASTEXITCODE -ne 0) { throw "git clone failed (exit $LASTEXITCODE)" }
+
+      # Pre-build, so these outputs can't be touched by upstream build scripts. Clones
+      # windows-rs history back to the pin, applies the same patches /perf applies
+      # (RustHarness.ps1), and summarizes the reactor_perf changes.
+      - name: Resolve and prepare windows-rs
+        id: resolve
+        env:
+          INPUT_REF: ${{ github.event.inputs.ref }}
+          INPUT_FORCE: ${{ github.event.inputs.force }}
+        run: |
+          $bump = @{
+            Ref          = $(if ($env:INPUT_REF) { $env:INPUT_REF } else { 'master' })
+            WorkDir      = Join-Path $env:RUNNER_TEMP 'rrb'
+            GitHubOutput = $env:GITHUB_OUTPUT
+          }
+          if ($env:INPUT_FORCE -eq 'true') { $bump['Force'] = $true }
+          ./tests/stress_perf/ci/Invoke-RustRefBump.ps1 @bump
+
+      # Untrusted: builds and runs upstream code, so it's the last step of this job. Same
+      # build, staging and run code as the /perf Rust column (Run-PerfBenchmark.ps1), then
+      # checks the report has every field the column shows. The log tails the PR body needs
+      # travel in rust-smoke.json. Never fails the job; a failed smoke run opens a draft PR.
+      - name: Build and smoke-run test_reactor_perf
+        id: smoke
+        if: steps.resolve.outputs.prepared == 'true'
+        env:
+          RUST_REPO: ${{ steps.resolve.outputs.rust_repo }}
+          OUT_DIR: ${{ runner.temp }}\rrb-smoke
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:OUT_DIR | Out-Null
+          ./tests/stress_perf/ci/Run-PerfBenchmark.ps1 -RustSmoke -RustRepo $env:RUST_REPO -OutDir $env:OUT_DIR -Percent 50 -Duration 5
+          $json = Join-Path $env:OUT_DIR 'rust-smoke.json'
+          $raw = if (Test-Path $json) { Get-Content $json -Raw } else { '{"ok":false,"stage":"setup","error":"Run-PerfBenchmark.ps1 wrote no rust-smoke.json"}' }
+          $b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($raw))
+          "smoke_b64=$b64" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $ok = ($raw | ConvertFrom-Json).ok
+          $line = if ($ok) { '✅ test_reactor_perf smoke run passed.' } else { '❌ test_reactor_perf smoke run failed.' }
+          $line | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          if (-not $ok) { Write-Host "::warning::$line" }
+          exit 0
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Job 2: push the bot branch and open/refresh the PR (or the tracking issue),
+  # on a clean checkout that never builds or runs windows-rs code.
+  # ───────────────────────────────────────────────────────────────────────────
+  publish:
+    needs: detect
+    if: needs.detect.outputs.changed == 'true' && !(github.event_name == 'workflow_dispatch' && github.event.inputs['dry-run'] == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      # Labels and the fallback tracking issue go through the Issues API.
+      issues: write
+    steps:
+      - name: Checkout (clean tree, write token)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          # Optional bot token (see the header). Falls back to GITHUB_TOKEN.
+          token: ${{ secrets.DEPS_BOT_TOKEN || github.token }}
+
+      - name: Open or update the bump PR
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.DEPS_BOT_TOKEN || github.token }}
+          NEW_REF: ${{ needs.detect.outputs.new_ref }}
+          CHANGES_B64: ${{ needs.detect.outputs.changes_b64 }}
+          SMOKE_B64: ${{ needs.detect.outputs.smoke_b64 }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          ./tests/stress_perf/ci/Publish-RustRefBump.ps1 `
+            -NewRef $env:NEW_REF `
+            -ChangesB64 $env:CHANGES_B64 `
+            -SmokeB64 "$env:SMOKE_B64" `
+            -Branch $env:PR_BRANCH `
+            -DefaultBranch $env:DEFAULT_BRANCH `
+            -Repo $env:GITHUB_REPOSITORY `
+            -IssueTitle $env:ISSUE_TITLE `
+            -RunUrl $env:RUN_URL `
+            -ServerUrl $env:GITHUB_SERVER_URL `
+            -SummaryPath $env:GITHUB_STEP_SUMMARY
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Job 3: master equals the pin, so any earlier bump has landed: close a
+  # fallback tracking issue left from it. Only for a check of master; a dispatch
+  # of some other ref that happens to equal the pin says nothing about an
+  # outstanding bump.
+  # ───────────────────────────────────────────────────────────────────────────
+  reconcile:
+    needs: detect
+    if: >-
+      needs.detect.outputs.changed != 'true' &&
+      (github.event_name == 'schedule' || github.event.inputs.ref == '' || github.event.inputs.ref == 'master') &&
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs['dry-run'] == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Checkout (scripts only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            tests/stress_perf/ci
+          sparse-checkout-cone-mode: false
+
+      - name: Close stale tracking issue
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.DEPS_BOT_TOKEN || github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          ./tests/stress_perf/ci/Publish-RustRefBump.ps1 -Reconcile `
+            -Branch $env:PR_BRANCH `
+            -DefaultBranch $env:DEFAULT_BRANCH `
+            -Repo $env:GITHUB_REPOSITORY `
+            -IssueTitle $env:ISSUE_TITLE

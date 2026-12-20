@@ -154,9 +154,17 @@ Rule of thumb: start with a unit test. Drop to selftest only when you need a liv
 
 For native control-identity checks, compare the control's attached `ReactorState`
 (`Reconciler.GetOrCreateReactorState`), not `RuntimeHelpers.GetHashCode` of a
-C#/WinRT wrapper. GC can collect an unrooted wrapper while its native control
-remains mounted; a later query then gets a different managed hash for the same
-control. The Stack/WrapGrid panel fixtures force GC between observations and
+C#/WinRT wrapper. A control carrying `ReactorState` keeps its wrapper until
+unmount, detach or pool return, so a mounted control's wrapper survives GC. A
+subtree dropped without an unmount is only collected by a full GC: its
+native/state/wrapper cycle is broken by the runtime's reference-tracker walk,
+which young collections skip, so use `GC.Collect()` (not `GC.Collect(0)`) when
+asserting that one is collectible.
+
+A fixture that deliberately exercises a second projection must call
+`Harness.ReleaseWrapperForCollection(control)` before
+`GC.Collect()` and keep the original wrapper out of the collecting method's
+locals. The Stack/WrapGrid panel fixtures do this between observations and
 assert both native identity and the reordered child sequence.
 
 Before interpreting a green mutation run, verify the source diff contains the intended edit at
@@ -1506,10 +1514,14 @@ report a number unless it received exactly the expected lane reports.
   comment** showing `base | PR | Δ` for line + branch, with a direction-aware
   status (✅ higher / ⚠️ lower / ≈ within noise). It updates in place on new
   commits. No action needed — it just works. (Doc-only PRs are skipped.)
-- **Baseline refresh on `main`:** each push to `main` (re)measures main and stores
-  a `coverage-baseline` artifact; PRs compare against the newest one, so they never
-  re-measure main. Until the first post-merge push publishes a baseline, PRs render
-  "baseline unavailable".
+- **Baseline refresh on `main`:** each push to `main` measures that commit and stores
+  a `coverage-baseline` artifact, so PRs never re-measure main. A PR compares
+  against the baseline of the `main` commit it is based on (its merge base), waiting
+  up to 45 minutes if that commit is still being measured. If that commit has no
+  baseline, the PR uses its nearest ancestor's and the comment says how many commits
+  apart they are. See the
+  [baseline model](tests/coverage/ci/README.md#baseline-model). Until the first
+  post-merge push publishes a baseline, PRs render "baseline unavailable".
 - **Manual trigger (PR):** use **Actions → Coverage → Run workflow** and enter the
   PR number, or run `gh workflow run coverage.yml -f pr_number=<PR>`. This measures
   that PR head (works for forks) and writes the numbers to the run's **job
@@ -1523,7 +1535,7 @@ report a number unless it received exactly the expected lane reports.
 The measurement runs in the unprivileged `pull_request` context (it builds and
 runs PR code, so it holds no write token) and uploads only the raw numbers; the
 privileged `coverage-comment.yml` (`workflow_run`) checks out trusted code,
-re-validates the head numbers **and** the cached `main` baseline, renders the
+re-validates the head numbers **and** the `main` baseline for the PR's base, renders the
 comparison comment, and posts it, resolving the target PR from the trusted
 `workflow_run` head SHA. Measuring only the head, not the base as well, keeps a PR to
 one measurement; a missing baseline is non-fatal (it degrades to a "baseline unavailable"

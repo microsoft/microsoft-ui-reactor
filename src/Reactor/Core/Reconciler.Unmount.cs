@@ -438,6 +438,29 @@ public sealed partial class Reconciler
     private static void ForEachReactorChildControl(UIElement control, Action<UIElement> visit)
         => ForEachReactorChildControl(control, child => { visit(child); return true; });
 
+    /// <summary>
+    /// Best-effort release of the retained wrappers in a tree a host drops without unmounting
+    /// it, so its native controls can be freed as soon as the host lets go rather than at the
+    /// next full GC. A control this walk does not reach still holds its wrapper, and the
+    /// runtime's reference-tracker walk collects that cycle at the next full GC.
+    /// </summary>
+    internal static void ReleaseRetainedWrappers(UIElement root)
+    {
+        try { Release(root); }
+        catch (global::System.Exception ex)
+            when (ex is not global::System.OutOfMemoryException and not global::System.StackOverflowException)
+        {
+            // A torn-down control can refuse a child read; the full GC covers the rest.
+        }
+
+        static void Release(UIElement control)
+        {
+            if (control is FrameworkElement fe && TryGetReactorState(fe, out var state))
+                state.Wrapper = null;
+            ForEachReactorChildControl(control, Release);
+        }
+    }
+
     private static void ForEachReactorChildControl(UIElement control, Func<UIElement, bool> visit)
     {
         if (control is WinUI.Panel panel)

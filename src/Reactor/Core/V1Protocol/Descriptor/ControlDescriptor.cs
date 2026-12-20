@@ -449,7 +449,9 @@ public sealed class ControlDescriptor<TElement, TControl>
     /// <see cref="MountContext"/> / <see cref="UpdateContext"/> so they can
     /// call engine-internal helpers for bindings without owned child lifetime.
     ///
-    /// <para>For an owned secondary Element slot, use
+    /// <para>For a control property that shows an owned child element (optionally
+    /// falling back to a string), use <see cref="ElementSlot"/>. For other bindings
+    /// that own a child, use
     /// <see cref="ImperativeBridged(Action{MountContext,TControl,TElement},Action{UpdateContext,TControl,TElement,TElement},Action{UnmountContext,TControl})"/>
     /// so the mounted child also receives terminal teardown. This overload
     /// is for bindings that do not own child lifetime.</para>
@@ -465,8 +467,9 @@ public sealed class ControlDescriptor<TElement, TControl>
         return this;
     }
 
-    /// <summary>Engine-bridged entry with terminal teardown, for owned secondary
-    /// Element slots. Unmount the child while it is still parented, then detach it.
+    /// <summary>Engine-bridged entry with terminal teardown, for bindings that own a
+    /// child element. A plain text-or-element slot is simpler as <see cref="ElementSlot"/>,
+    /// which owns its child's lifetime for you. Unmount the child while it is still parented, then detach it.
     /// The callback runs before, and independently of, the descriptor's
     /// <see cref="OnUnmount"/> hook. Declaring this callback roots a ReactorState
     /// per control, including keyless controls without element callbacks.
@@ -479,6 +482,31 @@ public sealed class ControlDescriptor<TElement, TControl>
         Action<UnmountContext, TControl> unmount)
     {
         _properties.Add(new ImperativeBridgedPropEntry<TElement, TControl>(mount, update, unmount));
+        return this;
+    }
+
+    /// <summary>Adds an owned element slot: a control property that shows a Reactor child element,
+    /// optionally falling back to a string when no element is declared. The slot mounts, reconciles
+    /// and tears down its child, and releases only values it wrote. See
+    /// <see cref="ElementSlotOptions{TElement,TControl}"/> for the rules.
+    /// <code>
+    /// descriptor.ElementSlot(new ElementSlotOptions&lt;MyElement, MyControl&gt;
+    /// {
+    ///     GetChild    = static e =&gt; e.HeaderContent,
+    ///     GetText     = static e =&gt; e.Header,
+    ///     GetProperty = static () =&gt; MyControl.HeaderProperty,
+    ///     Write       = static (c, v) =&gt; c.Header = v,
+    /// });
+    /// </code>
+    /// <para>The <c>[WrapElementSlot]</c> generator emits this call. A control only pays for what
+    /// its slot uses: an attached property holding the slot's own child, and another holding the
+    /// value to give back, each written only when there is one. Declare <see cref="Factory"/> or
+    /// <see cref="PoolPolicy"/> before calling this (both are init-only, so an object initializer
+    /// always does).</para></summary>
+    public ControlDescriptor<TElement, TControl> ElementSlot(ElementSlotOptions<TElement, TControl> options)
+    {
+        _properties.Add(new ElementSlotPropEntry<TElement, TControl>(
+            options, reactorCreatesControl: Factory is null && PoolPolicy is null));
         return this;
     }
 

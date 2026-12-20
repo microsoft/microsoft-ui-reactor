@@ -91,6 +91,14 @@ pwsh tests/stress_perf/ci/Run-PerfBenchmark.ps1 `
 
 - Build is **self-contained by default** (`-SelfContained $true`) — no
   machine-wide Windows App SDK runtime install is required.
+- Builds are **JIT** (`dotnet build`) by default, matching `/perf`'s JIT section.
+  Add `-Aot` when the user wants the NativeAOT numbers (what `/perf`'s NativeAOT
+  section and its C# vs Rust table use): it publishes the
+  StressPerf harnesses with NativeAOT on both sides, labels the console table and
+  the `comment.md` heading and main tables `(NativeAOT)`, and records `buildMode`
+  in `result.json`. Never compare an AOT run with a JIT one. Pass a short `-OutDir`
+  with `-Aot` (deep exe paths break the Windows App SDK bootstrap), and make sure
+  the Visual Studio C++ build tools are installed (NativeAOT links with `link.exe`).
 - This interleaves `main` / current-tree `ReactorOptimized` runs on one machine,
   runs vanilla WinUI3 once, and writes `tests/stress_perf/ci/out/result.json`
   and `tests/stress_perf/ci/out/comment.md`.
@@ -132,7 +140,7 @@ Avg Reconcile (ms) ↓   <m>       <p>      <+/-x%>  ...
 Avg Diff (ms) ↓        <m>       <p>      <+/-x%>  ...
 Avg Memory (MB) ↓      <m>       <p>      <+/-x%>  ...
 
-Cross-framework (same workload): vanilla WinUI3 <…> · Rust windows-reactor <ref> · Reactor (PR) <…>
+Cross-framework (same workload): vanilla WinUI3 <…> · Rust windows-reactor <ref> · Reactor (main) <…> · Reactor (PR) <…>
 
 Note: absolute numbers are machine-dependent — trust the Δ vs main. Memory is the noisiest metric.
 ```
@@ -177,10 +185,13 @@ git worktree remove ../perf-main
 ## Relationship to `/perf` and the startup harness
 
 - This skill is the **local** equivalent of the `/perf` PR workflow
-  (`.github/workflows/perf-compare.yml`); both use the same scripts and render
-  the same comparison. Use this before pushing; use `/perf` for the
-  reviewer-visible comment on the PR. The workflow publishes that rendered
-  comparison only when the benchmark run completes successfully; on a failed or
-  incomplete run it posts a neutral fallback comment linking the run log instead.
+  (`.github/workflows/perf-compare.yml`); both use the same scripts. `/perf`
+  splits the work into parallel shards (`tests/stress_perf/ci/perf-shards.json`,
+  each interleaving `main` and the PR on its own runner) and runs every workload
+  as both JIT and NativeAOT, so its comment has a JIT section and a NativeAOT
+  section. A local run covers one build mode at a time. Use this before pushing;
+  use `/perf` for the reviewer-visible comment on the PR. A shard that fails gets
+  a caution in that comment while the other shards still publish; only if the
+  workflow's plan job fails does it post a neutral fallback linking the run log.
 - It is unrelated to the **startup** perf harness under `tests/startup_perf/`
   (ETW/WPR TTFP/TTI measurement) — do not invoke that here.

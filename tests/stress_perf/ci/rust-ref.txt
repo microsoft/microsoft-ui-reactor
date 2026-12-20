@@ -1,0 +1,9 @@
+# microsoft/windows-rs commit whose crates/tests/libs/reactor_perf crate (test_reactor_perf, a
+# Rust port of the StocksGrid harness with the same CLI and report) backs the Rust column of the
+# /perf cross-framework table. Pinned so the Rust numbers stay comparable between runs.
+#
+# .github/workflows/perf-rust-ref-bump.yml proposes a bump to windows-rs master every week, after
+# validating the new commit with the same prep patches /perf applies (RustHarness.ps1). A bump
+# must re-check the port's tree against tests/stress_perf/SPEC.md (Grid Layout). See README.md,
+# "Keeping the Rust reference current".
+1db473b25b925546ebda3d7e530f4db5fe6dc2ee
