@@ -414,7 +414,7 @@ public class DataGridState<T>
     /// filter fallback for what it can't do server-side. <see cref="DataGridComponent{T}"/> hands
     /// it to <c>UseDataSource</c>.
     /// </summary>
-    internal IDataSource<T> PagingSource => _pagingSource;
+    internal DataGridPagingSource<T> PagingSource => _pagingSource;
 
     /// <summary>
     /// The <see cref="InfiniteResource{T}"/> the rows come from, loaded by
@@ -651,7 +651,7 @@ public class DataGridState<T>
     public DataGridState(IDataSource<T> source, IReadOnlyList<FieldDescriptor> columns, SelectionMode selectionMode, int blockSize = 0)
     {
         _source = source;
-        _pagingSource = new DataGridPagingSource<T>(source);
+        _pagingSource = new DataGridPagingSource<T>(source, columns);
         _columns = new List<FieldDescriptor>(columns);
         _selectionMode = selectionMode;
         _blockSize = blockSize;

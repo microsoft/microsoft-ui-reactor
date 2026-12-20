@@ -263,6 +263,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             el.OnStateReadyInternal?.Invoke(s);
         }
         var state = stateRef.Current!;
+        state.PagingSource.SetColumns(columns);
 
         // Reconcile the SelectionMode prop onto the live state each render (issue #872). The state
         // is created once (above), capturing the initial mode; without this a later selectionMode:

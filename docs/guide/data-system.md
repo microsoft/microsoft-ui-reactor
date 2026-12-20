@@ -177,6 +177,13 @@ class SortFilterDemo : Component
 
 ![Sorted and filtered grid](images/data-system/sort-filter.png)
 
+When the source cannot sort or filter, the grid's client-side fallback reads
+values through the current declared columns' accessors, including hidden columns.
+`SortDescriptor.Field` and `FilterDescriptor.Field` identify a column by its
+`Name`, so computed columns can participate without a matching CLR property.
+Fields with no declared column are ignored by this fallback. With explicit
+columns, it needs no reflection to read the values and supports Native AOT.
+
 Filtering uses `FilterDescriptor`, whose `FilterOperator` enum has 13
 operators: `Equals`, `NotEquals`, `Contains`, `StartsWith`, `EndsWith`,
 `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, `LessThanOrEqual`,

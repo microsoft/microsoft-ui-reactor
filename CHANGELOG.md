@@ -260,6 +260,12 @@ Conventions for contributors:
 
 ### Changed
 
+- **DataGrid's client-side sort and filter use declared column accessors instead of
+  reflection (spec 020 §11.3, issue #1873).** Hidden and computed columns participate through
+  `FieldDescriptor.GetValue`, removing the two trimming suppressions from this path. A sort or
+  filter field that does not name a declared column is ignored by the grid's fallback, even
+  when a public CLR property has that name; requests handled by the data source are unchanged.
+
 - **`DataGrid` always pages through `UseDataSource` / `UseInfiniteResource` (spec 020 §11.3,
   issue #1819).** The hook path that `ReactorFeatureFlags.UseHookBasedPaging` turned on is now the
   only one, and it does what the old default did: a sort or filter the source can't run

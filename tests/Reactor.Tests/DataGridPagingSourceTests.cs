@@ -52,6 +52,7 @@ public class DataGridPagingSourceTests
     [
         new FieldDescriptor { Name = "Id", FieldType = typeof(int), GetValue = o => ((Item)o).Id, IsReadOnly = true },
         new FieldDescriptor { Name = "Name", FieldType = typeof(string), GetValue = o => ((Item)o).Name, IsReadOnly = true },
+        new FieldDescriptor { Name = "Group", FieldType = typeof(string), GetValue = o => ((Item)o).Group, IsReadOnly = true },
     ];
 
     private static readonly SortDescriptor[] NameDescending = [new("Name", SortDirection.Descending)];
@@ -59,11 +60,217 @@ public class DataGridPagingSourceTests
     // ── Client sort/filter fallback ──────────────────────────────
 
     [Fact]
+    public async Task Client_Fallback_Uses_Updated_Columns_For_The_Next_Query()
+    {
+        var inner = new RecordingSource(CreateItems(6), DataSourceCapabilities.None);
+        var paging = new DataGridPagingSource<Item>(inner, [Columns[0]]);
+        await paging.GetPageAsync(new DataRequest(), TestContext.Current.CancellationToken);
+
+        paging.SetColumns(Columns);
+        var page = await paging.GetPageAsync(new DataRequest
+        {
+            Sort = NameDescending,
+            Filters = [new FilterDescriptor("Group", FilterOperator.Equals, "G1")],
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(new[] { 4, 1 }, page.Items.Select(i => i.Id));
+    }
+
+    [Fact]
+    public async Task Client_Fallback_Keeps_The_Query_Column_Snapshot_Across_Await_And_Continuation()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var inner = new RecordingSource(CreateItems(4), DataSourceCapabilities.None)
+        {
+            Gate = (_, _) => gate.Task,
+        };
+        var paging = new DataGridPagingSource<Item>(inner, Columns);
+        var request = new DataRequest
+        {
+            PageSize = 2,
+            Sort = [new SortDescriptor("Id")],
+            Filters = [new FilterDescriptor("Id", FilterOperator.GreaterThan, 0)],
+        };
+        var pending = paging.GetPageAsync(request, TestContext.Current.CancellationToken);
+        Assert.False(pending.IsCompleted);
+
+        paging.SetColumns([new FieldDescriptor
+        {
+            Name = "Id", FieldType = typeof(int), GetValue = o => -((Item)o).Id,
+        }]);
+        gate.SetResult();
+        var first = await pending;
+        Assert.Equal(new[] { 1, 2, 3 }, first.Items.Select(i => i.Id));
+
+        var later = await paging.GetPageAsync(request with { ContinuationToken = "2" },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { 3 }, later.Items.Select(i => i.Id));
+        Assert.Single(inner.Requests);
+
+        var refreshed = await paging.GetPageAsync(request, TestContext.Current.CancellationToken);
+        Assert.Empty(refreshed.Items);
+        Assert.Equal(2, inner.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("Rank")]
+    [InlineData("Name")]
+    public async Task Client_Sort_Uses_The_Hidden_Column_Accessor(string field)
+    {
+        var inner = new RecordingSource(CreateItems(4), DataSourceCapabilities.None);
+        FieldDescriptor[] columns =
+        [
+            new() { Name = field, FieldType = typeof(int), GetValue = o => -((Item)o).Id },
+        ];
+        var state = new DataGridState<Item>(inner, columns, SelectionMode.None);
+        state.HideColumn(field);
+        state.ToggleSort(field);
+
+        await state.LoadDataAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(state.Columns);
+        Assert.Equal(new[] { 3, 2, 1, 0 }, state.LoadedItems.Select(i => i.Id));
+    }
+
+    [Theory]
+    [InlineData("Assignee")]
+    [InlineData("Group")]
+    public async Task Client_Filter_Uses_The_Hidden_Column_Accessor(string field)
+    {
+        var inner = new RecordingSource(CreateItems(4), DataSourceCapabilities.None);
+        FieldDescriptor[] columns =
+        [
+            new() { Name = field, FieldType = typeof(string), GetValue = o => ((Item)o).Id % 2 == 0 ? "even" : "odd" },
+        ];
+        var state = new DataGridState<Item>(inner, columns, SelectionMode.None);
+        state.HideColumn(field);
+        state.SetFilter(new FilterDescriptor(field, FilterOperator.Equals, "even"));
+
+        await state.LoadDataAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(state.Columns);
+        Assert.Equal(new[] { 0, 2 }, state.LoadedItems.Select(i => i.Id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Client_Fallback_Ignores_Fields_Without_A_Column(bool filter)
+    {
+        var inner = new RecordingSource(CreateItems(6), DataSourceCapabilities.None);
+        var state = new DataGridState<Item>(inner, Columns.Where(c => c.Name != "Group").ToArray(), SelectionMode.None);
+        // Group is a real CLR property, but isn't a declared column here.
+        if (filter)
+            state.SetFilter(new FilterDescriptor("Group", FilterOperator.Equals, "G1"));
+        else
+        {
+            state.ToggleSort("Group");
+            state.ToggleSort("Group");
+        }
+
+        await state.LoadDataAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(Enumerable.Range(0, 6), state.LoadedItems.Select(i => i.Id));
+    }
+
+    [Theory]
+    [InlineData(FilterOperator.Equals, 2, "2")]
+    [InlineData(FilterOperator.NotEquals, 2, "0,1,3")]
+    [InlineData(FilterOperator.Contains, "2", "2")]
+    [InlineData(FilterOperator.GreaterThan, 1, "2,3")]
+    [InlineData(FilterOperator.LessThan, 3, "1,2")]
+    [InlineData(FilterOperator.IsNull, null, "0")]
+    [InlineData(FilterOperator.IsNotNull, null, "1,2,3")]
+    public async Task Client_Filter_Preserves_Operator_And_Null_Semantics(
+        FilterOperator op, object? value, string expected)
+    {
+        var inner = new RecordingSource(CreateItems(4), DataSourceCapabilities.None);
+        FieldDescriptor[] columns =
+        [
+            new() { Name = "Score", FieldType = typeof(int), GetValue = o => ((Item)o).Id == 0 ? null : ((Item)o).Id },
+        ];
+        var paging = new DataGridPagingSource<Item>(inner, columns);
+
+        var page = await paging.GetPageAsync(new DataRequest
+        {
+            Filters = [new FilterDescriptor("Score", op, value)],
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, string.Join(",", page.Items.Select(i => i.Id)));
+    }
+
+    [Fact]
+    public async Task Client_Sort_Preserves_Multiple_Keys_After_An_Unknown_Field()
+    {
+        var inner = new RecordingSource(CreateItems(6), DataSourceCapabilities.None);
+        FieldDescriptor[] columns =
+        [
+            new() { Name = "Parity", FieldType = typeof(int), GetValue = o => ((Item)o).Id % 2 },
+            new() { Name = "Rank", FieldType = typeof(int), GetValue = o => ((Item)o).Id },
+        ];
+        var paging = new DataGridPagingSource<Item>(inner, columns);
+
+        var page = await paging.GetPageAsync(new DataRequest
+        {
+            Sort = [new("Missing"), new("Parity"), new("Rank", SortDirection.Descending)],
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(new[] { 4, 2, 0, 5, 3, 1 }, page.Items.Select(i => i.Id));
+    }
+
+    [Fact]
+    public async Task Client_Filter_Uses_The_Request_Culture_With_Column_Accessors()
+    {
+        Item[] items = [new(0, "I", ""), new(1, "İ", ""), new(2, "ı", ""), new(3, "i", "")];
+        FieldDescriptor[] columns =
+        [
+            new() { Name = "Label", FieldType = typeof(string), GetValue = o => ((Item)o).Name },
+        ];
+        var paging = new DataGridPagingSource<Item>(new RecordingSource(items, DataSourceCapabilities.None), columns);
+
+        var page = await paging.GetPageAsync(new DataRequest
+        {
+            Filters = [new("Label", FilterOperator.Contains, "i")],
+            Culture = global::System.Globalization.CultureInfo.GetCultureInfo("tr-TR"),
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(new[] { 1, 3 }, page.Items.Select(i => i.Id));
+    }
+
+    [Fact]
+    public async Task Client_Sort_Uses_The_Request_Culture_With_Column_Accessors()
+    {
+        Item[] items = [new(0, "z", ""), new(1, "ä", ""), new(2, "a", "")];
+        FieldDescriptor[] columns =
+        [
+            new() { Name = "Label", FieldType = typeof(string), GetValue = o => ((Item)o).Name },
+        ];
+        var paging = new DataGridPagingSource<Item>(new RecordingSource(items, DataSourceCapabilities.None), columns);
+
+        var page = await paging.GetPageAsync(new DataRequest
+        {
+            Sort = [new("Label")],
+            Culture = global::System.Globalization.CultureInfo.GetCultureInfo("sv-SE"),
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(new[] { 2, 0, 1 }, page.Items.Select(i => i.Id));
+    }
+
+    [Fact]
     public async Task Request_The_Source_Can_Run_Goes_Straight_To_It()
     {
-        var inner = new RecordingSource(CreateItems(120), DataSourceCapabilities.ServerSort);
-        var paging = new DataGridPagingSource<Item>(inner);
-        var request = new DataRequest { PageSize = 50, ContinuationToken = "50", Sort = NameDescending };
+        var inner = new RecordingSource(CreateItems(120),
+            DataSourceCapabilities.ServerSort | DataSourceCapabilities.ServerFilter);
+        FieldDescriptor[] columns =
+        [
+            new() { Name = "Name", FieldType = typeof(string), GetValue = _ => throw new InvalidOperationException("Client accessor must not run") },
+        ];
+        var paging = new DataGridPagingSource<Item>(inner, columns);
+        var request = new DataRequest
+        {
+            PageSize = 50, ContinuationToken = "50", Sort = NameDescending,
+            Filters = [new("Name", FilterOperator.Contains, "Name")],
+        };
 
         var page = await paging.GetPageAsync(request, TestContext.Current.CancellationToken);
 
@@ -78,7 +285,7 @@ public class DataGridPagingSourceTests
         // A sort-only fallback used to report the source's own count, which overstates the rows
         // when the load is capped or the source counts differently.
         var inner = new RecordingSource(CreateItems(30), DataSourceCapabilities.None) { ReportedTotal = 5000 };
-        var paging = new DataGridPagingSource<Item>(inner);
+        var paging = new DataGridPagingSource<Item>(inner, Columns);
 
         var page = await paging.GetPageAsync(
             new DataRequest { PageSize = 50, Sort = NameDescending }, TestContext.Current.CancellationToken);
@@ -94,7 +301,7 @@ public class DataGridPagingSourceTests
         {
             Failure = new InvalidOperationException("boom"),
         };
-        var paging = new DataGridPagingSource<Item>(inner);
+        var paging = new DataGridPagingSource<Item>(inner, Columns);
         await Assert.ThrowsAsync<InvalidOperationException>(() => paging.GetPageAsync(
             new DataRequest { PageSize = 50, Sort = NameDescending }, TestContext.Current.CancellationToken));
 
@@ -111,7 +318,7 @@ public class DataGridPagingSourceTests
     public async Task Client_Sort_Loads_Every_Row_Once_And_Returns_Them_Sorted_In_The_First_Page()
     {
         var inner = new RecordingSource(CreateItems(120), DataSourceCapabilities.None);
-        var paging = new DataGridPagingSource<Item>(inner);
+        var paging = new DataGridPagingSource<Item>(inner, Columns);
 
         var page = await paging.GetPageAsync(
             new DataRequest { PageSize = 50, Sort = NameDescending }, TestContext.Current.CancellationToken);
@@ -130,7 +337,7 @@ public class DataGridPagingSourceTests
     public async Task Client_Fallback_Later_Page_Is_A_Slice_Of_The_Same_Load()
     {
         var inner = new RecordingSource(CreateItems(120), DataSourceCapabilities.None);
-        var paging = new DataGridPagingSource<Item>(inner);
+        var paging = new DataGridPagingSource<Item>(inner, Columns);
         await paging.GetPageAsync(new DataRequest { PageSize = 50, Sort = NameDescending }, TestContext.Current.CancellationToken);
 
         var page = await paging.GetPageAsync(
@@ -147,7 +354,7 @@ public class DataGridPagingSourceTests
     public async Task Client_Fallback_First_Page_Always_Reloads_From_The_Source()
     {
         var inner = new RecordingSource(CreateItems(3), DataSourceCapabilities.None);
-        var paging = new DataGridPagingSource<Item>(inner);
+        var paging = new DataGridPagingSource<Item>(inner, Columns);
         var request = new DataRequest { PageSize = 50, Sort = NameDescending };
         await paging.GetPageAsync(request, TestContext.Current.CancellationToken);
 
@@ -162,7 +369,7 @@ public class DataGridPagingSourceTests
     public async Task Client_Fallback_Later_Page_Of_Another_Query_Reloads()
     {
         var inner = new RecordingSource(CreateItems(120), DataSourceCapabilities.None);
-        var paging = new DataGridPagingSource<Item>(inner);
+        var paging = new DataGridPagingSource<Item>(inner, Columns);
         await paging.GetPageAsync(new DataRequest { PageSize = 50, Sort = NameDescending }, TestContext.Current.CancellationToken);
 
         var page = await paging.GetPageAsync(
@@ -177,7 +384,7 @@ public class DataGridPagingSourceTests
     public async Task Paging_From_The_Source_Again_Releases_The_Client_Side_Result()
     {
         var inner = new RecordingSource(CreateItems(120), DataSourceCapabilities.None);
-        var paging = new DataGridPagingSource<Item>(inner);
+        var paging = new DataGridPagingSource<Item>(inner, Columns);
         await paging.GetPageAsync(new DataRequest { PageSize = 50, Sort = NameDescending }, TestContext.Current.CancellationToken);
         await paging.GetPageAsync(new DataRequest { PageSize = 50 }, TestContext.Current.CancellationToken);
 
@@ -194,7 +401,7 @@ public class DataGridPagingSourceTests
     {
         var inner = new RecordingSource(CreateItems(9),
             DataSourceCapabilities.ServerSort | DataSourceCapabilities.ServerSearch);
-        var paging = new DataGridPagingSource<Item>(inner);
+        var paging = new DataGridPagingSource<Item>(inner, Columns);
 
         var page = await paging.GetPageAsync(new DataRequest
         {
@@ -216,7 +423,7 @@ public class DataGridPagingSourceTests
     public async Task Client_Fallback_Drops_Search_The_Source_Cannot_Run()
     {
         var inner = new RecordingSource(CreateItems(3), DataSourceCapabilities.None);
-        var paging = new DataGridPagingSource<Item>(inner);
+        var paging = new DataGridPagingSource<Item>(inner, Columns);
 
         await paging.GetPageAsync(
             new DataRequest { PageSize = 50, Sort = NameDescending, SearchQuery = "x" },
@@ -503,6 +710,20 @@ public class DataGridPagingSourceTests
     [
         new FieldDescriptor { Name = "Value", FieldType = typeof(int), GetValue = o => (int)o, IsReadOnly = true },
     ];
+
+    [Fact]
+    public async Task Client_Fallback_Uses_Column_Accessors_For_Value_Type_Rows()
+    {
+        var state = new DataGridState<int>(new IntSource(6, DataSourceCapabilities.None), IntColumns,
+            SelectionMode.None);
+        state.ToggleSort("Value");
+        state.ToggleSort("Value");
+        state.SetFilter(new("Value", FilterOperator.GreaterThan, 1));
+
+        await state.LoadDataAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(new[] { 5, 4, 3, 2 }, state.LoadedItems);
+    }
 
     [Fact]
     public async Task Value_Type_Rows_Tell_Unloaded_Rows_From_Loaded_Ones()

@@ -589,19 +589,27 @@ internal static class DataGridParityFixtures
         public override async Task RunAsync()
         {
             var source = new ListBackedSource(CreateItems(200), DataSourceCapabilities.None);
+            var columns = CreateColumns().Where(c => c.Name != "Title").Concat(new FieldDescriptor[]
+            {
+                new() { Name = "Rank", FieldType = typeof(int), GetValue = o => -((ParityItem)o).Id },
+                new() { Name = "Department", FieldType = typeof(string), GetValue = o => ((ParityItem)o).Dept },
+            }).ToArray();
             DataGridState<ParityItem>? state = null;
+            Action<IReadOnlyList<FieldDescriptor>>? setColumns = null;
 
             var host = H.CreateHost();
             host.Mount(ctx =>
             {
-                var grid = DataGrid(source: source, columns: CreateColumns(), rowHeight: 36).Height(500);
+                var (currentColumns, updateColumns) = ctx.UseState<IReadOnlyList<FieldDescriptor>>(columns);
+                setColumns = updateColumns;
+                var grid = DataGrid(source: source, columns: currentColumns, rowHeight: 36).Height(500);
                 return grid with { Props = grid.Props with { OnStateReadyInternal = s => state = s } };
             });
 
             H.Check("Fallback_Mounted",
                 await Harness.WaitFor(() => state is not null && H.FindTextContaining("Emp-000000") is not null,
                     maxPasses: 25, perPassMs: 20));
-            if (state is null) return;
+            if (state is null || setColumns is null) return;
 
             state.ToggleSort("Name");
             state.ToggleSort("Name"); // descending
@@ -621,6 +629,47 @@ internal static class DataGridParityFixtures
                 state.LoadedItems.Select(i => i.Dept).All(d => d == "Dept-3")
                 && state.LoadedItems.Select(i => i.Name).SequenceEqual(
                     state.LoadedItems.Select(i => i.Name).OrderByDescending(n => n, StringComparer.Ordinal)));
+
+            // The same grid can receive a new column from its parent. Its next query must
+            // use that column's accessor rather than the mount-time column set.
+            var mountedState = state;
+            setColumns(columns.Append(Column<ParityItem>("Title", p => p.Title, width: 160)).ToArray());
+            H.Check("Fallback_AddedColumnRenderedWithoutRemount",
+                await Harness.WaitFor(() => ReferenceEquals(state, mountedState)
+                        && H.FindTextContaining("Title") is not null,
+                    maxPasses: 25, perPassMs: 20));
+            state.ClearAllFilters();
+            state.ToggleSort("Title");
+            state.ToggleSort("Title");
+            var titleSortedIds = CreateItems(200).OrderByDescending(i => i.Title, StringComparer.Ordinal)
+                .Select(i => i.Id).ToArray();
+            H.Check("Fallback_AddedColumnSorts",
+                await Harness.WaitFor(() => state.LoadedItems.Select(i => i.Id).SequenceEqual(titleSortedIds),
+                    maxPasses: 50, perPassMs: 20));
+            state.SetFilter(new FilterDescriptor("Title", FilterOperator.Equals, "Title-7"));
+            H.Check("Fallback_AddedColumnFilters",
+                await Harness.WaitFor(() => state.LoadedItems.Select(i => i.Id)
+                        .SequenceEqual(new[] { 7, 57, 107, 157 }),
+                    maxPasses: 50, perPassMs: 20));
+
+            // These column names aren't CLR properties. They must use their accessors even
+            // when hidden, including in this fixture's NativeAOT run.
+            state.HideColumn("Rank");
+            state.HideColumn("Department");
+            state.ClearAllFilters();
+            state.ToggleSort("Rank");
+            state.SetFilter(new FilterDescriptor("Department", FilterOperator.Equals, "Dept-5"));
+            var expectedIds = CreateItems(200).Where(i => i.Dept == "Dept-5")
+                .Select(i => i.Id).OrderByDescending(id => id).ToArray();
+            H.Check("Fallback_ColumnAccessorsOnScreen",
+                await Harness.WaitFor(() => state.ItemCount == expectedIds.Length
+                        && state.GetItemAt(0)?.Id == expectedIds[0]
+                        && H.FindTextContaining("Emp-000197") is not null,
+                    maxPasses: 50, perPassMs: 20));
+            H.Check("Fallback_ColumnAccessorsDetermineEveryRow",
+                state.LoadedItems.Select(i => i.Id).SequenceEqual(expectedIds));
+            H.Check("Fallback_HiddenColumnsRemainQueryable",
+                state.Columns.All(c => c.Name is not ("Rank" or "Department")));
         }
     }
 

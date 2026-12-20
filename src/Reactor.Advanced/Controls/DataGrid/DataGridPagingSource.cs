@@ -22,6 +22,7 @@ namespace Microsoft.UI.Reactor.Controls;
 internal sealed class DataGridPagingSource<T> : IDataSource<T>
 {
     private readonly IDataSource<T> _inner;
+    private IReadOnlyList<FieldDescriptor> _columns;
     private readonly Lock _lock = new();
     private Materialized? _current;
 
@@ -32,7 +33,14 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
         global::System.Globalization.CultureInfo? Culture,
         Task<T[]> Rows);
 
-    public DataGridPagingSource(IDataSource<T> inner) => _inner = inner;
+    public DataGridPagingSource(IDataSource<T> inner, IReadOnlyList<FieldDescriptor> columns)
+    {
+        _inner = inner;
+        _columns = columns;
+    }
+
+    /// <summary>Supplies the current declared columns for subsequent client-side queries.</summary>
+    internal void SetColumns(IReadOnlyList<FieldDescriptor> columns) => _columns = columns;
 
     /// <summary>The grid's own source.</summary>
     public IDataSource<T> Inner => _inner;
@@ -98,6 +106,8 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
 
     private async Task<T[]> LoadAllAsync(DataRequest request, CancellationToken cancellationToken)
     {
+        // Keep one column set for this query even if props change while the source is loading.
+        var columns = _columns;
         var caps = _inner.Capabilities;
         var serverSort = caps.HasFlag(DataSourceCapabilities.ServerSort);
         var serverFilter = caps.HasFlag(DataSourceCapabilities.ServerFilter);
@@ -120,9 +130,9 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
         // a language switch mid-fetch can't split the query.
         IReadOnlyList<T> rows = page.Items;
         if (!serverFilter && request.Filters is { Count: > 0 } filters)
-            rows = ApplyClientFilters(rows, filters, request.Culture);
+            rows = ApplyClientFilters(rows, filters, columns, request.Culture);
         if (!serverSort && request.Sort is { Count: > 0 } sorts)
-            rows = ApplyClientSort(rows, sorts, request.Culture);
+            rows = ApplyClientSort(rows, sorts, columns, request.Culture);
         return rows as T[] ?? rows.ToArray();
     }
 
@@ -151,10 +161,16 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
 
     // ── Client-side sort/filter ──────────────────────────────────
 
-#pragma warning disable IL2090 // Generic type parameter flows through without DynamicallyAccessedMembers annotation
-    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2090",
-        Justification = "DataGrid client-side sort reflects over T's public properties by name. Reflection over T (AutoColumns / client sort+filter) is AOT-broken and skip-listed (docs/aot-support.md, issue #70); explicit Column<T,V>() definitions are the AOT path. UnconditionalSuppressMessage (not just #pragma) so ILC honors it at consumer publish.")]
-    internal static IReadOnlyList<T> ApplyClientSort(IReadOnlyList<T> items, IReadOnlyList<SortDescriptor> sorts, global::System.Globalization.CultureInfo? culture = null)
+    private static Func<object, object?>? FindGetter(IReadOnlyList<FieldDescriptor> columns, string field)
+    {
+        // Include hidden columns and keep the first declaration, as DataGridState does.
+        for (var i = 0; i < columns.Count; i++)
+            if (string.Equals(columns[i].Name, field, StringComparison.Ordinal)) return columns[i].GetValue;
+        return null;
+    }
+
+    private static IReadOnlyList<T> ApplyClientSort(IReadOnlyList<T> items, IReadOnlyList<SortDescriptor> sorts,
+        IReadOnlyList<FieldDescriptor> columns, global::System.Globalization.CultureInfo? culture)
     {
         if (sorts.Count == 0 || items.Count == 0) return items;
 
@@ -162,55 +178,51 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
         IOrderedEnumerable<T>? ordered = null;
         foreach (var sort in sorts)
         {
-            var prop = typeof(T).GetProperty(sort.Field, global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Instance);
-            if (prop is null) continue;
+            if (FindGetter(columns, sort.Field) is not { } getValue) continue;
 
             if (ordered is null)
             {
                 ordered = sort.Direction == SortDirection.Ascending
-                    ? items.OrderBy(x => prop.GetValue(x), comparer)
-                    : items.OrderByDescending(x => prop.GetValue(x), comparer);
+                    ? items.OrderBy(x => getValue(x!), comparer)
+                    : items.OrderByDescending(x => getValue(x!), comparer);
             }
             else
             {
                 ordered = sort.Direction == SortDirection.Ascending
-                    ? ordered.ThenBy(x => prop.GetValue(x), comparer)
-                    : ordered.ThenByDescending(x => prop.GetValue(x), comparer);
+                    ? ordered.ThenBy(x => getValue(x!), comparer)
+                    : ordered.ThenByDescending(x => getValue(x!), comparer);
             }
         }
 
         return ordered?.ToArray() ?? items;
     }
 
-    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2090",
-        Justification = "DataGrid client-side filter reflects over T's public properties by name. Reflection over T (AutoColumns / client sort+filter) is AOT-broken and skip-listed (docs/aot-support.md, issue #70); explicit Column<T,V>() definitions are the AOT path. UnconditionalSuppressMessage (not just #pragma) so ILC honors it at consumer publish.")]
-    internal static IReadOnlyList<T> ApplyClientFilters(IReadOnlyList<T> items, IReadOnlyList<FilterDescriptor> filters, global::System.Globalization.CultureInfo? culture = null)
+    private static IReadOnlyList<T> ApplyClientFilters(IReadOnlyList<T> items, IReadOnlyList<FilterDescriptor> filters,
+        IReadOnlyList<FieldDescriptor> columns, global::System.Globalization.CultureInfo? culture)
     {
         if (filters.Count == 0 || items.Count == 0) return items;
 
         IEnumerable<T> query = items;
         foreach (var filter in filters)
         {
-            var prop = typeof(T).GetProperty(filter.Field, global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Instance);
-            if (prop is null) continue;
+            if (FindGetter(columns, filter.Field) is not { } getValue) continue;
 
             query = filter.Operator switch
             {
-                FilterOperator.Equals => query.Where(x => Equals(prop.GetValue(x), filter.Value)),
-                FilterOperator.NotEquals => query.Where(x => !Equals(prop.GetValue(x), filter.Value)),
-                FilterOperator.Contains => query.Where(x => prop.GetValue(x)?.ToString() is { } s
+                FilterOperator.Equals => query.Where(x => Equals(getValue(x!), filter.Value)),
+                FilterOperator.NotEquals => query.Where(x => !Equals(getValue(x!), filter.Value)),
+                FilterOperator.Contains => query.Where(x => getValue(x!)?.ToString() is { } s
                     && DataGridText.Contains(s, filter.Value?.ToString() ?? "", culture)),
-                FilterOperator.GreaterThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value, culture) > 0),
-                FilterOperator.LessThan => query.Where(x => x is not null && SafeCompare(prop.GetValue(x), filter.Value, culture) < 0),
-                FilterOperator.IsNull => query.Where(x => prop.GetValue(x) is null),
-                FilterOperator.IsNotNull => query.Where(x => prop.GetValue(x) is not null),
+                FilterOperator.GreaterThan => query.Where(x => x is not null && SafeCompare(getValue(x), filter.Value, culture) > 0),
+                FilterOperator.LessThan => query.Where(x => x is not null && SafeCompare(getValue(x), filter.Value, culture) < 0),
+                FilterOperator.IsNull => query.Where(x => getValue(x!) is null),
+                FilterOperator.IsNotNull => query.Where(x => getValue(x!) is not null),
                 _ => query,
             };
         }
 
         return query.ToArray();
     }
-#pragma warning restore IL2090
 
     private static int SafeCompare(object? a, object? b, global::System.Globalization.CultureInfo? culture)
     {
