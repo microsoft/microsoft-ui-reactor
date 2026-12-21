@@ -69,7 +69,10 @@ public abstract class Component
     /// <summary>
     /// Controls whether this propless component should re-render when its parent re-renders.
     /// Default: false — propless components only re-render from their own state changes or context changes.
-    /// Override and return true to always re-render when the parent re-renders.
+    /// Override and return true to re-render whenever the parent re-renders and creates this
+    /// component's element again; an element instance the parent hands back unchanged (cached,
+    /// or a pass the parent itself skipped) re-renders it only when a context it reads changed,
+    /// whatever this returns.
     /// </summary>
     protected internal virtual bool ShouldUpdate() => false;
 ```
@@ -443,7 +446,10 @@ public abstract class Component
     /// <summary>
     /// Controls whether this propless component should re-render when its parent re-renders.
     /// Default: false — propless components only re-render from their own state changes or context changes.
-    /// Override and return true to always re-render when the parent re-renders.
+    /// Override and return true to re-render whenever the parent re-renders and creates this
+    /// component's element again; an element instance the parent hands back unchanged (cached,
+    /// or a pass the parent itself skipped) re-renders it only when a context it reads changed,
+    /// whatever this returns.
     /// </summary>
     protected internal virtual bool ShouldUpdate() => false;
 ```

@@ -2870,8 +2870,7 @@ public sealed partial class RenderContext
     /// <summary>
     /// Writes a hook cell by index and, when the value changed, requests a
     /// re-render through the same callback the hook's own setter uses — so the
-    /// owning component (and its ancestors, via the SelfTriggered chain) re-render
-    /// exactly as if the app had called the setter.
+    /// owning component re-renders exactly as if the app had called the setter.
     /// </summary>
     internal bool TrySetHookValueForDiagnostics(int index, object? value)
     {

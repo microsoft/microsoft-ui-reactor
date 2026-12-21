@@ -265,10 +265,10 @@ public sealed class ForceGraphElement : IChartAccessibilityData
     /// <para>
     /// The resize re-centre (free nodes shifted by half the size change, the same
     /// <see cref="ForceGraphHandle.Simulation"/> instance kept) happens only under
-    /// <c>.FitParent()</c> and only for a stable builder instance, hoisted to a field or held
-    /// in <c>UseMemo</c>. By default a resize commit re-renders the components and <c>Memo</c>s
-    /// around the FitParent. Even with <c>ScopedResize</c>, a normal parent render can
-    /// recreate an inline builder and re-seed the simulation at the new size. Without
+    /// <c>.FitParent()</c>, for the builder the FitParent last rendered. A resize commit renders
+    /// only the FitParent, so it reuses that builder. A render of the enclosing component
+    /// recreates an inline builder and re-seeds the simulation, so hoist the builder to a field
+    /// or hold it in <c>UseMemo</c> to keep the simulation across those renders. Without
     /// <c>.FitParent()</c>, changing <c>.Width</c>/<c>.Height</c> on a stable builder leaves the
     /// nodes and the simulation's centre as they are.
     /// </para>

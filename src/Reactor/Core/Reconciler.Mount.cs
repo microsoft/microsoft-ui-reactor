@@ -937,8 +937,8 @@ public sealed partial class Reconciler
         // Perf span: Render(), effects and the subtree mount (spans close on every exit).
         using var perfSpan = BeginPerfComponentSpan(node, compElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
-        // Pass the component's own wrapped rerender to children so that child state
-        // changes propagate SelfTriggered up through all component ancestors.
+        // Children are mounted with the component's own rerender callback, which marks only
+        // the component that set state (see Reconciler.ScopedRender.cs).
         var componentRerender = CreateComponentRerender(node, requestRerender);
 
         bool traceRendered = Diagnostics.ComponentRenderTrace.IsEnabled;
@@ -1024,8 +1024,8 @@ public sealed partial class Reconciler
         // Perf span: Render(), effects and the subtree mount (spans close on every exit).
         using var perfSpan = BeginPerfComponentSpan(node, funcElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
-        // Pass the component's own wrapped rerender to children so that child state
-        // changes propagate SelfTriggered up through all component ancestors.
+        // Children are mounted with the component's own rerender callback, which marks only
+        // the component that set state (see Reconciler.ScopedRender.cs).
         var componentRerender = CreateComponentRerender(node, requestRerender);
 
         bool traceRendered = Diagnostics.ComponentRenderTrace.IsEnabled;
@@ -1110,8 +1110,8 @@ public sealed partial class Reconciler
         // Perf span: Render(), effects and the subtree mount (spans close on every exit).
         using var perfSpan = BeginPerfComponentSpan(node, memoElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
-        // Pass the component's own wrapped rerender to children so that child state
-        // changes propagate SelfTriggered up through all component ancestors.
+        // Children are mounted with the component's own rerender callback, which marks only
+        // the component that set state (see Reconciler.ScopedRender.cs).
         var componentRerender = CreateComponentRerender(node, requestRerender);
 
         bool traceRendered = Diagnostics.ComponentRenderTrace.IsEnabled;

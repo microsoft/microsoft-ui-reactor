@@ -111,12 +111,6 @@ internal static class LambdaCaptures
             && extension.Parameters[0].RefKind == RefKind.Ref;
     }
 
-    /// <summary>
-    /// Whether <paramref name="id"/> is written where it appears: assigned (also through
-    /// parentheses or <c>this.</c>), incremented, deconstructed into, or passed by <c>ref</c>/<c>out</c>.
-    /// </summary>
-    public static bool IsWrite(IdentifierNameSyntax id) => ClassifyWrite(id, out _) != WriteKind.None;
-
     private static WriteKind ClassifyWrite(IdentifierNameSyntax id, out AssignmentExpressionSyntax? assignmentTarget)
     {
         assignmentTarget = null;

@@ -10,28 +10,24 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Microsoft.UI.Reactor.Analyzers;
 
 /// <summary>
-/// <c>REACTOR_LAYOUT_002</c>: a <c>FitParent</c> builder with <c>ScopedResize = true</c> reads a
-/// local that the parent render computed from a live element measurement (<c>ActualWidth</c>,
-/// <c>ActualHeight</c>, <c>ActualSize</c> or <c>RenderSize</c>).
+/// <c>REACTOR_LAYOUT_002</c>: a <c>FitParent</c> builder reads a local that the parent render
+/// computed from a live element measurement (<c>ActualWidth</c>, <c>ActualHeight</c>,
+/// <c>ActualSize</c> or <c>RenderSize</c>).
 /// </summary>
 /// <remarks>
-/// A scoped resize commit calls the last builder again with the new size and doesn't rerun the
+/// A resize reruns only the FitParent's last builder with the new size. It doesn't rerun the
 /// parent's render code, so a value the parent measured before the resize stays as it was:
 /// <code>
 /// bool wide = panel.ActualWidth &gt; 450;
-/// return FitParent((w, h) =&gt; wide ? WideChart() : CompactChart(),
-///     new FitParentOptions { ScopedResize = true });
+/// return FitParent((w, h) =&gt; wide ? WideChart() : CompactChart());
 /// </code>
 /// The suggestion is to measure with the builder's own width or height argument. There's no code
 /// fix, because the measured element can deliberately be something other than the slot.
 ///
 /// Built for precision over recall. It only fires when every one of these holds:
 /// <list type="bullet">
-/// <item>The call binds to <c>Factories.FitParent</c> and its builder is an inline lambda.</item>
-/// <item>The options provably set <c>ScopedResize</c> to the constant <c>true</c>: an inline
-/// <c>new FitParentOptions { ... }</c> or <c>with { ... }</c> (looking through to the record it
-/// copies), or a local, read-only field or get-only property whose only value is one of those.
-/// Anything else (a parameter, a method call, a non-constant value) counts as unknown.</item>
+/// <item>The call binds to <c>Factories.FitParent</c>, with or without options, and its builder
+/// is an inline lambda.</item>
 /// <item>The builder reads a local declared outside it, which the builder never writes, and some
 /// value assigned to that local reads one of the measurement properties of a WinUI
 /// <c>UIElement</c>, directly or through other locals. Values assigned inside lambdas, <c>ref</c>
@@ -41,29 +37,27 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// it isn't flagged. Neither are captured data, colors, or fields.
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
-public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
+public sealed class FitParentMeasuredCaptureAnalyzer : DiagnosticAnalyzer
 {
     public const string DiagnosticId = "REACTOR_LAYOUT_002";
 
     private const string FactoriesTypeName = "Microsoft.UI.Reactor.Factories";
-    private const string OptionsTypeName = "Microsoft.UI.Reactor.FitParentOptions";
     private const string UIElementTypeName = "Microsoft.UI.Xaml.UIElement";
     private const string FrameworkElementTypeName = "Microsoft.UI.Xaml.FrameworkElement";
-    private const string ScopedResizeName = "ScopedResize";
     private const int MaxDepth = 4;
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
-        "Scoped FitParent builder reads a size measured by the parent render",
-        "'{0}' is computed from {1} outside this FitParent builder. With ScopedResize, a resize reruns the builder without that code, so '{0}' keeps its old value. If it should measure this slot, use the builder's {2} instead.",
+        "FitParent builder reads a size measured by the parent render",
+        "'{0}' is computed from {1} outside this FitParent builder. A resize reruns only the builder, not that code, so '{0}' keeps its old value. If it should measure this slot, use the builder's {2} instead.",
         "Reactor.Layout",
         DiagnosticSeverity.Info,
         isEnabledByDefault: true,
-        description: "With FitParentOptions.ScopedResize = true, a size-only commit calls the last FitParent builder " +
-                     "with the new width and height without rerunning the parent's render code. A local the parent " +
-                     "computed from ActualWidth, ActualHeight, ActualSize or RenderSize keeps the value it had before " +
-                     "the resize. If it is meant to measure the FitParent slot, compute it inside the builder from the " +
-                     "width or height argument. Keep it if it intentionally measures a different element.");
+        description: "A resize reruns only the FitParent's last builder with the new width and height, not the " +
+                     "parent's render code. A local the parent computed from ActualWidth, ActualHeight, ActualSize " +
+                     "or RenderSize keeps the value it had before the resize. If it is meant to measure the " +
+                     "FitParent slot, compute it inside the builder from the width or height argument. Keep it if " +
+                     "it intentionally measures a different element.");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
 
@@ -74,28 +68,25 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
         context.RegisterCompilationStartAction(start =>
         {
             var factories = start.Compilation.GetTypeByMetadataName(FactoriesTypeName);
-            var options = start.Compilation.GetTypeByMetadataName(OptionsTypeName);
             var uiElement = start.Compilation.GetTypeByMetadataName(UIElementTypeName);
             var frameworkElement = start.Compilation.GetTypeByMetadataName(FrameworkElementTypeName);
-            if (factories is null || options is null || uiElement is null || frameworkElement is null)
+            if (factories is null || uiElement is null || frameworkElement is null)
                 return;
-            var types = new KnownTypes(factories, options, uiElement, frameworkElement);
+            var types = new KnownTypes(factories, uiElement, frameworkElement);
             start.RegisterSyntaxNodeAction(ctx => Analyze(ctx, types), SyntaxKind.InvocationExpression);
         });
     }
 
     private sealed class KnownTypes
     {
-        public KnownTypes(INamedTypeSymbol factories, INamedTypeSymbol options, INamedTypeSymbol uiElement, INamedTypeSymbol frameworkElement)
+        public KnownTypes(INamedTypeSymbol factories, INamedTypeSymbol uiElement, INamedTypeSymbol frameworkElement)
         {
             Factories = factories;
-            Options = options;
             UIElement = uiElement;
             FrameworkElement = frameworkElement;
         }
 
         public INamedTypeSymbol Factories { get; }
-        public INamedTypeSymbol Options { get; }
         public INamedTypeSymbol UIElement { get; }
         public INamedTypeSymbol FrameworkElement { get; }
     }
@@ -109,21 +100,18 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
             MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
             _ => null,
         };
-        if (name != "FitParent" || invocation.ArgumentList.Arguments.Count < 2)
+        if (name != "FitParent" || invocation.ArgumentList.Arguments.Count == 0)
             return;
 
         var model = ctx.SemanticModel;
         var ct = ctx.CancellationToken;
         if (model.GetSymbolInfo(invocation, ct).Symbol is not IMethodSymbol method
             || !SymbolEqualityComparer.Default.Equals(method.ContainingType, types.Factories)
-            || method.Parameters.Length != 2)
+            || method.Parameters.Length == 0)
             return;
 
         var render = ArgumentFor(invocation, method, 0)?.Expression;
-        var options = ArgumentFor(invocation, method, 1)?.Expression;
-        if (render is not (ParenthesizedLambdaExpressionSyntax or AnonymousMethodExpressionSyntax)
-            || options is null
-            || ScopedResizeValue(options, model, types, depth: 0, ct) != true)
+        if (render is not (ParenthesizedLambdaExpressionSyntax or AnonymousMethodExpressionSyntax))
             return;
 
         var lambda = (AnonymousFunctionExpressionSyntax)render;
@@ -167,140 +155,6 @@ public sealed class FitParentScopedResizeCaptureAnalyzer : DiagnosticAnalyzer
                 return arg;
         }
         return ordinal < args.Count && args[ordinal].NameColon is null ? args[ordinal] : null;
-    }
-
-    // ── ScopedResize ──────────────────────────────────────────────────────
-
-    /// <summary>
-    /// The constant <c>ScopedResize</c> value <paramref name="expr"/> provably produces, or
-    /// <see langword="null"/> when it can't be told.
-    /// </summary>
-    private static bool? ScopedResizeValue(ExpressionSyntax expr, SemanticModel model, KnownTypes types, int depth, CancellationToken ct)
-    {
-        if (depth > MaxDepth)
-            return null;
-        expr = Unwrap(expr);
-        switch (expr)
-        {
-            case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.NullLiteralExpression):
-            case LiteralExpressionSyntax defaultLiteral when defaultLiteral.IsKind(SyntaxKind.DefaultLiteralExpression):
-                return false;
-            case BaseObjectCreationExpressionSyntax creation:
-                if (!IsOptions(model.GetTypeInfo(creation, ct).Type, types))
-                    return null;
-                return FindScopedResizeAssignment(creation.Initializer, model, types, ct) is { } set
-                    ? ConstantBool(set.Right, model, ct)
-                    : false;
-            case WithExpressionSyntax with:
-                if (!IsOptions(model.GetTypeInfo(with, ct).Type, types))
-                    return null;
-                if (FindScopedResizeAssignment(with.Initializer, model, types, ct) is { } assigned)
-                    return ConstantBool(assigned.Right, model, ct);
-                return ScopedResizeValue(with.Expression, model, types, depth + 1, ct);
-        }
-
-        switch (model.GetSymbolInfo(expr, ct).Symbol)
-        {
-            case IPropertySymbol property when SymbolEqualityComparer.Default.Equals(property.ContainingType, types.Options)
-                && property.IsStatic && property.Name == "Default":
-                return false;
-            case ILocalSymbol local:
-                if (!LambdaCaptures.TryGetAssignedValues(local, model, ct, out var values) || values.Count == 0)
-                    return null;
-                return Agree(values.Select(v => ScopedResizeValue(v, model, types, depth + 1, ct)));
-            case IFieldSymbol field when field.IsReadOnly:
-                return MemberInitializerValue(field, model, types, depth, ct);
-            case IPropertySymbol property when property.SetMethod is null && !property.IsIndexer && !IsOverridable(property):
-                return MemberInitializerValue(property, model, types, depth, ct);
-            default:
-                return null;
-        }
-    }
-
-    private static AssignmentExpressionSyntax? FindScopedResizeAssignment(
-        InitializerExpressionSyntax? initializer, SemanticModel model, KnownTypes types, CancellationToken ct)
-    {
-        return initializer?.Expressions.OfType<AssignmentExpressionSyntax>().FirstOrDefault(assignment =>
-            assignment.Left is IdentifierNameSyntax { Identifier.ValueText: ScopedResizeName } left
-            && model.GetSymbolInfo(left, ct).Symbol is IPropertySymbol property
-            && SymbolEqualityComparer.Default.Equals(property.ContainingType, types.Options));
-    }
-
-    /// <summary>
-    /// A read-only field or get-only property declared in this file whose initializer (or
-    /// expression body) is the only value it can hold. Any syntactic assignment to its name in the
-    /// declaring type, for example in a constructor, makes it unknown.
-    /// </summary>
-    private static bool? MemberInitializerValue(ISymbol member, SemanticModel model, KnownTypes types, int depth, CancellationToken ct)
-    {
-        if (member.DeclaringSyntaxReferences.Length != 1
-            || member.ContainingType.DeclaringSyntaxReferences.Any(r => r.SyntaxTree != model.SyntaxTree))
-            return null;
-        var declaration = member.DeclaringSyntaxReferences[0].GetSyntax(ct);
-        var value = declaration switch
-        {
-            VariableDeclaratorSyntax { Initializer: { } init } => init.Value,
-            PropertyDeclarationSyntax { ExpressionBody: { } body } => body.Expression,
-            PropertyDeclarationSyntax { Initializer: { } init, AccessorList: { } accessors }
-                when accessors.Accessors.All(a => a.Body is null && a.ExpressionBody is null) => init.Value,
-            PropertyDeclarationSyntax { AccessorList: { } accessors }
-                when accessors.Accessors.Count == 1 && accessors.Accessors[0].ExpressionBody is { } getter => getter.Expression,
-            _ => null,
-        };
-        if (value is null)
-            return null;
-
-        // Any write in the declaring type (a constructor assignment, a deconstruction, a ref/out
-        // escape) can replace the initializer value. A name that doesn't bind counts as the member.
-        var writes = member.ContainingType.DeclaringSyntaxReferences
-            .SelectMany(reference => reference.GetSyntax(ct).DescendantNodes().OfType<IdentifierNameSyntax>())
-            .Where(id => id.Identifier.ValueText == member.Name && LambdaCaptures.IsWrite(id))
-            .Select(id => model.GetSymbolInfo(id, ct).Symbol);
-        if (writes.Any(bound => bound is null || SymbolEqualityComparer.Default.Equals(bound.OriginalDefinition, member.OriginalDefinition)))
-            return null;
-        return ScopedResizeValue(value, model, types, depth + 1, ct);
-    }
-
-    // A derived type can return a different value from an overridable property's body.
-    private static bool IsOverridable(IPropertySymbol property) =>
-        property.ContainingType.TypeKind == TypeKind.Interface
-        || (!property.ContainingType.IsSealed
-            && (property.IsVirtual || property.IsAbstract || (property.IsOverride && !property.IsSealed)));
-
-    private static bool? Agree(IEnumerable<bool?> values)
-    {
-        bool? result = null;
-        foreach (var value in values)
-        {
-            if (value is null || (result is { } prior && prior != value))
-                return null;
-            result = value;
-        }
-        return result;
-    }
-
-    private static bool? ConstantBool(ExpressionSyntax expr, SemanticModel model, CancellationToken ct) =>
-        model.GetConstantValue(expr, ct) is { HasValue: true, Value: bool value } ? value : null;
-
-    private static bool IsOptions(ITypeSymbol? type, KnownTypes types) =>
-        SymbolEqualityComparer.Default.Equals(type, types.Options);
-
-    private static ExpressionSyntax Unwrap(ExpressionSyntax expr)
-    {
-        while (true)
-        {
-            switch (expr)
-            {
-                case ParenthesizedExpressionSyntax parenthesized:
-                    expr = parenthesized.Expression;
-                    continue;
-                case PostfixUnaryExpressionSyntax suppress when suppress.IsKind(SyntaxKind.SuppressNullableWarningExpression):
-                    expr = suppress.Operand;
-                    continue;
-                default:
-                    return expr;
-            }
-        }
     }
 
     // ── Measurements ──────────────────────────────────────────────────────
