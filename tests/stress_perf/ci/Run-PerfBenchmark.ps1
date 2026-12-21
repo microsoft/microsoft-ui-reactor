@@ -169,9 +169,24 @@
     port on this runner, and render the cross-framework reference table (compare mode).
     Default $true; requires the headline leg.
 
+.PARAMETER IncludeLightUi
+    Run the light-UI cross-framework leg (compare mode): StressPerf.LightUi, a C# port of the
+    Rust port's `--workload tasks` and `--workload contexts`, from both trees, plus (with
+    -RustRepo) the Rust workloads themselves, interleaved round by round on this runner.
+    Renders per-action commit latency and allocation tables. Does not need the headline leg.
+    A baseline without the harness only empties the Reactor `main` column. Default $true.
+
+.PARAMETER LightReps
+    Measured rounds for the light-UI leg (default 6). Each round runs main, PR and Rust once
+    per workload (about 13 s for tasks, 8 s for contexts per run), alternating whether main or
+    the PR goes first, so keep it even; the main/PR per-run medians feed the paired 95% CI.
+
+.PARAMETER LightWarmup
+    Light-UI warmup rounds discarded first (default 1).
+
 .PARAMETER Legs
     Run exactly these compare-mode legs and no others: Headline, SkipFloor, KeyedList, Flex,
-    DataGrid, Micro, RowMemo, CrossFramework (case-insensitive). This is how a /perf shard
+    DataGrid, Micro, RowMemo, CrossFramework, LightUi (case-insensitive). This is how a /perf shard
     (tests/stress_perf/ci/perf-shards.json) selects its slice. SkipFloor and CrossFramework
     need Headline. Cannot be combined with any -Include* switch. When omitted, the -Include*
     switches decide (all on by default).
@@ -179,7 +194,7 @@
 .PARAMETER Apps
     Which harnesses to run in single-tree mode: ReactorOptimized, Direct, KeyedList,
     Flex, DataGrid. Ignored in compare mode, where -Legs or the -Include* switches (all on
-    by default) pick the legs.
+    by default) pick the legs. The light-UI workloads run only in compare mode (-Legs LightUi).
 
 .PARAMETER OutDir
     Where logs, comment.md and result.json land. Defaults to ci\out next to this
@@ -190,7 +205,7 @@
 
 .PARAMETER Aot
     Opt in to NativeAOT for the StressPerf macro harnesses (ReactorOptimized, Direct,
-    KeyedList, Flex, DataGrid). Instead of `dotnet build` (JIT + tiered compilation)
+    KeyedList, Flex, DataGrid, LightUi). Instead of `dotnet build` (JIT + tiered compilation)
     each is published with `dotnet publish -c Release -p:Platform=<plat> -r win-<arch>
     -p:PerfCiSelfContained=true -o <OutDir>\aot\<plat>\<main|head>\<short name>` and the published exe is
     run. NativeAOT comes from each harness csproj's own <PublishAot>true</PublishAot>;
@@ -306,6 +321,9 @@ param(
     [bool]$IncludeRowMemo = $true,
     [bool]$IncludeHeadline = $true,
     [bool]$IncludeCrossFramework = $true,
+    [bool]$IncludeLightUi = $true,
+    [int]$LightReps = 6,
+    [int]$LightWarmup = 1,
     [string[]]$Legs,
     [ValidateSet('ReactorOptimized', 'Direct', 'KeyedList', 'Flex', 'DataGrid')]
     [string[]]$Apps = @('ReactorOptimized', 'Direct'),
@@ -339,6 +357,7 @@ $ErrorActionPreference = 'Stop'
 $includeParamFor = [ordered]@{
     Headline = 'IncludeHeadline'; SkipFloor = 'IncludeSkipFloor'; KeyedList = 'IncludeKeyedList'; Flex = 'IncludeFlex'
     DataGrid = 'IncludeDataGrid'; Micro = 'IncludeMicro'; RowMemo = 'IncludeRowMemo'; CrossFramework = 'IncludeCrossFramework'
+    LightUi = 'IncludeLightUi'
 }
 $includeNow = @{}
 foreach ($leg in $includeParamFor.Keys) { $includeNow[$leg] = (Get-Variable -Name $includeParamFor[$leg] -ValueOnly) }
@@ -370,6 +389,7 @@ $AppRegistry = @{
     KeyedList        = @{ AppName = 'StressPerf.KeyedList';         ProjectRel = 'tests\stress_perf\StressPerf.KeyedList\StressPerf.KeyedList.csproj'; AotDir = 'keyed' }
     Flex             = @{ AppName = 'StressPerf.Flex';              ProjectRel = 'tests\stress_perf\StressPerf.Flex\StressPerf.Flex.csproj'; AotDir = 'flex' }
     DataGrid         = @{ AppName = 'StressPerf.DataGrid';          ProjectRel = 'tests\stress_perf\StressPerf.DataGrid\StressPerf.DataGrid.csproj'; AotDir = 'datagrid' }
+    LightUi          = @{ AppName = 'StressPerf.LightUi';           ProjectRel = 'tests\stress_perf\StressPerf.LightUi\StressPerf.LightUi.csproj'; AotDir = 'light' }
     MicroControlModel = @{ AppName = 'PerfBench.ControlModel';     ProjectRel = 'tests\perf_bench\PerfBench.ControlModel\PerfBench.ControlModel.csproj' }
     RowMemo          = @{ AppName = 'PerfBench.RowMemo';            ProjectRel = 'tests\perf_bench\PerfBench.RowMemo\PerfBench.RowMemo.csproj' }
 }
@@ -966,23 +986,43 @@ function Stage-RustRuntime {
 
 function Install-RustHarnessRuntime {
     <# Stage the runtime the pinned checkout's windows_reactor_setup deploys next to its
-       test_reactor_perf.exe. Shared by the Rust column (Invoke-RustLeg) and -RustSmoke, so a
-       smoke run validates exactly what /perf runs. #>
+       test_reactor_perf.exe. Shared by the Rust column (Invoke-RustLeg), the light-UI leg and
+       -RustSmoke, so a smoke run validates exactly what /perf runs. #>
     param([string]$RepoRoot, [string]$Exe)
     $setup = Get-RustSetupVersions -RepoRoot $RepoRoot
     Stage-RustRuntime -ExeDir (Split-Path $Exe) -Platform $Platform -RuntimeVersion $setup.Runtime -WebView2Version $setup.WebView2
 }
 
-function Invoke-RustLeg {
-    <# Build + run the windows-rs `test_reactor_perf` crate for the Rust column.
-       Best-effort: any failure logs a warning and yields $null (column reads n/a). #>
+function Get-RustHarnessExe {
+    <# Build (once per script run) and stage the windows-rs `test_reactor_perf` exe that both
+       the cross-framework StocksGrid column and the light-UI leg run. Best-effort: logs a
+       warning and returns $null when -RustRepo is unset or the build fails. #>
     if (-not $RustRepo) { return $null }
+    if ($script:RustExeResolved) { return $script:RustExe }
+    $script:RustExeResolved = $true
+    $script:RustExe = $null
     if (-not (Test-Path $RustRepo)) { Write-Log "RustRepo '$RustRepo' not found — Rust column n/a" 'Yellow'; return $null }
     try {
         if (-not $SkipBuild) { Build-RustHarness -RepoRoot $RustRepo }
         $rustExe = Resolve-RustExe -RepoRoot $RustRepo
         if (-not $rustExe) { Write-Log "test_reactor_perf.exe not found after build — Rust column n/a" 'Yellow'; return $null }
         Install-RustHarnessRuntime -RepoRoot $RustRepo -Exe $rustExe
+        $script:RustExe = $rustExe
+    } catch {
+        Write-Log "Rust harness build failed ($($_.Exception.Message)) — Rust column n/a" 'Yellow'
+    }
+    return $script:RustExe
+}
+$script:RustExeResolved = $false
+$script:RustExe = $null
+
+function Invoke-RustLeg {
+    <# Build + run the windows-rs `test_reactor_perf` crate for the Rust column.
+       Best-effort: any failure logs a warning and yields $null (column reads n/a). #>
+    if (-not $RustRepo) { return $null }
+    try {
+        $rustExe = Get-RustHarnessExe
+        if (-not $rustExe) { return $null }
         Write-Log "Rust windows-reactor (test_reactor_perf)" 'Green'
         # The Rust port writes StressPerf.Reactor.report.txt next to its exe and has
         # no --json mode, so run with -NoJson and read the report.
@@ -1112,6 +1152,125 @@ function Invoke-OneRun {
     return $metrics
 }
 
+function Get-LightUiReportPath {
+    <# Where an exe writes its light-UI report: the Rust port's TaskViewer/Contexts.Reactor
+       names, or StressPerf.LightUi.<workload>.report.txt for the C# port. #>
+    param([string]$Exe, [ValidateSet('tasks', 'contexts')][string]$Workload, [switch]$Rust)
+    $name = if ($Rust) { if ($Workload -eq 'tasks') { 'TaskViewer.Reactor.report.txt' } else { 'Contexts.Reactor.report.txt' } }
+            else { "StressPerf.LightUi.$Workload.report.txt" }
+    return Join-Path (Split-Path $Exe) $name
+}
+
+function Invoke-LightUiRun {
+    <# Run one light-UI workload once and return its parsed report (Read-LightUiReport) or
+       $null. The window stays visible (Normal), as the Rust port's readme asks: ItemsRepeater
+       realization and Rendering callbacks follow the window's visibility. #>
+    param([string]$Exe, [ValidateSet('tasks', 'contexts')][string]$Workload, [string[]]$WorkloadArgs, [string]$Tag, [int]$Index, [switch]$Rust, [int]$TimeoutSec = 180)
+    $report = Get-LightUiReportPath -Exe $Exe -Workload $Workload -Rust:$Rust
+    $errFile = Join-Path (Split-Path $Exe) "StressPerf.LightUi.$Workload.error.txt"
+    foreach ($p in @($report, $errFile)) { if (Test-Path $p) { Remove-Item $p -Force -ErrorAction SilentlyContinue } }
+    $stdout = Join-Path $OutDir ("light-{0}-{1}-{2}.out.log" -f $Workload, $Tag, $Index)
+    $stderr = Join-Path $OutDir ("light-{0}-{1}-{2}.err.log" -f $Workload, $Tag, $Index)
+    Write-Log ("  run [{0} #{1}] {2} {3}" -f $Tag, $Index, (Split-Path $Exe -Leaf), ($WorkloadArgs -join ' '))
+    $proc = Start-Process -FilePath $Exe -ArgumentList $WorkloadArgs -PassThru `
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr -WindowStyle Normal
+    try {
+        # High priority, but never the -PinAffinity single core: these time UI-thread latency,
+        # and one core would make the UI thread contend with the compositor and .NET's GC
+        # thread (Rust has none), skewing the cross-framework read. Invoke-MicroRun skips it too.
+        $proc.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::High
+    } catch {}
+    $timedOut = $false
+    if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
+        Write-Log "  TIMEOUT after ${TimeoutSec}s — killing $(Split-Path $Exe -Leaf)" 'Yellow'
+        try { $proc.Kill($true) } catch { try { $proc.Kill() } catch {} }
+        Start-Sleep -Seconds 2
+        $timedOut = $true
+    }
+    # Both ports write the report before they shut down, so a crash or hang on the way out
+    # can leave a complete report behind: only a clean, in-time exit counts as a run.
+    $parsed = if (-not $timedOut -and $proc.ExitCode -eq 0) { Read-LightUiReport -Path $report -Workload $Workload } else { $null }
+    if ($null -eq $parsed) {
+        $why = if ($timedOut) { 'timed out' } elseif ($proc.ExitCode -ne 0) { "exit=$($proc.ExitCode)" } else { 'no parseable report' }
+        Write-Log "  light-UI run failed for [$Tag #$Index] $Workload ($why)" 'Yellow'
+        foreach ($p in @($errFile, $stderr)) {
+            if (Test-Path $p) { Get-Content $p -Tail 8 | ForEach-Object { Write-Host "      $_" -ForegroundColor DarkYellow } }
+        }
+        return $null
+    }
+    $first = $parsed.Rows[0]
+    Write-Log ("  -> {0} median {1} ms, {2} B" -f $first.Action, (Format-PerfNumber $first.MedianMs 3), (Format-PerfNumber $first.MeanBytes 0)) 'DarkGray'
+    return $parsed
+}
+
+function Invoke-LightUiLeg {
+    <# The light-UI cross-framework leg: StressPerf.LightUi from `main` and the PR, plus the
+       Rust port's light workloads, interleaved round by round on this runner. $LaunchRun is a
+       (Side 'main'|'pr'|'rust', Workload, WorkloadArgs, Round) -> parsed-report-or-$null
+       scriptblock, so the round loop is testable without the exes; a side whose launch throws
+       counts as a failed run. main[i] and PR[i] feed a paired CI, so a one-sided failure drops
+       both; if no pair survives, the PR runs still fill the PR column and main reads n/a.
+       Returns the result.json `lightUi` object, or $null when the PR produced nothing. #>
+    param(
+        [Parameter(Mandatory)][scriptblock]$LaunchRun,
+        [bool]$HasMain, [bool]$HasRust,
+        [AllowNull()][string]$MainNote,
+        [int]$RepCount = $LightReps, [int]$WarmupCount = $LightWarmup
+    )
+    $workloads = [ordered]@{
+        tasks    = @('--workload', 'tasks', '--count', '1000', '--cycles', '20')
+        contexts = @('--workload', 'contexts', '--count', '1000', '--contexts', '16', '--provider-depth', '8', '--cycles', '50')
+    }
+    $result = [ordered]@{
+        tasksArgs = ($workloads.tasks -join ' '); contextsArgs = ($workloads.contexts -join ' ')
+        reps = $RepCount; warmup = $WarmupCount; mainNote = $MainNote
+    }
+    $launch = {
+        param($side, $w, $round)
+        try { & $LaunchRun $side $w $workloads[$w] $round }
+        catch { Write-Log ("  light-UI {0} {1} round #{2} launch threw ({3}) — counted as failed" -f $side, $w, $round, $_) 'Yellow'; $null }
+    }
+    $mainFailed = @(); $unpaired = @()
+    foreach ($w in $workloads.Keys) {
+        $mainRuns = @(); $prRuns = @(); $prAll = @(); $mainAll = @(); $rustRuns = @()
+        Write-Log "interleaving light-UI $w (main=$HasMain Rust=$HasRust; $WarmupCount warmup + $RepCount measured)" 'Green'
+        for ($i = 1; $i -le ($WarmupCount + $RepCount); $i++) {
+            # Alternate which side goes first (ABBA): running main first every round biased an
+            # identical-code A/A check by 4-10% on several actions, enough to flag noise.
+            if ($i % 2 -eq 0) {
+                $pm = & $launch 'pr' $w $i
+                $mm = if ($HasMain) { & $launch 'main' $w $i } else { $null }
+            } else {
+                $mm = if ($HasMain) { & $launch 'main' $w $i } else { $null }
+                $pm = & $launch 'pr' $w $i
+            }
+            $rm = if ($HasRust) { & $launch 'rust' $w $i } else { $null }
+            if ($i -le $WarmupCount) { Write-Log "  (light-UI warmup round #$i discarded)" 'DarkGray'; continue }
+            if ($pm) { $prAll += $pm }
+            if ($mm) { $mainAll += $mm }
+            if ($rm) { $rustRuns += $rm }
+            if ($mm -and $pm) { $mainRuns += $mm; $prRuns += $pm }
+            elseif ($HasMain -and ($mm -or $pm)) { Write-Log "  light-UI $w round #$i incomplete (main=$([bool]$mm) pr=$([bool]$pm)) — dropped from the paired CI" 'Yellow' }
+        }
+        if ($mainRuns.Count -eq 0) {
+            # No pair survived: keep the PR's own runs rather than losing its column too.
+            $prRuns = $prAll
+            if ($HasMain -and $prAll.Count) { if ($mainAll.Count) { $unpaired += $w } else { $mainFailed += $w } }
+        }
+        $result[$w] = [ordered]@{
+            rust = $(if ($rustRuns.Count) { Measure-LightUiRuns -Runs $rustRuns -Workload $w } else { $null })
+            main = $(if ($mainRuns.Count) { Measure-LightUiRuns -Runs $mainRuns -Workload $w } else { $null })
+            pr   = $(if ($prRuns.Count) { Measure-LightUiRuns -Runs $prRuns -Workload $w } else { $null })
+        }
+    }
+    $notes = @()
+    if ($mainFailed.Count) { $notes += "Every ``main`` run of the $($mainFailed -join ' and ') workload failed on this runner, so the Reactor ``main`` column reads n/a there and there is no Δ." }
+    if ($unpaired.Count) { $notes += "No round of the $($unpaired -join ' and ') workload had both a ``main`` and a PR result, so the Reactor ``main`` column reads n/a there and there is no Δ." }
+    if ($notes.Count -and -not $result.mainNote) { $result.mainNote = $notes -join ' ' }
+    if ($null -eq $result.tasks.pr -and $null -eq $result.contexts.pr) { return $null }
+    # Same shape as a result.json round trip, so the single-run and merged comments match.
+    return ($result | ConvertTo-Json -Depth 10 | ConvertFrom-Json)
+}
 function Measure-Sequential {
     # RepCount/WarmupCount default to the script-level paired-A/B budget but are
     # overridable so the reference-only legs (vanilla WinUI3, Rust) can run a small
@@ -1372,7 +1531,7 @@ Write-Log ("runner: {0} | {1} cores | {2} GB | {3}" -f $runner.Cpu, $runner.Core
 $modeSuffix = if ($Compare) {
     # COMPARE mode runs the interleaved A/B legs, so the skip-floor / keyed-list
     # opt-out switches are what actually decide which legs run.
-    "headline={5} | skip-floor={0} | keyed-list={1} | flex={2} | datagrid={3} | row-memo={4} | micro={6} | cross-framework={7}" -f `
+    "headline={5} | skip-floor={0} | keyed-list={1} | flex={2} | datagrid={3} | row-memo={4} | micro={6} | cross-framework={7} | light-ui={8}" -f `
         $(if ($IncludeSkipFloor) { "on (--percent $SkipFloorPercent)" } else { 'off' }), `
         $(if ($IncludeKeyedList) { 'on' } else { 'off' }), `
         $(if ($IncludeFlex) { 'on' } else { 'off' }), `
@@ -1380,7 +1539,8 @@ $modeSuffix = if ($Compare) {
         $(if ($IncludeRowMemo) { 'on (PR head only)' } else { 'off' }), `
         $(if ($IncludeHeadline) { 'on' } else { 'off' }), `
         $(if ($IncludeMicro) { 'on' } else { 'off' }), `
-        $(if ($IncludeCrossFramework) { 'on' } else { 'off' })
+        $(if ($IncludeCrossFramework) { 'on' } else { 'off' }), `
+        $(if ($IncludeLightUi) { "on ($LightWarmup warmup + $LightReps measured)" } else { 'off' })
 } else {
     # LOCAL mode ignores the interleaved-leg switches entirely; the workload set is
     # whatever -Apps selects, so report that instead of a misleading on/off.
@@ -1484,6 +1644,30 @@ try {
             } catch {
                 Write-Log "row-memo bench build failed ($_) — omitting the row-memo table" 'Yellow'
                 $IncludeRowMemo = $false
+            }
+        }
+        # Light-UI leg: StressPerf.LightUi from both trees. A baseline that predates the
+        # harness (or fails to build it) only empties the Reactor `main` column; the PR and
+        # Rust columns still render.
+        $lightMeta = $AppRegistry.LightUi
+        $lightMainNote = $null
+        # A failed build must not fall back to an exe an earlier run left behind.
+        $lightPrBuilt = $true; $lightMainBuilt = $true
+        if ($IncludeLightUi -and -not $SkipBuild) {
+            try { Build-Harness -TreeRoot $Root -AppMeta $lightMeta }
+            catch {
+                Write-Log "light-UI harness build failed on the PR head ($_) — omitting the light-UI tables" 'Yellow'
+                $lightPrBuilt = $false
+            }
+            if (Test-Path (Join-Path $BaselineRoot $lightMeta.ProjectRel)) {
+                try { Build-Harness -TreeRoot $BaselineRoot -AppMeta $lightMeta }
+                catch {
+                    Write-Log "light-UI harness build failed on main ($_) — the Reactor main column will read n/a" 'Yellow'
+                    $lightMainNote = 'The `StressPerf.LightUi` build failed on `main`, so the Reactor `main` column reads n/a and there is no Δ.'
+                    $lightMainBuilt = $false
+                }
+            } else {
+                $lightMainBuilt = $false
             }
         }
         $mainRuns = @(); $prRuns = @()
@@ -1640,6 +1824,40 @@ try {
             }
         }
 
+        # Light-UI cross-framework leg (StressPerf.LightUi main + PR, Rust light workloads).
+        # Best-effort: no PR result just omits the tables, and the leg is reported missing.
+        $lightUi = $null
+        if ($IncludeLightUi) {
+            try {
+                $lightPrExe = if ($lightPrBuilt) { Resolve-HarnessExe -TreeRoot $Root -AppMeta $lightMeta } else { $null }
+                $lightMainExe = if ($lightMainBuilt) { Resolve-HarnessExe -TreeRoot $BaselineRoot -AppMeta $lightMeta } else { $null }
+                if (-not $lightMainExe -and -not $lightMainNote) {
+                    $lightMainNote = if (Test-Path (Join-Path $BaselineRoot $lightMeta.ProjectRel)) {
+                        'No `StressPerf.LightUi` exe was found for `main`, so the Reactor `main` column reads n/a and there is no Δ.'
+                    } else {
+                        '`main` does not have `StressPerf.LightUi` yet, so the Reactor `main` column reads n/a and there is no Δ.'
+                    }
+                }
+                $lightRustExe = Get-RustHarnessExe
+                if (-not $lightPrExe) {
+                    Write-Log "light-UI exe not found $(Get-HarnessMissingHint -TreeRoot $Root -AppMeta $lightMeta) — omitting the light-UI tables" 'Yellow'
+                } else {
+                    $lightStart = [Diagnostics.Stopwatch]::StartNew()
+                    # A plain scriptblock (not GetNewClosure) so it keeps reading this scope's exes.
+                    $launchLight = {
+                        param($side, $workload, $workloadArgs, $round)
+                        $exe = switch ($side) { 'main' { $lightMainExe } 'pr' { $lightPrExe } default { $lightRustExe } }
+                        Invoke-LightUiRun -Exe $exe -Workload $workload -WorkloadArgs $workloadArgs -Tag $side -Index $round -Rust:($side -eq 'rust')
+                    }
+                    $lightUi = Invoke-LightUiLeg -LaunchRun $launchLight -HasMain ([bool]$lightMainExe) -HasRust ([bool]$lightRustExe) -MainNote $lightMainNote
+                    Write-Log ("light-UI leg took {0:N1} min" -f $lightStart.Elapsed.TotalMinutes) 'DarkGray'
+                }
+            } catch {
+                Write-Log "light-UI leg failed ($_) — omitting the light-UI tables" 'Yellow'
+                $lightUi = $null
+            }
+        }
+
         $winRuns = @()
         $rust = $null
         if ($IncludeCrossFramework) {
@@ -1753,6 +1971,9 @@ try {
         if ($RequestedLegs.Micro -and $microEmpty) { $missingLegKeys += 'Micro' }
         if ($RequestedLegs.RowMemo -and $null -eq $rowMemo) { $missingLegs += 'row-memo'; $missingLegKeys += 'RowMemo' }
         if ($RequestedLegs.CrossFramework -and $null -eq $winui3) { $missingLegs += 'vanilla WinUI3 (cross-framework)'; $missingLegKeys += 'CrossFramework' }
+        # Invoke-LightUiLeg returns $null only when neither workload has a PR result; one missing
+        # workload gets its own warning inside the light-UI section, so the other still publishes.
+        if ($RequestedLegs.LightUi -and $null -eq $lightUi) { $missingLegs += 'light UI'; $missingLegKeys += 'LightUi' }
         if ($missingLegs.Count) {
             $notes += "Requested leg(s) produced no result this run, so their tables are missing: $($missingLegs -join ', '). See the workflow run log and the uploaded ``perf-*`` artifact."
         }
@@ -1774,11 +1995,11 @@ try {
             RunUrl = $RunUrl; Timestamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); Note = $note
         }
         # Toolchain footer: .NET SDK + TFM + Windows App SDK, and rustc / windows-rs / the
-        # Rust port's Windows App SDK when this run's cross-framework leg used -RustRepo.
-        $rustRoot = if ($IncludeCrossFramework -and $RustRepo) { $RustRepo } else { '' }
+        # Rust port's Windows App SDK when this run's cross-framework or light-UI leg used -RustRepo.
+        $rustRoot = if (($IncludeCrossFramework -or $IncludeLightUi) -and $RustRepo) { $RustRepo } else { '' }
         $toolchain = Get-PerfToolchainContext -TreeRoot $Root -RustRoot $rustRoot
         foreach ($k in $toolchain.Keys) { $ctx[$k] = $toolchain[$k] }
-        $comment = Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -Micro $micro -MicroOmitReason $microOmitReason -MainFloor $mainFloor -PrFloor $prFloor -MainKeyed $mainKeyed -PrKeyed $prKeyed -MainFlex $mainFlex -PrFlex $prFlex -MainDataGrid $mainDataGrid -PrDataGrid $prDataGrid -RowMemo $rowMemo -Context $ctx -IncludeCrossFramework $RequestedLegs.CrossFramework
+        $comment = Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -Micro $micro -MicroOmitReason $microOmitReason -MainFloor $mainFloor -PrFloor $prFloor -MainKeyed $mainKeyed -PrKeyed $prKeyed -MainFlex $mainFlex -PrFlex $prFlex -MainDataGrid $mainDataGrid -PrDataGrid $prDataGrid -RowMemo $rowMemo -LightUi $lightUi -Context $ctx -IncludeCrossFramework $RequestedLegs.CrossFramework
         $commentPath = Join-Path $OutDir 'comment.md'
         Set-Content -LiteralPath $commentPath -Value $comment -Encoding UTF8
         Write-Log "comment.md written -> $commentPath" 'Green'
@@ -1786,8 +2007,8 @@ try {
         # result.json is also the /perf shard hand-off: Format-PerfMergedComment rebuilds the
         # comment from these fields, so every Format-PerfComment input must be in here.
         $legsRun = @($RequestedLegs.Keys | Where-Object { $RequestedLegs[$_] })
-        $result = [pscustomobject]@{ buildMode = $BuildMode; legs = $legsRun; main = $main; pr = $pr; winui3 = $winui3; mainFloor = $mainFloor; prFloor = $prFloor; mainKeyed = $mainKeyed; prKeyed = $prKeyed; mainFlex = $mainFlex; prFlex = $prFlex; mainDataGrid = $mainDataGrid; prDataGrid = $prDataGrid; rowMemo = $rowMemo; rust = $rust; micro = $micro; microOmitReason = $microOmitReason; missingLegs = $missingLegKeys; runner = $runner; context = $ctx }
-        $result | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutDir 'result.json') -Encoding UTF8
+        $result = [pscustomobject]@{ buildMode = $BuildMode; legs = $legsRun; main = $main; pr = $pr; winui3 = $winui3; mainFloor = $mainFloor; prFloor = $prFloor; mainKeyed = $mainKeyed; prKeyed = $prKeyed; mainFlex = $mainFlex; prFlex = $prFlex; mainDataGrid = $mainDataGrid; prDataGrid = $prDataGrid; rowMemo = $rowMemo; lightUi = $lightUi; rust = $rust; micro = $micro; microOmitReason = $microOmitReason; missingLegs = $missingLegKeys; runner = $runner; context = $ctx }
+        $result | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $OutDir 'result.json') -Encoding UTF8
 
         Write-Host "`n----- comment.md -----" -ForegroundColor DarkGray
         Write-Host $comment

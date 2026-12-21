@@ -350,6 +350,7 @@ function Format-RustRefBumpChecklist {
     param([Parameter(Mandatory)][string]$Branch, [string]$NewWindowsAppSdk)
     @(
         '- [ ] Read the `reactor_perf` changes. If `src/main.rs` changed the tree it builds, realign `StressPerf.Direct`, `StressPerf.Reactor`, `StressPerf.ReactorOptimized` and `tests/stress_perf/SPEC.md` (Grid Layout) in this PR. Compare grid size, window size and mode, root layout and scroll host, cell properties, and per-tick writes.'
+        '- [ ] If `src/tasks.rs` or `src/contexts.rs` changed, realign `StressPerf.LightUi` (tree, script, timing boundary and report columns; see its README).'
         "- [ ] Run /perf with this branch's workflow: ``gh workflow run perf-compare.yml --ref $Branch -f pr_number=<this PR>``. A ``/perf`` comment runs the default branch's workflow, which still measures the old pin."
         if ($NewWindowsAppSdk) {
             "- [ ] The new pin deploys Windows App SDK $NewWindowsAppSdk. ``/perf`` builds every C# harness on that version automatically (the plan job reads it from the pin), so check the /perf run above restored and built all of them on it, on both the JIT and NativeAOT shards, before merging."
