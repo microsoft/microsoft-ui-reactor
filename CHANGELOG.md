@@ -623,7 +623,7 @@ Conventions for contributors:
 ### Removed
 
 - **`mur devtools` has been removed.** Reactor's developer tools are the WinUI DevTools in the
-  winapp CLI: `winapp run . --devtools on` (`--watch` for hot reload with automatic re-attach); agents
+  winapp CLI 0.9.0 or later: `winapp run . --devtools on` (`--watch` for hot reload with automatic re-attach); agents
   use the winapp CLI with `--json` and the `winui-devtools` skill — the MCP client, `--print-config`
   and `call` are not carried over. The supervisor/launcher, every named verb, `session list/clean`,
   the lockfile reader, endpoint discovery, port ownership and the MCP client are gone. Every

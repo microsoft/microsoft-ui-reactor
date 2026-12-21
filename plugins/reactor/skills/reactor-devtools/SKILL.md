@@ -6,7 +6,7 @@ description: "REMOVED: `mur devtools` no longer works. Inspect and drive a runni
 
 `mur devtools` has been **removed**. Every `mur devtools …` command now only prints
 what to run instead and exits `1`. Reactor's developer tools are the **WinUI DevTools
-in the winapp CLI** — nothing to add to the project:
+in the winapp CLI** (0.9.0 or later; check with `winapp --version`) — nothing to add to the project:
 
 ```bash
 winapp run . --devtools on --detach   # or --watch instead of --detach: hot reload, rebuild on rude edits, re-attach

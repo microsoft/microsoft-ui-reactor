@@ -8,6 +8,8 @@ change properties, resources, and hook state, and they click and type into the a
 
 The winapp CLI is at
 [github.com/microsoft/winappCli](https://github.com/microsoft/winappCli).
+Reactor support needs winapp 0.9.0 or later. Earlier versions don't show
+Reactor components, hook state, or source lines. Check with `winapp --version`.
 
 Reactor used to ship its own devtools: an in-app dev menu, an MCP server, and
 `mur devtools`. Those have been removed. The `Microsoft.UI.Reactor.Devtools`
