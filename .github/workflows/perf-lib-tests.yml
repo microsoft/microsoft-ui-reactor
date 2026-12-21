@@ -18,11 +18,15 @@ on:
       - 'tests/stress_perf/ci/**'
       - 'tests/perf_bench/PerfBench.ControlModel/**'
       - '.github/workflows/perf-lib-tests.yml'
+      - '.github/workflows/perf-compare.yml'
+      - '.github/workflows/perf-rust-ref-bump.yml'
   pull_request:
     paths:
       - 'tests/stress_perf/ci/**'
       - 'tests/perf_bench/PerfBench.ControlModel/**'
       - '.github/workflows/perf-lib-tests.yml'
+      - '.github/workflows/perf-compare.yml'
+      - '.github/workflows/perf-rust-ref-bump.yml'
 
 permissions:
   contents: read
@@ -49,3 +53,10 @@ jobs:
       - name: Run Run-PerfBenchmark unit tests
         shell: pwsh
         run: ./tests/stress_perf/ci/RunPerfBenchmark.Tests.ps1
+
+      # The Rust reference helpers shared by perf-compare.yml and perf-rust-ref-bump.yml:
+      # the rust-ref.txt pin, the reactor_perf prep patches, the bump PR body and the
+      # publish decision. Also checks perf-compare.yml still prepares the harness through them.
+      - name: Run RustHarness unit tests
+        shell: pwsh
+        run: ./tests/stress_perf/ci/RustHarness.Tests.ps1
