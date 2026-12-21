@@ -354,21 +354,17 @@ internal static class DiagnosticText
             .Replace("\n", "\\n", StringComparison.Ordinal).Replace("\r", "\\r", StringComparison.Ordinal);
         if (escaped.Length <= MaxValueLength) return "\"" + escaped + "\"";
         // Cut the payload, not the quoted text, so a long value keeps both delimiters; never
-        // leave half of an escape sequence (an odd run of trailing backslashes) at the cut.
-        var cut = escaped.Substring(0, MaxValueLength);
+        // leave half of an escape sequence (an odd run of trailing backslashes) or half of a
+        // character (a surrogate pair, or a letter without its combining marks) at the cut.
+        var cut = Internal.TextElements.Truncate(escaped, MaxValueLength);
         int slashes = 0;
         for (int i = cut.Length - 1; i >= 0 && cut[i] == '\\'; i--) slashes++;
         if (slashes % 2 == 1) cut = cut.Substring(0, cut.Length - 1);
-        return "\"" + KeepWholeSurrogates(cut) + "...\"";
+        return "\"" + cut + "...\"";
     }
 
     private static string Truncate(string text) =>
-        text.Length > MaxValueLength ? KeepWholeSurrogates(text.Substring(0, MaxValueLength)) + "..." : text;
-
-    // A cut can land between the two halves of a surrogate pair (an emoji); drop the lone high
-    // half rather than emit malformed UTF-16.
-    private static string KeepWholeSurrogates(string cut) =>
-        cut.Length > 0 && char.IsHighSurrogate(cut[^1]) ? cut.Substring(0, cut.Length - 1) : cut;
+        text.Length > MaxValueLength ? Internal.TextElements.Truncate(text, MaxValueLength) + "..." : text;
 
     /// <summary>A type shown by its value rather than its members: primitives (incl. nint/nuint), decimal, dates, times, GUIDs.</summary>
     private static bool IsScalar(Type type) =>

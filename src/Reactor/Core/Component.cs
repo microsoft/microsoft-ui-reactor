@@ -24,7 +24,10 @@ public abstract class Component
     /// <summary>
     /// Controls whether this propless component should re-render when its parent re-renders.
     /// Default: false — propless components only re-render from their own state changes or context changes.
-    /// Override and return true to always re-render when the parent re-renders.
+    /// Override and return true to re-render whenever the parent re-renders and creates this
+    /// component's element again; an element instance the parent hands back unchanged (cached,
+    /// or a pass the parent itself skipped) re-renders it only when a context it reads changed,
+    /// whatever this returns.
     /// </summary>
     protected internal virtual bool ShouldUpdate() => false;
 // </snippet:render-loop>
@@ -254,6 +257,13 @@ public abstract class Component
     protected bool UseReducedMotion()
         => Context.UseReducedMotion();
 
+    /// <summary>
+    /// Returns a value that eases toward <paramref name="target"/> once per frame, re-rendering
+    /// until it lands. See <see cref="RenderContext.UseAnimatedValue(double, AnimatedValueOptions?)"/>.
+    /// </summary>
+    protected double UseAnimatedValue(double target, AnimatedValueOptions? options = null)
+        => Context.UseAnimatedValue(target, options);
+
     protected Localization.IntlAccessor UseIntl()
         => Context.UseIntl();
 
@@ -391,7 +401,9 @@ public abstract class Component<TProps> : Component, IPropsReceiver, IPropsCompa
     /// Controls whether this component should re-render when its parent re-renders with new props.
     /// Default: structural equality via record Equals — record props get auto-comparison for free;
     /// class props need an Equals override.
-    /// Override for custom comparison logic.
+    /// Override for custom comparison logic. Not consulted for an element instance the parent
+    /// hands back unchanged (cached, or a pass the parent itself skipped): that re-renders this
+    /// component only when a context it reads changed.
     /// </summary>
     protected internal virtual bool ShouldUpdate(TProps? oldProps, TProps? newProps)
         => !Equals(oldProps, newProps);

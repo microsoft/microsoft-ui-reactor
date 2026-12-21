@@ -285,6 +285,10 @@ internal static void Reconcile(
     // component. Resolved once here (default when nothing in the pass self-triggered).
     var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
 
+    if (ReferenceEquals(oldChildren, newChildren)
+        && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
+        return;
+
     if (hasKeys)
         ReconcileKeyed(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, dirty);
     // The slot walk also steps past controls an earlier pass left playing an exit
@@ -388,6 +392,14 @@ for the same native `DependencyObject`, and anything keyed by managed
 identity would give each wrapper its own state and double-subscribe the
 native event. The attached DP lives on the native object, so every
 wrapper observes the same `ReactorState`.
+
+`ReactorState` also keeps the control's managed projection alive
+(`ReactorState.Wrapper`), so CsWinRT reuses it when the reconciler reads a
+child back from a `UIElementCollection` instead of building a new one. Unmount,
+detach and pool return clear it, and so does disposing a host. A subtree
+dropped without an unmount (app code removing it, a failed mount) keeps a native → state → wrapper → native
+cycle, which the runtime's reference-tracker walk collects at the next full
+GC. Native attached state, not wrapper identity, remains authoritative.
 
 `ReactorState` also carries the per-element `ModifierEventHandlerState`
 (the routed-input family — `.OnPointerPressed` and friends — allocated
@@ -557,6 +569,10 @@ internal static void Reconcile(
     // skip arms below must still descend into them, or the pass never reaches the
     // component. Resolved once here (default when nothing in the pass self-triggered).
     var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
+
+    if (ReferenceEquals(oldChildren, newChildren)
+        && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
+        return;
 
     if (hasKeys)
         ReconcileKeyed(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, dirty);

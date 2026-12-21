@@ -32,7 +32,7 @@ public TProps Props  // get
 
 ### `ShouldUpdate`
 
-Controls whether this component should re-render when its parent re-renders with new props. Default: structural equality via record Equals — record props get auto-comparison for free; class props need an Equals override. Override for custom comparison logic.
+Controls whether this component should re-render when its parent re-renders with new props. Default: structural equality via record Equals — record props get auto-comparison for free; class props need an Equals override. Override for custom comparison logic. Not consulted for an element instance the parent hands back unchanged (cached, or a pass the parent itself skipped): that re-renders this component only when a context it reads changed.
 
 ```csharp
 protected virtual bool ShouldUpdate(TProps? oldProps, TProps? newProps)

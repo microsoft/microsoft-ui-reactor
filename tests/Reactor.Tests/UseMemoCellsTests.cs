@@ -267,6 +267,37 @@ public class UseMemoCellsTests
     //  UseMemoCellsByIndex
     // ════════════════════════════════════════════════════════════════
 
+    private sealed class TrackedItems(params int[] items) : IReadOnlyList<int>
+    {
+        public List<int> Reads { get; } = [];
+        public int Count => items.Length;
+        public int this[int index]
+        {
+            get
+            {
+                Reads.Add(index);
+                return items[index];
+            }
+        }
+
+        public IEnumerator<int> GetEnumerator() => ((IEnumerable<int>)items).GetEnumerator();
+        global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public void ByIndex_Reads_Only_The_Items_It_Builds()
+    {
+        var ctx = NewCtx();
+        var items = new TrackedItems(10, 20, 30);
+        ctx.UseMemoCellsByIndex(items, [], (item, i) => MakeCell(item));
+        Assert.Equal([0, 1, 2], items.Reads);
+
+        ctx.BeginRender(() => { });
+        items.Reads.Clear();
+        ctx.UseMemoCellsByIndex(items, [1, 1], (item, i) => MakeCell(item));
+        Assert.Equal([1], items.Reads);
+    }
+
     [Fact]
     public void ByIndex_Empty_ChangedIndices_Same_Items_Full_Reuse()
     {

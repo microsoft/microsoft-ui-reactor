@@ -144,7 +144,10 @@ Derived from: [`docs/specs/056-visual-studio-embedded-preview.md`](../056-visual
     version) (spec §6, §11, §12).
 16. `.github/workflows/release.yml` ships `Reactor.VsExtension.vsix`
     as a release asset; signing handled by the existing pipeline
-    (spec §11.3, §14.3).
+    (spec §11.3, §14.3). *(Superseded 2026-12: release assets come only
+    from the OneBranch pipeline's signed build. Its `vsix` job builds and
+    signs the VSIX, and `tools/Publish-GitHubRelease.ps1` attaches it; see
+    spec §11.3.)*
 17. Full xunit + selftest + solution build green on Phase 1 exit.
 
 ---
@@ -791,17 +794,24 @@ green)
 
 ### 1.15 Release packaging (spec §11.3, §14.3)
 
-- [ ] `.github/workflows/release.yml`: add a step that picks up
+> **Superseded (2026-12).** GitHub Releases now carry only files the
+> OneBranch official pipeline signed (spec §11.3). The VSIX ships that
+> way: the `vsix` job in `OneBranch.Official.Reactor.yml` builds it with
+> `build/pipelines/templates/reactor-vsix-steps.yml`, Authenticode-signs
+> the extension assembly and signs the VSIX package, and
+> `tools/Publish-GitHubRelease.ps1` downloads, verifies and attaches it,
+> with a row in the release notes. The `release.yml` items below are
+> replaced by that.
+
+- [x] ~~`.github/workflows/release.yml`: add a step that picks up
       `bin/Release/Reactor.VsExtension.vsix` and uploads it as a
       fourth release asset (alongside the two NuGets + skill kit
-      zip).
-- [ ] Sign the VSIX using the existing release pipeline's signing
-      cert (the same one used for the NuGet packages). Per spec
-      §11.3, unsigned is acceptable for Phase 1 dev distribution if
-      signing is a blocker — note in the release notes.
-- [ ] Update the release notes template to mention the VSIX, link
-      to `src/vs-reactor/README.md`, and call out the WinAppSDK 1.6+ /
-      Windows 11 23H2+ requirement.
+      zip).~~ Done in OneBranch instead (above).
+- [x] Sign the VSIX. The OneBranch `vsix` job signs both the extension
+      assembly and the VSIX package.
+- [x] Update the release notes template to mention the VSIX. The
+      notes in `tools/release-notes.template.md` list it with a link to the Extensions guide,
+      which covers the WinAppSDK 1.6+ / Windows 11 23H2+ requirements.
 
 ### 1.16 Phase 1 exit gate
 

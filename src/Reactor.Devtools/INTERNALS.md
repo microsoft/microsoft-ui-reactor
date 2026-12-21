@@ -19,21 +19,47 @@ production endpoint and ships with three hard gates:
    capture server, logger, or in-app dev menu is enabled. Samples keep the
    MSBuild switch Debug-conditional so Release/AOT builds have no devtools
    surface at all.
-2. **Loopback-only binding.** The MCP `HttpListener` binds to
-   `http://127.0.0.1:{port}/`. It is never exposed on any non-loopback adapter
-   and the `ScreenshotCapture` path only reads the local window.
+2. **Loopback-only binding.** The MCP and capture `HttpListener`s bind to
+   `http://127.0.0.1:{port}/`. They are never exposed on any non-loopback
+   adapter, and the `ScreenshotCapture` path only reads the local window.
+   A request whose `Host` header is not `127.0.0.1:{port}` or
+   `localhost:{port}` gets `421`, which blocks DNS rebinding.
+3. **Per-launch bearer token.** `DevtoolsMcpServer` and `PreviewCaptureServer`
+   each generate a 256-bit random token (`RandomNumberGenerator`) per launch.
+   Every request except a CORS preflight (`OPTIONS`, answered `204` before
+   the check) or, on the MCP server, a path other than `/mcp` (`404`) must
+   carry `Authorization: Bearer <token>`, compared in
+   constant time, or it is rejected (`401` when it reaches the token check;
+   the capture server's `Origin` check and both servers' `Host` check run
+   first). The MCP token is published in the
+   project lockfile under `%TEMP%\reactor-devtools\` (`LockfileRegistry`,
+   written with the directory's inherited ACL);
+   the capture token is printed on stdout as `CAPTURE_TOKEN=`. The capture
+   server answers `403` to any non-preflight request whose `Origin` is not
+   loopback or `vscode-webview://`, and gives a preflight from such an origin
+   no CORS approval; the MCP server applies the same `Origin` check to
+   `POST /mcp` tool calls, which must also carry
+   `Content-Type: application/json` (`415` otherwise), a request a browser
+   form cannot send. An authenticated `GET /mcp` (the schema document) is
+   not `Origin`-checked. Bodies are capped,
+   dispatch is limited to 16 concurrent requests (`503` past that), and
+   HTTP.sys timeouts are 10–15 s. The stdio transport opens no port and never
+   checks the token; its trust comes from the parent process that owns the
+   pipe. `--vscode` / `--embed` still start the token-gated capture server.
 
-### Caveat: any local process can connect
+### Caveat: same-user processes can connect
 
-There is **no authentication on the MCP port in v1**. Any process running on
-the same machine as the app — including unrelated applications, browser
-tabs connecting over `fetch("http://127.0.0.1:NNNN/mcp", …)`, other user
-sessions with local access, etc. — can call every registered tool. That is
-acceptable for the dev-inner-loop use case (a human running `mur devtools`
-with an agent in the same terminal session), but it means:
+The token keeps out web pages and other machines. It does **not** keep out
+processes running as the same Windows user, or an administrator: they can
+read the lockfile in that user's temp directory, or the app's stdout, and
+then call every registered tool. Other users are kept out only because
+`%TEMP%` and the app's stdout are private to the user by default; nothing in
+the devtools code restricts the lockfile further. That is acceptable for the dev-inner-loop
+use case (a human running `mur devtools` with an agent in the same terminal
+session), but it means:
 
-- **Do not run `mur devtools` in an environment with untrusted local
-  processes.** `reactor.fire` can reach any handler on the live component;
+- **Do not run `mur devtools` next to untrusted code running as the same
+  user.** `reactor.fire` can reach any handler on the live component;
   `reactor.state` can enumerate hook shapes; `reactor.click` can drive the UI.
 - **Do not enable `Reactor.DevtoolsSupport` in Release builds that ship to end users.**
   The Debug-conditional MSBuild convention makes this hard to do by accident.
@@ -41,9 +67,8 @@ with an agent in the same terminal session), but it means:
   via a reverse proxy, SSH tunnel with remote binding, or container port
   forwarding to 0.0.0.0. Loopback is the only supported deployment.
 
-If v1 usage signals push us toward scenarios where these caveats bite
-(e.g., CI runners, remote pair-programming), we revisit with an auth story
-in a follow-up spec.
+App-author guidance lives in the
+[Security guide](../../docs/guide/security.md).
 
 ## Wire protocol versioning
 

@@ -74,6 +74,17 @@ namespace App
         return driver.RunGenerators(compilation).GetRunResult();
     }
 
+    // The options block of the .ElementSlot(...) call that writes controlProp.
+    private static string SlotOptions(string src, string controlProp)
+    {
+        var at = src.IndexOf($"Write = static (c, v) => c.{controlProp} = ", StringComparison.Ordinal);
+        Assert.True(at >= 0, $"no ElementSlot writes {controlProp}");
+        var start = src.LastIndexOf(".ElementSlot(new ", at, StringComparison.Ordinal);
+        var end = src.IndexOf("})", at, StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > at);
+        return src.Substring(start, end - start + 2);
+    }
+
     private static string WrapperFor(GeneratorDriverRunResult result, string elementName) =>
         result.GeneratedTrees
             .Single(t => t.FilePath.EndsWith($"{elementName}.Wrapper.g.cs", StringComparison.Ordinal))
@@ -781,7 +792,44 @@ public partial record MyGridElement : Microsoft.UI.Reactor.Core.Element
         Assert.Contains("Children = new global::Microsoft.UI.Reactor.Core.V1Protocol.Panel<MyGridElement,", src);
         Assert.Contains("PerChildAttached = ApplyAttached,", src);
         Assert.DoesNotContain("PerChildAttachedAfterAll", src);
+        Assert.DoesNotContain("PerChildAttachedReadsAttachedOnly", src);
 
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapPanelChildren_ReadsAttachedOnly_Sets_The_Strategy_Flag()
+    {
+        var result = Run(@"
+namespace Microsoft.UI.Reactor.Core { public abstract record Element; }
+namespace Microsoft.UI.Xaml
+{
+    public class DependencyObject {}
+    public class UIElement : DependencyObject {}
+    public class FrameworkElement : UIElement {}
+}
+namespace Microsoft.UI.Xaml.Controls
+{
+    public class UIElementCollection {}
+    public class Panel : Microsoft.UI.Xaml.FrameworkElement
+    {
+        public UIElementCollection Children { get; } = new UIElementCollection();
+    }
+    public class MyGrid : Panel {}
+}
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(Microsoft.UI.Xaml.Controls.MyGrid))]
+[Microsoft.UI.Reactor.Wrappers.WrapPanelChildren(PerChild = ""ApplyAttached"", ReadsAttachedOnly = true)]
+public partial record MyGridElement : Microsoft.UI.Reactor.Core.Element
+{
+    public System.Collections.Generic.IReadOnlyList<Microsoft.UI.Reactor.Core.Element> Children { get; init; }
+    public System.Action<Microsoft.UI.Xaml.Controls.MyGrid>[] Setters { get; init; } = System.Array.Empty<System.Action<Microsoft.UI.Xaml.Controls.MyGrid>>();
+    private static void ApplyAttached(Microsoft.UI.Xaml.Controls.MyGrid p, Microsoft.UI.Xaml.UIElement ui, Microsoft.UI.Reactor.Core.Element el) {}
+}
+");
+        var src = DescriptorFor(result, "MyGridElement");
+
+        Assert.Contains("PerChildAttached = ApplyAttached,", src);
+        Assert.Contains("PerChildAttachedReadsAttachedOnly = true,", src);
         Assert.Empty(result.Diagnostics);
     }
 
@@ -1151,7 +1199,7 @@ public partial record FrameElement;
         Assert.Contains("global::Microsoft.UI.Reactor.Core.Element? content = null", src);
         // The UIElement content property is the content slot, never also an inferred slot.
         Assert.DoesNotContain("Element? Child", src);
-        Assert.DoesNotContain("c.Child = __child", src);
+        Assert.DoesNotContain(".ElementSlot(", src);
 
         Assert.Empty(result.Diagnostics);
     }
@@ -1182,7 +1230,7 @@ public partial record HolderElement;
         Assert.Contains("SetChild: static (c, ui) => c.Body = ui", src);
         Assert.Contains("GetCurrentChild = static c => c.Body as global::Microsoft.UI.Xaml.UIElement", src);
         Assert.DoesNotContain("Element? Body", src);
-        Assert.DoesNotContain("c.Body = __child", src);
+        Assert.DoesNotContain(".ElementSlot(", src);
 
         Assert.Empty(result.Diagnostics);
     }
@@ -1859,10 +1907,10 @@ namespace App
     public void WrapElementSlot_FullWrapper_Emits_InitProp_Factory_And_CastBridge()
     {
         // [WrapElementSlot("Badge")] on a full wrapper surfaces an Element?
-        // init prop + factory param, and emits a state-preserving ImperativeBridged
-        // entry (mount via ctx.MountChild, update via ctx.ReconcileChild). Because
-        // Badge's control type is narrower than UIElement, the mounted child is
-        // down-cast to that type.
+        // init prop + factory param, and emits one ElementSlot call that says where
+        // the slot's values are; Reactor's runtime mounts, reconciles and tears the
+        // child down (issue #1801). Because Badge's control type is narrower than
+        // UIElement, the write casts to that type.
         var result = Run(Stubs + SlotStubs + @"
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
 [Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""Badge"")]
@@ -1875,37 +1923,18 @@ public partial record SlotControlElement;
         Assert.Contains("global::Microsoft.UI.Reactor.Core.Element? badge = null", src);
         Assert.Contains("Badge = badge", src);
 
-        // ImperativeBridged mount/reconcile with a hard cast to the narrow control type.
-        Assert.Contains(".ImperativeBridged(", src);
-        Assert.Contains("unmount: static (ctx, c) =>", src);
-        // The slot tracks the child it mounted, so a value written by someone else is never
-        // reconciled, unmounted or cleared.
-        Assert.Contains("private sealed class __BadgeSlot", src);
-        Assert.Contains("if (c.GetValue(__BadgeSlot.Owned) is global::Microsoft.UI.Xaml.UIElement __owned)", src);
-        // With no mounted child, unmount releases only a local null an empty element wrote.
-        Assert.Contains("if (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(c) is not SlotControlElement __e) return;", src);
-        Assert.Contains("if (__e.Badge is not null && c.Badge is null) c.Badge = null!;", src);
-        Assert.Contains("ctx.Reconciler.UnmountChild(__owned);", src);
-        Assert.Contains("c.SetValue(__BadgeSlot.Owned, __child);", src);
-        Assert.Contains("c.Badge = (global::Microsoft.UI.Xaml.FrameworkElement)__child!;", src);
-        Assert.Contains("var __next = ctx.ReconcileChild(__owned is null ? null : __o.Badge, __n.Badge, __owned);", src);
-        Assert.Contains("if (!ReferenceEquals(c.Badge, __next)) c.Badge = (global::Microsoft.UI.Xaml.FrameworkElement)__next!;", src);
-
-        // Explicit removal: when the new slot is null but the old was not, the child is
-        // unmounted and the control property is cleared.
-        Assert.Contains("ctx.ReconcileChild(__o.Badge, null, __owned);", src);
-        Assert.Contains("if (ReferenceEquals(c.Badge, __owned)) c.Badge = null!;", src);
-        // Both-null returns before reading the native owned-child slot.
-        Assert.Contains("if (__o.Badge is null && __n.Badge is null) return;", src);
-        Assert.True(src.IndexOf("if (__o.Badge is null && __n.Badge is null) return;", StringComparison.Ordinal)
-            < src.IndexOf("var __owned = c.GetValue(__BadgeSlot.Owned)", StringComparison.Ordinal));
-        Assert.Contains("if (__owned is not null)", src);
-        // A slot without a DependencyProperty has no snapshot to take or restore.
-        Assert.DoesNotContain("__BadgeSlot.Take(", src);
-        Assert.DoesNotContain("ReactorDefaultBadge", src);
-        // Only icon slots build an Icon element (HeaderIcon is one, inferred; Badge is not).
-        Assert.DoesNotContain("Factories.Icon(e.Badge", src);
-        Assert.DoesNotContain("Factories.Icon(__n.Badge", src);
+        var slot = SlotOptions(src, "Badge");
+        Assert.Contains("GetChild = static e => e.Badge,", slot);
+        Assert.Contains("Read = static c => c.Badge,", slot);
+        Assert.Contains("Write = static (c, v) => c.Badge = (global::Microsoft.UI.Xaml.FrameworkElement)v!,", slot);
+        // No DependencyProperty, no text, and not an icon slot (HeaderIcon is one, inferred).
+        Assert.DoesNotContain("GetProperty", slot);
+        Assert.DoesNotContain("GetText", slot);
+        Assert.DoesNotContain("GetIcon", slot);
+        // Ownership, snapshots and teardown live in the runtime, not in generated code.
+        Assert.DoesNotContain(".ImperativeBridged(", src);
+        Assert.DoesNotContain("__BadgeSlot", src);
+        Assert.DoesNotContain("__owned", src);
 
         // The slot's control property is NOT also surfaced as a value prop.
         Assert.DoesNotContain("c.Badge = v", src);
@@ -1925,25 +1954,18 @@ public partial record SlotControlElement;
 ");
         var src = WrapperFor(result, "SlotControlElement");
 
-        const string icon = "global::Microsoft.UI.Reactor.Factories.Icon";
         Assert.Contains("public global::Microsoft.UI.Reactor.Core.IconData? HeaderIcon { get; init; }", src);
         Assert.Contains("global::Microsoft.UI.Reactor.Core.IconData? headerIcon = null", src);
         Assert.Contains("HeaderIcon = headerIcon", src);
         Assert.DoesNotContain("Element? HeaderIcon", src);
         Assert.DoesNotContain("Element? headerIcon", src);
 
-        Assert.Contains($"var __child = ctx.MountChild({icon}(e.HeaderIcon));", src);
-        Assert.Contains("c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__child!;", src);
-        Assert.Contains($"var __next = ctx.ReconcileChild(__owned is null || __o.HeaderIcon is null ? null : {icon}(__o.HeaderIcon), {icon}(__n.HeaderIcon), __owned);", src);
-        Assert.Contains($"ctx.ReconcileChild(__o.HeaderIcon is null ? null : {icon}(__o.HeaderIcon), null, __owned);", src);
-        // Equal data keeps the mounted icon (putting it back if replaced) and skips the reconcile.
-        Assert.Contains("if (__owned is not null && global::System.Object.Equals(__o.HeaderIcon, __n.HeaderIcon))", src);
-        Assert.Contains("if (!ReferenceEquals(c.HeaderIcon, __owned)) c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__owned!;", src);
-        Assert.True(src.IndexOf("global::System.Object.Equals(__o.HeaderIcon", StringComparison.Ordinal)
-            < src.IndexOf("var __next = ctx.ReconcileChild(", StringComparison.Ordinal));
-        // Ownership and release rules are the element slot's.
-        Assert.Contains("ctx.Reconciler.UnmountChild(__owned);", src);
-        Assert.Contains("if (ReferenceEquals(c.HeaderIcon, __owned)) c.HeaderIcon = null!;", src);
+        // Mounted and reconciled as Factories.Icon(data) by the runtime, which keeps the mounted
+        // icon while the data is equal.
+        var slot = SlotOptions(src, "HeaderIcon");
+        Assert.Contains("GetChild = static e => e.HeaderIcon is { } __icon ? global::Microsoft.UI.Reactor.Factories.Icon(__icon) : null,", slot);
+        Assert.Contains("GetIcon = static e => e.HeaderIcon,", slot);
+        Assert.Contains("Write = static (c, v) => c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)v!,", slot);
         Assert.DoesNotContain("c.HeaderIcon = v", src);
 
         Assert.Empty(result.Diagnostics);
@@ -1962,8 +1984,10 @@ public partial record SlotControlElement;
         var src = WrapperFor(result, "SlotControlElement");
 
         Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? GlyphIcon { get; init; }", src);
-        Assert.Contains("var __child = ctx.MountChild(e.GlyphIcon);", src);
-        Assert.Contains("c.GlyphIcon = (global::Microsoft.UI.Xaml.Controls.FontIcon)__child!;", src);
+        var slot = SlotOptions(src, "GlyphIcon");
+        Assert.Contains("GetChild = static e => e.GlyphIcon,", slot);
+        Assert.Contains("Write = static (c, v) => c.GlyphIcon = (global::Microsoft.UI.Xaml.Controls.FontIcon)v!,", slot);
+        Assert.DoesNotContain("GetIcon", slot);
         Assert.DoesNotContain("Factories.Icon(e.GlyphIcon", src);
         Assert.DoesNotContain("Factories.Icon(__n.GlyphIcon", src);
         Assert.Empty(result.Diagnostics);
@@ -1987,7 +2011,7 @@ public partial record SlotControlElement
 
         Assert.Contains("global::Microsoft.UI.Reactor.Core.FontIconData? headerIcon = null", src);
         Assert.Contains("HeaderIcon = headerIcon", src);
-        Assert.Contains("var __child = ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(e.HeaderIcon));", src);
+        Assert.Contains("GetIcon = static e => e.HeaderIcon,", SlotOptions(src, "HeaderIcon"));
         Assert.Empty(result.Diagnostics);
     }
 
@@ -2010,8 +2034,9 @@ public partial record SlotControlElement
         Assert.DoesNotContain("HeaderIcon { get; init; }", src);
         Assert.Contains("global::Microsoft.UI.Reactor.Core.Element? headerIcon = null", src);
         Assert.Contains("HeaderIcon = headerIcon", src);
-        Assert.Contains("var __child = ctx.MountChild(e.HeaderIcon);", src);
-        Assert.Contains("var __next = ctx.ReconcileChild(__owned is null ? null : __o.HeaderIcon, __n.HeaderIcon, __owned);", src);
+        var slot = SlotOptions(src, "HeaderIcon");
+        Assert.Contains("GetChild = static e => e.HeaderIcon,", slot);
+        Assert.DoesNotContain("GetIcon", slot);
         Assert.DoesNotContain("Factories.Icon", src);
 
         Assert.Empty(result.Diagnostics);
@@ -2034,7 +2059,7 @@ public partial record SlotControlElement
         var src = WrapperFor(result, "SlotControlElement");
 
         Assert.DoesNotContain("headerIcon", src);
-        Assert.Contains("var __child = ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(e.HeaderIcon));", src);
+        Assert.Contains("GetIcon = static e => e.HeaderIcon,", SlotOptions(src, "HeaderIcon"));
         Assert.Empty(result.Diagnostics);
     }
 
@@ -2054,9 +2079,9 @@ public partial record SlotControlElement(Microsoft.UI.Reactor.Core.IconData? Ico
 ");
         var src = DescriptorFor(result, "SlotControlElement");
 
-        Assert.Contains("var __child = ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(e.Icon));", src);
-        Assert.Contains("c.Badge = (global::Microsoft.UI.Xaml.FrameworkElement)__child!;", src);
-        Assert.Contains("global::System.Object.Equals(__o.Icon, __n.Icon)", src);
+        var slot = SlotOptions(src, "Badge");
+        Assert.Contains("GetIcon = static e => e.Icon,", slot);
+        Assert.Contains("Write = static (c, v) => c.Badge = (global::Microsoft.UI.Xaml.FrameworkElement)v!,", slot);
 
         Assert.Empty(result.Diagnostics);
     }
@@ -2064,8 +2089,7 @@ public partial record SlotControlElement(Microsoft.UI.Reactor.Core.IconData? Ico
     [Fact]
     public void WrapElementSlot_ObjectTypedSlot_Emits_NoCast()
     {
-        // An object-typed control property (Banner) takes the mounted UIElement
-        // directly — no down-cast.
+        // An object-typed control property (Banner) takes the value directly — no down-cast.
         var result = Run(Stubs + SlotStubs + @"
 [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
 [Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""Banner"")]
@@ -2073,22 +2097,22 @@ public partial record SlotControlElement;
 ");
         var src = WrapperFor(result, "SlotControlElement");
 
-        Assert.Contains("c.Banner = __child!;", src);
-        Assert.Contains("if (!ReferenceEquals(c.Banner, __next)) c.Banner = __next!;", src);
+        var slot = SlotOptions(src, "Banner");
+        Assert.Contains("Write = static (c, v) => c.Banner = v!,", slot);
+        Assert.Contains("Read = static c => c.Banner,", slot);
         // No value-prop write and no object? value prop leaked for the slot.
-        Assert.DoesNotContain("c.Banner = v", src);
+        Assert.DoesNotMatch(@"c\.Banner = v[,)]", src); // a value-prop write; the slot writes "v!"
+        Assert.DoesNotContain("public object? Banner", src);
 
         Assert.Empty(result.Diagnostics);
     }
 
     [Fact]
-    public void WrapElementSlot_DpBackedSlot_Releases_Through_The_Snapshot_On_Every_Branch()
+    public void WrapElementSlot_DpBackedSlot_Hands_The_DependencyProperty_To_The_Runtime()
     {
-        // A slot whose control property has a DependencyProperty snapshots the control's local
-        // value before its first write and releases through that snapshot, never a null write:
-        // when the element goes away, when an empty element is unset, when the text is unset,
-        // and on unmount. Release restores the snapshot, or clears the property when there was
-        // none, so a constructor default and a style value both come back.
+        // A slot whose control property has a DependencyProperty hands it to the runtime, which
+        // snapshots the control's local value before its first write and gives it back on
+        // release (a constructor default, a style value). None of that is generated any more.
         var result = Run(Stubs + SlotStubs + @"
 namespace Microsoft.UI.Xaml { public class DependencyProperty { } }
 namespace App
@@ -2105,81 +2129,23 @@ public partial record DpSlotControlElement;
 ");
         var src = WrapperFor(result, "DpSlotControlElement");
 
-        const string read = "c.GetValue(global::App.DpSlotControl.BannerProperty)";
-        const string dp = "global::App.DpSlotControl.BannerProperty";
-        const string unset = "global::Microsoft.UI.Xaml.DependencyProperty.UnsetValue";
-
-        // The snapshot and the holding flag live in the slot's own attached properties.
-        Assert.Contains("\"ReactorDefaultBannerContent\", typeof(object), typeof(__BannerContentSlot)", src);
-        Assert.Contains("\"ReactorHoldsBannerContent\", typeof(bool), typeof(__BannerContentSlot)", src);
-
-        // Take: the first write snapshots the local value, a binding as its Binding (read through
-        // GetBindingExpression, which NativeAOT projects reliably).
-        Assert.Contains("internal static void Take(global::App.DpSlotControl c)", src);
-        Assert.Contains("if ((bool)c.GetValue(Holds)) return;", src);
-        Assert.Contains($"var __local = c.ReadLocalValue({dp});", src);
-        Assert.Contains($"if (__local != {unset}) c.SetValue(Default, __local is null ? null : (object?)c.GetBindingExpression({dp})?.ParentBinding ?? __local);", src);
-
-        // Release: drops the snapshot, and only while the value is the slot's own writes it back,
-        // or clears the property when there was none or the remembered element is parented elsewhere.
-        Assert.Contains("internal static void Release(global::App.DpSlotControl c, bool mine)", src);
-        // A slot that never wrote the property leaves it alone.
-        Assert.Contains("if (!(bool)c.GetValue(Holds)) return;", src);
-        Assert.True(src.IndexOf("if (!(bool)c.GetValue(Holds)) return;", StringComparison.Ordinal)
-            < src.IndexOf("var __default = c.ReadLocalValue(Default);", StringComparison.Ordinal));
-        Assert.Contains("c.ClearValue(Holds);", src);
-        Assert.Contains("if (!mine) return;", src);
-        Assert.Contains($"if (__default == {unset}", src);
-        Assert.Contains("|| __default is global::Microsoft.UI.Xaml.UIElement __u && global::Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(__u) is not null)", src);
-        Assert.Contains($"else if (__default is global::Microsoft.UI.Xaml.Data.BindingBase __binding) c.SetBinding({dp}, __binding);", src);
-        Assert.Contains($"else c.SetValue({dp}, __default);", src);
-        Assert.True(src.IndexOf("if (!mine) return;", StringComparison.Ordinal)
-            < src.IndexOf($"else c.SetValue({dp}, __default);", StringComparison.Ordinal));
-        // The property itself is cleared only inside Release.
-        var clearDp = $"c.ClearValue({dp})";
-        Assert.Contains(clearDp, src);
-        Assert.Equal(src.IndexOf(clearDp, StringComparison.Ordinal), src.LastIndexOf(clearDp, StringComparison.Ordinal));
-
-        // Mount drops any snapshot an earlier lifetime left, then every write snapshots first.
-        Assert.Contains(
-            "c.ClearValue(__BannerContentSlot.Owned);\n                __BannerContentSlot.Release(c, false);\n                if (e.BannerContent is not null)\n                {\n                    __BannerContentSlot.Take(c);\n                    var __child = ctx.MountChild(e.BannerContent);",
-            src.Replace("\r\n", "\n"));
-        Assert.Contains("else if (e.BannerText is not null) { __BannerContentSlot.Take(c); c.Banner = e.BannerText; }", src);
-        // A text write over a value another writer put where the slot's previous value was
-        // drops the old snapshot first: after text, after an element, and after Empty().
-        Assert.Contains($"if (__n.BannerText is not null) {{ if (__o.BannerText is not null && !(c.ReadLocalValue({dp}) is string __prevText && __prevText == __o.BannerText)) __BannerContentSlot.Release(c, false); __BannerContentSlot.Take(c); c.Banner = __n.BannerText; }}", src);
-        Assert.Contains($"if (__n.BannerText is not null) {{ if (!ReferenceEquals(c.ReadLocalValue({dp}), __owned)) __BannerContentSlot.Release(c, false); __BannerContentSlot.Take(c); c.Banner = __n.BannerText; }}", src);
-        Assert.Contains($"if (__n.BannerText is not null) {{ if (c.ReadLocalValue({dp}) is not null) __BannerContentSlot.Release(c, false); __BannerContentSlot.Take(c); c.Banner = __n.BannerText; }}", src);
-        // Rewriting over another writer's value first forgets the old snapshot, so Take remembers that value.
-        Assert.Contains($"if (__o.BannerContent is not null ? !ReferenceEquals(c.ReadLocalValue({dp}), __owned) : __o.BannerText is not null && !(c.ReadLocalValue({dp}) is string __prevText && __prevText == __o.BannerText)) __BannerContentSlot.Release(c, false);", src);
-        // The displacement check also runs when Empty() writes nothing (a foreign null), and
-        // otherwise only before a write.
-        Assert.Contains($"if (__next is null || !ReferenceEquals({read}, __next))", src);
-        Assert.Contains(
-            "__BannerContentSlot.Release(c, false);\n                        if (!ReferenceEquals(c.GetValue(global::App.DpSlotControl.BannerProperty), __next)) { __BannerContentSlot.Take(c); c.Banner = __next!; }",
-            src.Replace("\r\n", "\n"));
-
-        // Every release goes through the snapshot, and ownership of a null or a string is judged
-        // by the local value, so a value another writer cleared is not taken for the slot's own.
-        const string release = "__BannerContentSlot.Release(c, ";
-        const string local = $"c.ReadLocalValue({dp})";
-        Assert.Contains($"else {release}ReferenceEquals({read}, __owned));", src);                                  // element removed
-        Assert.Contains($"else {release}{local} is null);", src);                                                    // empty element unset, no text
-        Assert.Contains($"else {release}{local} is string __oldText && __oldText == __o.BannerText);", src);           // text unset
-        Assert.Contains($"                    {release}ReferenceEquals({read}, __owned));", src);                   // unmount
-        Assert.Contains($"if (__e.BannerContent is not null) {{ {release}{local} is null); }}", src);                 // unmount, empty element
-        Assert.Contains($"else if (__e.BannerText is not null) {release}{local} is string __unmountText && __unmountText == __e.BannerText);", src); // unmount, text
-        // A DP-backed property is read through GetValue, never the typed getter, so a style value
-        // of another type can't throw; writes still use the setter.
-        Assert.DoesNotContain("ReferenceEquals(c.Banner,", src);
-        Assert.DoesNotContain("c.Banner is", src);
-        Assert.DoesNotContain("c.Banner = null!", src);
+        var slot = SlotOptions(src, "Banner");
+        Assert.Contains("GetChild = static e => e.BannerContent,", slot);
+        Assert.Contains("GetText = static e => e.BannerText,", slot);
+        Assert.Contains("GetProperty = static () => global::App.DpSlotControl.BannerProperty,", slot);
+        // An object-typed getter can't throw on a style value of another type, and is the cheaper read.
+        Assert.Contains("Read = static c => c.Banner,", slot);
+        Assert.Contains("Write = static (c, v) => c.Banner = v!,", slot);
+        Assert.DoesNotContain("ReactorDefault", src);
+        Assert.DoesNotContain("ReactorHolds", src);
+        Assert.DoesNotContain("ReadLocalValue", src);
+        Assert.DoesNotContain("ClearValue", src);
 
         Assert.Empty(result.Diagnostics);
     }
 
     [Fact]
-    public void WrapElementSlot_DpBackedSlot_Without_Text_Releases_Through_The_Snapshot()
+    public void WrapElementSlot_DpBackedSlot_Without_Text_Reads_Through_The_DependencyProperty()
     {
         var result = Run(Stubs + SlotStubs + @"
 namespace Microsoft.UI.Xaml { public class DependencyProperty { } }
@@ -2197,19 +2163,13 @@ public partial record DpSlotControlElement;
 ");
         var src = WrapperFor(result, "DpSlotControlElement");
 
-        Assert.Contains("__HeaderIconSlot.Take(c);", src);
-        const string local = "c.ReadLocalValue(global::App.DpSlotControl.HeaderIconProperty)";
-        const string read = "c.GetValue(global::App.DpSlotControl.HeaderIconProperty)";
-        // HeaderIcon is an icon slot: putting the kept icon back over a foreign value also retakes the snapshot.
-        Assert.Contains($"if (!ReferenceEquals({read}, __owned)) {{ if (!ReferenceEquals({local}, __owned)) __HeaderIconSlot.Release(c, false); __HeaderIconSlot.Take(c); c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__owned!; }}", src);
-        Assert.Contains($"if (__o.HeaderIcon is not null && !ReferenceEquals({local}, __owned)) __HeaderIconSlot.Release(c, false);", src);
-        Assert.Contains("c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__next!;", src);
-        Assert.Contains($"__HeaderIconSlot.Release(c, ReferenceEquals({read}, __owned));", src);
-        // Reads go through GetValue: a style value of another type would throw in the typed getter.
-        Assert.DoesNotContain("ReferenceEquals(c.HeaderIcon,", src);
-        Assert.Contains($"__HeaderIconSlot.Release(c, __o.HeaderIcon is not null && {local} is null);", src);
-        Assert.Contains($"if (__e.HeaderIcon is not null) __HeaderIconSlot.Release(c, {local} is null);", src);
-        Assert.DoesNotContain("c.HeaderIcon = null!", src);
+        var slot = SlotOptions(src, "HeaderIcon");
+        Assert.Contains("GetIcon = static e => e.HeaderIcon,", slot);
+        Assert.Contains("GetProperty = static () => global::App.DpSlotControl.HeaderIconProperty,", slot);
+        // Reads go through the DependencyProperty: a style value of another type would throw in
+        // the IconElement-typed getter.
+        Assert.DoesNotContain("Read =", slot);
+        Assert.Contains("Write = static (c, v) => c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)v!,", slot);
 
         Assert.Empty(result.Diagnostics);
     }
@@ -2227,9 +2187,9 @@ public partial record SlotControlElement;
         var src = WrapperFor(result, "SlotControlElement");
 
         Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? Marker { get; init; }", src);
-        Assert.Contains("var __child = ctx.MountChild(e.Marker);", src);
-        Assert.Contains("c.Badge = (global::Microsoft.UI.Xaml.FrameworkElement)__child!;", src);
-        Assert.Contains("var __next = ctx.ReconcileChild(__owned is null ? null : __o.Marker, __n.Marker, __owned);", src);
+        var slot = SlotOptions(src, "Badge");
+        Assert.Contains("GetChild = static e => e.Marker,", slot);
+        Assert.Contains("Write = static (c, v) => c.Badge = (global::Microsoft.UI.Xaml.FrameworkElement)v!,", slot);
         // The explicit slot claims Badge, so no inferred Badge slot writes it too.
         Assert.DoesNotContain("Element? Badge {", src);
 
@@ -2240,7 +2200,7 @@ public partial record SlotControlElement;
     public void WrapElementSlot_DescriptorOnly_Emits_Bridge_Without_InitProp_Or_Factory()
     {
         // Descriptor-only mode: the author-written record declares the Element?
-        // slot prop itself, so the generator emits ONLY the ImperativeBridged chain
+        // slot prop itself, so the generator emits ONLY the ElementSlot chain
         // entry — no init prop, no factory.
         var result = Run(Stubs + SlotStubs + @"
 namespace Microsoft.UI.Reactor.Core { public abstract record Element; }
@@ -2255,8 +2215,7 @@ public partial record SlotControlElement;
 ");
         var src = DescriptorFor(result, "SlotControlElement");
 
-        Assert.Contains(".ImperativeBridged(", src);
-        Assert.Contains("var __next = ctx.ReconcileChild(__owned is null ? null : __o.HeaderIcon, __n.HeaderIcon, __owned);", src);
+        Assert.Contains("GetChild = static e => e.HeaderIcon,", SlotOptions(src, "HeaderIcon"));
         // Descriptor-only: no init-prop declarations, no factory.
         Assert.DoesNotContain("{ get; init; }", src);
         Assert.DoesNotContain("public static SlotControlElement SlotControl(", src);
@@ -2420,10 +2379,7 @@ public partial record CardElement;
         // The icon mounts through the slot as an Icon(...) element when the slot is unset.
         Assert.Contains("private static global::Microsoft.UI.Reactor.Core.IconData? __HeaderIconOrCommand(CardElement e) =>", src);
         Assert.Contains("e.HeaderIcon ?? e.Command?.Icon;", src);
-        Assert.Contains("if (__HeaderIconOrCommand(e) is not null)", src);
-        Assert.Contains("var __child = ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(__HeaderIconOrCommand(e)!));", src);
-        Assert.Contains("var __next = ctx.ReconcileChild(__owned is null || __HeaderIconOrCommand(__o) is null ? null : global::Microsoft.UI.Reactor.Factories.Icon(__HeaderIconOrCommand(__o)!), global::Microsoft.UI.Reactor.Factories.Icon(__HeaderIconOrCommand(__n)!), __owned);", src);
-        Assert.Contains("if (__HeaderIconOrCommand(__e) is not null && c.HeaderIcon is null)", src);
+        Assert.Contains("GetIcon = static e => __HeaderIconOrCommand(e),", SlotOptions(src, "HeaderIcon"));
 
         // The description is shown on the card, so it isn't also a tooltip.
         Assert.Contains("static e => e.Command, applyDescription: false);", src);
@@ -2446,11 +2402,11 @@ public partial record CardElement;
         // Label and description are written as the native string of each text-or-element slot.
         Assert.Contains("private static string? __HeaderContentTextOrCommand(CardElement e) => e.Header ?? e.Command?.Label;", src);
         Assert.Contains("private static string? __DescriptionContentTextOrCommand(CardElement e) => e.Description ?? e.Command?.Description;", src);
-        Assert.Contains("c.Header = __HeaderContentTextOrCommand(e)!;", src);
-        Assert.Contains("c.Description = __DescriptionContentTextOrCommand(e)!;", src);
+        Assert.Contains("GetText = static e => __HeaderContentTextOrCommand(e),", SlotOptions(src, "Header"));
+        Assert.Contains("GetText = static e => __DescriptionContentTextOrCommand(e),", SlotOptions(src, "Description"));
         // The icon fills the inferred icon slot.
         Assert.Contains("e.HeaderIcon ?? e.Command?.Icon;", src);
-        Assert.Contains("ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(__HeaderIconOrCommand(e)!));", src);
+        Assert.Contains("GetIcon = static e => __HeaderIconOrCommand(e),", SlotOptions(src, "HeaderIcon"));
         // The description shows on the card, so it isn't also a tooltip.
         Assert.Contains("static e => e.Command, applyDescription: false);", src);
         Assert.DoesNotContain("__HeaderOrCommand", src);
@@ -2470,8 +2426,9 @@ public partial record CardElement;
         var src = WrapperFor(result, "CardElement");
 
         Assert.Contains("private static string? __HeaderContentTextOrCommand(CardElement e) => e.Header ?? e.Command?.Label;", src);
-        Assert.Contains("else if (__HeaderContentTextOrCommand(e) is not null) { __HeaderContentSlot.Take(c); c.Header = __HeaderContentTextOrCommand(e)!; }", src);
-        Assert.Contains("if (__HeaderContentTextOrCommand(__o) == __HeaderContentTextOrCommand(__n)) return;", src);
+        var slot = SlotOptions(src, "Header");
+        Assert.Contains("GetText = static e => __HeaderContentTextOrCommand(e),", slot);
+        Assert.Contains("GetChild = static e => e.HeaderContent,", slot);
         // The element side is untouched: no TextBlock fallback.
         Assert.DoesNotContain("__HeaderContentOrCommand", src);
         Assert.DoesNotContain("Factories.TextBlock", src);
@@ -2609,22 +2566,14 @@ public partial record SlotControlElement;
         Assert.Contains("public string? BannerText { get; init; }", src);
         Assert.Contains("string? bannerText = null", src);
         Assert.Contains("BannerText = bannerText", src);
-        Assert.Contains("var __child = ctx.MountChild(e.BannerContent);", src);
-        Assert.Contains("else if (e.BannerText is not null) c.Banner = e.BannerText;", src);
-        // Text-only updates write only on change, and unset text is cleared only while the
-        // property still holds the slot's own string.
-        Assert.Contains("if (__o.BannerContent is null && __n.BannerContent is null)", src);
-        Assert.Contains("if (__o.BannerText == __n.BannerText) return;", src);
-        Assert.Contains("else if (c.Banner is string __oldText && __oldText == __o.BannerText) c.Banner = null!;", src);
-        // An empty element wrote null without mounting a child; unsetting it releases that null.
-        Assert.Contains("if (__o.BannerContent is not null && c.Banner is null) c.Banner = null!;", src);
-        Assert.Contains("if (__n.BannerText is not null) c.Banner = __n.BannerText;", src);
-        // After an element the old text was never written, so a string already there is foreign.
-        Assert.DoesNotContain("__text == __o.BannerText", src);
-        // A remount starts without an earlier lifetime's owned child.
-        Assert.Contains("c.ClearValue(__BannerContentSlot.Owned);\n                if (e.BannerContent is not null)", src.Replace("\r\n", "\n"));
+        // The runtime writes the text while no element is declared, and releases only its own string.
+        var slot = SlotOptions(src, "Banner");
+        Assert.Contains("GetChild = static e => e.BannerContent,", slot);
+        Assert.Contains("GetText = static e => e.BannerText,", slot);
+        Assert.Contains("Read = static c => c.Banner,", slot);
+        Assert.Contains("Write = static (c, v) => c.Banner = v!,", slot);
         // Neither the text nor the slot target surfaces as a value prop.
-        Assert.DoesNotContain("c.Banner = v", src);
+        Assert.DoesNotMatch(@"c\.Banner = v[,)]", src); // a value-prop write; the slot writes "v!"
         Assert.DoesNotContain("public object? Banner", src);
 
         Assert.Empty(result.Diagnostics);
@@ -2645,7 +2594,7 @@ public partial record SlotControlElement(string? Banner) : Microsoft.UI.Reactor.
 ");
         var src = DescriptorFor(result, "SlotControlElement");
 
-        Assert.Contains("else if (e.Banner is not null) c.Banner = e.Banner;", src);
+        Assert.Contains("GetText = static e => e.Banner,", SlotOptions(src, "Banner"));
         Assert.DoesNotContain("{ get; init; }", src);
         // The record's string Banner is the slot's text, not an auto-mapped value prop.
         Assert.DoesNotContain("OneWayConditional<string>(static e => e.Banner", src);
@@ -2667,10 +2616,11 @@ public partial record SlotControlElement;
 
         Assert.Contains("public global::Microsoft.UI.Reactor.Core.IconData? HeaderIcon { get; init; }", src);
         Assert.Contains("global::Microsoft.UI.Reactor.Core.IconData? headerIcon = null", src);
-        Assert.Contains("var __child = ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(e.HeaderIcon));", src);
+        Assert.Contains("GetIcon = static e => e.HeaderIcon,", SlotOptions(src, "HeaderIcon"));
         Assert.Contains($"public {Element}? GlyphIcon {{ get; init; }}", src);
-        Assert.Contains("var __child = ctx.MountChild(e.GlyphIcon);", src);
-        Assert.Contains("c.GlyphIcon = (global::Microsoft.UI.Xaml.Controls.FontIcon)__child!;", src);
+        var glyph = SlotOptions(src, "GlyphIcon");
+        Assert.Contains("GetChild = static e => e.GlyphIcon,", glyph);
+        Assert.Contains("Write = static (c, v) => c.GlyphIcon = (global::Microsoft.UI.Xaml.Controls.FontIcon)v!,", glyph);
         Assert.Contains($"public {Element}? Badge {{ get; init; }}", src);
         // A narrow element slot says which control its element must render.
         Assert.Contains("The element must render a <see cref=\"global::Microsoft.UI.Xaml.Controls.FontIcon\"/>.", src);
@@ -2742,24 +2692,26 @@ public partial record SettingsCardElement;
         Assert.Contains($"public {Element}? HeaderContent {{ get; init; }}", src);
         Assert.Contains("public string? Description { get; init; }", src);
         Assert.Contains($"public {Element}? DescriptionContent {{ get; init; }}", src);
-        Assert.Contains("var __child = ctx.MountChild(e.HeaderContent);", src);
-        // Inferred DP-backed slots snapshot before writing and restore on release (#1807).
-        Assert.Contains("else if (e.Header is not null) { __HeaderContentSlot.Take(c); c.Header = e.Header; }", src);
-        Assert.Contains("else if (e.Description is not null) { __DescriptionContentSlot.Take(c); c.Description = e.Description; }", src);
-        Assert.Contains("internal static void Release(global::CommunityToolkit.WinUI.Controls.SettingsCard c, bool mine)", src);
-        Assert.Contains("__ActionIconSlot.Take(c);", src);
-        Assert.Contains("__ActionIconSlot.Release(c, ", src);
-        Assert.Contains("c.ClearValue(global::CommunityToolkit.WinUI.Controls.SettingsCard.HeaderProperty)", src);
+        var header = SlotOptions(src, "Header");
+        Assert.Contains("GetChild = static e => e.HeaderContent,", header);
+        Assert.Contains("GetText = static e => e.Header,", header);
+        // Inferred DP-backed slots give back the value they wrote over (#1807): the runtime does
+        // it through the DependencyProperty each slot passes.
+        Assert.Contains("GetProperty = static () => global::CommunityToolkit.WinUI.Controls.SettingsCard.HeaderProperty,", header);
+        Assert.Contains("GetText = static e => e.Description,", SlotOptions(src, "Description"));
 
         // The IconElement properties are icon slots: IconData mounted through Icon(data) (#1800).
         const string IconData = "global::Microsoft.UI.Reactor.Core.IconData";
         Assert.Contains($"public {IconData}? HeaderIcon {{ get; init; }}", src);
         Assert.Contains($"public {IconData}? ActionIcon {{ get; init; }}", src);
         Assert.DoesNotContain("Element? HeaderIcon", src);
-        Assert.Contains("var __child = ctx.MountChild(global::Microsoft.UI.Reactor.Factories.Icon(e.HeaderIcon));", src);
-        Assert.Contains("c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__child!;", src);
-        Assert.Contains("c.ActionIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)__child!;", src);
-        Assert.Contains("c.ClearValue(global::CommunityToolkit.WinUI.Controls.SettingsCard.ActionIconProperty)", src);
+        var headerIcon = SlotOptions(src, "HeaderIcon");
+        Assert.Contains("GetIcon = static e => e.HeaderIcon,", headerIcon);
+        Assert.Contains("Write = static (c, v) => c.HeaderIcon = (global::Microsoft.UI.Xaml.Controls.IconElement)v!,", headerIcon);
+        var actionIcon = SlotOptions(src, "ActionIcon");
+        Assert.Contains("GetIcon = static e => e.ActionIcon,", actionIcon);
+        Assert.Contains("GetProperty = static () => global::CommunityToolkit.WinUI.Controls.SettingsCard.ActionIconProperty,", actionIcon);
+        Assert.DoesNotContain("Read =", actionIcon);
 
         // Factory parameters for every slot, and the content child is still the content slot.
         // The text keeps the old value prop's position; the new element parameters come after
@@ -2782,8 +2734,8 @@ public partial record SettingsCardElement;
         // None of them is also an object? value prop.
         Assert.DoesNotContain("object? Header", src);
         Assert.DoesNotContain("Optional<object> Header", src);
-        Assert.DoesNotContain("c.Header = v", src);
-        Assert.DoesNotContain("c.Description = v", src);
+        Assert.DoesNotMatch(@"c\.Header = v[,)]", src); // a value-prop write; the slot writes "v!"
+        Assert.DoesNotMatch(@"c\.Description = v[,)]", src); // a value-prop write; the slot writes "v!"
         Assert.DoesNotContain("CommandParameter", src);
 
         Assert.Empty(result.Diagnostics);
@@ -2838,7 +2790,7 @@ public partial record ShelfElement;
         Assert.DoesNotContain("PaneContentContent", src);
         // A UIElement property is an element slot.
         Assert.Contains($"public {Element}? Pane {{ get; init; }}", src);
-        Assert.Contains("c.Pane = __child!;", src);
+        Assert.Contains("GetChild = static e => e.Pane,", SlotOptions(src, "Pane"));
         // UIElement properties that reference another control are not children to mount.
         Assert.DoesNotContain("TargetControl", src);
         Assert.DoesNotContain("SemanticZoomOwner", src);
@@ -2870,7 +2822,7 @@ public partial record SlotControlElement;
 ");
         var src = WrapperFor(result, "SlotControlElement");
 
-        Assert.Contains("else if (e.HeaderText is not null) c.Banner = e.HeaderText;", src);
+        Assert.Contains("GetText = static e => e.HeaderText,", SlotOptions(src, "Banner"));
         Assert.DoesNotContain("c.HeaderText =", src);
         Assert.Single(global::System.Text.RegularExpressions.Regex.Matches(src, @"public string\? HeaderText \{ get; init; \}"));
 
@@ -2947,7 +2899,7 @@ public partial record AliasedShelfElement;
         foreach (var src in new[] { "ExcludedShelfElement", "DeclaredShelfElement" }.Select(name => WrapperFor(result, name)))
         {
             Assert.DoesNotContain("Element? Pane {", src);
-            Assert.DoesNotContain("c.Pane = __child", src);
+            Assert.DoesNotContain("Write = static (c, v) => c.Pane = ", src);
             Assert.Contains("HeaderContent", src);
         }
 
@@ -2978,11 +2930,12 @@ public partial record ExpanderishElement;
         const string Element = "global::Microsoft.UI.Reactor.Core.Element";
 
         Assert.Contains($"public {Element}? Content {{ get; init; }}", src);
-        Assert.Contains("var __child = ctx.MountChild(e.Content);", src);
-        Assert.Contains("c.ClearValue(global::App.Expanderish.ContentProperty)", src);
+        var slot = SlotOptions(src, "Content");
+        Assert.Contains("GetChild = static e => e.Content,", slot);
+        Assert.Contains("GetProperty = static () => global::App.Expanderish.ContentProperty,", slot);
         Assert.DoesNotContain("string? Content", src);
         Assert.DoesNotContain("ContentElement", src);
-        Assert.DoesNotContain("c.Content = v", src);
+        Assert.DoesNotMatch(@"c\.Content = v[,)]", src); // a value-prop write; the slot writes "v!"
         // Declared once, and its factory parameter keeps its place ahead of IsOpen and the items.
         Assert.Equal(1, src.Split($"{Element}? Content {{ get; init; }}").Length - 1);
         Assert.True(src.IndexOf($"{Element}? content = default", StringComparison.Ordinal)
@@ -2990,6 +2943,23 @@ public partial record ExpanderishElement;
         Assert.Contains("params object[] items", src);
 
         Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void WrapElementSlot_On_The_Content_Property_Keeps_A_Full_Wrappers_Content()
+    {
+        // Only a descriptor-only record hands its content property to the slot (the button
+        // family). A full wrapper keeps its generated Content member and factory parameter.
+        var result = Run(Stubs + SlotStubs + @"
+[Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(App.SlotControl))]
+[Microsoft.UI.Reactor.Wrappers.WrapElementSlot(""Body"", ControlProperty = ""Content"")]
+public partial record SlotControlElement;
+");
+        var src = WrapperFor(result, "SlotControlElement");
+
+        Assert.Contains("public global::Microsoft.UI.Reactor.Core.Element? Content { get; init; }", src);
+        Assert.Contains("GetChild: static e => e.Content,", src);
+        Assert.Contains("GetChild = static e => e.Body,", SlotOptions(src, "Content"));
     }
 
     [Fact]
@@ -3007,8 +2977,8 @@ public partial record SlotControlElement(string? Banner) : Microsoft.UI.Reactor.
 ");
         var src = DescriptorFor(result, "SlotControlElement");
 
-        Assert.Contains(".ImperativeBridged(", src);
-        Assert.DoesNotContain("GetChild", src);
+        Assert.Contains(".ElementSlot(", src);
+        Assert.DoesNotContain("GetChild: static", src);
 
         Assert.Empty(result.Diagnostics);
     }

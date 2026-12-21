@@ -456,6 +456,7 @@ UIA runtime ids are stable for a live element but are not meaningful off-thread 
 - **Localhost only.** The MCP HTTP listener binds to `127.0.0.1`. Same as `PreviewCaptureServer`.
 - **Devtools is opt-in.** `ReactorApp.Run(..., devtools: true)` is required, and it's wrapped in `#if DEBUG` in the scaffold. A Release build with `devtools: false` has no MCP server, no capture server, no extra HTTP listeners.
 - **No auth in v1.** Any process on the same machine can connect to the MCP port. Acceptable for a dev-loop tool; we revisit if devtools ever ship enabled in Release or across machines.
+  > **Superseded.** Both devtools HTTP servers now require a per-launch bearer token and check the `Host` and `Origin` headers. Anyone who obtains the token, from the lockfile in the user's `%TEMP%` or the app's stdout, can call the tools. See [threat model §6](../security/threat-model.md#6-trust-boundaries) and the [Security guide](../guide/security.md).
 - **`reactor.fire` authority.** The tool can reach any Reactor event handler. That's intentional for a devtools surface, and gated by the same opt-in flag. We document that enabling devtools in a production-like environment gives local processes full handler-invocation authority, and we refuse to turn it on by default in Release builds.
 - **No data-dump escape hatches.** No "serialize the entire `DataContext` tree" tool. Agents can ask for shapes and bindings; extracting a user's live data through the devtools surface should not be a one-call operation.
 

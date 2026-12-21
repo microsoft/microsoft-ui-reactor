@@ -2,16 +2,31 @@ namespace Microsoft.UI.Reactor.Core;
 
 /// <summary>
 /// Central service that invalidates stale <see cref="QueryCache"/> entries when the
-/// app window is reactivated or resumed, so consumers that opted in via
+/// app window is reactivated, so consumers that opted in via
 /// <c>ResourceOptions.RefetchOnWindowFocus = true</c> see fresh data after an
-/// Alt-Tab or resume. Disabled by default — see
-/// <see cref="ReactorFeatureFlags.FocusRevalidation"/>.
+/// Alt-Tab. Resources that don't opt in are never touched.
 /// </summary>
 /// <remarks>
 /// <para><b>Per-resource enrollment.</b> Hooks that opt in call <see cref="Enroll"/>
 /// with their cache key; the service tracks enrolled keys as a set and invalidates
 /// only those whose entry is past <c>StaleTime</c> at activation time. Non-enrolled
-/// keys are untouched.</para>
+/// keys are untouched. The service only sees entries in the <see cref="QueryCache"/>
+/// it was built with, so the default service covers resources on the default
+/// <see cref="AppContexts.QueryCache"/>. A subtree that provides its own cache also
+/// needs to provide a service built with that cache.</para>
+/// <para><b>Activation.</b> Every <see cref="Hosting.ReactorHost"/> calls
+/// <see cref="OnWindowActivated"/> on the default service
+/// (<see cref="AppContexts.FocusRevalidation"/>) when its window's activation
+/// changes. The service and its throttle are shared, so activating any host's window
+/// sweeps every enrolled resource. A <see cref="Hosting.ReactorHostControl"/> embedded
+/// in a XAML app doesn't own a window, so wire that window yourself:
+/// <c>window.Activated += (_, a) =&gt; AppContexts.FocusRevalidation.DefaultValue?.OnWindowActivated(a.WindowActivationState);</c></para>
+/// <para><b>Sweeping on your own schedule.</b> A host only ever sweeps the default
+/// service. To decide when enrolled resources refetch, provide your own service
+/// through <see cref="AppContexts.FocusRevalidation"/> at the root of every host
+/// whose resources should use it (each <see cref="ReactorWindow"/> and
+/// <see cref="Hosting.ReactorHostControl"/>), and call <see cref="RevalidateNow"/>
+/// when you want.</para>
 /// <para><b>Throttling.</b> A default 30-second window between activation-driven
 /// revalidation sweeps prevents Alt-Tab thrashing from refetching on every
 /// transient focus event. Adjustable via <see cref="ThrottleWindow"/>.</para>
@@ -101,6 +116,18 @@ public sealed class FocusRevalidationService
         }
         return invalidated;
     }
+
+    /// <summary>
+    /// Runs the sweep for a window activation change: <see cref="RevalidateNow"/> for any
+    /// activation, nothing for <c>Deactivated</c>, so leaving the window doesn't use up
+    /// the throttle window. <see cref="Hosting.ReactorHost"/> calls this from its
+    /// window's <c>Activated</c> event; call it from your own handler for a window
+    /// Reactor doesn't host. Returns the keys that were invalidated.
+    /// </summary>
+    public IReadOnlyList<string> OnWindowActivated(Microsoft.UI.Xaml.WindowActivationState state)
+        => state == Microsoft.UI.Xaml.WindowActivationState.Deactivated
+            ? Array.Empty<string>()
+            : RevalidateNow();
 
     /// <summary>
     /// Forces a revalidation sweep, bypassing the throttle window. Diagnostic /

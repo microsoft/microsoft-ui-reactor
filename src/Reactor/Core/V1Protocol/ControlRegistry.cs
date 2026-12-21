@@ -80,6 +80,21 @@ public static class ControlRegistry
     private static volatile bool s_hasDecoratorRegistrations;
 
     /// <summary>
+    /// True once any base-derived entry has been added to <see cref="s_baseEntries"/>.
+    /// Every base-derived registration sets it after its <c>TryAdd</c> returns, whether
+    /// or not it won, and <see cref="s_baseEntries"/> is never removed from, so a reader
+    /// that sees <c>true</c> also sees the entry.
+    ///
+    /// <para><see cref="TryResolve"/> checks this on every exact-type miss, which every
+    /// composition primitive (components, memo, error boundaries) hits on every mount and
+    /// update. <see cref="ConcurrentDictionary{TKey,TValue}.IsEmpty"/> takes every lock in
+    /// the dictionary when it is empty, which it stays until a base-derived control
+    /// (templated list, LazyStack, ItemsRepeater, ItemsView, or a third-party
+    /// <see cref="RegisterForDerivedTypes{TBase,TControl}"/>) is first used (#1922).</para>
+    /// </summary>
+    private static volatile bool s_hasBaseEntries;
+
+    /// <summary>
     /// Bumped whenever a registration invalidates <see cref="s_sourceTargetResolvers"/>.
     /// <see cref="TryGetSourceTarget"/> reads it before resolving and publishes only if it is
     /// unchanged, so a resolve that raced an invalidation is discarded rather than
@@ -281,7 +296,11 @@ public static class ControlRegistry
         Func<IV1HandlerEntry> adapterFactory = () =>
             new V1HandlerAdapter<TBase, TControl>(handlerFactory());
 
-        if (s_baseEntries.TryAdd(typeof(TBase), adapterFactory))
+        var added = s_baseEntries.TryAdd(typeof(TBase), adapterFactory);
+        // Set on a duplicate too: the winner's entry is already in, and this caller may
+        // dispatch before the winner gets to set it.
+        s_hasBaseEntries = true;
+        if (added)
         {
             // Invalidate any prior "no base match" cache entries so a
             // derived type that previously missed will pick this base up
@@ -305,7 +324,10 @@ public static class ControlRegistry
         Func<IV1HandlerEntry> adapterFactory = () =>
             new V1DecoratorHandlerAdapter<TBase>(handlerFactory());
 
-        if (s_baseEntries.TryAdd(typeof(TBase), adapterFactory))
+        var added = s_baseEntries.TryAdd(typeof(TBase), adapterFactory);
+        // Set on a duplicate too, as in RegisterForDerivedTypes.
+        s_hasBaseEntries = true;
+        if (added)
         {
             s_baseCache.Clear();
             s_sourceTargetResolvers.Clear();
@@ -340,7 +362,7 @@ public static class ControlRegistry
         if (s_entries.TryGetValue(elementType, out entry)) return true;
         // §3.4 base-derived fallback. Skip the walk fast-path when no
         // base-derived entries have ever been registered.
-        if (s_baseEntries.IsEmpty) { entry = null; return false; }
+        if (!s_hasBaseEntries) { entry = null; return false; }
         if (s_baseCache.TryGetValue(elementType, out var cached))
         {
             entry = cached;

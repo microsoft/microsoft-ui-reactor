@@ -45,6 +45,9 @@ internal static class CanvasChildrenStrategy
                 }
                 ApplyCanvasPosition(fe, ca);
             },
+            // Reads only the child's CanvasAttached; a size change re-anchors through the
+            // control's own SizeChanged subscription, not through this hook.
+            PerChildAttachedReadsAttachedOnly = true,
         };
 
     private static void ApplyCanvasPosition(FrameworkElement fe, CanvasAttached ca)

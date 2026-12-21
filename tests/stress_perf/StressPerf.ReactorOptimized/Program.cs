@@ -38,7 +38,13 @@ StockGridApp.CliOpts = cliOptions;
 // register only what it uses.
 ReactorApp.RegisterAllBuiltIns();
 
-ReactorApp.Run<StockGridApp>("StressPerf.ReactorOptimized", fullScreen: true);
+// Same 1600x900 DIP client area as the Rust port (StressPerf.Shared.PerfWindow).
+ReactorApp.Run<StockGridApp>("StressPerf.ReactorOptimized", configure: static host =>
+{
+    var appWindow = host.Window.AppWindow;
+    var (clientWidth, clientHeight) = PerfWindow.ClientSizePx(Microsoft.UI.Win32Interop.GetWindowFromWindowId(appWindow.Id));
+    appWindow.ResizeClient(new Windows.Graphics.SizeInt32(clientWidth, clientHeight));
+});
 
 // ---------------------------------------------------------------------------
 
@@ -203,7 +209,7 @@ class StockGridApp : Component
             },
             GreenBrush, RedBrush);
 
-        return VStack(
+        return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
             HStack(12,
                 Button(running ? "Stop" : "Start", () => setRunning(!running)),
                 TextBlock("Update %:").VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center),
@@ -211,10 +217,17 @@ class StockGridApp : Component
                 TextBlock(fps).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center).Width(100),
                 TextBlock(updateMs).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center).Width(120),
                 TextBlock(mem).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center).Width(120)
-            ).Padding(8),
-            ScrollView(
+            ).Padding(8).Grid(row: 0),
+            // A Grid(Auto, *) root with a ScrollViewer at WinUI's defaults (horizontal disabled,
+            // vertical visible), like the Rust port and StressPerf.Direct, so the cross-framework
+            // table compares equivalent trees (tests/stress_perf/SPEC.md, Grid Layout).
+            (ScrollViewer(
                 Grid(Cols, RowDefs, children)
-            )
+            ) with
+            {
+                HorizontalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Visible,
+            }).Grid(row: 1)
         );
     }
 }

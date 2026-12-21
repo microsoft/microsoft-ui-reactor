@@ -80,6 +80,13 @@
   <ItemGroup>
     <ProjectReference Include="..\PerfBench.Shared\PerfBench.Shared.csproj" />
     <ProjectReference Include="..\..\..\src\Reactor\Reactor.csproj" />
+    <!-- Issue #1801 — the slot benches (Benches/SlotBenches.cs) measure a generated
+         [WrapElementSlot] wrapper, so the bench runs the wrapper generator. The
+         abstractions are referenced directly because Reactor references them with
+         PrivateAssets="all". -->
+    <ProjectReference Include="..\..\..\src\Reactor.Wrappers.Generator\Reactor.Wrappers.Generator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\..\src\Reactor.Wrappers.Abstractions\Reactor.Wrappers.Abstractions.csproj" />
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />

@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Collections.Specialized;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.Internal;
 using Microsoft.UI.Reactor.Data;
 using Microsoft.UI.Reactor.Layout;
 using Microsoft.UI.Reactor.Localization;
@@ -90,8 +91,7 @@ public class PropertyGridComponent : Component<PropertyGridElement>
         {
             var query = searchText;
             descriptors = descriptors
-                .Where(d => (d.DisplayName ?? d.Name)
-                    .Contains(query, StringComparison.OrdinalIgnoreCase))
+                .Where(d => CultureTextComparison.Contains(d.DisplayName ?? d.Name, query))
                 .ToList();
         }
 

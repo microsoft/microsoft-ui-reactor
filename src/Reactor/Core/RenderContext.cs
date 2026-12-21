@@ -8,7 +8,7 @@ namespace Microsoft.UI.Reactor.Core;
 /// Passed to function components and provides access to hooks.
 /// Each component instance gets its own RenderContext which tracks hook call order.
 /// </summary>
-public sealed class RenderContext
+public sealed partial class RenderContext
 {
     private readonly List<HookState> _hooks = new(8);
     private int _hookIndex;
@@ -2870,8 +2870,7 @@ public sealed class RenderContext
     /// <summary>
     /// Writes a hook cell by index and, when the value changed, requests a
     /// re-render through the same callback the hook's own setter uses — so the
-    /// owning component (and its ancestors, via the SelfTriggered chain) re-render
-    /// exactly as if the app had called the setter.
+    /// owning component re-renders exactly as if the app had called the setter.
     /// </summary>
     internal bool TrySetHookValueForDiagnostics(int index, object? value)
     {

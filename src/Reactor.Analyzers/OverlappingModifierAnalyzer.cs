@@ -833,7 +833,7 @@ public sealed class OverlappingModifierAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>The node's tokens on one line: trivia between them becomes one space, and token text, string literals included, is kept as written.</summary>
-    private static string OneLine(SyntaxNode node)
+    internal static string OneLine(SyntaxNode node)
     {
         var result = new StringBuilder();
         SyntaxToken previous = default;

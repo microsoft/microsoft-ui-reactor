@@ -32,6 +32,14 @@ Token for fetching the next page. Null for the first page.
 public string? ContinuationToken  // get, init
 ```
 
+#### `Culture`
+
+Culture for text search, the string filters and string sorts, or null to let the source decide ([`ListDataSource<T>`](ListDataSource.md) then reads [`CultureInfo.CurrentCulture`](https://learn.microsoft.com/dotnet/api/system.globalization.cultureinfo.currentculture) for each page). Set it once when a query starts so all of its pages, including ones a cache refetches later, share one order and one set of matches. The DataGrid sets it to the current culture.
+
+```csharp
+public CultureInfo? Culture  // get, init
+```
+
 #### `Filters`
 
 Filter operations to apply (AND-ed together).

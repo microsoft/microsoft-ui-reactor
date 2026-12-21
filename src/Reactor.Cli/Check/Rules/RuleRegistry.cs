@@ -151,6 +151,9 @@ internal sealed class RuleRegistry
     [
         new ButtonOnClickFactoryMoveRule(),
         new ColorStringLiteralRule(),
+        new FitParentChartMarginRule(),
+        new FitParentMeasuredCaptureRule(),
+        new FitParentUnsizedStackRule(),
         new GridSizeFactoryParensRule(),
         new GridSizePxRenameRule(),
         new OverlappingModifierRule(),

@@ -5,9 +5,9 @@
 #   • Comment `/perf` on any open PR (must be an OWNER / MEMBER / COLLABORATOR).
 #   • Or run it manually: Actions ▸ "Perf comparison" ▸ Run workflow ▸ pr_number.
 #
-# It builds StressPerf.ReactorOptimized (the StocksGrid data-grid stress harness)
-# on the PR head and on `main`, runs them INTERLEAVED on the same runner, and
-# posts/updates one sticky comment with four metrics:
+# Every StressPerf workload is benchmarked in two builds: JIT (`dotnet build`, tiered
+# compilation) and NativeAOT (`dotnet publish`, like-for-like with the native Rust port).
+# The comment has one section per build, each with four headline metrics per table:
 #
 #   Renders/sec       higher is better
 #   Avg Reconcile ms  lower is better
@@ -15,14 +15,24 @@
 #   Avg Memory MB     lower is better
 #
 # Each metric shows main, PR, a signed Δ (with a 95% CI), and an improvement/
-# regression/within-noise status. Further tables follow: a low-mutation skip-floor
-# leg, an allocation comparison, a keyed-list leg (StressPerf.KeyedList — a ~500-row
-# stably keyed list whose reorder/insert/remove ticks drive the reconciler's keyed
-# LIS diff arm the positional StocksGrid cells never hit), the reconciler micro-suite,
-# and a cross-framework reference (vanilla WinUI3 (StressPerf.Direct) + the Rust
-# `windows-reactor` port, test_reactor_perf from microsoft/windows-rs — both measured
-# live on the same runner). See tests/stress_perf/ci/README.md for the authoritative
-# comment layout.
+# regression/within-noise status. Tables: the StocksGrid headline + allocation, a
+# low-mutation skip-floor leg, a keyed-list leg (StressPerf.KeyedList), a flex/Yoga leg,
+# a DataGrid leg, and (JIT only) the reconciler micro-suite and the row-memo bench. The
+# NativeAOT section adds the cross-framework reference: vanilla WinUI3 (StressPerf.Direct)
+# and the Rust `windows-reactor` port (test_reactor_perf from microsoft/windows-rs), both
+# measured live on that shard's runner, and a light-UI cross-framework section: the Rust
+# port's `--workload tasks|contexts` against StressPerf.LightUi (Reactor main and PR), timed
+# per scripted action from dispatch to commit. Every C# harness builds on the Windows App SDK
+# the pinned Rust port deploys (resolved by the plan job), and each section's footer shows the
+# .NET SDK, Windows App SDK and Rust toolchain. See tests/stress_perf/ci/README.md for the
+# authoritative comment layout.
+#
+# ── Shards ───────────────────────────────────────────────────────────────────
+# The work is split into the shards in tests/stress_perf/ci/perf-shards.json, which run
+# as parallel jobs. Each shard builds its legs from `main` and the PR head and runs them
+# INTERLEAVED on its own runner, so every Δ pairs runs from one machine; numbers are
+# never pooled or paired across runners. The `comment` job then merges the shards'
+# result.json files into one comment (Merge-PerfResults.ps1).
 #
 # ── Why `issue_comment` (not a label) ────────────────────────────────────────
 # `issue_comment` always runs the workflow from the DEFAULT branch, so the perf
@@ -36,11 +46,15 @@
 # `main` (which the in-flight perf fleet does once this merges) fixes that. See
 # tests/stress_perf/ci/README.md.
 #
-# Because the privileged (write-token) job builds + runs PR-authored harness
-# code, it is hardened: triggering is restricted to trusted comment authors via
-# `author_association` (OWNER / MEMBER / COLLABORATOR); the PR checkout uses
-# `persist-credentials: false`; and the GitHub token is scoped to the react +
-# comment steps only — never the build/benchmark step that runs PR code.
+# The bench jobs build + run PR-authored harness code, so they are hardened:
+# triggering is restricted to trusted comment authors via `author_association`
+# (OWNER / MEMBER / COLLABORATOR); checkouts use `persist-credentials: false`; and
+# the bench jobs get a read-only GITHUB_TOKEN. Only the `plan` job (👀 reaction) and the
+# `comment` job (sticky comment) hold a write token, and neither runs PR code. The comment
+# job reads the shards' result.json files as data only and sanitizes their strings. What
+# the gate still authorizes: PR code runs alongside the Actions runtime token in a bench
+# job, so it can write that job's artifact and (on the Rust shards) the Rust build cache.
+# Review a fork PR before commenting `/perf` on it.
 #
 # Local equivalent + script docs: tests/stress_perf/ci/README.md
 name: Perf comparison
@@ -60,14 +74,11 @@ concurrency:
   group: perf-compare-${{ github.event.issue.number || github.event.inputs.pr_number }}
   cancel-in-progress: true
 
-permissions:
-  contents: read         # checkout
-  pull-requests: write   # post/update the comparison comment
-  issues: write          # PR conversation comments use the issues API
+permissions: {}
 
 jobs:
-  perf:
-    name: Benchmark PR vs main
+  plan:
+    name: Plan /perf
     # Gate: manual dispatch, OR a `/perf` comment on a PR from a trusted author.
     if: >-
       ${{
@@ -77,17 +88,21 @@ jobs:
          startsWith(github.event.comment.body, '/perf') &&
          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
       }}
-    runs-on: windows-latest
-    # 75 (not 60): the Rust cross-framework leg cold-builds the windows-rs port, and
-    # the macro comparison now runs three interleaved A/B legs (headline + skip-floor
-    # + keyed-list) plus the micro-suite — the keyed leg adds a build + ~Reps runs.
-    timeout-minutes: 75
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read        # checkout
+      pull-requests: read   # resolve the PR head
+      issues: write         # 👀 reaction on the /perf comment
     env:
       GH_REPO: ${{ github.repository }}
-      # Pinned microsoft/windows-rs commit whose `test_reactor_perf` crate backs
-      # the Rust column (a port of this harness — same StocksGrid + CLI). Refresh
-      # deliberately; a moving ref would make the Rust numbers non-comparable.
-      RUST_REF: ef02ee6f600e75540653c505b8dbb6821e82c694
+    outputs:
+      pr_number: ${{ steps.pin.outputs.pr_number }}
+      head_sha: ${{ steps.pin.outputs.head_sha }}
+      base_sha: ${{ steps.shards.outputs.base_sha }}
+      shards: ${{ steps.shards.outputs.shards }}
+      windows_app_sdk: ${{ steps.wasdk.outputs.windows_app_sdk }}
+      winui: ${{ steps.wasdk.outputs.winui }}
     steps:
       # Acknowledge the trigger so the author knows it was picked up.
       - name: React to /perf comment
@@ -96,15 +111,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMENT_ID: ${{ github.event.comment.id }}
-        run: gh api "repos/$env:GH_REPO/issues/comments/$env:COMMENT_ID/reactions" -f content=eyes
+        run: gh api "repos/$GH_REPO/issues/comments/$COMMENT_ID/reactions" -f content=eyes
 
-      # Capture the PR head SHA up front — as the trigger fires, before the minutes
-      # of .NET setup + PerfLib below — and pin everything downstream to it. The
-      # commit that actually gets built and run is therefore the one that existed
-      # when the trigger fired; "Resolve PR" re-verifies the fetched head still
-      # matches this SHA before building. For comment triggers, a head that
-      # post-dates the comment (i.e. the branch moved on after the trigger) is
-      # rejected, so re-issue `/perf` to benchmark the newer head.
+      # Capture the PR head SHA up front, as the trigger fires, and pin every shard
+      # to it. Each shard re-verifies the fetched head still matches this SHA before
+      # building. For comment triggers, a head that post-dates the comment (i.e. the
+      # branch moved on after the trigger) is rejected, so re-issue `/perf` to
+      # benchmark the newer head.
       - name: Pin PR head SHA
         id: pin
         shell: pwsh
@@ -123,7 +136,7 @@ jobs:
           # Comment trigger: only the trigger comment is authorized, so a head that
           # was pushed after that comment was not what the author signed off on.
           # Reject it (best-effort on the commit-date lookup; the pinned-SHA
-          # re-verification in "Resolve PR" is the hard guarantee either way).
+          # re-verification in each shard is the hard guarantee either way).
           if ($env:EVENT_NAME -eq 'issue_comment' -and $env:COMMENT_CREATED_AT) {
             $commitDate = $null
             try { $commitDate = (gh api "repos/$env:GH_REPO/commits/$headSha" --jq '.commit.committer.date').Trim() } catch { }
@@ -132,15 +145,99 @@ jobs:
                 throw "PR head $headSha (committed $commitDate) is newer than the /perf comment ($env:COMMENT_CREATED_AT); the branch advanced after the trigger. Re-issue /perf to benchmark the current head."
               }
             } else {
-              Write-Warning "Could not read the head commit date; relying on the pinned-SHA re-verification in 'Resolve PR'."
+              Write-Warning "Could not read the head commit date; relying on the pinned-SHA re-verification in each shard."
             }
           }
           "pr_number=$pr"     | Out-File $env:GITHUB_OUTPUT -Append
           "head_sha=$headSha" | Out-File $env:GITHUB_OUTPUT -Append
 
-      # Trusted checkout: the default branch carries the perf scripts + the main
-      # baseline. fetch-depth: 0 so we can resolve origin/main and PR head SHAs.
-      - name: Checkout default branch (trusted scripts + main baseline)
+      # Trusted scripts from the commit this run was triggered on (the default branch
+      # for /perf). The same commit is every shard's `main` baseline.
+      - name: Checkout perf scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tests/stress_perf/ci
+            tests/perf_bench/PerfBench.ControlModel/Benches
+
+      # Cheap guard: validate PerfLib's parser, delta math and shard merge before
+      # spinning up the Windows shards. Also runs standalone in perf-lib-tests.yml on PRs.
+      - name: Test PerfLib (parser + delta math + shard merge)
+        shell: pwsh
+        run: ./tests/stress_perf/ci/PerfLib.Tests.ps1
+
+      - name: Read shard plan
+        id: shards
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          . ./tests/stress_perf/ci/PerfLib.ps1
+          $plan = Read-PerfShardPlan -Path ./tests/stress_perf/ci/perf-shards.json
+          $json = ConvertTo-Json -Compress -Depth 4 -InputObject @($plan | ForEach-Object { [ordered]@{ name = $_.Name; mode = $_.Mode; legs = @($_.Legs) } })
+          Write-Host "shards: $json"
+          # The baseline is always the default branch. `issue_comment` runs on its head
+          # (GITHUB_SHA); a manual dispatch may run the workflow from another ref, so pin
+          # the default branch's current head explicitly instead of the workflow ref.
+          if ($env:EVENT_NAME -eq 'issue_comment') {
+            $baseSha = $env:GITHUB_SHA
+          } else {
+            $defaultBranch = (gh api "repos/$env:GH_REPO" --jq '.default_branch').Trim()
+            $baseSha = (gh api "repos/$env:GH_REPO/commits/$defaultBranch" --jq '.sha').Trim()
+          }
+          if ($baseSha -notmatch '^[0-9a-f]{40}$') { throw "Could not resolve the baseline SHA (got '$baseSha')." }
+          Write-Host "baseline: $baseSha"
+          "shards=$json"        | Out-File $env:GITHUB_OUTPUT -Append
+          "base_sha=$baseSha"   | Out-File $env:GITHUB_OUTPUT -Append
+
+      # One Windows App SDK for every table: every shard builds the C# harnesses (main and
+      # PR, JIT and NativeAOT) on the version the pinned Rust port deploys (RUNTIME_VER in
+      # windows-rs reactor-setup at the rust-ref.txt commit), with the WinUI sub-package
+      # that metapackage depends on in nuget.org. A pin bump moves it with no other edit.
+      # Best-effort: on failure the outputs stay empty, the shards build on the repo
+      # default, and the comment's toolchain footer shows the mismatch.
+      - name: Resolve Windows App SDK from the Rust pin
+        id: wasdk
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . ./tests/stress_perf/ci/RustHarness.ps1
+          try {
+            $pin = Get-PerfRustRef -Text (Get-Content -LiteralPath (Get-RustRefFilePath) -Raw)
+            $v = Resolve-RustWindowsAppSdkVersions -Ref $pin
+            $winuiNote = if ($v.WinUIFromNuGet) { 'from nuget.org' } else { 'nuget.org unreadable, assumed equal' }
+            Write-Host "windows-rs@$pin deploys Windows App SDK $($v.WindowsAppSDK); WinUI $($v.WinUI) ($winuiNote)"
+            "windows_app_sdk=$($v.WindowsAppSDK)" | Out-File $env:GITHUB_OUTPUT -Append
+            "winui=$($v.WinUI)"                   | Out-File $env:GITHUB_OUTPUT -Append
+          } catch {
+            Write-Host "::warning::Could not resolve the Rust pin's Windows App SDK ($($_.Exception.Message)); the C# harnesses build on the repo default."
+          } finally {
+            # A handled native failure (e.g. gh api before the raw-content fallback) leaves
+            # $LASTEXITCODE nonzero, which would fail this best-effort step.
+            $global:LASTEXITCODE = 0
+          }
+
+  bench:
+    name: Benchmark ${{ matrix.shard.name }}
+    needs: plan
+    runs-on: windows-latest
+    # The NativeAOT shards publish two harnesses (main + PR) before their ~6 min of runs;
+    # the micro-suite shard runs ~30 min of interleaved rounds.
+    timeout-minutes: 75
+    permissions:
+      contents: read        # checkout only; this job runs PR code
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      # Trusted checkout: the perf scripts from the workflow's own commit (the default
+      # branch for /perf). fetch-depth: 0 so the pinned baseline and the PR head can be
+      # checked out into worktrees and verified.
+      - name: Checkout perf scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -156,30 +253,26 @@ jobs:
             10.0.x
             11.0.x
 
-      # Cheap guard: validate PerfLib's pure parser + delta math before spending
-      # ~30 min benchmarking. Also runs standalone in perf-lib-tests.yml on PRs.
-      - name: Test PerfLib (parser + delta math)
-        shell: pwsh
-        run: ./tests/stress_perf/ci/PerfLib.Tests.ps1
-
-      # Resolve the PR worktree from the SHA pinned at trigger time. PR head is
+      # Resolve the PR worktree from the SHA pinned by the plan job. PR head is
       # fetched via refs/pull/N/head so forks work too; the fetched head is then
       # verified to still equal the pinned SHA (a branch that was force-pushed
       # after the trigger is rejected here rather than silently built). The PR
-      # head lives in its own worktree; the workspace root stays on the trusted
-      # main baseline.
-      - name: Resolve PR + create PR worktree
+      # head and the pinned `main` baseline each get their own worktree, so the
+      # workspace root only supplies the trusted scripts.
+      - name: Resolve PR + baseline worktrees
         id: resolve
         shell: pwsh
         env:
-          PR_NUMBER: ${{ steps.pin.outputs.pr_number }}
-          PINNED_SHA: ${{ steps.pin.outputs.head_sha }}
+          PR_NUMBER: ${{ needs.plan.outputs.pr_number }}
+          PINNED_SHA: ${{ needs.plan.outputs.head_sha }}
+          BASE_SHA: ${{ needs.plan.outputs.base_sha }}
         run: |
           $pr = $env:PR_NUMBER
           $pinned = $env:PINNED_SHA
           if ($pr -notmatch '^\d+$') { throw "Could not resolve a valid PR number (got '$pr')." }
           if ($pinned -notmatch '^[0-9a-f]{40}$') { throw "Missing pinned PR head SHA (got '$pinned')." }
-          Write-Host "PR #$pr pinned head $pinned"
+          if ($env:BASE_SHA -notmatch '^[0-9a-f]{40}$') { throw "Missing pinned baseline SHA (got '$env:BASE_SHA')." }
+          Write-Host "PR #$pr pinned head $pinned, baseline $env:BASE_SHA"
           # Public repo: the PR head (incl. forks) fetches anonymously, so this
           # step needs no token — keeping it token-free shrinks the attack surface.
           git fetch --no-tags --force origin "pull/$pr/head" 2>&1 | Out-Host
@@ -187,61 +280,35 @@ jobs:
           if ($fetched -cne $pinned) {
             throw "PR head changed after /perf was triggered (pinned $pinned, fetched $fetched). Re-issue /perf to benchmark the current head."
           }
-          $baseSha = (git rev-parse origin/main).Trim()
-          $prTree  = Join-Path $env:RUNNER_TEMP 'pr-tree'
-          if (Test-Path $prTree) { git worktree remove --force $prTree 2>&1 | Out-Host }
+          $prTree   = Join-Path $env:RUNNER_TEMP 'pr-tree'
+          $baseTree = Join-Path $env:RUNNER_TEMP 'base-tree'
+          foreach ($t in @($prTree, $baseTree)) { if (Test-Path $t) { git worktree remove --force $t 2>&1 | Out-Host } }
           git worktree add --force --detach $prTree $pinned 2>&1 | Out-Host
-          "pr_number=$pr"     | Out-File $env:GITHUB_OUTPUT -Append
-          "head_sha=$pinned"  | Out-File $env:GITHUB_OUTPUT -Append
-          "base_sha=$baseSha" | Out-File $env:GITHUB_OUTPUT -Append
-          "pr_tree=$prTree"   | Out-File $env:GITHUB_OUTPUT -Append
-          Write-Host "head=$pinned base=$baseSha tree=$prTree"
+          git worktree add --force --detach $baseTree $env:BASE_SHA 2>&1 | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "Could not check out the baseline $env:BASE_SHA." }
+          "pr_tree=$prTree"     | Out-File $env:GITHUB_OUTPUT -Append
+          "base_tree=$baseTree" | Out-File $env:GITHUB_OUTPUT -Append
+          Write-Host "head=$pinned tree=$prTree base=$env:BASE_SHA tree=$baseTree"
 
-      # Clone the pinned windows-rs and flip its perf harness to self-contained so
-      # the Rust column needs no machine-wide WinAppSDK runtime (mirrors the C#
-      # self-contained trick). Best-effort: on any failure the rust_repo output is
-      # empty and the Rust column reads n/a — the C# comparison is unaffected.
+      # Shards with a Rust column only (CrossFramework: StocksGrid; LightUi: the port's tasks /
+      # contexts workloads). Clone windows-rs at the commit pinned in
+      # tests/stress_perf/ci/rust-ref.txt and patch its perf harness to build self-contained
+      # (so the Rust column needs no machine-wide WinAppSDK runtime, like the C# harnesses)
+      # and to build the same 70x70 grid. The patches live in RustHarness.ps1, which the
+      # weekly bump workflow (perf-rust-ref-bump.yml) also uses to validate a new pin; see
+      # Update-RustHarnessMainRs there for why each one is needed. The pin and the script
+      # come from this trusted checkout, never the PR. Best-effort: on any failure the
+      # rust_repo output is empty and the Rust column reads n/a. The C# comparison is
+      # unaffected.
       - name: Prepare Rust harness (windows-rs port)
         id: rust
+        if: contains(matrix.shard.legs, 'CrossFramework') || contains(matrix.shard.legs, 'LightUi')
         continue-on-error: true
         shell: pwsh
         run: |
+          . ./tests/stress_perf/ci/RustHarness.ps1
           $dir = Join-Path $env:RUNNER_TEMP 'windows-rs'
-          if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
-          New-Item -ItemType Directory -Path $dir | Out-Null
-          git -C $dir init -q
-          git -C $dir remote add origin https://github.com/microsoft/windows-rs
-          git -C $dir fetch --depth 1 origin $env:RUST_REF 2>&1 | Out-Host
-          git -C $dir checkout -q FETCH_HEAD
-          $buildRs = Join-Path $dir 'crates/tests/libs/reactor_perf/build.rs'
-          if (-not (Test-Path $buildRs)) { throw "reactor_perf/build.rs missing in windows-rs@$env:RUST_REF" }
-          # as_self_contained() is the upstream-supported, benchmark-neutral setup
-          # used by the windows-rs reactor samples (see docs/crates/windows-reactor-setup.md).
-          Set-Content -LiteralPath $buildRs -Value 'fn main() { windows_reactor_setup::as_self_contained(); }' -Encoding UTF8
-          # The harness main() unconditionally calls bootstrap() (MddBootstrapInitialize2)
-          # to locate a *machine-wide* WinAppSDK runtime. as_self_contained() never stages
-          # the framework-dependent bootstrapper, so on the runtime-less runner the exe
-          # carries an unsatisfiable load-time import -> 0xC0000135 (DLL-not-found), exits
-          # instantly with 0-byte output, and the watchdog reports n/a. (Even if the
-          # bootstrap DLL were staged, MddBootstrapInitialize2 fail-fasts headless with no
-          # machine-wide package -> 0xC0000602.) Self-contained apps don't need it: the
-          # embedded reg-free manifest activates the runtime app-local. Neutralize the one
-          # call so the self-contained harness launches. Benchmark-neutral (it only changes
-          # runtime discovery, not the measured StockGrid workload) and best-effort: warn,
-          # don't fail, if upstream ever drops the line.
-          $mainRs = Join-Path $dir 'crates/tests/libs/reactor_perf/src/main.rs'
-          if (Test-Path $mainRs) {
-            $src = Get-Content -LiteralPath $mainRs -Raw
-            $patched = [regex]::Replace($src, '(?m)^(?<indent>[ \t]*)bootstrap\(\)\?;', '${indent}// bootstrap()?; // perf CI self-contained: reg-free manifest provides the runtime app-local; the framework-dependent bootstrapper is not staged and would fail with no machine-wide WinAppSDK runtime')
-            if ($patched -ne $src) {
-              Set-Content -LiteralPath $mainRs -Value $patched -Encoding UTF8 -NoNewline
-              Write-Host "Patched main.rs: neutralized bootstrap() for the self-contained run"
-            } else {
-              Write-Warning "main.rs: bootstrap() call not found (upstream may have changed) - Rust column may read n/a"
-            }
-          } else {
-            Write-Warning "reactor_perf/src/main.rs missing in windows-rs@$env:RUST_REF - Rust column may read n/a"
-          }
+          $null = Initialize-RustHarness -Dir $dir
           "rust_repo=$dir" | Out-File $env:GITHUB_OUTPUT -Append
           Write-Host "Rust harness ready at $dir"
 
@@ -252,70 +319,158 @@ jobs:
           workspaces: ${{ runner.temp }}/windows-rs
 
       # Build (self-contained, so no machine-wide WinApp runtime install — same
-      # hermetic trick the WinUI selftests job uses) + run interleaved + render
-      # the sticky comment to perf-out/comment.md. continue-on-error so a failed
-      # run still reaches the comment step (which posts a neutral fallback) instead
-      # of failing silently; only a successful run publishes the rendered result.
-      # All context flows in via env (never interpolated into the script body).
-      - name: Run perf benchmark (PR vs main)
+      # hermetic trick the WinUI selftests job uses; NativeAOT shards publish instead)
+      # + run this shard's legs interleaved + write result.json and comment.md.
+      # continue-on-error so a failed run still uploads its logs and lets the comment
+      # job post a caution for this shard. All context flows in via env (never
+      # interpolated into the script body). -OutDir stays short: -Aot runs the
+      # published exes from under it, and deep paths break the WinAppSDK bootstrap.
+      # -WindowsAppSDKVersion / -WinUIVersion come from the plan job (the Rust pin's
+      # Windows App SDK); empty means the repo default.
+      - name: Run perf benchmark (${{ matrix.shard.name }})
         id: bench
         continue-on-error: true
         shell: pwsh
         env:
           PR_TREE: ${{ steps.resolve.outputs.pr_tree }}
-          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
-          BASE_SHA: ${{ steps.resolve.outputs.base_sha }}
+          BASE_TREE: ${{ steps.resolve.outputs.base_tree }}
+          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+          BASE_SHA: ${{ needs.plan.outputs.base_sha }}
           RUST_REPO: ${{ steps.rust.outputs.rust_repo }}
+          WINDOWS_APP_SDK: ${{ needs.plan.outputs.windows_app_sdk }}
+          WINUI_VERSION: ${{ needs.plan.outputs.winui }}
+          SHARD_MODE: ${{ matrix.shard.mode }}
+          SHARD_LEGS: ${{ join(matrix.shard.legs, ',') }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          OUT_DIR: ${{ github.workspace }}/perf-out
+          OUT_DIR: ${{ runner.temp }}\perf-out
         run: |
+          $extra = @{}
+          if ($env:SHARD_MODE -eq 'aot') { $extra['Aot'] = $true }
           ./tests/stress_perf/ci/Run-PerfBenchmark.ps1 `
             -Root $env:PR_TREE `
-            -BaselineRoot $env:GITHUB_WORKSPACE `
+            -BaselineRoot $env:BASE_TREE `
+            -Legs ($env:SHARD_LEGS -split ',') `
             -Percent 50 -Duration 10 -Reps 12 -Warmup 2 -PinAffinity `
             -RustRepo "$env:RUST_REPO" `
+            -WindowsAppSDKVersion "$env:WINDOWS_APP_SDK" `
+            -WinUIVersion "$env:WINUI_VERSION" `
             -DefenderExclude `
             -HeadSha $env:HEAD_SHA `
             -BaseSha $env:BASE_SHA `
             -RunUrl $env:RUN_URL `
-            -OutDir $env:OUT_DIR
+            -OutDir $env:OUT_DIR `
+            @extra
 
-      - name: Upload perf logs
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: perf-logs
-          path: perf-out
-          if-no-files-found: warn
-          retention-days: 14
-
-      # Post or update-in-place the sticky comment (hidden marker lookup). Always
-      # runs. Publishes perf-out/comment.md only when the benchmark step SUCCEEDED
-      # — that file is written by the trusted Run-PerfBenchmark.ps1 as the final
-      # action of a clean run. On any non-success (build/harness error, or a run
-      # that exited non-zero after leaving a comment.md on disk) it ignores what
-      # is on disk and posts a neutral, workflow-generated fallback instead.
-      - name: Post / update sticky comment
+      # The comment job trusts a shard's result.json only when this says 'success'.
+      - name: Record benchmark outcome
         if: always()
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
-          # Resolve from the event, not steps.resolve — a fetch/head-mismatch throw
-          # in "Resolve PR" leaves its outputs unset, and this always()-step must
-          # still be able to post the fallback comment (e.g. when /perf is rejected
-          # because the branch advanced after the trigger).
-          PR_NUMBER: ${{ github.event.issue.number || github.event.inputs.pr_number }}
-          WORKSPACE: ${{ github.workspace }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUT_DIR: ${{ runner.temp }}\perf-out
           BENCH_OUTCOME: ${{ steps.bench.outcome }}
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:OUT_DIR | Out-Null
+          Set-Content -LiteralPath (Join-Path $env:OUT_DIR 'outcome.txt') -Value "$env:BENCH_OUTCOME" -NoNewline
+
+      - name: Upload shard result + logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-${{ matrix.shard.name }}
+          # The NativeAOT publish output (self-contained exes) is not worth keeping.
+          path: |
+            ${{ runner.temp }}/perf-out
+            !${{ runner.temp }}/perf-out/aot
+          if-no-files-found: warn
+          retention-days: 14
+
+      # Surface a red check on this shard if its benchmark failed (the comment job still
+      # posts the other shards, with a caution for this one).
+      - name: Reflect benchmark status
+        if: always()
+        shell: pwsh
+        env:
+          BENCH_OUTCOME: ${{ steps.bench.outcome }}
+        run: |
+          if ($env:BENCH_OUTCOME -ne 'success') {
+            throw 'Perf benchmark step failed or returned non-zero — see the comparison comment and this shard''s perf-* artifact.'
+          }
+          Write-Host 'Perf benchmark completed successfully.'
+
+  comment:
+    name: Post comparison comment
+    needs: [plan, bench]
+    # Runs whenever the plan job ran (even if it or a shard failed) so every outcome
+    # reaches the PR, but never for comments the plan job's gate skipped.
+    if: ${{ always() && needs.plan.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read        # checkout the trusted merge script
+      pull-requests: write  # post/update the comparison comment
+      issues: write         # PR conversation comments use the issues API
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Checkout perf scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tests/stress_perf/ci
+
+      - name: Download shard results
+        if: needs.plan.result == 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: perf-*
+          path: ${{ runner.temp }}/shards
+
+      # Render one comment from every shard (a caution for any shard that produced no
+      # result). If the plan job itself failed there are no shards: post a neutral
+      # fallback that points at the run log.
+      - name: Merge shard results
+        id: merge
+        continue-on-error: true
+        shell: pwsh
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          SHARDS_DIR: ${{ runner.temp }}/shards
+          OUT_FILE: ${{ runner.temp }}/comment.md
+          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+          BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if ($env:PLAN_RESULT -ne 'success') { throw "The plan job ended '$env:PLAN_RESULT'; no shards ran." }
+          New-Item -ItemType Directory -Force -Path $env:SHARDS_DIR | Out-Null
+          ./tests/stress_perf/ci/Merge-PerfResults.ps1 `
+            -ArtifactsDir $env:SHARDS_DIR `
+            -OutFile $env:OUT_FILE `
+            -HeadSha $env:HEAD_SHA `
+            -BaseSha $env:BASE_SHA `
+            -RunUrl $env:RUN_URL
+
+      # Post or update-in-place the sticky comment (hidden marker lookup). The merged
+      # comment already carries a caution for each failed shard; the neutral fallback
+      # is only for a run where the merge itself produced nothing (e.g. the plan job
+      # rejected a head that advanced after the trigger).
+      - name: Post / update sticky comment
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Resolve from the event, not the plan job's outputs: a pin/head-mismatch throw
+          # in the plan job leaves its outputs unset, and this step must still be able to
+          # post the fallback comment.
+          PR_NUMBER: ${{ github.event.issue.number || github.event.inputs.pr_number }}
+          OUT_FILE: ${{ runner.temp }}/comment.md
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           $marker = '<!-- reactor-perf-compare -->'
           $pr = $env:PR_NUMBER
           if (-not $pr) { Write-Host 'No PR number; nothing to comment on.'; exit 0 }
-          $file = Join-Path $env:WORKSPACE 'perf-out/comment.md'
-          if ($env:BENCH_OUTCOME -ne 'success' -or -not (Test-Path $file)) {
-            New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
-            $body = "$marker`n## ⚡ Reactor perf comparison`n`n> [!CAUTION]`n> The perf benchmark did not produce a result to publish (build or harness launch failed, or the run did not complete). See the [run log]($env:RUN_URL) and the ``perf-logs`` artifact.`n"
+          $file = $env:OUT_FILE
+          if (-not (Test-Path $file)) {
+            $body = "$marker`n## ⚡ Reactor perf comparison`n`n> [!CAUTION]`n> The perf benchmark did not produce a result to publish (the run was rejected or failed before any shard finished). See the [run log]($env:RUN_URL) and the ``perf-*`` artifacts.`n"
             Set-Content -LiteralPath $file -Value $body -Encoding UTF8
           }
           $existing = gh api "repos/$env:GH_REPO/issues/$pr/comments" --paginate --jq "[.[] | select(.body | startswith(""$marker""))][0].id"
@@ -327,14 +482,15 @@ jobs:
             gh api "repos/$env:GH_REPO/issues/$pr/comments" -F "body=@$file" | Out-Null
           }
 
-      # Surface a red check if the benchmark itself failed (comment still posted).
+      # Surface a red check if the plan job or any shard failed (comment still posted).
       - name: Reflect benchmark status
-        if: always()
         shell: pwsh
         env:
-          BENCH_OUTCOME: ${{ steps.bench.outcome }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          BENCH_RESULT: ${{ needs.bench.result }}
+          MERGE_OUTCOME: ${{ steps.merge.outcome }}
         run: |
-          if ($env:BENCH_OUTCOME -ne 'success') {
-            throw 'Perf benchmark step failed or returned non-zero — see the comparison comment and the perf-logs artifact.'
+          if ($env:PLAN_RESULT -ne 'success' -or $env:BENCH_RESULT -ne 'success' -or $env:MERGE_OUTCOME -ne 'success') {
+            throw "Perf comparison incomplete (plan=$env:PLAN_RESULT, shards=$env:BENCH_RESULT, merge=$env:MERGE_OUTCOME) — see the comparison comment and the perf-* artifacts."
           }
-          Write-Host 'Perf benchmark completed successfully.'
+          Write-Host 'Perf comparison completed successfully.'

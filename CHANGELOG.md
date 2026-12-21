@@ -44,6 +44,56 @@ Conventions for contributors:
   `HeaderIcon`, `.Header(...)` and `.ClickMode(...)`. A card made from a `Command` behaves as
   `Button(Command)`, including its accelerator and access key.
 
+- **`ControlDescriptor.ElementSlot(ElementSlotOptions)` — one runtime primitive for owned
+  text-or-element slots (spec 058, issue #1801).** The options say where a slot's values are
+  (`GetChild`, `GetIcon` for an icon slot, `GetText`, `GetProperty`, `Read`, `Write`); Reactor mounts the child,
+  reconciles it in place, tears it down, and gives back the local value it wrote over. The
+  `[WrapElementSlot]` generator, inferred slots and the built-in button family's `Content` all use
+  it, so generated wrappers now emit one call instead of a state machine. A wrapper library
+  regenerated once against this release then gets later fixes to slot behavior with a Reactor
+  update, without another rebuild; a library compiled earlier keeps its own generated slot code,
+  which still runs. `ElementSlotOptions` only grows through optional init properties, and
+  `GeneratedCodeContractTests` freezes the Reactor members that representative generated wrappers
+  bind to, including those code from earlier releases calls.
+
+- `RenderContext.UseAnimatedValue(target, AnimatedValueOptions? options)` (also on `Component`)
+  returns a `double` that eases toward `target` once per rendered frame, re-rendering until it
+  lands, so layout properties the compositor can't animate (`Width`, `Height`, a `FitParent`
+  container's size) glide instead of jump and the content around them follows every frame. The
+  motion is a frame-rate-independent exponential approach (`TimeConstant`, 70 ms default) that
+  retargets mid-flight, stops its frame subscription once within `Tolerance` (0.5 default), and
+  returns the target directly on the first render and while the user prefers reduced motion. See
+  the animation guide.
+
+- `Factories.FitParent((w, h) => ..., FitParentOptions? options)` renders size-baked content
+  (charts, `D3Canvas` drawings, hand-built shape paths) at its parent's size, rebuilding after
+  a debounced resize (`FitParentOptions.Debounce`, 150 ms default, clamped to 10 s) and scaling
+  the previous content in between (`ScaleDuringResize`). An opt-in `FitParentOptions.Throttle`
+  also rebuilds periodically while a resize continues, so content can follow a drag at a bounded
+  cost. A resize renders only the FitParent: it calls the last builder with the new size, and
+  the enclosing components don't render. Chart builders gain a matching
+  `.FitParent()` extension for `PieChart`, `LineChart`/`BarChart`/`AreaChart`, `TreeChart` and
+  `ForceGraph`; a `ForceGraph` builder under `.FitParent()` re-centres its free nodes on
+  resize instead of re-seeding (without `.FitParent()`, a size change leaves the nodes as they
+  are). See the layout and charting guides (#174).
+
+- **Two FitParent analyzers catch the silent misuses (#174).** `REACTOR_LAYOUT_001` warns when
+  `FitParent(...)` or a chart's `.FitParent()` is passed directly to a `VStack`/`HStack` with no
+  size on the stacking axis, where it stays an empty placeholder and never renders.
+  `REACTOR_CHART_001` warns when an axis `.Margin(l, t, r, b)` is chained after a line/bar/area
+  chart's `.FitParent()`, where it binds to the wrapper's layout margin and the axis margins
+  revert to their defaults (also through layout modifiers such as `.FitParent().Height(300)`; quiet when the
+  builder already sets axis margins). For the `.FitParent()` extension call, a code fix moves the call before
+  `.FitParent()` when that can't reorder side effects. `mur check` mirrors
+  both with `FitParentUnsizedStackRule` and `FitParentChartMarginRule`.
+
+- **`REACTOR_LAYOUT_002` suggests the FitParent builder's own size (#174).** An Info
+  hint for a FitParent builder that reads a local the parent computed from `ActualWidth`,
+  `ActualHeight`, `ActualSize` or `RenderSize`, as in `bool wide = panel.ActualWidth > 450;`. A
+  resize reruns only the builder, so that local keeps its old value. It has no code fix since the
+  measured element may deliberately differ from the slot, and `mur check` mirrors it with
+  `FitParentMeasuredCaptureRule`.
+
 - **`REACTOR_MOD_004` flags a property modifier that a later declaration replaces (issue #1784).**
   An Info hint, like `REACTOR_MOD_001`, for dead values such as the `100` in
   `TextBlock(t).Width(100).Width(50)`. It also covers a shared target, where a flyout or keyed
@@ -229,7 +279,90 @@ Conventions for contributors:
   for example one tab each for `winapp`, `dotnet new` and a coding agent. The markers are
   described in `docs/_pipeline/ai-author-skill.md` (PR #1692).
 
+- **The user guide has a Security page.** [Security](docs/guide/security.md), under "Ship your
+  app", collects the guidance for apps built with Reactor in one place: keeping
+  `Microsoft.UI.Reactor.Devtools` and the `Reactor.DevtoolsSupport` switch out of shipped builds
+  and how the devtools servers are protected, setting a `RenderErrorHandler`, rendering untrusted
+  Markdown, treating `.resw` strings as trusted content, getting signed packages,
+  and reporting vulnerabilities through `SECURITY.md`. The Devtools and Packaging pages and the
+  [threat model](docs/security/threat-model.md) link to it (PR #1880).
+
 ### Changed
+
+- **A state change renders only the component that owns it (#1921).** Before, a setter in
+  any component also re-rendered every component above it and the root, and each of them
+  reconciled all of its children, even when their props were unchanged. Now only the
+  component that set state renders. The pass still starts at the root, but an ancestor
+  whose own render can be skipped (unchanged props or memo dependencies, or an element it
+  was handed again unchanged, including a function component or a `ShouldUpdate` that
+  always returns true) walks down its existing output to the component instead of
+  rendering. When only components asked for a pass, the root's `Render()` is skipped too, and
+  a list whose children array is unchanged visits only the children that lead to the change.
+  Ancestors' effects don't run. **Behavior change:** a parent or root `Render()` that read
+  shared mutable state and relied on a child's setState to refresh it won't run for that
+  update any more. Move that value into state or a context. A component in flyout or popup
+  content, which isn't in the root's visual tree, still makes its ancestors render.
+
+- **Fewer allocations when updating mounted controls (spec 047 §3).** A control
+  carrying `ReactorState` now keeps its managed WinRT wrapper until unmount, detach
+  or pool return, so reading it back from a panel reuses the wrapper instead of
+  building a new one. On the StocksGrid stress harness at 50% updates this cut
+  allocations per render by about 22%, cut gen0/gen1 GCs by about a third and
+  halved gen2 GCs. A subtree app code removes without Reactor unmounting it is
+  collected at the next full GC rather than earlier.
+
+- **A Grid keeps its row and column definitions when the tracks are unchanged (spec 033 §1).**
+  `Grid(columns, rows, ...)` builds a new `GridDefinition` every render, and the definitions were
+  compared by instance, so every render cleared and re-added all `RowDefinitions` and
+  `ColumnDefinitions` (140 native objects per render on the 70x70 StocksGrid stress harness). They
+  are now compared by track value, so an imperative edit to those definition objects survives a
+  re-render that leaves the tracks unchanged. Treat the track arrays as immutable once passed.
+
+- **Grid, Canvas and VariableSizedWrapGrid no longer rewrite every child's attached props on each
+  update (spec 047 §14).** The panel post-pass used to read every child back from the panel and
+  rewrite its `Grid.Row`/`Column` or `Canvas.Left`/`Top` after each update, which made a large grid
+  that changes a few cells pay for all of them (about a fifth of the reconcile time on the
+  4,900-cell StocksGrid stress harness). When a pass keeps every control in place, only children
+  whose attached hints changed, or whose own `.Set(...)` setters ran, are rewritten now. Third-party
+  `Panel<>` strategies opt in with the new `Panel<>.PerChildAttachedReadsAttachedOnly` (or
+  `[WrapPanelChildren(ReadsAttachedOnly = true)]`); without it, their `PerChildAttached` hook still
+  runs for every child. A write to one of those attached DPs from a ref or effect is no longer
+  overwritten on every render, only when the hook next runs for that child.
+
+- **Button-family `Content` follows the element-slot rules (spec 058, issue #1801).** On
+  `Button`, `HyperlinkButton`, `RepeatButton`, `ToggleButton`, `ThreeStateToggleButton`,
+  `DropDownButton`, `SplitButton`, `ToggleSplitButton`, `CheckBox`, `ThreeStateCheckBox` and
+  `RadioButton`:
+  - A `.Set(c => c.Content = ...)` setter now wins over a declared `ContentElement`, as it already
+    did over the label. The declared child stays mounted, is updated in place and is torn down once.
+    The default automation name still comes from the declared element or label, so set
+    `.AutomationName(...)` when a setter shows something else.
+  - When neither an element nor a label is declared any more (a `CheckBox` without a label, say),
+    `Content` is cleared, so a style value shows, instead of set to a local `null`. Removing the
+    element while a label is declared shows the label, as before.
+
+- **`DataGrid` always pages through `UseDataSource` / `UseInfiniteResource` (spec 020 §11.3,
+  issue #1819).** The hook path that `ReactorFeatureFlags.UseHookBasedPaging` turned on is now the
+  only one, and it does what the old default did: a sort or filter the source can't run
+  server-side (no `ServerSort` or `ServerFilter`) loads the rows in one request, capped by
+  `DataGridState<T>.MaxClientFallbackPageSize`, and sorts or filters them in the grid. Differences
+  you can see:
+  - In that client-side mode, `TotalCount` is the number of rows the grid shows, also when only a
+    sort runs client-side (it was the source's count).
+  - `DataGridState<T>.LoadDataAsync` loads through the same `InfiniteResource<T>`, now exposed as
+    `RowsResource`, and completes once the first page is in. A failed first page throws and shows
+    as `LoadState.Error` on `RowsResource`. It used to throw only while the grid sorted or filtered
+    on its side; a source that pages on the server failed silently into the page cache. A load that
+    a newer one replaces completes instead of waiting for its rows.
+  - Shift-click selects the range without a `visibleOrder` whenever every row is loaded, for example
+    a `ListDataSource` that fits in one page. It used to only for client-side sorted or filtered
+    rows.
+
+- **`UseInfiniteResource` no longer allocates a row array the size of `TotalCount` on every page
+  change (issue #1819).** `InfiniteResource<T>.Items` is now a view over the loaded pages, so a
+  source that reports millions of rows costs no more than the pages it has loaded. A page dropped
+  by `MaxLoadedPages` also releases its `QueryCache` entry, which the cache then evicts after
+  `CacheTime` instead of holding every page the resource loaded.
 
 - **Modifier brushes and font families are compared by value before they're written (spec 067 §6.6,
   §13 Q5).** `.Background()`, `.BorderBrush()`, `.Foreground()` and `.FontFamily()` used to write a
@@ -398,6 +531,15 @@ Conventions for contributors:
   index source is now an immutable range instead of an allocated integer list, reducing
   mount/count-change storage. Custom key selectors retain keyed reconciliation (spec 042 §4).
 
+- A keyed `LazyVStack` / `LazyHStack` / `ItemsRepeater<T>` list that reverses or sorts most of
+  its rows now applies the reorder as one collection `Reset` that keeps every row, instead of
+  one `Move` per row. Rebuilding a keyed list's rows (mount, or the churn and duplicate-key
+  bailouts) also raises one `Reset` instead of one event per row. On the light-UI benchmark,
+  reversing 1,000 rows takes about an eighth of the reconcile time it did (~13 ms to ~1.7 ms)
+  and allocates ~24 KB instead of ~500 KB. `ListView`, `GridView` and `ItemsView` keep per-row moves so their
+  selection and scroll position survive, and so do reorders inside an `Animate(...)`
+  (spec 042 §4, issue #1919).
+
 - `UseState` setters and both `UseReducer` callbacks defer marshaling closures
   until an off-thread call needs the UI dispatcher. UI-thread and `threadSafe: true`
   invocations avoid those allocations, including unchanged values; callback identity,
@@ -506,6 +648,22 @@ Conventions for contributors:
 
 ### Removed
 
+- **`ReactorFeatureFlags.FocusRevalidation` is removed, so `ResourceOptions.RefetchOnWindowFocus =
+  true` no longer needs a second switch (spec 020 §15 Q1, issue #1819).** The window-focus refetch
+  used to need both the per-resource option and this global flag, but the guides and skills only
+  taught the option, and following them gave no refetch and no warning. The option still defaults
+  to `false`, so the feature stays opt-in. A resource that sets it now refetches when any
+  `ReactorHost` window is activated and the entry is past `StaleTime`, at most once per
+  `FocusRevalidationService.ThrottleWindow` (30 seconds by default, shared by every host). This
+  covers resources on the default `QueryCache`. A host also stops sweeping once disposed, and
+  `FocusRevalidationService.OnWindowActivated` is now public so an app hosting Reactor in a
+  `ReactorHostControl` can forward its own window's `Activated` event to it. **Migration:** delete
+  any `ReactorFeatureFlags.FocusRevalidation = true` line. If you set `RefetchOnWindowFocus = true`
+  without the flag and don't want the refetch, drop the option. To sweep on your own schedule
+  instead, provide your own `FocusRevalidationService` through `AppContexts.FocusRevalidation` at
+  the root of each host (every `ReactorWindow` and `ReactorHostControl`) and call `RevalidateNow()`
+  yourself, since hosts only sweep the default one.
+
 - **`ModifiedElement` is removed (issue #1819).** It was a wrapper record kept for code written
   before modifiers were stored on the element, and nothing in Reactor has produced it since
   before the first preview. The fluent modifiers (`.Margin()`, `.Background()`, `.OnMount()` and
@@ -513,6 +671,22 @@ Conventions for contributors:
   breaks. Replace `new ModifiedElement(inner, mods)` with the fluent modifiers, or with
   `inner with { Modifiers = inner.Modifiers?.Merge(mods) ?? mods }`. The reconciler,
   source publishing and keyed-list diagnostics no longer look through the wrapper.
+
+- **`DataPageCache<T>`, `CacheBlock<T>`, `BlockStatus`, `ReactorFeatureFlags.UseHookBasedPaging`, and
+  `DataGridState<T>.PageCache` and `RowKeyCache` are removed (spec 020 §11.3, issue #1819).** They
+  belonged to the DataGrid paging path that `UseDataSource` replaced. `DataGridState<T>.HookResource`
+  is renamed `RowsResource`, and `SetHookResource` is now internal: only the rendered grid attaches
+  its hook's resource. **Migration:** drop any assignment to `UseHookBasedPaging`. Replace a
+  `DataPageCache<T>` with `UseDataSource(source, request)`, as the "Migrating from a
+  DataPageCache-Style Cache" section of the async resources guide walks through. On a
+  `DataGridState<T>`:
+  - `PageCache.TotalCount` → `TotalCount`, `PageCache.IsLoaded(row)` → `IsItemLoaded(row)`,
+    `PageCache.PeekItem(row)` → `GetItemAt(row)`.
+  - `PageCache.RequestBlock` and `GetBlockAsync` → `EnsureRangeLoaded(first, last)`, with
+    `StateChanged` (or `RowsResource`) to see the rows land. `BlockLoaded` → `StateChanged`.
+  - `PageCache.Invalidate` and `SetState` → `LoadDataAsync()`, which reloads with the current sort,
+    filter and search.
+  - `RowKeyCache[row]` → `GetRowKeyAt(row)`, and `HookResource` → `RowsResource`.
 
 - **Breaking: `DockableContent` is abstract, and its positional constructor is removed (spec 045
   §5.3.1, issue #1819).** Every pane is now a `Document` or a `ToolWindow`, and no other type can
@@ -660,6 +834,83 @@ Conventions for contributors:
 
 ### Fixed
 
+- **A context change reaches its consumers below a component that skips its render (#1917).**
+  A `Component<TProps>` or `Memo` between a provider and its consumers with unchanged props
+  skipped its whole subtree, so the consumers kept the old value until something else rendered
+  that component. The skipped component now walks down to them, whether the provider sits on its
+  element or on a wrapper above it (spec 009, "context changes must bypass memoization").
+  Consumers in flyout content below it aren't covered yet (#1927).
+
+- Line/Bar/Area and Tree charts whose size is at or below their own margins (40/20 by 20/30
+  for line, bar and area charts; 40 on every side for trees) draw an empty canvas instead of
+  reversed or overflowing geometry, as `PieChart` already did when its radius no longer fits.
+  All three now raise `OnReady` for that empty canvas too. It matters most for `.FitParent()`
+  charts in a small slot, but applies to fixed `.Width`/`.Height` too (#174).
+
+- **The source-map generator no longer slows down builds of projects that declare
+  `[GenerateReactorWrapper]` records (spec 010).** In such a project it checks that every DSL call
+  inside a lambda binds the same once the wrappers' generated code exists. That check walked the
+  same code again for every reference to an implicitly typed lambda parameter, because the
+  parameters of two lambdas passed to one call (`LineChart(data, d => d.X, d => d.Y)`) lead back
+  into each other and those answers were never cached. It also scanned every wrapper record for
+  every simple name. In the selftest host, which declares the Toolkit sample's wrappers, the
+  generator went from about 320 seconds per compile to about 35. A call that the repeated walk
+  gave up on at its depth bound, such as the second of two chained `TextBlock` tick views, is now
+  stamped like the first one.
+
+- **User text in any script survives Reactor's text paths, and search and sort follow the user's
+  culture (Global Readiness, GB18030).**
+  - `InputFormatter.MaxLength` no longer cuts a surrogate pair (emoji, CJK Extension B-G and other
+    GB18030 4-byte characters) or separates a character from its combining marks; a character whose
+    marks don't fit is dropped whole. `AllowOnly`/`DenyOnly` keep or drop a pair as a whole, and the
+    caret stays after the text it followed.
+  - `UpperCase`, `LowerCase` and `TitleCase` use `CultureInfo.CurrentCulture` casing instead of the
+    invariant culture, so Turkish `i` uppercases to `İ`. For codes that must stay ASCII, use
+    `InputFormatter.Custom(s => s.ToUpperInvariant(), s => s)`.
+  - `ListDataSource` search and its `Contains`/`StartsWith`/`EndsWith` filters, the DataGrid
+    client-side `Contains` filter and search highlight, and the `PropertyGrid` search match with the
+    current culture instead of `OrdinalIgnoreCase`: case-insensitive by its rules (Turkish `izm`
+    finds `İzmir`), and canonically equivalent text such as `é` and `e` + U+0301 matches. A query that
+    ends before a vowel sign or tone mark (`कित` in `किताब`) still matches. String sorts in
+    `ListDataSource` and the DataGrid use the current culture's collation (pinyin for `zh-CN`)
+    instead of the culture that was current when `Comparer.Default` was first used. A new
+    `DataRequest.Culture` carries the culture with a query, and the DataGrid sets it, so every
+    page of a sorted or searched grid (including pages a cache refetches) uses one culture even if
+    the app switches language mid-paging; `ListDataSource` uses it, falling back to the current
+    culture.
+    `LocaleProvider` doesn't change `CultureInfo.CurrentCulture`, and under `InvariantGlobalization`
+    all of this falls back to ordinal and invariant rules.
+  - `RtlHelper.IsRtlLocale` honours script subtags (`pa-Arab-PK`, `ku-Arab-IQ`, `ur-Aran-PK` and
+    `uz-Arab-AF` are RTL, `ha-Latn-NG` and `sd-Deva-IN` are LTR) and regions whose usual script
+    differs from the language's (`pa-PK`, `uz-AF`, `az-IR`, `ha-CM` and `ku-LB` are RTL, `sd-IN` is
+    LTR), knows `ckb`, `iw`, `ji`, `prs`, `pnb`, `mzn`, `nqo` and `arc`, and treats bare `ku` and `ha`
+    as LTR, matching CLDR's default Latin script for Kurmanji and Hausa.
+  - The default UIA name taken from a caption, the tray icon and thumbnail toolbar tooltips, the
+    accessibility-scanner and diagnostics value text, and `mur check` trace and telemetry fields no
+    longer end in half a surrogate pair or separate a letter from its combining marks.
+  - `mur loc extract` keeps a source file's byte order mark and encoding when it rewrites it. A file
+    with no byte order mark that isn't valid UTF-8 (saved in a legacy code page such as GBK) is
+    reported as an error, left untouched, and makes the command exit 1, instead of being decoded to
+    U+FFFD and written back.
+
+- **`DataGrid` fills in rows that scroll into view after a click or another state change, and shows
+  its error template when the first page fails (issue #1819).** On the `UseDataSource` path, a page
+  arriving after a scroll was skipped by the realized-row refresh once any earlier state change had
+  rendered, leaving placeholders, and a failed first page left a page of placeholder rows instead
+  of the error. An observable source's `DataChanged` raised off the UI thread now reloads on the UI
+  thread.
+
+- **A page whose fetch the source cancels on its own, such as an HTTP timeout, fails instead of
+  staying in flight (issue #1819).** `UseInfiniteResource` treated any cancelled fetch as its own,
+  so the page never loaded, never errored and was never requested again. It now shows as
+  `LoadState.Error`, and `Retry()` or scrolling back to it requests it again. A failed first page
+  also no longer leaves a page of placeholder rows in `InfiniteResource<T>.Items`.
+
+- **`InfiniteResource<T>.Refresh()` keeps the known `TotalCount` while the first page reloads, as
+  documented (issue #1819).** It used to start from an empty list, so a `DataGrid` over an
+  asynchronous observable source showed the loading template on every `DataChanged` and lost its
+  scroll position. The grid now also reloads the rows in view after a refresh.
+
 - **A flyout's `.Background(brush)` or `.BorderBrush(brush)` no longer covers its target's own
   hover brush while the target's record brush changes (issue #1814).** With
   `Flyout(Canvas() with { Background = … }.InteractionStates(…), …).Background(brush)`, an update
@@ -669,6 +920,16 @@ Conventions for contributors:
   brush that changes still replaces the hover brush right away, and a changed `.BorderBrush(brush)`
   no longer comes back as the old brush when the pointer leaves.
 
+- **An element whose showing interaction state stops declaring a foreground shows its normal
+  foreground at once (spec 067 §6.6, issue #1821).** When an update kept `.InteractionStates()` but
+  the state showing (under the pointer, pressed or focused) no longer declared a `foreground:`, the
+  state's brush stayed on screen until the next transition. That hit, for example, a `RichTextBlock`
+  record `Foreground` whose `.Foreground(brush)` modifier went away in the same update, on its own or
+  through a same-key `Memo`. The foreground the update leaves (the record, a modifier, or the
+  style's) now shows straight away, as a withdrawn state `background:` or `borderBrush:` already did,
+  and a `.Set(...)` writing the foreground in that update still wins. A state foreground that changes
+  to another brush still shows the old one until the next transition.
+
 - **Moving the only document out of the only document area no longer leaves an empty one behind
   (spec 046 §6.5, issue #1819).** Dragging that document to split a group, docking it there with
   `DockHostModel.Dock`, or tearing it out and dropping it back as a split kept the emptied area as
@@ -677,6 +938,18 @@ Conventions for contributors:
   empty document area once another one holds a document, the same rule closing a document already
   followed. That includes an empty area the app declared without `ShowWhenEmpty`; set
   `ShowWhenEmpty = true` to keep one.
+
+- **The `Microsoft.UI.Reactor.Devtools` package readme no longer says the MCP port has no
+  authentication.** Both devtools servers require a per-launch bearer token, check the `Host` and
+  `Origin` headers, and listen on `127.0.0.1` only. The readme and `INTERNALS.md` now say so, and
+  say that processes running as the same Windows user can still read the token
+  ([threat model §6](docs/security/threat-model.md#6-trust-boundaries), PR #1880).
+
+- **`RichMessage` shows `<` and `>` in string arguments as typed, and no longer turns `&` into
+  `&amp;`.** Arguments were HTML-escaped so they couldn't create a tag, but the escapes were
+  never decoded, so a name like `A & B` showed as `A &amp; B`. Reactor now masks only `<` and `>`
+  in arguments and restores them after the tags are split, so arguments still can't form a tag,
+  and entity text written in the pattern is left as written (PR #1880).
 
 - **On a shared target, the wrapper's modifier keeps winning after an update, as it does at mount
   (spec 067 §6.3, issue #1784).** A flyout decorator or keyed `Memo` puts its modifiers on the
@@ -816,6 +1089,13 @@ Conventions for contributors:
   plain targets. Saved `Foreground`, `Background`, and `BorderBrush` restore values
   stay current, including typed brush writes, without changing setter order.
   Releasing foreground overrides avoids restoring removed or replaced brushes (#1728).
+
+- **Old docs links to moved sections land on the section again (issue #1731).** Links to the
+  old guide index, like `/latest/#minimal-project-setup`, now go to the page the section moved
+  to (`/get-started/install#minimal-project-setup`) instead of the top of `/get-started`.
+  Renamed sections go to their new anchor, and the old Documentation section goes to
+  `/get-started`. An old capitalized reference URL such as `/reference/hooks/Pending` now
+  retries in lowercase instead of showing a 404.
 
 - Changing `.Opacity()` preserves playback progress when the current keyframe entry
   animates opacity and its trigger stays the same. Removing the looping entry or
@@ -1245,6 +1525,20 @@ Conventions for contributors:
   [spec 041 §10.3](docs/specs/041-docs-comprehensive-uplift.md#103-image-and-diagram-pipeline-changes)).
 
 ### Security
+
+- **GitHub Releases now carry the signed build (spec 022 amendment, issue #1865).** After the OneBranch
+  official pipeline's approved nuget.org publish, `tools/Publish-GitHubRelease.ps1` creates a draft
+  GitHub Release from that run's signed `Microsoft.UI.Reactor`, `Advanced` and `Devtools`
+  packages, `reactor-skill-kit-<version>.zip`, whose `mur` binaries and installer script are
+  signed, and `Reactor.VsExtension.vsix`, which is now built in OneBranch with Visual Studio 2026
+  and has a signed VSIX package and extension assembly. The script verifies every signature
+  before attaching anything. GitHub Actions no longer creates releases: it used a third-party
+  action to attach its own unsigned builds. A tag build now also fails before publishing when its
+  package version, the tag and `<ReactorPublicVersion>` disagree. `OneBranch.CI.Reactor.yml`
+  can now build the real VSIX and run both VSIX test projects, and the three VSIX projects build inert
+  under Azure DevOps only through the overridable `ReactorVsixInertMode` property (issue #599).
+  A stable release's VSIX gets version `X.Y.Z.65535`, so Visual Studio updates it over that
+  version's previews.
 
 - **Release builds no longer show render-error details to end users (issue #1291).** Without a
   `RenderErrorHandler`, the built-in render-error fallback and the DataGrid's default

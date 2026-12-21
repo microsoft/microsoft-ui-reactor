@@ -161,9 +161,12 @@ to `null` restores that text. Updating the content preserves compatible
 child controls and their component state. Replacing or removing the subtree
 runs its cleanup.
 
-Content assigned through `.Set(c => c.Content = nativeElement)` remains available
-when no Reactor `ContentElement` is declared, including when switching from an
-Element subtree to native content. For composed content, set an explicit
+Content assigned through `.Set(c => c.Content = nativeElement)` wins over both the
+text and a declared `ContentElement`, because setters run after the content slot.
+A declared element it hides stays mounted, keeps receiving updates, and is torn down
+once when the control goes away. The default automation name still comes from the
+declared element or text, so set `.AutomationName(...)` when a setter shows something
+else. Switching from an Element subtree to native content works too. For composed content, set an explicit
 `.AutomationName(...)` when it has no directly readable text caption; hidden fallback
 text is not used as the accessible name. An explicit `.AutomationName(...)` is
 preserved when switching content, even if it matches the previous visible caption.
@@ -468,7 +471,6 @@ class DataSystemGroup : Component
 | `Column<T>` | Column descriptor + builder. |
 | `IDataSource<T>` | Pluggable data source abstraction. |
 | `ListDataSource<T>` | In-memory source with client-side sort/filter. |
-| `DataPageCache<T>` | Incremental paging cache. |
 
 Detail page: [Data System](data-system.md).
 
