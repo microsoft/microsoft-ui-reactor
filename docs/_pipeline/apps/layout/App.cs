@@ -393,7 +393,6 @@ class FitParentDemo : Component
             {
                 Debounce = TimeSpan.FromMilliseconds(250),
                 ScaleDuringResize = false,
-                ScopedResize = true,
             })
             .Height(200)
         // </snippet:fit-parent-options>

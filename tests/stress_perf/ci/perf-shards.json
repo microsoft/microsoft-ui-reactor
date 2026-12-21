@@ -7,6 +7,7 @@
     { "name": "aot-stocks",    "mode": "aot", "legs": ["Headline", "SkipFloor", "CrossFramework"] },
     { "name": "aot-keyed",     "mode": "aot", "legs": ["KeyedList"] },
     { "name": "aot-flex",      "mode": "aot", "legs": ["Flex"] },
-    { "name": "aot-datagrid",  "mode": "aot", "legs": ["DataGrid"] }
+    { "name": "aot-datagrid",  "mode": "aot", "legs": ["DataGrid"] },
+    { "name": "aot-light",     "mode": "aot", "legs": ["LightUi"] }
   ]
 }

@@ -132,7 +132,7 @@
       "agent": "lifecycle",
       "files": [
         "src/Reactor/Core/Reconciler.cs",
-        "src/Reactor/Core/Reconciler.ScopedResize.cs",
+        "src/Reactor/Core/Reconciler.ScopedRender.cs",
         "src/Reactor/Core/Reconciler.Mount.cs",
         "src/Reactor/Core/Reconciler.Update.cs",
         "src/Reactor/Core/ChildReconciler.cs",
@@ -451,7 +451,6 @@
         "tests/Reactor.Tests/ObservableHookTests.cs",
         "tests/Reactor.Tests/ObservableTreeHookTests.cs",
         "tests/Reactor.Tests/MemoizationSelfHostTests.cs",
-        "tests/Reactor.Tests/MemoizationPropagationTests.cs",
         "tests/Reactor.Tests/PersistedStateTests.cs",
         "tests/Reactor.Tests/ThreadSafeHookTests.cs"
       ],

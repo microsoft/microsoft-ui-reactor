@@ -152,7 +152,7 @@ internal sealed class RuleRegistry
         new ButtonOnClickFactoryMoveRule(),
         new ColorStringLiteralRule(),
         new FitParentChartMarginRule(),
-        new FitParentScopedResizeCaptureRule(),
+        new FitParentMeasuredCaptureRule(),
         new FitParentUnsizedStackRule(),
         new GridSizeFactoryParensRule(),
         new GridSizePxRenameRule(),
