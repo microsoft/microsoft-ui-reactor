@@ -7,12 +7,12 @@ This runbook describes how to prepare and trigger a public Microsoft.UI.Reactor 
 Releases are **tag-driven**, but pushing a tag only *starts* the pipelines — it does **not** publish to NuGet.org. The two steps people most often miss (the approval gate and the two-person rule) are called out below.
 
 1. **Pre-flight** — pick the next `v0.1.0-preview.N` and confirm the tag, GitHub release, and the three NuGet packages don't already exist (`git tag --list`, `gh release view`, NuGet.org). Make sure whoever will run step 5 has the [GitHub release prerequisites](#create-the-github-release). If `build/pipelines/` changed since the last release, queue a manual run of the OneBranch official pipeline (1181) on `main`, with **publishNuGet** unchecked, and make sure it succeeds before you tag. The `vsix` job is in the same build stage as the packages, so a VSIX build failure also blocks the NuGet.org publish: the two ship together.
-2. **Prep PR (bump one property + recompile docs)** — bump `<ReactorPublicVersion>` in the root `Directory.Build.props` to the version you're about to tag, run `dotnet run --project tools/Reactor.DocPipeline -- compile --skip-screenshots --skip-diagrams`, and commit the regenerated `docs/guide` pages. That single property is the source of truth: the guide's `{{reactorVersion}}` token and the template's `MicrosoftUIReactorVersion` fallback both derive from it, and `README.md` is version-agnostic (no sweep needed). CI's docs freshness gate fails the PR if you bump the property without recompiling. Run the [VSIX manual checklist](../../src/vs-reactor/TESTING.md) on a release-candidate VSIX and attach the results to the PR. Use the VSIX in that PR's `Package` workflow artifact (same source, unsigned). If the artifact has none, the runner's desktop VSIX build failed, so build it locally with `pwsh src/vs-reactor/Build-Vsix.ps1 -Configuration Release` instead. Land a PR, merge to `main`.
+2. **Prep PR (bump one property + recompile docs)** — bump `<ReactorPublicVersion>` in the root `Directory.Build.props` to the version you're about to tag, run `dotnet run --project tools/Reactor.DocPipeline -- compile --skip-screenshots --skip-diagrams`, and commit the regenerated `docs/guide` pages. That single property is the source of truth: the guide's `{{reactorVersion}}` token and the template's `MicrosoftUIReactorVersion` fallback both derive from it, and `README.md` is version-agnostic (no sweep needed). CI's docs freshness gate fails the PR if you bump the property without recompiling. Run the [VSIX manual checklist](../../src/vs-reactor/TESTING.md) on a release-candidate VSIX and attach the results to the PR. Use the VSIX in that PR's `Package` workflow artifact (same source, unsigned). If the artifact has none, the runner's desktop VSIX build failed, so build it locally with `pwsh src/vs-reactor/Build-Vsix.ps1 -Configuration Release` instead. New `dotnet new reactor` projects float to the latest Reactor, so also check that the Windows App SDK templates build clean against the same artifact's packages (see [Validate the release PR](#validate-the-release-pr)). Land a PR, merge to `main`.
 3. **Tag `main`** — `git checkout main && git pull`, then `git tag -a v<version> -m "Release <version>"` and `git push origin v<version>`. This starts the GitHub `Package` workflow and the OneBranch official pipeline, and publishes the versioned docs site (see [Versioned documentation site](#versioned-documentation-site)).
 4. **Publish to NuGet.org (gated)** — the tag push does **not** publish to NuGet.org. Approve the OneBranch `Production_PublishNuGet` stage, wait for the run to succeed, then verify the packages appear on NuGet.org.
 5. **Create the GitHub release** — nothing creates it automatically. Once the OneBranch run has succeeded, run `pwsh tools/Publish-GitHubRelease.ps1 -Tag v<version>`. It creates a **draft** release from that run's signed files and never publishes it. Check the draft, then **ask the release owner before publishing it** (see [Create the GitHub release](#create-the-github-release)).
 6. **Two-person rule** — the publish approver in step 4 **must be a different person than whoever pushed the tag** (a self-approval is rejected by the compliance gate). Line up a second approver *before* you tag.
-7. **Smoke-test** — scaffold from the published template and restore against NuGet.org.
+7. **Smoke-test** — scaffold from the published template without `--reactor-version`, restore against NuGet.org, and confirm it resolves the new version.
 
 Each step is expanded in the sections below.
 
@@ -95,10 +95,18 @@ per-file bump**:
 
 Project scaffolding is **not** released from this repo. The `dotnet new reactor` templates ship
 in the Windows App SDK template pack (`Microsoft.WindowsAppSDK.WinUI.CSharp.Templates`), versioned
-and published by the WindowsAppSDK repo. When a release changes the framework version those
-templates should reference, that bump happens there — see
-[microsoft/WindowsAppSDK#6786](https://github.com/microsoft/WindowsAppSDK/pull/6786) for the shape
-of that change. The in-repo `Microsoft.UI.Reactor.ProjectTemplates` package was removed.
+and published by the WindowsAppSDK repo. The in-repo `Microsoft.UI.Reactor.ProjectTemplates`
+package was removed.
+
+The templates reference `Microsoft.UI.Reactor` and `Microsoft.UI.Reactor.Devtools` with the
+floating version `*-*` (since
+[microsoft/WindowsAppSDK#7079](https://github.com/microsoft/WindowsAppSDK/pull/7079)), so a new
+project restores the latest prerelease on NuGet.org. A Reactor release doesn't need a change in
+the WindowsAppSDK repo. The flip side is that every new project picks up a release as soon as it's
+published, so a release that breaks the template code, or adds build warnings to it, breaks
+`dotnet new reactor` for everyone. Check the templates against the release before you tag (see
+[Validate the release PR](#validate-the-release-pr)). If the template code has to change, land
+that change in the WindowsAppSDK repo and ship a new template pack before the release goes out.
 
 Two guards keep the bump honest so it can't silently go stale:
 
@@ -132,22 +140,36 @@ dotnet test tests/Reactor.Tests/Reactor.Tests.csproj `
   --filter FullyQualifiedName~VersionSingleSourceTests
 ```
 
-Scaffolding is validated against the **published** Windows App SDK template pack rather than a
-locally packed one. After the tag is published and the framework package is live on NuGet.org,
-confirm a scaffold picks it up:
+Because new projects float to the latest Reactor, check the **published** Windows App SDK
+templates against the release candidate before you tag. Download the `release-*` artifact from the
+release PR's `Package` workflow run, then scaffold and build each project template against those
+packages. `-warnaserror` makes new build warnings fail the check too: an app created from the
+templates should build clean.
 
 ```powershell
 winapp new --list   # installs the published template pack on demand
 
-$scratch = Join-Path $env:TEMP "reactor-template-smoke"
-Remove-Item $scratch -Recurse -Force -ErrorAction SilentlyContinue
-dotnet new reactor -n ReactorTemplateSmoke -o $scratch --no-restore --reactor-version $version
-Select-String "$scratch\ReactorTemplateSmoke.csproj" -Pattern $version
+$feed = "<folder with the PR's Microsoft.UI.Reactor*.nupkg files>"
+$candidate = "<their version, for example 0.1.0-preview.19.12>"
+foreach ($template in 'reactor', 'reactor-mvu', 'reactor-navview', 'reactor-tabview') {
+    $scratch = Join-Path $env:TEMP "reactor-template-smoke\$template"
+    Remove-Item $scratch -Recurse -Force -ErrorAction SilentlyContinue
+    dotnet new $template -n ReactorTemplateSmoke -o $scratch --no-restore --reactor-version $candidate
+    dotnet build "$scratch\ReactorTemplateSmoke.csproj" -p:Platform=x64 -warnaserror `
+        "-p:RestoreAdditionalProjectSources=$feed"
+}
 ```
 
-Note the templates' *default* Reactor version is owned by the WindowsAppSDK repo and only changes
-when a PR there bumps it, so a fresh release is not reflected in the default until that lands —
-`--reactor-version` is how you check the new version scaffolds and restores cleanly in the meantime.
+After the packages are live on NuGet.org, confirm a default scaffold picks up the new version. The
+templates have no version to bump, so leave out `--reactor-version`:
+
+```powershell
+$scratch = Join-Path $env:TEMP "reactor-template-smoke\published"
+Remove-Item $scratch -Recurse -Force -ErrorAction SilentlyContinue
+dotnet new reactor -n ReactorTemplateSmoke -o $scratch --no-restore
+dotnet restore "$scratch\ReactorTemplateSmoke.csproj" --no-http-cache
+dotnet list "$scratch\ReactorTemplateSmoke.csproj" package | Select-String Microsoft.UI.Reactor
+```
 
 Open the PR and wait for CI. Do not tag until the release PR is merged.
 
