@@ -56,6 +56,9 @@ public sealed partial class Reconciler
     // reads in Begin/EndHandlerDispatch.
     private bool _hasHandlerPushes;
 
+    // Advances each time a dispatch records a push on its control (ReactorState.HandlerPushedSeq).
+    private long _handlerPushSeq;
+
     /// <summary>
     /// Opens a V1 handler's Mount or Update dispatch for <paramref name="control"/> (null on
     /// Mount, before the handler creates it). A handler whose last dispatch pushed context
@@ -66,9 +69,9 @@ public sealed partial class Reconciler
     internal HandlerDispatch BeginHandlerDispatch(UIElement? control)
     {
         bool pushedBefore = _hasHandlerPushes && control is FrameworkElement fe
-            && TryGetReactorState(fe, out var state) && state.HandlerPushedContext;
+            && TryGetReactorState(fe, out var state) && state.HandlerPushedSeq != 0;
         if (pushedBefore) EnterProviderChange();
-        var dispatch = new HandlerDispatch(_dispatchPushedContext, pushedBefore);
+        var dispatch = new HandlerDispatch(_dispatchPushedContext, pushedBefore, _handlerPushSeq);
         _dispatchPushedContext = false;
         return dispatch;
     }
@@ -80,12 +83,15 @@ public sealed partial class Reconciler
         _dispatchPushedContext = dispatch.OuterPushed;
         if (control is not FrameworkElement fe) return;
         if (pushed)
-            GetOrCreateReactorState(fe).HandlerPushedContext = true;
-        else if (_hasHandlerPushes && TryGetReactorState(fe, out var state))
-            state.HandlerPushedContext = false;
+            GetOrCreateReactorState(fe).HandlerPushedSeq = ++_handlerPushSeq;
+        // A layer that shares the control (a decorator around its target) ends after the
+        // target's dispatch: keep a push the target recorded during this dispatch.
+        else if (_hasHandlerPushes && TryGetReactorState(fe, out var state)
+            && state.HandlerPushedSeq <= dispatch.SeqAtBegin)
+            state.HandlerPushedSeq = 0;
     }
 
-    internal readonly record struct HandlerDispatch(bool OuterPushed, bool EnteredChange);
+    internal readonly record struct HandlerDispatch(bool OuterPushed, bool EnteredChange, long SeqAtBegin);
 
     // Internal so V1-owned lifecycle classes can read ambient Context<T> values
     // without exposing the traversal stack itself.

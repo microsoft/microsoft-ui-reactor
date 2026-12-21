@@ -925,6 +925,7 @@ internal static class SelfTestFixtureRegistry
         ("Issue1920_DeferredRowRefresh_SeesProviderChange", static harness => new Issue811ContextConsumerSkipFixtures.Issue1920_DeferredRowRefresh_SeesProviderChange(harness)),
         ("Issue1920_DeferredRowRefresh_ContextFreeRowsClearPending", static harness => new Issue811ContextConsumerSkipFixtures.Issue1920_DeferredRowRefresh_ContextFreeRowsClearPending(harness)),
         ("Issue1920_HandlerStopsPushing_ConsumerSeesOuterValue", static harness => new Issue811ContextConsumerSkipFixtures.Issue1920_HandlerStopsPushing_ConsumerSeesOuterValue(harness)),
+        ("Issue1920_HandlerStopsPushingInFlyout_ConsumerSeesOuterValue", static harness => new Issue811ContextConsumerSkipFixtures.Issue1920_HandlerStopsPushing_ConsumerSeesOuterValue(harness, inFlyout: true)),
         ("Issue1920_HandlerPushedChange_DeferredRowsCatchUp", static harness => new Issue811ContextConsumerSkipFixtures.Issue1920_HandlerPushedChange_DeferredRowsCatchUp(harness)),
         ("Issue1920_CachedPagePendingRows_SuspendedAndResumed", static harness => new Issue811ContextConsumerSkipFixtures.Issue1920_CachedPagePendingRows_SuspendedAndResumed(harness)),
         ("VirtualizedCtx_LazyVStack_RowsSeeProvider", static harness => new VirtualizedRowContextFixtures.LazyVStack_RowsSeeProvider(harness)),

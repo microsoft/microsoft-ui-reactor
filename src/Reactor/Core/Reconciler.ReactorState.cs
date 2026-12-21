@@ -198,9 +198,11 @@ public sealed partial class Reconciler
         public ContextCapture? ContextCapture;
 
         // The control's handler pushed a context value (MountContext/UpdateContext.PushContext)
-        // in its last Mount or Update. Those values have no previous render to compare against,
-        // so the next Update of the control is treated as a provider change (issue #1920).
-        public bool HandlerPushedContext;
+        // in its last Mount or Update: the reconciler's dispatch sequence number when it was
+        // recorded, or 0. Those values have no previous render to compare against, so the next
+        // Update of the control is treated as a provider change (issue #1920). A sequence rather
+        // than a bool so a decorator sharing the control doesn't clear what its target recorded.
+        public long HandlerPushedSeq;
         // Spec 047 §9.2 / §14 Phase 1 (1.7) — per-control event payload box.
         // Holds a strongly-typed payload struct (e.g. ToggleSwitchEventPayload)
         // discriminated by HandlerType. Populated for ported V1 controls and

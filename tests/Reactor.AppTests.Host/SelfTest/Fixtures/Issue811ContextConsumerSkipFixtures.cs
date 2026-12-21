@@ -662,15 +662,18 @@ internal static class Issue811ContextConsumerSkipFixtures
     /// <summary>
     /// A handler stops pushing its override under an unchanged outer <c>.Provide</c>. Nothing on
     /// the path changed through <c>.Provide</c>, but the reference-stable consumer below must fall
-    /// back to the outer value.
+    /// back to the outer value. With <paramref name="inFlyout"/> the handler is the target of a
+    /// <c>Flyout</c> decorator that shares its control and pushes nothing itself.
     /// </summary>
-    internal sealed class Issue1920_HandlerStopsPushing_ConsumerSeesOuterValue(Harness h)
+    internal sealed class Issue1920_HandlerStopsPushing_ConsumerSeesOuterValue(Harness h, bool inFlyout = false)
         : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
+            string name = inFlyout ? "Issue1920_DroppedInFlyout" : "Issue1920_Dropped";
+            string label = inFlyout ? "flyoutdropped" : "dropped";
             var probe = new Probe();
-            var stableConsumer = Border(Component<CountConsumer, CountProps>(new CountProps(probe, "dropped")));
+            var stableConsumer = Border(Component<CountConsumer, CountProps>(new CountProps(probe, label)));
             var host = H.CreateHost();
             host.Reconciler.RegisterHandler<OptionalPushElement, Microsoft.UI.Xaml.Controls.Border>(new OptionalPushHandler());
             Action? drop = null;
@@ -678,16 +681,17 @@ internal static class Issue811ContextConsumerSkipFixtures
             {
                 var (pushing, setPushing) = ctx.UseState(true);
                 drop = () => setPushing(false);
-                return VStack(TextBlock($"pushing:{pushing}"), new OptionalPushElement(pushing ? 5 : null, stableConsumer))
-                    .Provide(CountCtx, 1);
+                Element target = new OptionalPushElement(pushing ? 5 : null, stableConsumer);
+                if (inFlyout) target = Flyout(target, TextBlock("flyout-content"));
+                return VStack(TextBlock($"{label}-pushing:{pushing}"), target).Provide(CountCtx, 1);
             });
             await Harness.Render();
-            H.Check("Issue1920_Dropped_Mount", H.FindText("dropped:5") is not null);
+            H.Check(name + "_Mount", H.FindText($"{label}:5") is not null);
 
             drop!();
             await Harness.Render();
-            H.Check("Issue1920_Dropped_PassRan", H.FindText("pushing:False") is not null);
-            H.Check("Issue1920_Dropped_ConsumerSeesOuterValue", H.FindText("dropped:1") is not null,
+            H.Check(name + "_PassRan", H.FindText($"{label}-pushing:False") is not null);
+            H.Check(name + "_ConsumerSeesOuterValue", H.FindText($"{label}:1") is not null,
                 $"renders={probe.RenderCount}");
         }
     }
