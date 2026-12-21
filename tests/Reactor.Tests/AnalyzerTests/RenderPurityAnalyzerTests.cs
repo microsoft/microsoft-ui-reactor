@@ -75,6 +75,7 @@ namespace Microsoft.UI.Reactor
         public static Element AsyncButton(string label, Func<System.Threading.Tasks.Task> onClick) => new TextElement(label);
         public static Element VStack(params Element[] children) => new StackElement(children);
         public static Element Memo(Func<RenderContext, Element> render, params object?[] dependencies) => render(new RenderContext());
+        public static Element Memo<TKey>(TKey key, Func<Element> factory) => factory();
         public static Element RenderEachTime(Func<RenderContext, Element> render) => render(new RenderContext());
         public static Element ForEach<T>(IEnumerable<T> items, Func<T, Element> builder) => VStack(items.Select(builder).ToArray());
         public static Element Component<T, TProps>(TProps props) where T : Component<TProps>, new() => VStack();
@@ -1102,5 +1103,60 @@ class Derived : IntBase
     // Forwards from the (int, int) overload, which the reconciler never calls.
     protected internal override bool {|REACTOR_STATE_008:ShouldUpdate|}() => true;
     protected internal override bool ShouldUpdate(int a, int b) => ShouldUpdate();
+}");
+
+    [Fact]
+    public Task Round_Seven_Cases() => Verify(@"
+struct Point { public int X; }
+class Shelf { public Point Position; public List<string> Items { get; } = new(); }
+class Wrapper
+{
+    public List<string> Items = new();
+    public static implicit operator List<string>(Wrapper w) => new(w.Items);
+}
+record Props(Wrapper Wrapped);
+
+class Panel : Component<Props>
+{
+    int _two;
+    int {|REACTOR_STATE_005:_keyed|};
+    int {|REACTOR_STATE_005:_switched|};
+    int _broken;
+    Shelf {|REACTOR_STATE_005:_shelf|} = new();
+    Cart _cart = new();
+    int _count;
+    Panel? _other;
+
+    void Increment() => _count++;
+    void OnAdd() => _cart.Items.Add(""x"");
+
+    public override Element Render()
+    {
+        var (tick, setTick) = UseState(0);
+        // An implicit user-defined conversion builds a new list.
+        List<string> copy = Props.Wrapped;
+        return VStack(
+            TextBlock($""{_two} {_switched} {_broken} {_shelf.Position.X} {_cart.Owner} {_count}""),
+            Memo(""fixed"", () => TextBlock(_keyed.ToString())),
+            Memo(ctx =>
+            {
+                var (inner, setInner) = ctx.UseState(0);
+                // The second setter refreshes the class's Render.
+                return Button(""two"", () => { _two++; setInner(inner + 1); setTick(tick + 1); });
+            }),
+            // The keyed Memo skips its factory while the key is unchanged.
+            Button(""keyed"", () => { _keyed++; setTick(tick + 1); }),
+            // A return in this case skips the setter after the switch.
+            Button(""switch"", () => { switch (tick) { case 0: _switched++; return; } setTick(tick + 1); }),
+            // A break leaves the loop, and the setter after it still runs.
+            Button(""break"", () => { for (var i = 0; i < 3; i++) { _broken++; break; } setTick(tick + 1); }),
+            // The struct field keeps its name in the path, so this matches Position.X.
+            Button(""shelf"", () => _shelf.Position.X++),
+            // Only Items changes; render shows Owner.
+            Button(""add"", OnAdd),
+            // Another instance's method.
+            Button(""other"", _other!.Increment),
+            Button(""copy"", () => copy.Add(""x"")));
+    }
 }");
 }
