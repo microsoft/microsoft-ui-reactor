@@ -206,8 +206,9 @@ public sealed partial class Reconciler
         ElementModifiers? modifiers, bool sharesModifierTarget, ElementTheme prevAmbientTheme, ElementTheme effectiveTheme,
         bool sharedLayer, bool shallowEqual)
     {
-        // The resize target ends replay before we unwind through its retained ancestors.
-        bool replayingResize = _activeResize is not null;
+        // An element reconciled against itself (a component that skipped its render descending
+        // into its existing output toward a self-triggered descendant) was not built again.
+        bool reusedElement = ReferenceEquals(oldEl, newEl);
         // Issue #1784: what the layers above this one on a shared target declare (old and new render).
         var layersAbove = sharedLayer ? SharedLayersDeclared() : default;
         // The foreground this layer writes, as LayeredModifiers will hand it to ApplyModifiers.
@@ -743,11 +744,11 @@ public sealed partial class Reconciler
         // Grid/Canvas/Flex-positioned element does not pay an attached-state DP read on
         // every update for a verdict it never had.
         var newValidation = newEl.GetAttached<ValidationAttached>();
-        // A replayed element did not run .Validate() again. Its existing binding still
+        // A reused element did not run .Validate() again. Its existing binding still
         // owns the verdict; asking for a fresh claim would withdraw it instead.
         if ((newValidation is not null || oldEl.GetAttached<ValidationAttached>() is not null)
             && target is FrameworkElement valFe
-            && !(replayingResize && ReferenceEquals(oldEl, newEl) && ReferenceEquals(control, target)))
+            && !(reusedElement && ReferenceEquals(control, target)))
             V1Protocol.CompositeLifecycle.TrackElementValidation(valFe, newValidation);
 
         // Re-apply the TitleBar's caption-derived height after modifiers so

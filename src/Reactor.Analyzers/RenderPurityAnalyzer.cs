@@ -13,8 +13,8 @@ namespace Microsoft.UI.Reactor.Analyzers;
 
 /// <summary>
 /// Render-purity rules (issue #1924). Code that changes data it doesn't own, or reads shared
-/// mutable data during render, only refreshes because some setter happens to re-render enough of
-/// the tree. Once a setter re-renders only its own component (issue #1921) it stops refreshing.
+/// mutable data during render, used to refresh because a setter also re-rendered the component's
+/// ancestors. Since a setter re-renders only its own component (issue #1921), it doesn't.
 /// These rules point at that code.
 /// <list type="bullet">
 /// <item><description><c>REACTOR_STATE_002</c> — a component mutates an object it received
@@ -75,11 +75,11 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor SharedMutationRule = new(
         SharedMutationId,
         "Shared object mutated before an unrelated setter",
-        "'{0}' is changed in place and then '{1}' is called. The change schedules no render, and a setter only promises to re-render its own component, so {2} can keep showing the old value. {3}.",
+        "'{0}' is changed in place and then '{1}' is called. The change schedules no render, and a setter re-renders only its own component, so {2} can keep showing the old value. {3}.",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "A handler that changes a static object another component reads during render, or a context value, and then calls a setter for some other piece of state relies on that setter re-rendering the reader. A setter only promises to re-render the component that owns it, so the reader can keep showing the old value. Keep the data in state or a context and replace it with a new value, or expose it through an observable that the reader subscribes to.",
+        description: "A handler that changes a static object another component reads during render, or a context value, and then calls a setter for some other piece of state relies on that setter re-rendering the reader. A setter re-renders only the component that owns it, so the reader can keep showing the old value. Keep the data in state or a context and replace it with a new value, or expose it through an observable that the reader subscribes to.",
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
     private static readonly DiagnosticDescriptor MutableStaticReadRule = new(

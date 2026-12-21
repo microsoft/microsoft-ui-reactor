@@ -18,14 +18,17 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 /// made by a component inside it.
 ///
 /// <para>The setter marks that component's node self-triggered and asks the host for a pass.
-/// The pass re-renders from the root, so it has to walk back down to the component. The
+/// The pass starts from the root, so it has to walk back down to the component. The
 /// cheap child-skip arms in <c>ChildReconciler</c> (positional <c>UpdateCommonChild</c> and
 /// the keyed prefix and suffix loops) skip any child for which
 /// <c>Element.CanSkipUpdate</c> holds, and a reference-equal child always satisfies it. Before
 /// the fix those arms never consulted the dirty-ancestor path, so the descent stopped at the
 /// reused child and the component's new state never reached the screen. These fixtures click
 /// the component's OWN button, so the root's state never changes and only the self-triggered
-/// path can deliver the update.</para>
+/// path can deliver the update. A child's click renders only the child (#1921): the root is
+/// reused, and an unchanged container visits only its dirty children. The fixtures that exercise
+/// a specific skip arm (keyed prefix and suffix, hinted range) also bump the root's own state on
+/// the click, so the root renders a new children array around the reused child and that arm runs.</para>
 /// </summary>
 internal static partial class SelfTriggeredReusedChildFixtures
 {
@@ -34,6 +37,7 @@ internal static partial class SelfTriggeredReusedChildFixtures
         public int Renders;
         public Action<int>? SetCount;
         public Action? OnRender;
+        public Action? OnClick;
     }
 
     private sealed record CounterProps(string Name, Probe Probe);
@@ -49,7 +53,7 @@ internal static partial class SelfTriggeredReusedChildFixtures
             Props.Probe.OnRender?.Invoke();
             return VStack(
                 TextBlock($"{Props.Name}:{count}"),
-                Button($"{Props.Name}+", () => setCount(count + 1)));
+                Button($"{Props.Name}+", () => { setCount(count + 1); Props.Probe.OnClick?.Invoke(); }));
         }
     }
 
@@ -168,6 +172,10 @@ internal static partial class SelfTriggeredReusedChildFixtures
             var host = H.CreateHost();
             host.Mount(ctx =>
             {
+                // The click also bumps the root's own state, so the root renders around the
+                // reused cell in the same pass and the full walk (not the dirty-only pass) runs.
+                var (bumps, setBumps) = ctx.UseState(0);
+                probe.OnClick = () => setBumps(bumps + 1);
                 // changedIndices is always empty, so every cell is reused reference-equal.
                 var cells = ctx.UseMemoCellsByIndex(
                     Items,
@@ -177,7 +185,9 @@ internal static partial class SelfTriggeredReusedChildFixtures
             });
             await Harness.Render();
 
+            int dirtyOnly = host.Reconciler.DebugDirtyOnlyChildPasses;
             await ClickTwiceAndCheck(H, "SelfTrigReuse_PosHint", "posHint", probe);
+            H.Check("SelfTrigReuse_PosHint_FullWalk", host.Reconciler.DebugDirtyOnlyChildPasses == dirtyOnly);
         }
     }
 
@@ -190,16 +200,27 @@ internal static partial class SelfTriggeredReusedChildFixtures
             var stable = Counter("keyPre", probe).WithKey("keyPre");
 
             var host = H.CreateHost();
-            host.Mount(ctx => VStack(stable, TextBlock("keyPre-tail").WithKey("keyPre-tail")));
+            host.Mount(ctx =>
+            {
+                // The click also bumps the root's own state, so the root renders a new children
+                // array around the reused child and the keyed prefix loop (not the dirty-only pass) runs.
+                var (bumps, setBumps) = ctx.UseState(0);
+                probe.OnClick = () => setBumps(bumps + 1);
+                return VStack(stable, TextBlock("keyPre-tail").WithKey("keyPre-tail"));
+            });
             await Harness.Render();
 
+            int dirtyOnly = host.Reconciler.DebugDirtyOnlyChildPasses;
             await ClickTwiceAndCheck(H, "SelfTrigReuse_KeyPre", "keyPre", probe);
+            H.Check("SelfTrigReuse_KeyPre_FullWalk", host.Reconciler.DebugDirtyOnlyChildPasses == dirtyOnly);
         }
     }
 
     /// <summary>
     /// Keyed suffix arm: the head's key changes on every render, so the prefix loop stops at
-    /// index 0 and the reused keyed child at the end is reached by the suffix loop.
+    /// index 0 and the reused keyed child at the end is reached by the suffix loop. A child's
+    /// click renders only the child (#1921), so the click also bumps the root's own state to
+    /// make the root render and re-key the head in the same pass.
     /// </summary>
     internal sealed class KeyedSuffix(Harness h) : SelfTestFixtureBase(h)
     {
@@ -210,9 +231,14 @@ internal static partial class SelfTriggeredReusedChildFixtures
             int pass = 0;
 
             var host = H.CreateHost();
-            host.Mount(ctx => VStack(
-                TextBlock("keySuf-head").WithKey($"keySuf-head-{++pass}"),
-                stable));
+            host.Mount(ctx =>
+            {
+                var (bumps, setBumps) = ctx.UseState(0);
+                probe.OnClick = () => setBumps(bumps + 1);
+                return VStack(
+                    TextBlock("keySuf-head").WithKey($"keySuf-head-{++pass}"),
+                    stable);
+            });
             await Harness.Render();
 
             await ClickTwiceAndCheck(H, "SelfTrigReuse_KeySuf", "keySuf", probe);

@@ -18,12 +18,13 @@ internal static class ComponentRenderTrace
         public const string Mount = "mount";
 
         /// <summary>
-        /// An update was requested from inside this component's subtree: a hook in this
-        /// component, or in a descendant component, changed state (or a control/resource
-        /// in the subtree asked for a re-render). Reactor re-renders every component on
-        /// the path from the host root to the requester, so ancestors report this too.
-        /// A host root reports it for every non-forced re-render, including the ones the
-        /// host requests itself (theme, high-contrast or animation-setting changes).
+        /// This component asked for the update: one of its hooks changed state (or a
+        /// control/resource it renders asked for a re-render). Its ancestors skip their
+        /// renders, unless Reactor marks them too (content the pass can't reach from the root
+        /// control, such as a flyout or popup, or a component a pass missed), in which case
+        /// they report this as well. A host root reports it whenever it renders outside a
+        /// forced pass, including the requests the host makes itself (theme, high-contrast or
+        /// animation-setting changes); a pass only components asked for doesn't render it.
         /// </summary>
         public const string State = "state";
 

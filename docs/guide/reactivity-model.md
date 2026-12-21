@@ -118,6 +118,14 @@ A few details matter for understanding the model:
   components' state changes; they re-render when their own slots
   change, when their parent re-renders, or when a context value they
   consume changes — and not otherwise.
+- **Only the owner renders.** A setter renders the component that owns
+  the slot, not its parent or the root. The render pass still starts
+  at the root, but every component above the one that changed skips its
+  own `Render()` and walks down the output it already has, so its
+  effects don't run either. The one exception is flyout or popup
+  content, which isn't in the root's visual tree: a setter there still
+  renders the components above it. A parent that needs to see a child's
+  change should hold that state itself, or read it from a context.
 - **Equality short-circuits.** If you set `count` to its current value,
   no rerender. This is why hook-driven re-renders compose cleanly:
   passing the same slot value through three parent renders does not
@@ -239,10 +247,14 @@ public abstract class Component
     /// <summary>
     /// Controls whether this propless component should re-render when its parent re-renders.
     /// Default: false — propless components only re-render from their own state changes or context changes.
-    /// Override and return true to always re-render when the parent re-renders. That is rarely
-    /// needed: context reads through UseContext are already tracked, and other data the component
-    /// shows belongs in state, a context or an observable. A <see cref="Component{TProps}"/> never
-    /// calls this overload; it uses <c>ShouldUpdate(oldProps, newProps)</c>.
+    /// Override and return true to re-render whenever the parent re-renders and creates this
+    /// component's element again; an element instance the parent hands back unchanged (cached,
+    /// or a pass the parent itself skipped) re-renders it only when a context it reads changed,
+    /// whatever this returns.
+    /// Overriding it is rarely needed: context reads through UseContext are already tracked, and other data
+    /// the component shows belongs in state, a context or an observable. A
+    /// <see cref="Component{TProps}"/> never calls this overload; it uses
+    /// <c>ShouldUpdate(oldProps, newProps)</c>.
     /// </summary>
     protected internal virtual bool ShouldUpdate() => false;
 ```

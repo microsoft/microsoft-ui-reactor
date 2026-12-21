@@ -154,7 +154,7 @@ internal sealed class RuleRegistry
         new ColorStringLiteralRule(),
         new ComponentFieldStateRule(),
         new FitParentChartMarginRule(),
-        new FitParentScopedResizeCaptureRule(),
+        new FitParentMeasuredCaptureRule(),
         new FitParentUnsizedStackRule(),
         new GridSizeFactoryParensRule(),
         new GridSizePxRenameRule(),

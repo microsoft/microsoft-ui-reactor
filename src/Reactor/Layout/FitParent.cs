@@ -14,7 +14,7 @@ namespace Microsoft.UI.Reactor;
 /// <summary>Options for <see cref="Factories.FitParent"/>.</summary>
 public sealed record FitParentOptions
 {
-    /// <summary>Shared default instance (Debounce 150 ms, Throttle off, ScaleDuringResize true, ScopedResize false).</summary>
+    /// <summary>Shared default instance (Debounce 150 ms, Throttle off, ScaleDuringResize true).</summary>
     public static FitParentOptions Default { get; } = new();
 
     /// <summary>
@@ -22,7 +22,8 @@ public sealed record FitParentOptions
     /// Values &lt;= <see cref="TimeSpan.Zero"/> commit every usable change immediately (no
     /// transient scale). Values above 10 seconds are clamped to 10 seconds; nothing throws.
     /// To follow a drag at a bounded cost, keep a positive debounce and set <see cref="Throttle"/>.
-    /// By default each commit requests a root render. See <see cref="ScopedResize"/>.
+    /// A commit renders only this FitParent: it calls the last builder with the new size, and the
+    /// enclosing component's render code doesn't run again.
     /// </summary>
     public TimeSpan Debounce { get; init; } = TimeSpan.FromMilliseconds(150);
 
@@ -35,7 +36,7 @@ public sealed record FitParentOptions
     /// <c>[0, 10 s]</c>; nothing throws. It needs a positive <see cref="Debounce"/>: with a zero
     /// debounce every change already commits, so it is ignored. A throttle longer than the debounce
     /// only matters for a drag that never pauses for the debounce. A 100 ms throttle allows
-    /// about ten rebuilds per second of continuous dragging, even with <see cref="ScopedResize"/>.
+    /// about ten rebuilds per second of continuous dragging.
     /// </summary>
     public TimeSpan Throttle { get; init; } = TimeSpan.Zero;
 
@@ -45,14 +46,6 @@ public sealed record FitParentOptions
     /// content is shown unscaled, clipped to the host, until the commit.
     /// </summary>
     public bool ScaleDuringResize { get; init; } = true;
-
-    /// <summary>
-    /// Allow a size-only commit (including the first usable size) to reuse the last rendered
-    /// page and rebuild just this FitParent. Defaults to false. The builder must not depend
-    /// on an ancestor rendering or running effects on each resize. Ordinary updates and
-    /// resizes batched with other work still use the normal render path.
-    /// </summary>
-    public bool ScopedResize { get; init; }
 
     // Test-only, per-instance seam. Not public API.
     internal Action<FitParentBox>? TestBoxCreated { get; init; }
@@ -90,8 +83,11 @@ public static partial class Factories
     /// size changes scale the existing content (see <see cref="FitParentOptions.ScaleDuringResize"/>)
     /// and rebuild after <see cref="FitParentOptions.Debounce"/>, which is clamped to
     /// <c>[0, 10 s]</c>. Set <see cref="FitParentOptions.Throttle"/> to also rebuild periodically
-    /// while a resize continues. By default a rebuild requests a root render; see
-    /// <see cref="FitParentOptions.ScopedResize"/>. Changes of 0.5 DIP or less on both
+    /// while a resize continues. A rebuild renders only the FitParent: it calls the last
+    /// <paramref name="render"/> with the new size, without running the enclosing component's
+    /// render code again, so the builder should measure with its width and height arguments
+    /// rather than a value the parent read from <c>ActualWidth</c> or <c>ActualHeight</c>
+    /// (<c>REACTOR_LAYOUT_002</c> flags that). Changes of 0.5 DIP or less on both
     /// axes are ignored. Modifiers applied to the returned element (<c>.Flex</c>,
     /// <c>.Margin</c>, <c>.Width</c>, <c>.WithKey</c>, …) land on an outer wrapper, not on the
     /// content.
@@ -124,7 +120,6 @@ public static partial class Factories
         box.Options = opts;
         box.Committed = committed;
         box.SetCommitted = setCommitted;
-        box.ScopedContext = opts.ScopedResize ? ctx : null;
         box.Host = hostRef;
 
         ctx.UseEffect(box.MountEffect);
@@ -226,13 +221,6 @@ internal sealed class FitParentBox
     internal FitParentOptions Options { get; set; } = FitParentOptions.Default;
     internal (double W, double H) Committed { get; set; }
     internal Action<(double W, double H)>? SetCommitted { get; set; }
-    internal RenderContext? ScopedContext { get; set; }
-
-    // A child handler can call the same rerender delegate without committing a size.
-    // Tag only the synchronous setter call, and only for its own hook context.
-    [ThreadStatic]
-    private static RenderContext? t_committing;
-    internal static bool IsCommitting(RenderContext context) => t_committing == context;
     internal ElementRef<WinBorder>? Host { get; set; }
     internal bool Announced { get; set; }
 
@@ -515,15 +503,7 @@ internal sealed class FitParentBox
     private void RequestCommit((double W, double H) size)
     {
         _requested = size;
-        CommitSize(ScopedContext, SetCommitted, size);
-    }
-
-    private static void CommitSize(RenderContext? context, Action<(double W, double H)>? set, (double W, double H) size)
-    {
-        var previous = t_committing;
-        t_committing = context;
-        try { set?.Invoke(size); }
-        finally { t_committing = previous; }
+        SetCommitted?.Invoke(size);
     }
 
     // The effective throttle while the window is open; zero while a landed rebuild's re-open is

@@ -221,12 +221,12 @@ internal static class FitParentFixtures
     private static async Task<bool> CommitAt(Rig rig, Probe p, double w, double h, int maxPasses = 60) =>
         await Harness.WaitFor(() => ProbeIs(rig.Box, w, h), maxPasses, PerPassMs);
 
-    internal sealed class ScopedResize(Harness h) : SelfTestFixtureBase(h)
+    internal sealed class ResizeScope(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
             var p = new Probe();
-            var options = p.Options(TimeSpan.Zero) with { ScopedResize = true };
+            var options = p.Options(TimeSpan.Zero);
             var label = new Context<string>("missing");
             int roots = 0, ancestors = 0, siblings = 0, effects = 0;
             Action<int>? setChild = null;
@@ -265,8 +265,12 @@ internal static class FitParentFixtures
                 H.Check("Scoped_OnlyFitParent", (roots, ancestors, siblings, effects) == before);
 
                 setChild!(1);
-                H.Check("Scoped_ChildStillBubbles", await Shows("first:480:1")
-                    && roots > before.roots && ancestors > before.ancestors && siblings > before.siblings && effects > before.effects);
+                // A setter renders only its own component (#1921): not the FitParent, its
+                // memoized ancestor, the sibling or the root, and no ancestor effect runs.
+                int builds = p.Renders;
+                H.Check("Scoped_ChildRendersAlone", await Shows("first:480:1")
+                    && (roots, ancestors, siblings, effects) == before && p.Renders == builds,
+                    $"roots={roots - before.roots} ancestors={ancestors - before.ancestors} siblings={siblings - before.siblings} effects={effects - before.effects} builds={p.Renders - builds}");
                 Resize(rig.Box, 500, 300);
                 setLabel!("second");
                 H.Check("Scoped_RootWinsAfterResize", await Shows("second:500:1"));
@@ -286,15 +290,15 @@ internal static class FitParentFixtures
         }
     }
 
-    internal sealed class ScopedResizeHostControl(Harness h) : SelfTestFixtureBase(h)
+    internal sealed class ResizeScopeHostControl(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
             using var host = new ReactorHostControl { Width = 400, Height = 300 };
             var left = new Probe();
             var right = new Probe();
-            var a = left.Options(TimeSpan.Zero) with { ScopedResize = true };
-            var b = right.Options(TimeSpan.Zero) with { ScopedResize = true };
+            var a = left.Options(TimeSpan.Zero);
+            var b = right.Options(TimeSpan.Zero);
             int renders = 0;
             Action<bool>? show = null;
             host.Mount(ctx =>
@@ -322,9 +326,11 @@ internal static class FitParentFixtures
                 static bool AtHost(Probe probe) => probe.Host is { } box && box.ActualHeight > 320
                     && Near(probe.Sizes.LastOrDefault().W, box.ActualWidth)
                     && Near(probe.Sizes.LastOrDefault().H, box.ActualHeight);
+                // Two FitParents resizing in one batch are still only component requests: the
+                // root isn't rendered for them.
                 H.Check("ScopedControl_Multiple", await Harness.WaitFor(() =>
                     AtHost(left) && AtHost(right), 60, PerPassMs)
-                    && renders > before);
+                    && renders == before);
                 int prior = left.Renders;
                 host.Width = 552;
                 host.UpdateLayout();
@@ -353,39 +359,47 @@ internal static class FitParentFixtures
             => Request = ctx.RequestRerender;
     }
 
-    internal sealed class ScopedResizeHandler(Harness h) : SelfTestFixtureBase(h)
+    internal sealed class ResizeScopeHandler(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
             var handler = new RequestHandler();
             var value = "old";
+            int roots = 0, builds = 0;
             var p = new Probe();
-            var opts = p.Options(TimeSpan.Zero) with { ScopedResize = true };
-            var rig = Mount(H, _ => Grid([GridSize.Star()], [GridSize.Star()],
-                TextBlock(value), FitParent((_, _) => new RequestElement(), opts)));
+            var opts = p.Options(TimeSpan.Zero);
+            var rig = Mount(H, _ =>
+            {
+                roots++;
+                return Grid([GridSize.Star()], [GridSize.Star()],
+                    TextBlock(value), FitParent((_, _) => { builds++; return new RequestElement(); }, opts));
+            });
             try
             {
                 rig.Host.Reconciler.RegisterHandler<RequestElement, WinBorder>(handler);
                 H.Check("ScopedHandler_Mounted", await Harness.WaitFor(() => handler.Request is not null, 60, PerPassMs));
+                int priorRoots = roots, priorBuilds = builds;
                 value = "handler requested";
                 handler.Request!();
                 await rig.Host.WaitForIdleAsync();
-                H.Check("ScopedHandler_SiblingUpdated", H.FindText(value) is not null);
+                // A handler's request renders its owning component (the FitParent), not the root.
+                H.Check("ScopedHandler_OwnerRendered", builds == priorBuilds + 1 && roots == priorRoots,
+                    $"builds={builds - priorBuilds} roots={roots - priorRoots}");
                 p.Box!.InvokeSizeChangedForTest(480, 300);
                 H.Check("ScopedHandler_Pending", !rig.Host.IsIdle);
                 rig.Host.Dispose();
-                H.Check("ScopedHandler_Disposed", p.Box.Disposed && !rig.Host.Reconciler.TryReuseRootForResize(true));
+                H.Check("ScopedHandler_Disposed", p.Box.Disposed && !rig.Host.Reconciler.HasPendingRenderRequestForTest);
             }
             finally { await TearDown(H, rig); }
         }
     }
 
-    internal sealed class ScopedResizeDetached(Harness h) : SelfTestFixtureBase(h)
+    internal sealed class ResizeScopeDetached(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
             var p = new Probe();
-            var opts = p.Options(TimeSpan.Zero) with { ScopedResize = true };
+            var opts = p.Options(TimeSpan.Zero);
             int roots = 0, passes = 0;
             var rig = Mount(H, _ =>
             {
@@ -397,24 +411,26 @@ internal static class FitParentFixtures
                 await rig.Host.WaitForIdleAsync();
                 int prior = roots;
                 rig.Host.OnRenderComplete = (_, _, _) => passes++;
-                // The closed flyout's content has no visual parent path to the carrier.
+                // The closed flyout's content has no visual parent path to the carrier, so its
+                // ancestors are marked before the pass and the root renders in that same pass.
                 p.Box!.InvokeSizeChangedForTest(480, 300);
                 await rig.Host.WaitForIdleAsync();
-                H.Check("ScopedDetached_OneRetry", passes == 2 && roots == prior + 1
-                    && p.Renders == 1 && p.Sizes[0] == (480, 300),
-                    $"passes={passes} roots={roots - prior} builds={p.Renders}");
+                H.Check("ScopedDetached_OnePass", passes == 1 && roots == prior + 1
+                    && p.Renders == 1 && p.Sizes[0] == (480, 300)
+                    && rig.Host.Reconciler.DebugScopedRenderMisses == 0,
+                    $"passes={passes} roots={roots - prior} builds={p.Renders} misses={rig.Host.Reconciler.DebugScopedRenderMisses}");
             }
             finally { await TearDown(H, rig); }
         }
     }
 
-    internal sealed class ScopedResizeValidation(Harness h) : SelfTestFixtureBase(h)
+    internal sealed class ResizeScopeValidation(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
             var form = new ValidationContext();
             var p = new Probe();
-            var opts = p.Options(TimeSpan.Zero) with { ScopedResize = true };
+            var opts = p.Options(TimeSpan.Zero);
             int renders = 0;
             Action<bool>? show = null;
             // Provide without subscribing so an accidental withdrawal cannot heal itself
@@ -446,12 +462,12 @@ internal static class FitParentFixtures
         }
     }
 
-    internal sealed class ScopedResizeFallback(Harness h) : SelfTestFixtureBase(h)
+    internal sealed class ResizeScopeFallback(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
             var p = new Probe();
-            var opts = p.Options(TimeSpan.Zero) with { ScopedResize = true };
+            var opts = p.Options(TimeSpan.Zero);
             bool fail = false;
             var rig = Mount(H, _ =>
             {
@@ -468,7 +484,7 @@ internal static class FitParentFixtures
                     p.Box is { Disposed: true } && H.FindText("healthy") is not null, 60, PerPassMs));
 
                 var child = new Probe();
-                var childOptions = child.Options(TimeSpan.Zero) with { ScopedResize = true };
+                var childOptions = child.Options(TimeSpan.Zero);
                 int attempts = 0;
                 rig.Host.RenderErrorHandler = _ => FitParent(child.Render(), childOptions);
                 rig.Host.Mount(_ => RenderEachTime(_ => ++attempts == 1
@@ -1317,7 +1333,9 @@ internal static class FitParentFixtures
 
                 var last = handles[^1];
                 H.Check("FitParent_ForceGraph_SameSimulation", ReferenceEquals(last.Simulation, sim));
-                H.Check("FitParent_ForceGraph_StableBuilder", rootRenders >= 2 && builderMismatches == 0,
+                // The resize renders only the FitParent, so it reuses the builder it last rendered
+                // without the root rendering again.
+                H.Check("FitParent_ForceGraph_ResizeSkipsRoot", rootRenders == 1 && builderMismatches == 0,
                     $"rootRenders={rootRenders} mismatches={builderMismatches}");
                 var free1 = last.Simulation.Nodes.Where(n => n.Fx is null && n.Fy is null).ToList();
                 double dx = free1.Average(n => n.X) - mx0, dy = free1.Average(n => n.Y) - my0;
