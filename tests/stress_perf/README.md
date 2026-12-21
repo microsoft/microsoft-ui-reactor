@@ -41,6 +41,11 @@ StressPerf.KeyedList/              ← Reactor KEYED child-reconcile scenario: ~
                                      the path the positional StocksGrid never hits.
                                      --percent sets the per-tick reorder budget
                                      (0 = the keyed all-match floor).
+StressPerf.LightUi/                ← light-UI cross-framework workloads: C# ports of the
+                                     Rust windows-reactor perf crate's `--workload tasks`
+                                     (task list + detail, 12-action script) and
+                                     `--workload contexts` (broad vs local context
+                                     propagation), timed per action from dispatch to commit
 StressPerf.Shared/                 ← PerfTracker, StockDataSource, ListItemSource
 
 StressPerf.VirtualList.Reactor/    ← virtualizing-list scenario (Reactor LazyVStack)

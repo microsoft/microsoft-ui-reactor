@@ -1,8 +1,8 @@
-// Mirror of the REACTOR_LAYOUT_002 analyzer (FitParentScopedResizeCaptureAnalyzer).
+// Mirror of the REACTOR_LAYOUT_002 analyzer (FitParentMeasuredCaptureAnalyzer).
 //
-// A FitParent builder with ScopedResize = true that reads a local the parent measured
-// (`bool wide = panel.ActualWidth > 450;`) compiles and runs. It only goes wrong on a scoped
-// resize, which reruns the builder without the parent's code, so `wide` keeps its old value. Like
+// A FitParent builder that reads a local the parent measured (`bool wide = panel.ActualWidth > 450;`)
+// compiles and runs. It only goes wrong on a resize, which reruns only the builder, not the parent's
+// render code, so `wide` keeps its old value. Like
 // OverlappingModifierRule, the rule anchors on the analyzer's own diagnostic ID. At its default Info
 // severity the compiler leaves it out of command-line build output, so the rule only sees it when
 // a project raises it (`dotnet_diagnostic.REACTOR_LAYOUT_002.severity = warning` in .editorconfig).
@@ -16,12 +16,12 @@ using System.Text.RegularExpressions;
 
 namespace Microsoft.UI.Reactor.Cli.Check.Rules;
 
-internal sealed partial class FitParentScopedResizeCaptureRule : IRulePattern
+internal sealed partial class FitParentMeasuredCaptureRule : IRulePattern
 {
     internal const string DiagnosticId = "REACTOR_LAYOUT_002";
     const string FactoriesFqn = "Microsoft.UI.Reactor.Factories";
 
-    public string Name => "FitParentScopedResizeCaptureRule";
+    public string Name => "FitParentMeasuredCaptureRule";
     public string Provenance => "analyzer:REACTOR_LAYOUT_002";
     public IReadOnlyList<string> DiagnosticCodes { get; } = new[] { DiagnosticId };
     public IReadOnlyList<string> DeclaredTargets { get; } = new[] { FactoriesFqn };
@@ -41,6 +41,6 @@ internal sealed partial class FitParentScopedResizeCaptureRule : IRulePattern
         return new RuleSuggestion(
             Text: $"use the builder's {match.Groups["argument"].Value} for '{local}'",
             Confidence: 0.6,
-            Evidence: $"'{local}' reads {match.Groups["measured"].Value} outside the builder, which a scoped resize doesn't rerun");
+            Evidence: $"'{local}' reads {match.Groups["measured"].Value} outside the builder, which a resize doesn't rerun");
     }
 }

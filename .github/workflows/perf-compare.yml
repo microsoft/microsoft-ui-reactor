@@ -20,8 +20,10 @@
 # a DataGrid leg, and (JIT only) the reconciler micro-suite and the row-memo bench. The
 # NativeAOT section adds the cross-framework reference: vanilla WinUI3 (StressPerf.Direct)
 # and the Rust `windows-reactor` port (test_reactor_perf from microsoft/windows-rs), both
-# measured live on that shard's runner. Every C# harness builds on the Windows App SDK the
-# pinned Rust port deploys (resolved by the plan job), and each section's footer shows the
+# measured live on that shard's runner, and a light-UI cross-framework section: the Rust
+# port's `--workload tasks|contexts` against StressPerf.LightUi (Reactor main and PR), timed
+# per scripted action from dispatch to commit. Every C# harness builds on the Windows App SDK
+# the pinned Rust port deploys (resolved by the plan job), and each section's footer shows the
 # .NET SDK, Windows App SDK and Rust toolchain. See tests/stress_perf/ci/README.md for the
 # authoritative comment layout.
 #
@@ -51,7 +53,7 @@
 # `comment` job (sticky comment) hold a write token, and neither runs PR code. The comment
 # job reads the shards' result.json files as data only and sanitizes their strings. What
 # the gate still authorizes: PR code runs alongside the Actions runtime token in a bench
-# job, so it can write that job's artifact and (on the Rust shard) the Rust build cache.
+# job, so it can write that job's artifact and (on the Rust shards) the Rust build cache.
 # Review a fork PR before commenting `/perf` on it.
 #
 # Local equivalent + script docs: tests/stress_perf/ci/README.md
@@ -288,7 +290,8 @@ jobs:
           "base_tree=$baseTree" | Out-File $env:GITHUB_OUTPUT -Append
           Write-Host "head=$pinned tree=$prTree base=$env:BASE_SHA tree=$baseTree"
 
-      # Cross-framework shard only. Clone windows-rs at the commit pinned in
+      # Shards with a Rust column only (CrossFramework: StocksGrid; LightUi: the port's tasks /
+      # contexts workloads). Clone windows-rs at the commit pinned in
       # tests/stress_perf/ci/rust-ref.txt and patch its perf harness to build self-contained
       # (so the Rust column needs no machine-wide WinAppSDK runtime, like the C# harnesses)
       # and to build the same 70x70 grid. The patches live in RustHarness.ps1, which the
@@ -299,7 +302,7 @@ jobs:
       # unaffected.
       - name: Prepare Rust harness (windows-rs port)
         id: rust
-        if: contains(matrix.shard.legs, 'CrossFramework')
+        if: contains(matrix.shard.legs, 'CrossFramework') || contains(matrix.shard.legs, 'LightUi')
         continue-on-error: true
         shell: pwsh
         run: |
