@@ -229,7 +229,7 @@ class MutatingPropsDont : Component<ItemsProps>
     public override Element Render()
     {
         // Don't — this mutates the parent's collection, so the parent never
-        // sees the change and doesn't re-render.
+        // sees the change and doesn't re-render. REACTOR_STATE_002 flags it.
         Props.Items.Add("new item");
         return VStack(4, ForEach(Props.Items, (item, i) => TextBlock(item).WithKey($"{i}-{item}")));
     }
