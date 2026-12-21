@@ -395,7 +395,10 @@ output. A handler that always calls this component's own setter after the
 write, with a value that can change, isn't reported, since that setter
 re-renders the component. A setter from an inline `Memo` or `RenderEachTime`
 function only counts when every read of the field is inside that function,
-since it re-renders only that function.
+since it re-renders only that function. The component's own setter doesn't
+cover a read inside a `Memo` whose dependencies didn't change, because that
+`Memo` skips the render. A write to one member (`_cart.Items.Add(x)`) only
+matters to reads of that member.
 
 #### REACTOR_STATE_006
 

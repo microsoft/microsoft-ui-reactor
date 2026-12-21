@@ -1002,4 +1002,105 @@ class Chains : Base
     protected internal override bool ShouldUpdate() => true;
     protected internal override bool ShouldUpdate(P? oldProps, P? newProps) => base.ShouldUpdate(oldProps, newProps);
 }");
+
+    [Fact]
+    public Task Round_Six_Field_And_Local_Cases() => Verify(@"
+class Panel : Component
+{
+    Cart _cart = new();
+    int {|REACTOR_STATE_005:_memoCount|};
+    int _eachCount;
+    int {|REACTOR_STATE_005:_fromEvent|};
+    int {|REACTOR_STATE_005:_later|};
+    int _counter;
+
+    public Panel(Source source) { source.Changed += OnChanged; }
+    void OnChanged(object? sender, EventArgs e) => _fromEvent++;
+
+    public override Element Render()
+    {
+        var (tick, setTick) = UseState(0);
+        var log = new List<string>();
+        log.Add(""initial"");
+        return VStack(
+            // Only Owner is shown, and the handler only touches Items.
+            TextBlock(_cart.Owner + _fromEvent + _later),
+            Button(""items"", () => _cart.Items.Add(""x"")),
+            // A Memo with unchanged deps skips the render the class setter triggers.
+            Memo(ctx => TextBlock(_memoCount.ToString())),
+            Button(""memo"", () => { _memoCount++; setTick(tick + 1); }),
+            // RenderEachTime re-runs with the class, so the class setter covers it.
+            RenderEachTime(ctx => TextBlock(_eachCount.ToString())),
+            Button(""each"", () => { _eachCount++; setTick(tick + 1); }),
+            // The async callback's write lands after the setter has run.
+            Button(""async"", () => { AnimationScope.WithAnimation(null, async () => { await System.Threading.Tasks.Task.Yield(); _later++; }); setTick(tick + 1); }),
+            // Writes the new object's field, not this one's.
+            Button(""other"", () => { var other = new Panel(new Source()) { _counter = 1 }; }),
+            TextBlock(_counter.ToString()),
+            // Seeded during render, written by a handler, but render never shows it.
+            Button(""record"", () => log.Add(""click"")));
+    }
+}");
+
+    [Fact]
+    public Task Round_Six_Shared_And_Props_Cases() => Verify(@"
+static class Store
+{
+    public static readonly List<string> Cart = new();
+    public static int nextId;
+    public static readonly int FirstId = ++nextId;
+}
+record Props(List<string> Items);
+
+class Shop : Component
+{
+    public override Element Render() => VStack(
+        TextBlock({|REACTOR_STATE_004:Store.Cart|}.Count.ToString()),
+        // nextId only changes in a static initializer.
+        TextBlock(Store.nextId.ToString()));
+}
+
+class Editor : Component<Props>
+{
+    public override Element Render()
+    {
+        var (count, dispatch) = UseReducer<int, List<string>>((n, _) => n + 1, 0);
+        var (tick, setTick) = UseState(0);
+        return VStack(
+            // A reducer action, not the next state: dispatch updates the int slot, so this is unrelated.
+            Button(""dispatch"", () => { {|REACTOR_STATE_003:Store.Cart.Add(""x"")|}; dispatch(Store.Cart); }),
+            // A reference cast is still the parent's list.
+            Button(""cast"", () => {|REACTOR_STATE_002:((IList<string>)Props.Items).Add(""x"")|}),
+            Button(""own"", () => { {|REACTOR_STATE_003:Store.Cart.Add(""y"")|}; setTick(tick + 1); }));
+    }
+}
+
+class Mine : Component
+{
+    static readonly List<string> Items = new();
+
+    // The only reader is a RenderEachTime the class setter rebuilds, so no other component is stale.
+    public override Element Render()
+    {
+        var (tick, setTick) = UseState(0);
+        return VStack(
+            RenderEachTime(ctx => TextBlock({|REACTOR_STATE_004:Items|}.Count.ToString())),
+            Button(""add"", () => { Items.Add(""z""); setTick(tick + 1); }));
+    }
+}");
+
+    [Fact]
+    public Task ShouldUpdate_Forwarding_Matches_The_Props_Overload_Only() => Verify(@"
+class IntBase : Component<string>
+{
+    protected internal virtual bool ShouldUpdate(int a, int b) => false;
+    public override Element Render() => TextBlock(Props);
+}
+
+class Derived : IntBase
+{
+    // Forwards from the (int, int) overload, which the reconciler never calls.
+    protected internal override bool {|REACTOR_STATE_008:ShouldUpdate|}() => true;
+    protected internal override bool ShouldUpdate(int a, int b) => ShouldUpdate();
+}");
 }
