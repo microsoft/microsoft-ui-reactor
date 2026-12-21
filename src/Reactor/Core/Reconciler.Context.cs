@@ -184,9 +184,11 @@ public sealed partial class Reconciler
     /// <summary>
     /// Advances whenever a provider or a RequestedTheme changes anywhere. A subtree the
     /// traversal didn't reach records this when it was last reconciled; a different value
-    /// when it comes back means a provider above it may have changed in between.
+    /// when it comes back means a provider above it may have changed in between. Taken from
+    /// <see cref="ContextScope.SnapshotGeneration"/>, so a subtree built while an outdated
+    /// snapshot was replayed never records a stamp that looks current.
     /// </summary>
-    internal (long Provider, long Theme) ContextStamp => (_contextScope.ProviderGeneration, _themeGeneration);
+    internal (long Provider, long Theme) ContextStamp => (_contextScope.SnapshotGeneration, _themeGeneration);
 
     /// <summary>
     /// When <paramref name="mayHaveChanged"/>, reconciling inside the returned scope checks
