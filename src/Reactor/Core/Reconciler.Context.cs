@@ -160,18 +160,23 @@ public sealed partial class Reconciler
     {
         if (_pendingRowRefreshes is not { Count: > 0 }) return null;
         List<ContextCapture>? suspended = null;
-        Visit(root);
-        return suspended;
-
-        void Visit(UIElement control)
+        var visited = new HashSet<UIElement>(ReferenceEqualityComparer.Instance);
+        var stack = new Stack<UIElement>();
+        Action<UIElement> push = stack.Push;
+        stack.Push(root);
+        // Handler-declared slots too (VisitMountedChildControls), e.g. NavigationView.PaneCustomContent.
+        while (stack.Count > 0 && _pendingRowRefreshes.Count > 0)
         {
+            var control = stack.Pop();
+            if (!visited.Add(control)) continue;
             if (TryGetContextCapture(control) is { } capture && ReferenceEquals(capture.PendingRowRefreshOwner, this))
             {
                 SetPendingRowRefresh(capture, false);
                 (suspended ??= []).Add(capture);
             }
-            ForEachReactorChildControl(control, Visit);
+            VisitMountedChildControls(control, push);
         }
+        return suspended;
     }
 
     internal void ResumePendingRowRefreshes(List<ContextCapture>? suspended)

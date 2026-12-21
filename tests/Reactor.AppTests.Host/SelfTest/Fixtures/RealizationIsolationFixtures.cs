@@ -320,6 +320,16 @@ internal static class RealizationIsolationFixtures
                         nestedFactory.ShouldSkipRefresh = static () => true;
                         nestedFactory.RefreshRealizedItems(nestedRepeater);
                         H.Check("Iso_StaleReplay_DeferredNestedRefreshPending", nestedCapture.PendingRowRefreshOwner is not null);
+
+                        // Recycling the outer row parks the nested list where no refresh reaches it,
+                        // so its pending entry is set aside until the row is reused.
+                        ((IElementFactory)outer).RecycleElement(new ElementFactoryRecycleArgs { Element = row });
+                        H.Check("Iso_StaleReplay_RecycledRowSuspendsPending",
+                            nestedCapture.PendingRowRefreshOwner is null && !reconciler.MayHaveChangedContext);
+                        var reused = ((IElementFactory)outer).GetElement(new ElementFactoryGetArgs { Data = 0 });
+                        H.Check("Iso_StaleReplay_ReusedRowResumesPending",
+                            ReferenceEquals(reused, row) && nestedCapture.PendingRowRefreshOwner is not null,
+                            $"sameRow={ReferenceEquals(reused, row)}");
                     }
                     finally { reconciler.EnterProviderChange(); }
                 }

@@ -107,7 +107,8 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
     // collapses its content root instead. Visibility stores that target's value
     // source and Target remembers the element we collapsed.
     private readonly record struct ParkedVisibility(UIElement? Target, object? Visibility);
-    private readonly record struct PoolEntry(UIElement Control, ParkedVisibility ParkedVisibility);
+    private readonly record struct PoolEntry(UIElement Control, ParkedVisibility ParkedVisibility,
+        List<ContextCapture>? SuspendedRowRefreshes = null);
 
     // Retaining a container that cannot serve the current row is what bounds the
     // working set across a root-type flip (issue #919) — but it only ever pays
@@ -834,6 +835,7 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
                 reused = entry.Control;
                 oldElement = candidateElement;
                 parkedVisibility = entry.ParkedVisibility;
+                _reconciler.ResumePendingRowRefreshes(entry.SuspendedRowRefreshes);
                 return true;
             }
         }
@@ -1070,7 +1072,9 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
             return;
         }
 
-        _recyclePool.Add(new PoolEntry(args.Element, restore));
+        // Issue #1920: a nested list parked in the pool can't be refreshed until the row is
+        // reused, so its pending row refresh mustn't keep skip checks on for the rest of the app.
+        _recyclePool.Add(new PoolEntry(args.Element, restore, _reconciler.SuspendPendingRowRefreshes(args.Element)));
 
         TrimPool();
     }
