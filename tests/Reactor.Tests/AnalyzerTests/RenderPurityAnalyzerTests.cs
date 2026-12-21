@@ -917,4 +917,89 @@ class BaseCall : Component<P>
     protected internal override bool ShouldUpdate(P? oldProps, P? newProps) => base.ShouldUpdate() || !Equals(oldProps, newProps);
     public override Element Render() => TextBlock(Props.Name);
 }");
+
+    [Fact]
+    public Task Round_Five_Edge_Cases() => Verify(@"
+struct Point { public int X; }
+class PanelProps { public Point Position; }
+class Basket
+{
+    readonly List<string> _items = new();
+    List<string> Snapshot => new(_items);
+    public List<string> Items => Snapshot;
+}
+record Props(PanelProps Panel, Basket Basket);
+
+static class Store { public static readonly List<string> Cart = new(); }
+
+class Shop : Component
+{
+    public override Element Render() => TextBlock({|REACTOR_STATE_004:Store.Cart|}.Count.ToString());
+}
+
+class Editor : Component<Props>
+{
+    Cart {|REACTOR_STATE_005:_cart|} = new();
+    Point {|REACTOR_STATE_005:_point|};
+    int {|REACTOR_STATE_005:_conditional|};
+    int _memoOnly;
+    int {|REACTOR_STATE_005:_shared|};
+
+    public override Element Render()
+    {
+        var (_, setCart) = UseState(Store.Cart);
+        var (clicks, setClicks) = UseState(0);
+        bool flag = clicks > 0;
+        var labels = new[] { ""A"" };
+        return VStack(
+            TextBlock($""{_cart.Items.Count} {_point.X} {_conditional} {_shared} {labels[0]}""),
+            // A struct in a field on the props object is the parent's storage.
+            Button(""pos"", () => {|REACTOR_STATE_002:Props.Panel.Position.X = 3|}),
+            // A getter that forwards to a copying property hands back a fresh list.
+            Button(""basket"", () => Props.Basket.Items.Add(""x"")),
+            // The first setter passes the cart back; the second one is unrelated.
+            Button(""cart"", () => { {|REACTOR_STATE_003:Store.Cart.Add(""x"")|}; setCart(Store.Cart); setClicks(clicks + 1); }),
+            // A nested collection on a field, and a struct field's member, with no setter.
+            Button(""nested"", () => _cart.Items.Add(""x"")),
+            Button(""point"", () => _point.X++),
+            // The setter inside the synchronous callback is conditional.
+            Button(""cond"", () => { _conditional++; AnimationScope.WithAnimation(null, () => { if (flag) setClicks(clicks + 1); }); }),
+            // An indexed write to a fresh local.
+            Button(""label"", () => {|REACTOR_STATE_007:labels|}[0] = ""B""),
+            Memo(ctx =>
+            {
+                var (n, setN) = ctx.UseState(0);
+                return VStack(
+                    // Read only here, and this function's own setter follows the write.
+                    TextBlock($""{_memoOnly} {_shared} {n}""),
+                    Button(""m"", () => { _memoOnly++; setN(n + 1); }),
+                    // Also read by the class's Render, which setN doesn't re-render.
+                    Button(""s"", () => { _shared++; setN(n + 1); }));
+            }));
+    }
+}");
+
+    [Fact]
+    public Task ShouldUpdate_Forwarding_Is_Checked_On_The_Override_That_Runs() => Verify(@"
+record P(string Name);
+
+class Base : Component<P>
+{
+    protected internal override bool ShouldUpdate(P? oldProps, P? newProps) => ShouldUpdate() || !Equals(oldProps, newProps);
+    public override Element Render() => TextBlock(Props.Name);
+}
+
+// The props-aware override here doesn't reach Base's, so this parameterless one never runs.
+class Hides : Base
+{
+    protected internal override bool {|REACTOR_STATE_008:ShouldUpdate|}() => true;
+    protected internal override bool ShouldUpdate(P? oldProps, P? newProps) => !Equals(oldProps, newProps);
+}
+
+// This one calls base, which calls ShouldUpdate().
+class Chains : Base
+{
+    protected internal override bool ShouldUpdate() => true;
+    protected internal override bool ShouldUpdate(P? oldProps, P? newProps) => base.ShouldUpdate(oldProps, newProps);
+}");
 }

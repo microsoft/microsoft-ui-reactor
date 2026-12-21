@@ -372,7 +372,8 @@ Keep the value in `UseState`, or in `UseRef` if it shouldn't affect the
 output. A handler that always calls this component's own setter after the
 write, with a value that can change, isn't reported, since that setter
 re-renders the component. A setter from an inline `Memo` or `RenderEachTime`
-function doesn't count: it re-renders only that function.
+function only counts when every read of the field is inside that function,
+since it re-renders only that function.
 
 #### REACTOR_STATE_006
 

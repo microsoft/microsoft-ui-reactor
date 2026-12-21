@@ -225,9 +225,10 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                 var where = state.Classify(operation.Syntax, model, ct);
                 if (root.Kind == RootKind.Static && where.Kind != ContextKind.Render && !IsInStaticConstructor(operation))
                     state.RecordStaticChange(root.Symbol!);
+                // A setter that passes the mutated object back is HOOKS_010's problem, so look past it.
                 if (where.Kind == ContextKind.Deferred
-                    && state.FindSetterAfter(operation.Syntax, where.Boundary!, model, ct) is { } setter
-                    && !SetterHoldsRoot(setter, root, path, state, model, ct))
+                    && state.FindSetterAfter(operation.Syntax, where.Boundary!, model, ct,
+                        accept: s => !SetterHoldsRoot(s, root, path, state, model, ct)) is { } setter)
                 {
                     // `cart.Owner = x` changes Owner, not the whole cart.
                     if (Unwrap(target ?? operation) is IPropertyReferenceOperation { Property.IsIndexer: false } assigned)
@@ -245,8 +246,9 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                 }
                 break;
 
-            case RootKind.ThisField when typeState.IsComponent && Unwrap(instance) is IFieldReferenceOperation { Instance: IInstanceReferenceOperation }:
-                // `_items.Add(x)` changes the field's value as surely as an assignment does.
+            case RootKind.ThisField when typeState.IsComponent:
+                // `_items.Add(x)`, or `_cart.Items.Add(x)`, changes what the field shows as surely as
+                // an assignment does.
                 RecordFieldWrite((IFieldSymbol)root.Symbol!, operation, state, typeState, ct);
                 break;
         }
@@ -289,9 +291,33 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                 if (!IsInStaticConstructor(write) && state.Classify(write.Syntax, write.SemanticModel!, ct).Kind != ContextKind.Render)
                     state.RecordStaticChange(property);
                 break;
-            case IFieldReferenceOperation { Field: { IsStatic: false } field, Instance: IInstanceReferenceOperation } when typeState.IsComponent:
-                RecordFieldWrite(field, write, state, typeState, ct);
+            case IFieldReferenceOperation { Field.IsStatic: false } field when typeState.IsComponent && StructFieldOwner(field) is { } owner:
+                // _count = 1, or _point.X = 1 through a struct field, which writes _point itself.
+                RecordFieldWrite(owner, write, state, typeState, ct);
                 break;
+        }
+    }
+
+    /// <summary>
+    /// The component field a field write lands in: the field itself when it's read off <c>this</c>,
+    /// or the <c>this</c> field at the end of a chain of struct fields (<c>_point.X</c> writes
+    /// <c>_point</c>). Anything else (a class instance, a property's by-value copy) isn't one.
+    /// </summary>
+    private static IFieldSymbol? StructFieldOwner(IFieldReferenceOperation field)
+    {
+        var current = field;
+        while (true)
+        {
+            switch (Unwrap(current.Instance!))
+            {
+                case IInstanceReferenceOperation:
+                    return current.Field;
+                case IFieldReferenceOperation { Field.IsStatic: false, Type.IsValueType: true } inner:
+                    current = inner;
+                    continue;
+                default:
+                    return null;
+            }
         }
     }
 
@@ -305,11 +331,13 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
         switch (where.Kind)
         {
             case ContextKind.Deferred:
-                // A handler that also calls a setter afterwards re-renders the component, so the
-                // field's new value does show up.
-                if (state.FindSetterAfter(write.Syntax, where.Boundary!, model, ct, mustAlwaysRun: true, ownSetterOnly: true) is not null)
+                // A handler that always calls a setter afterwards re-renders the setter's owner: the
+                // whole component, or one inline render function. Report decides whether that owner
+                // covers every place render reads the field.
+                var setter = state.FindSetterAfter(write.Syntax, where.Boundary!, model, ct, mustAlwaysRun: true);
+                if (setter is { Owner: null })
                     return;
-                typeState.RecordFieldDeferredWrite(field, IsEffect(where.Boundary!, model, ct) ? "an effect" : "a handler", write.Syntax.GetLocation());
+                typeState.RecordFieldDeferredWrite(field, IsEffect(where.Boundary!, model, ct) ? "an effect" : "a handler", write.Syntax.GetLocation(), setter?.Owner);
                 break;
             case ContextKind.Method:
                 typeState.RecordFieldMethodWrite(field, where.Method!, write.Syntax.GetLocation());
@@ -362,8 +390,9 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
             return;
         if (IsHookArgument(operation, state.Symbols))
             return;
-        if (state.Classify(operation.Syntax, operation.SemanticModel!, context.CancellationToken).Kind == ContextKind.Render)
-            typeState.RecordFieldRenderRead((IFieldSymbol)member);
+        var readAt = state.Classify(operation.Syntax, operation.SemanticModel!, context.CancellationToken);
+        if (readAt.Kind == ContextKind.Render)
+            typeState.RecordFieldRenderRead((IFieldSymbol)member, readAt.Boundary as AnonymousFunctionExpressionSyntax);
     }
 
     /// <summary>
@@ -426,12 +455,11 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
         if (where.Kind != ContextKind.Deferred)
             return;
 
-        // `items.Add(x)` only counts when the local holds a collection render created itself, which
-        // the next render throws away. One that aliases Props, a static or state is someone else's
-        // object, and the other rules cover it.
+        // `items.Add(x)` or `labels[0] = x` only counts when the local holds a collection render
+        // created itself, which the next render throws away. One that aliases Props, a static or
+        // state is someone else's object, and the other rules cover it.
         bool isWrite = IsWriteTarget(reference)
-            || (reference.Parent is IInvocationOperation invocation && invocation.Instance == reference
-                && GetMutatedInstance(invocation, state.Symbols) is not null
+            || ((IsMutatorReceiver(reference, state.Symbols) || IsElementWriteReceiver(reference))
                 && state.HoldsOnlyFreshAllocations(local, model, ct));
         if (!isWrite)
             return;
@@ -452,6 +480,19 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
             : "Changing it doesn't schedule a render, so the output only catches up when something else re-renders it.";
         typeState.RecordLocalHandlerWrite(local, reference.Syntax.GetLocation(), effect, advice);
     }
+
+    private static bool IsMutatorReceiver(ILocalReferenceOperation reference, KnownSymbols symbols)
+        => reference.Parent is IInvocationOperation invocation && invocation.Instance == reference
+            && GetMutatedInstance(invocation, symbols) is not null;
+
+    /// <summary>Whether the local is the collection in an element write: <c>labels[0] = x</c>, <c>map[k] += 1</c>.</summary>
+    private static bool IsElementWriteReceiver(ILocalReferenceOperation reference)
+        => reference.Parent switch
+        {
+            IArrayElementReferenceOperation element when element.ArrayReference == reference => IsWriteTarget(element),
+            IPropertyReferenceOperation { Property.IsIndexer: true } indexer when indexer.Instance == reference => IsWriteTarget(indexer),
+            _ => false,
+        };
 
     /// <summary>
     /// A method group passed straight to a Reactor API as a void/task callback runs as a handler
@@ -505,29 +546,34 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Whether <paramref name="type"/> (or a base declared in source) overrides the props-aware
-    /// <c>ShouldUpdate(oldProps, newProps)</c>, and whether that override calls the parameterless one.
+    /// <c>ShouldUpdate(oldProps, newProps)</c>, and whether the override the reconciler actually calls
+    /// reaches the parameterless one: by calling it, or by calling <c>base.ShouldUpdate(oldProps,
+    /// newProps)</c> on a base override that does. An override that does neither hides the bases.
     /// </summary>
     private static (bool Exists, bool Forwards) FindPropsOverride(INamedTypeSymbol type, KnownSymbols symbols, CancellationToken ct)
     {
         bool exists = false;
         for (var current = type; current is not null && !SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, symbols.ComponentOfT); current = current.BaseType)
         {
-            foreach (var member in current.GetMembers("ShouldUpdate").OfType<IMethodSymbol>().Where(m => m.IsOverride && m.Parameters.Length == 2))
-            {
-                exists = true;
-                var forwards = member.DeclaringSyntaxReferences
-                    .Select(r => r.GetSyntax(ct))
-                    .SelectMany(s => s.DescendantNodes().OfType<InvocationExpressionSyntax>())
-                    .Any(call => call.ArgumentList.Arguments.Count == 0
-                        && call.Expression is IdentifierNameSyntax { Identifier.ValueText: "ShouldUpdate" }
-                            or MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ShouldUpdate", Expression: ThisExpressionSyntax });
-                if (forwards)
-                    return (true, true);
-            }
+            var member = current.GetMembers("ShouldUpdate").OfType<IMethodSymbol>().FirstOrDefault(m => m.IsOverride && m.Parameters.Length == 2);
+            if (member is null)
+                continue;
+            exists = true;
+            var calls = member.DeclaringSyntaxReferences
+                .Select(r => r.GetSyntax(ct))
+                .SelectMany(s => s.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                .ToList();
+            if (calls.Any(call => call.ArgumentList.Arguments.Count == 0
+                    && call.Expression is IdentifierNameSyntax { Identifier.ValueText: "ShouldUpdate" }
+                        or MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ShouldUpdate", Expression: ThisExpressionSyntax }))
+                return (true, true);
+            var callsBase = calls.Any(call => call.ArgumentList.Arguments.Count == 2
+                && call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ShouldUpdate", Expression: BaseExpressionSyntax });
+            if (!callsBase)
+                return (true, false);
         }
         return (exists, false);
     }
-
     private static bool AlwaysReturnsTrue(IMethodSymbol method, CancellationToken ct)
     {
         foreach (var declaration in method.DeclaringSyntaxReferences.Select(r => r.GetSyntax(ct)).OfType<MethodDeclarationSyntax>())
@@ -584,9 +630,23 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
 
         if (instance is null || Unwrap(instance) is IInstanceReferenceOperation)
             return null;
-        // `points[0].X = 1` on an array of structs writes the array's storage, not a copy.
-        while (instance.Type is { IsValueType: true } && Unwrap(instance) is IArrayElementReferenceOperation element)
-            instance = element.ArrayReference;
+        // `points[0].X = 1` on an array of structs, or `box.Position.X = 1` through a struct field,
+        // writes the owner's storage, not a copy. A struct read through a property is a copy.
+        while (instance.Type is { IsValueType: true })
+        {
+            switch (Unwrap(instance))
+            {
+                case IArrayElementReferenceOperation element:
+                    instance = element.ArrayReference;
+                    continue;
+                case IFieldReferenceOperation { Field.IsStatic: false, Instance: { } owner }:
+                    instance = owner;
+                    continue;
+            }
+            break;
+        }
+        if (Unwrap(instance) is IInstanceReferenceOperation)
+            return null;
         var type = instance.Type;
         if (type is null || type.IsValueType || symbols.IsObservable(type) || symbols.IsReactorType(type))
             return null;
@@ -689,7 +749,7 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
     /// getter that just returns a field (<c>=&gt; _items</c>, <c>=&gt; _items ??= new()</c>). Any
     /// other hand-written getter can return a fresh copy (<c>Items =&gt; new(_items)</c>), so it isn't.
     /// </summary>
-    private static bool IsStorageProperty(IPropertySymbol property, CancellationToken ct)
+    private static bool IsStorageProperty(IPropertySymbol property, CancellationToken ct, int depth = 0)
     {
         foreach (var reference in property.DeclaringSyntaxReferences)
         {
@@ -716,13 +776,34 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
         }
         return true;
 
-        static bool ReturnsField(ExpressionSyntax expression)
+        // The returned name has to be a field of the same type, or another storage property, found by
+        // name since there's no semantic model for the declaring tree here. `=> Snapshot` where
+        // Snapshot builds a copy is followed and rejected.
+        bool ReturnsField(ExpressionSyntax expression)
         {
             while (expression is ParenthesizedExpressionSyntax parenthesized)
                 expression = parenthesized.Expression;
             if (expression is AssignmentExpressionSyntax coalesce && coalesce.IsKind(SyntaxKind.CoalesceAssignmentExpression))
                 expression = coalesce.Left;
-            return expression is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax or IdentifierNameSyntax };
+            var name = expression switch
+            {
+                IdentifierNameSyntax id => id.Identifier.ValueText,
+                MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: IdentifierNameSyntax member } => member.Identifier.ValueText,
+                _ => null,
+            };
+            if (name is null)
+                return false;
+            foreach (var candidate in property.ContainingType.GetMembers(name))
+            {
+                switch (candidate)
+                {
+                    case IFieldSymbol:
+                        return true;
+                    case IPropertySymbol other when depth < 3 && !SymbolEqualityComparer.Default.Equals(other, property):
+                        return IsStorageProperty(other, ct, depth + 1);
+                }
+            }
+            return false;
         }
     }
 
@@ -1278,15 +1359,15 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
 
         /// <summary>
         /// A <c>UseState</c>/<c>UsePersisted</c>/<c>UseReducer</c> setter that runs after
-        /// <paramref name="write"/> on the same path through <paramref name="handler"/>, or
-        /// <see langword="null"/>. The search looks at later statements of each block that contains the
-        /// write, sees through callbacks that run on the spot, and stops at a nested function or at a
-        /// statement that leaves the block. With <paramref name="mustAlwaysRun"/>, only a setter called
-        /// as its own statement before any early exit counts, and with <paramref name="ownSetterOnly"/>
-        /// only a setter from the component's own hooks (not an inline render function's).
+        /// <paramref name="write"/> on the same path through <paramref name="handler"/> and that
+        /// <paramref name="accept"/> takes, or <see langword="null"/>. The search looks at later
+        /// statements of each block that contains the write, sees through callbacks that run on the
+        /// spot, and stops at a nested function or at a statement that leaves the block. With
+        /// <paramref name="mustAlwaysRun"/>, only a setter that always runs before any early exit, and
+        /// that can change the state, counts.
         /// </summary>
         public Setter? FindSetterAfter(SyntaxNode write, SyntaxNode handler, SemanticModel model, CancellationToken ct,
-            bool mustAlwaysRun = false, bool ownSetterOnly = false)
+            bool mustAlwaysRun = false, System.Func<Setter, bool>? accept = null)
         {
             for (SyntaxNode? node = write; node is not null && node != handler; node = node.Parent)
             {
@@ -1303,34 +1384,22 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                     if (later is ReturnStatementSyntax or ThrowStatementSyntax or BreakStatementSyntax or ContinueStatementSyntax or GotoStatementSyntax)
                         return null;
 
-                    if (mustAlwaysRun)
-                    {
-                        // A setter called as its own statement, or inside a callback that runs on the
-                        // spot (`WithAnimation(null, () => setX(…))`), with no way out before it.
-                        if (later is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax direct } && !ExitsEarly(later))
-                        {
-                            foreach (var call in direct.DescendantNodesAndSelf(n => n is not LocalFunctionStatementSyntax
-                                    && (n is not AnonymousFunctionExpressionSyntax nested || KindOf(nested, model, ct) == LambdaKind.Transparent))
-                                .OfType<InvocationExpressionSyntax>())
-                            {
-                                if (SetterCalled(call, model, ct, requireChange: ownSetterOnly) is { } setter && (!ownSetterOnly || setter.Owner is null))
-                                    return setter;
-                            }
-                        }
-                        if (ExitsEarly(later))
-                            return null;
-                        continue;
-                    }
-
                     var calls = later
                         .DescendantNodesAndSelf(n => n is not LocalFunctionStatementSyntax
                             && (n is not AnonymousFunctionExpressionSyntax nested || KindOf(nested, model, ct) == LambdaKind.Transparent))
                         .OfType<InvocationExpressionSyntax>();
                     foreach (var call in calls)
                     {
-                        if (SetterCalled(call, model, ct, requireChange: ownSetterOnly) is { } setter && (!ownSetterOnly || setter.Owner is null))
+                        // A setter that must always run has to sit on the statement's straight path,
+                        // including inside a callback that runs on the spot
+                        // (`WithAnimation(null, () => setX(…))`), not under a branch or after an exit.
+                        if (mustAlwaysRun && !AlwaysRunsWithin(call, later))
+                            continue;
+                        if (SetterCalled(call, model, ct, requireChange: mustAlwaysRun) is { } setter && (accept is null || accept(setter)))
                             return setter;
                     }
+                    if (mustAlwaysRun && ExitsEarly(later))
+                        return null;
                 }
             }
             return null;
@@ -1338,9 +1407,36 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
             static bool ExitsEarly(StatementSyntax statement)
                 => statement
                     .DescendantNodesAndSelf(n => n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
-                    .Any(n => n is ReturnStatementSyntax or ThrowStatementSyntax or BreakStatementSyntax or ContinueStatementSyntax or GotoStatementSyntax);
-        }
+                    .Any(IsExit);
 
+            static bool IsExit(SyntaxNode n)
+                => n is ReturnStatementSyntax or ThrowStatementSyntax or BreakStatementSyntax or ContinueStatementSyntax or GotoStatementSyntax;
+
+            // Whether `call` runs whenever `statement` does: no branch, loop, try or short-circuit
+            // between them, and no exit earlier in any block on the way.
+            static bool AlwaysRunsWithin(SyntaxNode call, StatementSyntax statement)
+            {
+                for (SyntaxNode? child = call, parent = call.Parent; parent is not null && child != statement; child = parent, parent = parent.Parent)
+                {
+                    switch (parent)
+                    {
+                        case IfStatementSyntax or ElseClauseSyntax or SwitchStatementSyntax or SwitchExpressionSyntax
+                            or ConditionalExpressionSyntax or ConditionalAccessExpressionSyntax
+                            or ForStatementSyntax or ForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax
+                            or TryStatementSyntax or CatchClauseSyntax:
+                            return false;
+                        case BinaryExpressionSyntax binary when binary.Right == child
+                            && (binary.IsKind(SyntaxKind.LogicalAndExpression) || binary.IsKind(SyntaxKind.LogicalOrExpression) || binary.IsKind(SyntaxKind.CoalesceExpression)):
+                            return false;
+                        case BlockSyntax block when child is StatementSyntax inner:
+                            if (block.Statements.TakeWhile(s => s != inner).Any(s => s.DescendantNodesAndSelf(n => n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)).Any(IsExit)))
+                                return false;
+                            break;
+                    }
+                }
+                return true;
+            }
+        }
         /// <summary>
         /// The hook setter <paramref name="call"/> invokes, or <see langword="null"/>. With
         /// <paramref name="requireChange"/>, a <c>UseState</c>/<c>UsePersisted</c> setter call that
@@ -1433,9 +1529,14 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                 mutations = new List<SharedMutation>(_sharedMutations);
             }
 
+            // Both rules match statics by declaration first, then SameStatic keeps closed generic
+            // types apart, so each lookup only compares accesses to the same member.
+            var changedByDefinition = changed.ToLookup(c => c.OriginalDefinition, SymbolEqualityComparer.Default);
+            var readsByDefinition = reads.ToLookup(r => r.Member.OriginalDefinition, SymbolEqualityComparer.Default);
+
             // REACTOR_STATE_004: once per static per render scope, in source order.
             var firstReads = reads
-                .Where(r => !r.IsHookArgument && changed.Any(c => SameStatic(c, r.Member)))
+                .Where(r => !r.IsHookArgument && changedByDefinition[r.Member.OriginalDefinition].Any(c => SameStatic(c, r.Member)))
                 .GroupBy(r => (r.Member, r.Scope), new MemberScopeComparer())
                 .Select(g => g.First());
             foreach (var read in firstReads)
@@ -1454,7 +1555,7 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                 }
                 else
                 {
-                    var other = reads.FirstOrDefault(r =>
+                    var other = readsByDefinition[mutation.StaticRoot.OriginalDefinition].FirstOrDefault(r =>
                         !r.IsHookArgument
                         && SameStatic(r.Member, mutation.StaticRoot)
                         // A reader that the setter re-renders isn't left stale: the same component, or
@@ -1484,8 +1585,9 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
     private sealed class TypeState
     {
         private readonly object _gate = new();
-        private readonly HashSet<IFieldSymbol> _fieldRenderReads = new(SymbolEqualityComparer.Default);
-        private readonly Dictionary<IFieldSymbol, (string Where, Location Write)> _fieldDeferredWrites = new(SymbolEqualityComparer.Default);
+        // Each read's owner: the inline render function it's in, or null for the class's Render().
+        private readonly Dictionary<IFieldSymbol, List<SyntaxNode?>> _fieldRenderReads = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<IFieldSymbol, List<(string Where, Location Write, SyntaxNode? Refresher)>> _fieldDeferredWrites = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<IFieldSymbol, List<(IMethodSymbol Method, Location Write)>> _fieldMethodWrites = new(SymbolEqualityComparer.Default);
         private readonly HashSet<IMethodSymbol> _handlerMethods = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ILocalSymbol> _localRenderReads = new(SymbolEqualityComparer.Default);
@@ -1500,18 +1602,25 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
         public INamedTypeSymbol Type { get; }
         public bool IsComponent { get; }
 
-        public void RecordFieldRenderRead(IFieldSymbol field)
-        {
-            lock (_gate)
-                _fieldRenderReads.Add(field.OriginalDefinition);
-        }
-
-        public void RecordFieldDeferredWrite(IFieldSymbol field, string where, Location write)
+        public void RecordFieldRenderRead(IFieldSymbol field, SyntaxNode? owner)
         {
             lock (_gate)
             {
-                if (!_fieldDeferredWrites.TryGetValue(field.OriginalDefinition, out var existing) || IsEarlier(write, existing.Write))
-                    _fieldDeferredWrites[field.OriginalDefinition] = (where, write);
+                if (!_fieldRenderReads.TryGetValue(field.OriginalDefinition, out var owners))
+                    _fieldRenderReads[field.OriginalDefinition] = owners = new List<SyntaxNode?>();
+                if (!owners.Contains(owner))
+                    owners.Add(owner);
+            }
+        }
+
+        /// <summary>A handler or effect write; <paramref name="refresher"/> is the inline render function whose setter always runs after it, if any.</summary>
+        public void RecordFieldDeferredWrite(IFieldSymbol field, string where, Location write, SyntaxNode? refresher)
+        {
+            lock (_gate)
+            {
+                if (!_fieldDeferredWrites.TryGetValue(field.OriginalDefinition, out var writes))
+                    _fieldDeferredWrites[field.OriginalDefinition] = writes = new List<(string, Location, SyntaxNode?)>();
+                writes.Add((where, write, refresher));
             }
         }
 
@@ -1556,13 +1665,20 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
         {
             lock (_gate)
             {
-                foreach (var field in _fieldRenderReads.OrderBy(f => f.Locations.FirstOrDefault()?.SourceSpan.Start ?? 0))
+                foreach (var pair in _fieldRenderReads.OrderBy(f => f.Key.Locations.FirstOrDefault()?.SourceSpan.Start ?? 0))
                 {
+                    var field = pair.Key;
                     string? where = null;
                     Location? write = null;
-                    if (_fieldDeferredWrites.TryGetValue(field, out var deferred))
+                    // A write is covered when an inline render function's setter follows it and every
+                    // read of the field is inside that function.
+                    var uncovered = _fieldDeferredWrites.TryGetValue(field, out var deferred)
+                        ? deferred.Where(w => w.Refresher is null || pair.Value.Any(owner => owner != w.Refresher)).ToList()
+                        : new List<(string Where, Location Write, SyntaxNode? Refresher)>();
+                    if (uncovered.Count > 0)
                     {
-                        (where, write) = deferred;
+                        var first = uncovered.Aggregate((a, b) => IsEarlier(b.Write, a.Write) ? b : a);
+                        (where, write) = (first.Where, first.Write);
                     }
                     else if (_fieldMethodWrites.TryGetValue(field, out var methods))
                     {
