@@ -196,6 +196,11 @@ public sealed partial class Reconciler
         // ContextCapture). Lives here rather than in a wrapper-keyed CWT so the
         // realization callback finds it through any managed wrapper of the control.
         public ContextCapture? ContextCapture;
+
+        // The control's handler pushed a context value (MountContext/UpdateContext.PushContext)
+        // in its last Mount or Update. Those values have no previous render to compare against,
+        // so the next Update of the control is treated as a provider change (issue #1920).
+        public bool HandlerPushedContext;
         // Spec 047 §9.2 / §14 Phase 1 (1.7) — per-control event payload box.
         // Holds a strongly-typed payload struct (e.g. ToggleSwitchEventPayload)
         // discriminated by HandlerType. Populated for ported V1 controls and

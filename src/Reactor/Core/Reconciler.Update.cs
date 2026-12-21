@@ -444,6 +444,15 @@ public sealed partial class Reconciler
             return null;
         }
 
+        // Issue #1920: tracks whether the handler pushes context values through UpdateContext.
+        UIElement? UpdateV1Tracked(IV1HandlerEntry entry)
+        {
+            var dispatch = BeginHandlerDispatch(control);
+            UIElement? updated = null;
+            try { return updated = UpdateWithV1Handler(entry); }
+            finally { EndHandlerDispatch(dispatch, updated ?? control); }
+        }
+
         UIElement UpdateFlyoutWithDeferredForegroundRelease(IV1HandlerEntry entry)
         {
             var previousRelease = _pendingFlyoutForegroundRelease;
@@ -571,7 +580,7 @@ public sealed partial class Reconciler
         //   (3) global `ControlRegistry`, (4) composition-primitive switch.
         if (v1Found)
         {
-            result = UpdateWithV1Handler(v1Entry);
+            result = UpdateV1Tracked(v1Entry);
         }
         // Registered types checked first
         else if (_typeRegistry.TryGetValue(newEl.GetType(), out var reg))
@@ -583,7 +592,7 @@ public sealed partial class Reconciler
         }
         else if (TryResolveFromControlRegistry(newEl.GetType(), out v1Entry))
         {
-            result = UpdateWithV1Handler(v1Entry);
+            result = UpdateV1Tracked(v1Entry);
         }
         else
         {

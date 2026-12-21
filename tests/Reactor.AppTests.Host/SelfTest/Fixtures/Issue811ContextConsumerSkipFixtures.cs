@@ -635,4 +635,171 @@ internal static class Issue811ContextConsumerSkipFixtures
                 && !reconciler.MayHaveChangedContext);
         }
     }
+
+    private sealed record OptionalPushElement(int? Value, Element Child) : Element;
+
+    /// <summary>Pushes <see cref="CountCtx"/> through the handler API only when a value is set.</summary>
+    private sealed class OptionalPushHandler
+        : Microsoft.UI.Reactor.Core.V1Protocol.IElementHandler<OptionalPushElement, Microsoft.UI.Xaml.Controls.Border>
+    {
+        public Microsoft.UI.Xaml.Controls.Border Mount(Microsoft.UI.Reactor.Core.V1Protocol.MountContext ctx, OptionalPushElement element)
+        {
+            using (element.Value is { } v ? ctx.PushContext(CountCtx, v) : null)
+                return new Microsoft.UI.Xaml.Controls.Border { Child = ctx.MountChild(element.Child) };
+        }
+
+        public void Update(Microsoft.UI.Reactor.Core.V1Protocol.UpdateContext ctx, OptionalPushElement oldEl,
+            OptionalPushElement newEl, Microsoft.UI.Xaml.Controls.Border control)
+        {
+            using (newEl.Value is { } v ? ctx.PushContext(CountCtx, v) : null)
+            {
+                var next = ctx.ReconcileChild(oldEl.Child, newEl.Child, control.Child);
+                if (!ReferenceEquals(next, control.Child)) control.Child = next;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A handler stops pushing its override under an unchanged outer <c>.Provide</c>. Nothing on
+    /// the path changed through <c>.Provide</c>, but the reference-stable consumer below must fall
+    /// back to the outer value.
+    /// </summary>
+    internal sealed class Issue1920_HandlerStopsPushing_ConsumerSeesOuterValue(Harness h)
+        : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var probe = new Probe();
+            var stableConsumer = Border(Component<CountConsumer, CountProps>(new CountProps(probe, "dropped")));
+            var host = H.CreateHost();
+            host.Reconciler.RegisterHandler<OptionalPushElement, Microsoft.UI.Xaml.Controls.Border>(new OptionalPushHandler());
+            Action? drop = null;
+            host.Mount(ctx =>
+            {
+                var (pushing, setPushing) = ctx.UseState(true);
+                drop = () => setPushing(false);
+                return VStack(TextBlock($"pushing:{pushing}"), new OptionalPushElement(pushing ? 5 : null, stableConsumer))
+                    .Provide(CountCtx, 1);
+            });
+            await Harness.Render();
+            H.Check("Issue1920_Dropped_Mount", H.FindText("dropped:5") is not null);
+
+            drop!();
+            await Harness.Render();
+            H.Check("Issue1920_Dropped_PassRan", H.FindText("pushing:False") is not null);
+            H.Check("Issue1920_Dropped_ConsumerSeesOuterValue", H.FindText("dropped:1") is not null,
+                $"renders={probe.RenderCount}");
+        }
+    }
+
+    /// <summary>
+    /// A handler-pushed value changes while a lazy list below it defers its row refresh. The
+    /// handler element is reused on the next pass (custom elements only skip when
+    /// reference-equal), so only the pending row refresh can bring that pass back down to the
+    /// rows.
+    /// </summary>
+    internal sealed class Issue1920_HandlerPushedChange_DeferredRowsCatchUp(Harness h)
+        : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var probe = new Probe();
+            var stableRow = Border(Component<CountConsumer, CountProps>(new CountProps(probe, "pushrow"))).WithKey("r");
+            var stableList = LazyVStack(new[] { "r" }, static s => s, (_, _) => stableRow).Height(200);
+            var host = H.CreateHost();
+            host.Reconciler.RegisterHandler<HandlerProvidedElement, Microsoft.UI.Xaml.Controls.Border>(new HandlerProvidedHandler());
+            Action? bump = null, tick = null;
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(1);
+                var (t, setT) = ctx.UseState(0);
+                bump = () => setN(n + 1);
+                tick = () => setT(t + 1);
+                var provided = ctx.UseMemo(() => new HandlerProvidedElement(n, stableList), n);
+                return VStack(TextBlock($"push-tick:{t}"), provided);
+            });
+            await Harness.Render();
+            H.Check("Issue1920_PushDeferred_Mount", await Harness.WaitFor(() => H.FindText("pushrow:1") is not null));
+
+            var factory = H.FindControl<Microsoft.UI.Xaml.Controls.ItemsRepeater>(_ => true)?.ItemTemplate
+                as Microsoft.UI.Reactor.Core.ElementFactory<string>;
+            H.Check("Issue1920_PushDeferred_FactoryFound", factory is not null);
+            if (factory is null) return;
+
+            bool deferring = true;
+            factory.ShouldSkipRefresh = () => deferring;
+            bump!();
+            await Harness.Render();
+            H.Check("Issue1920_PushDeferred_RefreshWasSkipped", H.FindText("pushrow:1") is not null);
+
+            deferring = false;
+            tick!();
+            await Harness.Render();
+            H.Check("Issue1920_PushDeferred_RetryPassRan", H.FindText("push-tick:1") is not null);
+            H.Check("Issue1920_PushDeferred_RowSeesNewValue", H.FindText("pushrow:2") is not null,
+                $"renders={probe.RenderCount}");
+        }
+    }
+
+    /// <summary>
+    /// A page holding a list whose row refresh is pending goes into the navigation cache. While
+    /// it is cached it doesn't keep skip checks on for the rest of the app, and when it comes
+    /// back the pending refresh still reaches its rows.
+    /// </summary>
+    internal sealed class Issue1920_CachedPagePendingRows_SuspendedAndResumed(Harness h)
+        : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var probe = new Probe();
+            var stableRow = Border(Component<CountConsumer, CountProps>(new CountProps(probe, "cachedrow"))).WithKey("r");
+            var stablePage = LazyVStack(new[] { "r" }, static s => s, (_, _) => stableRow).Height(200);
+            var nav = new Microsoft.UI.Reactor.Navigation.NavigationHandle<string>(
+                new Microsoft.UI.Reactor.Navigation.NavigationStack<string>("a"));
+            var host = H.CreateHost();
+            Action? bump = null, tick = null;
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(1);
+                var (t, setT) = ctx.UseState(0);
+                bump = () => setN(n + 1);
+                tick = () => setT(t + 1);
+                return VStack(
+                        TextBlock($"cache-tick:{t}"),
+                        NavigationHost(nav, route => route == "a" ? stablePage : TextBlock("cache-page-b")) with
+                        {
+                            Transition = Microsoft.UI.Reactor.Navigation.NavigationTransition.None,
+                            CacheMode = Microsoft.UI.Reactor.Navigation.NavigationCacheMode.Enabled,
+                        })
+                    .Provide(CountCtx, n);
+            });
+            await Harness.Render();
+            H.Check("Issue1920_CachedPending_Mount", await Harness.WaitFor(() => H.FindText("cachedrow:1") is not null));
+
+            var factory = H.FindControl<Microsoft.UI.Xaml.Controls.ItemsRepeater>(_ => true)?.ItemTemplate
+                as Microsoft.UI.Reactor.Core.ElementFactory<string>;
+            H.Check("Issue1920_CachedPending_FactoryFound", factory is not null);
+            if (factory is null) return;
+            var reconciler = host.Reconciler;
+
+            bool deferring = true;
+            factory.ShouldSkipRefresh = () => deferring;
+            bump!();
+            await Harness.Render();
+            H.Check("Issue1920_CachedPending_PendingBeforeNavigating", reconciler.MayHaveChangedContext);
+
+            nav.Navigate("b");
+            H.Check("Issue1920_CachedPending_Navigated", await Harness.WaitFor(() => H.FindText("cache-page-b") is not null));
+            H.Check("Issue1920_CachedPending_SuspendedWhileCached", await Harness.WaitFor(() => !reconciler.MayHaveChangedContext));
+
+            deferring = false;
+            nav.GoBack();
+            H.Check("Issue1920_CachedPending_Restored", await Harness.WaitFor(() => H.FindText("cache-page-b") is null));
+            tick!();
+            await Harness.Render();
+            H.Check("Issue1920_CachedPending_RowSeesNewValue", H.FindText("cachedrow:2") is not null,
+                $"renders={probe.RenderCount}");
+            H.Check("Issue1920_CachedPending_ClearedAfterRefresh", !reconciler.MayHaveChangedContext);
+        }
+    }
 }

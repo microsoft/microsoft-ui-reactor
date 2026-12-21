@@ -38,11 +38,54 @@ public sealed partial class Reconciler
     {
         var dict = new Dictionary<ContextBase, object?>(1) { [context] = value };
         // A handler push has no previous value to compare against, so it never enters a
-        // provider change; skip checks below it stay on for as long as it is pushed.
+        // provider change; skip checks below it stay on for as long as it is pushed, and it
+        // counts as a change for subtrees that compare stamps (ContextStamp).
         _untrackedPushDepth++;
+        _dispatchPushedContext = true;
+        _hasHandlerPushes = true;
+        _contextScope.BumpProviderGeneration();
         _contextScope.Push(dict);
         return new PopOnDispose(this, 1);
     }
+
+    // Whether the V1 handler dispatch currently open (see BeginHandlerDispatch) pushed a value.
+    // Saved and reset per dispatch, so a child handler's push isn't attributed to its parent.
+    private bool _dispatchPushedContext;
+
+    // Set once any handler pushes a value, so apps that never do skip the per-control state
+    // reads in Begin/EndHandlerDispatch.
+    private bool _hasHandlerPushes;
+
+    /// <summary>
+    /// Opens a V1 handler's Mount or Update dispatch for <paramref name="control"/> (null on
+    /// Mount, before the handler creates it). A handler whose last dispatch pushed context
+    /// values may push different ones or none this time, which can leave a reference-stable
+    /// consumer below it stale, so its Update runs as a provider change. Pass the result to
+    /// <see cref="EndHandlerDispatch"/> with the control the dispatch produced.
+    /// </summary>
+    internal HandlerDispatch BeginHandlerDispatch(UIElement? control)
+    {
+        bool pushedBefore = _hasHandlerPushes && control is FrameworkElement fe
+            && TryGetReactorState(fe, out var state) && state.HandlerPushedContext;
+        if (pushedBefore) EnterProviderChange();
+        var dispatch = new HandlerDispatch(_dispatchPushedContext, pushedBefore);
+        _dispatchPushedContext = false;
+        return dispatch;
+    }
+
+    internal void EndHandlerDispatch(in HandlerDispatch dispatch, UIElement? control)
+    {
+        if (dispatch.EnteredChange) ExitProviderChange();
+        bool pushed = _dispatchPushedContext;
+        _dispatchPushedContext = dispatch.OuterPushed;
+        if (control is not FrameworkElement fe) return;
+        if (pushed)
+            GetOrCreateReactorState(fe).HandlerPushedContext = true;
+        else if (_hasHandlerPushes && TryGetReactorState(fe, out var state))
+            state.HandlerPushedContext = false;
+    }
+
+    internal readonly record struct HandlerDispatch(bool OuterPushed, bool EnteredChange);
 
     // Internal so V1-owned lifecycle classes can read ambient Context<T> values
     // without exposing the traversal stack itself.
@@ -99,6 +142,37 @@ public sealed partial class Reconciler
         foreach (var capture in pending)
             capture.PendingRowRefreshOwner = null;
         _pendingRowRefreshes = null;
+    }
+
+    /// <summary>
+    /// Takes the pending row refreshes of hosts under <paramref name="root"/> out of the active
+    /// set while the subtree is parked outside the traversal (a cached navigation page), so they
+    /// don't keep skip checks on for the rest of the app. Hand the result to
+    /// <see cref="ResumePendingRowRefreshes"/> when the subtree comes back.
+    /// </summary>
+    internal List<ContextCapture>? SuspendPendingRowRefreshes(UIElement root)
+    {
+        if (_pendingRowRefreshes is not { Count: > 0 }) return null;
+        List<ContextCapture>? suspended = null;
+        Visit(root);
+        return suspended;
+
+        void Visit(UIElement control)
+        {
+            if (TryGetContextCapture(control) is { } capture && ReferenceEquals(capture.PendingRowRefreshOwner, this))
+            {
+                SetPendingRowRefresh(capture, false);
+                (suspended ??= []).Add(capture);
+            }
+            ForEachReactorChildControl(control, Visit);
+        }
+    }
+
+    internal void ResumePendingRowRefreshes(List<ContextCapture>? suspended)
+    {
+        if (suspended is null) return;
+        foreach (var capture in suspended)
+            SetPendingRowRefresh(capture, true);
     }
 
     /// <summary>
@@ -336,6 +410,7 @@ public sealed partial class Reconciler
         private readonly int _previousProviderChangeDepth;
         private readonly int _previousThemeChangeDepth;
         private readonly int _previousUntrackedPushDepth;
+        private readonly bool _previousDispatchPushed;
         private readonly Element? _previousReconcilingElement;
         private readonly StaggerScope? _previousStagger;
         private readonly string? _previousDiagOwner;
@@ -355,6 +430,7 @@ public sealed partial class Reconciler
             _previousProviderChangeDepth = owner._providerChangeDepth;
             _previousThemeChangeDepth = owner._themeChangeDepth;
             _previousUntrackedPushDepth = owner._untrackedPushDepth;
+            _previousDispatchPushed = owner._dispatchPushedContext;
             _previousReconcilingElement = owner._reconcilingElement;
             _previousStagger = _staggerScope;
             _previousDiagOwner = owner._diagOwner;
@@ -366,6 +442,7 @@ public sealed partial class Reconciler
             owner._providerChangeDepth = 0;
             owner._themeChangeDepth = 0;
             owner._untrackedPushDepth = 0;
+            owner._dispatchPushedContext = false;
             owner._reconcilingElement = null;
             owner._ambientRequestedTheme = ambientTheme;
             // A row built re-entrantly is not part of the component being rendered: report
@@ -390,6 +467,7 @@ public sealed partial class Reconciler
             owner._providerChangeDepth = _previousProviderChangeDepth;
             owner._themeChangeDepth = _previousThemeChangeDepth;
             owner._untrackedPushDepth = _previousUntrackedPushDepth;
+            owner._dispatchPushedContext = _previousDispatchPushed;
             owner._reconcilingElement = _previousReconcilingElement;
             owner._diagOwner = _previousDiagOwner;
             owner.DiagnosticRootOwner = _previousDiagRootOwner;

@@ -294,9 +294,10 @@ Conventions for contributors:
   list rows whose refresh was deferred). It also applies the skipped child's own provided values
   first, so a child that overrides a context no longer takes the full update path. On the
   `contexts` stress workload from #1916 (1,000 leaves under 16 providers) a one-leaf update went
-  from about 4.2 ms to 0.7 ms, on par with having no providers. Children reconciled while a
-  custom handler has a value pushed through `MountContext.PushContext` /
-  `UpdateContext.PushContext` keep the previous check.
+  from about 4.2 ms to 0.7 ms, on par with having no providers. Values a custom handler pushes
+  through `MountContext.PushContext` / `UpdateContext.PushContext` have no previous value to
+  compare, so they keep the previous check below them, and that handler's next update counts as
+  a provider change.
 
 - **Fewer allocations when updating mounted controls (spec 047 §3).** A control
   carrying `ReactorState` now keeps its managed WinRT wrapper until unmount, detach

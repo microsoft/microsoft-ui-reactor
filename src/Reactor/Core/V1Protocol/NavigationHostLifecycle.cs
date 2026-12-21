@@ -213,6 +213,7 @@ internal static class NavigationHostLifecycle
                 newChildElement = cached.LastElement;
                 node.Cache.Remove(currentRoute);
                 wasCacheHit = true;
+                reconciler.ResumePendingRowRefreshes(cached.SuspendedRowRefreshes);
                 // Issue #1920: skip checks only look for stale consumers below a provider that
                 // changed in the current pass, and the cached page missed every pass since it
                 // was last reconciled. If a provider or theme changed anywhere meanwhile,
@@ -280,6 +281,7 @@ internal static class NavigationHostLifecycle
                         MountedControl = oldCtrl,
                         LastElement = oldElem,
                         ContextStamp = oldChildStamp,
+                        SuspendedRowRefreshes = reconciler.SuspendPendingRowRefreshes(oldCtrl),
                         LastAccessed = DateTime.UtcNow,
                         CacheMode = node.CacheMode,
                     });
