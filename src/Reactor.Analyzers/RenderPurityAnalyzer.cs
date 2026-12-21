@@ -204,14 +204,20 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
         if (target is not null)
             RecordDirectWrite(target, operation, state, typeState, ct);
 
-        var structPath = new List<string>();
+        // Only a write through a value-type receiver (`_box.Position.X = 1`) walks struct fields, so
+        // other operations don't allocate the list.
+        var structPath = target is not null
+            && Unwrap(target) is IFieldReferenceOperation { Instance.Type.IsValueType: true } or IPropertyReferenceOperation { Instance.Type.IsValueType: true }
+                ? new List<string>()
+                : null;
         var instance = GetMutatedInstance(operation, symbols, structPath);
         if (instance is null)
             return;
 
         var path = new List<string>();
         var root = ResolveRoot(instance, state, ct, path);
-        path.AddRange(structPath);
+        if (structPath is not null)
+            path.AddRange(structPath);
         switch (root.Kind)
         {
             case RootKind.Props:
@@ -1491,6 +1497,10 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                         continue;
                     resumeAfter = null;
                 }
+                // Leaving a loop after the write (by `continue`, `break` or the last iteration) may
+                // first run another iteration, and one that returns never reaches a setter after the loop.
+                if (mustAlwaysRun && node != write && IsLoop(node) && LeavesHandler(node))
+                    return null;
                 if (node is not StatementSyntax statement)
                     continue;
                 // A switch section's statements run in order just like a block's.
@@ -1509,31 +1519,92 @@ public sealed class RenderPurityAnalyzer : DiagnosticAnalyzer
                         return null;
                     if (later is BreakStatementSyntax or ContinueStatementSyntax)
                     {
-                        resumeAfter = later.Ancestors().FirstOrDefault(a => a is ForStatementSyntax or ForEachStatementSyntax
-                            or WhileStatementSyntax or DoStatementSyntax || (later is BreakStatementSyntax && a is SwitchStatementSyntax));
+                        resumeAfter = later.Ancestors().FirstOrDefault(a => IsLoop(a) || (later is BreakStatementSyntax && a is SwitchStatementSyntax));
                         if (resumeAfter is null)
                             return null;
                         break;
                     }
 
-                    // A setter that must always run has to sit on the statement's straight path,
-                    // including inside a callback that runs on the spot
-                    // (`WithAnimation(null, () => setX(…))`), not under a branch or after an exit.
-                    var calls = later
-                        .DescendantNodesAndSelf(n => n is not LocalFunctionStatementSyntax
-                            && (n is not AnonymousFunctionExpressionSyntax nested || KindOf(nested, model, ct) == LambdaKind.Transparent))
-                        .OfType<InvocationExpressionSyntax>()
-                        .Where(call => !mustAlwaysRun || AlwaysRunsWithin(call, later));
+                    if (mustAlwaysRun)
+                    {
+                        // A setter that must always run has to be reached on every path through the
+                        // statement: on its straight path, in both arms of an if/else, and so on.
+                        foreach (var guaranteed in Guaranteed(later))
+                        {
+                            if (accept is null || accept(guaranteed))
+                                return guaranteed;
+                        }
+                        if (ExitsEarly(later))
+                            return null;
+                        continue;
+                    }
+
+                    var calls = CallsIn(later);
                     foreach (var call in calls)
                     {
-                        if (SetterCalled(call, model, ct, requireChange: mustAlwaysRun) is { } setter && (accept is null || accept(setter)))
+                        if (SetterCalled(call, model, ct, requireChange: false) is { } setter && (accept is null || accept(setter)))
                             return setter;
                     }
-                    if (mustAlwaysRun && ExitsEarly(later))
-                        return null;
                 }
             }
             return null;
+
+            IEnumerable<InvocationExpressionSyntax> CallsIn(StatementSyntax statement)
+                => statement
+                    .DescendantNodesAndSelf(n => n is not LocalFunctionStatementSyntax
+                        && (n is not AnonymousFunctionExpressionSyntax nested || KindOf(nested, model, ct) == LambdaKind.Transparent))
+                    .OfType<InvocationExpressionSyntax>();
+
+            // The setters that run, and can change state, on every path through `statement` that
+            // completes it or leaves it early. A straight-path call counts, including one inside a
+            // callback that runs on the spot (`WithAnimation(null, () => setX(…))`), and so do the
+            // owners an if/else, or a switch with a default, calls on every arm.
+            List<Setter> Guaranteed(StatementSyntax statement)
+            {
+                switch (statement)
+                {
+                    case BlockSyntax block:
+                        return GuaranteedInSequence(block.Statements);
+                    case IfStatementSyntax { Else: { } elseClause } branch:
+                        return OnEveryArm(new[] { Guaranteed(branch.Statement), Guaranteed(elseClause.Statement) });
+                    case SwitchStatementSyntax @switch when @switch.Sections.Any(s => s.Labels.Any(l => l is DefaultSwitchLabelSyntax)):
+                        return OnEveryArm(@switch.Sections.Select(s => GuaranteedInSequence(s.Statements)).ToList());
+                    case TryStatementSyntax { Finally: { } @finally }:
+                        return Guaranteed(@finally.Block);
+                }
+                var setters = new List<Setter>();
+                foreach (var call in CallsIn(statement))
+                {
+                    if (AlwaysRunsWithin(call, statement) && SetterCalled(call, model, ct, requireChange: true) is { } setter)
+                        setters.Add(setter);
+                }
+                return setters;
+            }
+
+            List<Setter> GuaranteedInSequence(SyntaxList<StatementSyntax> statements)
+            {
+                var setters = new List<Setter>();
+                foreach (var statement in statements)
+                {
+                    setters.AddRange(Guaranteed(statement));
+                    if (ExitsEarly(statement))
+                        break;
+                }
+                return setters;
+            }
+
+            // The first arm's setters whose owner every other arm also re-renders.
+            static List<Setter> OnEveryArm(IList<List<Setter>> arms)
+                => arms[0].Where(s => arms.All(arm => arm.Any(other => other.Owner == s.Owner))).ToList();
+
+            static bool IsLoop(SyntaxNode node)
+                => node is ForStatementSyntax or ForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax;
+
+            // Whether some path through `loop` leaves the handler rather than the loop.
+            static bool LeavesHandler(SyntaxNode loop)
+                => loop
+                    .DescendantNodes(n => n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
+                    .Any(n => n is ReturnStatementSyntax or ThrowStatementSyntax or GotoStatementSyntax);
 
             static bool ExitsEarly(StatementSyntax statement)
                 => statement

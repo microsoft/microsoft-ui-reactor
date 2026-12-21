@@ -1159,4 +1159,33 @@ class Panel : Component<Props>
             Button(""copy"", () => copy.Add(""x"")));
     }
 }");
+
+    [Fact]
+    public Task Round_Eight_Cases() => Verify(@"
+class Panel : Component
+{
+    int _both;
+    int _switched;
+    int {|REACTOR_STATE_005:_oneArm|};
+    int {|REACTOR_STATE_005:_continued|};
+    int {|REACTOR_STATE_005:_lastIteration|};
+    int _loopNoReturn;
+
+    public override Element Render()
+    {
+        var (tick, setTick) = UseState(0);
+        return VStack(
+            TextBlock($""{_both} {_switched} {_oneArm} {_continued} {_lastIteration} {_loopNoReturn}""),
+            // Every arm calls the setter.
+            Button(""both"", () => { _both++; if (tick > 0) setTick(tick + 1); else setTick(tick + 2); }),
+            Button(""switch"", () => { _switched++; switch (tick) { case 0: setTick(tick + 2); break; default: setTick(tick + 1); break; } }),
+            // Only one arm does.
+            Button(""one"", () => { _oneArm++; if (tick > 0) setTick(tick + 1); else { } }),
+            // The next iteration can return before the setter after the loop.
+            Button(""continue"", () => { for (var i = 0; i < 3; i++) { if (i == 2) return; _continued++; continue; } setTick(tick + 1); }),
+            Button(""last"", () => { foreach (var i in new[] { 1, 2 }) { if (i == 2) return; _lastIteration++; } setTick(tick + 1); }),
+            // No iteration leaves the handler, so the setter after the loop always runs.
+            Button(""loop"", () => { for (var i = 0; i < 3; i++) { _loopNoReturn++; continue; } setTick(tick + 1); }));
+    }
+}");
 }
