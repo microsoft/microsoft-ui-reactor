@@ -411,7 +411,7 @@ which rules have a code fix. Select an ID to read more about it.</p>
 <td>Reactor.Layout</td>
 <td>Info</td>
 <td></td>
-<td>A <code>ScopedResize</code> FitParent builder reads a local measured outside it, which keeps its old value on a resize.</td>
+<td>A FitParent builder reads a local measured outside it, which keeps its old value on a resize.</td>
 </tr>
 <tr>
 <td><a href="#reactor_lifecycle_002">REACTOR_LIFECYCLE_002</a></td>
@@ -957,16 +957,15 @@ Flex child with grow. A <code>.OnMount(...)</code> callback or <code>.ApplyStyle
 also silences the rule, because either can set the size. See <a href="/microsoft-ui-reactor/main/guides/layout#fitparent-inside-an-unsized-vstack">Layout</a>.</p>
 <h4 id="reactor_layout_002"><a class="blume-heading-anchor" href="#reactor_layout_002">REACTOR_LAYOUT_002</a></h4>
 <p>A <code>FitParent</code> builder reads a local that the surrounding render computed from
-<code>ActualWidth</code>, <code>ActualHeight</code>, <code>ActualSize</code> or <code>RenderSize</code>, and its options set
-<code>ScopedResize = true</code>. A scoped resize calls the existing builder with the new
-size without running the surrounding render again, so the local keeps the value
-it had at the last page render. For example, <code>bool wide = panel.ActualWidth &gt; 450;</code>
-followed by <code>FitParent((w, h) =&gt; wide ? Wide() : Compact(), new FitParentOptions { ScopedResize = true })</code>
-keeps choosing the layout from the old width. If the local should measure this
-slot, use the builder’s <code>w</code> or <code>h</code> argument instead. There is no code fix,
-because the measured element might intentionally be a different one. The rule
-stays quiet unless the options provably turn <code>ScopedResize</code> on, and it ignores
-captures that aren’t measurements. See <a href="/microsoft-ui-reactor/main/guides/layout#fitparent-size-baked-content">Layout</a>.</p>
+<code>ActualWidth</code>, <code>ActualHeight</code>, <code>ActualSize</code> or <code>RenderSize</code>. A resize reruns only
+the FitParent’s builder with the new size, not the surrounding render code, so
+the local keeps the value it had at the last page render. For example,
+<code>bool wide = panel.ActualWidth &gt; 450;</code> followed by
+<code>FitParent((w, h) =&gt; wide ? Wide() : Compact())</code> keeps choosing the layout from
+the old width. If the local should measure this slot, use the builder’s <code>w</code> or
+<code>h</code> argument instead. There is no code fix, because the measured element might
+intentionally be a different one. The rule applies to every <code>FitParent</code> builder,
+with or without options, and it ignores captures that aren’t measurements. See <a href="/microsoft-ui-reactor/main/guides/layout#fitparent-size-baked-content">Layout</a>.</p>
 <h4 id="reactor_chart_001"><a class="blume-heading-anchor" href="#reactor_chart_001">REACTOR_CHART_001</a></h4>
 <p>A <code>.Margin(left, top, right, bottom)</code> comes after a line, bar or area chart’s
 <code>.FitParent()</code>, directly or after layout modifiers such as <code>.Height(...)</code>. There it

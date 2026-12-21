@@ -315,11 +315,12 @@ axis, size the returned element instead, as in <code>.FitParent().Height(300)</c
 <p><strong>ForceGraph notes.</strong></p>
 <ul>
 <li>The resize re-centre — free nodes shifted by half the size change, the
-same simulation kept — applies only to a <strong>stable builder</strong>: one hoisted
-to a field or held in <code>UseMemo</code>. By default a resize commit re-renders the
-components and <code>Memo</code>s around the FitParent, so a <code>ForceGraph(nodes, links)</code> built inline there, even inside a <code>Memo</code>, is created anew and
-re-seeds its simulation centred at the new size. Even with <code>ScopedResize</code>
-enabled, an ordinary page render can recreate an inline builder.</li>
+same simulation kept — applies to the builder the FitParent last
+rendered. A resize commit renders only the FitParent, so it reuses that
+builder even when it was built inline. A render of the component around it
+creates a <code>ForceGraph(nodes, links)</code> built inline anew, and that one
+re-seeds its simulation, so hoist the builder to a field or hold it in
+<code>UseMemo</code> to keep the simulation across those renders too.</li>
 <li>The <code>ForceNode</code> list you pass to <code>ForceGraph(nodes, links)</code> is
 caller-owned and is <strong>mutated in place</strong> by the simulation and by the
 re-centre. Nodes with <code>Fx</code>/<code>Fy</code> set keep their absolute position on the

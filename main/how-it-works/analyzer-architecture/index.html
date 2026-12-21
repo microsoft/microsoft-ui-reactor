@@ -567,8 +567,8 @@ and report missing native guard symbols.</p>
 <tr>
 <td><code>REACTOR_LAYOUT_002</code></td>
 <td>Info</td>
-<td>A <code>FitParent</code> builder whose options provably set <code>ScopedResize = true</code> reads an outer local computed from <code>ActualWidth</code>/<code>ActualHeight</code>/<code>ActualSize</code>/<code>RenderSize</code>. A scoped resize reruns only the builder, so the local is stale. Locals are followed through their initializers and assignments; options are resolved through object creation, <code>with</code>, locals and same-file readonly members, and anything unknown stays quiet. No code fix</td>
-<td><code>FitParentScopedResizeCaptureAnalyzer.cs</code>, <code>LambdaCaptures.cs</code></td>
+<td>A <code>FitParent</code> builder reads an outer local computed from <code>ActualWidth</code>/<code>ActualHeight</code>/<code>ActualSize</code>/<code>RenderSize</code>. A resize reruns only the builder, not the parent’s render code, so the local is stale. Applies with or without options. Locals are followed through their initializers and assignments, and anything unknown stays quiet. No code fix</td>
+<td><code>FitParentMeasuredCaptureAnalyzer.cs</code>, <code>LambdaCaptures.cs</code></td>
 </tr>
 <tr>
 <td><code>REACTOR_CHART_001</code></td>

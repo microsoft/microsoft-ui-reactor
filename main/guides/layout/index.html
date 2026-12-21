@@ -503,7 +503,6 @@ with the content instead.</p>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    {</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        Debounce </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> TimeSpan.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">FromMilliseconds</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">250</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">),</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        ScaleDuringResize </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> false</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
-<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        ScopedResize </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    })</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    .</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Height</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">200</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>
 <div class="blume-table-scroll" tabindex="0"><table>
@@ -530,30 +529,20 @@ with the content instead.</p>
 <td><code>true</code></td>
 <td>Scale the previous content about its centre while a rebuild is pending. <code>false</code> shows the old content unscaled, clipped to the host, until the commit.</td>
 </tr>
-<tr>
-<td><code>ScopedResize</code></td>
-<td><code>false</code></td>
-<td>Allow a resize to reuse the surrounding page instead of rendering it again.</td>
-</tr>
 </tbody>
 </table></div>
-<p><strong>What a resize rebuilds.</strong> By default, a commit requests a root render.
-That runs the enclosing components, even a <code>Memo</code>, and can rebuild unrelated
-function components on the page. Requests can batch into one pass.</p>
-<p>Set <code>ScopedResize = true</code> when the builder can use the last rendered inputs
-and the new size without running the page’s render code or effects again.
-This includes the first usable size. Reactor can then follow the existing
-tree down to the FitParent and rebuild its content. A normal state update,
-another FitParent committing in the same batch, or a resource refresh still
-requests a normal page render. Keep the debounce for expensive charts:
-scoping avoids rebuilding the page, not the chart itself. Read the size from
+<p><strong>What a resize rebuilds.</strong> A commit, including the first usable size, is
+the FitParent’s own state change, so like any state change it renders only
+the FitParent. Reactor follows the existing tree down to it and calls the
+builder it already has with the new size. The enclosing components don’t
+render and their effects don’t run. Keep the debounce for expensive charts:
+this avoids rebuilding the page, not the chart itself. Read the size from
 the builder’s <code>w</code> and <code>h</code> arguments, not from a local the page computed from
-<code>ActualWidth</code> or <code>ActualHeight</code>, which keeps its old value on a scoped resize.
+<code>ActualWidth</code> or <code>ActualHeight</code>, which keeps its old value on a resize.
 The <a href="/microsoft-ui-reactor/main/tools/analyzers#reactor_layout_002"><code>REACTOR_LAYOUT_002</code></a> analyzer suggests
 this.</p>
 <p>To follow a continuous drag, keep a positive <code>Debounce</code> and set <code>Throttle</code>
-to, for example, 50 ms. This limits how often the chart rebuilds, whether
-or not you enable <code>ScopedResize</code>.</p>
+to, for example, 50 ms. This limits how often the chart rebuilds.</p>
 <h3 id="when-to-use-viewbox-instead"><a class="blume-heading-anchor" href="#when-to-use-viewbox-instead">When to use Viewbox instead</a></h3>
 <p><code>Viewbox(child)</code> scales a fixed-size child to fit its slot. It costs
 nothing — no re-render, no rebuild — but it scales <em>everything</em>: stroke
