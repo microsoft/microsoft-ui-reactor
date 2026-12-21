@@ -545,8 +545,9 @@ internal class PerfTrace_HostControlSpansAndGating(Harness h) : SelfTestFixtureB
         var effects = events.Where(e => e.Name == "Effects" && e.Opcode == 1).ToList();
         Console.WriteLine($"# perf host control: root renders=" + string.Join(",", rootStarts.Select(e => e.Fields["reason"]))
             + $" passes={passStarts.Count} effects={effects.Count}");
+        // Mount, then the root's two setStates. The child's setState renders the child alone (#1921).
         H.Check("PerfTrace_HostControl_RootSpans",
-            rootStarts.Count == 4 && (string)rootStarts[0].Fields["reason"] == "mount"
+            rootStarts.Count == 3 && (string)rootStarts[0].Fields["reason"] == "mount"
             && rootStarts.Skip(1).All(e => (string)e.Fields["reason"] == "state")
             && rootStarts.Select(e => e.Fields["componentId"]).Distinct().Count() == 1
             && passStarts.Count >= 4

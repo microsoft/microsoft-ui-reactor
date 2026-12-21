@@ -74,8 +74,9 @@ always follow the earlier revisions' fields of the same event.
 ### What each span covers
 
 - **`RenderPass`** — one host render pass, from the moment the host's render loop runs to the
-  end of the pass: the root component's `Render()`, the reconcile, the commit into the window
-  (or `ReactorHostControl`), and the root's effects. `hostId` is a process-unique id per
+  end of the pass: the root component's `Render()` (skipped when only components asked for
+  the pass), the reconcile, the commit into the window (or `ReactorHostControl`), and the
+  root's effects when the root rendered. `hostId` is a process-unique id per
   `ReactorHost` / `ReactorHostControl` instance. The Start also says what scheduled the pass,
   without the verbose `State` keyword:
   - `requesterId` — the `componentId` of the component whose re-render request scheduled this
@@ -119,7 +120,8 @@ always follow the earlier revisions' fields of the same event.
     in place) keeps its first function's name, where DevTools shows the current one. Under
     Native AOT without the method's metadata it falls back to the bare factory name (`RenderEachTime`,
     `Memo`, `render`). The EventSource keeps reporting `FuncElement` / `MemoElement`.
-  - `reason` — why it rendered: `mount`, `state` (a state change in its subtree), `props`,
+  - `reason` — why it rendered: `mount`, `state` (its own state changed, or Reactor rendered
+    the ancestors of content it can't reach from the root, such as a flyout), `props`,
     `context`, `parent` (no memo gate could skip it), `hotReload`, `forced`.
   - `callSiteFile`, `callSiteLine`, `callSiteColumn` — where the C# that created the component
     is: the `Component<T>()`, `RenderEachTime(…)` or `Memo(…)` call for a child, and the
@@ -243,13 +245,24 @@ update pass:
 
 ```
 RenderPass (hostId, requester=Counter, requestCount=1)
+  Reconcile (entry=reconcile) → (inserted=1, removed=1, moved=1, replaced=0)
+    ComponentSkip (Page)
+    ComponentRender (Counter, reason=state, at MainPage.cs:40)
+      ChildReconcile (old=3, new=3) → (inserted=1, removed=1, moved=1, replaced=0)
+    → Counter (changes=3, ownStateSets=0)
+```
+
+Only `Counter` asked for this pass, so the root doesn't render: the reconcile walks the tree it
+already has down to `Counter`, and `Page`, which `Counter` sits in, skips its render. When
+something else asks for the pass too (the root's own state, or a request the host makes
+itself), the root renders around the reconcile and its effects follow:
+
+```
+RenderPass (hostId, requester=App, requestCount=1)
   ComponentRender (root, reason=state, at App.cs:12)
-    Reconcile (entry=reconcile) → (inserted=1, removed=1, moved=1, replaced=0)
-      ComponentSkip (Header)
-      ComponentRender (Counter, reason=state, at MainPage.cs:40)
-        ChildReconcile (old=3, new=3) → (inserted=1, removed=1, moved=1, replaced=0)
-      → Counter (changes=3, ownStateSets=0)
-  → root (changes=3, ownStateSets=0)
+    Reconcile (entry=reconcile) → (inserted=0, removed=0, moved=0, replaced=0)
+      ComponentSkip (Page)
+  → root (changes=1, ownStateSets=0)
   Effects (root componentId) → (ownStateSets=0)
 ```
 

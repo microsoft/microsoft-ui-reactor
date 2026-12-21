@@ -2609,7 +2609,6 @@ FitParentOptions Default { get; }
 TimeSpan Debounce { get; init; }
 TimeSpan Throttle { get; init; }
 bool ScaleDuringResize { get; init; }
-bool ScopedResize { get; init; }
 Equals(FitParentOptions other) → bool
 Equals(object obj) → bool
 GetHashCode() → int

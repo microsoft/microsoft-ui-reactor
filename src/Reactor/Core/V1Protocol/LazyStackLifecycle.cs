@@ -175,7 +175,7 @@ internal static class LazyStackLifecycle
 
     private static ReactorListState BuildListState(Reconciler reconciler, WinUI.ItemsRepeater repeater, LazyStackElementBase lazy)
     {
-        var state = new ReactorListState();
+        var state = new ReactorListState { ReorderWithReset = true };
         SeedListState(reconciler, repeater, lazy, state);
         return state;
     }

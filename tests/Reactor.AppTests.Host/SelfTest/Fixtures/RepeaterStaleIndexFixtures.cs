@@ -36,7 +36,8 @@ internal static class RepeaterStaleIndexFixtures
         bool FocusAfterChange = false,
         bool ExpectEmpty = false,
         bool ExpectFocusKept = false,
-        bool ChangeWhileInactive = false);
+        bool ChangeWhileInactive = false,
+        bool ExpectFocusOnItem = false);
 
     private static Element Row(int key, int gen, bool composite)
     {
@@ -192,6 +193,19 @@ internal static class RepeaterStaleIndexFixtures
         if (s.ChangeWhileScrolledAway && changed.Count == initial.Count)
             h.Check(Name("NoScrollJump"), offset() >= scrollable() - 1, $"offset {offset():0} of {scrollable():0}");
 
+        // Focus is on the moved item's row, painted in the viewport: the same control re-placed,
+        // or the live one focus moved to. A stale pinned control sits outside the viewport.
+        bool InViewport(FrameworkElement element)
+        {
+            var y = element.TransformToVisual(viewport).TransformPoint(default).Y;
+            return y >= 0 && y < viewportHeight();
+        }
+        if (s.ExpectFocusOnItem && target is not null)
+            h.Check(Name("FocusOnItem"), await Harness.WaitFor(() =>
+                FocusManager.GetFocusedElement(target.XamlRoot) is Button { Content: "r2 g0" } focusedRow
+                && IsDescendantOf(focusedRow, repeater) && InViewport(focusedRow)),
+                $"focused '{(FocusManager.GetFocusedElement(target.XamlRoot) as Button)?.Content}'");
+
         if (s.ExpectFocusKept && target is not null)
             h.Check(Name("FocusKeptOnCorrectRow"), ReferenceEquals(FocusManager.GetFocusedElement(target.XamlRoot), target),
                 $"focused '{(FocusManager.GetFocusedElement(target.XamlRoot) as Button)?.Content}'");
@@ -200,7 +214,7 @@ internal static class RepeaterStaleIndexFixtures
         if (s.Focus && s.FocusAfterChange)
             await FocusTargetAsync();
 
-        if (target is not null && s.ChangeWhileScrolledAway)
+        if (target is not null && s.ChangeWhileScrolledAway && !s.ExpectFocusOnItem)
         {
             var focused = FocusManager.GetFocusedElement(target.XamlRoot) as DependencyObject;
             h.Check(Name("FocusLeftStaleRow"),
@@ -240,6 +254,23 @@ internal static class RepeaterStaleIndexFixtures
     private static List<int> Move2ToEnd(List<int> k) { k.RemoveAt(2); k.Add(2); return k; }
     private static List<int> Clear(List<int> k) { k.Clear(); return k; }
     private static List<int> Move4To1(List<int> k) { var t = k[4]; k.RemoveAt(4); k.Insert(1, t); return k; }
+    private static List<int> Reverse(List<int> k) { k.Reverse(); return k; }
+
+    // Issue #1919: a reverse reaches a LazyVStack as one Reset. Rows realized after it (scrolling)
+    // and the re-render after it must still show the right items.
+    internal class Reverse_RowsMatchAfterScrolling(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => RepeaterStaleIndexFixtures.RunAsync(H,
+            new("Reversed", Reverse, ScrollAwayAfterChange: true));
+    }
+
+    // A Reset leaves the focused row pinned out of view at its old index. The reverse brings the item
+    // into view, and focus must end up on its row.
+    internal class FocusedRowReversedWhileScrolledAway_FocusFollows(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => RepeaterStaleIndexFixtures.RunAsync(H,
+            new("FocusedReversed", Reverse, Focus: true, ChangeWhileScrolledAway: true, StayScrolledAway: true, ExpectFocusOnItem: true));
+    }
 
     // Moving a row past the focused one by several positions leaves the focused row in its right
     // place with a stale stored index (no other control takes that index): focus must stay.

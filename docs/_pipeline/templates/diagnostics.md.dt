@@ -151,12 +151,15 @@ answer *why did this render?*:
 | `reason` | `mount`, `state`, `props`, `context`, `parent`, `hotReload` or `forced` |
 | `elapsedMicroseconds` | Time in `Render()` (plus the synchronous effect flush for non-root components) |
 
-`state` means an update was requested from inside the component's subtree —
-its own hook, or a descendant's: Reactor re-renders every component on the path
-from the root to the one whose state changed, so ancestors report `state` too.
-A host's root component reports `state` for every non-forced re-render, including
-the ones the host requests itself (theme, high-contrast or animation-setting
-changes).
+`state` means the component asked for the update itself: its own hook changed
+state, or a control or resource it renders asked for a re-render. The components
+above it skip their `Render()` and report nothing, except when Reactor marks them
+too: a component in flyout or popup content, which the pass can't reach from the
+root, or one a pass missed, makes its ancestors render with `state`. A host's root
+component reports `state` when it renders for anything but a forced pass: its own
+state, or a request the host makes itself (theme, high-contrast or
+animation-setting changes). A pass that only components asked for doesn't render
+the root.
 `parent` means the parent re-rendered and nothing could skip this component (a
 function component, or a propless `Component` whose `ShouldUpdate()` is true). A
 function component whose consumed context changed reports `context` instead.

@@ -76,7 +76,7 @@ which rules have a code fix. Select an ID to read more about it.
 | [REACTOR_ITEMS_001](#reactor_items_001) | Reactor.Collections | Warning | | `.Set` writes `ItemsSource` on a collection that Reactor owns. |
 | [REACTOR_ITEMS_002](#reactor_items_002) | Reactor.Collections | Warning | Yes | An `ItemsView` view builder does not return an `ItemContainer`. |
 | [REACTOR_LAYOUT_001](#reactor_layout_001) | Reactor.Layout | Warning | | A `FitParent` in a `VStack` or `HStack` has no size on the stacking axis, so it never renders. |
-| [REACTOR_LAYOUT_002](#reactor_layout_002) | Reactor.Layout | Info | | A `ScopedResize` FitParent builder reads a local measured outside it, which keeps its old value on a resize. |
+| [REACTOR_LAYOUT_002](#reactor_layout_002) | Reactor.Layout | Info | | A FitParent builder reads a local measured outside it, which keeps its old value on a resize. |
 | [REACTOR_LIFECYCLE_002](#reactor_lifecycle_002) | Reactor.Lifecycle | Warning | | A `UseEffect` creates a long-lived resource and never cleans it up. |
 | [REACTOR_LIFECYCLE_003](#reactor_lifecycle_003) | Reactor.Lifecycle | Warning | Yes | A custom handler calls `Reconciler.UpdateChild` and can leave a replaced control mounted. |
 | [REACTOR_MEDIA_001](#reactor_media_001) | Reactor.Layout | Info | | A `WebView2` in a stack has no fixed size. |
@@ -646,16 +646,15 @@ also silences the rule, because either can set the size. See [Layout](layout.md#
 #### REACTOR_LAYOUT_002
 
 A `FitParent` builder reads a local that the surrounding render computed from
-`ActualWidth`, `ActualHeight`, `ActualSize` or `RenderSize`, and its options set
-`ScopedResize = true`. A scoped resize calls the existing builder with the new
-size without running the surrounding render again, so the local keeps the value
-it had at the last page render. For example, `bool wide = panel.ActualWidth > 450;`
-followed by `FitParent((w, h) => wide ? Wide() : Compact(), new FitParentOptions { ScopedResize = true })`
-keeps choosing the layout from the old width. If the local should measure this
-slot, use the builder's `w` or `h` argument instead. There is no code fix,
-because the measured element might intentionally be a different one. The rule
-stays quiet unless the options provably turn `ScopedResize` on, and it ignores
-captures that aren't measurements. See [Layout](layout.md#fitparent-size-baked-content).
+`ActualWidth`, `ActualHeight`, `ActualSize` or `RenderSize`. A resize reruns only
+the FitParent's builder with the new size, not the surrounding render code, so
+the local keeps the value it had at the last page render. For example,
+`bool wide = panel.ActualWidth > 450;` followed by
+`FitParent((w, h) => wide ? Wide() : Compact())` keeps choosing the layout from
+the old width. If the local should measure this slot, use the builder's `w` or
+`h` argument instead. There is no code fix, because the measured element might
+intentionally be a different one. The rule applies to every `FitParent` builder,
+with or without options, and it ignores captures that aren't measurements. See [Layout](layout.md#fitparent-size-baked-content).
 
 #### REACTOR_CHART_001
 

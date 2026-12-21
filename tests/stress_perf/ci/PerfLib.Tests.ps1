@@ -150,6 +150,18 @@ Duration: 10.0s
     Assert-Equal 7.1  $r.AvgDiffMs        'Rust diff (indented line still matched)'
     Assert-Equal 190  $r.AvgMemoryMB      'Rust memory'
 
+    # Get-PerfRustSmokeMissing: the Rust report above carries every field /perf shows.
+    Assert-Equal 0 @(Get-PerfRustSmokeMissing $r).Count 'smoke: full Rust report -> nothing missing'
+    $noDiff = $r.PSObject.Copy(); $noDiff.AvgDiffMs = $null
+    Assert-Equal 'AvgDiffMs' (@(Get-PerfRustSmokeMissing $noDiff) -join ',') 'smoke: a missing Avg Diff is named'
+    $zero = $r.PSObject.Copy(); $zero.TotalRenders = 0
+    Assert-Equal 'TotalRenders' (@(Get-PerfRustSmokeMissing $zero) -join ',') 'smoke: zero renders is not a usable run'
+    $zeroDur = $r.PSObject.Copy(); $zeroDur.DurationSeconds = 0
+    Assert-Equal 'DurationSeconds' (@(Get-PerfRustSmokeMissing $zeroDur) -join ',') 'smoke: a zero duration can''t give renders/sec'
+    Assert-Equal 'report.txt' @(Get-PerfRustSmokeMissing $null)[0] 'smoke: no metrics -> report.txt missing'
+    $fromJson = $r.PSObject.Copy(); $fromJson.Source = 'json'
+    Assert-Equal 'report.txt' @(Get-PerfRustSmokeMissing $fromJson)[0] 'smoke: the Rust port must report via report.txt'
+
     # metrics.json takes precedence over report.txt when both exist.
     $json = '{"app":"StressPerf.ReactorOptimized","percent":50,"durationSeconds":10,"rendersPerSec":99.9,"totalRenders":999,"avgReconcileMs":1.1,"avgDiffMs":2.2,"avgMemoryMB":150.5,"avgFps":60,"sampleCount":5}'
     Set-Content -LiteralPath (Join-Path $tmp 'StressPerf.ReactorOptimized.metrics.json') -Value $json -Encoding UTF8
@@ -1395,6 +1407,141 @@ foreach ($dep in @('SkipFloor', 'CrossFramework')) {
     Assert-True $threw "Resolve-PerfIncludeSwitches: an explicit -Include$dep without the headline throws instead of being dropped"
 }
 
+# ── Light-UI workloads (Read-LightUiReport / Measure-LightUiRuns / Format-PerfLightUiSection) ──
+$lightTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("perflight-tests-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $lightTmp | Out-Null
+try {
+    # Verbatim rows from the Rust port (its {:<12?} ignores the width) and from StressPerf.LightUi.
+    $rustTasks = @(
+        'Task viewer: 1000 items, 20 cycles, 240 actions (one warmup cycle excluded)'
+        'action       samples   median_ms      p95_ms  mean_app_ms   mean_bytes   app_bytes  mean_calls  mean_views'
+        'Select      20      0.6478      0.8756       0.0211        27552        7141       144.0 [1.0, 1.0, 1.0, 0.0, 2.0]'
+        'Type      40      0.3969      0.6021       0.0075         5018        1695        44.0 [0.0, 0.0, 1.0, 0.0, 0.0]'
+        'Status      40      0.4874      0.6197       0.0080         4668        1114        39.0 [0.0, 0.0, 0.0, 1.0, 0.0]'
+        'Filter      20     33.5117     51.1594       0.0576        93676        6537      1091.1 [1.0, 1.0, 0.0, 0.0, 9.0]'
+        'ClearFilter      20     10.2145     18.9840       0.0534       169137       13685      1123.7 [1.0, 1.0, 0.0, 0.0, 56.0]'
+        'UpdateRow      20      0.1199      0.1769       0.0426        45530       14595       135.5 [1.0, 1.0, 0.5, 0.0, 1.0]'
+        'Reverse      40      0.5329      0.7583       0.0502       187500       13685       146.0 [1.0, 1.0, 0.0, 0.0, 26.0]'
+        'Close      20      0.8269      1.1694       0.0135        29104        5117       116.0 [1.0, 0.0, 0.0, 0.0, 0.0]'
+        'Open      20      1.0290      1.2999       0.0193        28780        6835       178.0 [1.0, 0.0, 1.0, 0.0, 0.0]'
+        'Detail mounts: 22 (expected 22); final working set: 109.3 MB'
+    )
+    $rustTasksPath = Join-Path $lightTmp 'TaskViewer.Reactor.report.txt'
+    Set-Content -LiteralPath $rustTasksPath -Value $rustTasks -Encoding UTF8
+    $rt = Read-LightUiReport -Path $rustTasksPath -Workload tasks
+    Assert-Equal 9 @($rt.Rows).Count 'Read-LightUiReport: every task action parsed from the Rust report'
+    Assert-Equal 'Select,Type,Status,Filter,ClearFilter,UpdateRow,Reverse,Close,Open' ((@($rt.Rows) | ForEach-Object Action) -join ',') 'Read-LightUiReport: rows come back in report order'
+    $sel = @($rt.Rows)[0]
+    Assert-Equal 0.6478 $sel.MedianMs 'Read-LightUiReport: median commit ms'
+    Assert-Equal 0.8756 $sel.P95Ms 'Read-LightUiReport: p95 commit ms'
+    Assert-Equal 27552 $sel.MeanBytes 'Read-LightUiReport: mean bytes, not app bytes'
+    Assert-Equal 144 $sel.Calls 'Read-LightUiReport: Rust allocator calls'
+    Assert-Equal 2 @($sel.Views)[4] 'Read-LightUiReport: row view count'
+
+    $csTasksPath = Join-Path $lightTmp 'StressPerf.LightUi.tasks.report.txt'
+    Set-Content -LiteralPath $csTasksPath -Encoding UTF8 -Value ($rustTasks -replace '^(\w+)(\s+\d+(?:\s+[0-9.]+){5})\s+[0-9.]+ ', '$1$2 n/a ')
+    $ct = Read-LightUiReport -Path $csTasksPath -Workload tasks
+    Assert-Equal 9 @($ct.Rows).Count 'Read-LightUiReport: the C# report (calls n/a) parses too'
+    Assert-Null @($ct.Rows)[0].Calls 'Read-LightUiReport: n/a calls read as $null'
+
+    Set-Content -LiteralPath $csTasksPath -Encoding UTF8 -Value ($rustTasks | Where-Object { $_ -notlike 'Close *' })
+    Assert-Null (Read-LightUiReport -Path $csTasksPath -Workload tasks) 'Read-LightUiReport: a report missing an action is rejected, not half-parsed'
+    Assert-Null (Read-LightUiReport -Path (Join-Path $lightTmp 'missing.txt') -Workload tasks) 'Read-LightUiReport: missing file -> $null'
+
+    $ctxPath = Join-Path $lightTmp 'Contexts.Reactor.report.txt'
+    Set-Content -LiteralPath $ctxPath -Encoding UTF8 -Value @(
+        'Context workload: 1000 leaves, 16 contexts, 8 provider depth, 50 cycles'
+        'action samples median_ms p95_ms mean_bytes mean_calls median_live median_private median_working live_first live_last'
+        'broad 50 9.9907 14.1053 11431712 33170.0 4898368 106291200 121692160 4898360 4898368'
+        'local 50 0.1248 0.1565 3473 n/a 4882240 106291200 121630720 4882232 4882240'
+    )
+    $cx = Read-LightUiReport -Path $ctxPath -Workload contexts
+    Assert-Equal 'broad,local' ((@($cx.Rows) | ForEach-Object Action) -join ',') 'Read-LightUiReport: contexts rows'
+    Assert-Equal 11431712 @($cx.Rows)[0].MeanBytes 'Read-LightUiReport: contexts mean bytes'
+    Assert-Equal 33170 @($cx.Rows)[0].Calls 'Read-LightUiReport: contexts calls'
+    Assert-Null @($cx.Rows)[1].Calls 'Read-LightUiReport: contexts n/a calls'
+    Assert-Equal 106291200 @($cx.Rows)[1].MedianPrivate 'Read-LightUiReport: contexts private bytes'
+
+    # Measure-LightUiRuns: per-action medians plus index-aligned samples (nulls kept).
+    $mkRun = { param([double]$ms, [double]$bytes) [pscustomobject]@{ Workload = 'contexts'; Rows = @(
+        [pscustomobject]@{ Action = 'broad'; MedianMs = $ms; P95Ms = $ms * 2; MeanBytes = $bytes; Calls = $null }
+        [pscustomobject]@{ Action = 'local'; MedianMs = $ms / 10; P95Ms = $ms / 5; MeanBytes = $bytes / 10; Calls = $null }) } }
+    $agg = Measure-LightUiRuns -Runs @((& $mkRun 1 100), $null, (& $mkRun 3 300), (& $mkRun 2 200)) -Workload contexts
+    Assert-Equal 3 $agg.RunCount 'Measure-LightUiRuns: counts the runs that parsed'
+    $broadAgg = @($agg.Actions)[0]
+    Assert-Equal 2 $broadAgg.MedianMs 'Measure-LightUiRuns: median of per-run medians'
+    Assert-Equal 4 $broadAgg.P95Ms 'Measure-LightUiRuns: median of per-run p95s'
+    Assert-Equal 4 @($broadAgg.MedianMsSamples).Count 'Measure-LightUiRuns: samples stay index-aligned'
+    Assert-Null @($broadAgg.MedianMsSamples)[1] 'Measure-LightUiRuns: a failed run is a $null sample, not a shift'
+    Assert-Null $broadAgg.Calls 'Measure-LightUiRuns: no calls when every run reads n/a'
+    Assert-Null (Measure-LightUiRuns -Runs @($null) -Workload contexts) 'Measure-LightUiRuns: no parsed run -> $null'
+
+    # Format-PerfLightUiSection
+    Assert-Equal 0 @(Format-PerfLightUiSection -LightUi $null).Count 'Format-PerfLightUiSection: nothing without a result'
+    $rustAgg = Measure-LightUiRuns -Runs @($rt, $rt) -Workload tasks
+    $mainCtx = Measure-LightUiRuns -Runs @((& $mkRun 10 1000), (& $mkRun 10 1000), (& $mkRun 10 1000)) -Workload contexts
+    $prCtx = Measure-LightUiRuns -Runs @((& $mkRun 5 2000), (& $mkRun 5.1 2000), (& $mkRun 4.9 2000)) -Workload contexts
+    $light = [pscustomobject]@{
+        tasksArgs = '--workload tasks --count 1000 --cycles 20'; contextsArgs = '--workload contexts'; reps = 3; warmup = 1; mainNote = $null
+        tasks = [pscustomobject]@{ rust = $rustAgg; main = $null; pr = (Measure-LightUiRuns -Runs @($ct, $ct) -Workload tasks) }
+        contexts = [pscustomobject]@{ rust = $null; main = $mainCtx; pr = $prCtx }
+    }
+    $section = (Format-PerfLightUiSection -LightUi $light) -join "`n"
+    Assert-Match $section '### Light UI cross-framework' 'Format-PerfLightUiSection: heading'
+    Assert-True ($section.Contains('&Delta; paired mean (95% CI)') -and $section.Contains('can differ from the change between the two median cells')) 'Format-PerfLightUiSection: the latency Δ is labelled as a paired mean, not a difference of the medians shown'
+    Assert-True $section.Contains('#### Task viewer (`--workload tasks --count 1000 --cycles 20`)') 'Format-PerfLightUiSection: task table names its workload args'
+    Assert-Match $section '| Select ↓ | 0.65 ms <sub>p95 0.88</sub> | n/a | 0.65 ms <sub>p95 0.88</sub> | — | — |' 'Format-PerfLightUiSection: Rust, missing main and PR cells; no Δ without main'
+    Assert-Match $section '26.9 KB <sub>144 allocs</sub>' 'Format-PerfLightUiSection: Rust bytes carry its allocator calls'
+    Assert-Match $section '| broad (root providers change) ↓ | n/a | 10.00 ms <sub>p95 20.00</sub> | 5.00 ms <sub>p95 10.00</sub> | -50.0%' 'Format-PerfLightUiSection: paired Δ vs main'
+    Assert-Match $section 'improvement' 'Format-PerfLightUiSection: a CI clear of 0 flags an improvement'
+    Assert-True (-not $section.Contains('``')) 'Format-PerfLightUiSection: no doubled backticks (code spans render)'
+    Assert-True ($section.Contains('fewer runs than planned: Rust 2/3, PR 2/3.') -and ([regex]::Matches($section, 'fewer runs than planned').Count -eq 1)) 'Format-PerfLightUiSection: warns only for the workload whose columns rest on fewer runs than planned'
+    # Bytes move opposite to latency here (PR allocates 2x), so a mis-wired metric or swapped side fails.
+    Assert-Match $section '| broad (root providers change) ↓ | n/a | 1.0 KB | 2.0 KB | +100.0%' 'Format-PerfLightUiSection: allocation row shows main, PR and the paired bytes Δ'
+    Assert-True $section.Contains('+100.0% <sub>95% CI [+100.0, +100.0]</sub> | ⚠️ regression |') 'Format-PerfLightUiSection: an allocation increase is flagged as a regression'
+    Assert-True $section.Contains('StressPerf.LightUi` (NativeAOT)') 'Format-PerfLightUiSection: NativeAOT by default'
+    Assert-Match ((Format-PerfLightUiSection -LightUi $light -BuildMode JIT) -join "`n") 'JIT build, not like-for-like' 'Format-PerfLightUiSection: a JIT build is labelled as such'
+    $saved = $light.contexts.pr; $light.contexts.pr = $null
+    $partial = (Format-PerfLightUiSection -LightUi $light) -join "`n"
+    Assert-True ($partial.Contains('#### Task viewer') -and $partial.Contains('The context propagation workload produced no PR result')) 'Format-PerfLightUiSection: one missing workload warns and the other still renders'
+    # A consistent 3% change has a tight CI that excludes 0, but stays inside the +-5% band.
+    $light.contexts.pr = Measure-LightUiRuns -Runs @((& $mkRun 10.3 1000), (& $mkRun 10.31 1000), (& $mkRun 10.29 1000)) -Workload contexts
+    $small = (Format-PerfLightUiSection -LightUi $light) -join "`n"
+    Assert-True ($small.Contains('| broad (root providers change) ↓ | n/a | 10.00 ms <sub>p95 20.00</sub> | 10.30 ms') -and $small -match 'broad \(root providers change\) ↓ \|[^\r\n]*\+3\.0%[^\r\n]*within noise') 'Format-PerfLightUiSection: a change inside the minimum-effect band reads as noise'
+    $light.contexts.pr = $saved
+    $light.mainNote = '`main` does not have `StressPerf.LightUi` yet'
+    Assert-True (((Format-PerfLightUiSection -LightUi $light) -join "`n").Contains("> [!NOTE]`n> ``main`` does not have")) 'Format-PerfLightUiSection: the missing-main note is shown'
+    $light.tasks.pr = $null; $light.contexts.pr = $null
+    Assert-Equal 0 @(Format-PerfLightUiSection -LightUi $light).Count 'Format-PerfLightUiSection: nothing without a PR result'
+
+    # The merged comment carries the lightUi field from the shard that ran the LightUi leg,
+    # after a result.json round trip.
+    $light.tasks.pr = Measure-LightUiRuns -Runs @($ct, $ct) -Workload tasks
+    $roundTrip = [pscustomobject]@{ buildMode = 'NativeAOT'; legs = @('LightUi'); lightUi = $light; context = [pscustomobject]@{ Duration = 10; Reps = 12; Warmup = 2 } } |
+        ConvertTo-Json -Depth 12 | ConvertFrom-Json
+    $mergedArgs = ConvertTo-PerfShardBodyArgs -Shards @([pscustomobject]@{ Legs = @('LightUi'); Result = (ConvertTo-PerfSafeTree $roundTrip) }) -BuildMode 'NativeAOT'
+    $mergedBody = (Format-PerfModeBody @mergedArgs) -join "`n"
+    Assert-Match $mergedBody '#### Task viewer' 'merged: a LightUi shard renders its tables from result.json'
+    Assert-True (-not $mergedBody.Contains('Cross-framework reference')) 'merged: a LightUi-only shard does not render the StocksGrid cross-framework table'
+
+    # The Windows App SDK mismatch warning also covers the light-UI Rust columns, with no
+    # StocksGrid Rust result, in the single-run and merged comments.
+    $wasdkMismatch = @{ WindowsAppSDK = '2.2.0'; RustWindowsAppSDK = '2.6.4' }
+    $lightCmt = Format-PerfComment -Main $null -Pr $null -WinUI3 $null -Rust $null -LightUi $light -Context ($ctx.Clone() + $wasdkMismatch) -IncludeCrossFramework $false
+    Assert-True $lightCmt.Contains('compares different Windows App SDK runtimes') 'comment: a light-UI Rust column alone triggers the Windows App SDK mismatch warning'
+    $savedRust = $light.tasks.rust; $light.tasks.rust = $null
+    $noRustCmt = Format-PerfComment -Main $null -Pr $null -WinUI3 $null -Rust $null -LightUi $light -Context ($ctx.Clone() + $wasdkMismatch) -IncludeCrossFramework $false
+    Assert-True (-not $noRustCmt.Contains('compares different Windows App SDK runtimes')) 'comment: a light-UI result with no Rust column -> no mismatch warning'
+    $light.tasks.rust = $savedRust
+    $lightShard = [pscustomobject]@{ buildMode = 'NativeAOT'; legs = @('LightUi'); lightUi = $light; context = [pscustomobject]@{ Duration = 10; Reps = 12; Warmup = 2; WindowsAppSDK = '2.2.0'; RustWindowsAppSDK = '2.6.4' } } |
+        ConvertTo-Json -Depth 12 | ConvertFrom-Json
+    $lightMerged = Format-PerfMergedComment -Context @{} -Shards @([pscustomobject]@{ Name = 'aot-light'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('LightUi'); Status = 'success'; Detail = ''; Result = (ConvertTo-PerfSafeTree $lightShard) })
+    Assert-True $lightMerged.Contains('compares different Windows App SDK runtimes') 'merged: a LightUi shard with a Rust column gets the Windows App SDK mismatch warning'
+}
+finally {
+    Remove-Item -LiteralPath $lightTmp -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # ── /perf shards: the checked-in shard plan ──────────────────────────────────
 $repoPlan = Read-PerfShardPlan -Path (Join-Path $PSScriptRoot 'perf-shards.json')
 foreach ($mode in @('JIT', 'NativeAOT')) {
@@ -1406,6 +1553,7 @@ foreach ($mode in @('JIT', 'NativeAOT')) {
 }
 Assert-Equal 'NativeAOT' (@($repoPlan | Where-Object { $_.Legs -contains 'CrossFramework' }).BuildMode -join ',') 'shard plan: the Rust cross-framework table is measured only against NativeAOT C#'
 Assert-Equal 'JIT' (@($repoPlan | Where-Object { $_.Legs -contains 'Micro' }).BuildMode -join ',') 'shard plan: the micro-suite (a JIT build) runs once, in a JIT shard'
+Assert-Equal 'NativeAOT' (@($repoPlan | Where-Object { $_.Legs -contains 'LightUi' }).BuildMode -join ',') 'shard plan: the light-UI cross-framework leg runs once, against NativeAOT C# like the Rust table'
 
 $planTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("perfplan-tests-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $planTmp | Out-Null
@@ -1611,10 +1759,64 @@ try {
     Assert-True (($hollow.Status -eq 'failed') -and ($hollow.Detail -like '*could not be rendered*')) 'Read-PerfShardResults: a shard whose own tables cannot render fails on its own'
     Assert-True ($evilMerged.Contains('`e-hollow` produced no result') -and $evilMerged.Contains('Keyed-list')) 'merged: a hollow shard gets a caution while its healthy section sibling still renders'
     Assert-Equal 0 $evilFailures.Count 'merged: with bad shards rejected up front, no section-wide render failure remains'
+
+    # Toolchain footer in the merged comment: one line per shard, labelled with its name,
+    # and the Windows App SDK mismatch warning only for the shard that has a Rust result.
+    $tcDir = Join-Path $shardTmp 'toolchain'
+    $tcCtx = @{ DotNetSdk = '11.0.100'; TargetFramework = 'net10.0-windows10.0.22621.0'; WindowsAppSDK = '2.2.0'; WinUI = '2.2.1'; Rustc = 'rustc 1.99.1 (abc 2026-01-01)'; RustRef = '1db473b'; RustWindowsAppSDK = '2.6.4' }
+    foreach ($spec in @(@{ Name = 'tc-aot'; Mode = 'NativeAOT'; Fields = @{ main = $main; pr = $pr; winui3 = $winui3; rust = $rust } }, @{ Name = 'tc-jit'; Mode = 'JIT'; Fields = @{ main = $main; pr = $pr } })) {
+        $d = Join-Path $tcDir "perf-$($spec.Name)"; New-Item -ItemType Directory -Force -Path $d | Out-Null
+        $r = & $mkResult $spec.Mode $spec.Fields 'CPU-TC'
+        foreach ($k in $tcCtx.Keys) { $r.context[$k] = $tcCtx[$k] }
+        $r | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $d 'result.json') -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $d 'outcome.txt') -Value 'success'
+    }
+    $tcPlan = @(
+        [pscustomobject]@{ Name = 'tc-jit'; Mode = 'jit'; BuildMode = 'JIT'; Legs = @('Headline') }
+        [pscustomobject]@{ Name = 'tc-aot'; Mode = 'aot'; BuildMode = 'NativeAOT'; Legs = @('Headline', 'CrossFramework') }
+    )
+    $tcMerged = Format-PerfMergedComment -Shards @(Read-PerfShardResults -Plan $tcPlan -ArtifactsDir $tcDir) -Context @{}
+    Assert-True $tcMerged.Contains('<sub>Toolchain for `tc-aot`: .NET SDK 11.0.100 (net10.0-windows10.0.22621.0) &middot; Windows App SDK 2.2.0 (WinUI 2.2.1) &middot; Rust: rustc 1.99.1 (abc 2026-01-01), windows-rs `1db473b` (Windows App SDK 2.6.4).</sub>') 'merged: each shard''s toolchain footer survives result.json'
+    Assert-True $tcMerged.Contains('<sub>Toolchain for `tc-jit`:') 'merged: a shard without a Rust result still lists its toolchain'
+    Assert-Equal 1 ([regex]::Matches($tcMerged, 'compares different Windows App SDK runtimes').Count) 'merged: the Windows App SDK mismatch warning appears once, for the shard with a Rust result'
+    Assert-True ($tcMerged.IndexOf('compares different Windows App SDK runtimes') -gt $tcMerged.IndexOf('## NativeAOT')) 'merged: ...in that shard''s section'
 }
 finally {
     Remove-Item -LiteralPath $shardTmp -Recurse -Force -ErrorAction SilentlyContinue
 }
+
+# ── Toolchain footer (Format-PerfRunnerFooter) ──────────────────────────────
+$tc = @{ Cpu = 'CPU-T'; DotNetSdk = '11.0.100'; TargetFramework = 'net10.0-windows10.0.22621.0'; WindowsAppSDK = '2.6.4'; WinUI = '2.6.4' }
+$f = @(Format-PerfRunnerFooter -Context $tc)
+Assert-Equal 2 $f.Count 'footer: runner line + toolchain line'
+Assert-Equal '<sub>Toolchain: .NET SDK 11.0.100 (net10.0-windows10.0.22621.0) &middot; Windows App SDK 2.6.4 (WinUI 2.6.4).</sub>' ([string]($f | Select-Object -Index 1)) 'footer: toolchain line without Rust keys has no Rust part'
+$tcRust = $tc.Clone(); $tcRust['Rustc'] = 'rustc 1.99.1 (abc 2026-01-01)'; $tcRust['RustRef'] = '1db473b'; $tcRust['RustWindowsAppSDK'] = '2.6.4'
+$f = @(Format-PerfRunnerFooter -Context $tcRust -HasRust $true)
+Assert-Equal '<sub>Toolchain: .NET SDK 11.0.100 (net10.0-windows10.0.22621.0) &middot; Windows App SDK 2.6.4 (WinUI 2.6.4) &middot; Rust: rustc 1.99.1 (abc 2026-01-01), windows-rs `1db473b` (Windows App SDK 2.6.4).</sub>' ([string]($f | Select-Object -Index 1)) 'footer: toolchain line with the Rust part'
+Assert-True (-not (($f -join "`n").Contains('[!WARNING]'))) 'footer: matching Windows App SDKs -> no warning'
+$f = @(Format-PerfRunnerFooter -Context @{ DotNetSdk = '11.0.100' })
+Assert-Equal 1 $f.Count 'footer: no runner info -> toolchain line only'
+Assert-Equal '<sub>Toolchain: .NET SDK 11.0.100.</sub>' ([string]($f | Select-Object -First 1)) 'footer: absent parts are omitted'
+Assert-Equal 0 @(Format-PerfRunnerFooter -Context @{}).Count 'footer: empty context -> nothing'
+$tcMismatch = $tcRust.Clone(); $tcMismatch['WindowsAppSDK'] = '2.2.0'; $tcMismatch['WinUI'] = '2.2.1'
+$f = (Format-PerfRunnerFooter -Context $tcMismatch -HasRust $true) -join "`n"
+Assert-True ($f.Contains("`n`n> [!WARNING]`n> **The cross-framework table compares different Windows App SDK runtimes:** the C# harnesses ran on 2.2.0, the Rust port on 2.6.4")) 'footer: C# vs Rust Windows App SDK mismatch -> a visible WARNING callout'
+Assert-True (-not ((Format-PerfRunnerFooter -Context $tcMismatch -HasRust $false) -join "`n").Contains('[!WARNING]')) 'footer: no Rust result -> no mismatch warning'
+$cmt = Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $rust -Context ($ctx.Clone() + @{ DotNetSdk = '11.0.100'; WindowsAppSDK = '2.2.0'; RustWindowsAppSDK = '2.6.4' })
+Assert-True $cmt.Contains('<sub>Toolchain: .NET SDK 11.0.100 &middot; Windows App SDK 2.2.0 &middot; Rust: Windows App SDK 2.6.4.</sub>') 'comment: single-run comment carries the toolchain line'
+Assert-True $cmt.Contains('compares different Windows App SDK runtimes') 'comment: single-run comment warns on a Windows App SDK mismatch with a Rust result'
+Assert-True (-not (Format-PerfComment -Main $main -Pr $pr -WinUI3 $winui3 -Rust $null -Context ($ctx.Clone() + @{ WindowsAppSDK = '2.2.0'; RustWindowsAppSDK = '2.6.4' })).Contains('[!WARNING]')) 'comment: no Rust result -> no mismatch warning'
+
+# ConvertTo-PerfSafeContext keeps the toolchain keys, sanitized and length-capped.
+$safeTc = ConvertTo-PerfSafeContext ([pscustomobject]@{ DotNetSdk = '11.0.100'; TargetFramework = 'net10.0-windows10.0.22621.0'; WindowsAppSDK = '2.6.4'; WinUI = '2.6.4'; Rustc = 'rustc 1.99 @evil <img src=x>' + ('z' * 300); RustRef = '1db473b'; RustWindowsAppSDK = '2.6.4'; Bogus = 'dropped' })
+foreach ($k in 'DotNetSdk', 'TargetFramework', 'WindowsAppSDK', 'WinUI', 'RustRef', 'RustWindowsAppSDK') {
+    Assert-True ($safeTc.ContainsKey($k) -and $safeTc[$k]) "safe context: keeps $k"
+}
+$safeRustc = [string]$safeTc['Rustc']
+Assert-True ((-not $safeRustc.Contains('@evil')) -and (-not $safeRustc.Contains('<img')) -and $safeRustc.EndsWith('...') -and -not $safeRustc.Contains('z' * 100)) 'safe context: Rustc is sanitized and capped'
+Assert-True (-not $safeTc.ContainsKey('Bogus')) 'safe context: unknown keys are still dropped'
+Assert-True (-not (ConvertTo-PerfSafeContext ([pscustomobject]@{ RustRef = '1db473b` @x' })).ContainsKey('RustRef')) 'safe context: a RustRef that is not a hex SHA is dropped (it renders inside a code span)'
+Assert-Equal ('w' * 37 + '...') ([string](ConvertTo-PerfSafeContext ([pscustomobject]@{ WindowsAppSDK = 'w' * 80 }))['WindowsAppSDK']) 'safe context: a version is capped short'
 
 
 if ($script:Fail -gt 0) {

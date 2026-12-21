@@ -117,6 +117,22 @@ public class ReactorListStateTests
     }
 
     [Fact]
+    public void Reset_Raises_One_Reset_Event_Not_One_Per_Row()
+    {
+        // Mount and the churn bailout both rebuild through Reset; one event per row used to
+        // cross into WinRT for each of them (issue #1919).
+        var state = new ReactorListState();
+        state.Reset([(0, "a"), (1, "b")]);
+        var actions = new List<global::System.Collections.Specialized.NotifyCollectionChangedAction>();
+        state.Source.CollectionChanged += (_, e) => actions.Add(e.Action);
+
+        state.Reset([(0, "x"), (1, "y"), (2, "z")]);
+
+        Assert.Equal([global::System.Collections.Specialized.NotifyCollectionChangedAction.Reset], actions);
+        Assert.Equal(["x", "y", "z"], state.Source.Select(r => r.Key));
+    }
+
+    [Fact]
     public void Source_Move_Raises_Move_Action_Not_Insert_Plus_Remove()
     {
         // This is the WinUI contract — Move on the OC produces a single Move

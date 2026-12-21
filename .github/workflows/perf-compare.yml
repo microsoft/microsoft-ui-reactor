@@ -20,7 +20,11 @@
 # a DataGrid leg, and (JIT only) the reconciler micro-suite and the row-memo bench. The
 # NativeAOT section adds the cross-framework reference: vanilla WinUI3 (StressPerf.Direct)
 # and the Rust `windows-reactor` port (test_reactor_perf from microsoft/windows-rs), both
-# measured live on that shard's runner. See tests/stress_perf/ci/README.md for the
+# measured live on that shard's runner, and a light-UI cross-framework section: the Rust
+# port's `--workload tasks|contexts` against StressPerf.LightUi (Reactor main and PR), timed
+# per scripted action from dispatch to commit. Every C# harness builds on the Windows App SDK
+# the pinned Rust port deploys (resolved by the plan job), and each section's footer shows the
+# .NET SDK, Windows App SDK and Rust toolchain. See tests/stress_perf/ci/README.md for the
 # authoritative comment layout.
 #
 # ── Shards ───────────────────────────────────────────────────────────────────
@@ -49,7 +53,7 @@
 # `comment` job (sticky comment) hold a write token, and neither runs PR code. The comment
 # job reads the shards' result.json files as data only and sanitizes their strings. What
 # the gate still authorizes: PR code runs alongside the Actions runtime token in a bench
-# job, so it can write that job's artifact and (on the Rust shard) the Rust build cache.
+# job, so it can write that job's artifact and (on the Rust shards) the Rust build cache.
 # Review a fork PR before commenting `/perf` on it.
 #
 # Local equivalent + script docs: tests/stress_perf/ci/README.md
@@ -97,6 +101,8 @@ jobs:
       head_sha: ${{ steps.pin.outputs.head_sha }}
       base_sha: ${{ steps.shards.outputs.base_sha }}
       shards: ${{ steps.shards.outputs.shards }}
+      windows_app_sdk: ${{ steps.wasdk.outputs.windows_app_sdk }}
+      winui: ${{ steps.wasdk.outputs.winui }}
     steps:
       # Acknowledge the trigger so the author knows it was picked up.
       - name: React to /perf comment
@@ -186,6 +192,34 @@ jobs:
           "shards=$json"        | Out-File $env:GITHUB_OUTPUT -Append
           "base_sha=$baseSha"   | Out-File $env:GITHUB_OUTPUT -Append
 
+      # One Windows App SDK for every table: every shard builds the C# harnesses (main and
+      # PR, JIT and NativeAOT) on the version the pinned Rust port deploys (RUNTIME_VER in
+      # windows-rs reactor-setup at the rust-ref.txt commit), with the WinUI sub-package
+      # that metapackage depends on in nuget.org. A pin bump moves it with no other edit.
+      # Best-effort: on failure the outputs stay empty, the shards build on the repo
+      # default, and the comment's toolchain footer shows the mismatch.
+      - name: Resolve Windows App SDK from the Rust pin
+        id: wasdk
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . ./tests/stress_perf/ci/RustHarness.ps1
+          try {
+            $pin = Get-PerfRustRef -Text (Get-Content -LiteralPath (Get-RustRefFilePath) -Raw)
+            $v = Resolve-RustWindowsAppSdkVersions -Ref $pin
+            $winuiNote = if ($v.WinUIFromNuGet) { 'from nuget.org' } else { 'nuget.org unreadable, assumed equal' }
+            Write-Host "windows-rs@$pin deploys Windows App SDK $($v.WindowsAppSDK); WinUI $($v.WinUI) ($winuiNote)"
+            "windows_app_sdk=$($v.WindowsAppSDK)" | Out-File $env:GITHUB_OUTPUT -Append
+            "winui=$($v.WinUI)"                   | Out-File $env:GITHUB_OUTPUT -Append
+          } catch {
+            Write-Host "::warning::Could not resolve the Rust pin's Windows App SDK ($($_.Exception.Message)); the C# harnesses build on the repo default."
+          } finally {
+            # A handled native failure (e.g. gh api before the raw-content fallback) leaves
+            # $LASTEXITCODE nonzero, which would fail this best-effort step.
+            $global:LASTEXITCODE = 0
+          }
+
   bench:
     name: Benchmark ${{ matrix.shard.name }}
     needs: plan
@@ -199,11 +233,6 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
-    env:
-      # Pinned microsoft/windows-rs commit whose `test_reactor_perf` crate backs
-      # the Rust column (a port of this harness — same StocksGrid + CLI). Refresh
-      # deliberately; a moving ref would make the Rust numbers non-comparable.
-      RUST_REF: ef02ee6f600e75540653c505b8dbb6821e82c694
     steps:
       # Trusted checkout: the perf scripts from the workflow's own commit (the default
       # branch for /perf). fetch-depth: 0 so the pinned baseline and the PR head can be
@@ -261,52 +290,25 @@ jobs:
           "base_tree=$baseTree" | Out-File $env:GITHUB_OUTPUT -Append
           Write-Host "head=$pinned tree=$prTree base=$env:BASE_SHA tree=$baseTree"
 
-      # Cross-framework shard only. Clone the pinned windows-rs and flip its perf harness
-      # to self-contained so the Rust column needs no machine-wide WinAppSDK runtime
-      # (mirrors the C# self-contained trick). Best-effort: on any failure the rust_repo
-      # output is empty and the Rust column reads n/a — the C# comparison is unaffected.
+      # Shards with a Rust column only (CrossFramework: StocksGrid; LightUi: the port's tasks /
+      # contexts workloads). Clone windows-rs at the commit pinned in
+      # tests/stress_perf/ci/rust-ref.txt and patch its perf harness to build self-contained
+      # (so the Rust column needs no machine-wide WinAppSDK runtime, like the C# harnesses)
+      # and to build the same 70x70 grid. The patches live in RustHarness.ps1, which the
+      # weekly bump workflow (perf-rust-ref-bump.yml) also uses to validate a new pin; see
+      # Update-RustHarnessMainRs there for why each one is needed. The pin and the script
+      # come from this trusted checkout, never the PR. Best-effort: on any failure the
+      # rust_repo output is empty and the Rust column reads n/a. The C# comparison is
+      # unaffected.
       - name: Prepare Rust harness (windows-rs port)
         id: rust
-        if: contains(matrix.shard.legs, 'CrossFramework')
+        if: contains(matrix.shard.legs, 'CrossFramework') || contains(matrix.shard.legs, 'LightUi')
         continue-on-error: true
         shell: pwsh
         run: |
+          . ./tests/stress_perf/ci/RustHarness.ps1
           $dir = Join-Path $env:RUNNER_TEMP 'windows-rs'
-          if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
-          New-Item -ItemType Directory -Path $dir | Out-Null
-          git -C $dir init -q
-          git -C $dir remote add origin https://github.com/microsoft/windows-rs
-          git -C $dir fetch --depth 1 origin $env:RUST_REF 2>&1 | Out-Host
-          git -C $dir checkout -q FETCH_HEAD
-          $buildRs = Join-Path $dir 'crates/tests/libs/reactor_perf/build.rs'
-          if (-not (Test-Path $buildRs)) { throw "reactor_perf/build.rs missing in windows-rs@$env:RUST_REF" }
-          # as_self_contained() is the upstream-supported, benchmark-neutral setup
-          # used by the windows-rs reactor samples (see docs/crates/windows-reactor-setup.md).
-          Set-Content -LiteralPath $buildRs -Value 'fn main() { windows_reactor_setup::as_self_contained(); }' -Encoding UTF8
-          # The harness main() unconditionally calls bootstrap() (MddBootstrapInitialize2)
-          # to locate a *machine-wide* WinAppSDK runtime. as_self_contained() never stages
-          # the framework-dependent bootstrapper, so on the runtime-less runner the exe
-          # carries an unsatisfiable load-time import -> 0xC0000135 (DLL-not-found), exits
-          # instantly with 0-byte output, and the watchdog reports n/a. (Even if the
-          # bootstrap DLL were staged, MddBootstrapInitialize2 fail-fasts headless with no
-          # machine-wide package -> 0xC0000602.) Self-contained apps don't need it: the
-          # embedded reg-free manifest activates the runtime app-local. Neutralize the one
-          # call so the self-contained harness launches. Benchmark-neutral (it only changes
-          # runtime discovery, not the measured StockGrid workload) and best-effort: warn,
-          # don't fail, if upstream ever drops the line.
-          $mainRs = Join-Path $dir 'crates/tests/libs/reactor_perf/src/main.rs'
-          if (Test-Path $mainRs) {
-            $src = Get-Content -LiteralPath $mainRs -Raw
-            $patched = [regex]::Replace($src, '(?m)^(?<indent>[ \t]*)bootstrap\(\)\?;', '${indent}// bootstrap()?; // perf CI self-contained: reg-free manifest provides the runtime app-local; the framework-dependent bootstrapper is not staged and would fail with no machine-wide WinAppSDK runtime')
-            if ($patched -ne $src) {
-              Set-Content -LiteralPath $mainRs -Value $patched -Encoding UTF8 -NoNewline
-              Write-Host "Patched main.rs: neutralized bootstrap() for the self-contained run"
-            } else {
-              Write-Warning "main.rs: bootstrap() call not found (upstream may have changed) - Rust column may read n/a"
-            }
-          } else {
-            Write-Warning "reactor_perf/src/main.rs missing in windows-rs@$env:RUST_REF - Rust column may read n/a"
-          }
+          $null = Initialize-RustHarness -Dir $dir
           "rust_repo=$dir" | Out-File $env:GITHUB_OUTPUT -Append
           Write-Host "Rust harness ready at $dir"
 
@@ -323,6 +325,8 @@ jobs:
       # job post a caution for this shard. All context flows in via env (never
       # interpolated into the script body). -OutDir stays short: -Aot runs the
       # published exes from under it, and deep paths break the WinAppSDK bootstrap.
+      # -WindowsAppSDKVersion / -WinUIVersion come from the plan job (the Rust pin's
+      # Windows App SDK); empty means the repo default.
       - name: Run perf benchmark (${{ matrix.shard.name }})
         id: bench
         continue-on-error: true
@@ -333,6 +337,8 @@ jobs:
           HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
           BASE_SHA: ${{ needs.plan.outputs.base_sha }}
           RUST_REPO: ${{ steps.rust.outputs.rust_repo }}
+          WINDOWS_APP_SDK: ${{ needs.plan.outputs.windows_app_sdk }}
+          WINUI_VERSION: ${{ needs.plan.outputs.winui }}
           SHARD_MODE: ${{ matrix.shard.mode }}
           SHARD_LEGS: ${{ join(matrix.shard.legs, ',') }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -346,6 +352,8 @@ jobs:
             -Legs ($env:SHARD_LEGS -split ',') `
             -Percent 50 -Duration 10 -Reps 12 -Warmup 2 -PinAffinity `
             -RustRepo "$env:RUST_REPO" `
+            -WindowsAppSDKVersion "$env:WINDOWS_APP_SDK" `
+            -WinUIVersion "$env:WINUI_VERSION" `
             -DefenderExclude `
             -HeadSha $env:HEAD_SHA `
             -BaseSha $env:BASE_SHA `
