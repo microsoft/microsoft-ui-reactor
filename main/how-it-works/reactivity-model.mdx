@@ -252,6 +252,10 @@ public abstract class Component
     /// component's element again; an element instance the parent hands back unchanged (cached,
     /// or a pass the parent itself skipped) re-renders it only when a context it reads changed,
     /// whatever this returns.
+    /// Overriding it is rarely needed: context reads through UseContext are already tracked, and other data
+    /// the component shows belongs in state, a context or an observable. A
+    /// <see cref="Component{TProps}"/> never calls this overload; it uses
+    /// <c>ShouldUpdate(oldProps, newProps)</c>.
     /// </summary>
     protected internal virtual bool ShouldUpdate() => false;
 ```
@@ -274,10 +278,14 @@ Give a class-typed props type its own `Equals` override if you want
 structural comparison rather than identity.
 
 Override `ShouldUpdate()` to opt a propless component back in (rare —
-the typical reason is a context value the component implicitly reads
-that you want it to pick up), or override the two-argument form to
-replace the default props comparison. Don't reach for either to
-memoize: use
+context reads through `UseContext` already re-render it when the value
+changes, so you don't need it for those, and
+[`REACTOR_STATE_006`](/microsoft-ui-reactor/main/tools/analyzers#reactor_state_006) notes an override
+that always returns `true`), or override the two-argument form to
+replace the default props comparison. A component with props never calls
+the parameterless form
+([`REACTOR_STATE_008`](/microsoft-ui-reactor/main/tools/analyzers#reactor_state_008)). Don't reach for
+either to memoize: use
 [`UseMemo`](/microsoft-ui-reactor/main/guides/hooks) on the expensive computation, or hoist state
 upward so the parent doesn't need to re-render for an unrelated
 change.

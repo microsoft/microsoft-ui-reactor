@@ -519,6 +519,55 @@ which rules have a code fix. Select an ID to read more about it.</p>
 <td>A component implements <code>INotifyPropertyChanged</code>, which Reactor ignores.</td>
 </tr>
 <tr>
+<td><a href="#reactor_state_002">REACTOR_STATE_002</a></td>
+<td>Reactor.State</td>
+<td>Warning</td>
+<td></td>
+<td>A component changes an object it received through <code>Props</code>.</td>
+</tr>
+<tr>
+<td><a href="#reactor_state_003">REACTOR_STATE_003</a></td>
+<td>Reactor.State</td>
+<td>Warning</td>
+<td></td>
+<td>A handler changes a shared object in place, then calls a setter that doesn’t re-render the components that read it.</td>
+</tr>
+<tr>
+<td><a href="#reactor_state_004">REACTOR_STATE_004</a></td>
+<td>Reactor.State</td>
+<td>Info</td>
+<td></td>
+<td>Render reads a static that other code changes.</td>
+</tr>
+<tr>
+<td><a href="#reactor_state_005">REACTOR_STATE_005</a></td>
+<td>Reactor.State</td>
+<td>Warning</td>
+<td></td>
+<td>A component field is read in render and changed in a handler or effect.</td>
+</tr>
+<tr>
+<td><a href="#reactor_state_006">REACTOR_STATE_006</a></td>
+<td>Reactor.State</td>
+<td>Info</td>
+<td></td>
+<td>A component’s <code>ShouldUpdate()</code> always returns <code>true</code>.</td>
+</tr>
+<tr>
+<td><a href="#reactor_state_007">REACTOR_STATE_007</a></td>
+<td>Reactor.State</td>
+<td>Warning</td>
+<td></td>
+<td>A local is changed by a handler and read in render.</td>
+</tr>
+<tr>
+<td><a href="#reactor_state_008">REACTOR_STATE_008</a></td>
+<td>Reactor.State</td>
+<td>Warning</td>
+<td></td>
+<td>A component with props overrides <code>ShouldUpdate()</code>, which is never called for it.</td>
+</tr>
+<tr>
 <td><a href="#reactor_theme_001">REACTOR_THEME_001</a></td>
 <td>Reactor.Style</td>
 <td>Warning</td>
@@ -671,14 +720,17 @@ warning as an error, so all warnings print.</li>
 <li>For compiler errors such as <code>CS0103</code> and <code>CS1061</code>, it suggests the Reactor
 name you probably meant (<code>→ try: ...</code>). These suggestions cover mistakes
 that the analyzers can’t see, because the code does not compile.</li>
-<li>It has eleven rules of its own for common mistakes. Five of them mirror
+<li>It has eighteen rules of its own for common mistakes. Twelve of them mirror
 analyzers: one turns <code>REACTOR_DYM_006</code> into the hex value for an unknown
 color name, one turns <code>REACTOR_MOD_004</code> into the call to remove, one turns
-<code>REACTOR_CHART_001</code> into the margin call to move, and one turns
-<code>REACTOR_LAYOUT_001</code> into the size modifier to add, and one turns
-<code>REACTOR_LAYOUT_002</code> into the builder argument to use. The <code>REACTOR_MOD_004</code>
-and <code>REACTOR_LAYOUT_002</code> rules are Info, which the build doesn’t print, so
-they show only when a project raises them to a warning in <code>.editorconfig</code>.</li>
+<code>REACTOR_CHART_001</code> into the margin call to move, one turns
+<code>REACTOR_LAYOUT_001</code> into the size modifier to add, one turns
+<code>REACTOR_LAYOUT_002</code> into the builder argument to use, and one for each of
+<code>REACTOR_STATE_002</code> to <code>REACTOR_STATE_008</code> names the value to move into
+state or the override to change. The <code>REACTOR_MOD_004</code>,
+<code>REACTOR_LAYOUT_002</code>, <code>REACTOR_STATE_004</code> and <code>REACTOR_STATE_006</code> rules are
+Info, which the build doesn’t print, so they show only when a project
+raises them to a warning in <code>.editorconfig</code>.</li>
 </ul>
 <p>The
 <a href="https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/reference/mur-check-did-you-mean.md"><code>mur check</code> design notes</a>
@@ -747,6 +799,69 @@ every render, but the hook only reads it once. Wrap it in
 <p>A component implements <code>INotifyPropertyChanged</code>. Reactor never listens to
 it, so raising <code>PropertyChanged</code> does nothing. Keep state in <code>UseState</code>, or
 use one of the observable bridges in <a href="/microsoft-ui-reactor/main/controls/data-system">State management</a>.</p>
+<h4 id="reactor_state_002"><a class="blume-heading-anchor" href="#reactor_state_002">REACTOR_STATE_002</a></h4>
+<p>A component adds to, removes from, or assigns into an object it received
+through <code>Props</code>. The parent owns that object, and changing it doesn’t
+schedule a render, so the parent and other components that show it keep
+the old value until something else re-renders them. A setter in this
+component re-renders only this component. In a handler, give the component
+a callback in its props and let the parent make the change, or copy the
+value into state. During render, work on a copy. See
+<a href="/microsoft-ui-reactor/main/guides/components">Components</a>.</p>
+<h4 id="reactor_state_003"><a class="blume-heading-anchor" href="#reactor_state_003">REACTOR_STATE_003</a></h4>
+<p>A handler changes a shared object in place and then calls a setter for
+some other state. The object is a static that another component reads
+during render, or a context value. The change doesn’t schedule a render,
+and a setter re-renders only its own component, so the
+components that read the object can keep showing the old value. Keep the
+data in state or a context and pass a new value, or make it observable
+with <code>UseObservable</code> or <code>UseCollection</code>. For a context value, the provider
+should keep the whole value in state and provide a new one. The rule reports only
+when the setter runs after the change and the other component reads the
+part that changed. It needs the whole project, so the editor shows it only
+with full-solution analysis on.</p>
+<h4 id="reactor_state_004"><a class="blume-heading-anchor" href="#reactor_state_004">REACTOR_STATE_004</a></h4>
+<p>Render reads a static field or property that other code assigns, or whose
+object other code changes in place. Changing a static doesn’t re-render
+anything, so the output can go stale. Keep the value in state, provide it
+through a <a href="/microsoft-ui-reactor/main/guides/context">context</a>, or wrap an observable source with
+<code>UseObservable</code>. Statics that are only set in their initializer or a
+static constructor aren’t reported. Like <code>REACTOR_STATE_003</code>, the editor
+shows it only with full-solution analysis on.</p>
+<h4 id="reactor_state_005"><a class="blume-heading-anchor" href="#reactor_state_005">REACTOR_STATE_005</a></h4>
+<p>A component field is read during render and changed in an event handler,
+an effect, or a method passed as a callback. Reactor doesn’t track fields,
+so the change only shows up when something else re-renders the component.
+Keep the value in <code>UseState</code>, or in <code>UseRef</code> if it shouldn’t affect the
+output. A handler that always calls this component’s own setter after the
+write, with a value that can change, isn’t reported, since that setter
+re-renders the component. A setter from an inline <code>Memo</code> or <code>RenderEachTime</code>
+function only counts when every read of the field is inside that function,
+since it re-renders only that function. The component’s own setter doesn’t
+cover a read inside a <code>Memo</code> whose dependencies didn’t change, because that
+<code>Memo</code> skips the render. Neither does it cover a keyed <code>Memo(key, () =&gt; …)</code>
+factory, which re-runs only when its key changes. A write to one member
+(<code>_cart.Items.Add(x)</code>) only matters to reads of that member.</p>
+<h4 id="reactor_state_006"><a class="blume-heading-anchor" href="#reactor_state_006">REACTOR_STATE_006</a></h4>
+<p>A component without props overrides <code>ShouldUpdate()</code> to always return
+<code>true</code>, so it skips its update check and re-renders whenever its parent’s
+render reaches it. Context reads through <code>UseContext</code> already re-render it
+when the value changes. If it depends on other shared data, move that data
+into state, a context or an observable first, then remove the override.</p>
+<h4 id="reactor_state_007"><a class="blume-heading-anchor" href="#reactor_state_007">REACTOR_STATE_007</a></h4>
+<p>A handler changes a local variable that render also reads, for example
+<code>int count = 0;</code> and <code>Button($"{count}", () =&gt; count++)</code>. Changing a local
+doesn’t schedule a render. A local declared in the render body is also
+declared again on the next render, so it starts from its initial value.
+Keep the value in <code>UseState</code>, or in <code>UseRef</code> if it shouldn’t affect the
+output. If the local is the value half of <code>var (count, setCount) = UseState(0)</code>, call <code>setCount</code> instead of assigning it.</p>
+<h4 id="reactor_state_008"><a class="blume-heading-anchor" href="#reactor_state_008">REACTOR_STATE_008</a></h4>
+<p>A <code>Component&lt;TProps&gt;</code> overrides the parameterless <code>ShouldUpdate()</code>. Reactor
+calls <code>ShouldUpdate(oldProps, newProps)</code> for a component with props, so the
+override never runs. Override <code>ShouldUpdate(TProps? oldProps, TProps? newProps)</code> instead, or move the logic into that override if it already
+exists. For value-type props such as <code>int</code>, the parameters are plain <code>int</code>.
+An override that calls <code>ShouldUpdate()</code> from the props-aware one isn’t
+reported.</p>
 <h4 id="reactor_ctx_001"><a class="blume-heading-anchor" href="#reactor_ctx_001">REACTOR_CTX_001</a></h4>
 <p>A context value is a new object on every render, so every component that
 reads the context re-renders. Wrap the value in <code>UseMemo</code>. See

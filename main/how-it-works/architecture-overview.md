@@ -74,6 +74,10 @@ public abstract class Component
     /// component's element again; an element instance the parent hands back unchanged (cached,
     /// or a pass the parent itself skipped) re-renders it only when a context it reads changed,
     /// whatever this returns.
+    /// Overriding it is rarely needed: context reads through UseContext are already tracked, and other data
+    /// the component shows belongs in state, a context or an observable. A
+    /// <see cref="Component{TProps}"/> never calls this overload; it uses
+    /// <c>ShouldUpdate(oldProps, newProps)</c>.
     /// </summary>
     protected internal virtual bool ShouldUpdate() => false;
 ```
@@ -451,6 +455,10 @@ public abstract class Component
     /// component's element again; an element instance the parent hands back unchanged (cached,
     /// or a pass the parent itself skipped) re-renders it only when a context it reads changed,
     /// whatever this returns.
+    /// Overriding it is rarely needed: context reads through UseContext are already tracked, and other data
+    /// the component shows belongs in state, a context or an observable. A
+    /// <see cref="Component{TProps}"/> never calls this overload; it uses
+    /// <c>ShouldUpdate(oldProps, newProps)</c>.
     /// </summary>
     protected internal virtual bool ShouldUpdate() => false;
 ```

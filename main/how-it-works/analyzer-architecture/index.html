@@ -415,6 +415,48 @@ and report missing native guard symbols.</p>
 <td><code>ComponentInpcAnalyzer.cs</code></td>
 </tr>
 <tr>
+<td><code>REACTOR_STATE_002</code></td>
+<td>Warning</td>
+<td>Component mutates an object it received through <code>Props</code> (a mutator call, member or indexer assignment, followed through single-value locals and <code>foreach</code> variables; observable and Reactor-owned objects are skipped)</td>
+<td><code>RenderPurityAnalyzer.cs</code></td>
+</tr>
+<tr>
+<td><code>REACTOR_STATE_003</code></td>
+<td>Warning</td>
+<td>A handler mutates a shared object in place and then calls an unrelated setter: a static another component reads during render, or a <code>UseContext</code> value. Reported at compilation end, once every render-time reader is known</td>
+<td><code>RenderPurityAnalyzer.cs</code></td>
+</tr>
+<tr>
+<td><code>REACTOR_STATE_004</code></td>
+<td>Info</td>
+<td>Render reads a static that other code assigns or mutates in place outside render and static constructors (values passed straight to a <code>Use*</code> hook and <code>Context&lt;T&gt;</code> tokens are skipped). Reported at compilation end</td>
+<td><code>RenderPurityAnalyzer.cs</code></td>
+</tr>
+<tr>
+<td><code>REACTOR_STATE_005</code></td>
+<td>Warning</td>
+<td>Component field read during render and written in a handler, an effect, or a method group passed to a Reactor API</td>
+<td><code>RenderPurityAnalyzer.cs</code></td>
+</tr>
+<tr>
+<td><code>REACTOR_STATE_006</code></td>
+<td>Info</td>
+<td>Propless component’s <code>ShouldUpdate()</code> always returns <code>true</code></td>
+<td><code>RenderPurityAnalyzer.cs</code></td>
+</tr>
+<tr>
+<td><code>REACTOR_STATE_007</code></td>
+<td>Warning</td>
+<td>Local written by a handler and read during render (a fresh collection mutated in place counts as a write)</td>
+<td><code>RenderPurityAnalyzer.cs</code></td>
+</tr>
+<tr>
+<td><code>REACTOR_STATE_008</code></td>
+<td>Warning</td>
+<td>Parameterless <code>ShouldUpdate()</code> override on a <code>Component&lt;TProps&gt;</code>, which the reconciler never calls</td>
+<td><code>RenderPurityAnalyzer.cs</code></td>
+</tr>
+<tr>
 <td><code>REACTOR_THREAD_002</code></td>
 <td>Warning</td>
 <td>Blocking a Task (.Result/.Wait) in Render/effect</td>
@@ -648,6 +690,22 @@ and report missing native guard symbols.</p>
 (variable hook counts across early returns, async boundaries inside <code>UseEffect</code>);
 they now ship — <code>_002</code> flags a hook after a single-guard early return, <code>_003</code>
 flags an <code>async</code>-void <code>UseEffect</code> body (spec 060 §4.1).</p>
+<p><code>RenderPurityAnalyzer</code> (<code>REACTOR_STATE_002</code> to <code>_008</code>, issue #1924) finds code
+that relies on a setter re-rendering more than its own component: code that
+changes data it doesn’t own, or reads shared mutable data during render.
+Since issue #1921 a setter re-renders only its own component, so that code
+no longer refreshes. The analyzer works on
+<code>IOperation</code> and decides when each read or write runs: during render (a
+<code>Render</code> override or a <code>RenderContext =&gt; Element</code> render function, seen
+through lambdas that return an <code>Element</code> and through <code>WithAnimation</code> and
+<code>Animate</code>), in a handler (a lambda that returns <code>void</code>, a task or an <code>Action</code>
+and is passed straight to a Reactor API, or one subscribed to an event with
+<code>+=</code>), or in an ordinary method. Any other lambda in between makes the timing
+unknown, and the rules stay quiet. <code>_003</code> needs a setter that runs after the
+write on the same path and, for a static, a reader in another type whose
+member path overlaps the write. <code>_003</code> and <code>_004</code> need the whole compilation
+(who reads a static during render, and who changes it), so they report at
+compilation end and show in the IDE only with full-solution analysis.</p>
 <p><code>REACTOR_MOD_003</code> checks <code>ModifierInfo.ControlGate</code> for common modifier writes.
 When a <code>ThemeRef</code> overload has a separate receiver list,
 the rule uses <code>ThemeControlGate</code>. Generic <code>Foreground</code> overloads share a receiver gate for

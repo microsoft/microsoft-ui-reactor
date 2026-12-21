@@ -322,6 +322,10 @@ tracking.</p>
 <span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    /// component's element again; an element instance the parent hands back unchanged (cached,</span></span>
 <span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    /// or a pass the parent itself skipped) re-renders it only when a context it reads changed,</span></span>
 <span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    /// whatever this returns.</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    /// Overriding it is rarely needed: context reads through UseContext are already tracked, and other data</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    /// the component shows belongs in state, a context or an observable. A</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    /// &lt;</span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">see</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> cref</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"Component{TProps}"</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">/&gt; never calls this overload; it uses</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    /// &lt;</span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">c</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">&gt;ShouldUpdate(oldProps, newProps)&lt;/</span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">c</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">&gt;.</span></span>
 <span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    /// &lt;/</span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">summary</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">&gt;</span></span>
 <span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    protected</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> internal</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> virtual</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> bool</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> ShouldUpdate</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">() </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=&gt;</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> false</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span></code></pre>
 <p>A parent re-render normally cascades to its children: the parent’s
@@ -341,10 +345,14 @@ props are built inline each render — compares unequal and propagates.
 Give a class-typed props type its own <code>Equals</code> override if you want
 structural comparison rather than identity.</p>
 <p>Override <code>ShouldUpdate()</code> to opt a propless component back in (rare —
-the typical reason is a context value the component implicitly reads
-that you want it to pick up), or override the two-argument form to
-replace the default props comparison. Don’t reach for either to
-memoize: use
+context reads through <code>UseContext</code> already re-render it when the value
+changes, so you don’t need it for those, and
+<a href="/microsoft-ui-reactor/main/tools/analyzers#reactor_state_006"><code>REACTOR_STATE_006</code></a> notes an override
+that always returns <code>true</code>), or override the two-argument form to
+replace the default props comparison. A component with props never calls
+the parameterless form
+(<a href="/microsoft-ui-reactor/main/tools/analyzers#reactor_state_008"><code>REACTOR_STATE_008</code></a>). Don’t reach for
+either to memoize: use
 <a href="/microsoft-ui-reactor/main/guides/hooks"><code>UseMemo</code></a> on the expensive computation, or hoist state
 upward so the parent doesn’t need to re-render for an unrelated
 change.</p>

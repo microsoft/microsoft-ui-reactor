@@ -101,7 +101,7 @@ public abstract Element Render()
 
 ### `ShouldUpdate` [#shouldupdate]
 
-Controls whether this propless component should re-render when its parent re-renders. Default: false — propless components only re-render from their own state changes or context changes. Override and return true to re-render whenever the parent re-renders and creates this component's element again; an element instance the parent hands back unchanged (cached, or a pass the parent itself skipped) re-renders it only when a context it reads changed, whatever this returns.
+Controls whether this propless component should re-render when its parent re-renders. Default: false — propless components only re-render from their own state changes or context changes. Override and return true to re-render whenever the parent re-renders and creates this component's element again; an element instance the parent hands back unchanged (cached, or a pass the parent itself skipped) re-renders it only when a context it reads changed, whatever this returns. Overriding it is rarely needed: context reads through UseContext are already tracked, and other data the component shows belongs in state, a context or an observable. A [`Component<TProps>`](/microsoft-ui-reactor/main/reference/components/Component-1) never calls this overload; it uses `ShouldUpdate(oldProps, newProps)`.
 
 ```csharp
 protected virtual bool ShouldUpdate()
