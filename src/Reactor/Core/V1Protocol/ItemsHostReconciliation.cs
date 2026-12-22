@@ -101,7 +101,7 @@ internal static class ItemsHostReconciliation
                         && Element.CanSkipUpdate(oldChild, child)
                         && !reconciler.ForceRenderThroughWrapper(child)
                         && !reconciler.IsOnDirtyAncestorPath(existing)
-                        && !reconciler.ShouldDeclineSkip(existing))
+                        && !reconciler.ShouldDeclineSkip(existing, child))
                     {
                         reconciler.DebugElementsSkipped++;
                         if ((child.HasCallbacks
@@ -257,13 +257,13 @@ internal static class ItemsHostReconciliation
 
     private static bool HasChangedItemContext(ItemsHostState state, Reconciler reconciler)
     {
-        if (!reconciler.HasActiveContextValues) return false;
+        if (!reconciler.MayHaveChangedContext) return false;
         // ItemsControl and third-party hosts need not expose their items as
         // ordinary content children. Query the tracked roots, not the host's
         // visual subtree, so unexpanded/unrealized items are covered as well.
         foreach (var item in state.Items)
-            if (item is { Source: Element, Value: UIElement child }
-                && reconciler.ShouldDeclineSkip(child))
+            if (item is { Source: Element source, Value: UIElement child }
+                && reconciler.ShouldDeclineSkip(child, source))
                 return true;
         return false;
     }

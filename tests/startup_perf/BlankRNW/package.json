@@ -14,7 +14,7 @@
     "react-native": "0.89.1"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.20",
+    "@babel/core": "^7.29.21",
     "@babel/preset-env": "^7.29.20",
     "@babel/runtime": "^7.29.20",
     "@react-native-community/cli": "21.1.2",

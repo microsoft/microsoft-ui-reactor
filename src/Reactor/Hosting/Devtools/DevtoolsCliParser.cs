@@ -3,20 +3,15 @@ using Microsoft.UI.Reactor;
 
 namespace Microsoft.UI.Reactor.Hosting.Devtools;
 
+/// <summary>
+/// What the in-app preview host was asked to do: <see cref="Run"/> the preview (the
+/// VS Code live preview and the Visual Studio embedded preview launch this), or
+/// <see cref="List"/> the app's components.
+/// </summary>
 public enum DevtoolsSubverb
 {
     Run,
     List,
-    Screenshot,
-    Tree,
-    App,
-}
-
-/// <summary>Which MCP transport the devtools surface uses.</summary>
-public enum McpTransport
-{
-    Http,
-    Stdio,
 }
 
 /// <summary>
@@ -29,13 +24,6 @@ public sealed record DevtoolsCliOptions(
     bool VsCodeMode,
     int Fps,
     string? ListOutputPath,
-    string? ScreenshotOutputPath,
-    int? McpPort,
-    string? LogLevel,
-    McpTransport Transport,
-    string? ProjectIdentifier = null,
-    bool LogsDisabled = false,
-    int? LogsCapacityMb = null,
     bool EmbedRequested = false,
     WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child,
     int? EmbedHostPid = null,
@@ -48,13 +36,18 @@ public sealed record DevtoolsCliOptions(
 
 /// <summary>
 /// Pure command-line parser for the devtools entry point. Has no side effects so it is
-/// unit-testable without spinning up a process.
+/// unit-testable without spinning up a process. Removed <c>--devtools</c> values parse to a
+/// <c>null</c> subverb; the runtime reports them through <see cref="RemovedSubverbMessage"/> and
+/// <see cref="RemovedAppVerbNotice"/>.
 /// </summary>
 internal static class DevtoolsCliParser
 {
     public static DevtoolsCliOptions Parse(string[] args)
     {
         int devtoolsIdx = IndexOf(args, "--devtools");
+        // `--devtools app` is ignored (the runtime prints RemovedAppVerbNotice), so it doesn't
+        // start the preview host.
+        if (RemovedAppVerbNotice(args) is not null) devtoolsIdx = -1;
         int devtoolsListIdx = IndexOf(args, "--devtools-list");
 
         if (devtoolsIdx < 0 && devtoolsListIdx < 0)
@@ -66,17 +59,21 @@ internal static class DevtoolsCliParser
                 VsCodeMode: embedOnlyRequested,
                 Fps: 10,
                 ListOutputPath: null,
-                ScreenshotOutputPath: null,
-                McpPort: null,
-                LogLevel: null,
-                Transport: McpTransport.Http,
-                LogsDisabled: false,
-                LogsCapacityMb: null,
                 EmbedRequested: embedOnlyRequested,
                 EmbedStyle: ParseEmbedStyle(args),
                 EmbedHostPid: ParseEmbedHostPid(args),
                 EmbedValidationError: embedOnlyRequested ? "--embed requires '--devtools run'" : null,
                 EmbedAutoEnabledVsCode: embedOnlyRequested && !args.Contains("--vscode"));
+        }
+
+        if (devtoolsIdx >= 0 && RemovedSubverbMessage(args) is not null)
+        {
+            return new DevtoolsCliOptions(
+                Subverb: null,
+                ComponentName: null,
+                VsCodeMode: false,
+                Fps: 10,
+                ListOutputPath: null);
         }
 
         DevtoolsSubverb subverb;
@@ -94,9 +91,8 @@ internal static class DevtoolsCliParser
 
         string? componentName = null;
         string? listOut = null;
-        string? screenshotOut = null;
 
-        if (subverb is DevtoolsSubverb.Run or DevtoolsSubverb.Screenshot or DevtoolsSubverb.Tree)
+        if (subverb is DevtoolsSubverb.Run)
         {
             if (trailingArgStart < args.Length && !args[trailingArgStart].StartsWith("-"))
                 componentName = args[trailingArgStart];
@@ -119,45 +115,6 @@ internal static class DevtoolsCliParser
         int fpsIdx = IndexOf(args, "--fps");
         if (fpsIdx >= 0 && fpsIdx + 1 < args.Length && int.TryParse(args[fpsIdx + 1], out var parsedFps))
             fps = Math.Clamp(parsedFps, 1, 30);
-
-        int? mcpPort = null;
-        int mcpPortIdx = IndexOf(args, "--mcp-port");
-        if (mcpPortIdx >= 0 && mcpPortIdx + 1 < args.Length && int.TryParse(args[mcpPortIdx + 1], out var parsedPort))
-            mcpPort = parsedPort;
-
-        string? logLevel = null;
-        int logLevelIdx = IndexOf(args, "--devtools-log-level");
-        if (logLevelIdx >= 0 && logLevelIdx + 1 < args.Length)
-            logLevel = args[logLevelIdx + 1];
-
-        var transport = McpTransport.Http;
-        int transportIdx = IndexOf(args, "--mcp-transport");
-        if (transportIdx >= 0 && transportIdx + 1 < args.Length)
-        {
-            if (string.Equals(args[transportIdx + 1], "stdio", StringComparison.OrdinalIgnoreCase))
-                transport = McpTransport.Stdio;
-        }
-
-        int outIdx = IndexOf(args, "--out");
-        if (outIdx >= 0 && outIdx + 1 < args.Length && subverb == DevtoolsSubverb.Screenshot)
-            screenshotOut = args[outIdx + 1];
-
-        string? projectIdentifier = null;
-        int projIdx = IndexOf(args, "--devtools-project");
-        if (projIdx >= 0 && projIdx + 1 < args.Length)
-            projectIdentifier = args[projIdx + 1];
-
-        bool logsDisabled = false;
-        int logsIdx = IndexOf(args, "--devtools-logs");
-        if (logsIdx >= 0 && logsIdx + 1 < args.Length
-            && string.Equals(args[logsIdx + 1], "off", StringComparison.OrdinalIgnoreCase))
-            logsDisabled = true;
-
-        int? logsCapMb = null;
-        int logsCapIdx = IndexOf(args, "--devtools-logs-capacity");
-        if (logsCapIdx >= 0 && logsCapIdx + 1 < args.Length
-            && int.TryParse(args[logsCapIdx + 1], out var parsedCap) && parsedCap > 0)
-            logsCapMb = parsedCap;
 
         // Window size override for a devtools-hosted window. The docs screenshot
         // harness passes these so a doc app's capture size is declared in its
@@ -195,13 +152,6 @@ internal static class DevtoolsCliParser
             VsCodeMode: vscode,
             Fps: fps,
             ListOutputPath: listOut,
-            ScreenshotOutputPath: screenshotOut,
-            McpPort: mcpPort,
-            LogLevel: logLevel,
-            Transport: transport,
-            ProjectIdentifier: projectIdentifier,
-            LogsDisabled: logsDisabled,
-            LogsCapacityMb: logsCapMb,
             EmbedRequested: embedRequested,
             EmbedStyle: embedStyle,
             EmbedHostPid: embedHostPid,
@@ -270,11 +220,64 @@ internal static class DevtoolsCliParser
         {
             "run" => (DevtoolsSubverb.Run, devtoolsIdx + 2),
             "list" => (DevtoolsSubverb.List, devtoolsIdx + 2),
-            "screenshot" => (DevtoolsSubverb.Screenshot, devtoolsIdx + 2),
-            "tree" => (DevtoolsSubverb.Tree, devtoolsIdx + 2),
-            "app" => (DevtoolsSubverb.App, devtoolsIdx + 2),
             _ => (DevtoolsSubverb.Run, devtoolsIdx + 1),
         };
+    }
+
+    // <snippet:removed-subverbs>
+    /// <summary>
+    /// The error for a <c>--devtools</c> value the app no longer accepts, or null: the headless
+    /// verbs removed with the MCP server, and winapp's own <c>on</c> / <c>off</c> /
+    /// <c>headless</c>, which belong on <c>winapp run</c>. Without this they would fall through to
+    /// <c>run</c> with the value read as a component name.
+    /// </summary>
+    internal static string? RemovedSubverbMessage(string[] args) => TokenAfterDevtools(args) switch
+    {
+        "screenshot" => "'--devtools screenshot' was removed. Use: winapp ui screenshot -a <app>",
+        "tree" => "'--devtools tree' was removed. Use: winapp devtools inspect",
+        var value when value is "on" or "off" or "headless" =>
+            $"'--devtools {value}' is a winapp option, not an app argument. Use: winapp run . --devtools {value}",
+        _ => null,
+    };
+
+    /// <summary>
+    /// The notice for <c>--devtools app</c>, or null. It used to run the app with the in-app dev
+    /// menu. The menu is gone, so the app now runs normally (a launch profile that passes it keeps
+    /// working) and the notice names the replacement.
+    /// </summary>
+    internal static string? RemovedAppVerbNotice(string[] args) => TokenAfterDevtools(args) == "app"
+        ? "Ignoring '--devtools app': the in-app dev menu was removed, so the app runs normally. Inspect it with the WinUI DevTools: winapp run . --devtools on"
+        : null;
+    // </snippet:removed-subverbs>
+
+    private static string? TokenAfterDevtools(string[] args)
+    {
+        int idx = IndexOf(args, "--devtools");
+        return idx >= 0 && idx + 1 < args.Length ? args[idx + 1].ToLowerInvariant() : null;
+    }
+
+    /// <summary>The flags that went with the in-app MCP server and its log capture.</summary>
+    internal static readonly string[] RemovedFlags =
+    [
+        "--mcp-port",
+        "--mcp-transport",
+        "--devtools-log-level",
+        "--devtools-logs",
+        "--devtools-logs-capacity",
+        "--devtools-project",
+    ];
+
+    /// <summary>
+    /// A one-line notice naming the removed MCP / log flags in <paramref name="args"/>, or null.
+    /// The flags are ignored so old launch profiles keep previewing, but a caller that relied on
+    /// them (an MCP client on stdio, say) needs to hear why nothing answers.
+    /// </summary>
+    internal static string? RemovedFlagsNotice(string[] args)
+    {
+        var found = RemovedFlags.Where(f => args.Contains(f, StringComparer.Ordinal)).ToArray();
+        return found.Length == 0
+            ? null
+            : $"Ignoring {string.Join(", ", found)}: the in-app MCP server was removed. Inspect the app with the WinUI DevTools: winapp run . --devtools on";
     }
 
     private static bool IsExplicitDevtoolsRun(string[] args, int devtoolsIdx)

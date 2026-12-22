@@ -48,6 +48,7 @@ internal static class ContextsWorkload
         public Action? Root { get; set; }
         public Action?[] Leaves { get; } = new Action?[options.Count];
         public long Views { get; set; }
+        public int ForestRenders { get; set; }
 
         private Pending? _pending;
         private readonly List<Sample> _samples = new(options.Cycles * 2);
@@ -161,25 +162,17 @@ internal static class ContextsWorkload
         }
     }
 
+    /// <summary>
+    /// Renders once, like Rust's Forest: its props never change, so a broad update skips its
+    /// render and reaches the leaves through the changed provider above it.
+    /// </summary>
     public sealed class Forest : Component<Shared>
     {
-        // Rust's Forest keeps its input and is never re-rendered; its leaves still see a broad
-        // update because the provider above them changed. Reactor's component memo skip does
-        // not look for context consumers below a skipped component, so with the default
-        // ShouldUpdate a broad update commits with none of the leaves updated (they catch up
-        // on the next pass that renders Forest). So Forest renders with its parent, and returns
-        // the tree it built on its first render, as Rust's Forest keeps its one view: the
-        // reconciler then skips each unchanged leaf by reference, and its context check sends
-        // through exactly the leaves whose consumed values changed. Return to the default once
-        // Reactor propagates context through component memo skips (#1917).
-        protected override bool ShouldUpdate(Shared? oldProps, Shared? newProps) => true;
-
-        private Element? _tree;
-
-        public override Element Render() => _tree ??= Build(Props);
-
-        private static Element Build(Shared shared)
+        public override Element Render()
         {
+            var shared = Props;
+            if (++shared.ForestRenders > 1)
+                Probe.Fail("contexts", $"Forest rendered {shared.ForestRenders} times, expected once");
             var leaves = new Element[shared.Options.Count];
             for (int index = 0; index < leaves.Length; index++)
             {

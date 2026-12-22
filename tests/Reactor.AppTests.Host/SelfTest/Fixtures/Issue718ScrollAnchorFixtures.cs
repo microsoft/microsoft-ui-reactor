@@ -35,6 +35,34 @@ internal static class Issue718ScrollAnchorFixtures
             if (Element is ScrollViewer viewer) viewer.ChangeView(null, target, null, disableAnimation: true);
             else ((ScrollView)Element).ScrollTo(0, target, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
         }
+
+        // A ScrollView offset moves only after a compositor round trip, which can
+        // outlast a fixed pass budget on a loaded runner (issue #1935). Wait for the
+        // ScrollTo's own completion, and retry if it completed short of the target.
+        public async Task<bool> ScrollToAndSettle(double target)
+        {
+            if (Element is ScrollViewer viewer)
+            {
+                viewer.ChangeView(null, target, null, disableAnimation: true);
+                return await Harness.WaitFor(() => Math.Abs(Offset - target) <= 2, maxPasses: 50);
+            }
+            var view = (ScrollView)Element;
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                int id = -1;
+                bool completed = false;
+                void OnCompleted(ScrollView _, ScrollingScrollCompletedEventArgs e) => completed |= e.CorrelationId == id;
+                view.ScrollCompleted += OnCompleted;
+                try
+                {
+                    id = view.ScrollTo(0, target, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
+                    await Harness.WaitForWithin(() => completed, timeoutMs: 5000);
+                }
+                finally { view.ScrollCompleted -= OnCompleted; }
+                if (Math.Abs(Offset - target) <= 2) return true;
+            }
+            return false;
+        }
     }
 
     private static Element Wrap(Element content, bool modern, double height, Action<ScrollHost> capture)
@@ -66,8 +94,7 @@ internal static class Issue718ScrollAnchorFixtures
         if (!await Harness.WaitFor(() => scroll.Maximum > 200, maxPasses: 40))
             throw new InvalidOperationException("Could not establish a scrollable extent");
         double target = scroll.Maximum * 0.55;
-        scroll.ScrollTo(target);
-        if (!await Harness.WaitFor(() => Math.Abs(scroll.Offset - target) <= 2, maxPasses: 50))
+        if (!await scroll.ScrollToAndSettle(target))
             throw new InvalidOperationException($"Could not establish a mid offset: {scroll.Offset}/{scroll.Maximum}, target={target}");
     }
 
@@ -339,6 +366,10 @@ internal static class Issue718ScrollAnchorFixtures
             bool grew = await Harness.WaitFor(() => scene.Scroll.Maximum > previous + 100, maxPasses: 40);
             H.Check("Issue718_Rearm_ActualGrowth", grew);
             if (!grew) return;
+            // A ScrollView restore lands only after a compositor round trip, which a
+            // loaded runner can stretch past a fixed pass count (issue #1935). Wait
+            // for it, then check that nothing moves the offset afterwards.
+            await Harness.WaitForWithin(() => Math.Abs(scene.Scroll.Offset - expected) <= 2, timeoutMs: 5000);
             for (int i = 0; i < 5; i++) await Harness.Render();
             H.Check("Issue718_Rearm_CorrectPosition", Math.Abs(scene.Scroll.Offset - expected) <= 2);
             Console.WriteLine($"# Issue718 rearm result: expected={expected:F2}, actual={scene.Scroll.Offset:F2}");

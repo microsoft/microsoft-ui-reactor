@@ -6,8 +6,8 @@ using System.Runtime.CompilerServices;
 namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest;
 
 /// <summary>
-/// Shared plumbing for the selftests that run a loopback HTTP server (the devtools MCP
-/// server and the preview capture server). Issue #1718: the first use of that path in a
+/// Shared plumbing for the selftests that run a loopback HTTP server (the preview capture
+/// server). Issue #1718: the first use of that path in a
 /// JIT-compiled host has stalled for up to 53 s on hosted runners, synchronously on the UI
 /// thread, which turned one fixture into a <c>_TIMEOUT</c> or <c>HANG_DETECTED</c> that
 /// aborted the whole shard.
@@ -15,9 +15,9 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest;
 internal static class LoopbackHttp
 {
     /// <summary>
-    /// Client timeout for a fixture's request. Longer than the devtools server's longest
-    /// dispatcher bound (<c>screenshot</c>, 10 s), so a slow tool reaches the fixture as the
-    /// server's structured error rather than a client-side <see cref="TaskCanceledException"/>.
+    /// Client timeout for a fixture's request. Longer than the server's 10 s HTTP.sys
+    /// header, body and queue timeouts, so a slow request reaches the fixture as the server's
+    /// error rather than a client-side <see cref="TaskCanceledException"/>.
     /// </summary>
     internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
 

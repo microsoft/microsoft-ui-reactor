@@ -90,6 +90,19 @@ Conventions for contributors:
   `.HAlign`, `.VAlign`, `.Center`, `.Size` and `.WithBorder`. A code fix removes the dead call. `mur check` mirrors the hint with `OverlappingModifierRule`
   when a project raises it to a warning, since builds don't print Info diagnostics.
 
+- **Render-purity analyzers for code that relied on ancestors re-rendering (issue #1924).** A
+  setter now re-renders only the component that owns it (#1921), so code that reads shared mutable
+  data during render, or changes data it doesn't own and then calls an unrelated setter, stops
+  refreshing. These rules point at it. `REACTOR_STATE_002` warns when a component changes an object it received
+  through `Props`. `REACTOR_STATE_003` warns when a handler changes a static another component
+  renders, or a context value, in place and then calls a setter for other state.
+  `REACTOR_STATE_004` (Info) notes render reading a static that other code changes.
+  `REACTOR_STATE_005` warns about a component field that render reads and a handler or effect
+  writes, and `REACTOR_STATE_007` about a local that a handler writes and render reads.
+  `REACTOR_STATE_006` (Info) notes a propless `ShouldUpdate()` that always returns `true`, and
+  `REACTOR_STATE_008` warns that a parameterless `ShouldUpdate()` override on a
+  `Component<TProps>` is never called. `mur check` mirrors each one.
+
 - **`Markdown(...)` renders GitHub alerts (issue #1864).** A block quote whose first line is
   exactly `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` (case-insensitive)
   now renders as a styled alert with an icon, a title and a theme-colored inline-start border,
@@ -265,7 +278,7 @@ Conventions for contributors:
 - **The user guide has a Security page.** [Security](docs/guide/security.md), under "Ship your
   app", collects the guidance for apps built with Reactor in one place: keeping
   `Microsoft.UI.Reactor.Devtools` and the `Reactor.DevtoolsSupport` switch out of shipped builds
-  and how the devtools servers are protected, setting a `RenderErrorHandler`, rendering untrusted
+  and how the preview server is protected, setting a `RenderErrorHandler`, rendering untrusted
   Markdown, treating `.resw` strings as trusted content, getting signed packages,
   and reporting vulnerabilities through `SECURITY.md`. The Devtools and Packaging pages and the
   [threat model](docs/security/threat-model.md) link to it (PR #1880).
@@ -293,6 +306,19 @@ Conventions for contributors:
   when a public CLR property has that name; requests handled by the data source are unchanged.
   **Migration:** declare a column whose `GetValue` reads that property, then hide the column
   with `HideColumn` if it should not be displayed. Hidden columns remain available to the fallback.
+
+- **A Context provider no longer slows down skipped children (spec 009, #1920).** While any
+  provider was active, every child the reconciler skipped paid a native read plus a walk of its
+  subtree to look for a consumer whose value changed, even in passes where no provided value
+  changed. That check now runs only below a provider (or `RequestedTheme`) that changed in the
+  current pass, or in a subtree coming back after missing such a pass (a cached navigation page,
+  list rows whose refresh was deferred). It also applies the skipped child's own provided values
+  first, so a child that overrides a context no longer takes the full update path. On the
+  `contexts` stress workload from #1916 (1,000 leaves under 16 providers) a one-leaf update went
+  from about 4.2 ms to 0.7 ms, on par with having no providers. Values a custom handler pushes
+  through `MountContext.PushContext` / `UpdateContext.PushContext` have no previous value to
+  compare, so they keep the previous check below them, and that handler's next update counts as
+  a provider change.
 
 - **Fewer allocations when updating mounted controls (spec 047 §3).** A control
   carrying `ReactorState` now keeps its managed WinRT wrapper until unmount, detach
@@ -637,7 +663,66 @@ Conventions for contributors:
 
 ### Deprecated
 
+- **The `Microsoft.UI.Reactor.Devtools` package is deprecated** in favour of the WinUI DevTools in
+  the winapp CLI (`winapp run . --devtools on`), which need no package. A project that references it
+  outside Debug gets build warning `REACTOR_DEVTOOLS_001` (suppress with
+  `<NoWarn>$(NoWarn);REACTOR_DEVTOOLS_001</NoWarn>` or
+  `<ReactorSuppressDevtoolsDeprecationWarning>true</ReactorSuppressDevtoolsDeprecationWarning>`).
+  The package still works and **stays until winapp has its own previewer**: its in-app component
+  preview host (`winapp run . --devtools on -- --devtools run <Name>`) and capture server run the VS Code live
+  preview panel and the Visual Studio embedded preview, which have no winapp equivalent yet. Keep it
+  Debug-only (which does not warn) if you use component previews or either editor preview. The `Reactor.DevtoolsSupport` switch
+  is **not** deprecated: `ReactorDiagnostics` (on by default in Debug) turns it on, and the WinUI
+  DevTools need it to read C# call sites (`ReactorSource`), so a project no longer has to declare it
+  itself. Reactor keeps its library diagnostics: source mapping, `ReactorTrace` / the
+  `Microsoft-UI-Reactor` EventSource, and hot reload.
+
 ### Removed
+
+- **`mur devtools` has been removed.** Reactor's developer tools are the WinUI DevTools in the
+  winapp CLI 0.9.0 or later: `winapp run . --devtools on` (`--watch` for hot reload with automatic re-attach); agents
+  use the winapp CLI with `--json` and the `winui-devtools` skill — the MCP client, `--print-config`
+  and `call` are not carried over. The supervisor/launcher, every named verb, `session list/clean`,
+  the lockfile reader, endpoint discovery, port ownership and the MCP client are gone. Every
+  `mur devtools …` invocation — including bare `mur devtools` and `--help` — now only prints the
+  winapp equivalent to stderr and **exits 1** (`mur devtools --help` prints the full table), for
+  example `mur devtools tree` → `winapp devtools inspect`, `fire` →
+  `winapp devtools invoke-handler <selector> <event>`, `logs` → `winapp devtools logs [--follow]`,
+  `--component <Name>` → `winapp run . --devtools on -- --devtools run <Name>` (needs the package).
+  `windows.close`, `shutdown` and the `docking.*` tools have no tool equivalent (app behavior).
+  There is no opt-out. `mur --create` now points at `winapp run . --devtools on`.
+
+- **The in-app MCP server and the in-app dev menu have been removed from
+  `Microsoft.UI.Reactor.Devtools`** (breaking). Inspect, edit and automate a running app with the
+  WinUI DevTools instead (`winapp run . --devtools on`; agents: the winapp CLI with `--json` and the
+  `winui-devtools` skill). What went:
+  - the MCP server (HTTP `/mcp` and stdio), its per-project lockfile under
+    `%TEMP%\reactor-devtools\`, its call log and log capture, and the `reload` / `docking.*` /
+    UI-automation / property / state / `fire` tools;
+  - the `--mcp-port`, `--mcp-transport`, `--devtools-log-level`, `--devtools-logs`,
+    `--devtools-logs-capacity` and `--devtools-project` flags (now ignored), and the
+    `--devtools app`, `--devtools screenshot` and `--devtools tree` verbs. `--devtools app` is
+    ignored with a notice pointing at `winapp run . --devtools on`, and the app runs normally, so
+    a launch profile that still passes it keeps working; `screenshot` and `tree` print the winapp
+    command (`winapp ui screenshot`, `winapp devtools inspect`) and exit 2, as does winapp's own
+    `--devtools on|off|headless` when it is passed to the app instead of to `winapp run`;
+  - the public `Factories.DevtoolsMenu(...)`, `RenderContext.UseDevtools()` and
+    `IReactorDevtoolsHost.BuildDevtoolsMenu(...)` APIs, the
+    `DevtoolsSubverb.App` / `Screenshot` / `Tree` values, the `McpTransport` enum, and the
+    corresponding `DevtoolsCliOptions` members (`McpPort`, `Transport`, `LogLevel`,
+    `ScreenshotOutputPath`, `ProjectIdentifier`, `LogsDisabled` and `LogsCapacityMb`).
+
+  **Migrating off the dev menu:** use the DevTools overlay toolbar for inspection. For
+  app-specific switches, build an ordinary menu (`DropDownButton("Dev", MenuItems(...))`) inside
+  `#if DEBUG`; replace `ctx.UseDevtools()` with `#if DEBUG` (or `ReactorApp.DevtoolsEnabled`, which
+  is now true only under the in-app preview host); turn on the reconcile-highlight overlay with
+  `ReactorFeatureFlags.HighlightReconcileChanges = true`; read keyed-list warnings from
+  `ReactorDiagnostics.RecentKeyedListWarnings`. **What stays:** the component preview host, the
+  preview capture server (`/frame`, `/status`, `/focus`, `/components`, `/preview`,
+  `/references`) and the Visual Studio `--embed` handshake, which the VS Code live preview and
+  the Visual Studio embedded preview need — unchanged. The `McpCallStart` / `McpCallStop` ETW
+  events stay declared but are no longer emitted. The package no longer depends on
+  `Microsoft.UI.Reactor.Advanced`, `Microsoft.Extensions.Logging.Abstractions` or `MessageFormat`.
 
 - **`ReactorFeatureFlags.FocusRevalidation` is removed, so `ResourceOptions.RefetchOnWindowFocus =
   true` no longer needs a second switch (spec 020 §15 Q1, issue #1819).** The window-focus refetch
@@ -825,6 +910,16 @@ Conventions for contributors:
 
 ### Fixed
 
+- `--devtools run <Name>` in a `ReactorApp.Run<T>()` app now mounts `<Name>`.
+  The preview host used `Run<T>`'s own root factory whenever there was one, so it mounted `T` while
+  the window title said `<Name>`. `Run<T>`'s root, and its mount site, are used only when no
+  component is named or the named one is `T`.
+
+- An app that references `Microsoft.UI.Reactor.Devtools` from a different release than
+  `Microsoft.UI.Reactor` now gets a message naming both versions and exit code 2 from
+  `--devtools run`, instead of a `MissingMethodException`. The version check moved from
+  the package into `Microsoft.UI.Reactor`, because an older package can fail before its own check runs.
+
 - **A context change reaches its consumers below a component that skips its render (#1917).**
   A `Component<TProps>` or `Memo` between a provider and its consumers with unchanged props
   skipped its whole subtree, so the consumers kept the old value until something else rendered
@@ -931,8 +1026,8 @@ Conventions for contributors:
   `ShowWhenEmpty = true` to keep one.
 
 - **The `Microsoft.UI.Reactor.Devtools` package readme no longer says the MCP port has no
-  authentication.** Both devtools servers require a per-launch bearer token, check the `Host` and
-  `Origin` headers, and listen on `127.0.0.1` only. The readme and `INTERNALS.md` now say so, and
+  authentication.** The preview capture server requires a per-launch bearer token, checks the
+  `Host` and `Origin` headers, and listens on `127.0.0.1` only. The readme and `INTERNALS.md` now say so, and
   say that processes running as the same Windows user can still read the token
   ([threat model §6](docs/security/threat-model.md#6-trust-boundaries), PR #1880).
 
@@ -1055,19 +1150,6 @@ Conventions for contributors:
   `.RequestedTheme(ElementTheme.Dark)` and was then reused by an element without that modifier kept
   rendering its whole subtree in the dark theme. The pool now clears it, like every other modifier
   value.
-
-- **`mur devtools` traffic to `127.0.0.1` no longer goes through the system proxy (issue #1718).**
-  The CLI's devtools client and its session liveness probe used a default `HttpClient`. With
-  Windows "Automatically detect settings" on, every request first asked WinHTTP for a proxy, so
-  slow WPAD discovery could use up the probe's 500 ms budget, and a PAC script that doesn't exempt
-  loopback sent the request to a proxy that can't reach the app. When that happened, a live session
-  read as stale and the CLI deleted its lockfile. These clients now connect directly, and only to
-  loopback.
-
-- A second DevTools launch targeting the same lockfile now exits with code `3` while the
-  first HTTP session is active, preserving its lockfile. VS Code and Visual Studio previews
-  check for conflicts before announcing a capture port and show the active session's address
-  and PID so you can close it before retrying (spec 025 §6, issue #1743).
 
 - `RichTextBlock` and all `IconElement` types, including `AnimatedIcon`, now
   support common `.Foreground(brush)` modifiers and interaction-state foreground
