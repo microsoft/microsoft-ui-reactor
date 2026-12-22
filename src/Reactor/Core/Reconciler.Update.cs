@@ -137,8 +137,8 @@ public sealed partial class Reconciler
         // the recursive HasConsumedContextChangedInSubtree walk only runs after the
         // cheap structural gates pass (via && short-circuiting). Elements that can't
         // be skipped (e.g. ShallowEquals false) never pay for the subtree traversal,
-        // and HasActiveContextValues short-circuits it away entirely when no provider
-        // is on the stack.
+        // and MayHaveChangedContext short-circuits it away entirely unless a provider or
+        // RequestedTheme on the current path changed in this pass (issue #1920).
         // Issue #1784: whether this element is a layer of a shared target (its parent on the control
         // published its layer state). What the layers above declare is read only for a layer, after the skip.
         bool sharedLayer = modifierParent is not null && ReferenceEquals(_sharedLayerHost, modifierParent);
@@ -148,7 +148,7 @@ public sealed partial class Reconciler
             && oldEl.HasCallbacks == newEl.HasCallbacks
             && !ForceRenderThroughWrapper(newEl)
             && !IsOnDirtyAncestorPath(control)
-            && !ShouldDeclineSkip(control)
+            && !ShouldDeclineSkip(control, newEl)
             // A layer above dropped a property: one declared here (or below) takes it over and must be written.
             && !(sharedLayer && SharedLayerAboveDroppedProperty()))
         {
@@ -444,6 +444,15 @@ public sealed partial class Reconciler
             return null;
         }
 
+        // Issue #1920: tracks whether the handler pushes context values through UpdateContext.
+        UIElement? UpdateV1Tracked(IV1HandlerEntry entry)
+        {
+            var dispatch = BeginHandlerDispatch(control);
+            UIElement? updated = null;
+            try { return updated = UpdateWithV1Handler(entry); }
+            finally { EndHandlerDispatch(dispatch, updated ?? control); }
+        }
+
         UIElement UpdateFlyoutWithDeferredForegroundRelease(IV1HandlerEntry entry)
         {
             var previousRelease = _pendingFlyoutForegroundRelease;
@@ -571,7 +580,7 @@ public sealed partial class Reconciler
         //   (3) global `ControlRegistry`, (4) composition-primitive switch.
         if (v1Found)
         {
-            result = UpdateWithV1Handler(v1Entry);
+            result = UpdateV1Tracked(v1Entry);
         }
         // Registered types checked first
         else if (_typeRegistry.TryGetValue(newEl.GetType(), out var reg))
@@ -583,7 +592,7 @@ public sealed partial class Reconciler
         }
         else if (TryResolveFromControlRegistry(newEl.GetType(), out v1Entry))
         {
-            result = UpdateWithV1Handler(v1Entry);
+            result = UpdateV1Tracked(v1Entry);
         }
         else
         {

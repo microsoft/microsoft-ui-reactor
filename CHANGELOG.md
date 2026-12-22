@@ -299,6 +299,19 @@ Conventions for contributors:
   update any more. Move that value into state or a context. A component in flyout or popup
   content, which isn't in the root's visual tree, still makes its ancestors render.
 
+- **A Context provider no longer slows down skipped children (spec 009, #1920).** While any
+  provider was active, every child the reconciler skipped paid a native read plus a walk of its
+  subtree to look for a consumer whose value changed, even in passes where no provided value
+  changed. That check now runs only below a provider (or `RequestedTheme`) that changed in the
+  current pass, or in a subtree coming back after missing such a pass (a cached navigation page,
+  list rows whose refresh was deferred). It also applies the skipped child's own provided values
+  first, so a child that overrides a context no longer takes the full update path. On the
+  `contexts` stress workload from #1916 (1,000 leaves under 16 providers) a one-leaf update went
+  from about 4.2 ms to 0.7 ms, on par with having no providers. Values a custom handler pushes
+  through `MountContext.PushContext` / `UpdateContext.PushContext` have no previous value to
+  compare, so they keep the previous check below them, and that handler's next update counts as
+  a provider change.
+
 - **Fewer allocations when updating mounted controls (spec 047 §3).** A control
   carrying `ReactorState` now keeps its managed WinRT wrapper until unmount, detach
   or pool return, so reading it back from a panel reuses the wrapper instead of
