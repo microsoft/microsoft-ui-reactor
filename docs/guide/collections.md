@@ -86,11 +86,13 @@ When you replace the list (immutable state in, immutable state out), Reactor
 walks the old and new key sequences and emits the minimum set of
 `Insert` / `Move` / `RemoveAt` operations to the underlying WinUI
 `ListView` / `GridView` / `ItemsRepeater`. A single insert at the front of
-a 100-item list animates one row instead of re-realizing 100 containers.
+a 100-item list animates one row instead of re-realizing 100 containers,
+and moving one row to the other end of the list is one move, however many
+rows it passes.
 A reorder that moves most of the rows of a `LazyVStack`, `LazyHStack` or
 `ItemsRepeater<T>` (a reverse or a sort) reaches the repeater as one reset
 instead.
-`ListView`, `GridView` and `ItemsView` keep one move per row, so their
+`ListView`, `GridView` and `ItemsView` keep per-row moves, so their
 selection and scroll position survive, and so does a reorder inside
 `Animate(...)`.
 You get this for free as long as `keySelector` returns a value that is:

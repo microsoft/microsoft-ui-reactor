@@ -847,6 +847,69 @@ internal static class KeyedListReconciliationFixtures
         }
     }
 
+    // Issue #1949 — moving one row across a keyed list is one Move, not one per row it passes.
+    // On the repeater the old walk's 11 Moves crossed the Reset threshold; one Move stays a Move.
+    internal abstract class MoveFirstRowToEndFixture(Harness h) : SelfTestFixtureBase(h)
+    {
+        protected abstract string Name { get; }
+        protected abstract Element List(string[] rows);
+        protected abstract Microsoft.UI.Xaml.FrameworkElement? FindHost();
+
+        public override async Task RunAsync()
+        {
+            var forward = Enumerable.Range(0, 12).Select(i => $"Row {i}").ToArray();
+            var moved = forward.Skip(1).Append(forward[0]).ToArray();
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (done, setDone) = ctx.UseState(false);
+                return VStack(Button("MoveFirst", () => setDone(true)), List(done ? moved : forward));
+            });
+            await Harness.Render();
+
+            var list = FindHost();
+            var rec = new CollectionChangedRecorder();
+            if (list is WinXC.ListViewBase lvb) rec.Subscribe(lvb);
+            else if (list is WinXC.ItemsRepeater rep) rec.Subscribe(rep);
+
+            H.ClickButton("MoveFirst");
+            await Harness.Render();
+
+            H.Check($"KLR_{Name}_MoveFirstToEnd_OneMove",
+                rec.Total == 1 && rec.Count(NotifyCollectionChangedAction.Move) == 1,
+                $"events {rec.Total}, moves {rec.Count(NotifyCollectionChangedAction.Move)}, resets {rec.Count(NotifyCollectionChangedAction.Reset)}");
+            var state = list is not null ? Reconciler.GetListState(list) : null;
+            H.Check($"KLR_{Name}_MoveFirstToEnd_FinalOrder",
+                state is not null && state.LastKeys.SequenceEqual(moved));
+
+            // The realized rows are laid out in the new order, read from the TextBlocks themselves
+            // rather than by repeater index (microsoft/microsoft-ui-xaml#12659).
+            var tops = moved
+                .Select(row => H.FindControl<TextBlock>(t => t.Text == row))
+                .Select(t => t is null || list is null ? double.NaN : t.TransformToVisual(list).TransformPoint(default).Y)
+                .ToArray();
+            H.Check($"KLR_{Name}_MoveFirstToEnd_LaidOutInOrder",
+                tops.All(double.IsFinite) && Enumerable.Range(1, tops.Length - 1).All(i => tops[i] > tops[i - 1]),
+                string.Join(", ", tops));
+        }
+    }
+
+    internal sealed class ListView_MoveFirstToEnd_OneMove(Harness h) : MoveFirstRowToEndFixture(h)
+    {
+        protected override string Name => "ListView";
+        protected override Element List(string[] rows) =>
+            ListView<string>(rows, r => r, (r, _) => TextBlock(r).Height(20)).Height(700);
+        protected override Microsoft.UI.Xaml.FrameworkElement? FindHost() => H.FindControl<WinXC.ListView>(_ => true);
+    }
+
+    internal sealed class LazyVStack_MoveFirstToEnd_OneMove(Harness h) : MoveFirstRowToEndFixture(h)
+    {
+        protected override string Name => "LazyVStack";
+        protected override Element List(string[] rows) =>
+            LazyVStack<string>(rows, r => r, (r, _) => TextBlock(r).Height(20)).Height(400);
+        protected override Microsoft.UI.Xaml.FrameworkElement? FindHost() => H.FindControl<WinXC.ItemsRepeater>(_ => true);
+    }
+
     // The churn bailout rebuilds the rows through ReactorListState.Reset, which now raises one
     // Reset instead of a Clear plus one Add per row.
     internal class LazyVStack_ChurnBailout_OneReset(Harness h) : SelfTestFixtureBase(h)
