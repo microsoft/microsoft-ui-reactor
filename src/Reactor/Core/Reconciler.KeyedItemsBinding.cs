@@ -321,29 +321,15 @@ public sealed partial class Reconciler
         // Reported against the ItemsView, as its mount-time seed is (the inner repeater may not
         // exist at mount), so one bad list is one diagnostic entry.
         var ambient = AnimationAmbient.Current;
-        // Issue #1955 — the selection model keeps its indices across a Move; put the selection
-        // back on its rows.
-        var selection = KeyedListSelection.Capture(iv, state);
-        KeyedListDiff.DiffStats stats;
-        bool selectedRowLeft;
-        try
-        {
-            stats = KeyedListDiff.Apply(
-                state,
-                new KeyedSourceKeyAdapter(source),
-                static (item, _) => item,
-                _logger,
-                iv.GetType().Name,
-                ambient,
-                controlInstance: iv,
-                attribution: KeyedListAttributionFor(source as Element));
-            selectedRowLeft = selection.Restore(iv, reordered: stats.Moves > 0 || stats.Bailout);
-        }
-        finally
-        {
-            selection.End();
-        }
-        if (selectedRowLeft) KeyedListSelection.Dispatch(iv, itemsViewSource);
+        var stats = KeyedListDiff.Apply(
+            state,
+            new KeyedSourceKeyAdapter(source),
+            static (item, _) => item,
+            _logger,
+            iv.GetType().Name,
+            ambient,
+            controlInstance: iv,
+            attribution: KeyedListAttributionFor(source as Element));
 
         if (ambient is { HasEffect: true } && stats.MovedRows is { Count: > 0 } movedRows)
             ApplyMoveAnimationsRepeater(repeater, movedRows, ambient.Kind);
@@ -433,6 +419,8 @@ public sealed partial class Reconciler
             // Issue #1955 — a Move clears the ListViewBase selection; put it back on its rows. Only
             // for a templated list, whose SelectionChanged handler above can be held off.
             var owner = source as TemplatedListElementBase;
+            // The adapter stamps the new element after the update, so the tag is still the old one.
+            int previousIndex = (GetElementTag(lvb) as TemplatedListElementBase)?.GetSelectedIndex() ?? -1;
             var selection = owner is not null ? KeyedListSelection.Capture(lvb, existing) : default;
             KeyedListDiff.DiffStats stats;
             bool selectedRowLeft;
@@ -453,7 +441,7 @@ public sealed partial class Reconciler
             {
                 selection.End();
             }
-            if (owner is not null) selection.Report(lvb, owner, selectedRowLeft);
+            if (owner is not null) selection.Report(lvb, owner, previousIndex, selectedRowLeft);
 
             if (ambient is { HasEffect: true } && stats.MovedRows is { Count: > 0 } movedRows)
             {

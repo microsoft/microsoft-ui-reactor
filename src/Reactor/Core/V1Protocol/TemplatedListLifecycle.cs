@@ -231,7 +231,7 @@ internal static class TemplatedListLifecycle
         // containers. RefreshRealizedContainers still runs in every case
         // because the viewBuilder is a closure that may produce
         // different content even when the key set is unchanged.
-        ApplyKeyedDiffOrFallback(reconciler, lv, n);
+        ApplyKeyedDiffOrFallback(reconciler, lv, o, n);
         reconciler.RefreshRealizedContainers(lv, n, requestRerender);
 
         var selectedIndex = n.GetSelectedIndex();
@@ -256,7 +256,7 @@ internal static class TemplatedListLifecycle
         if (header is not null) gv.Header = header;
 
         Reconciler.SetElementTag(gv, n);
-        ApplyKeyedDiffOrFallback(reconciler, gv, n);
+        ApplyKeyedDiffOrFallback(reconciler, gv, o, n);
         reconciler.RefreshRealizedContainers(gv, n, requestRerender);
 
         var selectedIndex = n.GetSelectedIndex();
@@ -279,7 +279,7 @@ internal static class TemplatedListLifecycle
     /// state and re-bind ItemsSource. The result is correctness either
     /// way; bailout only degrades the animation.
     /// </summary>
-    private static void ApplyKeyedDiffOrFallback(Reconciler reconciler, WinUI.ListViewBase lvb, TemplatedListElementBase n)
+    private static void ApplyKeyedDiffOrFallback(Reconciler reconciler, WinUI.ListViewBase lvb, TemplatedListElementBase o, TemplatedListElementBase n)
     {
         var state = Reconciler.GetListState(lvb);
         if (state is null || !ReferenceEquals(lvb.ItemsSource, state.Source))
@@ -323,7 +323,7 @@ internal static class TemplatedListLifecycle
         }
         // Before the controlled SelectedIndex write in Update*, which still wins: an app that
         // keeps an index gets the row now at it, one that follows this callback gets its row.
-        selection.Report(lvb, n, selectedRowLeft);
+        selection.Report(lvb, n, o.GetSelectedIndex(), selectedRowLeft);
 
         // Drive per-container offset animations for survivors that moved.
         // Insert / Remove animations attach through the realize/recycle

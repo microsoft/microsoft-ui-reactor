@@ -911,14 +911,13 @@ Conventions for contributors:
 
 ### Fixed
 
-- **A keyed `ListView`, `GridView` or `ItemsView` keeps its selection when the list is reordered
-  or filtered (#1955, spec 042 §4).** WinUI's `ListView` and `GridView` clear their whole selection
-  on any `CollectionChanged` `Move`, even when the moved row isn't selected, and an `ItemsView`
-  keeps the selected indices, so its selection ended up on other rows. Reactor now reads the
-  selected rows by key before the keyed diff and selects them again after it. The item-list
-  `SelectionChanged` callbacks stay quiet while the same rows are selected; `SelectedIndexChanged`
-  reports the selected row's new index, and a selected row that leaves the list is reported once,
-  after the diff. A controlled `SelectedIndex` still wins, so pass the new index back.
+- **A keyed `ListView<T>` or `GridView<T>` keeps its selection when the list is reordered or
+  filtered (#1955, spec 042 §4).** WinUI clears the whole selection on any `CollectionChanged`
+  `Move`, even when the moved row isn't selected. Reactor now reads the selected rows by key before
+  the keyed diff and selects them again after it. The item-list `SelectionChanged` callback stays
+  quiet while the same rows are selected; `SelectedIndexChanged` reports the selected row's new
+  index, and a selected row that leaves the list is reported once, after the diff. A controlled
+  `SelectedIndex` still wins, so pass the new index back. `ItemsView` is unchanged.
 
 - `--devtools run <Name>` in a `ReactorApp.Run<T>()` app now mounts `<Name>`.
   The preview host used `Run<T>`'s own root factory whenever there was one, so it mounted `T` while

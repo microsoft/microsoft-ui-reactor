@@ -4,16 +4,19 @@ using Microsoft.UI.Xaml.Data;
 namespace Microsoft.UI.Reactor.Core.Internal;
 
 /// <summary>
-/// Keeps a keyed <c>ListView</c> / <c>GridView</c> / <c>ItemsView</c> selection on its rows across
-/// a keyed diff (issue #1955).
+/// Keeps a keyed <c>ListView</c> / <c>GridView</c> selection on its rows across a keyed diff
+/// (issue #1955).
 /// </summary>
 /// <remarks>
 /// <para>A <see cref="ListViewBase"/> clears its whole selection on any <c>CollectionChanged</c>
 /// <c>Move</c>, even when the moved row isn't selected (it treats the move like a <c>Reset</c>), and
 /// on a <c>Reset</c>. A <c>Remove</c> plus an <c>Insert</c> would keep the other rows selected, but
-/// the moved row would still lose its selection. An <c>ItemsView</c>'s selection model has no
-/// <c>Move</c> case, so it keeps the old indices and ends up on other rows. So the diff keeps its
-/// moves, and the selected rows are read by key before it runs and selected again afterwards.</para>
+/// the moved row would still lose its selection. So the diff keeps its moves, and the selected
+/// rows are read by key before it runs and selected again afterwards.</para>
+/// <para>Not for <c>ItemsView</c>. Its selection model keeps the old indices across a
+/// <c>Move</c>, but so does its repeater, and it marks containers selected by those indices.
+/// Selecting the row's new index would highlight another row, and writing
+/// <c>ItemContainer.IsSelected</c> goes back to the model through the same stale index.</para>
 /// <para>While the diff and the restore run, <see cref="ReactorListState.KeepingSelection"/> keeps
 /// WinUI's deselect and the reselect out of the owner's selection callbacks. Afterwards the caller
 /// reports what really changed: every callback when a selected row left the list, otherwise the
@@ -53,25 +56,6 @@ internal struct KeyedListSelection
             selection._keys = keys.ToArray();
         }
         selection._index = index;
-        selection.Begin(state);
-        return selection;
-    }
-
-    /// <summary>
-    /// Reads the keys of an <c>ItemsView</c>'s selected rows and, when a row is selected, sets
-    /// <paramref name="state"/>'s <see cref="ReactorListState.KeepingSelection"/>;
-    /// <see cref="End"/> clears it.
-    /// </summary>
-    internal static KeyedListSelection Capture(ItemsView iv, ReactorListState state)
-    {
-        var selection = default(KeyedListSelection);
-        if (iv.SelectedItem is null) return selection;
-        var items = iv.SelectedItems;
-        var keys = new List<string>(items.Count);
-        foreach (var item in items)
-            if (item is ReactorRow row) keys.Add(row.Key);
-        if (keys.Count == 0) return selection;
-        selection._keys = keys.ToArray();
         selection.Begin(state);
         return selection;
     }
@@ -126,34 +110,34 @@ internal struct KeyedListSelection
     }
 
     /// <summary>
-    /// Puts an <c>ItemsView</c>'s selection back on the captured rows still in the list when
-    /// <paramref name="reordered"/>. Its selection model keeps indices across a <c>Move</c>, so it
-    /// would select whatever row now sits at the old index. Returns <see langword="true"/> when a
-    /// captured row is no longer in the list.
-    /// </summary>
-    internal readonly bool Restore(ItemsView iv, bool reordered)
-    {
-        if (!Captured) return false;
-        var byKey = _state!.ByKey;
-        bool left = false;
-        if (reordered) iv.DeselectAll();
-        foreach (var k in _keys!)
-        {
-            if (!byKey.TryGetValue(k, out var row)) left = true;
-            else if (reordered) iv.Select(row.Index);
-        }
-        return left;
-    }
-
-    /// <summary>
     /// Reports the selection to <paramref name="owner"/> after the diff. Every callback runs when
     /// <paramref name="rowLeft"/>; otherwise only the index callback, and only when the selected
     /// row's index changed (the selected rows themselves are the same).
     /// </summary>
-    internal readonly void Report(ListViewBase lvb, TemplatedListElementBase owner, bool rowLeft)
+    /// <remarks>
+    /// The index callback is skipped when this update also picks another row through a controlled
+    /// <c>SelectedIndex</c>: it would overwrite that choice in the app's state. An index that only
+    /// caught up with the control's index before the diff (a click handler that stores the index
+    /// and moves the row) is not another choice, so the row's new index is still reported.
+    /// </remarks>
+    /// <param name="lvb">The control, after the diff and the restore.</param>
+    /// <param name="owner">The new element.</param>
+    /// <param name="previousIndex">The previous element's controlled index.</param>
+    /// <param name="rowLeft">What <c>Restore</c> returned.</param>
+    internal readonly void Report(ListViewBase lvb, TemplatedListElementBase owner, int previousIndex, bool rowLeft)
     {
-        if (rowLeft) Dispatch(lvb, owner);
-        else if (Captured && lvb.SelectedIndex is var index && index != _index) owner.InvokeSelectionChanged(index);
+        if (!Captured) return;
+        int controlled = owner.GetSelectedIndex();
+        bool appChose = controlled != previousIndex && controlled != _index;
+        if (rowLeft)
+        {
+            if (!appChose) owner.InvokeSelectionChanged(lvb.SelectedIndex);
+            DispatchItems(lvb, owner);
+        }
+        else if (!appChose && lvb.SelectedIndex is var index && index != _index)
+        {
+            owner.InvokeSelectionChanged(index);
+        }
     }
 
     /// <summary>
@@ -163,6 +147,11 @@ internal struct KeyedListSelection
     internal static void Dispatch(ListViewBase lvb, TemplatedListElementBase owner)
     {
         owner.InvokeSelectionChanged(lvb.SelectedIndex);
+        DispatchItems(lvb, owner);
+    }
+
+    private static void DispatchItems(ListViewBase lvb, TemplatedListElementBase owner)
+    {
         if (!owner.HasMultiSelectionCallback) return;
         var items = lvb.SelectedItems;
         var snapshot = new List<int>(items.Count);
@@ -173,23 +162,5 @@ internal struct KeyedListSelection
             else if (item is int i) snapshot.Add(i);
         }
         owner.InvokeMultiSelectionChanged(snapshot);
-    }
-
-    /// <summary>
-    /// Raises <paramref name="owner"/>'s selection callback with the <c>ItemsView</c>'s current
-    /// selection.
-    /// </summary>
-    internal static void Dispatch(ItemsView iv, ItemsViewElementBase owner)
-    {
-        var items = iv.SelectedItems;
-        if (items is null || items.Count == 0)
-        {
-            owner.InvokeSelectionChanged(global::System.Array.Empty<int>());
-            return;
-        }
-        var indices = new List<int>(items.Count);
-        foreach (var item in items)
-            if (item is ReactorRow row) indices.Add(row.Index);
-        owner.InvokeSelectionChanged(indices);
     }
 }

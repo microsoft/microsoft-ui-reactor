@@ -94,13 +94,16 @@ A reorder that moves most of the rows of a `LazyVStack`, `LazyHStack` or
 instead.
 `ListView`, `GridView` and `ItemsView` keep per-row moves, so their
 scroll position survives, and so does a reorder inside `Animate(...)`.
-Their selection stays on the same rows: Reactor reads the selected rows by
-key before a reorder or filter and selects them again after it. The
-item-list `SelectionChanged` callbacks aren't raised, since the same rows
-are selected, while `SelectedIndexChanged` reports the selected row's new
-index. A controlled `SelectedIndex` is still an index: pass the new index
-back (from that callback, or by looking up the selected key) or the
-selection moves to whatever row now sits at the old one.
+A `ListView` or `GridView` selection stays on the same rows: Reactor reads
+the selected rows by key before a reorder or filter and selects them again
+after it. The item-list `SelectionChanged` callback isn't raised, since the
+same rows are selected, while `SelectedIndexChanged` reports the selected
+row's new index. A controlled `SelectedIndex` is still an index: pass the
+new index back (from that callback, or by looking up the selected key) or
+the selection moves to whatever row now sits at the old one.
+An `ItemsView` tracks its selection by position in WinUI, so after a
+reorder its `SelectedItems` can name a different row than the one
+highlighted.
 You get this for free as long as `keySelector` returns a value that is:
 
 - **Stable** across re-renders for the lifetime of the item — using a

@@ -25,10 +25,20 @@ internal static class ItemsViewDescriptor
         SelectionChangedTrampoline = (s, _) =>
         {
             var c = (WinUI.ItemsView)s!;
-            // Issue #1955 — the keyed diff reports its own selection change afterwards.
-            if (!Reconciler.TryGetReactorState(c, out var state) || state.ListState is { KeepingSelection: true }) return;
-            if (state.Element is not ItemsViewElementBase current) return;
-            KeyedListSelection.Dispatch(c, current);
+            if (Reconciler.GetElementTag(c) is not ItemsViewElementBase current) return;
+            var selected = c.SelectedItems;
+            if (selected is null || selected.Count == 0)
+            {
+                current.InvokeSelectionChanged(global::System.Array.Empty<int>());
+                return;
+            }
+
+            var indices = new global::System.Collections.Generic.List<int>(selected.Count);
+            for (int i = 0; i < selected.Count; i++)
+            {
+                if (selected[i] is ReactorRow row) indices.Add(row.Index);
+            }
+            current.InvokeSelectionChanged(indices);
         };
 
     public static readonly ControlDescriptor<ItemsViewElementBase, WinUI.ItemsView> Descriptor =

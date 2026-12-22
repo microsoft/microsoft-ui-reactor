@@ -911,9 +911,8 @@ internal static class KeyedListReconciliationFixtures
     }
 
     // Issue #1955 — a ListView / GridView clears its whole selection on any CollectionChanged
-    // Move, and an ItemsView's selection model keeps the old indices, so the keyed path puts the
-    // selection back on its rows. The rows don't change, so the item-list callbacks stay quiet; a
-    // ListView / GridView reports the selected row's new index through SelectedIndexChanged.
+    // Move, so the keyed path puts the selection back on its rows, and reports the selected row's
+    // new index through SelectedIndexChanged.
     internal abstract class ReorderKeepsSelectionFixture(Harness h) : SelfTestFixtureBase(h)
     {
         protected abstract string Name { get; }
@@ -972,12 +971,14 @@ internal static class KeyedListReconciliationFixtures
                 H.Check($"KLR_{Name}_KeepsSelection_{phases[p].Name}",
                     Key(list) == "Row 3" && Index(list) == phases[p].Index,
                     $"{Key(list) ?? "null"} at {Index(list)}, events {string.Join(" ", rec.Events.Select(e => e.Action))}");
+                // Every phase: the last one's Reset rebuilds the containers and would repair a
+                // highlight the moves left on the wrong row.
+                var highlighted = string.Join(", ", Highlighted(list));
+                H.Check($"KLR_{Name}_KeepsSelection_{phases[p].Name}_Highlighted", highlighted == "Row 3", highlighted);
             }
             H.Check($"KLR_{Name}_KeepsSelection_FilterWasReset", rec.Count(NotifyCollectionChangedAction.Reset) == 1);
             H.Check($"KLR_{Name}_KeepsSelection_Callbacks",
                 string.Join(", ", callbacks) == ExpectedCallbacks, string.Join(", ", callbacks));
-            var highlighted = string.Join(", ", Highlighted(list));
-            H.Check($"KLR_{Name}_KeepsSelection_Highlighted", highlighted == "Row 3", highlighted);
         }
 
         // The rows whose realized container shows as selected, read from the containers' own text.
@@ -990,7 +991,6 @@ internal static class KeyedListReconciliationFixtures
                 bool selected = child switch
                 {
                     Microsoft.UI.Xaml.Controls.Primitives.SelectorItem item => item.IsSelected,
-                    ItemContainer container => container.IsSelected,
                     _ => false,
                 };
                 if (selected)
@@ -1016,7 +1016,6 @@ internal static class KeyedListReconciliationFixtures
         private static int Index(Microsoft.UI.Xaml.FrameworkElement list) => list switch
         {
             WinXC.ListViewBase lvb => lvb.SelectedIndex,
-            WinXC.ItemsView iv => Enumerable.Range(0, 12).FirstOrDefault(iv.IsSelected, -1),
             _ => -2,
         };
     }
@@ -1043,22 +1042,6 @@ internal static class KeyedListReconciliationFixtures
         protected override object? SelectedItem(Microsoft.UI.Xaml.FrameworkElement host) => ((WinXC.GridView)host).SelectedItem;
         protected override object? ItemsSource(Microsoft.UI.Xaml.FrameworkElement host) => ((WinXC.GridView)host).ItemsSource;
         protected override string ExpectedCallbacks => "2, 1, 0, 1";
-    }
-
-    internal sealed class ItemsView_Reorder_KeepsSelection(Harness h) : ReorderKeepsSelectionFixture(h)
-    {
-        protected override string Name => "ItemsView";
-        // Reports the selected item count: ItemsView's callback is the selected items.
-        protected override Element List(string[] rows, Action<int> onSelectionChanged) =>
-            ItemsView(rows, r => r, (r, _) => ItemContainer(TextBlock(r).Height(20)))
-                .SelectionChanged(items => onSelectionChanged(items.Count)).Height(700);
-        protected override Microsoft.UI.Xaml.FrameworkElement? FindHost() => H.FindControl<WinXC.ItemsView>(_ => true);
-        protected override void Select(Microsoft.UI.Xaml.FrameworkElement host, int index) => ((WinXC.ItemsView)host).Select(index);
-        // SelectedItems, not SelectedItem: SelectedItem is cached and kept reporting the old row
-        // while the selection model had moved to another one.
-        protected override object? SelectedItem(Microsoft.UI.Xaml.FrameworkElement host) => ((WinXC.ItemsView)host).SelectedItems.FirstOrDefault();
-        protected override object? ItemsSource(Microsoft.UI.Xaml.FrameworkElement host) => ((WinXC.ItemsView)host).ItemsSource;
-        protected override string ExpectedCallbacks => "";
     }
 
     // Issue #1955 — a controlled SelectedIndex is an index and still wins. An app that follows
@@ -1117,6 +1100,80 @@ internal static class KeyedListReconciliationFixtures
         protected override string Name => "ListView_ControlledFixed";
         protected override bool Follow => false;
         protected override string ExpectedRow => "Row 4";
+    }
+
+    // Issue #1955 — the selected row's new index is not reported over a row the app picks in the
+    // same update, but it is when the app's index only caught up with the user's selection (a click
+    // handler that stores the index and moves the row).
+    internal abstract class ControlledSelectAndReorderFixture(Harness h) : SelfTestFixtureBase(h)
+    {
+        protected abstract string Name { get; }
+        protected abstract Element List(string[] rows, int selected, Action<int> onSelectedIndex);
+        protected abstract WinXC.ListViewBase? FindHost();
+
+        public override async Task RunAsync()
+        {
+            var forward = Enumerable.Range(0, 12).Select(i => $"Row {i}").ToArray();
+            int appIndex = -1;
+            bool bumpOnSelect = false;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (rows, setRows) = ctx.UseState(forward);
+                var (selected, setSelected) = ctx.UseState(3);
+                appIndex = selected;
+                return VStack(
+                    Button("MoveAndPickFirst", () =>
+                    {
+                        setRows(rows.Skip(1).Append(rows[0]).ToArray());
+                        setSelected(0);
+                    }),
+                    List(rows, selected, i =>
+                    {
+                        setSelected(i);
+                        if (!bumpOnSelect) return;
+                        bumpOnSelect = false;
+                        setRows(rows.Where((_, at) => at == i).Concat(rows.Where((_, at) => at != i)).ToArray());
+                    }));
+            });
+            await Harness.Render();
+
+            var list = FindHost();
+            if (list is null) { H.Check($"KLR_{Name}_SelectAndReorder_Mounted", false); return; }
+            string State() => $"{(list.SelectedItem as ReactorRow)?.Key ?? "null"} at {list.SelectedIndex}, app {appIndex}";
+            H.Check($"KLR_{Name}_SelectAndReorder_SelectedBefore", State() == "Row 3 at 3, app 3", State());
+
+            // Row 0 moves to the end while the app picks index 0, now Row 1.
+            H.ClickButton("MoveAndPickFirst");
+            await Harness.Render();
+            await Harness.Render();
+            H.Check($"KLR_{Name}_SelectAndReorder_AppChoiceWins", State() == "Row 1 at 0, app 0", State());
+
+            // The user selects Row 6 (index 5) and the handler moves it to the front.
+            bumpOnSelect = true;
+            list.SelectedIndex = 5;
+            await Harness.Render();
+            await Harness.Render();
+            H.Check($"KLR_{Name}_SelectAndReorder_BumpedRowStaysSelected", State() == "Row 6 at 0, app 0", State());
+        }
+    }
+
+    internal sealed class ListView_ControlledSelectAndReorder(Harness h) : ControlledSelectAndReorderFixture(h)
+    {
+        protected override string Name => "ListView";
+        protected override Element List(string[] rows, int selected, Action<int> onSelectedIndex) =>
+            (ListView<string>(rows, r => r, (r, _) => TextBlock(r).Height(20)) with { SelectedIndex = selected })
+                .SelectedIndexChanged(onSelectedIndex).Height(700);
+        protected override WinXC.ListViewBase? FindHost() => H.FindControl<WinXC.ListView>(_ => true);
+    }
+
+    internal sealed class GridView_ControlledSelectAndReorder(Harness h) : ControlledSelectAndReorderFixture(h)
+    {
+        protected override string Name => "GridView";
+        protected override Element List(string[] rows, int selected, Action<int> onSelectedIndex) =>
+            (GridView<string>(rows, r => r, (r, _) => TextBlock(r).Width(80).Height(20)) with { SelectedIndex = selected })
+                .SelectedIndexChanged(onSelectedIndex).Height(700);
+        protected override WinXC.ListViewBase? FindHost() => H.FindControl<WinXC.GridView>(_ => true);
     }
 
     // Issue #1955 — every selected row of a multi-select ListView stays selected across a
@@ -1219,18 +1276,6 @@ internal static class KeyedListReconciliationFixtures
         protected override void Select(Microsoft.UI.Xaml.FrameworkElement host, int index) => ((WinXC.ListView)host).SelectedIndex = index;
         protected override int SelectedCount(Microsoft.UI.Xaml.FrameworkElement host) => ((WinXC.ListView)host).SelectedItems.Count;
         protected override string ExpectedReport => "-1";
-    }
-
-    internal sealed class ItemsView_RemoveSelected_ReportsOnce(Harness h) : RemoveSelectedFixture(h)
-    {
-        protected override string Name => "ItemsView";
-        protected override Element List(string[] rows, Action<string> onSelectionChanged) =>
-            ItemsView(rows, r => r, (r, _) => ItemContainer(TextBlock(r).Height(20)))
-                .SelectionChanged(items => onSelectionChanged(string.Join("|", items))).Height(700);
-        protected override Microsoft.UI.Xaml.FrameworkElement? FindHost() => H.FindControl<WinXC.ItemsView>(_ => true);
-        protected override void Select(Microsoft.UI.Xaml.FrameworkElement host, int index) => ((WinXC.ItemsView)host).Select(index);
-        protected override int SelectedCount(Microsoft.UI.Xaml.FrameworkElement host) => ((WinXC.ItemsView)host).SelectedItems.Count;
-        protected override string ExpectedReport => "";
     }
 
     // The churn bailout rebuilds the rows through ReactorListState.Reset, which now raises one
