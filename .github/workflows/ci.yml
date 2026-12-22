@@ -788,29 +788,32 @@ jobs:
       # ourselves. Matches `> Package … High` / `Critical` rows; Moderate/Low
       # surface as warnings only.
       #
-      # Advisories owned by projects under `samples/` or `tests/` do NOT gate
-      # the build (issue #607): those are demonstration / test code, not shipped
-      # artifacts, so a transitive advisory pulled in by a sample or test must
-      # not red-X unrelated PRs. We still scan the whole solution in one pass,
-      # then drop findings whose owning project is a sample/test. The excluded
-      # set is derived from Reactor.slnx so it stays correct as projects move.
+      # Advisories owned by projects under `samples/`, `tests/` or `tools/` do
+      # NOT gate the build (issue #607): samples and tests are demonstration /
+      # test code, and `tools/` is repo build tooling (doc pipeline, mstat
+      # verifier, …) that never ships. Shipped artifacts are built from `src/`.
+      # A transitive advisory pulled in by an exempt project
+      # must not red-X unrelated PRs. We still scan the whole solution in one
+      # pass, then drop findings whose owning project is exempt, printing them
+      # so they stay visible. The exempt set is derived from Reactor.slnx so
+      # it stays correct as projects move.
       - name: Check for vulnerable packages
         shell: pwsh
         run: |
-          # Project names (the .csproj file stems) under samples/ or tests/.
-          # `dotnet list package` headers each block with this name, so we use
-          # it to attribute findings back to their owning project.
+          # Project names (the .csproj file stems) under samples/, tests/ or
+          # tools/. `dotnet list package` headers each block with this name,
+          # so we use it to attribute findings back to their owning project.
           [xml]$sln = Get-Content -Raw Reactor.slnx
           $excluded = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
           foreach ($p in $sln.SelectNodes('//Project')) {
             $path = $p.GetAttribute('Path')
             if ([string]::IsNullOrWhiteSpace($path)) { continue }
             $norm = $path -replace '\\', '/'
-            if ($norm -match '^(samples|tests)/') {
+            if ($norm -match '^(samples|tests|tools)/') {
               [void]$excluded.Add([System.IO.Path]::GetFileNameWithoutExtension($norm))
             }
           }
-          Write-Host "Excluding $($excluded.Count) sample/test project(s) from the vulnerability gate."
+          Write-Host "Excluding $($excluded.Count) sample/test/tool project(s) from the vulnerability gate."
 
           $output = (dotnet list Reactor.slnx package --vulnerable --include-transitive 2>&1 | Out-String)
           $listExit = $LASTEXITCODE
@@ -824,32 +827,42 @@ jobs:
           }
 
           # Walk the output line by line, tracking the project that owns each
-          # block (`The given project `Name` has …`). Only High/Critical rows
-          # belonging to a non-excluded (shipped) project gate the build.
+          # block. A project with findings is headed
+          #   Project `Name` has the following vulnerable packages
+          # and a clean one is a single line
+          #   The given project `Name` has no vulnerable packages …
+          # Only High/Critical rows belonging to a non-excluded (shipped)
+          # project gate the build. Any other unindented, non-blank line ends
+          # the current block, so a row under an unrecognized header is
+          # attributed to no project and fails closed instead of inheriting
+          # the previous (possibly exempt) project.
           $bad = [System.Collections.Generic.List[string]]::new()
-          $skipped = [System.Collections.Generic.HashSet[string]]::new()
+          $ignored = [System.Collections.Generic.List[string]]::new()
           $current = $null
           $currentExcluded = $false
           foreach ($line in ($output -split "`r?`n")) {
-            if ($line -match '^The given project `([^`]+)` has') {
+            if ($line -match '^(?:The given project|Project) `([^`]+)` has') {
               $current = $Matches[1]
               $currentExcluded = $excluded.Contains($current)
               continue
             }
+            if ($line -match '^\S') {
+              $current = $null
+              $currentExcluded = $false
+              continue
+            }
             if ($line -match '^\s*>\s+\S+' -and $line -match '\b(High|Critical)\b') {
-              # Only count a project as "skipped" when it actually owns a
-              # High/Critical row, so the log below never claims advisories
-              # that don't exist (e.g. an excluded project with only Moderate).
+              $entry = "[{0}] {1}" -f ($(if ($current) { $current } else { '<unknown project>' })), $line.Trim()
               if ($currentExcluded) {
-                [void]$skipped.Add($current)
+                $ignored.Add($entry)
                 continue
               }
-              [void]$bad.Add(("[{0}] {1}" -f $current, $line.Trim()))
+              $bad.Add($entry)
             }
           }
 
-          if ($skipped.Count -gt 0) {
-            Write-Host "Ignored High/Critical advisories in non-shipped sample/test project(s): $($skipped -join ', ')"
+          if ($ignored.Count -gt 0) {
+            Write-Host "Ignored High/Critical advisories in non-shipped sample/test/tool project(s):`n$($ignored -join "`n")"
           }
           if ($bad.Count -gt 0) {
             Write-Error "High or Critical vulnerable package(s) detected in shipped projects:`n$($bad -join "`n")"
