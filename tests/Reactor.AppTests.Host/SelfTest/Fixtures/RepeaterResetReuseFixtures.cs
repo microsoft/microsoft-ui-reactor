@@ -228,7 +228,7 @@ internal static class RepeaterResetReuseFixtures
             var changed = Keys(5, from: 290).Concat(Keys(100)).Concat(Reversed(Keys(190, from: 100))).Concat(Keys(5, from: 295)).ToList();
             if (!await f.MountAsync([initial, changed])) return;
             for (int i = 1; i <= 4; i++)
-                await f.ScrollToAsync(i * 1200, $"Scrolled{i}");
+                await f.ScrollToAsync(i * 1200d, $"Scrolled{i}");
             await f.ScrollToAsync(0, "ScrolledBack");
             await CheckSurvivorsAsync(H, f, changed, minSurvivors: 3);
         }
@@ -320,10 +320,12 @@ internal static class RepeaterResetReuseFixtures
     // rows the same Reset clears next. Focus has to end up on the element that had it when its
     // row stays on screen, and on an on-screen row of the list when it doesn't.
     private static async Task RunFocusedAsync(Harness h, string name, List<int> initial, List<int> changed,
-        string focusLabel, string? expectFocusOn, bool editButton = false, bool whileInactive = false, Func<int, string>? keyOf = null)
+        string focusLabel, string? expectFocusOn, bool editButton = false, bool whileInactive = false, Func<int, string>? keyOf = null,
+        List<int>? changedAgain = null)
     {
         var f = new Fixture(h, name, editButton: editButton, keyOf: keyOf);
-        if (!await f.MountAsync([initial, changed])) return;
+        if (!await f.MountAsync(changedAgain is null ? [initial, changed] : [initial, changed, changedAgain])) return;
+        var final = changedAgain ?? changed;
 
         var target = h.FindControl<Button>(b => b.Content as string == focusLabel);
         h.Check(f.Name("FocusTaken"), target?.Focus(FocusState.Programmatic) == true);
@@ -348,6 +350,8 @@ internal static class RepeaterResetReuseFixtures
         }
 
         await f.NextAsync();
+        if (changedAgain is not null)
+            await f.NextAsync();
 
         if (otherWindow is not null)
         {
@@ -361,10 +365,10 @@ internal static class RepeaterResetReuseFixtures
             && (expectFocusOn is null || label == expectFocusOn)
             && f.IsInList(focused) && f.InViewport(focused), maxPasses: 40, perPassMs: 25),
             $"focused '{(FocusManager.GetFocusedElement(root) as Button)?.Content}'");
-        f.CheckPainted("RowsMatchKeys", changed, 0);
+        f.CheckPainted("RowsMatchKeys", final, 0);
         await f.CheckParkedAsync("LeftoversParked");
         await f.BumpAsync();
-        f.CheckPainted("RowsMatchKeysAfterBump", changed, 1);
+        f.CheckPainted("RowsMatchKeysAfterBump", final, 1);
     }
 
     internal class FocusedRowAcrossReorderReset_FocusFollows(Harness h) : SelfTestFixtureBase(h)
@@ -410,6 +414,41 @@ internal static class RepeaterResetReuseFixtures
     {
         public override Task RunAsync() => RunFocusedAsync(H, "FocusedInactive", Keys(40), ReverseFirst16(Keys(40)), "r8 g0", "r8 g0", whileInactive: true);
     }
+
+            // A second Reset before the window is activated again keeps the pending restore.
+            internal class FocusedRowReorderedTwiceWhileWindowInactive_WaitsForActivation(Harness h) : SelfTestFixtureBase(h)
+            {
+                public override Task RunAsync() => RunFocusedAsync(H, "FocusedInactiveTwice", Keys(40), ReverseFirst16(Keys(40)), "r8 g0", "r8 g0",
+                    whileInactive: true, changedAgain: Keys(40));
+            }
+
+            // Resets to new items alternating with ordinary recycles (scrolling): the containers a Reset
+            // mounts must leave the ordinary recycles room, or trimming retires one each time and the next
+            // Reset mounts a replacement, so the repeater's children (which can never be removed) grow.
+            internal class ResetsAlternatingWithScrolling_ChildrenBounded(Harness h) : SelfTestFixtureBase(h)
+            {
+                public override async Task RunAsync()
+                {
+                    var f = new Fixture(H, "ResetsAndScrolling");
+                    var phases = Enumerable.Range(0, 12).Select(i => (IReadOnlyList<int>)Keys(200, from: i * 1000)).ToList();
+                    if (!await f.MountAsync(phases)) return;
+
+                    async Task StepAsync(int i)
+                    {
+                        await f.NextAsync();
+                        await f.ScrollToAsync(400, $"ScrolledDown{i}");
+                        await f.ScrollToAsync(0, $"ScrolledUp{i}");
+                    }
+                    for (int i = 0; i < 4; i++)
+                        await StepAsync(i);
+                    int children = VisualTreeHelper.GetChildrenCount(f.Repeater);
+                    for (int i = 4; i < 11; i++)
+                        await StepAsync(i);
+                    int childrenAfter = VisualTreeHelper.GetChildrenCount(f.Repeater);
+                    H.Check(f.Name("ChildrenBounded"), childrenAfter <= children, $"{children} -> {childrenAfter} repeater children");
+                    f.CheckPainted("RowsMatchKeys", phases[11], 0);
+                }
+            }
 
     // A Reset while the list is collapsed realizes nothing until it's shown; the containers it
     // recycled are parked once it is, and no stale row is painted.

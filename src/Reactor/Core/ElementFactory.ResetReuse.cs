@@ -19,8 +19,9 @@ namespace Microsoft.UI.Reactor.Core;
 //
 // So the containers a Reset recycles go into the pool unparked, and until the layout after the
 // Reset has run GetElement takes only exact matches from the pool, mounting a new container
-// instead of adopting while the list's live containers stay within one realized window plus
-// the pool's base capacity (past it, containers parked before the Reset are adopted first).
+// instead of adopting while the list's live containers stay within the pool's base capacity,
+// which leaves a realized window of headroom for ordinary recycles (past it, containers parked
+// before the Reset are adopted first).
 // FlushAfterReset then parks what that layout didn't realize again and trims with one realized
 // window of slack: the repeater realizes its cache region in later passes by adopting from the
 // pool, and a trimmed container stays a repeater child for good.
@@ -58,24 +59,16 @@ public sealed partial class ElementFactory<T>
     private int PoolBaseCapacity => global::System.Math.Max(32, _maxRealized * 2);
 
     // Test seam: unparked containers waiting for FlushAfterReset.
-    internal int DebugUnparkedPoolCount
-    {
-        get
-        {
-            var count = 0;
-            foreach (var entry in _recyclePool)
-                if (entry.Unparked) count++;
-            return count;
-        }
-    }
+    internal int DebugUnparkedPoolCount => _recyclePool.Count(static entry => entry.Unparked);
 
     // Called from RecycleElement for each container a Reset clears.
     private void PoolAfterReset(UIElement control, ItemsRepeater repeater, string? key)
     {
         // WinUI moves focus off a cleared element only after this call returns, so focus is
-        // still where it was before the Reset when its first recycle probes it.
+        // still where it was before the Reset when its first recycle probes it. A restore still
+        // waiting for the window's activation is kept: by now focus sits wherever WinUI moved it.
         var resetCount = _listState!.Source.ResetCount;
-        if (_focusProbedReset != resetCount)
+        if (_focusProbedReset != resetCount && _resetFocus is not { Key: not null })
         {
             _focusProbedReset = resetCount;
             _resetFocusedChild = null;
@@ -207,12 +200,10 @@ public sealed partial class ElementFactory<T>
         {
             // The element that had focus, when its row's container came back with it.
             if (focus.Element is { } weak && weak.TryGetTarget(out var element)
-                && IsDescendantOf(element, row) && IsFullyInViewport(element, viewport))
-            {
-                if (ReferenceEquals(FocusManager.GetFocusedElement(repeater.XamlRoot), element)
-                    || FocusWithoutScrolling(element, focus.State))
-                    return;
-            }
+                && IsDescendantOf(element, row) && IsFullyInViewport(element, viewport)
+                && (ReferenceEquals(FocusManager.GetFocusedElement(repeater.XamlRoot), element)
+                    || FocusWithoutScrolling(element, focus.State)))
+                return;
             if (ReferenceEquals(focused, row))
                 return;
         }

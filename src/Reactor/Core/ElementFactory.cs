@@ -806,20 +806,25 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
         // While the rows a Reset recycled are realized again, only take exact matches: adopting
         // another row's container would consume a container whose own row may be realized next,
         // or come back with the following reorder. Mount fresh instead while the list's live
-        // containers (realized plus pooled) stay within one realized window plus the pool's base
-        // capacity, so trimming never has to retire one (a retired container stays a repeater
-        // child for good); past that, adopt, and adopt containers parked before the Reset first,
-        // since the ones it recycled may belong to rows that are still in view.
+        // containers (realized plus pooled) stay within the pool's base capacity: that leaves a
+        // realized window of headroom for ordinary recycles, so TrimPool never has to retire one
+        // (a retired container stays a repeater child for good). Past that, adopt, and adopt
+        // containers parked before the Reset first, since the ones it recycled may belong to rows
+        // that are still in view.
         _realizedSinceReset++;
         var afterReset = AfterResetPending;
         var passes = !afterReset ? 2
-            : _keyByControl.Count + _recyclePool.Count < _maxRealized + PoolBaseCapacity ? 1 : 3;
+            : _keyByControl.Count + _recyclePool.Count < PoolBaseCapacity ? 1 : 3;
+        // A Reset walks focus onto one of the containers it recycles (ElementFactory.ResetReuse.cs);
+        // adopting that one for another row would unmount the focused element.
+        UIElement? focusHolder = passes == 3 && _afterResetRepeater is { } resetRepeater ? FindFocusedChild(resetRepeater) : null;
         for (var pass = 0; pass < passes; pass++)
         {
             for (var i = _recyclePool.Count - 1; i >= 0; i--)
             {
                 var entry = _recyclePool[i];
                 if (pass == 1 && afterReset && entry.Unparked) continue;
+                if (pass == 2 && ReferenceEquals(entry.Control, focusHolder)) continue;
                 if (!_lastElementByControl.TryGetValue(entry.Control, out var candidateElement))
                 {
                     // Untracked pool entry (its tracking was dropped elsewhere) can
