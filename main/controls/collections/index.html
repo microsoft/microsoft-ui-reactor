@@ -162,11 +162,13 @@ and update only what changed — no full-list rebuild.</p>
 walks the old and new key sequences and emits the minimum set of
 <code>Insert</code> / <code>Move</code> / <code>RemoveAt</code> operations to the underlying WinUI
 <code>ListView</code> / <code>GridView</code> / <code>ItemsRepeater</code>. A single insert at the front of
-a 100-item list animates one row instead of re-realizing 100 containers.
+a 100-item list animates one row instead of re-realizing 100 containers,
+and moving one row to the other end of the list is one move, however many
+rows it passes.
 A reorder that moves most of the rows of a <code>LazyVStack</code>, <code>LazyHStack</code> or
 <code>ItemsRepeater&lt;T&gt;</code> (a reverse or a sort) reaches the repeater as one reset
 instead.
-<code>ListView</code>, <code>GridView</code> and <code>ItemsView</code> keep one move per row, so their
+<code>ListView</code>, <code>GridView</code> and <code>ItemsView</code> keep per-row moves, so their
 selection and scroll position survive, and so does a reorder inside
 <code>Animate(...)</code>.
 You get this for free as long as <code>keySelector</code> returns a value that is:</p>
