@@ -121,6 +121,8 @@ public sealed partial class ElementFactory<T>
 
     private void RunFocusedContainerCheck(ItemsRepeater repeater)
     {
+        if (ReferenceEquals(repeater.ItemTemplate, this) && TryRestoreDeferredResetFocus(repeater))
+            return;
         var listState = _listState;
         if (listState is null || !ReferenceEquals(repeater.ItemTemplate, this)
             || FindFocusedChild(repeater) is not { } child

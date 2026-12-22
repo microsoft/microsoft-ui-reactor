@@ -549,6 +549,15 @@ Conventions for contributors:
   selection and scroll position survive, and so do reorders inside an `Animate(...)`
   (spec 042 §4, issue #1919).
 
+- After that `Reset`, the list keeps the rows it had realized instead of collapsing and
+  re-realizing them. A row still in view keeps its control without being re-measured, and the
+  rows a reorder brings into view no longer take over the containers of the rows that just left,
+  so reordering back finds most rows' own containers instead of re-rendering them. Keyboard focus that the `Reset` took from a row
+  comes back to the element that had it when the row stays on screen, and otherwise to the
+  nearest visible row. On the light-UI benchmark, reversing 1,000 rows takes ~4.4 ms of commit
+  plus layout instead of ~10.2 ms, and re-renders about 8 rows instead of 26
+  (spec 042 §4, issue #1950).
+
 - A keyed list now moves only the rows that change place in a reorder: the rows on a longest
   increasing subsequence of their old positions stay put (spec 042 §4, issue #1949). Moving one
   row to the other end of the list is one `Move` instead of one per row it passes. On a live
