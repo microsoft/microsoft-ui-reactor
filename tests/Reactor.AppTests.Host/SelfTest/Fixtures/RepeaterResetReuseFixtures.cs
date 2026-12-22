@@ -30,7 +30,8 @@ internal static class RepeaterResetReuseFixtures
         }
     }
 
-    private sealed class Fixture(Harness h, string name, int height = 400, bool editButton = false)
+    private sealed class Fixture(Harness h, string name, int height = 400, bool editButton = false,
+        Func<int, string>? keyOf = null, bool adoptable = true)
     {
         public Dictionary<int, int> Renders { get; } = new();
         public WinXC.ItemsRepeater Repeater { get; private set; } = null!;
@@ -40,6 +41,7 @@ internal static class RepeaterResetReuseFixtures
         public async Task<bool> MountAsync(IReadOnlyList<IReadOnlyList<int>> phases)
         {
             var renders = Renders;
+            var key = keyOf ?? (k => k.ToString());
             var host = h.CreateHost();
             host.Mount(ctx =>
             {
@@ -50,8 +52,14 @@ internal static class RepeaterResetReuseFixtures
                     Button("Next", () => setPhase(phase + 1)),
                     Button("Bump", () => setGen(gen + 1)),
                     Button("Toggle", () => setHidden(!hidden)),
-                    Border(LazyVStack(phases[phase % phases.Count], k => k.ToString(),
-                            (k, _) => Component<Row, RowProps>(new RowProps(k, gen, editButton, renders))).Height(height))
+                    Border(LazyVStack(phases[phase % phases.Count], key,
+                            (k, _) =>
+                            {
+                                var row = Component<Row, RowProps>(new RowProps(k, gen, editButton, renders));
+                                // A modifier on the row's root keeps the factory from adopting its
+                                // container for another row (ElementFactory.CanSafelyAdopt).
+                                return adoptable ? row : row.Margin(1);
+                            }).Height(height))
                         .Set(b => b.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible));
             });
             await Harness.Render();
@@ -285,13 +293,36 @@ internal static class RepeaterResetReuseFixtures
         }
     }
 
+    // The same with rows the factory can't adopt for another key: every Reset mounts new
+    // containers for them, and the pool (whose containers keep their rows mounted) still stops
+    // growing.
+    internal class ResetsToNewItems_UnadoptableRows_PoolBounded(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var f = new Fixture(H, "NewItemsUnadoptable", adoptable: false);
+            var phases = Enumerable.Range(0, 12).Select(i => (IReadOnlyList<int>)Keys(40, from: i * 100)).ToList();
+            if (!await f.MountAsync(phases)) return;
+
+            for (int i = 0; i < 4; i++)
+                await f.NextAsync();
+            int pool = f.Factory?.DebugRecyclePoolCount ?? -1;
+            for (int i = 4; i < 11; i++)
+                await f.NextAsync();
+            int poolAfter = f.Factory?.DebugRecyclePoolCount ?? -1;
+            H.Check(f.Name("PoolBounded"), pool > 0 && poolAfter <= pool, $"{pool} -> {poolAfter} pooled containers");
+            f.CheckPainted("RowsMatchKeys", phases[11], 0);
+            await f.CheckParkedAsync("LeftoversParked");
+        }
+    }
+
     // A Reset clears the focused row to the factory too, and WinUI then walks focus down the
     // rows the same Reset clears next. Focus has to end up on the element that had it when its
     // row stays on screen, and on an on-screen row of the list when it doesn't.
     private static async Task RunFocusedAsync(Harness h, string name, List<int> initial, List<int> changed,
-        string focusLabel, string? expectFocusOn, bool editButton = false, bool whileInactive = false)
+        string focusLabel, string? expectFocusOn, bool editButton = false, bool whileInactive = false, Func<int, string>? keyOf = null)
     {
-        var f = new Fixture(h, name, editButton: editButton);
+        var f = new Fixture(h, name, editButton: editButton, keyOf: keyOf);
         if (!await f.MountAsync([initial, changed])) return;
 
         var target = h.FindControl<Button>(b => b.Content as string == focusLabel);
@@ -339,6 +370,13 @@ internal static class RepeaterResetReuseFixtures
     internal class FocusedRowAcrossReorderReset_FocusFollows(Harness h) : SelfTestFixtureBase(h)
     {
         public override Task RunAsync() => RunFocusedAsync(H, "Focused", Keys(40), ReverseFirst16(Keys(40)), "r8 g0", "r8 g0");
+    }
+
+    // An empty string is a valid key: the focused row's key is "", and focus still comes back.
+    internal class FocusedRowWithEmptyKey_FocusFollows(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => RunFocusedAsync(H, "FocusedEmptyKey", Keys(40), ReverseFirst16(Keys(40)), "r8 g0", "r8 g0",
+            keyOf: k => k == 8 ? "" : k.ToString());
     }
 
     // The row's second focusable element had focus: it gets it back, not the row's first one.

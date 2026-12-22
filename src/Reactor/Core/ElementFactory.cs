@@ -1120,18 +1120,21 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
     // through three or more shapes would evict the shape that is about to come
     // back, re-mint it, and grow the repeater's permanently-parented children
     // without bound.
-    private void TrimPool()
+    //
+    // `slack` raises the limit for FlushAfterReset, which trims while the repeater still has
+    // rows to realize from the pool (see ElementFactory.ResetReuse.cs).
+    private void TrimPool(int slack = 0)
     {
         // Cheap path first: the shape census below only matters once the pool
         // has outgrown the two-window base, which a single- or dual-shape list
         // never does.
-        var capacity = PoolBaseCapacity;
+        var capacity = PoolBaseCapacity + slack;
         if (_recyclePool.Count <= capacity) return;
 
         CensusShapes();
         capacity = global::System.Math.Max(
             capacity,
-            global::System.Math.Min(MaxPooledContainers, _maxRealized * _shapeCounts.Count));
+            global::System.Math.Min(MaxPooledContainers, _maxRealized * _shapeCounts.Count) + slack);
         if (_recyclePool.Count <= capacity) return;
 
         var excess = _recyclePool.Count - capacity;
