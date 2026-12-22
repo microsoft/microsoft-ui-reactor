@@ -1,0 +1,17 @@
+<Project>
+  <!-- Check the inputs to the two SDK compiler tasks in the existing CI build.
+       BeforeTargets also runs when XamlPreCompile is up to date. -->
+  <Target Name="CheckHostXamlGenerators" BeforeTargets="XamlPreCompile">
+    <Error Condition="@(Analyzer->WithMetadataValue('Filename', 'Reactor.SourceMap.Generator')->Count()) != 0"
+           Text="XamlPreCompile should not generate source maps for the temporary host assembly." />
+    <Error Condition="@(Analyzer->WithMetadataValue('Filename', 'Reactor.Wrappers.Generator')->Count()) != 1"
+           Text="XamlPreCompile needs the host's wrapper generator." />
+  </Target>
+
+  <Target Name="CheckHostFinalGenerators" BeforeTargets="CoreCompile">
+    <Error Condition="@(Analyzer->WithMetadataValue('Filename', 'Reactor.SourceMap.Generator')->Count()) != 1"
+           Text="CoreCompile needs the host's source-map generator." />
+    <Error Condition="@(Analyzer->WithMetadataValue('Filename', 'Reactor.Wrappers.Generator')->Count()) != 1"
+           Text="CoreCompile needs the host's wrapper generator." />
+  </Target>
+</Project>

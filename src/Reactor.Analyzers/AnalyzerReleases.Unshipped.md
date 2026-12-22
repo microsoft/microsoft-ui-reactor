@@ -33,6 +33,13 @@ REACTOR0050 | Reactor.Descriptor | Warning | OneWayClearValueAnalyzer - Optional
 REACTOR_PERSIST_001 | Reactor.Persistence | Warning | UsePersistedScopeAnalyzer - 2-arg UsePersisted defaults to Application scope; specify scope
 REACTOR_DESC_001 | Reactor.Descriptor | Warning | StaticRegisterLambdaAnalyzer - ControlRegistry.Register* lambda should be static (trim hygiene)
 REACTOR_STATE_001 | Reactor.State | Warning | ComponentInpcAnalyzer - INotifyPropertyChanged on a Component is invisible to the render loop
+REACTOR_STATE_002 | Reactor.State | Warning | RenderPurityAnalyzer - Component mutates an object it received through Props
+REACTOR_STATE_003 | Reactor.State | Warning | RenderPurityAnalyzer - Handler mutates a shared object (a static another component reads during render, or a context value) in place, then calls an unrelated setter that re-renders only its own component
+REACTOR_STATE_004 | Reactor.State | Info | RenderPurityAnalyzer - Render reads a static that other code assigns or mutates in place
+REACTOR_STATE_005 | Reactor.State | Warning | RenderPurityAnalyzer - Component field read during render and written in a handler or effect (state the reconciler never sees)
+REACTOR_STATE_006 | Reactor.State | Info | RenderPurityAnalyzer - Propless component's ShouldUpdate() always returns true
+REACTOR_STATE_007 | Reactor.State | Warning | RenderPurityAnalyzer - Local written by a handler and read during render
+REACTOR_STATE_008 | Reactor.State | Warning | RenderPurityAnalyzer - Parameterless ShouldUpdate() override on a Component<TProps>, which the reconciler never calls
 REACTOR_THREAD_002 | Reactor.Threading | Warning | BlockingTaskAnalyzer - Blocking a Task (.Result/.Wait) in Render/effect
 REACTOR_OPT_001 | Reactor.Controlled | Info | OptionalSentinelAnalyzer - Selection sentinel literal force-asserts instead of Optional<T>.Unset
 REACTOR_CMD_001 | Reactor.Commanding | Info | RawCommandCallbackAnalyzer - Raw-init Command + own click callback both set (callback wins; command never runs)

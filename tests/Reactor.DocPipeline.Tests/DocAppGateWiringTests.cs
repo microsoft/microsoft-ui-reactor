@@ -170,6 +170,10 @@ public class DocAppGateWiringTests
         // idiomatic shape on purpose: contorting the "bad" half to dodge the analyzer would make
         // it differ from the "good" half in ways that have nothing to do with the lesson.
         ["rules-of-reactor"] = ["REACTOR_HOOKS_001", "REACTOR_HOOKS_004", "REACTOR_HOOKS_005", "REACTOR_DSL_001"],
+
+        // The "Mutating props" mistake on the components page is shown as live code under a
+        // "Don't" comment that names the rule, as rules-of-reactor does for its counterexamples.
+        ["components"] = ["REACTOR_STATE_002"],
     };
 
     /// <summary>

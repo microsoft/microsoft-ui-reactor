@@ -327,6 +327,19 @@ dotnet run --project tests/Reactor.AppTests.Host -- --self-test --filter "Flex"
 dotnet run --project tests/Reactor.AppTests.Host -- --self-test --shard 1/2
 ```
 
+For several filters on the same edit, build the Debug host once. It builds Reactor through
+its project reference. A separate Release build checks Release-only settings but does not
+warm the Debug build. Stop on build failure so you don't run an old binary.
+
+```powershell
+dotnet build tests\Reactor.AppTests.Host -c Debug -p:Platform=x64
+if ($LASTEXITCODE) { throw 'Host build failed' }
+foreach ($filter in 'Flex', 'SourceMapReadPath_') {
+    dotnet run --project tests\Reactor.AppTests.Host --no-build -c Debug -p:Platform=x64 -- --self-test --filter $filter
+    if ($LASTEXITCODE) { throw "Selftest failed for $filter" }
+}
+```
+
 ### Sharding the corpus across runners
 
 CI splits the selftest corpus across runners with `--shard <k>/<n>`: three for the Selftests and
