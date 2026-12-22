@@ -136,9 +136,10 @@ internal static class TaskViewer
         public long AppBytes { get; set; }
         public bool EffectRan { get; set; }
         public (double Ms, long Bytes)? Committed { get; set; }
+        public double? LayoutMs { get; set; }
     }
 
-    private sealed record Sample(TaskAction Action, double CommitMs, double AppMs, long AppBytes, long Bytes, long[] Views);
+    private sealed record Sample(TaskAction Action, double CommitMs, double AppMs, long AppBytes, long Bytes, long[] Views, double? LayoutMs);
 
     /// <summary>tasks.rs Shared: the measurements plus each component's message sender.</summary>
     public sealed class Shared
@@ -200,7 +201,17 @@ internal static class TaskViewer
         public void PassComplete()
         {
             if (_pending is { Committed: null, EffectRan: true } pending)
+            {
                 pending.Committed = (Probe.MsSince(pending.Started), Probe.Bytes() - pending.Bytes);
+                // Layout runs on a later frame, after an idle wait that would swamp it, so it is
+                // forced here and timed on its own. It includes the rows the list realizes.
+                if (ReactorApp.PrimaryWindow?.NativeWindow.Content is UIElement root)
+                {
+                    long started = Probe.Now();
+                    root.UpdateLayout();
+                    pending.LayoutMs = Probe.MsSince(started);
+                }
+            }
         }
 
         public bool Settle()
@@ -217,7 +228,7 @@ internal static class TaskViewer
             {
                 var views = new long[Views.Length];
                 for (int i = 0; i < views.Length; i++) views[i] = Views[i] - pending.Views[i];
-                _samples.Add(new Sample(pending.Action, committed.Ms, pending.AppMs, pending.AppBytes, committed.Bytes, views));
+                _samples.Add(new Sample(pending.Action, committed.Ms, pending.AppMs, pending.AppBytes, committed.Bytes, views, pending.LayoutMs));
             }
             return true;
         }
@@ -259,6 +270,17 @@ internal static class TaskViewer
                 double count = samples.Count;
                 var views = Enumerable.Range(0, Views.Length).Select(i => (samples.Sum(s => s.Views[i]) / count).ToString("0.0", inv));
                 report.Append(inv, $"{action,-12} {samples.Count,7} {Probe.Percentile(times, 50),11:0.0000} {Probe.Percentile(times, 95),11:0.0000} {samples.Sum(s => s.AppMs) / count,12:0.0000} {samples.Sum(s => s.Bytes) / count,12:0} {samples.Sum(s => s.AppBytes) / count,11:0} {"n/a",11} [{string.Join(", ", views)}]\n");
+            }
+            // Its own section: Read-LightUiReport's column regex (shared with the Rust port) skips these rows.
+            report.Append("Layout = a forced UpdateLayout() right after the commit, timed on its own (Rust port n/a).\n");
+            report.Append("layout       action        samples   median_ms      p95_ms  commit+layout_median_ms\n");
+            foreach (var action in ReportOrder)
+            {
+                var samples = _samples.Where(s => s.Action == action && s.LayoutMs is not null).ToList();
+                if (samples.Count == 0) continue;
+                var layout = samples.Select(s => s.LayoutMs!.Value).ToList();
+                var total = samples.Select(s => s.CommitMs + s.LayoutMs!.Value).ToList();
+                report.Append(inv, $"layout       {action,-12} {samples.Count,8} {Probe.Percentile(layout, 50),11:0.0000} {Probe.Percentile(layout, 95),11:0.0000} {Probe.Percentile(total, 50),24:0.0000}\n");
             }
             if (_frameGaps.Count > 0)
             {
