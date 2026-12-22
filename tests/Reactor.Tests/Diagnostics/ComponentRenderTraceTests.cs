@@ -1,3 +1,4 @@
+using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Core.Diagnostics;
 using Xunit;
 using R = Microsoft.UI.Reactor.Core.Diagnostics.ComponentRenderTrace.Reasons;
@@ -13,38 +14,65 @@ public sealed class ComponentRenderTraceTests
 {
     [Theory]
     // a hot-reload pass wins over everything, forced or not
-    [InlineData(true, true, true, R.Props, R.HotReload)]
-    [InlineData(false, true, true, null, R.HotReload)]
-    [InlineData(false, true, false, R.Props, R.HotReload)]
-    [InlineData(false, true, false, null, R.HotReload)]
+    [InlineData(true, true, true, false, R.Props, R.HotReload)]
+    [InlineData(false, true, true, false, null, R.HotReload)]
+    [InlineData(false, true, true, true, null, R.HotReload)]
+    [InlineData(false, true, false, false, R.Props, R.HotReload)]
+    [InlineData(false, true, false, false, null, R.HotReload)]
     // then a forced pass
-    [InlineData(true, false, false, null, R.Forced)]
-    [InlineData(true, false, true, R.Context, R.Forced)]
-    // a subtree re-render request
-    [InlineData(false, false, true, R.Props, R.State)]
+    [InlineData(true, false, false, false, null, R.Forced)]
+    [InlineData(true, false, true, false, R.Context, R.Forced)]
+    [InlineData(true, false, true, true, null, R.Forced)]
+    // its own re-render request, or an ancestor of one the pass can't reach
+    [InlineData(false, false, true, false, R.Props, R.State)]
+    [InlineData(false, false, true, true, null, R.Escalated)]
     // reached from the parent: whatever the memo gate found, else "parent"
-    [InlineData(false, false, false, R.Props, R.Props)]
-    [InlineData(false, false, false, R.Context, R.Context)]
-    [InlineData(false, false, false, R.Parent, R.Parent)]
-    [InlineData(false, false, false, null, R.Parent)]
-    public void ClassifyUpdate(bool forced, bool hotReloadPass, bool selfTriggered, string? memoReason, string expected)
-        => Assert.Equal(expected, ComponentRenderTrace.ClassifyUpdate(forced, hotReloadPass, selfTriggered, memoReason));
+    [InlineData(false, false, false, false, R.Props, R.Props)]
+    [InlineData(false, false, false, false, R.Context, R.Context)]
+    [InlineData(false, false, false, false, R.Parent, R.Parent)]
+    [InlineData(false, false, false, false, null, R.Parent)]
+    public void ClassifyUpdate(bool forced, bool hotReloadPass, bool selfTriggered, bool escalated, string? memoReason, string expected)
+        => Assert.Equal(expected, ComponentRenderTrace.ClassifyUpdate(forced, hotReloadPass, selfTriggered, escalated, memoReason));
 
     [Theory]
-    [InlineData(true, true, true, R.Mount)]
-    [InlineData(false, true, true, R.HotReload)]
-    [InlineData(false, false, true, R.Forced)]
-    [InlineData(false, false, false, R.State)]
-    public void ClassifyRoot(bool first, bool hotReload, bool forcePending, string expected)
-        => Assert.Equal(expected, ComponentRenderTrace.ClassifyRoot(first, hotReload, forcePending));
+    [InlineData(true, true, true, true, R.Mount)]
+    [InlineData(false, true, true, true, R.HotReload)]
+    [InlineData(false, false, true, true, R.Forced)]
+    [InlineData(false, false, false, true, R.Escalated)]
+    [InlineData(false, false, false, false, R.State)]
+    public void ClassifyRoot(bool first, bool hotReload, bool forcePending, bool escalated, string expected)
+        => Assert.Equal(expected, ComponentRenderTrace.ClassifyRoot(first, hotReload, forcePending, escalated));
+
+    [Fact]
+    public void Escalation_MarksOnlyAncestorsThatDidNotAskThemselves()
+    {
+        var reconciler = new Reconciler();
+        var top = new Reconciler.ComponentNode();
+        var middle = new Reconciler.ComponentNode();
+        var leaf = new Reconciler.ComponentNode();
+        top.Rerender = new Reconciler.ComponentRerender(reconciler, top, () => { });
+        middle.Rerender = new Reconciler.ComponentRerender(reconciler, middle, top.Rerender.Callback);
+        leaf.Rerender = new Reconciler.ComponentRerender(reconciler, leaf, middle.Rerender.Callback);
+
+        middle.Rerender.Callback();
+        leaf.Rerender.Callback();
+        reconciler.EscalateAncestors(leaf);
+
+        Assert.True(top.SelfTriggered && middle.SelfTriggered && leaf.SelfTriggered);
+        Assert.Equal((true, false, false), (top.Escalated, middle.Escalated, leaf.Escalated));
+
+        // Its own request after the escalation (between a missed pass and its recovery) wins too.
+        top.Rerender.Callback();
+        Assert.True(top.SelfTriggered && !top.Escalated);
+    }
 
     [Fact]
     public void Reasons_AreTheDocumentedWireTokens()
     {
         // Consumers bind to these strings; renaming one is a breaking change.
         Assert.Equal(
-            new[] { "mount", "state", "props", "context", "parent", "hotReload", "forced" },
-            new[] { R.Mount, R.State, R.Props, R.Context, R.Parent, R.HotReload, R.Forced });
+            new[] { "mount", "state", "props", "context", "parent", "hotReload", "forced", "escalated" },
+            new[] { R.Mount, R.State, R.Props, R.Context, R.Parent, R.HotReload, R.Forced, R.Escalated });
     }
 
     [Fact]

@@ -20,13 +20,20 @@ internal static class ComponentRenderTrace
         /// <summary>
         /// This component asked for the update: one of its hooks changed state (or a
         /// control/resource it renders asked for a re-render). Its ancestors skip their
-        /// renders, unless Reactor marks them too (content the pass can't reach from the root
-        /// control, such as a flyout or popup, or a component a pass missed), in which case
-        /// they report this as well. A host root reports it whenever it renders outside a
-        /// forced pass, including the requests the host makes itself (theme, high-contrast or
-        /// animation-setting changes); a pass only components asked for doesn't render it.
+        /// renders, or report <see cref="Escalated"/> when Reactor has to render them. A host
+        /// root reports it whenever it renders outside a forced or escalated pass, including
+        /// the requests the host makes itself (theme, high-contrast or animation-setting
+        /// changes); a pass only components asked for doesn't render it.
         /// </summary>
         public const string State = "state";
+
+        /// <summary>
+        /// Reactor rendered this component (or host root) only to reach one below it that
+        /// changed state: content the pass can't reach from the root control, such as a flyout
+        /// or popup, or a component a pass missed. Its own state didn't change; when that
+        /// changed too it reports <see cref="State"/>.
+        /// </summary>
+        public const string Escalated = "escalated";
 
         /// <summary>The parent re-rendered and this component's props (or a <c>Memo</c>'s dependencies) changed.</summary>
         public const string Props = "props";
@@ -82,23 +89,25 @@ internal static class ComponentRenderTrace
     /// </summary>
     /// <param name="forced">The pass was a forced full render (memo gates bypassed).</param>
     /// <param name="hotReloadPass">A hot-reload update pass is open.</param>
-    /// <param name="selfTriggered">The node was marked by a re-render request from its subtree.</param>
+    /// <param name="selfTriggered">The node was marked for a render, by its own request or an escalation.</param>
+    /// <param name="escalated">Only an escalation marked it (<see cref="Reasons.Escalated"/>).</param>
     /// <param name="memoReason">What the memo gate found when it let the render through, or null when there is no gate.</param>
-    internal static string ClassifyUpdate(bool forced, bool hotReloadPass, bool selfTriggered, string? memoReason)
+    internal static string ClassifyUpdate(bool forced, bool hotReloadPass, bool selfTriggered, bool escalated, string? memoReason)
     {
         // Every render of a hot-reload pass is hot reload, whether or not the host forced it.
         if (hotReloadPass) return Reasons.HotReload;
         if (forced) return Reasons.Forced;
-        if (selfTriggered) return Reasons.State;
+        if (selfTriggered) return escalated ? Reasons.Escalated : Reasons.State;
         return memoReason ?? Reasons.Parent;
     }
 
     /// <summary>Reason for a host's ROOT component render.</summary>
-    internal static string ClassifyRoot(bool firstRender, bool hotReloadRender, bool forcePending)
+    internal static string ClassifyRoot(bool firstRender, bool hotReloadRender, bool forcePending, bool escalated)
     {
         if (firstRender) return Reasons.Mount;
         if (hotReloadRender) return Reasons.HotReload;
-        return forcePending ? Reasons.Forced : Reasons.State;
+        if (forcePending) return Reasons.Forced;
+        return escalated ? Reasons.Escalated : Reasons.State;
     }
 }
 
@@ -266,7 +275,8 @@ internal static class ComponentRenderControls
     /// <returns>Whether the event is enabled.</returns>
     internal static bool TraceRootRendered(
         ref long rootId, ref bool rootRendered, string componentName,
-        bool hotReloadRender, bool forcePending, double elapsedMilliseconds, RenderContext? context = null)
+        bool hotReloadRender, bool forcePending, double elapsedMilliseconds, RenderContext? context = null,
+        bool escalated = false)
     {
         bool firstRender = !rootRendered;
         rootRendered = true;
@@ -275,7 +285,7 @@ internal static class ComponentRenderControls
         ReactorEventSource.Log.ComponentRendered(
             componentName,
             rootId,
-            ComponentRenderTrace.ClassifyRoot(firstRender, hotReloadRender, forcePending),
+            ComponentRenderTrace.ClassifyRoot(firstRender, hotReloadRender, forcePending, escalated),
             (long)(elapsedMilliseconds * 1000.0));
         return true;
     }
@@ -325,12 +335,12 @@ internal sealed class RootRenderDiagnostics
 
     /// <summary>See <see cref="ComponentRenderControls.TraceRootRendered"/>. Returns whether the event is enabled.</summary>
     public bool TraceRendered(string componentName, bool hotReloadRender, bool forcePending, double elapsedMilliseconds,
-        RenderContext? context = null)
+        RenderContext? context = null, bool escalated = false)
     {
         bool hotReload = hotReloadRender || _hotReloadRetry;
         _hotReloadRetry = false;
         return ComponentRenderControls.TraceRootRendered(
-            ref _id, ref _rendered, componentName, hotReload, forcePending, elapsedMilliseconds, context);
+            ref _id, ref _rendered, componentName, hotReload, forcePending, elapsedMilliseconds, context, escalated);
     }
 
     /// <summary>
@@ -347,8 +357,8 @@ internal sealed class RootRenderDiagnostics
     /// The reason the next <see cref="TraceRendered"/> will report, without consuming it — for
     /// the perf span that starts before the root renders.
     /// </summary>
-    public string PeekReason(bool hotReloadRender, bool forcePending)
-        => ComponentRenderTrace.ClassifyRoot(!_rendered, hotReloadRender || _hotReloadRetry, forcePending);
+    public string PeekReason(bool hotReloadRender, bool forcePending, bool escalated = false)
+        => ComponentRenderTrace.ClassifyRoot(!_rendered, hotReloadRender || _hotReloadRetry, forcePending, escalated);
 
     /// <summary>
     /// Starts the root's perf <c>ComponentRender</c> span: its Render(), the reconcile and the
@@ -359,11 +369,11 @@ internal sealed class RootRenderDiagnostics
     /// mounted the root, when source mapping recorded it.
     /// </summary>
     public ReactorPerfTrace.ComponentSpan BeginPerfSpan(Component? root, RenderContext? funcContext, Delegate? renderFunc,
-        SourceLocation? mountSite, bool hotReloadRender, bool forcePending)
+        SourceLocation? mountSite, bool hotReloadRender, bool forcePending, bool escalated = false)
         => ReactorPerfTrace.ComponentSpan.Begin(
             (ulong)EnsureId(root?.Context ?? funcContext),
             PerfName(root, renderFunc),
-            PeekReason(hotReloadRender, forcePending),
+            PeekReason(hotReloadRender, forcePending, escalated),
             mountSite);
 
     /// <summary>

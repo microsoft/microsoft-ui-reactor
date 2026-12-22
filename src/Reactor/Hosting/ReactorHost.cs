@@ -58,7 +58,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
     private Microsoft.UI.Reactor.Core.Diagnostics.ReactorPerfTrace.ComponentSpan BeginRootPerfSpan(bool hotReloadRender)
         => (_renderingRootDiagnostics ?? _rootDiagnostics).BeginPerfSpan(
             _rootComponent, _funcContext, _rootComponent is null ? _rootRenderFunc : null, DiagnosticMountSite,
-            hotReloadRender, _reconciler.ForceFullRenderPending);
+            hotReloadRender, _reconciler.ForceFullRenderPending, _reconciler.RootEscalated);
 
     private Microsoft.UI.Reactor.Core.Diagnostics.ReactorPerfTrace.EffectsSpan BeginRootEffectsPerfSpan(Component? effectsRoot)
         // The live root's: the effects flushed are the live root's (_rootComponent or _funcContext),
@@ -628,7 +628,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
         => (_renderingRootDiagnostics ?? _rootDiagnostics).TraceRendered(
             _renderingRoot is null ? nameof(FuncElement) : Microsoft.UI.Reactor.Core.Diagnostics.ComponentNames.For(_renderingRoot, element: null),
             hotReloadRender, _reconciler.ForceFullRenderPending, Math.Max(0, elapsedMilliseconds - _rootRenderOffsetMs),
-            RootDiagnosticContext);
+            RootDiagnosticContext, _reconciler.RootEscalated);
 
     // True when a re-entrant Mount replaced the root this pass is rendering (RetireRoot
     // swaps the diagnostics instance the pass snapshotted).
@@ -1306,7 +1306,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
                     rerender
                 );
                 // A component the pass missed gets the full render its request used to make.
-                if (_reconciler.FinishRootPassRequests()) RequestRender();
+                _reconciler.FinishRootPassRequests(rerender);
             }
             finally
             {

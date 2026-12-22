@@ -75,6 +75,7 @@ public sealed partial class Reconciler
         private void Request()
         {
             Node.SelfTriggered = true;
+            Node.Escalated = false;
             // A fresh state change may need recovery again even if an earlier one was missed and
             // escalated; only the host's own recovery request (which doesn't come through here)
             // must not retry.
@@ -92,9 +93,16 @@ public sealed partial class Reconciler
     [ThreadStatic]
     private static Reconciler? t_componentRequest;
 
-    // The pending batch: null (none), ComponentRequestMarker (only components asked) or
-    // OrdinaryRequestMarker (something needs the root to render).
+    // Set while FinishRootPassRequests asks the host for its recovery pass, so NoteRenderRequest
+    // can tell that request from an ordinary one.
+    [ThreadStatic]
+    private static Reconciler? t_recoveryRequest;
+
+    // The pending batch: null (none), ComponentRequestMarker (only components asked),
+    // RecoveryRequestMarker (also the recovery of a missed component, which needs the root to
+    // render) or OrdinaryRequestMarker (something else needs the root to render).
     private static readonly object ComponentRequestMarker = new();
+    private static readonly object RecoveryRequestMarker = new();
     private static readonly object OrdinaryRequestMarker = new();
     private object? _pendingRender;
     internal bool HasPendingRenderRequestForTest => Volatile.Read(ref _pendingRender) is not null;
@@ -146,6 +154,13 @@ public sealed partial class Reconciler
     {
         if (ConsumeComponentRequest(this))
             Interlocked.CompareExchange(ref _pendingRender, ComponentRequestMarker, null);
+        else if (t_recoveryRequest == this)
+        {
+            // Over a component request, never over an ordinary one.
+            var seen = Interlocked.CompareExchange(ref _pendingRender, RecoveryRequestMarker, null);
+            if (ReferenceEquals(seen, ComponentRequestMarker))
+                Interlocked.CompareExchange(ref _pendingRender, RecoveryRequestMarker, ComponentRequestMarker);
+        }
         else
             Volatile.Write(ref _pendingRender, OrdinaryRequestMarker);
     }
@@ -163,7 +178,8 @@ public sealed partial class Reconciler
     /// Marks every component above <paramref name="node"/> self-triggered, through the
     /// rerender chain it was mounted with: the walk a request made before component-scoped
     /// rendering. Used for a node the pass can't reach from the root control (open flyout or
-    /// popup content), and for one a pass missed. UI thread only.
+    /// popup content), and for one a pass missed. An ancestor with no request of its own is also
+    /// marked <see cref="ComponentNode.Escalated"/>. UI thread only.
     /// </summary>
     internal void EscalateAncestors(ComponentNode node)
     {
@@ -171,9 +187,16 @@ public sealed partial class Reconciler
              parent?.Target is ComponentRerender above && above.Owner == this;
              parent = above.Parent)
         {
+            if (!above.Node.SelfTriggered) above.Node.Escalated = true;
             above.Node.SelfTriggered = true;
         }
     }
+
+    /// <summary>
+    /// Whether the current root pass renders the root only to reach a component below it:
+    /// nothing but components asked for the pass, and one of them had its ancestors escalated.
+    /// </summary>
+    internal bool RootEscalated { get; private set; }
 
     /// <summary>
     /// Called by a host before its root render. Collects the self-triggered nodes the pass must
@@ -184,7 +207,13 @@ public sealed partial class Reconciler
     internal bool BeginRootPassRequests(bool allow, UIElement? rootControl)
     {
         _rootPassId++;
-        bool componentOnly = ReferenceEquals(Interlocked.Exchange(ref _pendingRender, null), ComponentRequestMarker);
+        var pending = Interlocked.Exchange(ref _pendingRender, null);
+        bool recovery = ReferenceEquals(pending, RecoveryRequestMarker);
+        // Nothing but components' own requests (and their recovery) needs this pass.
+        bool componentOnly = (recovery || ReferenceEquals(pending, ComponentRequestMarker))
+            && allow && rootControl is not null
+            && !ForceFullRenderPending && !HotReloadRetryPending && !_resourceRefreshArmed;
+        RootEscalated = componentOnly && recovery;
         _passTargets?.Clear();
         if (_componentRequestsSinceRootPass == 0) return false;
         _componentRequestsSinceRootPass = 0;
@@ -200,8 +229,8 @@ public sealed partial class Reconciler
             }
         }
 
-        return componentOnly && allow && !escalated && rootControl is not null
-            && !ForceFullRenderPending && !HotReloadRetryPending && !_resourceRefreshArmed;
+        RootEscalated = componentOnly && (recovery || escalated);
+        return componentOnly && !RootEscalated;
     }
 
     private static bool IsUnder(UIElement control, UIElement root)
@@ -216,11 +245,12 @@ public sealed partial class Reconciler
     /// <summary>
     /// Called by a host after its root reconcile. A node the pass set out to reach that is still
     /// mounted and was never reconciled (a container that kept it off the dirty path) has its
-    /// ancestors marked, once, and the host must request a full render. Returns whether it must.
+    /// ancestors marked, once, and <paramref name="requestRender"/> (the host's request) is
+    /// called for the full render that reaches it.
     /// </summary>
-    internal bool FinishRootPassRequests()
+    internal void FinishRootPassRequests(Action requestRender)
     {
-        if (_passTargets is not { Count: > 0 } targets) return false;
+        if (_passTargets is not { Count: > 0 } targets) return;
         bool missed = false;
         foreach (var (control, node) in targets)
         {
@@ -233,6 +263,10 @@ public sealed partial class Reconciler
             missed = true;
         }
         targets.Clear();
-        return missed;
+        if (!missed) return;
+
+        t_recoveryRequest = this;
+        try { requestRender(); }
+        finally { t_recoveryRequest = null; }
     }
 }

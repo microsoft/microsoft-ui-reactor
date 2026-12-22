@@ -1001,6 +1001,8 @@ internal static class SelfTestFixtureRegistry
         ("ScopedRender_ClosedFlyoutContent", static harness => new ComponentScopedRenderFixtures.ClosedFlyoutContent(harness)),
         ("ScopedRender_KeyedListVisitsOnlyDirtyRow", static harness => new ComponentScopedRenderFixtures.KeyedListVisitsOnlyDirtyRow(harness)),
         ("ScopedRender_MissedComponentGetsOneFullPass", static harness => new ComponentScopedRenderFixtures.MissedComponentGetsOneFullPass(harness)),
+        ("ScopedRender_TraceCountsOnlyMemoGates", static harness => new ComponentScopedRenderFixtures.TraceCountsOnlyMemoGates(harness)),
+        ("ScopedRender_EscalatedAncestorsSaySo", static harness => new ComponentScopedRenderFixtures.EscalatedAncestorsSaySo(harness)),
         ("ScopedRender_ReMarkedComponentIsNotAMiss", static harness => new ComponentScopedRenderFixtures.ReMarkedComponentIsNotAMiss(harness)),
         ("PanelPostPass_ReadsAttachedOnlyRevisitsChangedHints", static harness => new PanelAttachedPostPassFixtures.ReadsAttachedOnlyRevisitsChangedHints(harness)),
         ("PanelPostPass_DefaultHookWalksEveryChild", static harness => new PanelAttachedPostPassFixtures.DefaultHookWalksEveryChild(harness)),

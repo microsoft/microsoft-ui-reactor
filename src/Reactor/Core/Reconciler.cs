@@ -1210,7 +1210,9 @@ public sealed partial class Reconciler : IDisposable
 
         // ── Memo check: skip render if props/context unchanged and not self-triggered ──
         bool selfTriggered = node.SelfTriggered;
+        bool escalated = node.Escalated;
         node.SelfTriggered = false;
+        node.Escalated = false;
         node.ReconciledPass = _rootPassId;
         node.MissEscalated = false;
 
@@ -1241,9 +1243,9 @@ public sealed partial class Reconciler : IDisposable
                 // pass reconciles a reused tree, or a parent returned a cached element), so
                 // nothing passed to this component changed. Only its own consumed contexts can.
                 // Applies to every kind, including FuncElement and a ShouldUpdate that always
-                // returns true, as React bails out on an unchanged element.
+                // returns true, as React bails out on an unchanged element. No memo gate runs, so
+                // this is neither a memo hit nor a miss.
                 skipRender = !HasConsumedContextChanged(node);
-                memoGated = true;
                 memoReason = Diagnostics.ComponentRenderTrace.Reasons.Context;
             }
             else if (node.Component is not null && newEl is ComponentElement newCompEl)
@@ -1317,8 +1319,9 @@ public sealed partial class Reconciler : IDisposable
 
             if (skipRender)
             {
-                // A memo hit on the perf provider (the render it saved is not a span).
-                if (Diagnostics.ReactorPerfTrace.ComponentEnabled)
+                // A memo hit on the perf provider (the render it saved is not a span). A reused
+                // element the pass only walks through never reached a gate, so it writes nothing.
+                if (memoGated && Diagnostics.ReactorPerfTrace.ComponentEnabled)
                     Diagnostics.ReactorPerfTrace.ComponentSkip((ulong)node.EnsureDiagnosticId(), PerfComponentName(node, newEl));
 
                 // Still update the element reference (modifiers may have changed on the ComponentElement itself)
@@ -1356,7 +1359,7 @@ public sealed partial class Reconciler : IDisposable
         // Perf span: Render(), effects and the subtree reconcile below (closes on every exit).
         using var perfSpan = Diagnostics.ReactorPerfTrace.ComponentEnabled
             ? BeginPerfComponentSpan(node, newEl, Diagnostics.ComponentRenderTrace.ClassifyUpdate(
-                forcedRender, HotReloadService.WithinUpdatePass || _hotReloadRetryActive, selfTriggered, memoReason),
+                forcedRender, HotReloadService.WithinUpdatePass || _hotReloadRetryActive, selfTriggered, escalated, memoReason),
                 memoMiss: memoGated)
             : default;
 
@@ -1384,7 +1387,7 @@ public sealed partial class Reconciler : IDisposable
         // only while traced. renderReported: the fallback catch already emitted.
         string? renderedReason = traceRendered
             ? Diagnostics.ComponentRenderTrace.ClassifyUpdate(
-                forcedRender, HotReloadService.WithinUpdatePass || _hotReloadRetryActive, selfTriggered, memoReason)
+                forcedRender, HotReloadService.WithinUpdatePass || _hotReloadRetryActive, selfTriggered, escalated, memoReason)
             : null;
         bool renderReported = false;
 
@@ -2077,6 +2080,12 @@ public sealed partial class Reconciler : IDisposable
         /// Accessed from background threads (UseState callbacks) — use volatile field.</summary>
         private volatile bool _selfTriggered;
         public bool SelfTriggered { get => _selfTriggered; set => _selfTriggered = value; }
+        /// <summary>
+        /// <see cref="SelfTriggered"/> was set by <c>EscalateAncestors</c> and not by a request of
+        /// this node's own, so its render reports <c>escalated</c> instead of <c>state</c>.
+        /// </summary>
+        private volatile bool _escalated;
+        public bool Escalated { get => _escalated; set => _escalated = value; }
         /// <summary>The node's own rerender callback, cached while its parent's callback is unchanged.</summary>
         public ComponentRerender? Rerender { get; set; }
         /// <summary>The root pass that last reconciled this node (see <c>BeginRootPassRequests</c>).</summary>
