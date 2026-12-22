@@ -51,8 +51,32 @@ the hook `Pending = true` and stashes the previous cleanup. The
 reconciler's commit pass — see
 [Reconciliation](reconciliation.md) — calls
 `FlushEffectsTraced(ctx, …)` after every component's controls are in
-place. Flush then runs all pending cleanups before any pending effect
-bodies, both in hook-declaration order.
+place and attached to the window. Flush then runs all pending cleanups
+before any pending effect bodies, both in hook-declaration order.
+
+Components flush one after another, in the order they rendered: a parent
+before the components it renders, and the root component last. So an effect
+can read any control the pass changed, a later sibling's included. A few
+cases are worth knowing:
+
+- **Children render first.** By the time an effect runs, its component's
+  children have rendered and mounted. Don't prepare a value for them in an
+  effect: compute it while rendering (`UseMemo`), or set state. If the effect
+  subscribes to a source, read the source once more after subscribing in case
+  a child changed it, or use `UseExternalStore`, which does that. The built-in
+  subscriptions (`UseObservable`, `UseCollection`, `UseWindowSize`, …) start
+  right after their component renders.
+
+- **A render that is thrown away runs no effects.** When an
+  `ErrorBoundary` discards a half-built subtree, the effects of the
+  components in it never start.
+- **An effect that throws** still ends up in the nearest `ErrorBoundary`,
+  or in the error fallback when there is none. The control already shows the
+  component's normal output at that point, so Reactor replaces it right away,
+  before the root's effects run and before anything is painted.
+- **A list row realized while scrolling** is built during layout, outside any
+  render pass. Its effects run as soon as the row is built, before WinUI puts
+  it in the list, so read sizes from `Loaded` or `SizeChanged` there.
 
 ![Render → commit → flush sequence: Component.Render returns an Element tree, Reconciler diffs and commits to WinUI, then FlushEffects runs prior cleanups before new effect bodies](images/effects-scheduling/effect-timing.svg)
 
@@ -66,7 +90,7 @@ second, the cleanup would dispose the timer the body just created.
 | Render | `Component.Render()`, hook slots register | `Component.cs` `Render` override |
 | Reconcile | Diff against previous tree, mount/update controls | `Reconciler.cs` `Reconcile` |
 | Commit | WinUI tree visible | end of `Reconciler.Mount` / `Update` |
-| Flush — phase 1 | Run all `PendingCleanup` callbacks (in slot order) | `RenderContext.FlushEffects` |
+| Flush — phase 1 | Per component, in render order: run all `PendingCleanup` callbacks (in slot order) | `RenderContext.FlushEffects` |
 | Flush — phase 2 | Run pending effect bodies (in slot order) | `RenderContext.FlushEffects` |
 | Unmount | `Cleanup` runs once, then hook list is dropped | `RenderContext.RunCleanups` |
 
@@ -216,9 +240,8 @@ is your only chance to cancel the in-flight task — capture a
 ### Subscribe in mount, unsubscribe in cleanup
 
 The single most useful effect shape is "talk to something outside the
-component for as long as I'm on screen, then release it". Reactor's own
-[`Observable<T>` bridge](reactivity-model.md) follows this shape; so
-does any timer, event subscription, or background task.
+component for as long as I'm on screen, then release it". Any timer,
+event subscription or background task fits it.
 
 ```csharp
 var (seconds, updateSeconds) = UseReducer(0);

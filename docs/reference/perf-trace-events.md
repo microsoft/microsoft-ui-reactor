@@ -76,7 +76,7 @@ always follow the earlier revisions' fields of the same event.
 - **`RenderPass`** — one host render pass, from the moment the host's render loop runs to the
   end of the pass: the root component's `Render()` (skipped when only components asked for
   the pass), the reconcile, the commit into the window (or `ReactorHostControl`), and the
-  root's effects when the root rendered. `hostId` is a process-unique id per
+  effects of the components that rendered. `hostId` is a process-unique id per
   `ReactorHost` / `ReactorHostControl` instance. The Start also says what scheduled the pass,
   without the verbose `State` keyword:
   - `requesterId` — the `componentId` of the component whose re-render request scheduled this
@@ -99,11 +99,10 @@ always follow the earlier revisions' fields of the same event.
     session started). A request made on another thread just as a pass starts is counted in
     that pass when the pass already renders its update; the host may still run one more pass
     for it, which reports `requestCount` `0`.
-- **`ComponentRender`** — one component render, **inclusive**: `Render()`, the component's
-  effects flush, and the reconcile of the subtree it returned (so the WinUI controls its
-  subtree creates fall inside it). Emitted on mount, on update, for a host's root component,
-  and for rows a virtualized list realizes. For a host root the span ends before the root's
-  effects, which get their own `Effects` span.
+- **`ComponentRender`** — one component render, **inclusive**: `Render()` and the reconcile of
+  the subtree it returned (so the WinUI controls its subtree creates fall inside it). Emitted
+  on mount, on update, for a host's root component, and for rows a virtualized list realizes.
+  The component's effects run after the commit, in their own `Effects` span.
   - `componentId` — process-unique, never 0, stable for the component instance's lifetime
     (a hot-reload type swap keeps it). The same id is the `componentId` of the
     `Microsoft-UI-Reactor` EventSource's `ComponentRendered` event (40) and of DevTools'
@@ -172,10 +171,10 @@ always follow the earlier revisions' fields of the same event.
     after its span).
   - Stop `ownStateSets` — the state-setter calls (`UseState`, `UseReducer` updater or dispatch,
     `UsePersisted`; changing the value or not) made on the UI thread while this span was the
-    innermost open one: the component's `Render()`, its effects, and the reconcile of its
-    output, **excluding** nested components' spans (do not subtract the children's). A large
-    count means one render or effect pass fanned out into many state writes (spec 023 §10's
-    setState fan-out check, `PERF005` in the spec). Calls from event handlers and other threads
+    innermost open one: the component's `Render()` and the reconcile of its output,
+    **excluding** nested components' spans (do not subtract the children's). A large count here
+    or on an `Effects` Stop means one render or effect pass fanned out into many state writes
+    (spec 023 §10's setState fan-out check, `PERF005` in the spec). Calls from event handlers and other threads
     are outside every span and are not counted.
 - **`Reconcile`** — an outermost reconciler entry. Inside a `RenderPass` it is the pass's
   reconcile. Outside any pass it is a row an `ItemsRepeater` / `ListView` realizes or reuses
@@ -188,9 +187,11 @@ always follow the earlier revisions' fields of the same event.
   `Pass` keyword, so a capture that leaves the verbose `Children` keyword off can still see
   why a reconcile was expensive. A nested `Reconcile` (another host's, inside this one) counts
   its own edits.
-- **`Effects`** — a host root's effects flush (`UseEffect` callbacks). `componentId` is the
-  root's. Child components' effects run inside their own `ComponentRender` span. The Stop's
-  `ownStateSets` counts the state-setter calls the flush made, as `ComponentRender` Stop's does.
+- **`Effects`** — one component's effects flush (`UseEffect` callbacks). `componentId` is the
+  component's. In a render pass they follow the commit: one span per nested component that had
+  effects to run, in the order the components rendered, then the root's when it rendered. The
+  Stop's `ownStateSets` counts the state-setter calls the flush made, as `ComponentRender`
+  Stop's does.
 - **`ChildReconcile`** — one container's child-list reconcile (keyed or positional), including
   applying the result to the WinUI collection. `oldCount` / `newCount` are the element counts;
   the Stop's counts are the edits made to **this** container's collection: `inserted`,
@@ -255,14 +256,17 @@ RenderPass (hostId, requester=Counter, requestCount=1)
 Only `Counter` asked for this pass, so the root doesn't render: the reconcile walks the tree it
 already has down to `Counter`, and `Page`, which `Counter` sits in, skips its render. When
 something else asks for the pass too (the root's own state, or a request the host makes
-itself), the root renders around the reconcile and its effects follow:
+itself), the root renders around the reconcile. Effects follow the commit, a nested component's
+before the root's:
 
 ```
 RenderPass (hostId, requester=App, requestCount=1)
   ComponentRender (root, reason=state, at App.cs:12)
     Reconcile (entry=reconcile) → (inserted=0, removed=0, moved=0, replaced=0)
       ComponentSkip (Page)
+      ComponentRender (Clock, reason=props)
   → root (changes=1, ownStateSets=0)
+  Effects (Clock componentId) → (ownStateSets=0)
   Effects (root componentId) → (ownStateSets=0)
 ```
 
@@ -271,6 +275,7 @@ A row realized during layout, outside any pass:
 ```
 Reconcile (entry=mount, element=ComponentElement<String>)
   ComponentRender (Row, reason=mount)
+Effects (Row componentId) → (ownStateSets=0)
 ```
 
 Rules a decoder can rely on:
@@ -333,6 +338,9 @@ revision 2 the same way (`changes` on `ComponentRender` Stop).
 | 1 | issue #1484 | The provider and events 1–12. |
 | 2 | issue #1489 | Appended `requesterId`, `requesterName`, `requestCount` to `RenderPass` Start (1); `callSiteFile`, `callSiteLine`, `callSiteColumn` to `ComponentRender` Start (3); `inserted`, `removed`, `moved`, `replaced` to `Reconcile` Stop (6, which had no fields). Changed the `name` *value* of function and memo components from `FuncElement` / `MemoElement` to their render function's name; a consumer that matched those two strings must match the new names (or `RenderEachTime` / `Memo` / `render` prefixes) instead. |
 | 3 | issue #1538 (spec 023 §10.3–10.4) | Appended `memoMiss` to `ComponentRender` Start (3); `changes`, `ownStateSets` to `ComponentRender` Stop (4); `ownStateSets` to `Effects` Stop (8). Added `ComponentSkip` (13, `Component` keyword, level 4). Nothing existing changed meaning. |
+
+Issue #1918 changed no field, but moved nested components' effects: they used to run inside the
+component's `ComponentRender` span, and now have `Effects` spans of their own after the commit.
 
 ## Stability
 

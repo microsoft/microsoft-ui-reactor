@@ -420,6 +420,7 @@ public sealed partial class Reconciler
         private readonly List<UIElement>? _previousJournal;
         private readonly List<UIElement>? _previousRoots;
         private readonly int _previousBoundaryDepth;
+        private readonly ErrorBoundaryNode? _previousBoundary;
         private readonly int _previousProviderChangeDepth;
         private readonly int _previousThemeChangeDepth;
         private readonly int _previousUntrackedPushDepth;
@@ -440,6 +441,7 @@ public sealed partial class Reconciler
             _previousJournal = owner._boundaryMountJournal;
             _previousRoots = owner._boundaryMountRoots;
             _previousBoundaryDepth = owner._errorBoundaryDepth;
+            _previousBoundary = owner._currentBoundary;
             _previousProviderChangeDepth = owner._providerChangeDepth;
             _previousThemeChangeDepth = owner._themeChangeDepth;
             _previousUntrackedPushDepth = owner._untrackedPushDepth;
@@ -452,6 +454,7 @@ public sealed partial class Reconciler
             owner._boundaryMountJournal = null;
             owner._boundaryMountRoots = null;
             owner._errorBoundaryDepth = 0;
+            owner._currentBoundary = null;
             owner._providerChangeDepth = 0;
             owner._themeChangeDepth = 0;
             owner._untrackedPushDepth = 0;
@@ -477,6 +480,7 @@ public sealed partial class Reconciler
             owner._boundaryMountJournal = _previousJournal;
             owner._boundaryMountRoots = _previousRoots;
             owner._errorBoundaryDepth = _previousBoundaryDepth;
+            owner._currentBoundary = _previousBoundary;
             owner._providerChangeDepth = _previousProviderChangeDepth;
             owner._themeChangeDepth = _previousThemeChangeDepth;
             owner._untrackedPushDepth = _previousUntrackedPushDepth;

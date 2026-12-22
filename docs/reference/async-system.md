@@ -247,11 +247,13 @@ install one per tenant the same way.
    or null.
 5. `UseContext(AppContexts.FocusRevalidation)` — the service the hook will
    enroll its cache key with if `RefetchOnWindowFocus` is set.
-6. `UseEffect(() => () => state.Dispose())` — a one-shot cleanup registered at
-   mount. `UseEffect` with an implicit empty dep array runs once; its cleanup
-   fires when the component unmounts (`RenderContext.RunCleanups`).
+6. `UseRenderEffect(() => () => state.Dispose())` — a one-shot cleanup registered
+   at mount. It is `UseEffect` with one difference: it runs right after the
+   component renders instead of after the commit, so the state this render
+   subscribed is released even if an `ErrorBoundary` discards the render. The
+   cleanup fires when the component unmounts (`RenderContext.RunCleanups`).
 
-The five `Use*` calls before `UseEffect` means every `UseResource` consumes
+The five `Use*` calls before it mean every `UseResource` consumes
 six hook slots. As a consequence, **`UseResource` obeys the rules-of-hooks**:
 it must be called unconditionally, in the same order, every render.
 
@@ -873,8 +875,8 @@ could be replaced with a running counter, but that's premature today.
 1. `UseRef<PendingScope?>` — the per-instance scope. Never shared, so
    disposing a `Pending` cleans up its own scope.
 2. `UseReducer(0, threadSafe: true)` — rerender tick.
-3. `UseEffect` to subscribe/unsubscribe `scope.Changed`. Re-arms the handler
-   on every render so a stale handler from a previous mount can't fire.
+3. `UseRenderEffect` to subscribe/unsubscribe `scope.Changed`, right after this
+   render and before the children mount, so their `Register` calls are heard.
 4. Emits a 1×1 `Grid` with both child and fallback mounted, with
    `IsVisible(!showFallback)` / `IsVisible(showFallback)` on the two branches,
    and `.Provide(AppContexts.PendingScope, scope)` to expose the scope to the
@@ -1190,7 +1192,7 @@ To tie everything together, trace one interaction from the spec's §6.3 example
 1. Render #1 on UI thread:
    a. UserProfile.Render() runs; calls ctx.UseResource(fetcher, [userId]).
    b. UseResourceCore allocates hookId (GUID), creates ResourceHookState,
-      registers UseEffect cleanup, captures DispatcherQueue for current thread.
+      registers the dispose cleanup, captures DispatcherQueue for current thread.
    c. TransitionToKey: newKey = "a1b2.../hash(userId)". No prior key.
       Cache.Subscribe(newKey) → SubscriberCount = 1, Slot created.
       PendingScope (if any) gets Register(state, isLoading: true).
@@ -1232,7 +1234,7 @@ To tie everything together, trace one interaction from the spec's §6.3 example
 
 5. Later, user navigates away:
    a. Reconciler calls RunCleanups on UserProfile's RenderContext.
-   b. UseEffect cleanup fires: state.Dispose().
+   b. The dispose cleanup fires: state.Dispose().
    c. Dispose: IsDisposed = true; unsubscribe cache EntryChanged;
       Cts.Cancel(); Cts.Dispose(); Cache.Unsubscribe(key) → SubscriberCount
       = 0 → ZeroSubscribersAt = now. PendingScope.Unregister(state).

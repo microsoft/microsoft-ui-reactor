@@ -442,10 +442,17 @@ public sealed partial class RenderContext
     }
 
     /// <summary>
-    /// Runs a side effect after render. The effect re-runs when any dependency changes.
-    /// Pass an empty array for "run once on mount" semantics.
-    /// Returns a cleanup action that runs before the next effect or on unmount.
+    /// Runs a side effect after render, once the whole render pass is applied to WinUI. The effect
+    /// re-runs when any dependency changes. Pass no dependencies for "run once on mount" semantics.
     /// </summary>
+    /// <remarks>
+    /// The effect sees the controls the pass just created or updated, attached to the window.
+    /// Components run their effects in the order they rendered, a parent before its children, and
+    /// the root component runs last. By then the component's children have rendered and mounted, so
+    /// an effect can't prepare a value they read while rendering, and one that subscribes to a
+    /// source should read it again in case a child changed it. A list row realized during layout runs
+    /// its effects as soon as it is built, before WinUI attaches it.
+    /// </remarks>
     // <snippet:effect-schedule>
     public void UseEffect(Action effect, params object[] dependencies)
     {
@@ -461,7 +468,8 @@ public sealed partial class RenderContext
     // </snippet:effect-schedule>
 
     /// <summary>
-    /// Like UseEffect but the effect returns a cleanup function.
+    /// Like <see cref="UseEffect(Action, object[])"/>, but the effect returns a cleanup action that
+    /// runs before the next effect body, or on unmount.
     /// </summary>
     public void UseEffect(Func<Action> effectWithCleanup, params object[] dependencies)
     {
@@ -770,14 +778,59 @@ public sealed partial class RenderContext
     // is therefore safe: no caller-owned array is ever aliased onto the hook slot,
     // so an in-place mutation of a reused caller array cannot make prev/next deps
     // alias and wrongly short-circuit DepsEqual.
-    private static void ScheduleEffect(EffectHookState hook, Action? effect, Func<Action>? withCleanup, object[] dependencies)
+    private void ScheduleEffect(EffectHookState hook, Action? effect, Func<Action>? withCleanup, object[] dependencies)
     {
+        _effectsPending = true;
         hook.PendingCleanup = hook.Cleanup;
         hook.Cleanup = null;
         hook.Dependencies = dependencies;
         hook.Effect = effect;
         hook.EffectWithCleanup = withCleanup;
         hook.Pending = true;
+    }
+
+    // An effect was scheduled and no complete flush has run since.
+    private bool _effectsPending;
+    // The same for a UseRenderEffect hook.
+    private bool _renderEffectsPending;
+
+    /// <summary>Whether <see cref="FlushEffects"/> has anything to run.</summary>
+    internal bool HasPendingEffects => _effectsPending;
+
+    /// <summary>
+    /// <c>UseEffect</c> for a built-in hook that doesn't look at the component's controls. It runs
+    /// right after the component renders (<see cref="FlushRenderEffects"/>) instead of after the
+    /// commit (issue #1918). Two kinds of hook need that: one that subscribes to a source outside
+    /// the tree, so a change raised while the children render and mount is not missed, and one
+    /// that acquires something while rendering, so its cleanup is registered even when the render
+    /// is discarded before the commit. In a host's root component they run with its other effects,
+    /// after the commit.
+    /// </summary>
+    internal void UseRenderEffect(Func<Action> effectWithCleanup, params object[] dependencies)
+    {
+        UseEffect(effectWithCleanup, dependencies);
+        MarkRenderEffect();
+    }
+
+    /// <inheritdoc cref="UseRenderEffect(Func{Action}, object[])"/>
+    internal void UseRenderEffect<T1>(Func<Action> effectWithCleanup, T1 d1)
+    {
+        UseEffect(effectWithCleanup, d1);
+        MarkRenderEffect();
+    }
+
+    /// <inheritdoc cref="UseRenderEffect(Func{Action}, object[])"/>
+    internal void UseRenderEffect<T1, T2>(Func<Action> effectWithCleanup, T1 d1, T2 d2)
+    {
+        UseEffect(effectWithCleanup, d1, d2);
+        MarkRenderEffect();
+    }
+
+    private void MarkRenderEffect()
+    {
+        var hook = (EffectHookState)_hooks[_hookIndex - 1];
+        hook.IsRenderEffect = true;
+        _renderEffectsPending |= hook.Pending;
     }
 
     private static object[] PackDeps<T1>(T1 d1) => new object[] { d1! };
@@ -1005,7 +1058,7 @@ public sealed partial class RenderContext
         var (_, forceRender) = UseReducer(false);
         var trackerRef = UseRef<ObservableTreeTracker?>(null);
 
-        UseEffect(() =>
+        UseRenderEffect(() =>
         {
             var tracker = new ObservableTreeTracker(() => forceRender(v => !v));
             trackerRef.Current = tracker;
@@ -1023,7 +1076,7 @@ public sealed partial class RenderContext
     public T UseObservable<T>(T source) where T : global::System.ComponentModel.INotifyPropertyChanged
     {
         var (_, forceRender) = UseReducer(false);
-        UseEffect(() =>
+        UseRenderEffect(() =>
         {
             void handler(object? s, global::System.ComponentModel.PropertyChangedEventArgs e)
                 => forceRender(v => !v);
@@ -1078,7 +1131,7 @@ public sealed partial class RenderContext
             state.Current.Comparer = effectiveComparer;
         }
 
-        UseEffect(() =>
+        UseRenderEffect(() =>
         {
             void OnChanged()
             {
@@ -1116,7 +1169,7 @@ public sealed partial class RenderContext
         where T : global::System.ComponentModel.INotifyPropertyChanged
     {
         var (_, forceRender) = UseReducer(false);
-        UseEffect(() =>
+        UseRenderEffect(() =>
         {
             void handler(object? s, global::System.ComponentModel.PropertyChangedEventArgs e)
             {
@@ -1136,7 +1189,7 @@ public sealed partial class RenderContext
     public IReadOnlyList<T> UseCollection<T>(global::System.Collections.ObjectModel.ObservableCollection<T> collection)
     {
         var (_, forceRender) = UseReducer(false);
-        UseEffect(() =>
+        UseRenderEffect(() =>
         {
             void handler(object? s, global::System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
                 => forceRender(v => !v);
@@ -1997,7 +2050,7 @@ public sealed partial class RenderContext
     {
         var (size, setSize) = UseState((window.Bounds.Width, window.Bounds.Height));
 
-        UseEffect(() =>
+        UseRenderEffect(() =>
         {
             void handler(object sender, Microsoft.UI.Xaml.WindowSizeChangedEventArgs args)
             {
@@ -2058,7 +2111,7 @@ public sealed partial class RenderContext
         }
 
         var (position, setPosition) = UseState(win.Position);
-        UseEffect(() =>
+        UseRenderEffect(() =>
         {
             void handler(object? sender, Microsoft.UI.Reactor.WindowDipPositionChangedEventArgs args)
                 => setPosition(args.Position);
@@ -2083,7 +2136,7 @@ public sealed partial class RenderContext
         }
 
         var (isCovered, setIsCovered) = UseState(false);
-        UseEffect(() =>
+        UseRenderEffect(() =>
         {
             void handler(object? sender, Microsoft.UI.Reactor.WindowZOrderChangedEventArgs args)
             {
@@ -2102,7 +2155,7 @@ public sealed partial class RenderContext
     public IReadOnlyList<Microsoft.UI.Reactor.DisplayInfo> UseDisplays()
     {
         var (displays, setDisplays) = UseState(Microsoft.UI.Reactor.ReactorDisplay.Displays);
-        UseEffect(() =>
+        UseRenderEffect(() =>
         {
             void handler(object? sender, EventArgs args)
                 => setDisplays(Microsoft.UI.Reactor.ReactorDisplay.Displays);
@@ -2245,7 +2298,7 @@ public sealed partial class RenderContext
             return Microsoft.UI.Reactor.WindowState.Normal;
         }
         var (state, setState) = UseState(win.State);
-        UseEffect(() =>
+        UseRenderEffect(() =>
         {
             void handler(object? sender, Microsoft.UI.Reactor.WindowState newState) => setState(newState);
             win.StateChanged += handler;
@@ -2269,7 +2322,7 @@ public sealed partial class RenderContext
             return true;
         }
         var (active, setActive) = UseState(win.IsActive);
-        UseEffect(() =>
+        UseRenderEffect(() =>
         {
             void onAct(object? s, EventArgs e) => setActive(true);
             void onDeact(object? s, EventArgs e) => setActive(false);
@@ -2320,7 +2373,7 @@ public sealed partial class RenderContext
 
         var (dpi, setDpi) = UseState(win.Dpi);
 
-        UseEffect(() =>
+        UseRenderEffect(() =>
         {
             void handler(object? sender, uint newDpi) => setDpi(newDpi);
             win.DpiChanged += handler;
@@ -2521,7 +2574,7 @@ public sealed partial class RenderContext
         // empty deps runs once. Read the icon via handleRef inside the
         // cleanup so a late-bound icon (e.g. UIDispatcher captured after the
         // first render) still gets closed.
-        UseEffect(() =>
+        UseRenderEffect(() =>
         {
             return () =>
             {
@@ -2554,12 +2607,41 @@ public sealed partial class RenderContext
         return width >= minWidth;
     }
 
+    /// <summary>
+    /// Runs the pending cleanups and bodies of this context's effects, after the commit. When one
+    /// throws, the ones after it stay pending until the next flush.
+    /// </summary>
     internal void FlushEffects()
+    {
+        FlushEffectHooks(renderEffectsOnly: false);
+        _effectsPending = false;
+        _renderEffectsPending = false;
+    }
+
+    /// <summary>Runs the pending <c>UseRenderEffect</c> hooks, right after the render.</summary>
+    internal void FlushRenderEffects()
+    {
+        if (!_renderEffectsPending) return;
+        FlushEffectHooks(renderEffectsOnly: true);
+        _renderEffectsPending = false;
+        _effectsPending = HasPendingEffectHook();
+    }
+
+    private bool HasPendingEffectHook()
+    {
+        for (int i = 0; i < _hooks.Count; i++)
+            if (_hooks[i] is EffectHookState { Pending: true })
+                return true;
+        return false;
+    }
+
+    private void FlushEffectHooks(bool renderEffectsOnly)
     {
         // Phase 1: Run all pending cleanups from previous effects
         for (int i = 0; i < _hooks.Count; i++)
         {
-            if (_hooks[i] is EffectHookState hook && hook.PendingCleanup is not null)
+            if (_hooks[i] is EffectHookState hook && hook.PendingCleanup is not null
+                && (!renderEffectsOnly || hook.IsRenderEffect))
             {
                 hook.PendingCleanup();
                 hook.PendingCleanup = null;
@@ -2570,6 +2652,7 @@ public sealed partial class RenderContext
         for (int i = 0; i < _hooks.Count; i++)
         {
             if (_hooks[i] is not EffectHookState hook || !hook.Pending) continue;
+            if (renderEffectsOnly && !hook.IsRenderEffect) continue;
             hook.Pending = false;
 
             if (hook.EffectWithCleanup is not null)
@@ -2604,6 +2687,8 @@ public sealed partial class RenderContext
         // context that renders again (hot-reload reset) re-records it in BeginRender.
         _ownerReleased |= _owner is not null;
         _owner = null;
+        _effectsPending = false;
+        _renderEffectsPending = false;
 
         // Phase 1: Run effect cleanups. Drain BOTH the committed cleanup and any
         // staged-but-not-yet-flushed cleanup: when a render changes an effect's
@@ -2616,6 +2701,10 @@ public sealed partial class RenderContext
         {
             if (_hooks[i] is EffectHookState hook)
             {
+                // An effect scheduled by a render that never reached its flush must not start now.
+                hook.Pending = false;
+                hook.Effect = null;
+                hook.EffectWithCleanup = null;
                 if (onCleanupError is null)
                 {
                     hook.PendingCleanup?.Invoke();
@@ -3039,6 +3128,8 @@ public sealed partial class RenderContext
         public Action? Cleanup;
         public Action? PendingCleanup;
         public bool Pending;
+        // Runs right after the render instead of after the commit (UseRenderEffect).
+        public bool IsRenderEffect;
     }
 
     private class MemoHookState<T> : HookState

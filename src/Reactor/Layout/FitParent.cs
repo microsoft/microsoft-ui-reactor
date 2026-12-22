@@ -434,8 +434,8 @@ internal sealed class FitParentBox
     }
 
     // Runs as an effect on every pass where the committed size or an option changed. Effects flush
-    // before the child is reconciled, but in the same dispatcher work item as the reconcile, layout
-    // and paint, so clearing here never shows a frame of old content unscaled or new content scaled.
+    // after the child is reconciled and before layout and paint, in the same dispatcher work item,
+    // so clearing here never shows a frame of old content unscaled or new content scaled.
     private void AfterCommit()
     {
         if (Disposed)
@@ -518,8 +518,8 @@ internal sealed class FitParentBox
         DetachLayoutUpdated();
     }
 
-    // AfterCommit runs before the child is reconciled, and WinUI lays it out after the render work
-    // item returns. A window counted from here would not include either cost, so a rebuild that
+    // WinUI lays the child out after the render work item, and AfterCommit, have returned. A window
+    // counted from here would not include that cost, so a rebuild that
     // takes longer than Throttle would be followed by another straight away. LayoutUpdated is raised
     // once that layout pass is done. Like Loaded, at most one handler per box is attached, it removes
     // itself when it fires, and closing the window or Dispose removes it.

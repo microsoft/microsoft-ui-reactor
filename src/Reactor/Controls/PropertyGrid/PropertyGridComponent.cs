@@ -44,7 +44,7 @@ public class PropertyGridComponent : Component<PropertyGridElement>
         var (_, forceRender) = UseReducer(false);
         var trackerRef = UseRef<ObservableTreeTracker?>(null);
         var inpc = target as INotifyPropertyChanged;
-        UseEffect(() =>
+        Context.UseRenderEffect(() =>
         {
             if (inpc is null) return () => { };
             var tracker = new ObservableTreeTracker(() => forceRender(v => !v));
@@ -64,7 +64,7 @@ public class PropertyGridComponent : Component<PropertyGridElement>
             : allDescriptors.ToList();
 
         var observationTargets = BuildCollectionObservationTargets(descriptors, target);
-        UseEffect(() =>
+        Context.UseRenderEffect(() =>
         {
             if (observationTargets.Collections.Count == 0 && observationTargets.Items.Count == 0)
                 return () => { };

@@ -64,7 +64,7 @@ public sealed class PendingComponent : Component<PendingProps>
 
         // Re-render whenever the scope's loading state changes. The subscription is
         // re-armed on every render so a stale handler from a previous mount cannot fire.
-        UseEffect(() =>
+        Context.UseRenderEffect(() =>
         {
             Action handler = () => tick(n => n + 1);
             scope.Changed += handler;

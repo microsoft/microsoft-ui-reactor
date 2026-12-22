@@ -33,6 +33,15 @@ public sealed partial class Reconciler
     // <snippet:mount-phase>
     public UIElement? Mount(Element element, Action requestRerender)
     {
+        // Component effects run once the outermost entry has applied the whole tree.
+        bool outermost = _entryDepth == 0 && _effectHold == 0;
+        var control = MountTree(element, requestRerender);
+        if (outermost) RunQueuedEffects();
+        return control;
+    }
+
+    private UIElement? MountTree(Element element, Action requestRerender)
+    {
         ElementModifiers? modifiers = element.Modifiers;
         // </snippet:mount-phase>
 
@@ -876,7 +885,8 @@ public sealed partial class Reconciler
         // Whether the wrapper ended up with a child (the real one or the fallback); only a
         // mount that escapes before then leaves something to discard in the finally.
         bool settled = false;
-        _errorBoundaryDepth++;
+        var node = new ErrorBoundaryNode();
+        EnterBoundary(node, eb, wrapper, requestRerender);
         try
         {
             renderedElement = eb.Child;
@@ -893,13 +903,14 @@ public sealed partial class Reconciler
             // #1291), then mount the fallback under the enclosing record.
             _boundaryMountJournal = record.OuterJournal;
             RollBackBoundaryMount(record, attachedChild: null);
+            _currentBoundary = node.Outer;
             renderedElement = eb.Fallback(ex);
             wrapper.Child = Mount(renderedElement, requestRerender);
             settled = true;
         }
         finally
         {
-            _errorBoundaryDepth--;
+            ExitBoundary(node);
             // An exception escaping the boundary (a declined propagation, or a failing
             // fallback) discards what it left as well. Best effort: the escaping exception wins.
             if (!settled && HasBoundaryMountLeftovers(record))
@@ -907,13 +918,11 @@ public sealed partial class Reconciler
             EndBoundaryMount(record);
         }
 
-        _errorBoundaryNodes[wrapper] = new ErrorBoundaryNode
-        {
-            ChildElement = eb.Child,
-            RenderedElement = renderedElement,
-            CaughtException = caughtEx,
-            Fallback = eb.Fallback,
-        };
+        node.ChildElement = eb.Child;
+        node.RenderedElement = renderedElement;
+        node.CaughtException = caughtEx;
+        node.Fallback = eb.Fallback;
+        _errorBoundaryNodes[wrapper] = node;
         _boundaryMountJournal?.Add(wrapper);
 
         // Spec 010 — composition wrappers carry the DSL call site too. Without this
@@ -941,9 +950,10 @@ public sealed partial class Reconciler
             Component = component, RenderedElement = null, Element = compElement,
             PreviousProps = compElement.Props,
         };
+        node.Wrapper = wrapper;
         _componentNodes[wrapper] = node;
         _boundaryMountJournal?.Add(wrapper);
-        // Perf span: Render(), effects and the subtree mount (spans close on every exit).
+        // Perf span: Render() and the subtree mount (spans close on every exit).
         using var perfSpan = BeginPerfComponentSpan(node, compElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
         // Children are mounted with the component's own rerender callback, which marks only
@@ -964,7 +974,8 @@ public sealed partial class Reconciler
                 childElement = ValidationRenderScope.ApplyProvide(component.Render());
             }
             inEffects = true;
-            component.Context.FlushEffects();
+            component.Context.FlushRenderEffects();
+            QueueEffects(node);
         }
         // Inside an ErrorBoundary — or a fatal exception the fallback arm below won't take:
         // name the failing component, then rethrow unchanged (see ReconcileComponent). An
@@ -1028,9 +1039,10 @@ public sealed partial class Reconciler
         {
             Context = ctx, RenderedElement = null, Element = funcElement,
         };
+        node.Wrapper = wrapper;
         _componentNodes[wrapper] = node;
         _boundaryMountJournal?.Add(wrapper);
-        // Perf span: Render(), effects and the subtree mount (spans close on every exit).
+        // Perf span: Render() and the subtree mount (spans close on every exit).
         using var perfSpan = BeginPerfComponentSpan(node, funcElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
         // Children are mounted with the component's own rerender callback, which marks only
@@ -1051,7 +1063,8 @@ public sealed partial class Reconciler
                 childElement = ValidationRenderScope.ApplyProvide(funcElement.RenderFunc(ctx));
             }
             inEffects = true;
-            ctx.FlushEffects();
+            ctx.FlushRenderEffects();
+            QueueEffects(node);
         }
         // Inside an ErrorBoundary — or a fatal exception the fallback arm below won't take:
         // name the failing component, then rethrow unchanged (see ReconcileComponent). An
@@ -1114,9 +1127,10 @@ public sealed partial class Reconciler
             Context = ctx, RenderedElement = null, Element = memoElement,
             MemoDependencies = memoElement.Dependencies,
         };
+        node.Wrapper = wrapper;
         _componentNodes[wrapper] = node;
         _boundaryMountJournal?.Add(wrapper);
-        // Perf span: Render(), effects and the subtree mount (spans close on every exit).
+        // Perf span: Render() and the subtree mount (spans close on every exit).
         using var perfSpan = BeginPerfComponentSpan(node, memoElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
         // Children are mounted with the component's own rerender callback, which marks only
@@ -1137,7 +1151,8 @@ public sealed partial class Reconciler
                 childElement = ValidationRenderScope.ApplyProvide(memoElement.RenderFunc(ctx));
             }
             inEffects = true;
-            ctx.FlushEffects();
+            ctx.FlushRenderEffects();
+            QueueEffects(node);
         }
         // Inside an ErrorBoundary — or a fatal exception the fallback arm below won't take:
         // name the failing component, then rethrow unchanged (see ReconcileComponent). An

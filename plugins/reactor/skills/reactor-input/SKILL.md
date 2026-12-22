@@ -274,8 +274,8 @@ return VStack(12,
 `UseElementFocus` returns a handle with `.Ref` (attach to the element)
 and `.RequestFocus()` (imperatively focus it). It is a named tuple, so the
 deconstructed form is equivalent and is what the guide uses — `RequestFocus`
-schedules the focus on the UI dispatcher, so it is safe to call from an effect
-that runs before the element has mounted:
+schedules the focus on the UI dispatcher, so called from an effect it runs once
+the current render pass and its layout are done:
 
 ```csharp
 var (inputRef, requestFocus) = this.UseElementFocus();

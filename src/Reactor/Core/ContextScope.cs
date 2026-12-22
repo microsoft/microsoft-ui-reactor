@@ -51,6 +51,10 @@ internal sealed class ContextScope
         return context.DefaultValueBoxed;
     }
 
+    /// <summary>Entries currently on the stack.</summary>
+    internal int Count => _stack.Count;
+    internal bool HasEntries => _stack.Count > 0;
+
     internal bool HasActiveValues => _stack.Count > 0 || (_replayDepth > 0 && _everHadValues);
 
     /// <summary>
@@ -221,6 +225,13 @@ internal sealed class ContextCapture
             Entries = scope.Snapshot();
         Generation = scope.SnapshotGeneration;
     }
+
+    /// <summary>
+    /// This capture cut back to its outermost <paramref name="count"/> entries: the stack as it
+    /// stood at an ancestor, since the traversal pushes providers along the path.
+    /// </summary>
+    internal ContextCapture Prefix(int count)
+        => count >= Entries.Length ? this : new ContextCapture { Entries = Entries[..count], Generation = Generation };
 
     /// <summary>Reconcile pass in which the host was last reached (see <see cref="PassTheme"/>).</summary>
     internal long PassId { get; private set; } = -1;

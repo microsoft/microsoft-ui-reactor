@@ -1,0 +1,216 @@
+using System.Runtime.ExceptionServices;
+using Microsoft.Extensions.Logging;
+using Microsoft.UI.Xaml;
+
+namespace Microsoft.UI.Reactor.Core;
+
+// Component effects (issue #1918). A render only queues its component; the queue runs once the
+// output of every component in the pass is applied to WinUI, in the order they rendered, so an
+// effect never reads a control that still shows the previous render. A host holds the queue until
+// it has attached the new content and runs it just before the root's own effects. Any other
+// outermost entry (a standalone Reconcile, a row realized during layout) runs it before returning.
+//
+// By then the traversal has unwound, so what a failing effect needs from it (the ErrorBoundary
+// around the component, the context values and the theme it rendered under) is recorded when it
+// is queued.
+public sealed partial class Reconciler
+{
+    private readonly List<ComponentNode> _queuedEffects = new();
+    private readonly List<(ComponentNode Node, ExceptionDispatchInfo Failure)> _failedEffects = new();
+    // Above zero while something further up the stack will run the queue.
+    private int _effectHold;
+    private bool _hostHoldsEffects;
+    // The innermost ErrorBoundary whose child is being mounted or updated. While a boundary mounts
+    // its fallback this is the one outside it.
+    private ErrorBoundaryNode? _currentBoundary;
+
+    /// <summary>Called when <paramref name="node"/> has rendered and its output is about to be reconciled.</summary>
+    private void QueueEffects(ComponentNode node)
+    {
+        if (node.RenderContext is not { HasPendingEffects: true }) return;
+        global::System.Diagnostics.Debug.Assert(_entryDepth > 0 || _effectHold > 0, "Nothing will run these effects.");
+        node.EffectBoundary = _currentBoundary;
+        node.EffectTheme = _ambientRequestedTheme;
+        if (_contextScope.HasEntries)
+            (node.EffectContext ??= new ContextCapture()).Refresh(_contextScope);
+        else
+            node.EffectContext = null;
+        _queuedEffects.Add(node);
+    }
+
+    /// <summary>
+    /// Called by a host before it reconciles: component effects wait for
+    /// <see cref="RunHeldEffects"/>. Pair with <see cref="DropHeldEffects"/> on failure.
+    /// </summary>
+    internal void HoldEffects()
+    {
+        if (_hostHoldsEffects) return;
+        _hostHoldsEffects = true;
+        _effectHold++;
+        _queuedEffects.Clear();
+    }
+
+    /// <summary>Called by a host once the new content is attached: runs the held effects.</summary>
+    internal void RunHeldEffects()
+    {
+        if (!_hostHoldsEffects) return;
+        _hostHoldsEffects = false;
+        _effectHold--;
+        RunQueuedEffects();
+    }
+
+    /// <summary>
+    /// Drops the held effects of a host pass that failed: its tree is about to be replaced. No-op
+    /// once <see cref="RunHeldEffects"/> has run.
+    /// </summary>
+    internal void DropHeldEffects()
+    {
+        if (!_hostHoldsEffects) return;
+        _hostHoldsEffects = false;
+        _effectHold--;
+        _queuedEffects.Clear();
+    }
+
+    private void RunQueuedEffects()
+    {
+        if (_queuedEffects.Count == 0) return;
+        // Its own frame for RenderError.Propagate (issue #1291): the entry's has closed.
+        using var propagationScope = RenderErrorDispatch.EnterPropagationScope();
+        ExceptionDispatchInfo? propagated = null;
+        // Effects can mount more components (one forces a layout that realizes a row, a failure
+        // mounts a fallback): those join the queue this loop is reading.
+        _effectHold++;
+        try
+        {
+            for (int next = 0; next < _queuedEffects.Count;)
+            {
+                for (; next < _queuedEffects.Count; next++)
+                    RunEffects(_queuedEffects[next], ref propagated);
+                // After every effect of the batch, so a failure doesn't cancel its siblings' effects.
+                for (int i = 0; i < _failedEffects.Count; i++)
+                {
+                    try
+                    {
+                        DeliverEffectFailure(_failedEffects[i].Node, _failedEffects[i].Failure);
+                    }
+                    // The first exception the app declined is the one that leaves.
+                    catch (Exception ex) when (propagated is not null || RenderErrorDispatch.IsPropagating(ex))
+                    {
+                        if (propagated is null)
+                            propagated = ExceptionDispatchInfo.Capture(ex);
+                        else
+                            _logger?.LogError(ex, "Delivering a component's effect failure threw");
+                    }
+                }
+                _failedEffects.Clear();
+            }
+        }
+        finally
+        {
+            _queuedEffects.Clear();
+            _failedEffects.Clear();
+            _effectHold--;
+        }
+        propagated?.Throw();
+    }
+
+    private void RunEffects(ComponentNode node, ref ExceptionDispatchInfo? propagated)
+    {
+        // Unmounted since it rendered: its cleanups already dropped the pending effects.
+        if (node.RenderContext is not { HasPendingEffects: true } context) return;
+        try
+        {
+            using var span = Diagnostics.ReactorPerfTrace.PassEnabled
+                ? Diagnostics.ReactorPerfTrace.EffectsSpan.Begin(node.EnsureDiagnosticId())
+                : default;
+            FlushEffectsTraced(context, node);
+        }
+        // An exception the app declined via RenderError.Propagate() (issue #1291) leaves once the
+        // other components' effects have run.
+        catch (Exception ex) when (RenderErrorDispatch.IsPropagating(ex))
+        {
+            propagated ??= ExceptionDispatchInfo.Capture(ex);
+        }
+        catch (Exception ex)
+        {
+            var name = Diagnostics.ComponentNames.For(node.Component, node.Element);
+            _logger?.LogError(ex, "Component effect threw: {ComponentName}", name);
+            EmitRenderError(name, ex);
+            _failedEffects.Add((node, ExceptionDispatchInfo.Capture(ex)));
+        }
+    }
+
+    /// <summary>
+    /// Shows the outcome of an effect that threw, as if <see cref="ReconcileComponent"/> had thrown
+    /// it: the enclosing <c>ErrorBoundary</c> switches to its fallback, or the component's output is
+    /// replaced with the error fallback. A boundary whose fallback fails to mount passes that
+    /// failure outward, and past the outermost one it goes to the host.
+    /// </summary>
+    private void DeliverEffectFailure(ComponentNode node, ExceptionDispatchInfo failure)
+    {
+        // An earlier failure of the batch can have replaced this component.
+        if (node.Wrapper is not { } wrapper || !_componentNodes.TryGetValue(wrapper, out var live) || !ReferenceEquals(live, node))
+            return;
+        var context = node.EffectContext ?? new ContextCapture();
+        // The teardown of what is replaced must finish, whatever its cleanups do.
+        var teardown = new RenderErrorDispatch.TeardownErrors(_logger);
+        using (IsolateUnmountCleanupFailures(teardown.Add))
+        {
+            if (node.EffectBoundary is { } boundary)
+                ShowBoundaryFallback(boundary, context, failure);
+            // Out of memory skips the fallback and goes to the host, as for a failing Render().
+            else if (failure.SourceException is OutOfMemoryException)
+                failure.Throw();
+            else
+                using (new RealizationFrame(this, context, node.EffectTheme))
+                    ReplaceWithEffectFallback(node, wrapper, failure.SourceException);
+        }
+        teardown.RethrowPropagated();
+    }
+
+    private void ShowBoundaryFallback(ErrorBoundaryNode innermost, ContextCapture context, ExceptionDispatchInfo failure)
+    {
+        for (var boundary = innermost; boundary is not null; boundary = boundary.Outer)
+        {
+            using (new RealizationFrame(this, context.Prefix(boundary.ContextDepth), boundary.Theme))
+            {
+                _currentBoundary = boundary.Outer;
+                // A fallback that fails part-way leaves components nothing else would tear down.
+                var record = BeginBoundaryMount();
+                bool shown = false;
+                try
+                {
+                    UpdateErrorBoundary(boundary.Element, boundary.Element, boundary.Wrapper, boundary.RequestRerender, failure);
+                    shown = true;
+                    return;
+                }
+                catch (Exception ex) when (!RenderErrorDispatch.IsPropagating(ex))
+                {
+                    failure = ExceptionDispatchInfo.Capture(ex);
+                }
+                finally
+                {
+                    if (!shown) RollBackDiscardedBoundaryMount(record, attachedChild: null);
+                    EndBoundaryMount(record);
+                }
+            }
+        }
+        failure.Throw();
+    }
+
+    private void ReplaceWithEffectFallback(ComponentNode node, Microsoft.UI.Xaml.Controls.Border wrapper, Exception ex)
+    {
+        var fallback = BuildInTreeFallback(ex, inEffects: true, node.Component?.GetType().Name);
+        if (wrapper.Child is { } output)
+        {
+            Unmount(output);
+            wrapper.Child = null;
+        }
+        // Its request, if it set state too, is still pending, and that pass renders it again.
+        var componentRerender = CreateComponentRerender(node, node.Rerender!.Parent);
+        wrapper.Child = global::Microsoft.UI.Reactor.Hosting.ReactorFeatures.DevtoolsSupported && Diagnostics.ReactorSourcePublisher.IsEnabled
+            ? MountUnderOwner(fallback, componentRerender, Diagnostics.ReactorSourceFormat.ComponentName(node.Component, node.Element))
+            : Mount(fallback, componentRerender);
+        node.RenderedElement = fallback;
+    }
+}

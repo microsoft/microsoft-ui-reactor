@@ -70,7 +70,7 @@ public static class UseInfiniteResourceExtensions
         state.SetFetcher(fetchPage);
         state.CursorFromPageIndex = cursorFromPageIndex;
 
-        ctx.UseEffect(() => () => state.Dispose());
+        ctx.UseRenderEffect(() => () => state.Dispose());
 
         // Deps-change restart.
         string newKeyPrefix = BuildKeyPrefix(hookIdRef.Current!, deps, options);
