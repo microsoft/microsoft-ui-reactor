@@ -1039,6 +1039,7 @@ internal sealed class OneWayBridgedPropEntry<TElement, TControl, TValue> : PropE
 {
     private readonly Func<TElement, TValue> _get;
     private readonly OneWayBridgedSetter<TControl, TValue> _set;
+    private readonly OneWayBridgedSetter<TControl, TValue>? _unchanged;
     private readonly Func<TElement, bool> _shouldWrite;
     private readonly IEqualityComparer<TValue> _comparer;
 
@@ -1046,10 +1047,12 @@ internal sealed class OneWayBridgedPropEntry<TElement, TControl, TValue> : PropE
         Func<TElement, TValue> get,
         OneWayBridgedSetter<TControl, TValue> set,
         Func<TElement, bool> shouldWrite,
-        IEqualityComparer<TValue>? comparer = null)
+        IEqualityComparer<TValue>? comparer = null,
+        OneWayBridgedSetter<TControl, TValue>? unchanged = null)
     {
         _get = get;
         _set = set;
+        _unchanged = unchanged;
         _shouldWrite = shouldWrite;
         _comparer = comparer ?? EqualityComparer<TValue>.Default;
     }
@@ -1076,6 +1079,8 @@ internal sealed class OneWayBridgedPropEntry<TElement, TControl, TValue> : PropE
         var nv = _get(newEl);
         if (!_shouldWrite(oldEl) || !_comparer.Equals(_get(oldEl), nv))
             _set(ctrl, nv, ctx.Reconciler, ctx.RequestRerender);
+        else
+            _unchanged?.Invoke(ctrl, nv, ctx.Reconciler, ctx.RequestRerender);
     }
 }
 

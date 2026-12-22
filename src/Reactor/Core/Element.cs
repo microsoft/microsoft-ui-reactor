@@ -3281,9 +3281,10 @@ public partial record DropDownButtonElement(string Label, Element? Flyout = null
         => d
             .OneWayBridged<Element?>(
             get:         static e => e.Flyout,
-            set:         static (c, v, rec, rr) => c.Flyout = rec.CreateFlyoutForDescriptor(v, rr),
+            set:         static (c, v, rec, rr) => c.Flyout = rec.CreateButtonFlyout(c, v, rr),
             shouldWrite: static e => e.Flyout is not null,
-            comparer:    global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.ElementReferenceComparer.Instance);
+            comparer:    global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.ElementReferenceComparer.Instance,
+            unchanged:   static (c, v, rec, rr) => rec.RefreshButtonFlyout(c, v, rr));
 }
 
 // Text/Element content uses the shared strategy. Click and Flyout retain their
@@ -3324,9 +3325,10 @@ public partial record SplitButtonElement(string Label, Action? OnClick = null, E
                 setSlot:          static (p, h) => p.ClickTrampoline = h)
             .OneWayBridged<Element?>(
                 get:         static e => e.Flyout,
-                set:         static (c, v, rec, rr) => c.Flyout = rec.CreateFlyoutForDescriptor(v, rr),
+                set:         static (c, v, rec, rr) => c.Flyout = rec.CreateButtonFlyout(c, v, rr),
                 shouldWrite: static e => e.Flyout is not null,
-                comparer:    global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.ElementReferenceComparer.Instance)
+                comparer:    global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.ElementReferenceComparer.Instance,
+                unchanged:   static (c, v, rec, rr) => rec.RefreshButtonFlyout(c, v, rr))
             .OneWayCommand(static e => e.Command);  // issue #153 — command metadata + IsEnabled applied field-aware
 }
 
@@ -3394,9 +3396,10 @@ public partial record ToggleSplitButtonElement(string Label, Optional<bool> IsCh
                 valueDiffEcho: true)
             .OneWayBridged<Element?>(
                 get:         static e => e.Flyout,
-                set:         static (c, v, rec, rr) => c.Flyout = rec.CreateFlyoutForDescriptor(v, rr),
+                set:         static (c, v, rec, rr) => c.Flyout = rec.CreateButtonFlyout(c, v, rr),
                 shouldWrite: static e => e.Flyout is not null,
-                comparer:    global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.ElementReferenceComparer.Instance)
+                comparer:    global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.ElementReferenceComparer.Instance,
+                unchanged:   static (c, v, rec, rr) => rec.RefreshButtonFlyout(c, v, rr))
             .OneWayCommand(static e => e.Command);  // issue #153 — command metadata + IsEnabled applied field-aware
 }
 

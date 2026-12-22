@@ -943,7 +943,14 @@ Conventions for contributors:
   skipped its whole subtree, so the consumers kept the old value until something else rendered
   that component. The skipped component now walks down to them, whether the provider sits on its
   element or on a wrapper above it (spec 009, "context changes must bypass memoization").
-  Consumers in flyout content below it aren't covered yet (#1927).
+  That includes consumers in content a control holds outside its children: `.WithFlyout`,
+  `.WithContextFlyout`, `.WithToolTip(element)`, `Flyout(...)`, a drop-down or split button's
+  `flyout:`, `Popup` and an open `ContentDialog` (#1927).
+
+- **Context flyout, element tooltip and button `flyout:` content is unmounted when it is replaced
+  or its control goes away (#1927).** It used to be dropped without running effect cleanups or
+  `.OnUnmount`, and its components stayed registered until the window closed. A drop-down or split
+  button whose `flyout:` element is rebuilt every render leaked one copy per render.
 
 - Line/Bar/Area and Tree charts whose size is at or below their own margins (40/20 by 20/30
   for line, bar and area charts; 40 on every side for trees) draw an empty canvas instead of

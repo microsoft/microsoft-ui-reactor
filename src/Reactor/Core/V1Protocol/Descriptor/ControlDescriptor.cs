@@ -526,6 +526,20 @@ public sealed class ControlDescriptor<TElement, TControl>
         return this;
     }
 
+    /// <summary><see cref="OneWayBridged{TValue}(Func{TElement, TValue}, OneWayBridgedSetter{TControl, TValue}, Func{TElement, bool}, IEqualityComparer{TValue}?)"/>
+    /// with a callback for an update whose value compares equal, for a value whose mounted content
+    /// can have work of its own (issue #1927).</summary>
+    internal ControlDescriptor<TElement, TControl> OneWayBridged<TValue>(
+        Func<TElement, TValue> get,
+        OneWayBridgedSetter<TControl, TValue> set,
+        Func<TElement, bool> shouldWrite,
+        IEqualityComparer<TValue>? comparer,
+        OneWayBridgedSetter<TControl, TValue> unchanged)
+    {
+        _properties.Add(new OneWayBridgedPropEntry<TElement, TControl, TValue>(get, set, shouldWrite, comparer, unchanged));
+        return this;
+    }
+
     /// <summary>§14 Phase 3-final — <c>.Immediate</c> entry. Pure subscription
     /// wiring for the "observed-DP callback + Loaded → inner template-part
     /// trampoline" pattern. The control's primary DP round-trip stays on a

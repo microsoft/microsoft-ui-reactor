@@ -371,6 +371,7 @@ internal static class OverlayLifecycle
         var liveDialog = new LiveContentDialog(dialog, theme, lifetime);
         // Publish before showing so the very next render can reach the dialog.
         s_liveDialogs.AddOrUpdate(anchor, liveDialog);
+        reconciler.NoteOverlayContent(anchor, Reconciler.OverlaySlots.Dialog);
         // The visible dialog describes the element too, not only its collapsed placeholder: an
         // out-of-process inspector sees the dialog. A deferred (Loaded) open finds the
         // placeholder already published; a mount-time open is covered by the reconciler, which
@@ -482,7 +483,10 @@ internal static class OverlayLifecycle
             contentFlyout.Opened += static (sender, _) => LiveFlyoutElement(sender)?.OnOpened?.Invoke();
             contentFlyout.Closed += static (sender, _) => LiveFlyoutElement(sender)?.OnClosed?.Invoke();
         }
+        // A button's own flyout never gets the slot back from a decorator.
+        reconciler.ReleaseButtonFlyoutContent(target);
         reconciler.SetFlyoutOnControl(target, flyout);
+        reconciler.NoteFlyoutContent(target, flyout, Reconciler.OverlaySlots.Flyout);
     }
 
     /// <summary>Unmounts the native flyout attached to this decorator's target.</summary>
@@ -768,6 +772,7 @@ internal static class OverlayLifecycle
         p.Closed += (s, _) => (Reconciler.GetElementTag(wrapper) as PopupElement)?.OnClosed?.Invoke();
         Reconciler.ApplySetters(popup.Setters, p);
         wrapper.Children.Add(p);
+        reconciler.NoteOverlayContent(wrapper, Reconciler.OverlaySlots.Popup);
         return wrapper;
     }
 

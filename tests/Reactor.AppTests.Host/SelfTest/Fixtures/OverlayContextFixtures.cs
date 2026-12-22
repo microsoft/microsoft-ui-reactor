@@ -1,0 +1,290 @@
+using Microsoft.UI.Reactor;
+using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.V1Protocol;
+using Microsoft.UI.Reactor.Hosting;
+using Microsoft.UI.Reactor.AppTests.Host.SelfTest;
+using static Microsoft.UI.Reactor.Factories;
+
+namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
+
+/// <summary>
+/// Issue #1927: content a control hosts outside its visual children (attached and context flyouts,
+/// element tooltips, a button's own flyout, popups, dialogs) holds context consumers too, and a
+/// provider change must reach them when everything above them skips.
+/// </summary>
+internal static class OverlayContextFixtures
+{
+    private static readonly Context<int> Value = new(0);
+    private static readonly Context<int> Unrelated = new(0);
+
+    private sealed class Probe
+    {
+        public int Renders, Mounts, Cleanups, Value = -1, MiddleRenders;
+        public override string ToString() => $"value={Value} renders={Renders} mounts={Mounts} cleanups={Cleanups} middle={MiddleRenders}";
+    }
+
+    private sealed class Consumer : Component<Probe>
+    {
+        public override Element Render()
+        {
+            Props.Renders++;
+            Props.Value = UseContext(Value);
+            var probe = Props;
+            UseEffect(() => { probe.Mounts++; return () => probe.Cleanups++; }, Array.Empty<object>());
+            return TextBlock($"overlay-ctx:{Props.Value}");
+        }
+    }
+
+    private sealed class UnrelatedConsumer : Component<Probe>
+    {
+        public override Element Render()
+        {
+            Props.Renders++;
+            Props.Value = UseContext(Unrelated);
+            return TextBlock("overlay-unrelated");
+        }
+    }
+
+    private static Element Consume(Probe probe) => Component<Consumer, Probe>(probe);
+
+    private static readonly (string Kind, Func<Element, Element> Host)[] s_kinds =
+    [
+        ("WithFlyout", static content => Border(TextBlock("anchor")).WithFlyout(content)),
+        ("WithFlyoutOnButton", static content => Button("anchor").WithFlyout(ContentFlyout(content))),
+        ("WithFlyoutOnComponent", static content => Memo(static _ => TextBlock("anchor")).WithFlyout(content)),
+        ("WithContextFlyout", static content => Border(TextBlock("anchor")).WithContextFlyout(content)),
+        ("WithContextFlyoutConfigured", static content => TextBlock("anchor").WithContextFlyout(ContentFlyout(content))),
+        ("WithToolTip", static content => TextBlock("anchor").WithToolTip(content)),
+        ("Flyout", static content => Flyout(Border(TextBlock("anchor")), content)),
+        ("FlyoutOnButton", static content => Flyout(Button("anchor"), content)),
+        ("DropDownButton", static content => DropDownButton("anchor", content)),
+        ("DropDownButtonConfigured", static content => DropDownButton("anchor", ContentFlyout(content))),
+        ("SplitButton", static content => SplitButton("anchor", flyout: content)),
+        ("ToggleSplitButton", static content => ToggleSplitButton("anchor", flyout: content)),
+        ("Popup", static content => Popup(content)),
+        ("FlyoutInFlyout", static content => Border(TextBlock("anchor"))
+            .WithFlyout(Border(TextBlock("inner anchor")).WithContextFlyout(content))),
+    ];
+
+    private static async Task CheckReachesConsumer(Harness h, string prefix, Func<RenderContext, int, Probe, Element> render)
+    {
+        var probe = new Probe();
+        Action<int>? setValue = null;
+        var host = h.CreateHost();
+        host.Mount(ctx =>
+        {
+            var (n, setN) = ctx.UseState(0);
+            setValue = setN;
+            return render(ctx, n, probe);
+        });
+        await Harness.Render();
+        h.Check($"{prefix}_Mount", probe is { Value: 0, Renders: 1, Mounts: 1, MiddleRenders: 1 }, probe.ToString());
+
+        for (int n = 1; n <= 2; n++)
+        {
+            setValue!(n);
+            await host.WaitForIdleAsync();
+            h.Check($"{prefix}_Bump{n}", probe.Value == n && probe.Renders == n + 1, probe.ToString());
+        }
+        h.Check($"{prefix}_UpdatedInPlace", probe is { Mounts: 1, Cleanups: 0, MiddleRenders: 1 }, probe.ToString());
+
+        host.Mount(static _ => TextBlock("gone"));
+        await host.WaitForIdleAsync();
+        h.Check($"{prefix}_ReleasedWithHost", probe.Cleanups == 1 && host.Reconciler.OverlayAnchorCount == 0,
+            $"{probe} anchors={host.Reconciler.OverlayAnchorCount}");
+    }
+
+    /// <summary>The issue's repro for each overlay kind: a component between the provider and the anchor skips its render.</summary>
+    internal sealed class BelowSkippedComponent(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (var (kind, anchor) in s_kinds)
+                await CheckReachesConsumer(H, $"OverlayCtx_Component_{kind}", (_, n, probe) =>
+                    Memo(_ => { probe.MiddleRenders++; return VStack(anchor(Consume(probe))); }).Provide(Value, n));
+        }
+    }
+
+    /// <summary>The element-level skips (#811): the anchor's element is the same instance every render.</summary>
+    internal sealed class BelowReusedElement(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (var (kind, anchor) in s_kinds)
+                await CheckReachesConsumer(H, $"OverlayCtx_Element_{kind}", (ctx, n, probe) =>
+                    VStack(
+                        TextBlock($"tick {n}"),
+                        ctx.UseMemo(() => { probe.MiddleRenders++; return Border(anchor(Consume(probe))); }, Array.Empty<object>()))
+                    .Provide(Value, n));
+        }
+    }
+
+    /// <summary>An open dialog's content hangs off a collapsed placeholder.</summary>
+    internal sealed class OpenDialog(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var probe = new Probe();
+            Action<int>? setValue = null;
+            Action<bool>? setOpen = null;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(0);
+                setValue = setN;
+                return Memo(inner =>
+                {
+                    probe.MiddleRenders++;
+                    var (open, setO) = inner.UseState(false);
+                    setOpen = setO;
+                    return ContentDialog("overlay-ctx", Consume(probe), "OK") with { IsOpen = open };
+                }).Provide(Value, n);
+            });
+            await Harness.Render();
+            setOpen!(true);
+            await host.WaitForIdleAsync();
+            await Harness.Render();
+            H.Check("OverlayCtx_Dialog_Shown", probe is { Value: 0, Mounts: 1 }, probe.ToString());
+
+            int middle = probe.MiddleRenders;
+            setValue!(1);
+            await host.WaitForIdleAsync();
+            H.Check("OverlayCtx_Dialog_Bump", probe is { Value: 1, Mounts: 1 } && probe.MiddleRenders == middle, probe.ToString());
+
+            setOpen!(false);
+            await host.WaitForIdleAsync();
+            await Harness.Render(300);
+            host.Mount(static _ => TextBlock("gone"));
+            await host.WaitForIdleAsync();
+            H.Check("OverlayCtx_Dialog_ReleasedWithHost", probe.Cleanups == 1 && host.Reconciler.OverlayAnchorCount == 0,
+                $"{probe} anchors={host.Reconciler.OverlayAnchorCount}");
+        }
+    }
+
+    /// <summary>
+    /// Two writers for one control's flyout slot. The one that lost the slot keeps its content
+    /// mounted, and gets the slot back when the other goes away, so its consumers stay current too.
+    /// </summary>
+    internal sealed class TwoFlyoutsOnOneControl(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (var (kind, anchor) in new (string, Func<Element, Element, Element>)[]
+            {
+                ("ModifierUnderDecorator", static (a, b) => Flyout(Border(TextBlock("anchor")).WithFlyout(a), b)),
+                ("ModifierOverButtonFlyout", static (a, b) => DropDownButton("anchor", a).WithFlyout(b)),
+                ("FlyoutAndContextFlyout", static (a, b) => Border(TextBlock("anchor")).WithFlyout(a).WithContextFlyout(b)),
+            })
+            {
+                Probe first = new(), second = new();
+                Action<int>? setValue = null;
+                var host = H.CreateHost();
+                host.Mount(ctx =>
+                {
+                    var (n, setN) = ctx.UseState(0);
+                    setValue = setN;
+                    return Memo(_ => anchor(Consume(first), Consume(second))).Provide(Value, n);
+                });
+                await Harness.Render();
+                setValue!(1);
+                await host.WaitForIdleAsync();
+                H.Check($"OverlayCtx_Two_{kind}",
+                    first is { Value: 1, Mounts: 1 } && second is { Value: 1, Mounts: 1 }, $"first: {first}; second: {second}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Overlay content that is replaced or dropped while its host stays is unmounted, and the
+    /// element that takes its place is the one the next provider change reaches.
+    /// </summary>
+    internal sealed class ReplacedContentIsUnmounted(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (var (kind, anchor) in new (string, Func<Element?, Element>)[]
+            {
+                ("WithFlyout", static content => WithOptional(Border(TextBlock("anchor")), content, static (e, c) => e.WithFlyout(c))),
+                ("WithContextFlyout", static content => WithOptional(Border(TextBlock("anchor")), content, static (e, c) => e.WithContextFlyout(c))),
+                ("WithContextFlyoutConfigured", static content => WithOptional(Border(TextBlock("anchor")), content, static (e, c) => e.WithContextFlyout(ContentFlyout(c)))),
+                ("WithToolTip", static content => WithOptional(Border(TextBlock("anchor")), content, static (e, c) => e.WithToolTip(c))),
+                ("DropDownButton", static content => DropDownButton("anchor", content ?? TextBlock("other"))),
+            })
+            {
+                Probe first = new(), second = new();
+                Action<int>? setPhase = null;
+                var host = H.CreateHost();
+                host.Mount(ctx =>
+                {
+                    var (phase, setP) = ctx.UseState(0);
+                    setPhase = setP;
+                    return Border(anchor(phase switch
+                    {
+                        0 => Consume(first),
+                        1 => TextBlock("other content"),
+                        2 => Consume(second),
+                        _ => null,
+                    })).Provide(Value, phase);
+                });
+                await Harness.Render();
+                setPhase!(1);
+                await host.WaitForIdleAsync();
+                H.Check($"OverlayCtx_Replaced_{kind}_Swapped", first is { Mounts: 1, Cleanups: 1 }, first.ToString());
+                setPhase!(2);
+                await host.WaitForIdleAsync();
+                setPhase!(3);
+                await host.WaitForIdleAsync();
+                H.Check($"OverlayCtx_Replaced_{kind}_Dropped", second is { Value: 2, Mounts: 1, Cleanups: 1 }, second.ToString());
+            }
+
+            static Element WithOptional(BorderElement anchor, Element? content, Func<BorderElement, Element, Element> with) =>
+                content is null ? anchor : with(anchor, content);
+        }
+    }
+
+    /// <summary>A failed ErrorBoundary child takes its half-built anchors with it.</summary>
+    internal sealed class FailedBoundaryChildIsForgotten(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var probe = new Probe();
+            var host = H.CreateHost();
+            host.Mount(_ => ErrorBoundary(
+                VStack(
+                    TextBlock("anchor").WithToolTip(Consume(probe)),
+                    Memo(static _ => throw new InvalidOperationException("overlay-ctx boundary"))),
+                static _ => TextBlock("overlay-fallback")));
+            await Harness.Render();
+            H.Check("OverlayCtx_Boundary_Forgotten", H.FindText("overlay-fallback") is not null
+                && probe is { Mounts: 1, Cleanups: 1 } && host.Reconciler.OverlayAnchorCount == 0,
+                $"{probe} anchors={host.Reconciler.OverlayAnchorCount}");
+        }
+    }
+
+    /// <summary>A provider none of the overlay's consumers read leaves the skipped subtree alone.</summary>
+    internal sealed class UnrelatedProviderKeepsSkip(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var probe = new Probe();
+            int updates = 0;
+            Action<int>? setValue = null;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(0);
+                setValue = setN;
+                return Memo(_ => VStack(
+                    TextBlock("sibling").Set(_ => updates++),
+                    Border(TextBlock("anchor")).Set(_ => updates++)
+                        .WithFlyout(Component<UnrelatedConsumer, Probe>(probe)))).Provide(Value, n);
+            });
+            await Harness.Render();
+            int before = updates;
+            setValue!(1);
+            await host.WaitForIdleAsync();
+            H.Check("OverlayCtx_Unrelated_Skipped", probe.Renders == 1 && updates == before,
+                $"{probe} updates={updates - before}");
+        }
+    }
+}

@@ -803,6 +803,7 @@ public sealed partial class Reconciler
     /// <summary>ToolTip and RichToolTip.</summary>
     private void ApplyToolTipModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, Action requestRerender)
     {
+        if (m.RichToolTip is null && oldM?.RichToolTip is not null) ReleaseToolTipContent(fe);
         if (m.RichToolTip is not null)
         {
             var oldTipEl = oldM?.RichToolTip;
@@ -815,7 +816,9 @@ public sealed partial class Reconciler
             }
             else
             {
+                ReleaseToolTipContent(fe);
                 WinUI.ToolTipService.SetToolTip(fe, Mount(m.RichToolTip, requestRerender));
+                NoteOverlayContent(fe, OverlaySlots.ToolTip);
             }
         }
         else if (m.ToolTip is not null && m.ToolTip != oldM?.ToolTip)
@@ -842,10 +845,18 @@ public sealed partial class Reconciler
             if (oldContextEl is not null && fe.ContextFlyout is WinPrim.FlyoutBase existingCtx)
                 UpdateFlyoutInPlace(existingCtx, oldContextEl, m.ContextFlyout, requestRerender);
             else
-                fe.ContextFlyout = CreateFlyoutFromElement(m.ContextFlyout, requestRerender);
+            {
+                ReleaseContextFlyoutContent(fe);
+                var contextFlyout = CreateFlyoutFromElement(m.ContextFlyout, requestRerender);
+                fe.ContextFlyout = contextFlyout;
+                NoteFlyoutContent(fe, contextFlyout, OverlaySlots.ContextFlyout);
+            }
         }
         else if (oldM?.ContextFlyout is not null)
+        {
+            ReleaseContextFlyoutContent(fe);
             fe.ClearValue(UIElement.ContextFlyoutProperty);
+        }
     }
 
     /// <summary>BorderBrush and BorderThickness with its BiDi-aware inline overlay (BorderInlineStart).</summary>
