@@ -6,10 +6,13 @@ name: Package
 # Versions come from MinVer (see "Resolve version" step). Both PR and main
 # builds get the same MinVer-computed version; they differ by sha in build
 # metadata and by workflow run ID. Tag pushes (`v*`) get the tag's version
-# verbatim and additionally create a GitHub Release with the assets attached.
-# This is the interim distribution path described in
-# docs/specs/022-packaging-and-distribution.md §3 (Phase P0) while the
-# internal Microsoft NuGet feed is being plumbed through.
+# verbatim and also run the tag-only checks below.
+#
+# This workflow validates builds in public; it publishes nothing. Its outputs are
+# unsigned and stay workflow artifacts for reviewers. The OneBranch official
+# pipeline (build/pipelines/OneBranch.Official.Reactor.yml) builds and signs the
+# shipped packages and publishes them to nuget.org. The GitHub Release gets that run's
+# signed files through tools/Publish-GitHubRelease.ps1.
 #
 # Both x64 and arm64 mur binaries are produced on every run so reviewers can
 # install either against a feature branch.
@@ -28,12 +31,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to pack (e.g. 0.1.0-preview.1). When dispatched manually, no Release is created.'
+        description: 'Version to pack (e.g. 0.1.0-preview.1).'
         required: true
         type: string
 
+# Read-only: this workflow never writes to the repository or creates releases.
 permissions:
-  contents: write   # required for creating Releases
+  contents: read
 
 # ─── Version strategy ───────────────────────────────────────────────────────
 # Versions come from MinVer (commit-height past the latest `v*` tag). Pattern:
@@ -48,7 +52,7 @@ permissions:
 # strictly increases as commits land. Bump to a new milestone by tagging the
 # next `v0.1.0-preview.N`; MinVer takes it from there.
 #
-# Tag pushes (`v*`) produce a clean version and create a GitHub Release.
+# Tag pushes (`v*`) produce a clean version and run the tag-only checks.
 # Pushes to main and PR builds get the same MinVer-computed version (they
 # differ by sha → unique workflow artifacts; the .nupkg filename may collide
 # across PR pushes from the same merge base, which is acceptable for
@@ -131,17 +135,10 @@ jobs:
         if: steps.version.outputs.is_tag == 'true'
         shell: pwsh
         run: |
-          $props = Get-Content Directory.Build.props -Raw
-          # Ignore commented-out definitions and honor MSBuild last-write-wins
-          # (take the last occurrence) so a stale commented/duplicate element
-          # can't spoof this guard — mirrors VersionSource.Parse in the CLI.
-          $live = [regex]::Replace($props, '<!--.*?-->', '', 'Singleline')
-          $verMatches = [regex]::Matches($live, '<ReactorPublicVersion>\s*([^<]+?)\s*</ReactorPublicVersion>')
-          if ($verMatches.Count -eq 0) {
-            Write-Error 'ReactorPublicVersion not found in Directory.Build.props.'
-            exit 1
-          }
-          $propVersion = $verMatches[$verMatches.Count - 1].Groups[1].Value.Trim()
+          # Shared with the OneBranch build's version guard (tools/ReleaseChecks.ps1): ignores
+          # commented-out definitions and takes the last one, as MSBuild does.
+          . ./tools/ReleaseChecks.ps1
+          $propVersion = Get-ReactorPublicVersion Directory.Build.props
           $tagVersion = '${{ steps.version.outputs.version }}'
           Write-Host "ReactorPublicVersion=$propVersion  tag version=$tagVersion"
           if ($propVersion -ne $tagVersion) {
@@ -206,9 +203,9 @@ jobs:
           -p:Platform=AnyCPU
 
       - name: Pack Devtools NuGet
-        # Microsoft.UI.Reactor.Devtools is referenced by the scaffolded
-        # `dotnet new reactor` csproj's Debug-only ItemGroup (the devtools menu + the
-        # Reactor Visual Studio embedded-preview extension both need it). Ship it alongside
+        # Microsoft.UI.Reactor.Devtools (deprecated) is referenced by the scaffolded
+        # `dotnet new reactor` csproj's Debug-only ItemGroup: the Reactor Visual Studio
+        # embedded preview and the VS Code live preview need its preview host. Ship it alongside
         # the framework so the template's restore succeeds against the published feed.
         # Version is locked to the framework version (spec 022). Packs from the AnyCPU
         # output built in the step above.
@@ -219,81 +216,20 @@ jobs:
           -p:Version=${{ steps.version.outputs.version }}
           -o artifacts/nupkg
 
-      # The framework package bundles Reactor.Wrappers.Abstractions.dll into lib/ (spec 058 §15.7),
-      # and Reactor.slnx builds that project per platform: packing after a whole-solution build is
-      # what put an ARM64-only copy in the v0.1.0-preview.15 and v0.1.0-preview.16 release assets.
-      # Only build order keeps it out of the packs above, so this checks what they produced: every
-      # managed DLL outside runtimes/ must be platform-neutral IL (I386 machine, IL-only, no 32-bit
-      # requirement).
-      - name: Check packed assemblies are AnyCPU
+      # Same checks the OneBranch build runs before signing (tools/ReleaseChecks.ps1): every packed
+      # assembly is AnyCPU (an ARM64-only Reactor.Wrappers.Abstractions.dll shipped in
+      # v0.1.0-preview.15 and v0.1.0-preview.16 after a whole-solution build), and each of the three
+      # packages is there with one lib/ folder holding the files it needs. Only a pack of an
+      # already-built tree, like this one, shows a second lib/ folder.
+      - name: Check packed assemblies and lib/ layout
         shell: pwsh
         run: |
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $checked = [System.Collections.Generic.List[string]]::new()
-          $problems = [System.Collections.Generic.List[string]]::new()
-          foreach ($nupkg in Get-ChildItem artifacts/nupkg -Filter *.nupkg -File) {
-            $zip = [System.IO.Compression.ZipFile]::OpenRead($nupkg.FullName)
-            try {
-              foreach ($entry in $zip.Entries) {
-                # RID-specific assets under runtimes/ may target one platform on purpose.
-                if ($entry.FullName -notlike '*.dll' -or $entry.FullName -like 'runtimes/*') { continue }
-                $bytes = [System.IO.MemoryStream]::new()
-                $stream = $entry.Open()
-                try { $stream.CopyTo($bytes) } finally { $stream.Dispose() }
-                $bytes.Position = 0
-                $pe = [System.Reflection.PortableExecutable.PEReader]::new($bytes)
-                try {
-                  $machine = $pe.PEHeaders.CoffHeader.Machine
-                  $cor = $pe.PEHeaders.CorHeader
-                  $anyCpu = $null -ne $cor -and
-                    $machine -eq [System.Reflection.PortableExecutable.Machine]::I386 -and
-                    $cor.Flags.HasFlag([System.Reflection.PortableExecutable.CorFlags]::ILOnly) -and
-                    -not $cor.Flags.HasFlag([System.Reflection.PortableExecutable.CorFlags]::Requires32Bit)
-                  $checked.Add("$($nupkg.Name): $($entry.FullName)")
-                  if (-not $anyCpu) {
-                    $flags = if ($cor) { $cor.Flags } else { 'none (not managed)' }
-                    $problems.Add("$($nupkg.Name): $($entry.FullName) has machine $machine, CLR flags $flags.")
-                  }
-                } finally { $pe.Dispose() }
-              }
-            } finally { $zip.Dispose() }
-          }
-          # The assembly this check exists for must be among those checked, or it proves nothing.
-          if (-not ($checked | Where-Object { $_ -like '*/Reactor.Wrappers.Abstractions.dll' })) {
-            throw "No packed Reactor.Wrappers.Abstractions.dll under artifacts/nupkg. Checked: $($checked -join '; ')"
-          }
-          if ($problems.Count -gt 0) { throw "Packed assemblies that are not AnyCPU:`n$($problems -join "`n")" }
+          . ./tools/ReleaseChecks.ps1
+          $checked = Assert-PackagesAnyCpu artifacts/nupkg
           Write-Host "All $($checked.Count) packed assemblies are AnyCPU:"
           $checked | ForEach-Object { Write-Host "  $_" }
-
-      # One lib/ folder per package, with ReactorApplication.xbf beside Microsoft.UI.Reactor.dll. A file packed
-      # to a literal lib\$(TargetFramework)\ path lands in a second folder (…22621.0 vs NuGet's
-      # …22621). Checked here because only a pack of an already-built tree, like this one, shows it.
-      - name: Check package lib/ layout
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $packages = @(Get-ChildItem artifacts/nupkg -Filter *.nupkg -File)
-          if ($packages.Count -eq 0) { throw 'No .nupkg under artifacts/nupkg.' }
-          $problems = [System.Collections.Generic.List[string]]::new()
-          $corePackages = 0
-          foreach ($nupkg in $packages) {
-            $zip = [System.IO.Compression.ZipFile]::OpenRead($nupkg.FullName)
-            try { $entries = @($zip.Entries | ForEach-Object FullName) } finally { $zip.Dispose() }
-            $libs = @($entries | Where-Object { $_ -like 'lib/*/*' } | ForEach-Object { $_.Split('/')[1] } | Sort-Object -Unique)
-            if ($libs.Count -ne 1) {
-              $problems.Add("$($nupkg.Name) has $($libs.Count) lib/ folders: $($libs -join ', ')")
-            } elseif ($nupkg.Name -match '^Microsoft\.UI\.Reactor\.\d' -and $nupkg.Name -notlike '*.symbols.nupkg') {
-              # Selected by package id, so a renamed assembly fails here instead of skipping the check.
-              $corePackages++
-              foreach ($required in 'Microsoft.UI.Reactor.dll', 'Microsoft.UI.Reactor.pri', 'Microsoft.UI.Reactor/Hosting/ReactorApplication.xbf') {
-                if ($entries -notcontains "lib/$($libs[0])/$required") { $problems.Add("$($nupkg.Name) has no lib/$($libs[0])/$required") }
-              }
-            }
-          }
-          if ($corePackages -eq 0) { $problems.Add('No Microsoft.UI.Reactor package under artifacts/nupkg.') }
-          if ($problems.Count -gt 0) { throw "Package layout problems:`n$($problems -join "`n")" }
-          Write-Host "One lib/ folder in each of $($packages.Count) packages."
+          $count = Assert-PackageLayout artifacts/nupkg
+          Write-Host "One lib/ folder in each of $count packages."
 
       # Packages with code ported from other projects (Yoga, WinUIEx, md4c, D3, WinUI.Dock) must carry their
       # license notices (issue #1535). The ids are listed rather than discovered so a package that
@@ -445,7 +381,7 @@ jobs:
           retention-days: 30
 
       # The whole-solution Release build, for tag releases only. CI (ci.yml) never runs on a tag,
-      # so this keeps a release gated on the same build its "Build solution" job runs. It comes
+      # so this checks the tagged commit with the same build its "Build solution" job runs. It comes
       # after the packs on purpose: packing after this build bundled an ARM64-only
       # Reactor.Wrappers.Abstractions.dll into the AnyCPU framework package, in all five Package
       # runs checked (2026-09) and in the nupkgs attached to the v0.1.0-preview.15 and
@@ -461,76 +397,3 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Restore failed (exit $LASTEXITCODE)." }
           dotnet build Reactor.slnx --no-restore --configuration Release
           if ($LASTEXITCODE -ne 0) { throw "Build failed (exit $LASTEXITCODE)." }
-
-      - name: Create GitHub Release
-        if: steps.version.outputs.is_tag == 'true'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          name: Reactor ${{ steps.version.outputs.version }}
-          tag_name: ${{ github.ref_name }}
-          draft: false
-          prerelease: ${{ contains(steps.version.outputs.version, '-') }}
-          generate_release_notes: true
-          files: |
-            artifacts/nupkg/*.nupkg
-            artifacts/nupkg/*.snupkg
-            artifacts/kit/*.zip
-            artifacts/vsix/Reactor.VsExtension.vsix
-          body: |
-            **Reactor ${{ steps.version.outputs.version }}**
-
-            > Interim distribution — see [spec 022](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/specs/022-packaging-and-distribution.md) for the rollout plan.
-
-            ## New in this release
-
-            `Reactor.VsExtension.vsix` — very rough, experimental live embedded preview for Visual Studio 2026. This is the roughest surface in the experimental Reactor repo; expect install friction, solution-load races, HWND/DPI edge cases, and breaking changes. Requires Windows 11 23H2+ and WinAppSDK 1.6+. See [VS extension guide](https://github.com/microsoft/microsoft-ui-reactor/blob/main/docs/guide/vs-extension.md) or [src/vs-reactor/README.md](https://github.com/microsoft/microsoft-ui-reactor/blob/main/src/vs-reactor/README.md). Phase 1 dev distribution may be unsigned.
-
-            ## Five assets
-
-            ### `Microsoft.UI.Reactor.${{ steps.version.outputs.version }}.nupkg` — the framework
-
-            Drop into a folder and add a NuGet source pointing at it:
-
-            ```xml
-            <!-- nuget.config -->
-            <configuration>
-              <packageSources>
-                <add key="reactor-local" value="C:\path\to\folder\with\nupkg" />
-              </packageSources>
-            </configuration>
-            ```
-
-            Then in your `.csproj`:
-
-            ```xml
-            <PackageReference Include="Microsoft.UI.Reactor" Version="${{ steps.version.outputs.version }}" />
-            <PackageReference Include="Microsoft.UI.Reactor.Advanced" Version="${{ steps.version.outputs.version }}" />
-            ```
-
-            ### `Microsoft.UI.Reactor.Advanced.${{ steps.version.outputs.version }}.nupkg` — optional Win2D/advanced controls
-
-            Versioned in lock-step with the framework package.
-
-            ### `Microsoft.UI.Reactor.Devtools.${{ steps.version.outputs.version }}.nupkg` — optional devtools host (debug + VS preview)
-
-            Referenced by the scaffolded `dotnet new reactor` csproj in a
-            Debug-only `ItemGroup`, paired with `RuntimeHostConfigurationOption
-            Reactor.DevtoolsSupport=true`. Required to light up the right-click
-            devtools menu in Debug F5 launches and for the Reactor VS embedded
-            preview extension's embed-host activation. Versioned in lock-step
-            with the framework package.
-
-            ### `reactor-skill-kit-${{ steps.version.outputs.version }}.zip` — agent skill bundle + `mur` CLI
-
-            Extract, then run:
-
-            ```powershell
-            cd reactor
-            .\install-skill-kit.ps1
-            ```
-
-            Installs to `~/.claude/skills/reactor/` and adds `bin/<arch>` to your user PATH. After a new shell, `mur --version` should resolve.
-
-            ### `Reactor.VsExtension.vsix` — Visual Studio 2026 embedded preview
-
-            Double-click to install per-user, or install into the Experimental hive for smoke testing. This VSIX is intentionally rougher than the rest of the release assets and should be treated as an experimental feedback vehicle, not a stable workflow. See `src/vs-reactor/TESTING.md` before release promotion.

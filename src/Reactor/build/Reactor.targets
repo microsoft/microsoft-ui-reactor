@@ -117,8 +117,10 @@
         conditional block that adds the analyzer, and never on its own.
 
     In-repo projects do not go through this path; they consume Reactor by
-    project reference, so they add the generator ProjectReference and the
-    constant themselves. Only the handful that opt in get either.
+    project reference. Samples get the generator ProjectReference, the constant
+    and the interceptor namespace from samples/Directory.Build.targets, and the
+    other in-repo projects that need them (tests/Reactor.AppTests.Host,
+    tests/Reactor.SourceMap.Tests) add them themselves.
   -->
   <ItemGroup Condition="('$(ReactorSourceMap)' == 'true' or ('$(ReactorSourceMap)' == '' and '$(ReactorDiagnostics)' == 'true')) and Exists('$(MSBuildThisFileDirectory)sourcemap\Reactor.SourceMap.Generator.dll')">
     <Analyzer Include="$(MSBuildThisFileDirectory)sourcemap\Reactor.SourceMap.Generator.dll" />
@@ -212,6 +214,30 @@
                                     Trim="true"
                                     ReactorDiagnosticsDefault="true"
                                     Condition="'@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'Reactor.DevtoolsSupport'))' == ''" />
+  </ItemGroup>
+
+  <!--
+    Issue #1291 — render-error details. With no RenderErrorHandler, Reactor's built-in
+    fallback shows the full exception text (type, message, stack trace) only when this switch
+    is on or a debugger is attached; otherwise it shows a neutral "Something went wrong."
+    The switch follows the APP's build configuration (Reactor itself always ships Release):
+    on by default in Debug, off otherwise. An explicit $(ReactorRenderErrorDetails) wins in
+    either direction; don't ship a build made with it set to true.
+
+    Item metadata, not a property default: items are evaluated after every property, so this
+    sees the final $(ReactorRenderErrorDetails) and $(Configuration) whether this file is
+    imported before the project body (in-repo, from Directory.Build.props) or after it (NuGet).
+    A Reactor.RenderErrorDetails item the project declares itself also wins in both orders:
+    imported after the body, the guard below skips this item; imported before it, the
+    project's item comes later and the SDK keeps the last one. Trim="true" lets a trimmed /
+    Native AOT publish fold the check.
+  -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Reactor.RenderErrorDetails" Trim="true"
+                                    Condition="'@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'Reactor.RenderErrorDetails'))' == ''">
+      <Value>false</Value>
+      <Value Condition="'$(ReactorRenderErrorDetails)' == 'true' or ('$(ReactorRenderErrorDetails)' == '' and ('$(Configuration)' == 'Debug' or '$(Configuration)' == ''))">true</Value>
+    </RuntimeHostConfigurationOption>
   </ItemGroup>
 
   <Target Name="_NormalizeReactorDevtoolsSupportSwitch"

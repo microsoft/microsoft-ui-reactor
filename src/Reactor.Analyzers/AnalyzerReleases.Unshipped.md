@@ -25,7 +25,6 @@ REACTOR_DSL_003 | Reactor.Dsl | Warning | ConstantKeySelectorAnalyzer - Typed co
 REACTOR_DSL_004 | Reactor.Dsl | Info | MissingWithKeyAnalyzer - Redundant .WithKey inside a ForEach over IReactorKeyed items; the factory already supplies that exact key
 REACTOR_DOCK_001 | Reactor.Docking | Warning | OnLiveLayoutRoundTripAnalyzer - OnLiveLayoutChanged feeds the live layout back into state
 REACTOR_EVENT_001 | Reactor.Events | Warning | SetEventSubscriptionAnalyzer - Event wired via .Set(+=/-=) re-subscribes every render; use a declarative On* modifier or .OnMountAdd/.OnUnmountAdd
-REACTOR_POOL_001 | Reactor.Pool | Warning | PoolResetSetAnalyzer - .Set assigns to a property reset on pool return; use the surviving Reactor modifier
 REACTOR_ITEMS_001 | Reactor.Collections | Warning | SetOwnedItemsSourceAnalyzer - .Set(ItemsSource=...) on a Reactor-owned collection
 REACTOR_CTRL_001 | Reactor.Controls | Warning | SetSelectedItemAnalyzer - .Set(SelectedItem/SelectedValue) fights controlled SelectedIndex
 REACTOR_VIS_001 | Reactor.Layout | Warning | PoolResetSetAnalyzer - Imperative .Set(Visibility=...) instead of .IsVisible(...)
@@ -34,6 +33,13 @@ REACTOR0050 | Reactor.Descriptor | Warning | OneWayClearValueAnalyzer - Optional
 REACTOR_PERSIST_001 | Reactor.Persistence | Warning | UsePersistedScopeAnalyzer - 2-arg UsePersisted defaults to Application scope; specify scope
 REACTOR_DESC_001 | Reactor.Descriptor | Warning | StaticRegisterLambdaAnalyzer - ControlRegistry.Register* lambda should be static (trim hygiene)
 REACTOR_STATE_001 | Reactor.State | Warning | ComponentInpcAnalyzer - INotifyPropertyChanged on a Component is invisible to the render loop
+REACTOR_STATE_002 | Reactor.State | Warning | RenderPurityAnalyzer - Component mutates an object it received through Props
+REACTOR_STATE_003 | Reactor.State | Warning | RenderPurityAnalyzer - Handler mutates a shared object (a static another component reads during render, or a context value) in place, then calls an unrelated setter that re-renders only its own component
+REACTOR_STATE_004 | Reactor.State | Info | RenderPurityAnalyzer - Render reads a static that other code assigns or mutates in place
+REACTOR_STATE_005 | Reactor.State | Warning | RenderPurityAnalyzer - Component field read during render and written in a handler or effect (state the reconciler never sees)
+REACTOR_STATE_006 | Reactor.State | Info | RenderPurityAnalyzer - Propless component's ShouldUpdate() always returns true
+REACTOR_STATE_007 | Reactor.State | Warning | RenderPurityAnalyzer - Local written by a handler and read during render
+REACTOR_STATE_008 | Reactor.State | Warning | RenderPurityAnalyzer - Parameterless ShouldUpdate() override on a Component<TProps>, which the reconciler never calls
 REACTOR_THREAD_002 | Reactor.Threading | Warning | BlockingTaskAnalyzer - Blocking a Task (.Result/.Wait) in Render/effect
 REACTOR_OPT_001 | Reactor.Controlled | Info | OptionalSentinelAnalyzer - Selection sentinel literal force-asserts instead of Optional<T>.Unset
 REACTOR_CMD_001 | Reactor.Commanding | Info | RawCommandCallbackAnalyzer - Raw-init Command + own click callback both set (callback wins; command never runs)
@@ -53,9 +59,13 @@ REACTOR_INPUT_002 | Reactor.Input | Warning | UnsafeDropFilesAnalyzer - Unsafe T
 REACTOR_NAV_001 | Reactor.Navigation | Warning | StaticNavigationHandleAnalyzer - UseNavigation handle captured into a static field or property outlives the page and pins its dispatcher
 REACTOR_DIALOG_001 | Reactor.Lifecycle | Warning | ImperativeContentDialogAnalyzer - Imperative ContentDialog.ShowAsync escapes the render tree; use the controlled ContentDialog(...) element with IsOpen
 REACTOR_MOD_001 | Reactor.Modifier | Info | DuplicateAtomicModifierAnalyzer - Same atomic-replace placement modifier (.Grid/.Canvas/.RelativePanel/.Flex) applied twice in one chain; last-wins overwrite drops earlier args (ships a merge fix)
-REACTOR_MOD_002 | Reactor.Modifier | Info | PoolResetSetAnalyzer - .Set assigns a property that has a first-class fluent modifier (non-pool-reset counterpart of REACTOR_POOL_001); receiver-gated for Padding/CornerRadius/BorderThickness/BorderBrush/Background/fonts, which the reconciler only applies to specific control types, and element-type-gated for the type-specific modifiers
+REACTOR_MOD_002 | Reactor.Modifier | Info | PoolResetSetAnalyzer - .Set assigns a property that has a first-class fluent modifier; receiver-gated for Padding/CornerRadius/BorderThickness/BorderBrush/Background/fonts, which the reconciler only applies to specific control types, and element-type-gated for the type-specific modifiers
 REACTOR_MOD_003 | Reactor.Modifier | Warning | NoOpModifierAnalyzer - Generic common modifier overload the reconciler cannot apply to the mounted control, so the value is silently dropped (e.g. .Background(...) on a Rectangle renders an invisible shape); ships a did-you-mean fix to .Fill/.Stroke for shapes
+REACTOR_MOD_004 | Reactor.Modifier | Info | OverlappingModifierAnalyzer - A later declaration of the same property modifier replaces this one, in the same chain (.Width(100).Width(50)) or on an enclosing flyout or keyed Memo wrapper that shares the control (Flyout(TextBlock(t).Width(100), menu).Width(50)), so its value never takes effect (ships a removal fix)
 REACTOR_MEDIA_001 | Reactor.Layout | Info | UnsizedWebViewInStackAnalyzer - WebView2 is a direct child of an auto-layout stack (HStack/VStack/FlexRow/FlexColumn) without explicit .Width/.Height
+REACTOR_LAYOUT_001 | Reactor.Layout | Warning | FitParentUnsizedStackAnalyzer - FitParent(...) or a chart's .FitParent() is a direct child of VStack/HStack with no size on the stacking axis (.Height/.Width after it), so it stays an empty placeholder and never renders
+REACTOR_LAYOUT_002 | Reactor.Layout | Info | FitParentMeasuredCaptureAnalyzer - A FitParent builder reads a local the parent render computed from ActualWidth/ActualHeight/ActualSize/RenderSize, which a resize does not recompute because it reruns only the builder; suggests the builder's width/height argument (no fix, the measured element may differ from the slot)
+REACTOR_CHART_001 | Reactor.Charting | Warning | FitParentChartMarginAnalyzer - Four-argument .Margin(l, t, r, b) chained after a line/bar/area chart's .FitParent() (directly or through layout modifiers) binds to the layout margin on the wrapper, so the axis margins revert to their defaults; quiet when the builder already sets axis margins (ships a fix that moves it before .FitParent())
 REACTOR_ANIM_003 | Reactor.Animation | Warning | AnimationScopeAsyncAnalyzer - async lambda to WithAnimation loses the ThreadStatic scope after await
 REACTOR_ANIM_004 | Reactor.Animation | Warning | FacadeTransformSetAnalyzer - .Set writes a UIElement transform facade (Rotation/Scale/CenterPoint/RotationAxis/TransformMatrix/*Transition) or calls StartAnimation on an element whose chain takes the composition visual (WinUI then rejects the write); also flags a .Set Translation write that conflicts with .Translation(...); ships a fix to .Rotation/.Scale/.CenterPoint and the .XxxTransition() modifiers
 REACTOR_LIFECYCLE_002 | Reactor.Lifecycle | Warning | EffectCleanupAnalyzer - UseEffect(Action) allocates a timer/subscription/event with no returned cleanup

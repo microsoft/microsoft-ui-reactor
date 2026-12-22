@@ -70,7 +70,7 @@ public class InlineSnippetLedgerTests
     /// <summary>
     /// Separates a reference table from a one-line example. Both can lack a statement terminator,
     /// so keying only on <c>;</c>/<c>{</c> silently exempted real "copy this" code such as
-    /// <c>ForEach(items, item =&gt; Card(item).WithKey(item.Id))</c> — a hole a reviewer found in
+    /// <c>ForEach(items, item =&gt; Card(item).WithKey(item.Id))</c> — a gap a reviewer found in
     /// the first cut of this gate. A listing *declares* typed parameters; an example *passes*
     /// arguments, which is detectable without parsing C#.
     /// </summary>
@@ -389,12 +389,12 @@ public class InlineSnippetLedgerTests
                 // Intentional analyzer-diagnostic sample: both .Set shapes are shown because the rule
                 // reports them. Moving them into a doc app would make the analyzer gate fail by design.
                 ["""
-                 // Both are lost when the pooled control is reused. Only the first one
-                 // was diagnosed before the attached shape was added.
+                 // Both have a modifier. Only the first one was diagnosed before the
+                 // attached shape was added.
                  .Set(fe => fe.Margin = new Thickness(8))
                  .Set(fe => AutomationProperties.SetName(fe, "Save"))
                  """] =
-                    "Deliberate REACTOR_POOL_001 diagnostic sample; it should remain uncompiled prose.",
+                    "Deliberate REACTOR_MOD_002 diagnostic sample; it should remain uncompiled prose.",
             },
         };
 
@@ -640,7 +640,7 @@ public class InlineSnippetLedgerTests
             // A snippet= fence is only expanded by DocAssembler when its body is EMPTY. A fence
             // carrying both the attribute and hand-typed text is never expanded, so the page keeps
             // the hand-typed copy and the app marker it names is dead — exactly the drift this gate
-            // exists to catch. Treating it as verified because the attribute is present was a hole
+            // exists to catch. Treating it as verified because the attribute is present was a gap
             // that three real fences (charting/imports, data-system/imports,
             // dialogs-and-flyouts/right-click-list-row) were sitting in.
             .Where(fence => !(fence.Groups[1].Value.Contains("snippet=")

@@ -58,7 +58,7 @@ const LOCATIONS = [
   "Dublin, IE",
   "Tokyo, JP",
   "Singapore, SG",
-  "Bangalore, IN",
+  "Bengaluru, IN",
   "Toronto, CA",
   "Berlin, DE",
   "Sydney, AU",

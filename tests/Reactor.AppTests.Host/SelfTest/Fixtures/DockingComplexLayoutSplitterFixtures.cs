@@ -36,7 +36,7 @@ internal static class DockingComplexLayoutSplitterFixtures
     // ── Shared rig helpers ───────────────────────────────────────────────
 
     private static DockableContent Doc(string key, string text) =>
-        new(Title: key, Key: key, Content: TextBlock(text), CanClose: true);
+        new Document { Title = key, Key = key, Content = TextBlock(text), CanClose = true };
 
     private static ToolWindow Tool(string key, string text) =>
         new() { Title = key, Key = key, Content = TextBlock(text) };

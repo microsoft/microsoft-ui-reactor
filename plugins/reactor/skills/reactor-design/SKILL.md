@@ -313,7 +313,7 @@ TextBlock("Title").FontSize(28).FontWeight(new FontWeight(700))
 **Rules:**
 - Use `SemiBold` (600), never `Bold` (700) for emphasis — except `Heading()` which intentionally uses 700 for page titles.
 - Minimum font size: 12px. Anything smaller makes complex scripts unreadable.
-- Use `SymbolThemeFontFamily` for icon fonts, applied with the `.FontFamily(...)` modifier (not `.Set`, which re-runs every update and is never unwound):
+- Use `SymbolThemeFontFamily` for icon fonts and apply it with the `.FontFamily(...)` modifier so Reactor can update or clear the property:
   ```csharp
   TextBlock("\uE710")
       .FontFamily((FontFamily)Application.Current.Resources["SymbolThemeFontFamily"])
@@ -500,6 +500,7 @@ or are porting from existing StackPanel code.
 | Grow/shrink, wrapping, or `justify-content` distribution | `Flex(children)` with `.Flex(grow/shrink/basis)` on children | Complex nested stacks |
 | Positional row/column layout | `Grid(columns, rows, children)` | Canvas or absolute positioning |
 | Text that needs trimming | `Grid` with `"*"` column | `HStack` / `FlexRow` (children get unbounded main-axis width) |
+| Content baked at an explicit size (charts, `D3Canvas`, shape paths) that should fill its slot | `FitParent((w, h) => ...)` (or a chart's `.FitParent()`), with Flex grow, a Grid `*` track or an explicit size | A guessed `.Width(n)`, or a plain `VStack`/`HStack` child, where the unsized axis measures 0 and nothing renders |
 
 Remove wrapper containers (`Border`, `Grid`, `FlexColumn`, `VStack`) that exist only for nesting without contributing layout, styling, or semantic purpose.
 
@@ -969,6 +970,24 @@ VStack(items.Select(item =>
     TextBlock(item.Name).WithKey(item.Id)
 ).ToArray()).LayoutAnimation()
 ```
+
+#### Animated Layout Values
+
+`Width`, `Height` and other layout properties are outside the compositor's reach, so the
+transition modifiers can't animate them. Ease the value itself with `UseAnimatedValue`. It
+returns a `double` that moves toward its target once per frame and re-renders until it lands,
+so everything laid out around the element follows too:
+
+```csharp
+var (width, setWidth) = ctx.UseState(400.0);
+var shownWidth = ctx.UseAnimatedValue(width);   // eases toward width, lands within 0.5
+return Border(content).Width(shownWidth);
+```
+
+It re-renders the component every frame while moving, so call it in the smallest component
+and memoize heavy children. The default `Tolerance` (0.5) suits DIPs; lower it for a 0–1
+value. It returns the target directly while the user prefers reduced motion. To resize a
+`FitParent` chart smoothly, pair it with `new FitParentOptions { Throttle = TimeSpan.FromMilliseconds(16) }`.
 
 #### Element Enter/Exit Transitions
 

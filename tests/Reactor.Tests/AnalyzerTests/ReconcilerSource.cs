@@ -29,12 +29,14 @@ internal static class ReconcilerSource
     internal static readonly string[] HelperFiles =
     [
         "AccessibilityApplier.cs",
+        "AccessibilityApplier.Generated.cs",
         "DragDropDispatch.cs",
         "GestureDispatch.cs",
         "InteractionStateApplier.cs",
         "ModifierEvents.cs",
         "ReferenceEdgeWiring.cs",
         "ThemeBindingApplier.cs",
+        "ThemeBindingApplier.Generated.cs",
     ];
 
     private static readonly Lazy<IReadOnlyList<SyntaxNode>> s_roots = new(() =>
@@ -115,6 +117,38 @@ internal static class ReconcilerSource
         }
     }
 
+    /// <summary>The accessibility counterpart of <see cref="ApplyModifiersName"/>.</summary>
+    public const string ApplyAccessibilityModifiersName = "ApplyAccessibilityModifiers";
+
+    /// <summary>
+    /// <c>ApplyAccessibilityModifiers</c> and the helpers it hands the accessibility bags to: an
+    /// <c>Apply…Modifiers</c> method it calls that takes <c>AccessibilityModifiers? oldA</c> and
+    /// <c>AccessibilityModifiers? a</c>. Since spec 067 layer 7 the mechanical arms live in the
+    /// generated <c>ApplyAccessibilityPropertyModifiers</c>, so a gate that read only the entry's
+    /// body would see just <c>LabeledBy</c>.
+    /// </summary>
+    public static List<MethodDeclarationSyntax> ApplyAccessibilityFamily()
+    {
+        var family = Methods(ApplyAccessibilityModifiersName);
+        var called = CalledMethodNames(family);
+        family.AddRange(s_roots.Value
+            .SelectMany(root => root.DescendantNodes())
+            .OfType<MethodDeclarationSyntax>()
+            .Where(method => method.Identifier.Text != ApplyAccessibilityModifiersName
+                && called.Contains(method.Identifier.Text)
+                && method.Identifier.Text.StartsWith("Apply", StringComparison.Ordinal)
+                && method.Identifier.Text.EndsWith("Modifiers", StringComparison.Ordinal)
+                && method.ParameterList.Parameters.Any(p => p.Identifier.Text == "oldA" && IsAccessibilityModifiers(p.Type))
+                && method.ParameterList.Parameters.Any(p => p.Identifier.Text == "a" && IsAccessibilityModifiers(p.Type))));
+        return family;
+    }
+
+    private static bool IsAccessibilityModifiers(TypeSyntax? type) => type switch
+    {
+        NullableTypeSyntax nullable => IsAccessibilityModifiers(nullable.ElementType),
+        _ => type?.ToString() is { } text && text[(text.LastIndexOf('.') + 1)..] == "AccessibilityModifiers",
+    };
+
     /// <summary>
     /// The name of every method the <see cref="ApplyModifiersFamily"/> hands a modifier bag to —
     /// any call that passes the <c>oldM</c> or <c>m</c> identifier as an argument — whether or
@@ -127,12 +161,16 @@ internal static class ReconcilerSource
     public static HashSet<string> ApplyModifiersBagHandoffs() =>
         ApplyModifiersFamily()
             .SelectMany(method => method.DescendantNodes().OfType<InvocationExpressionSyntax>())
-            .Where(invocation => invocation.ArgumentList.Arguments.Any(argument =>
-                argument.Expression is IdentifierNameSyntax { Identifier.Text: "oldM" or "m" }))
+            .Where(IsBagHandoff)
             .Select(InvokedName)
             .Where(name => name is not null && name != ApplyModifiersName)
             .Select(name => name!)
             .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>A call that passes the <c>oldM</c> or <c>m</c> identifier as an argument.</summary>
+    public static bool IsBagHandoff(InvocationExpressionSyntax invocation) =>
+        invocation.ArgumentList.Arguments.Any(argument =>
+            argument.Expression is IdentifierNameSyntax { Identifier.Text: "oldM" or "m" });
 
     /// <summary>
     /// The family-helper convention: an <c>Apply…Modifier(s)</c> method taking
@@ -165,9 +203,11 @@ internal static class ReconcilerSource
             .Select(name => name!)
             .ToHashSet(StringComparer.Ordinal);
 
-    private static string? InvokedName(InvocationExpressionSyntax invocation) => invocation.Expression switch
+    /// <summary>The simple name of the method an invocation calls, or null for a computed target.</summary>
+    public static string? InvokedName(InvocationExpressionSyntax invocation) => invocation.Expression switch
     {
         IdentifierNameSyntax id => id.Identifier.Text,
+        GenericNameSyntax generic => generic.Identifier.Text,
         MemberAccessExpressionSyntax access => access.Name.Identifier.Text,
         _ => null,
     };

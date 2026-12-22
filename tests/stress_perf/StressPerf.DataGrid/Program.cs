@@ -35,8 +35,8 @@
 // ~+6.8MB/render of cell-edit machinery), with no harness re-wiring and no recurring dual-run cost.
 //
 // MEASUREMENT CAVEAT (for maintainers + whoever measures #669/#671 against this leg):
-// the DataGrid's re-render is ASYNC/DEBOUNCED — DataChanged → LoadDataAsync →
-// StateChanged → a dispatcher-coalesced forceRender (plus a scroll-settle timer) —
+// the DataGrid's re-render is ASYNC/DEBOUNCED — DataChanged → InfiniteResource.Refresh →
+// the UseInfiniteResource hook's dispatcher-coalesced re-render (plus a scroll-settle timer) —
 // unlike the synchronous KeyedList/Flex element trees. So the per-render `avgReconcileMs`
 // / `avgDiffMs` numbers (captured by the OnRenderComplete phase hook) are noisier here
 // and a render may be coalesced. Judge DataGrid allocation/delegate wins primarily on

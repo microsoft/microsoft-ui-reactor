@@ -243,9 +243,9 @@ public sealed class ReactorTrayIcon : IDisposable
     private static string TruncateForTip(string tip)
     {
         // szTip is a fixed 128 char buffer; truncate to fit so the WinRT
-        // marshaller doesn't reject the call.
+        // marshaller doesn't reject the call, without splitting a character.
         if (string.IsNullOrEmpty(tip)) return string.Empty;
-        return tip.Length <= 127 ? tip : tip.Substring(0, 127);
+        return Microsoft.UI.Reactor.Core.Internal.TextElements.Truncate(tip, 127);
     }
 
     private static nint LoadHIcon(WindowIcon icon)

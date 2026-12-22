@@ -94,6 +94,14 @@ internal sealed class PreviewCaptureServer : IDisposable
     /// <summary>Switches to a different component by name. Returns true on success.</summary>
     public Func<string, bool>? SwitchComponent { get; set; }
 
+    /// <summary>
+    /// Describes the render error that replaced content since the last component switch,
+    /// reports a switch that has not rendered yet, or returns <c>null</c> when the current
+    /// component rendered cleanly. Reported on <c>/status</c> as <c>renderError</c> so the
+    /// docs screenshot pipeline can refuse a frame that shows an error panel.
+    /// </summary>
+    public Func<string?>? GetRenderError { get; set; }
+
     public Func<IntPtr>? GetHwnd { get; set; }
     public Func<IntPtr, int, int, int, EmbedAckResult>? AckEmbed { get; set; }
     public Action<int, int>? ResizeEmbed { get; set; }
@@ -344,6 +352,7 @@ internal sealed class PreviewCaptureServer : IDisposable
             return;
         }
 
+        // <snippet:capture-auth>
         // SECURITY (TASK-018): require bearer auth on every endpoint.
         if (!BearerMatches(ctx.Request.Headers["Authorization"]))
         {
@@ -352,6 +361,7 @@ internal sealed class PreviewCaptureServer : IDisposable
             response.Close();
             return;
         }
+        // </snippet:capture-auth>
 
         try
         {
@@ -500,6 +510,7 @@ internal sealed class PreviewCaptureServer : IDisposable
                 Port = Port,
                 Protocol = EmbedProtocol,
                 Generation = Generation,
+                RenderError = GetRenderError?.Invoke(),
             },
             PreviewJsonContext.Default.PreviewStatusPayload,
             noStore: true);
@@ -588,7 +599,7 @@ internal sealed class PreviewCaptureServer : IDisposable
         {
             try
             {
-                var walker = new TreeWalker("main", new NodeRegistry());
+                var walker = new TreeWalker("main");
                 walker.Walk(_window.Content);
                 tcs.TrySetResult(SerializeReferenceGraph(ReferenceOverlay.Build(walker, "main")));
             }
@@ -1010,6 +1021,11 @@ internal sealed record PreviewStatusPayload
     public int Port { get; set; }
     public string Protocol { get; set; } = string.Empty;
     public int Generation { get; set; }
+    /// <summary>
+    /// Always serialized, as <c>null</c> when no error was shown, so a client can tell
+    /// "no error" from a server that does not report errors at all.
+    /// </summary>
+    public string? RenderError { get; set; }
 }
 
 internal sealed class PreviewHwndPayload

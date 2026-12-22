@@ -12,7 +12,7 @@ tier: stub
 # mur CLI
 
 `mur` is the Reactor command-line tool. It checks your code with fix hints,
-starts and drives devtools sessions, manages localization files, prints the
+manages localization files, prints the
 API index for AI agents, and keeps a source checkout of Reactor up to date.
 Run `mur --help` to see the list of commands, and `mur --version` to see
 which version you have.
@@ -23,29 +23,27 @@ which version you have.
 
 **From a release.** Download `reactor-skill-kit-<version>.zip` from the
 [GitHub releases](https://github.com/microsoft/microsoft-ui-reactor/releases).
-It contains the agent skills and `mur` builds for x64 and Arm64. Extract it,
-then run:
+It contains the agent skills and `mur` builds for x64 and Arm64. The installer
+replaces the entire destination directory if it already exists. Back up local
+edits before reinstalling, or pass `-Path <new-folder>` to use a fresh
+destination. Before running the script, make sure `dotnet.exe` is on PATH
+and the .NET 10 runtime is installed (`winget install Microsoft.DotNet.Runtime.10`).
+Extract the ZIP and run the installer.
 
 ```powershell
 cd reactor
 .\install-skill-kit.ps1
 ```
 
-The script copies the kit to `~/.claude/skills/reactor` and adds the
-`bin\<arch>` folder to your user `PATH`. Pass `-Path <folder>` to install
-somewhere else, or `-SkipPath` to leave `PATH` alone. This `mur` needs the
-.NET 10 runtime. If you don't have it, install it with
-`winget install Microsoft.DotNet.Runtime.10`. Open a new terminal, then check:
+The default destination is `~/.claude/skills/reactor`. The script adds the
+`bin\<arch>` folder to your user `PATH`. Pass `-SkipPath` to leave `PATH` alone.
+To verify the kit, open its installed `bin\<arch>` folder and run
+`.\mur.exe --version`. If you let the installer configure PATH, open a new
+terminal and check that `Get-Command mur` points to the same folder.
 
-```powershell
-mur --version
-```
-
-**From source.** In a clone of the repository, run `./bootstrap.ps1`. It packs
-the CLI into `local-nupkgs/` and installs it as a .NET global tool
-(`Microsoft.UI.Reactor.Cli`). Pass `-SkipMurInstall` to pack it without
-installing it. The manual steps are in
-[CONTRIBUTING.md](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#manual-setup).
+**From source.** Follow the [source checkout setup](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout)
+to install the source-built global tool and configure PATH if you also use the
+release kit.
 
 ## Create a project
 
@@ -107,23 +105,19 @@ lists every hint.
 
 ## Drive a running app
 
-`mur devtools` builds your app, starts it with the devtools MCP server, and
-restarts it after a reload. In a second terminal, commands such as
-`mur devtools tree`, `mur devtools screenshot --out shot.png`, and
-`mur devtools click "#id"` act on the running app.
+`mur devtools` has been removed. Every `mur devtools` command now prints its
+winapp equivalent and exits `1`, and `mur devtools --help` prints the whole
+list. Inspect and drive a running app with the WinUI DevTools in the winapp
+CLI instead:
 
-| Command | What it does |
-|---|---|
-| `mur devtools [project.csproj]` | Build and start the app with devtools. |
-| `mur devtools --component <Name>` | Open one component instead of the app's root. |
-| `mur devtools --mcp-port <N>` | Use a fixed port. |
-| `mur devtools --print-config` | Print MCP client config for Claude Code, VS Code, and GitHub Copilot. |
-| `mur devtools session list` | List the running sessions. |
-| `mur devtools session clean` | Remove lock files left by sessions that are no longer running. Add `--dry-run` to only list them. |
-| `mur devtools <verb> ...` | Run one devtools command against the running app. |
+```
+winapp run . --devtools on
+winapp devtools inspect
+winapp ui screenshot
+```
 
-[Devtools](devtools.md#mcp-server) lists every verb, the selectors, and the
-exit codes.
+[Devtools](devtools.md#move-from-mur-devtools) maps each old command to the
+winapp command that replaces it.
 
 ## Localize
 
@@ -143,6 +137,18 @@ subscription and a signed-in `gh` CLI. The default model is `gpt-5.4-mini`.
 You can also set it with the `COPILOT_MODEL` environment variable. Each
 translation is marked as an AI draft that needs review. See
 [Localization](localization.md) for the full workflow.
+
+`mur loc translate` also needs the Copilot runtime. The `mur` in the release
+skill kit doesn't include it, and neither does a `mur` you build from source
+without network access. For those, install the Copilot CLI with
+`winget install GitHub.Copilot`. The command looks for a runtime in this order:
+
+1. The full path in `COPILOT_CLI_PATH`, if that variable is set.
+2. The runtime bundled with `mur`.
+3. A Copilot CLI installed with WinGet or by the GitHub CLI.
+
+An installed CLI must be a version that works with the runtime `mur` was built
+for. `mur doctor` shows which runtime the command uses.
 
 ## Help for AI agents
 
@@ -166,10 +172,11 @@ with an error when you run them anywhere else.
 | `mur pack-local` | Pack the framework from your working tree into `<repo>/local-nupkgs/`. Options: `--version` (default `0.0.0-local`), `--configuration` (default `Debug`). |
 | `mur clean-local` | Remove the local packages, their NuGet cache entries, and old local templates. |
 | `mur upgrade` | After `git pull`: pack the framework again, install the template pack if it is missing, and refresh the agent plugin and the Visual Studio extension. Options: `--skip-plugin`, `--skip-vs-extension`. |
-| `mur doctor` | Check the .NET SDK, `mur`, the local packages, the template pack, and the agent plugin. Add `--verbose` for more detail. |
+| `mur doctor` | Check the .NET SDK, `mur`, the local packages, the template pack, the Copilot runtime that `mur loc translate` uses, and the agent plugin. Add `--verbose` for more detail. |
 
 `mur upgrade` does not update `mur` itself, because a running program can't
-replace its own file. Run `./bootstrap.ps1` again for that.
+replace its own file. To update the source-built CLI, see the
+[contributor setup](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout).
 
 The docs build is not part of `mur`. `mur docs` prints the new command and
 exits. See the
@@ -188,7 +195,7 @@ If that is not set, it looks for an MCP server entry that sets
 ## Next Steps
 
 - **[Developer tools](dev-tooling.md)**: how `mur` fits into the inner loop
-- **[Devtools](devtools.md)**: the in-app dev menu and the MCP server behind `mur devtools`
+- **[Devtools](devtools.md)**: the WinUI DevTools that replace `mur devtools`
 - **[Analyzers](analyzers.md)**: the rules behind `mur check`
 - **[Localization](localization.md)**: resource files and `mur loc`
 - **[Build with AI](build-with-ai.md)**: the skill kit and agent plugin

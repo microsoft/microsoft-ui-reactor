@@ -2,7 +2,7 @@
 # Source Mapping
 
 "Source mapping" in Microsoft.UI.Reactor (Reactor) is the chain that ties a
-runtime artifact — an ETW event, a `--preview` overlay highlight, a thrown
+runtime artifact — an ETW event, a devtools overlay highlight, a thrown
 exception — back to the C# source that produced it.
 
 Two granularities ship today: *component* attribution, where every render
@@ -18,8 +18,9 @@ produced it. This page covers both.
 > embeds source paths — see below), mirroring how WPF gates XAML source
 > info behind `XamlDebuggingInformation`. The **runtime** gate,
 > `ReactorSourceMap.Enabled`, decides whether those interceptors actually
-> stamp anything, and it defaults to **false even in Debug** — the
-> devtools verb turns it on, and a host can set it directly or start the
+> stamp anything, and it defaults to **false even in Debug** —
+> `winapp run . --devtools on` turns it on (it launches the app with
+> `REACTOR_SOURCEMAP=1`), and a host can set it directly or start the
 > process with `REACTOR_SOURCEMAP=1`. So a plain Debug build generates
 > interceptors but stamps no elements until something enables it. The
 > design reference is
@@ -131,7 +132,14 @@ public abstract class Component
     /// <summary>
     /// Controls whether this propless component should re-render when its parent re-renders.
     /// Default: false — propless components only re-render from their own state changes or context changes.
-    /// Override and return true to always re-render when the parent re-renders.
+    /// Override and return true to re-render whenever the parent re-renders and creates this
+    /// component's element again; an element instance the parent hands back unchanged (cached,
+    /// or a pass the parent itself skipped) re-renders it only when a context it reads changed,
+    /// whatever this returns.
+    /// Overriding it is rarely needed: context reads through UseContext are already tracked, and other data
+    /// the component shows belongs in state, a context or an observable. A
+    /// <see cref="Component{TProps}"/> never calls this overload; it uses
+    /// <c>ShouldUpdate(oldProps, newProps)</c>.
     /// </summary>
     protected internal virtual bool ShouldUpdate() => false;
 ```
@@ -177,14 +185,15 @@ gallery (1,660 call sites) that is about one second on an incremental rebuild.
 A Debug build that never turns the runtime flag on allocates nothing extra
 per render: the interceptor checks `ReactorSourceMap.Enabled` and returns the
 original element untouched, measured as byte-identical to a build with no
-generator at all on the M12 control-model benchmark. The devtools verb sets that flag for you; a host embedding
+generator at all on the M12 control-model benchmark. `winapp run . --devtools on` sets that flag for you; a host embedding
 its own inspector can set `ReactorSourceMap.Enabled` directly, and a process that
 never goes through the CLI (a benchmark host, a repro) can start with
 `REACTOR_SOURCEMAP=1` in the environment.
 
 One cost is *not* zero, and the benchmark above cannot see it. `CallSite` lives in
 the shared `ElementExtras` bucket, and as a nullable struct it is stored inline, so
-it makes that bucket 24 bytes wider — 152 B/instance, measured. Any element carrying
+it makes that bucket 24 bytes wider — 80 B/instance on x64, excluding the separate
+animation record shared by elements without animations. Any element carrying
 a behavioral extra (attached properties, theme bindings, animations, resource
 overrides, context values) allocates that bucket anyway and pays the 24 bytes whether
 or not source mapping is on. Elements with no extras, which is the common leaf and
@@ -405,6 +414,9 @@ small allocation per *component*, never per leaf, and nothing while the flag is 
   that takes one as an argument — `VStack(8, MyControl(...))`, or any value of the
   wrapper's element type such as a local, a field or a helper's result — as if the
   wrapper element were already an `Element`, so the container keeps its location too.
+  That includes the wrapper's generated fluent modifiers (`VStack(8, MyControl().Header("x"))`)
+  when nothing else of that name is in scope; with another method of that name in view the
+  container is left unstamped, since the generated one would win once it exists.
   Where a call's overload could change once the wrapper records are complete (for
   example `Show(card)` with both `Show(Element)` and `Show(MyControlElement)` overloads,
   or an overload taking an interface the record implements), the call is left unstamped

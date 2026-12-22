@@ -29,6 +29,7 @@ jobs:
       compiled-docs: ${{ steps.filter.outputs.compiled-docs }}
       devtools-trim: ${{ steps.filter.outputs.devtools-trim }}
       audit-ledger: ${{ steps.filter.outputs.audit-ledger }}
+      ci-build-docs: ${{ steps.filter.outputs.ci-build-docs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,12 +45,13 @@ jobs:
         run: |
           set +e
           ZERO_SHA="0000000000000000000000000000000000000000"
+          # Include both paths of a rename so a moved file still triggers its old path's gate.
           if [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
             # Three-dot mirrors GitHub's PR diff (merge-base..head).
-            files=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+            files=$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
             rc=$?
           elif [ -n "$PUSH_BEFORE" ] && [ -n "$PUSH_SHA" ] && [ "$PUSH_BEFORE" != "$ZERO_SHA" ]; then
-            files=$(git diff --name-only "$PUSH_BEFORE" "$PUSH_SHA")
+            files=$(git diff --no-renames --name-only "$PUSH_BEFORE" "$PUSH_SHA")
             rc=$?
           else
             echo "No valid diff range; defaulting all change filters to true"
@@ -58,6 +60,7 @@ jobs:
             echo "compiled-docs=true" >> "$GITHUB_OUTPUT"
             echo "devtools-trim=true" >> "$GITHUB_OUTPUT"
             echo "audit-ledger=true" >> "$GITHUB_OUTPUT"
+            echo "ci-build-docs=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$rc" -ne 0 ]; then
@@ -67,6 +70,7 @@ jobs:
             echo "compiled-docs=true" >> "$GITHUB_OUTPUT"
             echo "devtools-trim=true" >> "$GITHUB_OUTPUT"
             echo "audit-ledger=true" >> "$GITHUB_OUTPUT"
+            echo "ci-build-docs=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "Changed files:"
@@ -106,12 +110,19 @@ jobs:
           # Issue #959: the spec 044 swallowed-error audit is a Markdown file
           # whose summary table is derived from its own rows and gated by
           # Reactor.Tests. An audit-only edit is pure .md, so it sets
-          # non-md=false and would skip every test job above — skipping the one
-          # gate that change type exists for. This output re-arms it.
+          # non-md=false and would skip unit-tests. This output re-arms the audit
+          # check in md-doc-gates.
           if echo "$files" | grep -qE '^docs/specs/044/swallowed-error-audit\.md$'; then
             echo "audit-ledger=true" >> "$GITHUB_OUTPUT"
           else
             echo "audit-ledger=false" >> "$GITHUB_OUTPUT"
+          fi
+          # Issue #1167: edits to the CI build instructions can be Markdown-only
+          # and skip unit-tests. Run the reproduction check in md-doc-gates.
+          if echo "$files" | grep -qE '^(\.github/PULL_REQUEST_TEMPLATE|CONTRIBUTING|AGENTS)\.md$'; then
+            echo "ci-build-docs=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ci-build-docs=false" >> "$GITHUB_OUTPUT"
           fi
 
   unit-tests:
@@ -200,12 +211,21 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet test tests/ToolkitCompatibility.HeadlessTests/ToolkitCompatibility.HeadlessTests.csproj --no-restore
 
-  audit-ledger:
-    name: Audit ledger gate
+      - name: Test (Reactor.Compile.Analyzer.Tests)
+        if: ${{ !cancelled() }}
+        run: dotnet test tests/Reactor.Compile.Analyzer.Tests/Reactor.Compile.Analyzer.Tests.csproj --hangdump --hangdump-timeout 180s --hangdump-type None
+
+      - name: Test (Reactor.External.TestControl.Tests)
+        if: ${{ !cancelled() }}
+        run: dotnet test tests/external_proof/Reactor.External.TestControl.Tests/Reactor.External.TestControl.Tests.csproj -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true --hangdump --hangdump-timeout 180s --hangdump-type None
+
+  md-doc-gates:
+    name: Markdown-only docs gates
     needs: changes
-    # Only when the audit doc changed *and* the full unit-test job was skipped
-    # for being Markdown-only — otherwise unit-tests already ran these facts.
-    if: needs.changes.outputs.audit-ledger == 'true' && needs.changes.outputs.non-md == 'false'
+    # The full unit-test job already runs both checks on non-Markdown changes.
+    if: >-
+      needs.changes.outputs.non-md == 'false' &&
+      (needs.changes.outputs.audit-ledger == 'true' || needs.changes.outputs.ci-build-docs == 'true')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -220,8 +240,18 @@ jobs:
       - name: Restore
         run: dotnet restore tests/Reactor.Tests/Reactor.Tests.csproj -p:Platform=x64
 
+      - name: Build test project
+        id: build
+        run: dotnet build tests/Reactor.Tests/Reactor.Tests.csproj --no-restore -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true
+
       - name: Test (swallowed-error audit ledger)
-        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-restore -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true --filter-class "*SwallowedErrorAudit*"
+        if: needs.changes.outputs.audit-ledger == 'true'
+        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-build -p:Platform=x64 --filter-class "*SwallowedErrorAudit*"
+
+      - name: Test (CI build reproduction docs)
+        # An audit test failure should still let this check report its result.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.ci-build-docs == 'true' }}
+        run: dotnet test tests/Reactor.Tests/Reactor.Tests.csproj --no-build -p:Platform=x64 --filter-class "*CiBuildReproductionTests*"
 
   integration-tests:
     name: Integration Tests
@@ -346,7 +376,19 @@ jobs:
           New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 2 -Force | Out-Null
 
       - name: Test
+        # Issue #1718: the host dumps itself if its loopback warm-up stalls; the step after
+        # this one prints the stacks.
+        env:
+          REACTOR_SELFTEST_DIAG_DIR: ${{ runner.temp }}\loopback-stall-dumps
         run: dotnet test tests/Reactor.PackagedTests/Reactor.PackagedTests.csproj --no-restore -p:Platform=x64
+
+      # Diagnostic only, and the dump never leaves the runner (see the step above).
+      - name: Print loopback stall stacks
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./tests/Reactor.AppTests.Host/Show-LoopbackStallDumps.ps1 -DumpDir (Join-Path $env:RUNNER_TEMP 'loopback-stall-dumps')
 
       # Diagnostic only: it cannot change the job's result, and a missing debugger or a symbol
       # server outage just leaves a warning. `!analyze -v` follows a stowed exception
@@ -743,32 +785,36 @@ jobs:
       # Fail the build on transitive vulnerable packages at High/Critical
       # severity. `dotnet list package --vulnerable` exits 0 regardless of
       # findings (the table is text output), so we parse the severity column
-      # ourselves. Matches `> Package … High` / `Critical` rows; Moderate/Low
+      # ourselves. Matches High / Critical advisory rows; Moderate/Low
       # surface as warnings only.
       #
-      # Advisories owned by projects under `samples/` or `tests/` do NOT gate
-      # the build (issue #607): those are demonstration / test code, not shipped
-      # artifacts, so a transitive advisory pulled in by a sample or test must
-      # not red-X unrelated PRs. We still scan the whole solution in one pass,
-      # then drop findings whose owning project is a sample/test. The excluded
-      # set is derived from Reactor.slnx so it stays correct as projects move.
+      # Advisories owned by projects under `samples/`, `tests/`, `tools/` or
+      # `docs/` do NOT gate the build (issue #607): samples and tests are
+      # demonstration / test code, `tools/` projects are repo build tooling
+      # (doc pipeline, mstat verifier, …) and `docs/` holds the doc pipeline's
+      # screenshot apps. None of those projects is packed or shipped; shipped
+      # packages and tools are built from `src/`. A transitive advisory pulled
+      # in by an exempt project must not red-X unrelated PRs. We still scan
+      # the whole solution in one pass, then drop findings whose owning
+      # project is exempt, printing them so they stay visible. The exempt set
+      # is derived from Reactor.slnx so it stays correct as projects move.
       - name: Check for vulnerable packages
         shell: pwsh
         run: |
-          # Project names (the .csproj file stems) under samples/ or tests/.
-          # `dotnet list package` headers each block with this name, so we use
-          # it to attribute findings back to their owning project.
+          # Project names (the .csproj file stems) under samples/, tests/,
+          # tools/ or docs/. `dotnet list package` headers each block with this
+          # name, so we use it to attribute findings back to their owning project.
           [xml]$sln = Get-Content -Raw Reactor.slnx
           $excluded = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
           foreach ($p in $sln.SelectNodes('//Project')) {
             $path = $p.GetAttribute('Path')
             if ([string]::IsNullOrWhiteSpace($path)) { continue }
             $norm = $path -replace '\\', '/'
-            if ($norm -match '^(samples|tests)/') {
+            if ($norm -match '^(samples|tests|tools|docs)/') {
               [void]$excluded.Add([System.IO.Path]::GetFileNameWithoutExtension($norm))
             }
           }
-          Write-Host "Excluding $($excluded.Count) sample/test project(s) from the vulnerability gate."
+          Write-Host "Excluding $($excluded.Count) non-shipped project(s) (samples/tests/tools/docs) from the vulnerability gate."
 
           $output = (dotnet list Reactor.slnx package --vulnerable --include-transitive 2>&1 | Out-String)
           $listExit = $LASTEXITCODE
@@ -782,32 +828,53 @@ jobs:
           }
 
           # Walk the output line by line, tracking the project that owns each
-          # block (`The given project `Name` has …`). Only High/Critical rows
-          # belonging to a non-excluded (shipped) project gate the build.
+          # block. A project with findings is headed
+          #   Project `Name` has the following vulnerable packages
+          # and a clean one is a single line
+          #   The given project `Name` has no vulnerable packages …
+          # An advisory is any line whose severity cell is followed by its
+          # advisory URL. That covers a package's `> Name …` row and the
+          # continuation rows (no `>`) NuGet prints for its 2nd+ advisory.
+          # Only High/Critical advisories belonging to a non-excluded
+          # (shipped) project gate the build. Any other unindented, non-blank
+          # line ends the current block, so a row under an unrecognized header
+          # is attributed to no project and fails closed instead of inheriting
+          # the previous (possibly exempt) project.
           $bad = [System.Collections.Generic.List[string]]::new()
-          $skipped = [System.Collections.Generic.HashSet[string]]::new()
+          $ignored = [System.Collections.Generic.List[string]]::new()
           $current = $null
           $currentExcluded = $false
+          $package = $null
           foreach ($line in ($output -split "`r?`n")) {
-            if ($line -match '^The given project `([^`]+)` has') {
+            if ($line -match '^(?:The given project|Project) `([^`]+)` has') {
               $current = $Matches[1]
               $currentExcluded = $excluded.Contains($current)
+              $package = $null
               continue
             }
-            if ($line -match '^\s*>\s+\S+' -and $line -match '\b(High|Critical)\b') {
-              # Only count a project as "skipped" when it actually owns a
-              # High/Critical row, so the log below never claims advisories
-              # that don't exist (e.g. an excluded project with only Moderate).
+            if ($line -match '^\s*>\s+(\S+)') {
+              $package = $Matches[1]
+            }
+            if ($line -match '\b(High|Critical)\s+https?://') {
+              $row = $line.Trim()
+              if ($row -notmatch '^>' -and $package) { $row = "$package (continued): $row" }
+              $entry = "[{0}] {1}" -f ($(if ($current) { $current } else { '<unknown project>' })), $row
               if ($currentExcluded) {
-                [void]$skipped.Add($current)
-                continue
+                $ignored.Add($entry)
+              } else {
+                $bad.Add($entry)
               }
-              [void]$bad.Add(("[{0}] {1}" -f $current, $line.Trim()))
+              continue
+            }
+            if ($line -match '^\S') {
+              $current = $null
+              $currentExcluded = $false
+              $package = $null
             }
           }
 
-          if ($skipped.Count -gt 0) {
-            Write-Host "Ignored High/Critical advisories in non-shipped sample/test project(s): $($skipped -join ', ')"
+          if ($ignored.Count -gt 0) {
+            Write-Host "Ignored High/Critical advisories in non-shipped project(s):`n$($ignored -join "`n")"
           }
           if ($bad.Count -gt 0) {
             Write-Error "High or Critical vulnerable package(s) detected in shipped projects:`n$($bad -join "`n")"
@@ -858,10 +925,8 @@ jobs:
 
       # Run the published exe directly (not via `dotnet test`) so we exercise
       # the NativeAOT binary. SelfTestRunner.DefaultAotSkipPatterns gates the
-      # known-failing fixtures (17 entries: PropertyGrid auto-discovery, three
-      # Devtools fixtures — `fire`'s handler lookup, `state`'s hook read, and
-      # DependencyProperty discovery for `properties`/`setProperty` — Issue142-style
-      # XAML metadata, hot-reload state migration, and the UseObservableTree
+      # known-failing fixtures (15 entries: PropertyGrid auto-discovery,
+      # Issue142-style XAML metadata, hot-reload state migration, and the UseObservableTree
       # property walk); any *new* failure surfaces as exit code 1 and fails the job.
       # See docs/aot-support.md for the skip-list debugging workflow.
       #
@@ -1373,7 +1438,7 @@ jobs:
 
       # Before the doc-pipeline tests: DocsSiteScriptsTests runs the docs site's
       # node suites, and they should run on the Node the site is built with.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # docs/_website's engines floor; Blume does not run on older Node.
           node-version: '22.23.4'

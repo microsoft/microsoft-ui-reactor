@@ -799,6 +799,11 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
                                 DockTarget.Center => DockLayoutMutator.InsertPaneIntoGroup(effectiveLayout, sourcePane, grp),
                                 _ => DockLayoutMutator.InsertPaneRelativeToGroup(effectiveLayout, sourcePane, grp, target),
                             };
+                            // A drop back after a tear-off finishes a move: the
+                            // tear-off kept this host's only document area as an
+                            // empty reserved well, which is redundant once the
+                            // drop adds a non-empty one (spec 046 §6.5).
+                            newLayout = DockLayoutMutator.PruneRedundantEmptyDocumentAreas(newLayout);
                         }
                         if (newLayout is not null)
                         {
@@ -1010,7 +1015,8 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
                         bool isLocalSource = DockLayoutMutator.FindContainer(effectiveLayout, sourcePane) is not null;
                         var newLayout = isLocalSource
                             ? DockLayoutMutator.MovePaneToTarget(effectiveLayout, sourcePane, target)
-                            : DockLayoutMutator.InsertPaneAtTarget(effectiveLayout, sourcePane, target);
+                            : DockLayoutMutator.PruneRedundantEmptyDocumentAreas(
+                                DockLayoutMutator.InsertPaneAtTarget(effectiveLayout, sourcePane, target));
                         StoreOverride(newLayout);
                         manager.OnContentDocked?.Invoke(
                             new DockContentDockedEventArgs { Content = sourcePane, Target = target });
@@ -1423,9 +1429,8 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
         foreach (var item in items)
         {
             if (item is ToolWindow tw) buffer.Add(tw);
-            // Bare DockableContent in a side slot is a P1 carry-over shape;
-            // §2.8 deprecates the bare base type. Drop silently — the model
-            // exposes only ToolWindow per the spec's typed surface.
+            // A Document in a side slot isn't a pinned tool window; the
+            // model's side lists expose only ToolWindow per the typed surface.
         }
         return buffer;
     }
@@ -1649,6 +1654,10 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
                     workingLayout = DockLayoutMutator.InsertPaneAtTarget(
                         found ? afterRemove : beforeRemove, dockOp.Content, dockOp.Target,
                         out var routingFallback);
+                    // An insert that adds a non-empty document area makes an
+                    // empty one redundant (spec 046 §6.5), whether this was a
+                    // move or a new pane landing beside the reserved well.
+                    workingLayout = DockLayoutMutator.PruneRedundantEmptyDocumentAreas(workingLayout);
                     // Spec 046 §6.3 — when role-aware routing couldn't find an
                     // accepting group and degraded to leftmost-descendant,
                     // collect the fallback so the render caller can log it
@@ -1712,7 +1721,7 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
                         // Don't fire OnContentDocked when the dock didn't land.
                         break;
                     }
-                    workingLayout = result;
+                    workingLayout = DockLayoutMutator.PruneRedundantEmptyDocumentAreas(result);
                     layoutChanged = true;
                     manager.OnContentDocked?.Invoke(new DockContentDockedEventArgs
                     {
@@ -1850,7 +1859,7 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
                         break;
                     }
 
-                    // Document / bare DockableContent close.
+                    // Document close.
                     var docClosingArgs = new DockDocumentClosingEventArgs { Document = closeOp.Content };
                     manager.OnDocumentClosing?.Invoke(docClosingArgs);
                     if (docClosingArgs.Cancel) break;

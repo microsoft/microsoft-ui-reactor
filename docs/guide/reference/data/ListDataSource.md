@@ -1,6 +1,6 @@
 # ListDataSource\<T\>
 
-In-memory data source backed by a list. Supports client-side sorting, filtering, text search, paging, and CRUD mutations.
+In-memory data source backed by a list. Supports client-side sorting, filtering, text search, paging, and CRUD mutations. Text search, the `Contains`/`StartsWith`/`EndsWith` filters and string sorts follow [`DataRequest.Culture`](descriptors.md#culture), or [`CultureInfo.CurrentCulture`](https://learn.microsoft.com/dotnet/api/system.globalization.cultureinfo.currentculture) on the thread that calls [`ListDataSource.GetPageAsync`](#getpageasync) when the request doesn't set one: matching is case-insensitive by the culture's casing rules and treats canonically equivalent text as equal, and strings sort in the culture's collation order. Set [`DataRequest.Culture`](descriptors.md#culture) when paging so every page of a query shares one order (the DataGrid does). Windows sets that culture from the user's region and language settings; `LocaleProvider` does not change it, so an app that switches language in-app sets `CultureInfo.CurrentCulture` and `CultureInfo.DefaultThreadCurrentCulture` itself. `Equals`, `NotEquals` and `In` stay exact.
 
 ```csharp
 public class ListDataSource<T> : IDataSource<T>, IMutableDataSource<T>

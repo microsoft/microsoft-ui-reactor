@@ -97,7 +97,7 @@ $script:MicroNsAutoFlag = $false
 # is indistinguishable from a clean full run. A drift-guard test (RunPerfBenchmark.Tests)
 # asserts this equals the BenchCatalog.All count so the two can't silently diverge -- keep them
 # in sync when the suite changes.
-$script:MicroExpectedBenchCount = 27
+$script:MicroExpectedBenchCount = 37
 
 function ConvertTo-PerfDouble {
     <#
@@ -233,6 +233,28 @@ function Read-HarnessMetrics {
         $result.RendersPerSec = [math]::Round($result.TotalRenders / $result.DurationSeconds, 4)
     }
     return $result
+}
+
+function Get-PerfRustSmokeMissing {
+    <#
+    .SYNOPSIS
+        Names of the report.txt fields the Rust column needs that a run did not produce,
+        empty when the run is usable. Used by `Run-PerfBenchmark.ps1 -RustSmoke`.
+    .DESCRIPTION
+        The Rust port has no --json mode, so its metrics must come from
+        StressPerf.Reactor.report.txt (Source 'report'). The cross-framework table shows
+        renders/sec (Total Renders / Duration, both > 0), Avg Reconcile, Avg Diff and
+        Avg Memory, so each must parse.
+    #>
+    param($Metrics)
+    $fields = 'TotalRenders', 'DurationSeconds', 'AvgReconcileMs', 'AvgDiffMs', 'AvgMemoryMB'
+    if ($null -eq $Metrics -or $Metrics.Source -ne 'report') { return @(@('report.txt') + $fields) }
+    $missing = [System.Collections.Generic.List[string]]::new()
+    foreach ($f in $fields) {
+        $v = $Metrics.$f
+        if ($null -eq $v -or (($f -eq 'TotalRenders' -or $f -eq 'DurationSeconds') -and $v -le 0)) { $missing.Add($f) }
+    }
+    return @($missing)
 }
 
 function Get-PerfMedian {
@@ -1093,7 +1115,7 @@ function Format-PerfDataGridSection {
     $lines.Add('')
     $lines.Add("A separate macro workload: the **real DataGrid control** (``DataGridComponent``) over a **30-column × 200-row** ``IObservableDataSource`` whose cells are mutated on a ``--percent`` fraction each tick, forcing a full ``DataGridComponent.Render()`` every frame. This re-runs &mdash; unconditionally, regardless of whether sort/filter changed &mdash; the per-render array/LINQ rebuilds (#663/#669) and re-allocates the per-realized-cell/row ``.OnTapped``/``.OnPointerPressed`` closures (#671) that the StocksGrid, keyed-list and flex legs never reach. Same interleaved paired-Δ 95% CI as the headline table.")
     $lines.Add('')
-    $lines.Add("> **Reading this table:** the DataGrid's re-render is **async / dispatcher-debounced** (``DataChanged`` &rarr; ``LoadDataAsync`` &rarr; coalesced ``forceRender`` + a scroll-settle timer), so the **reconcile / diff timing** rows are noisier here and a render may be coalesced. Judge DataGrid allocation / delegate wins primarily on the **DataGrid allocation table** below (process-wide GC counters capture the whole run) and the **renders-per-second** figure. The working-set memory figure is informational only.")
+    $lines.Add("> **Reading this table:** the DataGrid's re-render is **async / dispatcher-debounced** (``DataChanged`` &rarr; ``InfiniteResource.Refresh`` &rarr; the paging hook's coalesced re-render + a scroll-settle timer), so the **reconcile / diff timing** rows are noisier here and a render may be coalesced. Judge DataGrid allocation / delegate wins primarily on the **DataGrid allocation table** below (process-wide GC counters capture the whole run) and the **renders-per-second** figure. The working-set memory figure is informational only.")
     $lines.Add('')
     $lines.Add('| Metric | `main` (baseline) | This PR | Δ (95% CI) | Status |')
     $lines.Add('|---|--:|--:|--:|:--|')
@@ -1300,6 +1322,220 @@ function Format-PerfRowMemoSection {
     return $lines.ToArray()
 }
 
+# ── Light-UI cross-framework workloads (StressPerf.LightUi vs the Rust port) ──
+# StocksGrid is dominated by WinUI's own layout/text/render work, so framework overhead
+# barely moves its renders/sec. The Rust port (windows-rs reactor_perf) also has two light
+# workloads, `--workload tasks` and `--workload contexts`, that time each scripted action
+# from dispatch to the end of the target component's commit. StressPerf.LightUi ports them
+# to C# Reactor with the same tree, script, warmup and report layout, so one parser reads
+# both. Each report row is one action; the LightUi leg runs every exe several times and
+# takes the median of the per-run figures.
+
+# A light-UI cell is flagged only when its paired 95% CI clears +-this band. The section has
+# 22 cells (11 actions x latency and bytes), so plain 'CI excludes 0' flags about one of them by
+# chance on every run; an identical-code A/A run on one machine did exactly that (+9.1%, CI
+# [+0.6, +17.7]). Real changes worth flagging here are larger than this band.
+$script:LightUiMinEffectPct = 5.0
+
+$script:LightUiTaskActions = @('Select', 'Type', 'Status', 'Filter', 'ClearFilter', 'UpdateRow', 'Reverse', 'Close', 'Open')
+$script:LightUiContextActions = @('broad', 'local')
+
+function Read-LightUiReport {
+    <#
+    .SYNOPSIS
+        Parse one light-UI report (Rust TaskViewer.Reactor / Contexts.Reactor .report.txt, or
+        StressPerf.LightUi.<workload>.report.txt) into per-action rows.
+    .DESCRIPTION
+        Both ports print the same columns. tasks: action samples median_ms p95_ms mean_app_ms
+        mean_bytes app_bytes mean_calls [views]. contexts: action samples median_ms p95_ms
+        mean_bytes mean_calls median_live median_private median_working live_first live_last.
+        mean_calls is 'n/a' in the C# report (.NET has no allocation-call counter) and reads
+        $null. Returns $null when the file is missing or any expected action row is absent, so
+        a truncated report never feeds a partial table.
+    .OUTPUTS
+        [pscustomobject]@{ Workload; Rows = @( @{ Action; Samples; MedianMs; P95Ms; MeanBytes; Calls; ... } ) } or $null.
+    #>
+    param([AllowNull()][string]$Path, [Parameter(Mandatory)][ValidateSet('tasks', 'contexts')][string]$Workload)
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $null }
+    $num = '([0-9]+(?:\.[0-9]+)?)'
+    $calls = '([0-9]+(?:\.[0-9]+)?|n/a)'
+    $pattern = if ($Workload -eq 'tasks') {
+        "^\s*([A-Za-z]+)\s+(\d+)\s+$num\s+$num\s+$num\s+$num\s+$num\s+$calls\s+\[([^\]]*)\]\s*$"
+    } else {
+        "^\s*(broad|local)\s+(\d+)\s+$num\s+$num\s+$num\s+$calls\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$"
+    }
+    $expected = if ($Workload -eq 'tasks') { $script:LightUiTaskActions } else { $script:LightUiContextActions }
+    $rows = @{}
+    foreach ($line in [System.IO.File]::ReadLines($Path)) {
+        $m = [regex]::Match($line, $pattern)
+        if (-not $m.Success -or $expected -notcontains $m.Groups[1].Value) { continue }
+        $g = $m.Groups
+        $callsVal = if ($Workload -eq 'tasks') { $g[8].Value } else { $g[6].Value }
+        $row = [ordered]@{
+            Action    = $g[1].Value
+            Samples   = [int]$g[2].Value
+            MedianMs  = ConvertTo-PerfDouble $g[3].Value
+            P95Ms     = ConvertTo-PerfDouble $g[4].Value
+            MeanBytes = ConvertTo-PerfDouble $(if ($Workload -eq 'tasks') { $g[6].Value } else { $g[5].Value })
+            Calls     = if ($callsVal -eq 'n/a') { $null } else { ConvertTo-PerfDouble $callsVal }
+        }
+        if ($Workload -eq 'tasks') {
+            $row.MeanAppMs = ConvertTo-PerfDouble $g[5].Value
+            $row.AppBytes = ConvertTo-PerfDouble $g[7].Value
+            $row.Views = @($g[9].Value -split ',' | ForEach-Object { ConvertTo-PerfDouble $_ })
+        } else {
+            $row.MedianLive = [double]$g[7].Value
+            $row.MedianPrivate = [double]$g[8].Value
+            $row.MedianWorking = [double]$g[9].Value
+        }
+        $rows[$row.Action] = [pscustomobject]$row
+    }
+    foreach ($a in $expected) { if (-not $rows.ContainsKey($a)) { return $null } }
+    return [pscustomobject]@{ Workload = $Workload; Rows = @($expected | ForEach-Object { $rows[$_] }) }
+}
+
+function Measure-LightUiRuns {
+    <#
+    .SYNOPSIS
+        Collapse several parsed runs of one light-UI workload (Read-LightUiReport, index-aligned,
+        $null for a failed run) into per-action medians plus the ordered per-run samples a
+        paired main-vs-PR CI needs. $null when no run parsed.
+    #>
+    param([Parameter(Mandatory)][AllowEmptyCollection()][AllowNull()][object[]]$Runs, [Parameter(Mandatory)][ValidateSet('tasks', 'contexts')][string]$Workload)
+    $ok = @($Runs | Where-Object { $null -ne $_ })
+    if ($ok.Count -eq 0) { return $null }
+    $expected = if ($Workload -eq 'tasks') { $script:LightUiTaskActions } else { $script:LightUiContextActions }
+    $actions = foreach ($a in $expected) {
+        $agg = [ordered]@{ Action = $a }
+        foreach ($k in @('MedianMs', 'P95Ms', 'MeanBytes', 'Calls')) {
+            $ordered = @($Runs | ForEach-Object {
+                    if ($null -eq $_) { $null } else { ($_.Rows | Where-Object Action -eq $a | Select-Object -First 1).$k }
+                })
+            $agg[$k] = Get-PerfMedian @($ordered | Where-Object { $null -ne $_ } | ForEach-Object { [double]$_ })
+            $agg["${k}Samples"] = $ordered
+        }
+        [pscustomobject]$agg
+    }
+    return [pscustomobject]@{ Workload = $Workload; RunCount = $ok.Count; Actions = @($actions) }
+}
+
+function Get-PerfProp {
+    <# A property of a pscustomobject or a key of a hashtable, or $null when absent (Set-StrictMode-safe). #>
+    param([AllowNull()]$Object, [Parameter(Mandatory)][string]$Name)
+    if ($null -eq $Object) { return $null }
+    if ($Object -is [System.Collections.IDictionary]) { if ($Object.Contains($Name)) { return $Object[$Name] } else { return $null } }
+    $p = $Object.PSObject.Properties[$Name]
+    if ($null -eq $p) { return $null }
+    return $p.Value
+}
+
+function Test-PerfLightUiHasRust {
+    <# True when a light-UI result (Format-PerfLightUiSection's -LightUi shape) has a Rust
+       column for either workload, so the footer's Windows App SDK mismatch warning applies. #>
+    param([AllowNull()]$LightUi)
+    foreach ($w in 'tasks', 'contexts') {
+        if ($null -ne (Get-PerfProp (Get-PerfProp $LightUi $w) 'rust')) { return $true }
+    }
+    return $false
+}
+
+function Format-PerfLightUiSection {
+    <#
+    .SYNOPSIS
+        Render the light-UI cross-framework tables: Rust windows-reactor, Reactor `main` and
+        Reactor (this PR) on the tasks and contexts workloads, with a paired main-vs-PR Δ.
+    .PARAMETER LightUi
+        @{ tasks = @{ rust; main; pr }; contexts = @{ rust; main; pr }; tasksArgs; contextsArgs;
+        reps; warmup; mainNote } where rust/main/pr are Measure-LightUiRuns outputs (or $null).
+        Returns nothing when $null or when neither workload has a PR result.
+    .PARAMETER BuildMode  'NativeAOT' or 'JIT': how the C# harness was built, for the label.
+    #>
+    param([AllowNull()]$LightUi, [string]$BuildMode = 'NativeAOT')
+    if ($null -eq $LightUi) { return @() }
+    $workloads = [ordered]@{
+        tasks    = @{ Title = 'Task viewer'; Args = (Get-PerfProp $LightUi 'tasksArgs'); Label = { param($a) $a } }
+        contexts = @{ Title = 'Context propagation'; Args = (Get-PerfProp $LightUi 'contextsArgs'); Label = { param($a) if ($a -eq 'broad') { 'broad (root providers change)' } else { 'local (one leaf''s state)' } } }
+    }
+    $present = @($workloads.Keys | Where-Object { $null -ne (Get-PerfProp (Get-PerfProp $LightUi $_) 'pr') })
+    if ($present.Count -eq 0) { return @() }
+
+    $lines = [System.Collections.Generic.List[string]]::new()
+    # The Rust port is native code; a JIT C# build is labelled so it is never read as like-for-like.
+    $buildLabel = if ($BuildMode -eq 'JIT') { 'JIT build, not like-for-like with the native Rust binary' } else { 'NativeAOT' }
+    $reps = Get-PerfProp $LightUi 'reps'; $warmup = Get-PerfProp $LightUi 'warmup'
+    $lines.Add('### Light UI cross-framework (commit latency per action)')
+    $lines.Add('')
+    $lines.Add("StocksGrid is dominated by WinUI's own layout and text rendering, so framework overhead barely moves renders/sec there. These two workloads from the Rust port (``test_reactor_perf --workload tasks|contexts``) keep the UI small and time each scripted action **from dispatch to the end of the target component's commit** (Rust: its post-commit effect; Reactor: the end of the render pass in which its effect ran), excluding later layout and presentation. The C# side is ``StressPerf.LightUi`` ($buildLabel), a port of the same tree and script. Each exe ran $reps times after $warmup warmup run(s), interleaved on this runner; cells are the median across runs of each run's median (and p95) commit time. &Delta; is the mean of the run-by-run changes between ``main`` and PR (alternating which goes first), so it can differ from the change between the two median cells; a cell is flagged only when its 95% CI clears &plusmn;$($script:LightUiMinEffectPct)%.")
+    $lines.Add('')
+    foreach ($gone in @($workloads.Keys | Where-Object { $present -notcontains $_ })) {
+        $lines.Add('> [!WARNING]')
+        $lines.Add("> The $($workloads[$gone].Title.ToLowerInvariant()) workload produced no PR result on this runner, so its table is missing. See the run log and the shard's artifact.")
+        $lines.Add('')
+    }
+    $mainNote = Get-PerfProp $LightUi 'mainNote'
+    if ($mainNote) {
+        $lines.Add("> [!NOTE]")
+        $lines.Add("> $mainNote")
+        $lines.Add('')
+    }
+    $down = [char]0x2193
+    foreach ($w in $present) {
+        $spec = $workloads[$w]
+        $set = Get-PerfProp $LightUi $w
+        $rust = Get-PerfProp $set 'rust'; $main = Get-PerfProp $set 'main'; $pr = Get-PerfProp $set 'pr'
+        $argText = if ($spec.Args) { " (``$($spec.Args)``)" } else { '' }
+        $lines.Add("#### $($spec.Title)$argText")
+        $lines.Add('')
+        # A failed launch drops that run (and, for main/PR, its pair), so say when a column
+        # rests on fewer runs than planned instead of presenting it as a full measurement.
+        $short = @(foreach ($col in @(@('Rust', $rust), @('main', $main), @('PR', $pr))) {
+                $n = Get-PerfProp $col[1] 'RunCount'
+                if ($null -ne $n -and $null -ne $reps -and [int]$n -lt [int]$reps) { "$($col[0]) $n/$reps" }
+            })
+        if ($short.Count) {
+            $lines.Add('> [!WARNING]')
+            $lines.Add("> Some runs failed, so these columns rest on fewer runs than planned: $($short -join ', '). See the run log.")
+            $lines.Add('')
+        }
+        $lines.Add("| Action | Rust ``windows-reactor`` | Reactor ``main`` | Reactor (this PR) | &Delta; paired mean (95% CI) | Status |")
+        $lines.Add('|---|--:|--:|--:|--:|:--|')
+        $alloc = [System.Collections.Generic.List[string]]::new()
+        foreach ($a in @(Get-PerfProp $pr 'Actions')) {
+            $name = [string]$a.Action
+            $find = { param($agg) if ($null -eq $agg) { $null } else { @(Get-PerfProp $agg 'Actions') | Where-Object { $_.Action -eq $name } | Select-Object -First 1 } }
+            $r = & $find $rust; $m = & $find $main; $p = $a
+            $msCell = { param($row) if ($null -eq $row -or $null -eq $row.MedianMs) { 'n/a' } else { "$(Format-PerfNumber $row.MedianMs 2) ms <sub>p95 $(Format-PerfNumber $row.P95Ms 2)</sub>" } }
+            $delta = if ($null -ne $m) {
+                Get-PerfDelta -Baseline $m.MedianMs -Candidate $p.MedianMs -LowerIsBetter $true `
+                    -BaselineSamples @($m.MedianMsSamples) -CandidateSamples @($p.MedianMsSamples) -RequirePairedCI -MinEffectPct $script:LightUiMinEffectPct
+            } else { [pscustomobject]@{ DeltaPct = $null; Status = 'na' } }
+            $label = & $spec.Label $name
+            $lines.Add(('| {0} {1} | {2} | {3} | {4} | {5} | {6} |' -f $label, $down, (& $msCell $r), (& $msCell $m), (& $msCell $p), (Format-PerfDeltaCell $delta), (Get-PerfStatusGlyph $delta.Status)))
+
+            $kb = { param($row) if ($null -eq $row -or $null -eq $row.MeanBytes) { 'n/a' } else { "$(Format-PerfNumber ($row.MeanBytes / 1024.0) 1) KB" } }
+            $rustKb = & $kb $r
+            if ($null -ne $r -and $null -ne $r.Calls) { $rustKb += " <sub>$(Format-PerfNumber $r.Calls 0) allocs</sub>" }
+            $aDelta = if ($null -ne $m) {
+                Get-PerfDelta -Baseline $m.MeanBytes -Candidate $p.MeanBytes -LowerIsBetter $true `
+                    -BaselineSamples @($m.MeanBytesSamples) -CandidateSamples @($p.MeanBytesSamples) -RequirePairedCI -MinEffectPct $script:LightUiMinEffectPct
+            } else { [pscustomobject]@{ DeltaPct = $null; Status = 'na' } }
+            $alloc.Add(('| {0} {1} | {2} | {3} | {4} | {5} | {6} |' -f $label, $down, $rustKb, (& $kb $m), (& $kb $p), (Format-PerfDeltaCell $aDelta), (Get-PerfStatusGlyph $aDelta.Status)))
+        }
+        $lines.Add('')
+        $lines.Add('<details><summary>Allocated per action</summary>')
+        $lines.Add('')
+        $lines.Add('| Action | Rust `windows-reactor` | Reactor `main` | Reactor (this PR) | &Delta; (95% CI) | Status |')
+        $lines.Add('|---|--:|--:|--:|--:|:--|')
+        foreach ($l in $alloc) { $lines.Add($l) }
+        $lines.Add('')
+        $lines.Add('</details>')
+        $lines.Add('')
+    }
+    $lines.Add("<sub>Light UI: Rust bytes and allocs are process-wide Rust allocator traffic; C# bytes are managed bytes allocated on the UI thread (``GC.GetAllocatedBytesForCurrentThread``), and .NET has no allocation-call counter. Neither counts WinUI's native allocations. Commit time includes dispatcher delay and native property application but not layout, virtualized row realization or presentation. Tree, script and the deliberate differences between the ports: ``tests/stress_perf/StressPerf.LightUi/README.md``.</sub>")
+    $lines.Add('')
+    return $lines.ToArray()
+}
+
 function Format-PerfComment {
     <#
     .SYNOPSIS
@@ -1327,12 +1563,21 @@ function Format-PerfComment {
     .PARAMETER RowMemo    Parsed opt-in row-memoization bench result (Read-RowMemoResults),
                           or $null when the row-memo leg was disabled / its build/run failed.
     .PARAMETER Context    Hashtable: Percent, Duration, Reps, Warmup, SkipFloorPercent,
-                          BaseSha, HeadSha, Runner, Cpu, Cores, MemoryGB, RunUrl,
-                          Timestamp, Note.
+                          Platform, BuildMode ('JIT' or 'NativeAOT'; NativeAOT labels
+                          the headings/columns), BaseSha, HeadSha, Runner, Cpu, Cores,
+                          MemoryGB, RunUrl, Timestamp, Note, and the toolchain footer keys
+                          (Format-PerfRunnerFooter): DotNetSdk, TargetFramework,
+                          WindowsAppSDK, WinUI, Rustc, RustRef, RustWindowsAppSDK.
+    .PARAMETER IncludeCrossFramework  Render the cross-framework reference table (default
+                          $true). Run-PerfBenchmark.ps1 passes $false when the cross-framework leg was not requested.
+    .NOTES
+        Main and Pr may both be $null when the headline StocksGrid leg was not run
+        (a /perf shard without Headline in -Legs); the headline, allocation and
+        cross-framework tables are then omitted and the other legs render as usual.
     #>
     param(
-        [Parameter(Mandatory)][pscustomobject]$Main,
-        [Parameter(Mandatory)][pscustomobject]$Pr,
+        [AllowNull()][pscustomobject]$Main,
+        [AllowNull()][pscustomobject]$Pr,
         [AllowNull()][pscustomobject]$WinUI3,
         [AllowNull()][pscustomobject]$Rust,
         [AllowNull()][object[]]$Micro,
@@ -1346,44 +1591,176 @@ function Format-PerfComment {
         [AllowNull()][pscustomobject]$MainDataGrid,
         [AllowNull()][pscustomobject]$PrDataGrid,
         [AllowNull()][pscustomobject]$RowMemo,
-        [Parameter(Mandatory)][hashtable]$Context
+        [AllowNull()]$LightUi,
+        [Parameter(Mandatory)][hashtable]$Context,
+        [bool]$IncludeCrossFramework = $true
     )
 
     $nl = "`n"
     $lines = [System.Collections.Generic.List[string]]::new()
+
+    $lines.Add($script:PerfCommentMarker)
+    # BuildMode 'NativeAOT' (Run-PerfBenchmark.ps1 -Aot) labels every C# harness figure so
+    # an AOT comment is never read against a JIT one. Absent / 'JIT' renders exactly as before.
+    $aot = $Context.ContainsKey('BuildMode') -and $Context.BuildMode -eq 'NativeAOT'
+    $aotTag = if ($aot) { ' (NativeAOT)' } else { '' }
+    $lines.Add("## $([char]0x26A1) Reactor perf comparison$aotTag")
+    $lines.Add('')
+    foreach ($bline in (Format-PerfModeBody @PSBoundParameters)) { $lines.Add($bline) }
+    foreach ($fline in (Format-PerfRunnerFooter -Context $Context -HasRust (($null -ne $Rust) -or (Test-PerfLightUiHasRust $LightUi)))) { $lines.Add($fline) }
+    $lines.Add((Format-PerfGeneratedLine -Context $Context))
+
+    if ($Context.ContainsKey('Note') -and $Context.Note) {
+        $lines.Add('')
+        $lines.Add("> [!NOTE]$nl> $($Context.Note)")
+    }
+
+    return ($lines -join $nl)
+}
+
+function Format-PerfRunnerFooter {
+    <#
+    .SYNOPSIS
+        The footer lines for one runner: "<sub>Runner: CPU ...</sub>", then
+        "<sub>Toolchain: .NET SDK ... · Windows App SDK ... · Rust: ...</sub>", each only
+        when the context has something for it.
+    .DESCRIPTION
+        Toolchain keys (all optional): DotNetSdk, TargetFramework, WindowsAppSDK, WinUI,
+        Rustc, RustRef, RustWindowsAppSDK. With -HasRust (the run has a Rust result) and a
+        C# WindowsAppSDK that differs from RustWindowsAppSDK, a WARNING callout follows: the
+        cross-framework table then compares two Windows App SDK runtimes.
+    #>
+    param(
+        [Parameter(Mandatory)][hashtable]$Context,
+        [string]$Label = 'Runner',
+        [string]$ToolchainLabel = 'Toolchain',
+        [bool]$HasRust = $false
+    )
+    $has = { param([string]$k) $Context.ContainsKey($k) -and $Context[$k] }
+    $out = @()
+    $ctxBits = @()
+    if (& $has 'Cpu')      { $ctxBits += "CPU: $($Context.Cpu)" }
+    if (& $has 'Cores')    { $ctxBits += "$($Context.Cores) logical cores" }
+    if (& $has 'MemoryGB') { $ctxBits += "$($Context.MemoryGB) GB RAM" }
+    if (& $has 'Runner')   { $ctxBits += "runner: $($Context.Runner)" }
+    if ($ctxBits.Count -gt 0) { $out += "<sub>${Label}: " + ($ctxBits -join ' &middot; ') + ".</sub>" }
+
+    $tool = @()
+    if (& $has 'DotNetSdk') {
+        $tool += ".NET SDK $($Context.DotNetSdk)" + $(if (& $has 'TargetFramework') { " ($($Context.TargetFramework))" } else { '' })
+    } elseif (& $has 'TargetFramework') {
+        $tool += [string]$Context.TargetFramework
+    }
+    if (& $has 'WindowsAppSDK') {
+        $tool += "Windows App SDK $($Context.WindowsAppSDK)" + $(if (& $has 'WinUI') { " (WinUI $($Context.WinUI))" } else { '' })
+    } elseif (& $has 'WinUI') {
+        $tool += "WinUI $($Context.WinUI)"
+    }
+    $rust = @()
+    if (& $has 'Rustc')   { $rust += [string]$Context.Rustc }
+    if (& $has 'RustRef') { $rust += "windows-rs ``$($Context.RustRef)``" }
+    $rustText = $rust -join ', '
+    if (& $has 'RustWindowsAppSDK') {
+        $rustText = if ($rustText) { "$rustText (Windows App SDK $($Context.RustWindowsAppSDK))" } else { "Windows App SDK $($Context.RustWindowsAppSDK)" }
+    }
+    if ($rustText) { $tool += "Rust: $rustText" }
+    if ($tool.Count -gt 0) { $out += "<sub>${ToolchainLabel}: " + ($tool -join ' &middot; ') + ".</sub>" }
+
+    if ($HasRust -and (& $has 'WindowsAppSDK') -and (& $has 'RustWindowsAppSDK') -and
+        [string]$Context.WindowsAppSDK -ne [string]$Context.RustWindowsAppSDK) {
+        $out += ''
+        $out += '> [!WARNING]'
+        $out += "> **The cross-framework table compares different Windows App SDK runtimes:** the C# harnesses ran on $($Context.WindowsAppSDK), the Rust port on $($Context.RustWindowsAppSDK), so read its C#-vs-Rust gap with that in mind. /perf builds the C# harnesses on the Rust pin's version, so there this means the plan job could not resolve it (see its log)."
+        $out += ''
+    }
+    return $out
+}
+
+function Format-PerfGeneratedLine {
+    <# The closing "Generated by perf-compare.yml · PR sha vs main sha · timestamp · run log" line. #>
+    param([Parameter(Mandatory)][hashtable]$Context)
+    $shaBits = @()
+    if ($Context.ContainsKey('HeadSha') -and $Context.HeadSha) { $shaBits += "PR ``$($Context.HeadSha)``" }
+    if ($Context.ContainsKey('BaseSha') -and $Context.BaseSha) { $shaBits += "main ``$($Context.BaseSha)``" }
+    $genLine = "<sub>Generated by ``.github/workflows/perf-compare.yml``"
+    if ($shaBits.Count -gt 0) { $genLine += ' &middot; ' + ($shaBits -join ' vs ') }
+    if ($Context.ContainsKey('Timestamp') -and $Context.Timestamp) { $genLine += " &middot; $($Context.Timestamp)" }
+    if ($Context.ContainsKey('RunUrl') -and $Context.RunUrl) { $genLine += " &middot; [run log]($($Context.RunUrl))" }
+    return $genLine + '.</sub>'
+}
+
+function Format-PerfModeBody {
+    <#
+    .SYNOPSIS
+        The body of a one-build-mode comparison: the methodology line, every table and
+        the table footnotes, as markdown lines. Shared by Format-PerfComment (one run)
+        and Format-PerfMergedComment (one section per build mode, merged across /perf
+        shards). Takes the same parameters as Format-PerfComment.
+    #>
+    param(
+        [AllowNull()][pscustomobject]$Main,
+        [AllowNull()][pscustomobject]$Pr,
+        [AllowNull()][pscustomobject]$WinUI3,
+        [AllowNull()][pscustomobject]$Rust,
+        [AllowNull()][object[]]$Micro,
+        [AllowNull()][string]$MicroOmitReason,
+        [AllowNull()][pscustomobject]$MainFloor,
+        [AllowNull()][pscustomobject]$PrFloor,
+        [AllowNull()][pscustomobject]$MainKeyed,
+        [AllowNull()][pscustomobject]$PrKeyed,
+        [AllowNull()][pscustomobject]$MainFlex,
+        [AllowNull()][pscustomobject]$PrFlex,
+        [AllowNull()][pscustomobject]$MainDataGrid,
+        [AllowNull()][pscustomobject]$PrDataGrid,
+        [AllowNull()][pscustomobject]$RowMemo,
+        [AllowNull()]$LightUi,
+        [Parameter(Mandatory)][hashtable]$Context,
+        [bool]$IncludeCrossFramework = $true
+    )
+
+    $lines = [System.Collections.Generic.List[string]]::new()
     $add = { param($t) $lines.Add($t) }
 
-    & $add $script:PerfCommentMarker
-    & $add "## $([char]0x26A1) Reactor perf comparison"
-    & $add ''
+    $aot = $Context.ContainsKey('BuildMode') -and $Context.BuildMode -eq 'NativeAOT'
+    $aotTag = if ($aot) { ' (NativeAOT)' } else { '' }
+    $hasHeadline = ($null -ne $Main) -and ($null -ne $Pr)
     $plat = if ($Context.ContainsKey('Platform') -and $Context.Platform) { $Context.Platform } else { 'x64' }
-    $methodology = "**Workload:** ``StressPerf.ReactorOptimized`` StocksGrid &middot; " +
-        "``--percent $($Context.Percent) --duration $($Context.Duration)`` &middot; $plat Release &middot; " +
+    $buildDesc = if ($aot) { "$plat Release **NativeAOT** (``dotnet publish``)" } else { "$plat Release" }
+    $methodology = if ($hasHeadline) {
+        "**Workload:** ``StressPerf.ReactorOptimized``$aotTag StocksGrid &middot; " +
+        "``--percent $($Context.Percent) --duration $($Context.Duration)`` &middot; $buildDesc &middot; " +
         "median of $($Context.Reps) paired runs ($($Context.Warmup) warmup dropped); Δ is the mean change with a 95% CI &middot; " +
         "PR head and ``main`` built and run **interleaved on the same runner**."
+    } else {
+        "**Method:** ``--duration $($Context.Duration)`` &middot; $buildDesc &middot; " +
+        "median of $($Context.Reps) paired runs ($($Context.Warmup) warmup dropped); Δ is the mean change with a 95% CI &middot; " +
+        "PR head and ``main`` built and run **interleaved on the same runner**."
+    }
     & $add $methodology
     & $add ''
 
     # ── Table 1: regression vs main ──────────────────────────────────────────
-    & $add "### Regression vs ``main`` baseline"
-    & $add ''
-    & $add '| Metric | `main` (baseline) | This PR | Δ (95% CI) | Status |'
-    & $add '|---|--:|--:|--:|:--|'
-    foreach ($m in $script:PerfMetricSpec) {
-        $bVal = $Main.($m.Key)
-        $pVal = $Pr.($m.Key)
-        $spread = [math]::Max([double]$Main."$($m.Key)Spread", [double]$Pr."$($m.Key)Spread")
-        $delta = Get-PerfDelta -Baseline $bVal -Candidate $pVal -LowerIsBetter $m.LowerIsBetter -SpreadPct $spread `
-            -BaselineSamples $Main."$($m.Key)Samples" -CandidateSamples $Pr."$($m.Key)Samples"
-        $row = '| {0} {1} | {2} | {3} | {4} | {5} |' -f `
-            $m.Label, $m.Arrow, `
-            (Format-PerfNumber $bVal $m.Digits), `
-            (Format-PerfNumber $pVal $m.Digits), `
-            (Format-PerfDeltaCell $delta), `
-            (Get-PerfStatusGlyph $delta.Status)
-        & $add $row
+    if ($hasHeadline) {
+        & $add "### Regression vs ``main`` baseline"
+        & $add ''
+        & $add ('| Metric | `main` (baseline{0}) | This PR{1} | Δ (95% CI) | Status |' -f $(if ($aot) { ', NativeAOT' } else { '' }), $aotTag)
+        & $add '|---|--:|--:|--:|:--|'
+        foreach ($m in $script:PerfMetricSpec) {
+            $bVal = $Main.($m.Key)
+            $pVal = $Pr.($m.Key)
+            $spread = [math]::Max([double]$Main."$($m.Key)Spread", [double]$Pr."$($m.Key)Spread")
+            $delta = Get-PerfDelta -Baseline $bVal -Candidate $pVal -LowerIsBetter $m.LowerIsBetter -SpreadPct $spread `
+                -BaselineSamples $Main."$($m.Key)Samples" -CandidateSamples $Pr."$($m.Key)Samples"
+            $row = '| {0} {1} | {2} | {3} | {4} | {5} |' -f `
+                $m.Label, $m.Arrow, `
+                (Format-PerfNumber $bVal $m.Digits), `
+                (Format-PerfNumber $pVal $m.Digits), `
+                (Format-PerfDeltaCell $delta), `
+                (Get-PerfStatusGlyph $delta.Status)
+            & $add $row
+        }
+        & $add ''
     }
-    & $add ''
 
     # ── Low-mutation skip-floor table (--percent ~0) ─────────────────────────
     # A second interleaved A/B leg at near-zero mutation. With ~1 cell changing per
@@ -1396,8 +1773,9 @@ function Format-PerfComment {
     # ── Allocation table (Reactor main vs PR; lower is better) ────────────────
     # Rendered only when at least one side reports an allocation metric. A PR head
     # opened before this metric landed reports n/a until rebased onto main.
-    $hasAlloc = ($null -ne $Main.AllocBytesPerRender) -or ($null -ne $Pr.AllocBytesPerRender) -or
-                ($null -ne $Main.Gen0PerKRenders) -or ($null -ne $Pr.Gen0PerKRenders)
+    $hasAlloc = $hasHeadline -and (
+                ($null -ne $Main.AllocBytesPerRender) -or ($null -ne $Pr.AllocBytesPerRender) -or
+                ($null -ne $Main.Gen0PerKRenders) -or ($null -ne $Pr.Gen0PerKRenders))
     if ($hasAlloc) {
         & $add "### Allocation (Reactor) &mdash; lower is better"
         & $add ''
@@ -1460,21 +1838,32 @@ function Format-PerfComment {
     foreach ($mline in (Format-PerfMicroSection -Micro $Micro -OmitReason $MicroOmitReason)) { & $add $mline }
 
     # ── Table 2: cross-framework reference ───────────────────────────────────
-    & $add "### Cross-framework reference (same StocksGrid workload)"
-    & $add ''
-    & $add ('| Metric | vanilla WinUI3{0} | Rust `windows-reactor`{1} | Reactor (this PR) |' -f [char]0x00B9, [char]0x00B2)
-    & $add '|---|--:|--:|--:|'
-    foreach ($m in $script:PerfMetricSpec) {
-        $w = if ($null -ne $WinUI3) { $WinUI3.($m.Key) } else { $null }
-        $r = if ($null -ne $Rust) { $Rust.($m.Key) } else { $null }
-        $row = '| {0} {1} | {2} | {3} | {4} |' -f `
-            $m.Label, $m.Arrow, `
-            (Format-PerfNumber $w $m.Digits), `
-            (Format-PerfNumber $r $m.Digits), `
-            (Format-PerfNumber $Pr.($m.Key) $m.Digits)
-        & $add $row
+    # Needs the headline main + PR aggregates (the two Reactor columns) measured on the same
+    # runner as the WinUI3 + Rust columns, so it is skipped with the headline leg.
+    $hasCross = $IncludeCrossFramework -and $hasHeadline
+    if ($hasCross) {
+        & $add "### Cross-framework reference (same StocksGrid workload)"
+        & $add ''
+        $reactorTag = if ($aot) { ', NativeAOT' } else { '' }
+        & $add ('| Metric | vanilla WinUI3{2}{0} | Rust `windows-reactor`{1} | Reactor (`main`{3}) | Reactor (this PR{3}) |' -f [char]0x00B9, [char]0x00B2, $aotTag, $reactorTag)
+        & $add '|---|--:|--:|--:|--:|'
+        foreach ($m in $script:PerfMetricSpec) {
+            $w = if ($null -ne $WinUI3) { $WinUI3.($m.Key) } else { $null }
+            $r = if ($null -ne $Rust) { $Rust.($m.Key) } else { $null }
+            $row = '| {0} {1} | {2} | {3} | {4} | {5} |' -f `
+                $m.Label, $m.Arrow, `
+                (Format-PerfNumber $w $m.Digits), `
+                (Format-PerfNumber $r $m.Digits), `
+                (Format-PerfNumber $Main.($m.Key) $m.Digits), `
+                (Format-PerfNumber $Pr.($m.Key) $m.Digits)
+            & $add $row
+        }
+        & $add ''
     }
-    & $add ''
+
+    # ── Light-UI cross-framework tables (StressPerf.LightUi vs the Rust port) ──
+    # Independent of the headline leg: the LightUi leg runs its own exes on its own shard.
+    foreach ($lline in (Format-PerfLightUiSection -LightUi $LightUi -BuildMode $(if ($aot) { 'NativeAOT' } else { 'JIT' }))) { & $add $lline }
 
     # ── Footnotes ────────────────────────────────────────────────────────────
     $up = [char]0x2191; $down = [char]0x2193
@@ -1484,7 +1873,9 @@ function Format-PerfComment {
         '*Not run* on this runner (Rust toolchain/checkout unavailable or the Rust leg failed) — its cells read *n/a*.'
     }
     & $add "<sub>$up higher is better &middot; $down lower is better. **Within noise** = the 95% confidence interval of the paired Δ includes 0 (no change resolvable at this sample size); $([char]0x2705) improvement / $([char]0x26A0)$([char]0xFE0F) regression require the CI to **exclude** 0.</sub>"
-    & $add "<sub>Allocation metrics (alloc bytes/render, Gen0 GC) are the sensitive signal for allocation-reduction work, where the mean-ms / memory figures are largely flat. They read *n/a* for a harness built from a revision that predates them (rebase the PR onto ``main`` to populate them).</sub>"
+    if ($hasHeadline) {
+        & $add "<sub>Allocation metrics (alloc bytes/render, Gen0 GC) are the sensitive signal for allocation-reduction work, where the mean-ms / memory figures are largely flat. They read *n/a* for a harness built from a revision that predates them (rebase the PR onto ``main`` to populate them).</sub>"
+    }
     if ($null -ne $Micro -and @($Micro).Count -gt 0) {
         if ($script:MicroNsAutoFlag) {
             & $add "<sub>Reconciler micro-benchmarks run ``PerfBench.ControlModel --variant Reactor`` (M1&ndash;M13) as a headless loop bracketed by per-thread alloc + GC counters &mdash; ns-resolution and free of WinUI render / working-set dilution, so they resolve Core/Reconciler time and allocation deltas the macro StocksGrid workload cannot. ``main`` and PR each link their own ``src/Reactor`` build and are **rep-interleaved** (a fresh alternated process per rep), so the paired ns CI is unbiased. The **Status** column combines ns/op and allocated bytes/op &mdash; a bench flags when either axis' 95% CI clears its minimum-effect band, and $([char]0x2195)$([char]0xFE0F) mixed when the axes disagree.</sub>"
@@ -1492,31 +1883,437 @@ function Format-PerfComment {
             & $add "<sub>Reconciler micro-benchmarks run ``PerfBench.ControlModel --variant Reactor`` (M1&ndash;M13) as a headless loop bracketed by per-thread alloc + GC counters &mdash; ns-resolution and free of WinUI render / working-set dilution, so they resolve Core/Reconciler allocation deltas the macro StocksGrid workload cannot. ``main`` and PR each link their own ``src/Reactor`` build and are rep-interleaved (a fresh alternated process per rep); Δ is the paired 95% CI over per-rep means. The **Status** column tracks allocated bytes/op (deterministic for identical code); ns/op is informational &mdash; its paired CI is now unbiased but the flag stays dormant pending a real-CI identical-binary band calibration.</sub>"
         }
     }
-    & $add "<sub>$([char]0x00B9) vanilla WinUI3 = ``StressPerf.Direct`` (imperative; no virtual-DOM, so it has no reconcile/diff phase — those cells read *n/a*). Measured live on this runner.</sub>"
-    & $add "<sub>$([char]0x00B2) Rust = ``test_reactor_perf`` from [microsoft/windows-rs](https://github.com/microsoft/windows-rs/tree/master/crates/tests/libs/reactor_perf) — a port of this harness (same StocksGrid, same ``--percent``/``--duration`` CLI). $rustNote</sub>"
+    if ($hasCross) {
+        & $add "<sub>$([char]0x00B9) vanilla WinUI3 = ``StressPerf.Direct`` (imperative; no virtual-DOM, so it has no reconcile/diff phase — those cells read *n/a*). Measured live on this runner.</sub>"
+        & $add "<sub>$([char]0x00B2) Rust = ``test_reactor_perf`` from [microsoft/windows-rs](https://github.com/microsoft/windows-rs/tree/master/crates/tests/libs/reactor_perf) — a port of this harness (same StocksGrid, same ``--percent``/``--duration`` CLI). $rustNote</sub>"
+    }
     & $add "<sub>Absolute numbers are runner-dependent — trust the **Δ vs main**, not the absolute values. Memory (working set) is the noisiest metric.</sub>"
-
-    $ctxBits = @()
-    if ($Context.ContainsKey('Cpu') -and $Context.Cpu)       { $ctxBits += "CPU: $($Context.Cpu)" }
-    if ($Context.ContainsKey('Cores') -and $Context.Cores)   { $ctxBits += "$($Context.Cores) logical cores" }
-    if ($Context.ContainsKey('MemoryGB') -and $Context.MemoryGB) { $ctxBits += "$($Context.MemoryGB) GB RAM" }
-    if ($Context.ContainsKey('Runner') -and $Context.Runner) { $ctxBits += "runner: $($Context.Runner)" }
-    if ($ctxBits.Count -gt 0) { & $add ("<sub>Runner: " + ($ctxBits -join ' &middot; ') + ".</sub>") }
-
-    $shaBits = @()
-    if ($Context.ContainsKey('HeadSha') -and $Context.HeadSha) { $shaBits += "PR ``$($Context.HeadSha)``" }
-    if ($Context.ContainsKey('BaseSha') -and $Context.BaseSha) { $shaBits += "main ``$($Context.BaseSha)``" }
-    $genLine = "<sub>Generated by ``.github/workflows/perf-compare.yml``"
-    if ($shaBits.Count -gt 0) { $genLine += ' &middot; ' + ($shaBits -join ' vs ') }
-    if ($Context.ContainsKey('Timestamp') -and $Context.Timestamp) { $genLine += " &middot; $($Context.Timestamp)" }
-    if ($Context.ContainsKey('RunUrl') -and $Context.RunUrl) { $genLine += " &middot; [run log]($($Context.RunUrl))" }
-    $genLine += '.</sub>'
-    & $add $genLine
-
-    if ($Context.ContainsKey('Note') -and $Context.Note) {
-        & $add ''
-        & $add "> [!NOTE]$nl> $($Context.Note)"
+    if ($aot) {
+        $jitOnly = if (($null -ne $Micro -and @($Micro).Count -gt 0) -or $null -ne $RowMemo) { ' The micro-suite and row-memo bench remain JIT builds.' } else { '' }
+        & $add "<sub>**NativeAOT run** (``Run-PerfBenchmark.ps1 -Aot``): the C# StressPerf harnesses were published with NativeAOT on both sides, for a like-for-like read against the native Rust binary. Do not compare these figures with a JIT (``dotnet build``) run or baseline.$jitOnly</sub>"
     }
 
+    return $lines.ToArray()
+}
+
+# ── /perf shards: per-leg selection, the checked-in shard plan, and the merged comment ──
+#
+# perf-compare.yml splits one /perf into parallel shards (perf-shards.json): each is a
+# separate job that runs Run-PerfBenchmark.ps1 in compare mode for a subset of legs in one
+# build mode, interleaving main and PR on its own runner. A final job renders all shards'
+# result.json files into one comment with Format-PerfMergedComment. A delta is only ever
+# computed inside one shard, so nothing is paired across runners.
+
+# Every selectable compare-mode leg, in comment order. SkipFloor and CrossFramework reuse
+# the headline leg's StocksGrid exes / PR aggregate, so they require Headline. LightUi runs
+# its own exes (StressPerf.LightUi and the Rust port's light workloads), so it does not.
+$script:PerfLegNames = @('Headline', 'SkipFloor', 'KeyedList', 'Flex', 'DataGrid', 'Micro', 'RowMemo', 'CrossFramework', 'LightUi')
+$script:PerfLegsNeedingHeadline = @('SkipFloor', 'CrossFramework')
+
+# result.json fields each leg owns. The merged comment takes a field only from the shard
+# that ran its leg, never from a shard that merely serialized an empty placeholder.
+$script:PerfLegFields = [ordered]@{
+    Headline       = @('main', 'pr')
+    SkipFloor      = @('mainFloor', 'prFloor')
+    KeyedList      = @('mainKeyed', 'prKeyed')
+    Flex           = @('mainFlex', 'prFlex')
+    DataGrid       = @('mainDataGrid', 'prDataGrid')
+    Micro          = @('micro', 'microOmitReason')
+    RowMemo        = @('rowMemo')
+    CrossFramework = @('winui3', 'rust')
+    LightUi        = @('lightUi')
+}
+
+# result.json field -> Format-PerfModeBody parameter.
+$script:PerfResultFieldParams = @{
+    main = 'Main'; pr = 'Pr'; winui3 = 'WinUI3'; rust = 'Rust'; micro = 'Micro'; microOmitReason = 'MicroOmitReason'
+    mainFloor = 'MainFloor'; prFloor = 'PrFloor'; mainKeyed = 'MainKeyed'; prKeyed = 'PrKeyed'
+    mainFlex = 'MainFlex'; prFlex = 'PrFlex'; mainDataGrid = 'MainDataGrid'; prDataGrid = 'PrDataGrid'; rowMemo = 'RowMemo'
+    lightUi = 'LightUi'
+}
+
+function Resolve-PerfLegs {
+    <#
+    .SYNOPSIS
+        Turn a -Legs list into the on/off state of every compare-mode leg.
+    .DESCRIPTION
+        Names are matched case-insensitively against $script:PerfLegNames; an entry may
+        also be a comma-separated list ("Headline,SkipFloor"), which is what `pwsh -File`
+        passes for -Legs. An unknown
+        name, or SkipFloor / CrossFramework without Headline, throws: a mis-typed shard
+        plan must fail loudly instead of silently dropping a table.
+    .OUTPUTS
+        Ordered hashtable keyed by canonical leg name (Headline, SkipFloor, ...) -> bool.
+    #>
+    param([Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Legs)
+    $state = [ordered]@{}
+    foreach ($n in $script:PerfLegNames) { $state[$n] = $false }
+    foreach ($raw in @($Legs | ForEach-Object { ([string]$_) -split ',' })) {
+        $name = ([string]$raw).Trim()
+        if (-not $name) { continue }
+        $canon = $script:PerfLegNames | Where-Object { $_ -ieq $name } | Select-Object -First 1
+        if (-not $canon) { throw "Unknown perf leg '$name'. Valid legs: $($script:PerfLegNames -join ', ')." }
+        $state[$canon] = $true
+    }
+    if (-not $state.Headline) {
+        foreach ($dep in $script:PerfLegsNeedingHeadline) {
+            if ($state[$dep]) { throw "Perf leg '$dep' needs the 'Headline' leg in the same run (it reuses the headline StocksGrid build and PR aggregate)." }
+        }
+    }
+    return $state
+}
+
+function Resolve-PerfIncludeSwitches {
+    <#
+    .SYNOPSIS
+        The final on/off state of every compare-mode leg for Run-PerfBenchmark.ps1, from
+        either -Legs or its -Include* switches.
+    .DESCRIPTION
+        -Legs (the /perf shard form) names exactly the legs to run; combining it with an
+        explicitly passed -Include* switch throws, so there is one source of truth. Without
+        -Legs the -Include* values stand, except that SkipFloor and CrossFramework need
+        Headline: left at their defaults they are switched off with it, and passed
+        explicitly without it they throw.
+    .PARAMETER Legs           The -Legs value; omit when -Legs was not passed.
+    .PARAMETER Include        Current -Include* values keyed by leg name (Headline, SkipFloor, ...).
+    .PARAMETER BoundIncludes  Names of the -Include* parameters passed explicitly.
+    .OUTPUTS
+        Ordered hashtable keyed by canonical leg name -> bool.
+    #>
+    param(
+        [AllowEmptyCollection()][string[]]$Legs,
+        [Parameter(Mandatory)][hashtable]$Include,
+        [AllowEmptyCollection()][string[]]$BoundIncludes = @()
+    )
+    if ($PSBoundParameters.ContainsKey('Legs')) {
+        if (@($BoundIncludes).Count) { throw "-Legs cannot be combined with $(@($BoundIncludes) -join ', '); list the legs to run in -Legs instead." }
+        $state = Resolve-PerfLegs -Legs $Legs
+        if (-not ($state.Values -contains $true)) { throw '-Legs selects no legs.' }
+        return $state
+    }
+    $state = [ordered]@{}
+    foreach ($n in $script:PerfLegNames) { $state[$n] = [bool]$Include[$n] }
+    if (-not $state.Headline) {
+        foreach ($dep in $script:PerfLegsNeedingHeadline) {
+            # An explicitly requested dependent leg is an error, like in -Legs; only the
+            # all-on defaults are dropped quietly.
+            if ($state[$dep] -and (@($BoundIncludes) -contains "Include$dep")) {
+                throw "-Include$dep needs the headline leg; it reuses the headline StocksGrid build and PR aggregate. Drop -IncludeHeadline:`$false or -Include$dep."
+            }
+            $state[$dep] = $false
+        }
+    }
+    return $state
+}
+
+function Get-PerfBuildModeName {
+    <# Map a shard-plan mode ('jit' / 'aot') to the result.json buildMode ('JIT' / 'NativeAOT'). #>
+    param([Parameter(Mandatory)][string]$Mode)
+    switch ($Mode.ToLowerInvariant()) {
+        'jit' { return 'JIT' }
+        'aot' { return 'NativeAOT' }
+        default { throw "Unknown perf shard mode '$Mode' (expected 'jit' or 'aot')." }
+    }
+}
+
+function Read-PerfShardPlan {
+    <#
+    .SYNOPSIS
+        Load and validate the /perf shard plan (tests/stress_perf/ci/perf-shards.json).
+    .DESCRIPTION
+        Each shard is { name, mode: 'jit' | 'aot', legs: [...] }. Names must be unique and
+        artifact-safe (lowercase letters, digits, '-'); legs must resolve (Resolve-PerfLegs)
+        and no leg may appear twice within one mode, or the merged comment could not tell
+        which shard's table to show.
+    .OUTPUTS
+        Array of [pscustomobject]@{ Name; Mode; BuildMode; Legs (canonical names) }.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    $doc = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    if (-not $doc.PSObject.Properties['shards'] -or @($doc.shards).Count -eq 0) { throw "$Path has no 'shards' array." }
+    $seenNames = @{}
+    $seenLegs = @{}
+    $plan = foreach ($s in @($doc.shards)) {
+        $name = [string]$s.name
+        if ($name -cnotmatch '^[a-z0-9][a-z0-9-]*$') { throw "Shard name '$name' must be lowercase letters, digits and '-'." }
+        if ($seenNames.ContainsKey($name)) { throw "Duplicate shard name '$name'." }
+        $seenNames[$name] = $true
+        $buildMode = Get-PerfBuildModeName -Mode ([string]$s.mode)
+        $legState = Resolve-PerfLegs -Legs @($s.legs)
+        $legs = @($legState.Keys | Where-Object { $legState[$_] })
+        if ($legs.Count -eq 0) { throw "Shard '$name' selects no legs." }
+        foreach ($leg in $legs) {
+            $key = "$buildMode/$leg"
+            if ($seenLegs.ContainsKey($key)) { throw "Leg '$leg' appears in both '$($seenLegs[$key])' and '$name' for $buildMode." }
+            $seenLegs[$key] = $name
+        }
+        [pscustomobject]@{ Name = $name; Mode = ([string]$s.mode).ToLowerInvariant(); BuildMode = $buildMode; Legs = $legs }
+    }
+    return @($plan)
+}
+
+function ConvertTo-PerfHashtable {
+    <# Shallow PSCustomObject (e.g. a result.json "context") -> hashtable; $null -> empty. #>
+    param([AllowNull()]$Object)
+    $h = @{}
+    if ($null -eq $Object) { return $h }
+    if ($Object -is [System.Collections.IDictionary]) { foreach ($k in $Object.Keys) { $h[[string]$k] = $Object[$k] }; return $h }
+    foreach ($p in $Object.PSObject.Properties) { $h[$p.Name] = $p.Value }
+    return $h
+}
+
+function Read-PerfShardResults {
+    <#
+    .SYNOPSIS
+        Pair every planned shard with what its job left behind in <ArtifactsDir>/perf-<name>/.
+    .DESCRIPTION
+        A shard counts as 'success' only when its outcome.txt (written by the workflow from
+        the benchmark step's outcome) reads success AND its result.json parses AND that
+        result's buildMode matches the plan. Anything else is reported, never guessed at:
+        'missing' (no artifact; the job was cancelled or never ran), 'failed' (non-success
+        outcome; no, empty or unparseable result.json; no run context; or none of its legs
+        produced a result) or 'mismatch' (wrong build mode). A success that is missing only
+        some legs lists them in MissingLegs.
+        result.json is written by a job that also built and ran PR code, so it is read as
+        data only (ConvertFrom-Json), never executed.
+    .OUTPUTS
+        Array of [pscustomobject]@{ Name; BuildMode; Legs; Status; Detail; Result; MissingLegs }.
+    #>
+    param(
+        [Parameter(Mandatory)][object[]]$Plan,
+        [Parameter(Mandatory)][string]$ArtifactsDir,
+        [string]$ArtifactPrefix = 'perf-'
+    )
+    foreach ($shard in $Plan) {
+        $dir = Join-Path $ArtifactsDir ($ArtifactPrefix + $shard.Name)
+        $status = 'success'; $detail = $null; $result = $null
+        if (-not (Test-Path -LiteralPath $dir)) {
+            $status = 'missing'; $detail = 'no artifact was uploaded, so the job was cancelled, timed out before its upload, or never started'
+        } else {
+            $outcomePath = Join-Path $dir 'outcome.txt'
+            $outcome = if (Test-Path -LiteralPath $outcomePath) { (Get-Content -LiteralPath $outcomePath -Raw).Trim() } else { '' }
+            $resultPath = Join-Path $dir 'result.json'
+            if ($outcome -ne 'success') {
+                $status = 'failed'; $detail = if ($outcome) { "the benchmark step ended '$outcome'" } else { 'the benchmark step did not record an outcome' }
+            } elseif (-not (Test-Path -LiteralPath $resultPath)) {
+                $status = 'failed'; $detail = 'no result.json was written'
+            } else {
+                try { $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json }
+                catch { $status = 'failed'; $detail = 'result.json could not be parsed'; $result = $null }
+                if ($status -eq 'success') {
+                    # An empty file or a JSON null parses to $null without throwing; a non-object
+                    # or a missing context would throw later, inside the merged render.
+                    if ($null -eq $result -or $result -isnot [System.Management.Automation.PSCustomObject]) {
+                        $status = 'failed'; $detail = 'result.json is empty or not a JSON object'; $result = $null
+                    } elseif (-not $result.PSObject.Properties['context'] -or $result.context -isnot [System.Management.Automation.PSCustomObject]) {
+                        $status = 'failed'; $detail = 'result.json has no run context'; $result = $null
+                    } else {
+                        $mode = if ($result.PSObject.Properties['buildMode']) { [string]$result.buildMode } else { '' }
+                        if ($mode -ne $shard.BuildMode) {
+                            $status = 'mismatch'; $detail = "result.json reports build mode '$mode', expected '$($shard.BuildMode)'"; $result = $null
+                        }
+                    }
+                }
+            }
+        }
+        # Legs the shard asked for but got no table from (Run-PerfBenchmark.ps1 records them).
+        $missingLegs = @()
+        if ($null -ne $result -and $result.PSObject.Properties['missingLegs']) {
+            $missingLegs = @(@($result.missingLegs) | ForEach-Object { [string]$_ } | Where-Object { @($shard.Legs) -contains $_ })
+            if (@($shard.Legs).Count -gt 0 -and $missingLegs.Count -eq @($shard.Legs).Count) {
+                $status = 'failed'; $detail = 'none of its legs produced a result'; $result = $null
+            }
+        }
+        if ($null -ne $result) {
+            # Every string in the artifact is untrusted: neutralize it once, here, so no
+            # renderer downstream has to. Then render this shard's own tables on their own,
+            # so a malformed payload fails this shard alone instead of its whole section.
+            $result = ConvertTo-PerfSafeTree $result
+            try {
+                $trial = ConvertTo-PerfShardBodyArgs -Shards @([pscustomobject]@{ Legs = @($shard.Legs); Result = $result }) -BuildMode $shard.BuildMode
+                $null = Format-PerfModeBody @trial
+            } catch {
+                $status = 'failed'; $detail = "its result.json could not be rendered ($(ConvertTo-PerfSafeText $_.Exception.Message 160))"; $result = $null
+            }
+        }
+        if ($detail) { $detail = ConvertTo-PerfSafeText $detail 300 }
+        [pscustomobject]@{ Name = $shard.Name; BuildMode = $shard.BuildMode; Legs = @($shard.Legs); Status = $status; Detail = $detail; Result = $result; MissingLegs = $missingLegs }
+    }
+}
+
+function ConvertTo-PerfSafeTree {
+    <#
+    .SYNOPSIS
+        Copy a parsed result.json with every string leaf passed through
+        ConvertTo-PerfSafeText; numbers, booleans and nulls are kept as they are.
+    #>
+    param([AllowNull()]$Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [string]) { return (ConvertTo-PerfSafeText $Value 1000) }
+    if ($Value -is [System.Management.Automation.PSCustomObject]) {
+        $copy = [ordered]@{}
+        foreach ($p in $Value.PSObject.Properties) { $copy[$p.Name] = ConvertTo-PerfSafeTree $p.Value }
+        return [pscustomobject]$copy
+    }
+    if ($Value -is [System.Collections.IList]) {
+        return , @(foreach ($item in $Value) { ConvertTo-PerfSafeTree $item })
+    }
+    return $Value
+}
+
+function ConvertTo-PerfShardBodyArgs {
+    <#
+    .SYNOPSIS
+        Build the Format-PerfModeBody arguments for one build mode from its successful
+        shards: each table's fields come only from the shard whose legs own it.
+    #>
+    param([Parameter(Mandatory)][object[]]$Shards, [Parameter(Mandatory)][string]$BuildMode)
+    $bodyArgs = @{}
+    $crossFramework = $false
+    foreach ($s in $Shards) {
+        foreach ($leg in @($s.Legs)) {
+            if ($leg -eq 'CrossFramework') { $crossFramework = $true }
+            foreach ($field in $script:PerfLegFields[$leg]) {
+                $prop = $s.Result.PSObject.Properties[$field]
+                if ($null -ne $prop -and $null -ne $prop.Value) { $bodyArgs[$script:PerfResultFieldParams[$field]] = $prop.Value }
+            }
+        }
+    }
+    # Micro is [object[]]; a one-row JSON array can come back unwrapped.
+    if ($bodyArgs.ContainsKey('Micro')) { $bodyArgs['Micro'] = @($bodyArgs['Micro']) }
+    if ($bodyArgs.ContainsKey('MicroOmitReason')) { $bodyArgs['MicroOmitReason'] = [string]$bodyArgs['MicroOmitReason'] }
+    # Run parameters (percent, reps, ...) are identical across shards of one /perf;
+    # take them from the first shard.
+    $ctx = ConvertTo-PerfSafeContext $Shards[0].Result.context
+    $ctx['BuildMode'] = $BuildMode
+    $bodyArgs['Context'] = $ctx
+    $bodyArgs['IncludeCrossFramework'] = $crossFramework
+    return $bodyArgs
+}
+
+function ConvertTo-PerfSafeText {
+    <#
+    .SYNOPSIS
+        Make a string from a shard's result.json safe to drop into the sticky comment:
+        one line, length-capped, with no HTML tags and no @mentions. result.json is
+        written by a job that runs PR code, so its strings are untrusted.
+    #>
+    param([AllowNull()]$Value, [int]$MaxLength = 200)
+    if ($null -eq $Value) { return $null }
+    $t = ([string]$Value -replace '\s+', ' ').Trim()
+    if ($t.Length -gt $MaxLength) { $t = $t.Substring(0, $MaxLength - 3) + '...' }
+    return ($t -replace '<', '&lt;' -replace '>', '&gt;' -replace '@', '&#64;')
+}
+
+function ConvertTo-PerfSafeContext {
+    <# A result.json "context" as a hashtable with its strings sanitized and its numbers coerced. #>
+    param([AllowNull()]$Object)
+    $h = ConvertTo-PerfHashtable $Object
+    $safe = @{}
+    foreach ($k in @('Percent', 'Duration', 'Reps', 'Warmup', 'SkipFloorPercent', 'Cores', 'MemoryGB')) {
+        if ($h.ContainsKey($k) -and $null -ne $h[$k]) {
+            $d = 0.0
+            if ([double]::TryParse([string]$h[$k], [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { $safe[$k] = $d }
+        }
+    }
+    foreach ($k in @('Platform', 'Cpu', 'Runner')) {
+        if ($h.ContainsKey($k) -and $h[$k]) { $safe[$k] = ConvertTo-PerfSafeText $h[$k] 120 }
+    }
+    # Toolchain footer (Format-PerfRunnerFooter). Versions and the TFM are short tokens;
+    # rustc's banner carries a commit hash and date.
+    $toolchainMax = [ordered]@{ DotNetSdk = 40; TargetFramework = 60; WindowsAppSDK = 40; WinUI = 40; Rustc = 100; RustWindowsAppSDK = 40 }
+    foreach ($k in $toolchainMax.Keys) {
+        if ($h.ContainsKey($k) -and $h[$k]) { $safe[$k] = ConvertTo-PerfSafeText $h[$k] $toolchainMax[$k] }
+    }
+    # Rendered inside a code span, so only a hex short SHA is kept.
+    if ($h.ContainsKey('RustRef') -and [string]$h.RustRef -cmatch '^[0-9a-f]{7,40}$') { $safe['RustRef'] = [string]$h.RustRef }
+    if ($h.ContainsKey('Note') -and $h.Note) { $safe['Note'] = ConvertTo-PerfSafeText $h.Note 1000 }
+    return $safe
+}
+
+function Format-PerfMergedComment {
+    <#
+    .SYNOPSIS
+        Render the sticky /perf comment from every shard: one section per build mode
+        (JIT, then NativeAOT), each holding the tables of that mode's shards.
+    .DESCRIPTION
+        Within a section, each table comes from exactly one shard (the one whose legs own
+        it, $script:PerfLegFields), so every Δ still pairs main and PR runs that were
+        interleaved on one runner. Shards that did not succeed get a visible caution naming
+        their legs instead of a silent gap. Each section lists the runner of every shard
+        that contributed to it.
+    .PARAMETER Shards   Read-PerfShardResults output.
+    .PARAMETER Context  Hashtable: HeadSha, BaseSha (already shortened), RunUrl, Timestamp.
+    #>
+    param(
+        [Parameter(Mandatory)][object[]]$Shards,
+        [Parameter(Mandatory)][hashtable]$Context,
+        # Collects the build modes whose section could not be rendered, so the caller can
+        # fail the run (Merge-PerfResults.ps1 does).
+        [AllowNull()][System.Collections.Generic.List[string]]$RenderFailures
+    )
+    $nl = "`n"
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $lines.Add($script:PerfCommentMarker)
+    $lines.Add("## $([char]0x26A1) Reactor perf comparison")
+    $lines.Add('')
+    $lines.Add('Each StressPerf workload is measured in two builds: **JIT** (`dotnet build`, tiered compilation) and **NativeAOT** (`dotnet publish`, like-for-like with the native Rust port in the cross-framework table). The reconciler micro-suite and row-memo bench are JIT builds and appear only in the JIT section. In every table, `main` and this PR were run **interleaved on one runner**. The shards listed under each section ran in parallel on separate runners, so read each Δ within its own table and don''t compare absolute numbers across tables or between the two sections.')
+    $lines.Add('')
+
+    $modeLabels = [ordered]@{ JIT = 'JIT (`dotnet build`)'; NativeAOT = 'NativeAOT (`dotnet publish`)' }
+    $runLink = if ($Context.ContainsKey('RunUrl') -and $Context.RunUrl) { "[run log]($($Context.RunUrl))" } else { 'run log' }
+    foreach ($mode in $modeLabels.Keys) {
+        $modeShards = @($Shards | Where-Object { $_.BuildMode -eq $mode })
+        if ($modeShards.Count -eq 0) { continue }
+        $lines.Add("## $($modeLabels[$mode])")
+        $lines.Add('')
+
+        foreach ($bad in @($modeShards | Where-Object { $_.Status -ne 'success' })) {
+            $lines.Add('> [!CAUTION]')
+            $lines.Add("> **``$($bad.Name)`` produced no result** ($($bad.Detail)), so its legs are missing here: $(@($bad.Legs) -join ', '). See the $runLink and the ``perf-$($bad.Name)`` artifact.")
+            $lines.Add('')
+        }
+
+        $ok = @($modeShards | Where-Object { $_.Status -eq 'success' -and $null -ne $_.Result })
+        foreach ($part in @($ok | Where-Object { $_.PSObject.Properties['MissingLegs'] -and @($_.MissingLegs).Count -gt 0 })) {
+            $lines.Add('> [!WARNING]')
+            $lines.Add("> **``$($part.Name)`` ran, but some of its legs produced no result:** $(@($part.MissingLegs) -join ', '). See the $runLink and the ``perf-$($part.Name)`` artifact.")
+            $lines.Add('')
+        }
+        if ($ok.Count -eq 0) { continue }
+
+        # Each shard already passed the shape checks and a render of its own tables in
+        # Read-PerfShardResults. If the combined section still can't be rendered, lose
+        # only this section rather than the whole comment, and report it to the caller.
+        $section = [System.Collections.Generic.List[string]]::new()
+        try {
+            $bodyArgs = ConvertTo-PerfShardBodyArgs -Shards $ok -BuildMode $mode
+            foreach ($bline in (Format-PerfModeBody @bodyArgs)) { $section.Add($bline) }
+
+            foreach ($s in $ok) {
+                $sctx = ConvertTo-PerfSafeContext $s.Result.context
+                $rustProp = $s.Result.PSObject.Properties['rust']
+                $shardHasRust = ((@($s.Legs) -contains 'CrossFramework') -and $null -ne $rustProp -and $null -ne $rustProp.Value) -or
+                    ((@($s.Legs) -contains 'LightUi') -and (Test-PerfLightUiHasRust (Get-PerfProp $s.Result 'lightUi')))
+                foreach ($rline in (Format-PerfRunnerFooter -Context $sctx -Label "Runner for ``$($s.Name)`` ($(@($s.Legs) -join ', '))" -ToolchainLabel "Toolchain for ``$($s.Name)``" -HasRust $shardHasRust)) { $section.Add($rline) }
+            }
+            foreach ($s in $ok) {
+                $sctx = ConvertTo-PerfSafeContext $s.Result.context
+                if ($sctx.ContainsKey('Note') -and $sctx.Note) {
+                    $section.Add('')
+                    $section.Add("> [!NOTE]$nl> **``$($s.Name)``:** $($sctx.Note)")
+                }
+            }
+        } catch {
+            $section.Clear()
+            $section.Add('> [!CAUTION]')
+            $section.Add("> **The $mode section could not be rendered** from its shards' results ($(ConvertTo-PerfSafeText $_.Exception.Message 200)). See the $runLink and the ``perf-*`` artifacts.")
+            if ($null -ne $RenderFailures) { $RenderFailures.Add($mode) }
+        }
+        foreach ($l in $section) { $lines.Add($l) }
+        $lines.Add('')
+    }
+
+    $lines.Add((Format-PerfGeneratedLine -Context $Context))
     return ($lines -join $nl)
 }

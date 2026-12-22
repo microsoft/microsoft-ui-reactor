@@ -131,7 +131,7 @@ invents API names or falls back to XAML. These tools close that gap:
 | Agent plugin | The `reactor-dev` agent and the Reactor skills, for GitHub Copilot CLI and Claude Code | `copilot plugin install microsoft/microsoft-ui-reactor:plugins/reactor` |
 | Skill kit | [`SKILL.md`](SKILL.md), the topic files in [`skills/`](skills/) and an index of every public API, for agents without plugins | The `reactor-skill-kit` zip on the [releases page](https://github.com/microsoft/microsoft-ui-reactor/releases) |
 | `mur check` | Build output with one line per problem and a fix to try | Comes with the skill kit |
-| [Devtools MCP server](https://microsoft.github.io/microsoft-ui-reactor/tools/devtools/) | Eyes on the running app: the visual tree, hook state, screenshots, clicks and typing | Add the `Microsoft.UI.Reactor.Devtools` package to your app, then run `mur devtools` |
+| [WinUI DevTools](https://microsoft.github.io/microsoft-ui-reactor/tools/devtools/) | Eyes on the running app: the component tree, the C# line behind each element, hook state, clicks and typing | The [winapp CLI](https://github.com/microsoft/winappCli) 0.9.0 or later and its `winui-devtools` skill, then `winapp run . --devtools on` |
 | Docs for AI tools | `llms.txt`, `llms-full.txt` and a Markdown copy of every docs page | [`llms.txt`](https://microsoft.github.io/microsoft-ui-reactor/latest/llms.txt) |
 
 [Build with AI](https://microsoft.github.io/microsoft-ui-reactor/tools/build-with-ai/)
@@ -144,7 +144,7 @@ conventions for this repo.
 | Tool | What it does |
 |---|---|
 | [Hot reload and live preview](https://microsoft.github.io/microsoft-ui-reactor/tools/hot-reload/) | Save a file and see the change without a restart. Preview one component at a time. |
-| [Devtools](https://microsoft.github.io/microsoft-ui-reactor/tools/devtools/) | Inspect the visual tree and hook state of a running app, from a terminal or an MCP client. |
+| [Devtools](https://microsoft.github.io/microsoft-ui-reactor/tools/devtools/) | Inspect the component tree, source lines and hook state of a running app with the WinUI DevTools in the winapp CLI. |
 | [Analyzers](https://microsoft.github.io/microsoft-ui-reactor/tools/analyzers/) | Catch hook-order, accessibility and theming mistakes as you type. |
 | [mur CLI](https://microsoft.github.io/microsoft-ui-reactor/tools/mur-cli/) | `mur check`, `mur doctor`, localization tools and more. |
 | [Editor extensions](https://microsoft.github.io/microsoft-ui-reactor/tools/vs-extension/) | Live preview in VS Code and Visual Studio. |
@@ -172,7 +172,7 @@ may still change, not how complete it is.
 | **Input & gestures** | Pan / pinch / rotate / long-press gesture recognizers, drag-and-drop with typed data transfer, pointer and focus management | Draft |
 | **Docking & windows** | Visual Studio-style docking — tab tear-off, cross-window dock-in, floating panes, splitters, reserved document area, layout serialization and migration | Draft |
 | **WinForms interop** | Simple hosting of WinUI content inside WinForms apps | Draft |
-| **DevTools & diagnostics** | In-process MCP server for AI agents, UIA tree inspection, layout-cost overlay, screenshot capture, structured log capture, ETW layout events | Draft |
+| **DevTools & diagnostics** | WinUI DevTools in the winapp CLI (`winapp run . --devtools on`: component tree, C# call sites, state, live edits, UI automation), source mapping, ETW events. Reactor's own `mur devtools` CLI and in-app MCP server have been removed; the `Microsoft.UI.Reactor.Devtools` preview-host package is deprecated | Draft |
 | **`mur` CLI & analyzers** | App scaffolding, `mur check` did-you-mean linter, localization tooling, `mur doctor` / `mur upgrade`, 40+ Roslyn analyzers (hooks, commanding, accessibility, theming, pooling, forms) | Draft |
 | **Localization** | ICU message format, source generator, CLI tooling (extract, translate, validate), RTL/BiDi | Early |
 | **Data system** | `DataGrid`, `PropertyGrid`, `FormField`, metadata model, async validation, inline editing | Early |
@@ -180,7 +180,7 @@ may still change, not how complete it is.
 | **Shell integration** | Taskbar progress and overlays, jump lists, tray icons, thumbnail toolbars, layered-window hosting (opacity, no-activate, click-through) | Early |
 | **Win2D canvas** | Optional `Reactor.Advanced` package — immediate-mode GPU drawing via `Win2DCanvas` / `Win2DAnimatedCanvas` / `Win2DVirtualCanvas` and draw-state hooks | Early |
 | **Control wrapper generator** | Source generator that turns WinUI controls into Reactor elements via `[GenerateReactorWrapper]` — auto factory methods, descriptors, two-way props | Early |
-| **Preview / hot reload** | `MetadataUpdateHandler` hot reload, CLI `--preview` flag, VS Code live preview | Early |
+| **Preview / hot reload** | `MetadataUpdateHandler` hot reload, CLI `--devtools` flag, VS Code live preview | Early |
 | **Visual Studio embedded preview** | Experimental VSIX that reparents a live WinUI app into a Visual Studio tool window | Experimental |
 
 The Visual Studio embedded preview is the roughest part of the repo. Use it to
@@ -223,8 +223,11 @@ mur doctor
 ```
 
 The script installs the .NET SDK and runtime it needs, the `mur` CLI, the
-templates and the agent plugin. When you build or run a single app project,
-pass `-p:Platform=x64` or `-p:Platform=ARM64`.
+templates and the agent plugin. If `mur` isn't found afterwards, or you already
+use the release skill kit, see
+[Setting up a source checkout](CONTRIBUTING.md#setting-up-a-source-checkout).
+When you build or run a single app project, pass `-p:Platform=x64` or
+`-p:Platform=ARM64`.
 
 | Doc | What's in it |
 |---|---|
@@ -247,4 +250,5 @@ native controls.
 
 Reactor is licensed under the [MIT license](LICENSE). This project follows the
 [Microsoft Open Source Code of Conduct](CODE_OF_CONDUCT.md). To report a
-security issue, see [SECURITY.md](SECURITY.md).
+security issue, see [SECURITY.md](SECURITY.md). For guidance on building secure
+apps with Reactor, see the [Security guide](docs/guide/security.md).

@@ -1,7 +1,9 @@
 # Reference map for spec 041 §10.4: how the API reference is laid out.
 #
 # Phase 5.7 of `compile` reads Microsoft.UI.Reactor.dll and
-# Microsoft.UI.Reactor.xml and writes the pages under docs/guide/reference/.
+# Microsoft.UI.Reactor.xml, plus Microsoft.UI.Reactor.Advanced.dll and its XML,
+# and writes one merged reference under docs/guide/reference/. Advanced pages
+# say which package they come from.
 # This file decides where each public type and member goes.
 #
 #   categories    One folder per category, each with a generated index.md.
@@ -73,6 +75,10 @@ categories:
         title: Theme and accessibility
         summary: "Hooks that follow the system theme and accessibility settings."
         hooks: ["UseColorScheme", "UseIsDarkTheme", "UseHighContrast*", "UseReducedMotion", "UseAnnounce"]
+      - id: animation
+        title: Animation
+        summary: "Hooks that animate a value from one render to the next."
+        hooks: ["UseAnimatedValue"]
       - id: focus
         title: Focus and element refs
         summary: "Hooks that move focus or reach a mounted control."
@@ -81,14 +87,18 @@ categories:
         title: Navigation
         summary: "Hooks for page navigation and the system back button."
         hooks: ["UseNavigation*", "UseSystemBackButton"]
-      - id: tools
-        title: Developer tools
-        summary: "Hooks for the Reactor developer tools."
-        hooks: ["UseDevtools"]
+      - id: docking
+        title: Docking
+        summary: "Hooks that read the dock layout and the enclosing pane. From the Microsoft.UI.Reactor.Advanced package."
+        hooks: ["UseDock*", "UsePane", "UseActivePaneKey", "UseIsActivePane"]
+      - id: win2d
+        title: Win2D drawing
+        summary: "Hooks that keep Win2D draw state and device resources. From the Microsoft.UI.Reactor.Advanced package."
+        hooks: ["UseDraw*", "UseCanvasResources"]
       - id: hook-types
         title: Hook results and options
         summary: "Small types that hooks return or take as options."
-        match: ["AnnounceHandle", "FocusTrapHandle", "Mutation", "MutationOptions", "ResourceOptions", "IHookDispatcher"]
+        match: ["AnnounceHandle", "FocusTrapHandle", "Mutation", "MutationOptions", "ResourceOptions", "AnimatedValueOptions", "IHookDispatcher"]
       - id: pending
         title: Pending
         summary: "The Pending element that shows a fallback while resources below it load."
@@ -129,7 +139,9 @@ categories:
       Add `using static Microsoft.UI.Reactor.Factories;` and call these methods to
       build an element tree, for example `VStack(TextBlock("Hello"), Button("OK", onClick))`.
       A few factories live on other classes, such as `ValidationRuleDsl`; their sections
-      name the `using static` they need.
+      name the `using static` they need. The Data grid, Markdown and Win2D canvas factories
+      come from the `Microsoft.UI.Reactor.Advanced` package and are on
+      `Microsoft.UI.Reactor.Advanced.Factories`.
     guide-pages: [controls, layout, cheat-sheet]
 
   - id: modifiers
@@ -208,6 +220,10 @@ categories:
         title: Flex enums
         summary: "Enums that control the flex layout."
         match: ["Flex*"]
+      - id: fit-parent
+        title: FitParent options
+        summary: "Options for the FitParent factory, which re-renders size-baked content at its parent's size."
+        match: ["FitParentOptions"]
 
   - id: input
     title: Input and commands
@@ -243,7 +259,7 @@ categories:
       - id: paging
         title: Paging
         summary: "Types for infinite and paged resources."
-        match: ["InfiniteResource*", "Page", "DataPage*", "CacheBlock", "BlockStatus"]
+        match: ["InfiniteResource*", "Page", "DataPage*"]
       - id: descriptors
         title: Sort and filter descriptors
         summary: "Requests, sort, filter and field descriptors that data sources receive."
@@ -352,6 +368,10 @@ categories:
         title: Virtual list
         summary: "Support types for the virtual list."
         match: ["VirtualList*", "SearchManager", "SearchState"]
+      - id: data-grid
+        title: Data grid
+        summary: "The data grid component, its state, column builders and cell contexts. From the Microsoft.UI.Reactor.Advanced package."
+        match: ["DataGrid*", "CellContext", "ColumnBuilder", "HeaderContext", "RowContext", "TypedColumns", "EditMode", "SelectionMode"]
 
   - id: validation
     title: Validation
@@ -399,6 +419,107 @@ categories:
         summary: "Delegates and attributes used by control descriptors."
         match: ["*Callback", "OneWayBridgedSetter", "NoClearValueAttribute"]
 
+  # ── Microsoft.UI.Reactor.Advanced package ──────────────────────────────
+  # Element records, factories, modifiers and hooks from Advanced join the
+  # categories above (see the Advanced areas and hook groups). These categories
+  # hold its other types.
+  - id: charting
+    title: Charting
+    summary: "Charts, the D3 scales, shapes and layouts behind them, and chart accessibility. From the Microsoft.UI.Reactor.Advanced package."
+    intro: >-
+      These types ship in the `Microsoft.UI.Reactor.Advanced` package. `Charts` and
+      `D3Charts` build charts; the D3 types are a C# port of the d3 scales, shape
+      generators and layouts you can use to draw your own.
+    guide-pages: [charting]
+    groups:
+      - id: chart-accessibility
+        title: Chart accessibility
+        summary: "Descriptors, palettes and the contrast checks that make charts accessible."
+        match: ["Microsoft.UI.Reactor.Charting.Accessibility.*"]
+      - id: d3-data
+        title: "D3: arrays and statistics"
+        summary: "Binning, bisection, extents, grouping, ranges, ticks, statistics and random numbers."
+        match: ["Microsoft.UI.Reactor.Charting.D3.Bin*", "Microsoft.UI.Reactor.Charting.D3.D3Bisect", "Microsoft.UI.Reactor.Charting.D3.D3Extent",
+                "Microsoft.UI.Reactor.Charting.D3.D3Group", "Microsoft.UI.Reactor.Charting.D3.D3Range", "Microsoft.UI.Reactor.Charting.D3.D3Statistics",
+                "Microsoft.UI.Reactor.Charting.D3.D3Ticks", "Microsoft.UI.Reactor.Charting.D3.D3Random"]
+      - id: d3-color-and-format
+        title: "D3: color, format and interpolation"
+        summary: "Colors, number formatting, easing and interpolators."
+        match: ["Microsoft.UI.Reactor.Charting.D3.D3Color", "Microsoft.UI.Reactor.Charting.D3.D3Format", "Microsoft.UI.Reactor.Charting.D3.D3Ease",
+                "Microsoft.UI.Reactor.Charting.D3.D3Interpolate*"]
+      - id: d3-scales
+        title: "D3: scales"
+        summary: "Scales that map data values to positions, sizes and colors."
+        match: ["Microsoft.UI.Reactor.Charting.D3.*Scale*"]
+      - id: d3-geometry
+        title: "D3: contours, Delaunay and polygons"
+        summary: "Contour generators, Delaunay triangulation, Voronoi diagrams and polygon helpers."
+        match: ["Microsoft.UI.Reactor.Charting.D3.*Contour*", "Microsoft.UI.Reactor.Charting.D3.Delaunay", "Microsoft.UI.Reactor.Charting.D3.Voronoi",
+                "Microsoft.UI.Reactor.Charting.D3.D3Polygon"]
+      - id: d3-layouts
+        title: "D3: layouts"
+        summary: "Hierarchy, treemap, pack, partition, chord, Sankey and force layouts."
+        match: ["Microsoft.UI.Reactor.Charting.D3.*Layout*", "Microsoft.UI.Reactor.Charting.D3.*Node*", "Microsoft.UI.Reactor.Charting.D3.Stratify*",
+                "Microsoft.UI.Reactor.Charting.D3.TreemapTiling", "Microsoft.UI.Reactor.Charting.D3.Sankey*", "Microsoft.UI.Reactor.Charting.D3.Chord*",
+                "Microsoft.UI.Reactor.Charting.D3.RibbonGenerator", "Microsoft.UI.Reactor.Charting.D3.Force*"]
+      - id: d3-shapes
+        title: "D3: shapes"
+        summary: "Line, area, arc, pie, stack, link and symbol generators, curves and the path builder."
+        match: ["Microsoft.UI.Reactor.Charting.D3.*"]
+
+  - id: docking
+    title: Docking
+    summary: "The dock layout model, its events, persistence and the native window interop. From the Microsoft.UI.Reactor.Advanced package."
+    intro: >-
+      These types ship in the `Microsoft.UI.Reactor.Advanced` package. The `DockManager`
+      element and its modifiers are in the elements and modifiers categories.
+    guide-pages: [docking]
+    groups:
+      - id: events
+        title: Dock events
+        summary: "Event arguments the dock manager raises."
+        match: ["Dock*EventArgs", "DockFloatingCloseReason"]
+      - id: layout-model
+        title: Layout model
+        summary: "The nodes, panes and targets that make up a dock layout."
+        match: ["DockNode", "DockSplit", "DockTabGroup", "DockTabGroupContext", "DockableContent", "Document", "ToolWindow", "FloatingDockWindow",
+                "DockLayoutSnapshot", "DockPaneInfo", "DockPaneState", "DockGroupRole", "DockSide*", "DockTarget", "DockRoutingFallback",
+                "TabChrome", "TabPosition"]
+      - id: strings
+        title: Docking strings
+        summary: "Resource keys and default strings for the docking UI."
+        match: ["DockingString*"]
+      - id: persistence
+        title: Layout persistence
+        summary: "Save, load and migrate dock layouts."
+        match: ["Microsoft.UI.Reactor.Docking.Persistence.*"]
+      - id: diagnostics
+        title: Docking diagnostics
+        summary: "A log of the operations the dock manager performed."
+        match: ["Microsoft.UI.Reactor.Docking.Diagnostics.*"]
+      - id: native
+        title: Native window interop
+        summary: "Floating windows, display bounds and the layout snapshots exchanged with native code."
+        match: ["Microsoft.UI.Reactor.Docking.Native.*"]
+
+  - id: markdown
+    title: Markdown
+    summary: "Markdown rendering options, parser callbacks and text selection. From the Microsoft.UI.Reactor.Advanced package."
+    intro: >-
+      These types ship in the `Microsoft.UI.Reactor.Advanced` package. Call the
+      `Markdown` factory to render a Markdown string.
+    guide-pages: [text-and-media]
+    groups:
+      - id: parser-details
+        title: Parser block and span details
+        summary: "Details the Markdown parser passes for each block and span."
+        match: ["MarkdownBlock*Detail", "MarkdownSpan*Detail", "MarkdownAttribute"]
+
+  - id: win2d
+    title: Win2D canvas
+    summary: "Handlers behind the Win2D canvas elements. From the Microsoft.UI.Reactor.Advanced package."
+    guide-pages: [win2d-canvas]
+
   - id: excluded
     title: Excluded
 
@@ -408,7 +529,7 @@ areas:
     summary: "Panels, stacks, grids, scrolling and other containers."
     elements: ["Border", "Canvas", "Flex", "Grid", "RelativePanel", "Stack", "Viewbox", "WrapGrid", "ScrollView", "ScrollViewer",
                "ParallaxView", "AnnotatedScrollBar", "Expander", "SplitView"]
-    factories: ["VStack", "HStack", "FlexRow", "FlexColumn", "UniformGrid", "InterspersedGrid", "Card", "Thick"]
+    factories: ["VStack", "HStack", "FlexRow", "FlexColumn", "UniformGrid", "InterspersedGrid", "Card", "Thick", "FitParent"]
     guide-pages: [layout, flex-layout]
   - id: text
     title: Text
@@ -445,7 +566,7 @@ areas:
     title: Menus and commands
     summary: "Menus, menu bars, command bars and keyboard accelerators."
     elements: ["CommandBar", "CommandBarFlyout", "MenuBar", "MenuFlyout", "MenuFlyoutContent", "CommandHost", "AppBar*"]
-    factories: ["Accelerator", "AppBar*", "Menu", "MenuItem*", "MenuSeparator", "MenuSubItem", "RadioMenuItem", "ToggleMenuItem", "DevtoolsMenu"]
+    factories: ["Accelerator", "AppBar*", "Menu", "MenuItem*", "MenuSeparator", "MenuSubItem", "RadioMenuItem", "ToggleMenuItem"]
     guide-pages: [commanding]
   - id: dialogs-and-flyouts
     title: Dialogs and flyouts
@@ -485,6 +606,29 @@ areas:
     summary: "Hosted XAML content, web views and maps."
     elements: ["XamlHost", "XamlPage", "WebView2", "MapControl"]
     guide-pages: [xaml-developers]
+  # ── Microsoft.UI.Reactor.Advanced package ──────────────────────────────
+  - id: data-grid
+    title: Data grid
+    summary: "The data grid and its column factories, from the Microsoft.UI.Reactor.Advanced package."
+    elements: ["DataGrid"]
+    factories: ["DataGrid", "Column", "AutoColumns"]
+    guide-pages: [collections]
+  - id: docking
+    title: Docking
+    summary: "The dock manager and its events, from the Microsoft.UI.Reactor.Advanced package."
+    elements: ["DockManager"]
+    guide-pages: [docking]
+  - id: markdown
+    title: Markdown
+    summary: "Rendered Markdown, from the Microsoft.UI.Reactor.Advanced package."
+    factories: ["Markdown"]
+    guide-pages: [text-and-media]
+  - id: win2d
+    title: Win2D canvas
+    summary: "Win2D drawing surfaces, from the Microsoft.UI.Reactor.Advanced package."
+    elements: ["Win2D*"]
+    factories: ["Win2D*"]
+    guide-pages: [win2d-canvas]
 
 modifier-areas:
   - id: layout-and-spacing
@@ -492,7 +636,7 @@ modifier-areas:
     summary: "Size, margin, padding, alignment and the attached layout properties."
     match: ["Margin*", "Padding*", "FlexPadding", "Width", "Height", "MinWidth", "MinHeight", "MaxWidth", "MaxHeight", "Size",
             "HAlign", "VAlign", "HorizontalAlignment", "VerticalAlignment", "HorizontalContentAlignment", "VerticalContentAlignment",
-            "Center", "CenterAt", "Grid", "Canvas", "Flex", "RelativePanel", "WrapGrid*", "Visible", "IsVisible"]
+            "Center", "CenterAt", "Grid", "Canvas", "Flex", "RelativePanel", "WrapGrid*", "IsVisible"]
     guide-pages: [layout, flex-layout]
   - id: appearance
     title: Appearance
@@ -506,7 +650,7 @@ modifier-areas:
     match: ["Font*", "CharacterSpacing", "LineHeight", "LineStackingStrategy", "TextDecorations", "TextAlignment",
             "HorizontalTextAlignment", "TextWrapping", "TextTrimming", "TextIndent", "TextLineBounds", "TextReadingOrder",
             "OpticalMarginAlignment", "Bold", "SemiBold", "MaxLines", "IsTextScaleFactorEnabled", "IsColorFontEnabled",
-            "UnderlineStyle", "Selectable", "IsTextSelectionEnabled", "SelectionHighlightColor", "FlowDirection", "Language"]
+            "UnderlineStyle", "IsTextSelectionEnabled", "SelectionHighlightColor", "FlowDirection", "Language"]
     guide-pages: [text-and-media, styling]
   - id: accessibility
     title: Accessibility
@@ -526,7 +670,7 @@ modifier-areas:
     summary: "Pointer, keyboard, gesture and drag and drop events, and whether an element takes input."
     match: ["OnPointer*", "OnKey*", "OnPreviewKey*", "OnCharacterReceived", "OnTapped", "OnDoubleTap*", "OnRightTapped",
             "OnHolding", "OnLongPress", "OnPan", "OnPinch", "OnRotate", "OnDrag*", "OnDrop", "OnGotFocus", "OnLostFocus",
-            "Drag", "DraggableWhen", "IsDragRegion", "IsEnabled", "Disabled", "IsHitTestVisible"]
+            "Drag", "DraggableWhen", "IsDragRegion", "IsEnabled", "IsHitTestVisible"]
     guide-pages: [input-and-gestures]
   - id: lifecycle
     title: Lifecycle and identity
@@ -570,6 +714,9 @@ defaults:
   - match: "Microsoft.UI.Reactor.Core.Component*.Use*"
     category: hooks
     guide-pages: [hooks]
+  - match: "Microsoft.UI.Reactor.Core.AnimatedValueOptions"
+    category: hooks
+    guide-pages: [animation, hooks]
 
   # ── Components ─────────────────────────────────────────────────────────
   - match: "Microsoft.UI.Reactor.Core.Component"
@@ -750,6 +897,9 @@ defaults:
   - match: "Microsoft.UI.Reactor.Core.GridDefinition"
     category: layout
     guide-pages: [layout]
+  - match: "Microsoft.UI.Reactor.FitParentOptions"
+    category: layout
+    guide-pages: [layout]
 
   # ── Input and commands ─────────────────────────────────────────────────
   - match: "Microsoft.UI.Reactor.Input.*"
@@ -889,6 +1039,23 @@ defaults:
   - match: "Microsoft.UI.Reactor.Core.PathDataParser"
     category: extensibility
 
+  # ── Microsoft.UI.Reactor.Advanced package ──────────────────────────────
+  - match: "Microsoft.UI.Reactor.Charting.*"
+    category: charting
+    guide-pages: [charting]
+  - match: "Microsoft.UI.Reactor.Docking.*"
+    category: docking
+    guide-pages: [docking]
+  - match: "Microsoft.UI.Reactor.Markdown.*"
+    category: markdown
+    guide-pages: [text-and-media]
+  - match: "Microsoft.UI.Reactor.Advanced.Win2D.*"
+    category: win2d
+    guide-pages: [win2d-canvas]
+  - match: "Microsoft.UI.Reactor.Controls.DataGrid*"
+    category: controls
+    guide-pages: [collections]
+
   # ── Not part of the reference ──────────────────────────────────────────
   - match: "Microsoft.UI.Reactor.Core.Internal.*"
     category: excluded
@@ -942,6 +1109,8 @@ overrides:
     guide-pages: [accessibility, theming-tokens, hooks]
   - match: "*.UseReducedMotion*"
     guide-pages: [accessibility, animation, hooks]
+  - match: "*.UseAnimatedValue*"
+    guide-pages: [animation, hooks]
   - match: "*.UseColorScheme*"
     guide-pages: [theming-tokens, hooks]
   - match: "*.UseIsDarkTheme*"
@@ -966,8 +1135,6 @@ overrides:
     guide-pages: [layout, hooks]
   - match: "*.UseTrayIcon*"
     guide-pages: [desktop-integration, hooks]
-  - match: "*.UseDevtools*"
-    guide-pages: [devtools, hooks]
   - match: "*.Use*ValidationContext*"
     guide-pages: [forms, hooks]
   - match: "*.UseCollection*"

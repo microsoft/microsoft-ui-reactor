@@ -152,9 +152,12 @@ resource lookup, a variable) is a text button and needs no extra name.
 These are the rules shipping out of
 [`src/Reactor.Analyzers/`](https://github.com/microsoft/reactor) today.
 Severity is the default; consumers can promote or suppress per project
-via `.editorconfig`. One entry — `REACTOR_DOC_001` — ships from the
-sibling `src/Reactor.Analyzers.Internal/` project instead; see
-[The doc-system analyzer](#the-doc-system-analyzer) for why.
+via `.editorconfig`. Contributor-only entries listed here —
+`REACTOR_DOC_001`, `REACTOR_FLYOUT_001` and `REACTOR_FLYOUT_002` — live in the sibling
+`src/Reactor.Analyzers.Internal/` project and are not shipped to consumers.
+See [The doc-system analyzer](#the-doc-system-analyzer) for the documentation rule.
+The flyout rules guard native placement writes and DP references in `src/Reactor`,
+and report missing native guard symbols.
 
 | Id | Severity | Title | Source |
 |---|---|---|---|
@@ -181,8 +184,9 @@ sibling `src/Reactor.Analyzers.Internal/` project instead; see
 | `REACTOR_DSL_004` | Info | Redundant .WithKey inside a ForEach over IReactorKeyed items; the factory already supplies that exact key | `MissingWithKeyAnalyzer.cs` |
 | `REACTOR_DOCK_001` | Warning | OnLiveLayoutChanged feeds the live layout back into state | `OnLiveLayoutRoundTripAnalyzer.cs` |
 | `REACTOR_DOC_001` | Warning | Public API missing XML doc summary | `XmlDocSummaryAnalyzer.cs` |
+| `REACTOR_FLYOUT_001` | Error | Route native flyout placement writes through FlyoutPlacement.Apply | `FlyoutPlacementWriteAnalyzer.cs` |
+| `REACTOR_FLYOUT_002` | Error | Resolve native flyout placement symbols | `FlyoutPlacementWriteAnalyzer.cs` |
 | `REACTOR_EVENT_001` | Warning | Event wired via .Set(+=/-=) re-subscribes every render; use a declarative On* modifier or .OnMountAdd/.OnUnmountAdd | `SetEventSubscriptionAnalyzer.cs` |
-| `REACTOR_POOL_001` | Warning | `.Set` writes a property reset on pool return — either `fe.PROP = v` or `Owner.SetPROP(fe, v)`; use the surviving Reactor modifier | `PoolResetSetAnalyzer.cs` |
 | `REACTOR_ITEMS_001` | Warning | .Set(ItemsSource=...) on a Reactor-owned collection | `SetOwnedItemsSourceAnalyzer.cs` |
 | `REACTOR_ITEMS_002` | Warning | ItemsView viewBuilder returns a statically non-ItemContainer root (mount-time InvalidOperationException); wrap it with ItemContainer(...) | `ItemsViewContainerRootAnalyzer.cs` |
 | `REACTOR_CTRL_001` | Warning | .Set(SelectedItem/SelectedValue) fights controlled SelectedIndex | `SetSelectedItemAnalyzer.cs` |
@@ -192,6 +196,13 @@ sibling `src/Reactor.Analyzers.Internal/` project instead; see
 | `REACTOR_PERSIST_001` | Warning | 2-arg UsePersisted defaults to Application scope; specify scope | `UsePersistedScopeAnalyzer.cs` |
 | `REACTOR_DESC_001` | Warning | ControlRegistry.Register* lambda should be static (trim hygiene) | `StaticRegisterLambdaAnalyzer.cs` |
 | `REACTOR_STATE_001` | Warning | INotifyPropertyChanged on a Component is invisible to the render loop | `ComponentInpcAnalyzer.cs` |
+| `REACTOR_STATE_002` | Warning | Component mutates an object it received through `Props` (a mutator call, member or indexer assignment, followed through single-value locals and `foreach` variables; observable and Reactor-owned objects are skipped) | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_003` | Warning | A handler mutates a shared object in place and then calls an unrelated setter: a static another component reads during render, or a `UseContext` value. Reported at compilation end, once every render-time reader is known | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_004` | Info | Render reads a static that other code assigns or mutates in place outside render and static constructors (values passed straight to a `Use*` hook and `Context<T>` tokens are skipped). Reported at compilation end | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_005` | Warning | Component field read during render and written in a handler, an effect, or a method group passed to a Reactor API | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_006` | Info | Propless component's `ShouldUpdate()` always returns `true` | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_007` | Warning | Local written by a handler and read during render (a fresh collection mutated in place counts as a write) | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_008` | Warning | Parameterless `ShouldUpdate()` override on a `Component<TProps>`, which the reconciler never calls | `RenderPurityAnalyzer.cs` |
 | `REACTOR_THREAD_002` | Warning | Blocking a Task (.Result/.Wait) in Render/effect | `BlockingTaskAnalyzer.cs` |
 | `REACTOR_OPT_001` | Info | Selection sentinel literal force-asserts instead of Optional<T>.Unset | `OptionalSentinelAnalyzer.cs` |
 | `REACTOR_CMD_001` | Info | Raw-init Command + own click callback both set (callback wins; command never runs) | `RawCommandCallbackAnalyzer.cs` |
@@ -212,9 +223,13 @@ sibling `src/Reactor.Analyzers.Internal/` project instead; see
 | `REACTOR_NAV_001` | Warning | UseNavigation handle captured into a static field or property outlives the page and pins its dispatcher | `StaticNavigationHandleAnalyzer.cs` |
 | `REACTOR_DIALOG_001` | Warning | Imperative ContentDialog.ShowAsync escapes the render tree; use the controlled ContentDialog(...) element with IsOpen | `ImperativeContentDialogAnalyzer.cs` |
 | `REACTOR_MOD_001` | Info | Same atomic-replace placement modifier (.Grid/.Canvas/.RelativePanel/.Flex) applied twice in one chain; last-wins overwrite drops earlier args (ships a merge fix) | `DuplicateAtomicModifierAnalyzer.cs` |
-| `REACTOR_MOD_002` | Info | .Set assigns a property that has a first-class fluent modifier; the write re-runs every render, is never unwound, and pins the element to the update path (ships a chain-rewrite fix) | `PoolResetSetAnalyzer.cs` |
+| `REACTOR_MOD_002` | Info | `.Set(...)` assigns a property with a first-class fluent modifier — either `fe.PROP = v` or `Owner.SetPROP(fe, v)`. Callbacks run during mount and update. Reusing an element or its setter array can still allow structural skipping. Removing the callback alone leaves its write in place, while a declarative modifier can overwrite or clear the property (ships a chain-rewrite fix). | `PoolResetSetAnalyzer.cs` |
 | `REACTOR_MOD_003` | Warning | The selected generic modifier overload compiles, but the reconciler discards its value on the mounted control. For example, `.Background(...)` on a `Rectangle` has no effect. The rule offers a fix to `.Fill(...)` or `.Stroke(...)` for shapes. | `NoOpModifierAnalyzer.cs` |
+| `REACTOR_MOD_004` | Info | A later declaration of a property modifier replaces this one, in the same chain (`.Width(100).Width(50)`) or on a flyout or keyed `Memo` wrapper that shares the control (`Flyout(TextBlock(t).Width(100), menu).Width(50)`). The layered slots and the modifier-to-slot map (each slot's `FluentNames`, inverted) come from `ModifierSchema`, and a test checks that map against the `ElementExtensions` source. Ships a removal fix. | `OverlappingModifierAnalyzer.cs` |
 | `REACTOR_MEDIA_001` | Info | WebView2 is a direct child of an auto-layout stack (HStack/VStack/FlexRow/FlexColumn) without explicit .Width/.Height | `UnsizedWebViewInStackAnalyzer.cs` |
+| `REACTOR_LAYOUT_001` | Warning | `FitParent(...)` or a chart's `.FitParent()` is a direct child of `VStack`/`HStack` with no `.Height`/`.Width` on the stacking axis after it, so it measures 0 and never renders. The stack and the FitParent root bind through the semantic model, and opaque children (variables, calls, wrappers) are skipped | `FitParentUnsizedStackAnalyzer.cs` |
+| `REACTOR_LAYOUT_002` | Info | A `FitParent` builder reads an outer local computed from `ActualWidth`/`ActualHeight`/`ActualSize`/`RenderSize`. A resize reruns only the builder, not the parent's render code, so the local is stale. Applies with or without options. Locals are followed through their initializers and assignments, and anything unknown stays quiet. No code fix | `FitParentMeasuredCaptureAnalyzer.cs`, `LambdaCaptures.cs` |
+| `REACTOR_CHART_001` | Warning | Four-argument `.Margin(l, t, r, b)` chained after the `ChartElement<T>` overload of `Charts.FitParent` (directly or through generic layout modifiers) binds to the generic layout margin on the wrapper, so the axis margins revert to their defaults. Quiet when the builder chain already calls `ChartElement<T>.Margin`. Ships a fix that moves the call before `.FitParent()`, offered only when the move can't reorder side effects | `FitParentChartMarginAnalyzer.cs` |
 | `REACTOR_ANIM_003` | Warning | async lambda to WithAnimation loses the ThreadStatic scope after await | `AnimationScopeAsyncAnalyzer.cs` |
 | `REACTOR_ANIM_004` | Warning | `.Set` writes a `UIElement` transform facade (`Rotation`, `Scale`, `CenterPoint`, `RotationAxis`, `TransformMatrix`, the `*Transition` properties) or calls `StartAnimation` on an element whose chain uses a modifier that takes the composition visual (`ModifierTable.VisualOwningModifiers`), so WinUI rejects the write. Since spec 066 layer 4 that includes a non-identity `.Scale`/`.Rotation`/`.Translation`/`.CenterPoint`, and since layer 5 a `.TransformOrigin` other than `(0, 0)` (a constant identity value doesn't take the visual, unless the `.Set` writes the same facade); also flags a `.Set` `Translation` write that conflicts with `.Translation(...)` (#1642). Ships a fix to `.Rotation`/`.Scale`/`.CenterPoint` and to the `.XxxTransition()` modifiers, which run on the visual since spec 066 layer 2 (spec 066 §9.1) | `FacadeTransformSetAnalyzer.cs` |
 | `REACTOR_LIFECYCLE_002` | Warning | UseEffect(Action) allocates a timer/subscription/event with no returned cleanup | `EffectCleanupAnalyzer.cs` |
@@ -231,6 +246,23 @@ sibling `src/Reactor.Analyzers.Internal/` project instead; see
 (variable hook counts across early returns, async boundaries inside `UseEffect`);
 they now ship — `_002` flags a hook after a single-guard early return, `_003`
 flags an `async`-void `UseEffect` body (spec 060 §4.1).
+
+`RenderPurityAnalyzer` (`REACTOR_STATE_002` to `_008`, issue #1924) finds code
+that relies on a setter re-rendering more than its own component: code that
+changes data it doesn't own, or reads shared mutable data during render.
+Since issue #1921 a setter re-renders only its own component, so that code
+no longer refreshes. The analyzer works on
+`IOperation` and decides when each read or write runs: during render (a
+`Render` override or a `RenderContext => Element` render function, seen
+through lambdas that return an `Element` and through `WithAnimation` and
+`Animate`), in a handler (a lambda that returns `void`, a task or an `Action`
+and is passed straight to a Reactor API, or one subscribed to an event with
+`+=`), or in an ordinary method. Any other lambda in between makes the timing
+unknown, and the rules stay quiet. `_003` needs a setter that runs after the
+write on the same path and, for a static, a reader in another type whose
+member path overlaps the write. `_003` and `_004` need the whole compilation
+(who reads a static during render, and who changes it), so they report at
+compilation end and show in the IDE only with full-solution analysis.
 
 `REACTOR_MOD_003` checks `ModifierInfo.ControlGate` for common modifier writes.
 When a `ThemeRef` overload has a separate receiver list,
@@ -468,20 +500,18 @@ properties only. An attached-property write is a static call —
 was structurally invisible to the whole family:
 
 ```csharp
-// Both are lost when the pooled control is reused. Only the first one
-// was diagnosed before the attached shape was added.
+// Both have a modifier. Only the first one was diagnosed before the
+// attached shape was added.
 .Set(fe => fe.Margin = new Thickness(8))
 .Set(fe => AutomationProperties.SetName(fe, "Save"))
 ```
 
-`ElementPool.CleanElement` used to clear far more attached properties
-than instance ones, so this was the larger half of `REACTOR_POOL_001`'s
-subject matter — all of it in the "your write is silently discarded"
-class. Issue #985 has since closed the gap from the other side (the
-receiver-gated `Padding` / `CornerRadius` / `Border*` / `Background` /
-`IsEnabled` chain), so the two halves are now comparable in size. The
-failure is identical either way, so both shapes report the *same*
-diagnostic id rather than a new one; only the matching differs.
+The advice is identical either way — use the modifier — so both shapes
+report the *same* diagnostic id, `REACTOR_MOD_002`, rather than a new
+one; only the matching differs. (Both used to report the retired
+`REACTOR_POOL_001` on pooled controls, on the premise that the pool
+discards a `.Set` write. It does not: every mount and update re-runs
+the setters. See spec 067 §13.)
 
 **Keyed by owner, not by property name.** The instance table,
 `ModifierTable.Properties`, is keyed by the bare property name, and
@@ -552,11 +582,27 @@ The doc analyzer registers a `SymbolAction` instead of a
 symbol-level callback is the cheaper and more accurate hook. It is not
 alone: `ComponentInpcAnalyzer` (`REACTOR_STATE_001`) and
 `StaticNavigationHandleAnalyzer` (`REACTOR_NAV_001`) register symbol
-actions too, for the same reason. Everything else uses
-the syntax-node pattern from the rule pipeline above. When you author a
-new analyzer, the question to ask first is "is this rule about a
-location in source, or about a thing in the type system" — the answer
-picks the registration kind.
+actions too, for the same reason. `FlyoutPlacementWriteAnalyzer` instead
+registers operation actions to identify native placement writes and all
+`FlyoutBase.PlacementProperty` references by symbol. Its Error diagnostic allows
+those writes and DP references only inside the exact `FlyoutPlacement.Apply`
+method. Even reads of the native DP must stay in that method, so aliases are
+rejected at their source without control-flow analysis. This covers tuples,
+heap storage, captured locals, parameters and helper returns as well as ordinary
+local aliases. Reads of the native `Placement` property and unrelated DP symbols
+remain allowed. If the current assembly defines `FlyoutPlacement` but a required
+native type or member cannot be resolved, `REACTOR_FLYOUT_002` reports an Error
+at the helper declaration and identifies the missing symbol. Unrelated
+compilations without that helper are not diagnosed for missing WinUI symbols.
+A missing matching `Apply` method still leaves native writes guarded by
+`REACTOR_FLYOUT_001`; it is not an initialization failure.
+Both flyout diagnostics are non-configurable Errors: `NoWarn`, editorconfig and
+`#pragma` suppression cannot disable them or lower their severity. An MSBuild wiring
+test checks that the actual core project includes and enables the internal analyzer;
+the normal core build runs it and enforces its diagnostics.
+The analyzer cannot detect a deleted call, so the positive routing test and per-branch
+live fixtures remain necessary. Choose syntax, symbol or operation callbacks
+according to the information the rule needs.
 
 ## Patterns
 

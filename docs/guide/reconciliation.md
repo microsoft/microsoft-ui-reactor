@@ -165,7 +165,7 @@ state changed under structurally unchanged parents.
 The reconciler holds debug counters (`DebugElementsDiffed`,
 `DebugElementsSkipped`, `DebugUIElementsCreated`,
 `DebugUIElementsModified`) reset at depth 0 and reported at the end of
-the pass. The reconcile overlay in the [dev menu](dev-tooling.md)
+the pass. The [reconcile-highlight overlay](devtools.md#in-app-dev-menu)
 reads these.
 
 > **Caveat:** The reconciler returns the *new* `UIElement` because Update can
@@ -184,19 +184,10 @@ reads these.
 ```csharp
 public UIElement? Mount(Element element, Action requestRerender)
 {
-    var modifierTarget = element;
-    // Unwrap legacy ModifiedElement (backward compat)
     ElementModifiers? modifiers = element.Modifiers;
-    if (element is ModifiedElement mod)
-    {
-        modifiers = mod.WrappedModifiers;
-        if (mod.Inner.Modifiers is not null)
-            modifiers = modifiers.Merge(mod.Inner.Modifiers);
-        element = mod.Inner;
-    }
 ```
 
-`Mount` unwraps modifiers, enters the context/theme scopes, and then
+`Mount` reads the element's modifiers, enters the context/theme scopes, and then
 resolves the element through four dispatch arms: per-host `_v1Handlers`,
 per-host `_typeRegistry`, the global `ControlRegistry`, and finally a
 small switch for composition primitives. Built-in and custom WinUI
@@ -293,6 +284,10 @@ internal static void Reconcile(
     // skip arms below must still descend into them, or the pass never reaches the
     // component. Resolved once here (default when nothing in the pass self-triggered).
     var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
+
+    if (ReferenceEquals(oldChildren, newChildren)
+        && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
+        return;
 
     if (hasKeys)
         ReconcileKeyed(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, dirty);
@@ -397,6 +392,14 @@ for the same native `DependencyObject`, and anything keyed by managed
 identity would give each wrapper its own state and double-subscribe the
 native event. The attached DP lives on the native object, so every
 wrapper observes the same `ReactorState`.
+
+`ReactorState` also keeps the control's managed projection alive
+(`ReactorState.Wrapper`), so CsWinRT reuses it when the reconciler reads a
+child back from a `UIElementCollection` instead of building a new one. Unmount,
+detach and pool return clear it, and so does disposing a host. A subtree
+dropped without an unmount (app code removing it, a failed mount) keeps a native → state → wrapper → native
+cycle, which the runtime's reference-tracker walk collects at the next full
+GC. Native attached state, not wrapper identity, remains authoritative.
 
 `ReactorState` also carries the per-element `ModifierEventHandlerState`
 (the routed-input family — `.OnPointerPressed` and friends — allocated
@@ -566,6 +569,10 @@ internal static void Reconcile(
     // skip arms below must still descend into them, or the pass never reaches the
     // component. Resolved once here (default when nothing in the pass self-triggered).
     var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
+
+    if (ReferenceEquals(oldChildren, newChildren)
+        && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
+        return;
 
     if (hasKeys)
         ReconcileKeyed(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, dirty);

@@ -11,7 +11,7 @@
 ; high-volume debt rules are downgraded to `suggestion` here: still visible in
 ; the IDE and to `mur check`, silent in build output. The correctness-class
 ; rules -- REACTOR_EVENT_001 (imperative event wiring that re-subscribes every
-; render), REACTOR_POOL_001 / REACTOR_VIS_001 (.Set writes lost on pool reuse),
+; render), REACTOR_VIS_001 (imperative .Set(Visibility = ...)),
 ; REACTOR_THEME_003, REACTOR_ITEMS_001, REACTOR_CTRL_001 -- are deliberately
 ; left at their default warning severity, because those indicate real bugs.
 ;

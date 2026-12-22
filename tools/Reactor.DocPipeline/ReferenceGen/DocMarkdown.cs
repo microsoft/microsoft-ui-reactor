@@ -19,14 +19,28 @@ internal readonly record struct CrefLink(string? Href, string Label);
 internal sealed class DocMarkdown
 {
     private static readonly Regex Whitespace = new(@"\s+", RegexOptions.CultureInvariant);
+    private static readonly Regex SpaceBeforePunctuation = new(@" (?=[.,;:!?)](\s|$))", RegexOptions.CultureInvariant);
+    // A Markdown code span: a run of backticks, its content, and a closing run of the same length.
+    // A backslash-escaped backtick (from EscapeProse) doesn't open one.
+    private static readonly Regex CodeSpanPattern = new(@"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)", RegexOptions.CultureInvariant);
     private static readonly Regex BlankLine = new(@"\r?\n[ \t]*\r?\n\s*", RegexOptions.CultureInvariant);
     private static readonly Regex SentenceEnd = new(@"(?<=[.!?])\s+(?=[A-Z`\[*])", RegexOptions.CultureInvariant);
 
     private readonly Func<string, CrefLink> _resolve;
+    private readonly Func<string, string> _href;
 
     /// <param name="resolve">Maps a cref to a link. Called for every <c>&lt;see cref&gt;</c>,
     /// <c>&lt;seealso cref&gt;</c> and <c>&lt;exception cref&gt;</c>.</param>
-    public DocMarkdown(Func<string, CrefLink> resolve) => _resolve = resolve;
+    /// <param name="href">Rewrites an <c>href</c> for the page being written, for example a
+    /// repo-root <c>docs/guide/…</c> path into a page-relative one. Identity when null.</param>
+    public DocMarkdown(Func<string, CrefLink> resolve, Func<string, string>? href = null)
+    {
+        _resolve = resolve;
+        _href = href ?? (h => h);
+    }
+
+    /// <summary>The <c>href</c> as it should appear on this page.</summary>
+    public string Href(string href) => _href(href);
 
     /// <summary>Renders a section as Markdown blocks: paragraphs, lists and code fences,
     /// separated by blank lines. Returns an empty string for a missing or empty section.</summary>
@@ -296,7 +310,7 @@ internal sealed class DocMarkdown
             sb.Append(inner);
             return;
         }
-        sb.Append('[').Append(inner.Length > 0 ? inner : EscapeProse(href)).Append("](").Append(href).Append(')');
+        sb.Append('[').Append(inner.Length > 0 ? inner : EscapeProse(href)).Append("](").Append(_href(href)).Append(')');
     }
 
     private string InnerInline(XElement e)
@@ -352,7 +366,14 @@ internal sealed class DocMarkdown
     {
         var t = Whitespace.Replace(text, " ").Trim();
         // Prose renders punctuation right after a link or code span; drop the space the
-        // XML line break left in front of it.
-        return Regex.Replace(t, @" (?=[.,;:!?)](\s|$))", string.Empty);
+        // XML line break left in front of it. Code spans keep theirs: `winapp run .` is a command.
+        var sb = new StringBuilder(t.Length);
+        var last = 0;
+        foreach (Match code in CodeSpanPattern.Matches(t))
+        {
+            sb.Append(SpaceBeforePunctuation.Replace(t[last..code.Index], string.Empty)).Append(code.Value);
+            last = code.Index + code.Length;
+        }
+        return sb.Append(SpaceBeforePunctuation.Replace(t[last..], string.Empty)).ToString();
     }
 }

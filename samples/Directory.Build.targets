@@ -8,4 +8,53 @@
   -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))" />
 
+  <!--
+    Spec 010 — source mapping for every sample.
+
+    The root Directory.Build.props imports src/Reactor/build/Reactor.targets, so
+    ReactorSourceMap already defaults to true in Debug here, exactly as it does for a
+    package consumer. The generator is the half a ProjectReference does not bring: the
+    package adds Reactor.SourceMap.Generator as an <Analyzer> from its own
+    buildTransitive/sourcemap folder, which only exists inside the nupkg. Without this
+    block a sample built from source compiles no interceptors, so DevTools shows its
+    component tree but no C# call site for any element.
+
+    In .targets rather than .props so it reads the project's final values. Reactor.targets
+    turns ReactorSourceMap on when ReactorDiagnostics is true, but this repo imports it
+    before the project body, where a package consumer imports it after. The first group
+    below repeats that rule for a sample that sets ReactorDiagnostics in its own project
+    file. An explicit ReactorSourceMap, false included, still wins.
+
+    Only -windows targets, because Reactor is a Windows library (chat's net10.0
+    Chat.Model cannot reference it). Libraries are included: most of chat's components
+    live in its Chat.UI library.
+
+    The generator reference, REACTOR_SOURCEMAP and the interceptor namespace share one
+    condition. REACTOR_SOURCEMAP means "interceptors are compiled into this assembly", so
+    it must never be defined where the generator is not wired. The InterceptorsNamespaces
+    entry is not optional: an interceptor in a namespace the project has not opted in to
+    is CS9137.
+
+    A sample that makes no Reactor calls opts out with
+    <ReactorSourceMap>false</ReactorSourceMap> in its project, as TransitionComparison.Xaml
+    does. In Debug it still sees Reactor's API through the Reactor.Devtools reference that
+    Directory.Build.props adds, and the generator would give it a module initializer that
+    loads Reactor at startup.
+  -->
+  <PropertyGroup Condition="'$(ReactorSourceMap)' == '' And '$(ReactorDiagnostics)' == 'true'">
+    <ReactorSourceMap>true</ReactorSourceMap>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(ReactorSourceMap)' == 'true' And $([System.String]::Copy('$(TargetFramework)').Contains('-windows'))">
+    <_ReactorSampleSourceMap>true</_ReactorSampleSourceMap>
+    <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.UI.Reactor.Generated</InterceptorsNamespaces>
+    <DefineConstants>$(DefineConstants);REACTOR_SOURCEMAP</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_ReactorSampleSourceMap)' == 'true'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\src\Reactor.SourceMap.Generator\Reactor.SourceMap.Generator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
 </Project>

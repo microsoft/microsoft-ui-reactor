@@ -768,11 +768,13 @@ internal static class TransitionEngine
     //  Fade transition
     // ════════════════════════════════════════════════════════════════
 
+    internal static readonly TimeSpan FadeDefaultDuration = TimeSpan.FromMilliseconds(200);
+
     private static void RunFade(
         Compositor compositor, Visual outVisual, Visual inVisual,
         FadeTransition fade)
     {
-        var duration = fade.Duration ?? TimeSpan.FromMilliseconds(200);
+        var duration = fade.Duration ?? FadeDefaultDuration;
 
         // Outgoing: fade out
         var outFade = compositor.CreateScalarKeyFrameAnimation();

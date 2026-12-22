@@ -2,15 +2,17 @@
 #                               OneBranch Pipelines                             #
 # Official OneBranch pipeline for Microsoft.UI.Reactor (CrossPlat, docked).      #
 # Produces framework NuGet packages (Microsoft.UI.Reactor,                      #
-# Microsoft.UI.Reactor.Advanced, Microsoft.UI.Reactor.Devtools + Templates)     #
-# and the reactor skill kit (mur x64 + arm64).                                  #
+# Microsoft.UI.Reactor.Advanced, Microsoft.UI.Reactor.Devtools),                #
+# the reactor skill kit (mur x64 + arm64) and the Visual Studio extension VSIX. #
 # Official builds run network-restricted: NuGet restore resolves from            #
 # build/pipelines/nuget.internal.config (a pre-seeded internal package feed).     #
 # Release model (docs/specs/057-release-channels.md): a `v*` tag push            #
 # auto-builds + signs (stage `build`), then the publish to nuget.org runs in a   #
 # separate approval-gated release stage (`Production_PublishNuGet`, the          #
 # OneBranch "Deploy Box Products" / NonAzure pathway). Build is automatic; the   #
-# irreversible public push waits behind a OneBranch Approver Group check.        #
+# irreversible public push waits behind a OneBranch Approver Group check. A     #
+# maintainer then creates the GitHub Release from this run's signed artifacts   #
+# with tools/Publish-GitHubRelease.ps1 (no GitHub credential in the pipeline).  #
 # Documentation:  https://aka.ms/obpipelines                                    #
 # Yaml Schema:    https://aka.ms/obpipelines/yaml/schema                        #
 # Retail Tasks:   https://aka.ms/obpipelines/tasks                              #
@@ -122,8 +124,19 @@ extends:
           ob_sdl_binskim_break: true # always break the build on binskim issues, even if TSA enabled. You can disable it by setting to 'false'
           # NOTE: unlike CI, Official does NOT set ob_sdl_binskim_scanOutputDirectoryOnly -- the
           # release build scans the full tree (stricter compliance posture), not just out\.
-          ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}: # conditionally enable symbolsPublishing for main branch only
+          # Publish private symbols to the internal symbol server (symweb) so MSRC can debug the
+          # shipped binaries. Tag builds are the release builds. Manual runs publish too, even
+          # without publishNuGet, so a re-run or a manual release always has its symbols. The old
+          # refs/heads/main gate only matched manual runs from main, so tag-triggered releases
+          # never uploaded symbols to symweb. The build steps stage the PDBs of every DLL in the
+          # shipped .nupkg files under out\symbols, and the default **/*.pdb search also picks up
+          # mur's PDBs. The staging step fails a tag build if this gate stops matching.
+          ${{ if or(startsWith(variables['Build.SourceBranch'], 'refs/tags/v'), eq(variables['Build.Reason'], 'Manual')) }}:
             ob_symbolsPublishing_enabled: true # https://aka.ms/obpipelines/symbols
+            # These are portable PDBs with SourceLink (Directory.Build.props), which the debugger
+            # uses to fetch sources from GitHub. srcsrv indexing doesn't support a GitHub source
+            # provider and would only log a warning.
+            ob_symbolsPublishing_indexSources: false
           # ob_sdl_suppression_suppressionFile: $(Build.SourcesDirectory)\.gdn\job.gdnsuppress
 
         steps:
@@ -145,6 +158,44 @@ extends:
               # pathway) below, which consumes this stage's signed artifact and runs an
               # approval-gated NuGetCommand@2 push. Always false here so we never push twice.
               publishNuGet: false
+
+      # ── Visual Studio extension (Reactor.VsExtension.vsix) ──
+      # Its own job because the VSIX needs desktop MSBuild 18 from Visual Studio 2026, and `main`
+      # runs in the VS 2022 image (where these projects build inert, see ReactorVsixInertMode in
+      # Reactor.VsExtension.csproj). It waits for `main` only to take the version `main` resolved,
+      # so the VSIX manifest and the release name always agree.
+      - job: vsix
+        dependsOn: [main]
+        pool:
+          type: windows
+          hostVersion:  # ltsc2025 image => 2025 host, for the same process-isolation kernel match as `main`
+            Version: 2025
+        variables:
+          # Job-level override of the pipeline's VS 2022 image (microsoft/SymCrypt overrides the
+          # container image per job the same way). The same image microsoft/calculator,
+          # microsoft/terminal and microsoft/microsoft-ui-xaml build with.
+          # UNVERIFIED: that this image's MSBuild is 18.11 or later (the .NET 11 SDK's minimum)
+          # and that it has the .NET Framework 4.7.2 targeting pack. The VSSDK targets come from
+          # the Microsoft.VSSDK.BuildTools package when the extension-development workload is absent.
+          WindowsContainerImage: 'onebranch.azurecr.io/windows/ltsc2025/vse2026:latest'
+          ob_outputDirectory: '$(Build.SourcesDirectory)\out'  # uploaded as drop_build_vsix
+          ob_sdl_binskim_enabled: true
+          ob_sdl_binskim_break: true
+          VsixPackageVersion: $[ dependencies.main.outputs['resolveVersion.PackageVersion'] ]
+          # Same symbol publishing as `main`, for the Reactor.VsExtension.pdb the template stages
+          # under out\symbols, so MSRC can debug the shipped extension assembly.
+          ${{ if or(startsWith(variables['Build.SourceBranch'], 'refs/tags/v'), eq(variables['Build.Reason'], 'Manual')) }}:
+            ob_symbolsPublishing_enabled: true
+            ob_symbolsPublishing_indexSources: false
+        steps:
+          - template: /build/pipelines/templates/reactor-vsix-steps.yml@self
+            parameters:
+              outputDirectory: '$(Build.SourcesDirectory)\out'
+              configuration: '$(BuildConfiguration)'
+              nugetConfig: '$(NuGetConfig)'
+              version: '$(VsixPackageVersion)'
+              sign: true
+              runTests: false # GitHub's ci.yml runs the VSIX tests on every PR
 
     # ───────────────────────────────────────────────────────────────────────────────────
     # Publish stage — OneBranch "Deploy Box Products" (NonAzure) release pathway.

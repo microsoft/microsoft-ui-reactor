@@ -90,6 +90,19 @@ public class ReswResourceProviderTests : IDisposable
         Assert.Equal("", provider.GetString("en-US", "Resources", "Empty"));
     }
 
+    [Fact]
+    public void GetString_Remembers_A_Missing_File()
+    {
+        // ReactorStrings asks for Reactor.resw on every built-in string, so a missing file must
+        // not be probed on disk again; a new provider sees a file added later.
+        var provider = new ReswResourceProvider("en-US", _tempDir);
+        Assert.Null(provider.GetString("en-US", "Reactor", "Greeting"));
+
+        WriteReswFile("en-US", "Reactor", ValidResw);
+
+        Assert.Null(provider.GetString("en-US", "Reactor", "Greeting"));
+        Assert.Equal("Hello", new ReswResourceProvider("en-US", _tempDir).GetString("en-US", "Reactor", "Greeting"));
+    }
     // ════════════════════════════════════════════════════════════════
     //  Locale handling
     // ════════════════════════════════════════════════════════════════
@@ -210,6 +223,57 @@ public class ReswResourceProviderTests : IDisposable
 
         // Name-less entry is skipped; valid entry works
         Assert.Equal("OK", provider.GetString("en-US", "NoName", "Valid"));
+    }
+
+    [Fact]
+    public void GetString_Keeps_Text_Exact_Across_Scripts_Escapes_And_Whitespace()
+    {
+        // GB18030-2022 4-byte and CJK Ext B/G code points, Arabic with digits, a combining
+        // sequence, escapes, CDATA and edge whitespace must come back unchanged.
+        const string cjk = "中文 \U00020000\U0002A6D6\U00030000 𠀀";
+        const string arabic = "أنا اختبار 01 Microsoft";
+        WriteReswFile("zh-CN", "Text", $$"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <root>
+              <data name="Cjk" xml:space="preserve"><value>{{cjk}}</value></data>
+              <data name="Arabic" xml:space="preserve"><value>{{arabic}}</value></data>
+              <data name="Escaped" xml:space="preserve"><value>a &amp; b &lt;c&gt; &#x1F600; e&#x301;</value></data>
+              <data name="Cdata" xml:space="preserve"><value><![CDATA[<b>{0}</b>]]></value></data>
+              <data name="Spaces" xml:space="preserve"><value>  padded  </value></data>
+            </root>
+            """);
+        var provider = new ReswResourceProvider("zh-CN", _tempDir);
+
+        Assert.Equal(cjk, provider.GetString("zh-CN", "Text", "Cjk"));
+        Assert.Equal(arabic, provider.GetString("zh-CN", "Text", "Arabic"));
+        Assert.Equal("a & b <c> \U0001F600 e\u0301", provider.GetString("zh-CN", "Text", "Escaped"));
+        Assert.Equal("<b>{0}</b>", provider.GetString("zh-CN", "Text", "Cdata"));
+        Assert.Equal("  padded  ", provider.GetString("zh-CN", "Text", "Spaces"));
+    }
+
+    [Fact]
+    public void GetString_Reads_A_Utf16_File()
+    {
+        var dir = Path.Join(_tempDir, "ja-JP");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Join(dir, "Resources.resw"), """
+            <?xml version="1.0" encoding="utf-16"?>
+            <root><data name="Greeting"><value>こんにちは 𠮷</value></data></root>
+            """, global::System.Text.Encoding.Unicode);
+
+        Assert.Equal("こんにちは 𠮷", new ReswResourceProvider("ja-JP", _tempDir).GetString("ja-JP", "Resources", "Greeting"));
+    }
+
+    [Fact]
+    public void GetString_Refuses_A_Dtd()
+    {
+        WriteReswFile("en-US", "Dtd", """
+            <?xml version="1.0" encoding="utf-8"?>
+            <!DOCTYPE root [<!ENTITY x "expanded">]>
+            <root><data name="Greeting"><value>&x;</value></data></root>
+            """);
+
+        Assert.Null(new ReswResourceProvider("en-US", _tempDir).GetString("en-US", "Dtd", "Greeting"));
     }
 
     // ════════════════════════════════════════════════════════════════

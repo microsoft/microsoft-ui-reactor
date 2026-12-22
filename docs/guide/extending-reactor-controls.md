@@ -447,6 +447,15 @@ is the canonical example of `.HandCodedEvent` — including the
 short-circuit for `IsDisabledFocusable` and the
 `Reconciler.GetElementTag` tag refresh.
 
+A control that takes a Reactor `Command` binds it like `Button(Command)` with
+the public `CommandBindings` helpers: gate the click subscription on
+`CommandBindings.EffectiveCallback(el.OnClick, el.Command)`, have the trampoline
+call `OnClick` when present and otherwise `CommandBindings.Invoke(command)` when
+`command.IsEnabled`, and add `.BindCommand(static e => e.Command)` for the enabled
+state, tooltip, accelerator and access key. Pass `applyDescription: false` when
+the control already shows the description. Wrappers generated with
+`[GenerateReactorWrapper]` emit exactly this for `ButtonBase`-derived controls.
+
 ## Step 5 — Declare a child strategy
 
 `StarMeterElement` is a leaf, so the descriptor declares
@@ -472,12 +481,17 @@ non-notifying list becomes an observable collection at mount. Generated
 wrappers provide this automatically. Element items reconcile incrementally
 and preserve keyed control identity; see
 [Dynamic flat items](control-reconciler-protocol.md#dynamic-flat-items).
-Secondary Element slots can own their teardown through
-`.ImperativeBridged(mount, update, unmount)`; `[WrapElementSlot]` generates
-that binding automatically. Unmount the owned child while it is still
-parented, then detach it. Property teardown runs before the descriptor's
-own `OnUnmount`; an undeclared generated slot leaves the control's
-constructor default untouched.
+A secondary Element slot, or a `Content` that takes either a string or an
+element, is an `.ElementSlot(options)` entry; `[WrapElementSlot]` and
+inferred slots generate it. Reactor owns the child's lifetime: it mounts and
+reconciles it, tears it down on removal or unmount, and releases only values
+the slot wrote. Setters run after it, so a `.Set(...)` that writes the same
+property wins. An undeclared slot leaves the control's constructor default
+untouched, and a slot on a dependency property puts back the local value it
+found (such as a constructor default) when it releases. For any other
+secondary binding that owns a child, use
+`.ImperativeBridged(mount, update, unmount)` and unmount the child while it
+is still parented, then detach it.
 
 The standard strategies cover everything in the built-in catalog. The
 `Imperative<TElement, TControl>` escape hatch exists for the case
@@ -903,6 +917,14 @@ the multi-event control patterns (`TextBox`'s `Text` +
 contract — once consumers depend on it, you cannot drop or rename it
 without churn. Add fields as components need them, not preemptively.
 
+**Leave the common modifiers to the framework.** Don't add `Padding`,
+`Foreground`, `IsEnabled` or similar fields to your element record, and
+don't write them in your descriptor. Consumers chain `.Padding(...)`,
+`.Foreground(...)` and the rest on any element, and the reconciler applies,
+diffs and releases them for you. Those modifiers are declared once in
+Reactor's modifier schema, so adding a new one is a change to Reactor
+itself, not to a control.
+
 **Test the round trip with the existing fixture harness.** Add a
 fixture in `tests/Reactor.AppTests.Host/SelfTest/Fixtures/` that
 drives your control via an automation peer
@@ -922,11 +944,12 @@ six body sections above are the recipe; [the protocol page](control-reconciler-p
 specification it implements. The two pages together are the complete
 contract — bookmark both.
 
-**Keep devtools-adjacent hooks in the optional package.** Control helpers
-that only serve the `--devtools` MCP/preview surface belong in
-`Microsoft.UI.Reactor.Devtools`, not core `Microsoft.UI.Reactor`. That
-keeps retail apps from resolving or shipping devtools implementation IL
-unless they add the optional package and enable `Reactor.DevtoolsSupport`.
+**Keep devtools-adjacent hooks out of core.** Control helpers that only
+serve the `--devtools run` preview surface belong in the (deprecated)
+`Microsoft.UI.Reactor.Devtools` package, not core `Microsoft.UI.Reactor`,
+so retail apps never resolve or ship that IL. New inspector hooks go
+through the public `ReactorDiagnostics` APIs that the WinUI DevTools read,
+gated by `Reactor.DevtoolsSupport`.
 
 ## Next Steps
 

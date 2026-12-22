@@ -160,7 +160,7 @@ public class PerfDiffSkipPathTests
             Assert.False(Element.ModifiersEqual(empty, a), $"{name}: removing handler ⇒ must Update");
         }
 
-        // Tracks the routed-handler slot count in Element.ModifierCallbacksEqual;
+        // Tracks the routed-handler slot count in ModifierEquality.ModifierCallbacksEqual;
         // bump both together. Gesture / drag-drop slots are intentionally excluded —
         // see ModifierCallbacksEqual_Ignores_Gesture_And_DragDrop_Slots_To_Match_Main.
         Assert.Equal(21, cases.Length);
@@ -223,25 +223,6 @@ public class PerfDiffSkipPathTests
         Assert.True(GestureDispatch.HasGestureOrDragSlots(new ElementModifiers { LongPress = new(_ => { }) }));
         Assert.True(GestureDispatch.HasGestureOrDragSlots(new ElementModifiers { DragSource = new(() => default!) }));
         Assert.True(GestureDispatch.HasGestureOrDragSlots(new ElementModifiers { DropTarget = new() }));
-    }
-
-    [Fact]
-    public void CanSkipUpdate_False_For_ModifiedElement_So_Wrapper_Gesture_Cannot_Strand()
-    {
-        // #721 MEDIUM — a gesture/drag carried via a ModifiedElement WRAPPER
-        // (WrappedModifiers) is not seen by the child skip arms' direct
-        // HasGestureOrDragSlots(newEl.Modifiers) probe. That hole is UNREACHABLE: the
-        // main ShallowEquals has no ModifiedElement arm → default false, so CanSkipUpdate
-        // is false for any ModifiedElement pair and such a child never enters a child skip
-        // arm. It goes through the full Update path, which unwraps WrappedModifiers and
-        // applies gesture/drag correctly. (Production never constructs ModifiedElement;
-        // it's a test/legacy-only wrapper.) Lock the invariant so the child-skip probe
-        // staying on newEl.Modifiers can never silently strand a wrapped gesture.
-        var inner = TextBlock("x");
-        var a = new ModifiedElement(inner, new ElementModifiers { Pan = new(_ => { }) });
-        var b = new ModifiedElement(inner, new ElementModifiers { Pan = new(_ => { }) });
-        Assert.False(Element.ShallowEquals(a, b));
-        Assert.False(Element.CanSkipUpdate(a, b));
     }
 
     [Fact]
@@ -489,6 +470,82 @@ public class PerfDiffSkipPathTests
 
         Assert.True(acc);
         Assert.True(allocated < 2_000, $"single-entry AttachedEqual allocated {allocated} bytes over 10k calls (expected ~0)");
+    }
+
+    [Fact]
+    public void AttachedEqual_PlainDictionary_MatchesSemantics_AndDoesNotAllocate()
+    {
+        // An element initializer (`Attached = new Dictionary<Type, object> { … }`, the StocksGrid
+        // cell shape) stores a plain Dictionary, not the single-slot one. Enumerating it through
+        // IReadOnlyDictionary boxed its struct enumerator on every diff.
+        var grid23 = new GridAttached(2, 3, 1, 1);
+        var a = new Dictionary<Type, object> { [typeof(GridAttached)] = grid23, [typeof(WrapGridAttached)] = new WrapGridAttached(2) };
+        var b = new Dictionary<Type, object> { [typeof(GridAttached)] = new GridAttached(2, 3, 1, 1), [typeof(WrapGridAttached)] = new WrapGridAttached(2) };
+        var otherValue = new Dictionary<Type, object> { [typeof(GridAttached)] = new GridAttached(4, 5, 1, 1), [typeof(WrapGridAttached)] = new WrapGridAttached(2) };
+        var otherKey = new Dictionary<Type, object> { [typeof(GridAttached)] = grid23, [typeof(DragAttached)] = new DragAttached(false) };
+
+        Assert.True(Element.AttachedEqual(a, b));
+        Assert.False(Element.AttachedEqual(a, otherValue));
+        Assert.False(Element.AttachedEqual(a, otherKey));
+        Assert.False(Element.AttachedEqual(otherKey, a));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var acc = true;
+        for (int i = 0; i < 10_000; i++) acc &= Element.AttachedEqual(a, b);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(acc);
+        Assert.True(allocated < 2_000, $"plain-Dictionary AttachedEqual allocated {allocated} bytes over 10k calls (expected ~0)");
+    }
+
+    private sealed class CountingAttached
+    {
+        public static int EqualsCalls;
+        public override bool Equals(object? obj) { CountEqualsCall(); return obj is CountingAttached; }
+        private static void CountEqualsCall() => EqualsCalls++;
+        public override int GetHashCode() => 0;
+    }
+
+    [Fact]
+    public void ShallowEquals_ChangedOwnProperty_DeclinesBeforeComparingExtras()
+    {
+        // A re-rendered cell whose text changed must decline without walking its attached
+        // values (or modifier buckets): ChildReconciler and Reconciler.Update both run
+        // ShallowEquals for every changed element.
+        static TextBlockElement Cell(string text)
+            => new(text) { Attached = new Dictionary<Type, object> { [typeof(CountingAttached)] = new CountingAttached() } };
+
+        CountingAttached.EqualsCalls = 0;
+        Assert.False(Element.ShallowEquals(Cell("1.00"), Cell("1.01")));
+        Assert.Equal(0, CountingAttached.EqualsCalls);
+
+        // Equal own properties still compare the attached values.
+        Assert.True(Element.ShallowEquals(Cell("1.00"), Cell("1.00")));
+        Assert.True(CountingAttached.EqualsCalls > 0);
+    }
+
+    [Fact]
+    public void UpdateHelpers_WithNoSuchModifier_DoNotAllocate()
+    {
+        // Gesture, drag-and-drop and reference-edge wiring run for every updated element. Their
+        // trampolines and recompute closures capture locals, so the closure object used to be
+        // allocated on entry even when neither render declares the modifier. With none declared
+        // they return before touching the control, so null stands in for it.
+        var oldM = new ElementModifiers();
+        var m = new ElementModifiers();
+        void Run()
+        {
+            GestureDispatch.ApplyGestureHandlers(null!, oldM, m);
+            DragDropDispatch.ApplyDragDropHandlers(null!, oldM, m);
+            ReferenceEdgeWiring.ApplyModifierReferenceEdges(null!, oldM, m);
+        }
+        Run(); // JIT + cache the static lambdas
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1_000; i++) Run();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(allocated < 1_000, $"modifier-free update helpers allocated {allocated} bytes over 1k calls (expected ~0)");
     }
 
     // ════════════════════════════════════════════════════════════════

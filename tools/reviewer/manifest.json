@@ -55,7 +55,8 @@
         "src/Reactor/Core/RenderContext.cs",
         "src/Reactor/Core/Element.cs",
         "src/Reactor/Core/Component.cs",
-        "src/Reactor/Core/ElementPool.cs"
+        "src/Reactor/Core/ElementPool.cs",
+        "src/Reactor/Core/ElementPool.Generated.cs"
       ],
       "description": "Core reconciler and render loop \u2014 shared mutable state, tree diffing, pooling"
     },
@@ -69,7 +70,7 @@
         "src/Reactor/Core/ChildCollection.cs",
         "src/Reactor/Core/ElementFactory.cs",
         "src/Reactor/Core/ObservableTreeTracker.cs",
-        "src/Reactor/Core/PersistedStateCache.cs"
+        "src/Reactor/Core/ApplicationPersistedScope.cs"
       ],
       "description": "Core context, state management, and observable tracking \u2014 thread-safety boundaries"
     },
@@ -131,6 +132,7 @@
       "agent": "lifecycle",
       "files": [
         "src/Reactor/Core/Reconciler.cs",
+        "src/Reactor/Core/Reconciler.ScopedRender.cs",
         "src/Reactor/Core/Reconciler.Mount.cs",
         "src/Reactor/Core/Reconciler.Update.cs",
         "src/Reactor/Core/ChildReconciler.cs",
@@ -149,9 +151,10 @@
         "src/Reactor/Core/ContextExtensions.cs",
         "src/Reactor/Core/ChildCollection.cs",
         "src/Reactor/Core/ElementPool.cs",
+        "src/Reactor/Core/ElementPool.Generated.cs",
         "src/Reactor/Core/ElementFactory.cs",
         "src/Reactor/Core/ObservableTreeTracker.cs",
-        "src/Reactor/Core/PersistedStateCache.cs"
+        "src/Reactor/Core/ApplicationPersistedScope.cs"
       ],
       "description": "Context lifecycle, element pooling, observable dispose patterns"
     },
@@ -268,7 +271,7 @@
       "id": "lifecycle-batch-11",
       "agent": "lifecycle",
       "files": [
-        "src/Reactor/Core/Localization/LocaleContext.cs",
+        "src/Reactor/Core/Localization/IntlContexts.cs",
         "src/Reactor/Core/Localization/LocaleProviderElement.cs",
         "src/Reactor/Core/Localization/IntlAccessor.cs",
         "src/Reactor/Core/Localization/MessageCache.cs",
@@ -448,7 +451,6 @@
         "tests/Reactor.Tests/ObservableHookTests.cs",
         "tests/Reactor.Tests/ObservableTreeHookTests.cs",
         "tests/Reactor.Tests/MemoizationSelfHostTests.cs",
-        "tests/Reactor.Tests/MemoizationPropagationTests.cs",
         "tests/Reactor.Tests/PersistedStateTests.cs",
         "tests/Reactor.Tests/ThreadSafeHookTests.cs"
       ],
@@ -912,7 +914,8 @@
         "src/Reactor/Core/RenderContext.cs",
         "src/Reactor/Core/Element.cs",
         "src/Reactor/Core/Component.cs",
-        "src/Reactor/Core/ElementPool.cs"
+        "src/Reactor/Core/ElementPool.cs",
+        "src/Reactor/Core/ElementPool.Generated.cs"
       ],
       "description": "Core reconciler and element infrastructure"
     },
@@ -926,7 +929,7 @@
         "src/Reactor/Core/ChildCollection.cs",
         "src/Reactor/Core/ElementFactory.cs",
         "src/Reactor/Core/ObservableTreeTracker.cs",
-        "src/Reactor/Core/PersistedStateCache.cs",
+        "src/Reactor/Core/ApplicationPersistedScope.cs",
         "src/Reactor/Core/Theme.cs"
       ],
       "description": "Core context, state, and observable infrastructure"
@@ -960,7 +963,7 @@
       "id": "general-batch-5",
       "agent": "general",
       "files": [
-        "src/Reactor/Core/Localization/LocaleContext.cs",
+        "src/Reactor/Core/Localization/IntlContexts.cs",
         "src/Reactor/Core/Localization/LocaleProviderElement.cs",
         "src/Reactor/Core/Localization/IntlAccessor.cs",
         "src/Reactor/Core/Localization/MessageCache.cs",
@@ -1347,9 +1350,12 @@
       "agent": "general",
       "files": [
         "src/Reactor/Core/Reconciler.Modifiers.cs",
+        "src/Reactor/Core/Reconciler.Modifiers.Generated.cs",
         "src/Reactor/Core/ModifierEvents.cs",
         "src/Reactor/Core/ThemeBindingApplier.cs",
+        "src/Reactor/Core/ThemeBindingApplier.Generated.cs",
         "src/Reactor/Core/AccessibilityApplier.cs",
+        "src/Reactor/Core/AccessibilityApplier.Generated.cs",
         "src/Reactor/Core/ReferenceEdgeWiring.cs",
         "src/Reactor/Core/Reconciler.Flyouts.cs",
         "src/Reactor/Core/Reconciler.Registration.cs",
@@ -1376,6 +1382,7 @@
       "files": [
         "src/Reactor/Core/Reconciler.ReactorState.cs",
         "src/Reactor/Core/Reconciler.Pooling.cs",
+        "src/Reactor/Core/Reconciler.Pooling.Generated.cs",
         "src/Reactor/Core/Reconciler.Unmount.cs",
         "src/Reactor/Core/Reconciler.ErrorBoundary.cs",
         "src/Reactor/Core/Reconciler.Context.cs",

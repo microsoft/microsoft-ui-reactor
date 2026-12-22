@@ -120,18 +120,20 @@ public sealed class IntlAccessor
         }
 
         string formatted;
+        bool argsMasked = false;
         try
         {
             if (args is null)
                 formatted = _messageCache.Format(Locale, pattern);
             else
             {
-                // SECURITY (TASK-053): escape `<`, `>`, `&` in arg values
-                // BEFORE formatting so a translator-controlled arg can't
-                // mint a `<link>` tag that ParseRichText would dispatch to a
+                // SECURITY (TASK-053): mask `<` and `>` in arg values BEFORE
+                // formatting so a translator-controlled arg can't mint a
+                // `<link>` tag that ParseRichText would dispatch to a
                 // developer-supplied factory.
                 var escaped = EscapeForRichTags(args);
                 formatted = _messageCache.Format(Locale, pattern, escaped);
+                argsMasked = true;
             }
         }
         catch (Exception ex)
@@ -145,9 +147,9 @@ public sealed class IntlAccessor
             formatted = PseudoLocalizer.Transform(formatted);
 
         if (tags is null || tags.Count == 0)
-            return TextBlock(formatted);
+            return TextBlock(argsMasked ? UnescapeRichText(formatted) : formatted);
 
-        return ParseRichText(formatted, tags);
+        return ParseRichText(formatted, tags, argsMasked);
     }
 
     /// <summary>
@@ -293,21 +295,23 @@ public sealed class IntlAccessor
     // Matches <tagName>content</tagName> — non-greedy, no nesting.
     private static readonly Regex TagPattern = new(@"<(\w+)>(.*?)</\1>", RegexOptions.Compiled | RegexOptions.Singleline);
 
-    private static Element ParseRichText(string formatted, Dictionary<string, Func<string, Element>> tags)
+    private static Element ParseRichText(string formatted, Dictionary<string, Func<string, Element>> tags, bool restoreArgs)
     {
         var elements = new List<Element>();
         int lastIndex = 0;
+        string Text(string segment) => restoreArgs ? UnescapeRichText(segment) : segment;
 
         foreach (Match match in TagPattern.Matches(formatted))
         {
             // Add plain text before this tag
             if (match.Index > lastIndex)
             {
-                elements.Add(TextBlock(formatted[lastIndex..match.Index]));
+                elements.Add(TextBlock(Text(formatted[lastIndex..match.Index])));
             }
 
             var tagName = match.Groups[1].Value;
-            var tagContent = match.Groups[2].Value;
+            // Masked args are restored only now, after the tags are split, so an arg cannot form a tag.
+            var tagContent = Text(match.Groups[2].Value);
 
             if (tags.TryGetValue(tagName, out var factory))
             {
@@ -325,7 +329,7 @@ public sealed class IntlAccessor
         // Add trailing plain text
         if (lastIndex < formatted.Length)
         {
-            elements.Add(TextBlock(formatted[lastIndex..]));
+            elements.Add(TextBlock(Text(formatted[lastIndex..])));
         }
 
         // Single element: return it directly. Multiple: wrap in GroupElement.
@@ -358,6 +362,37 @@ public sealed class IntlAccessor
         return null;
     }
 
+    /// <summary>
+    /// Raw lookup for <see cref="ReactorStrings"/>: the current locale, then the default locale.
+    /// Unlike <see cref="ResolvePattern"/> it raises no missing-key event, because most apps
+    /// override few or none of Reactor's built-in strings. A provider that throws (one that
+    /// rejects a namespace it doesn't know, say) is logged once and not asked again, so it can
+    /// neither take down the render nor log on every built-in string.
+    /// </summary>
+    internal string? TryGetBuiltInString(string ns, string key)
+    {
+        if (_builtInLookupFailed) return null;
+        try
+        {
+            var value = _resourceProvider.GetString(Locale, ns, key);
+            if (string.IsNullOrEmpty(value) && !string.Equals(Locale, _defaultLocale, StringComparison.OrdinalIgnoreCase))
+                value = _resourceProvider.GetString(_defaultLocale, ns, key);
+            return value;
+        }
+        catch (Exception ex)
+        {
+            _builtInLookupFailed = true;
+            DiagnosticLog.SwallowedError(LogCategory.Intl, $"ReactorStrings[{ns}.{key}]", ex);
+            return null;
+        }
+    }
+
+    private volatile bool _builtInLookupFailed;
+
+    /// <summary>Pseudo-localizes <paramref name="text"/> when this accessor does.</summary>
+    internal string ApplyPseudoLocalization(string text)
+        => _pseudoLocalize ? PseudoLocalizer.Transform(text) : text;
+
     // Null-valued tuples are skipped so the formatter sees a "missing"
     // placeholder rather than receiving a null arg — preserves the behavior
     // of the prior reflection path, which dropped null-valued properties.
@@ -379,7 +414,7 @@ public sealed class IntlAccessor
     /// formatted output. TASK-052: hostile patterns + arg values would
     /// otherwise reorder rendered UI to spoof file extensions / homoglyphs.
     /// </summary>
-    private static string SanitizeBidi(string text)
+    internal static string SanitizeBidi(string text)
     {
         if (string.IsNullOrEmpty(text)) return text;
         bool needsScrub = false;
@@ -399,9 +434,9 @@ public sealed class IntlAccessor
     }
 
     /// <summary>
-    /// HTML-escapes string-valued args before they are substituted into a
-    /// pattern that the <c>RichMessage</c> overloads will tag-parse. TASK-053.
-    /// Non-string values pass through untouched.
+    /// Replaces <c>&lt;</c> and <c>&gt;</c> in string-valued args with Unicode noncharacters before
+    /// they are substituted into a pattern that the <c>RichMessage</c> overloads will tag-parse, so
+    /// an arg can't form a tag. TASK-053. Non-string values pass through untouched.
     /// </summary>
     private static IDictionary<string, object> EscapeForRichTags(IDictionary<string, object> args)
     {
@@ -409,11 +444,22 @@ public sealed class IntlAccessor
         foreach (var (k, v) in args)
         {
             escaped[k] = v is string s
-                ? s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
+                ? s.Replace('<', RichTagOpenMarker).Replace('>', RichTagCloseMarker)
                 : v;
         }
         return escaped;
     }
+
+    // Noncharacters (U+FDD0, U+FDD1) are never interchanged text, so no pattern or locale
+    // transform produces them; the pseudo-localizer leaves them alone too. They are restored only
+    // when args were masked, so the one residual effect is that a noncharacter already in the
+    // pattern or an arg then shows as an angle bracket, after tag splitting, never as a tag.
+    private const char RichTagOpenMarker = '\uFDD0';
+    private const char RichTagCloseMarker = '\uFDD1';
+
+    /// <summary>Reverses <see cref="EscapeForRichTags"/> once the tags have been split.</summary>
+    private static string UnescapeRichText(string text) =>
+        text.Replace(RichTagOpenMarker, '<').Replace(RichTagCloseMarker, '>');
 
     /// <summary>
     /// Gets the locale-appropriate "and" conjunction word.

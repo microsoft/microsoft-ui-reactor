@@ -53,17 +53,30 @@ function Get-Func([string]$name) {
 
 $global:LogLines = [System.Collections.Generic.List[string]]::new()
 function Write-Log { param($Message, $Color) $global:LogLines.Add([string]$Message) }
-# Stub `dotnet`: record the .csproj content the build actually saw, honor a forced exit code.
-function dotnet { $global:SAW = Get-Content $args[1] -Raw; $global:LASTEXITCODE = $global:ForceExit }
+# Stub `dotnet`: record the .csproj content the build actually saw + the full argv, honor a forced exit code.
+function dotnet { $global:SAW = Get-Content $args[1] -Raw; $global:SAWDOTNET = @($args); $global:LASTEXITCODE = $global:ForceExit }
 
+. (Join-Path $PSScriptRoot 'RustHarness.ps1')
+Invoke-Expression (Get-Func 'Test-AotHarness')
+Invoke-Expression (Get-Func 'Get-HarnessRid')
+Invoke-Expression (Get-Func 'Get-HarnessPublishDir')
+Invoke-Expression (Get-Func 'Get-HarnessMissingHint')
+Invoke-Expression (Get-Func 'Get-HarnessLabel')
+Invoke-Expression (Get-Func 'Resolve-HarnessExe')
+Invoke-Expression (Get-Func 'Get-HarnessWinAppSdkArgs')
 Invoke-Expression (Get-Func 'Build-Harness')
+Invoke-Expression (Get-Func 'Get-StagedFileMismatch')
+Invoke-Expression (Get-Func 'Get-StagedRustRuntimeVersion')
 Invoke-Expression (Get-Func 'Stage-RustRuntime')
+Invoke-Expression (Get-Func 'Get-RustSetupVersions')
+Invoke-Expression (Get-Func 'Get-CentralWinAppSdkVersions')
 
 # ===========================================================================
 #  Build-Harness — compare-mode .csproj overlay / restore
 # ===========================================================================
 # Script-scope inputs Build-Harness reads.
-$Platform = 'x64'; $SelfContained = $true
+$Platform = 'x64'; $SelfContained = $true; $Aot = $false
+$WindowsAppSDKVersion = ''; $WinUIVersion = ''
 $OutDir = Join-Path ([IO.Path]::GetTempPath()) 'perfci-bh-out'
 $null = New-Item -ItemType Directory -Force $OutDir | Out-Null
 
@@ -142,6 +155,236 @@ Assert-True ((Get-Content $prCsproj -Raw) -eq 'PRORIG')  '[6] overlay-throws: PR
 Assert-True (-not (Test-Path "$prCsproj.perfci-orig"))   '[6] overlay-throws: no backup leftover'
 
 # ===========================================================================
+#  -Aot — NativeAOT publish instead of build (opt-in; default path unchanged)
+# ===========================================================================
+function Get-ArgAfter([string]$flag) {
+    $i = [Array]::IndexOf($global:SAWDOTNET, $flag)
+    if ($i -ge 0 -and $i + 1 -lt $global:SAWDOTNET.Count) { return $global:SAWDOTNET[$i + 1] }
+    return $null
+}
+$global:ForceExit = 0
+$aotMeta = @{ AppName = 'RO'; ProjectRel = $meta.ProjectRel; AotDir = 'ro' }
+$markerAssign = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+    $n.Left.Extent.Text -eq '$script:AotSourceMarker' }, $true) | Select-Object -First 1
+Assert-True ($null -ne $markerAssign) '[aot] script defines $script:AotSourceMarker'
+Invoke-Expression $markerAssign.Extent.Text
+
+# $BuildMode derivation: evaluate the script's own assignment for both -Aot values.
+$bmAssign = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+    $n.Left.Extent.Text -eq '$BuildMode' }, $true) | Select-Object -First 1
+$Aot = $false; Invoke-Expression $bmAssign.Extent.Text
+Assert-True ($BuildMode -eq 'JIT')                                         '[aot] BuildMode is JIT without -Aot'
+$Aot = $true; Invoke-Expression $bmAssign.Extent.Text
+Assert-True ($BuildMode -eq 'NativeAOT')                                   '[aot] BuildMode is NativeAOT with -Aot'
+$Aot = $false
+$BaselineRoot = ''
+
+# default (-Aot off): the existing `dotnet build` command, even for an AOT-capable harness.
+New-Tree $prTree 'PRORIG'
+Build-Harness -TreeRoot $prTree -AppMeta $aotMeta
+Assert-True ($global:SAWDOTNET[0] -eq 'build')                             '[aot] off: dotnet build (JIT path unchanged)'
+Assert-True ($global:SAWDOTNET -contains '-p:PerfCiSelfContained=true')     '[aot] off: still self-contained by default'
+Assert-True (-not ($global:SAWDOTNET -contains '-o'))                       '[aot] off: no publish output dir'
+Assert-True ((Get-HarnessLabel -Key 'ReactorOptimized' -AppMeta $aotMeta) -eq 'ReactorOptimized') '[aot] off: label unchanged'
+
+$Aot = $true
+try {
+    # -Aot, local mode: publish with -r <rid> self-contained into the short head dir.
+    Build-Harness -TreeRoot $prTree -AppMeta $aotMeta
+    $headDir = [IO.Path]::Combine($OutDir, 'aot', 'x64', 'head', 'ro')
+    Assert-True ($global:SAWDOTNET[0] -eq 'publish')                         '[aot] on: dotnet publish'
+    Assert-True ($global:SAWDOTNET[1] -eq $prCsproj)                         '[aot] on: publishes the harness csproj'
+    Assert-True ((Get-ArgAfter '-c') -eq 'Release')                          '[aot] on: Release'
+    Assert-True ((Get-ArgAfter '-r') -eq 'win-x64')                          '[aot] on: -r win-x64 for x64'
+    Assert-True ($global:SAWDOTNET -contains '-p:Platform=x64')              '[aot] on: -p:Platform passed'
+    Assert-True ($global:SAWDOTNET -contains '-p:PerfCiSelfContained=true')  '[aot] on: self-contained WinAppSDK'
+    Assert-True ((Get-ArgAfter '-o') -eq $headDir)                           '[aot] on: -o <OutDir>/aot/<plat>/head/<AotDir>'
+    $markerFile = Join-Path $headDir $script:AotSourceMarker
+    Assert-True ((Test-Path $markerFile) -and ((Get-Content $markerFile -Raw) -eq $prTree)) '[aot] on: successful publish records its source tree'
+    Assert-True (@($global:SAWDOTNET | Where-Object { $_ -match 'PublishAot' }).Count -eq 0) '[aot] on: never passes PublishAot globally (NETSDK1207)'
+    Assert-True ((Get-HarnessLabel -Key 'ReactorOptimized' -AppMeta $aotMeta) -eq 'ReactorOptimized (NativeAOT)') '[aot] on: label says NativeAOT'
+
+    # ARM64 -> win-arm64 RID.
+    $Platform = 'ARM64'
+    Build-Harness -TreeRoot $prTree -AppMeta $aotMeta
+    Assert-True ((Get-ArgAfter '-r') -eq 'win-arm64')                        '[aot] on: -r win-arm64 for ARM64'
+    Assert-True ((Get-ArgAfter '-o') -eq [IO.Path]::Combine($OutDir, 'aot', 'ARM64', 'head', 'ro')) '[aot] on: ARM64 publishes to its own platform dir'
+
+    # A failed publish must not leave a marker that makes a stale exe look current.
+    $global:ForceExit = 1
+    try { Build-Harness -TreeRoot $prTree -AppMeta $aotMeta } catch { }
+    $global:ForceExit = 0
+    Assert-True (-not (Test-Path ([IO.Path]::Combine($OutDir, 'aot', 'ARM64', 'head', 'ro', $script:AotSourceMarker)))) '[aot] on: failed publish leaves no source marker'
+    $Platform = 'x64'
+
+    # A harness without AotDir (micro / row-memo) keeps `dotnet build` under -Aot.
+    Build-Harness -TreeRoot $prTree -AppMeta $meta
+    Assert-True ($global:SAWDOTNET[0] -eq 'build')                           '[aot] on: non-AOT harness still dotnet build'
+    Assert-True ((Get-HarnessLabel -Key 'RowMemo' -AppMeta $meta) -eq 'RowMemo') '[aot] on: non-AOT harness label unchanged'
+
+    # Compare mode: both sides publish, into distinct main/head dirs, and the trusted
+    # csproj overlay still wraps the PR-side publish.
+    New-Tree $baseTree 'TRUSTED'; New-Tree $prTree 'PRORIG'
+    $BaselineRoot = $baseTree
+    Build-Harness -TreeRoot $baseTree -AppMeta $aotMeta
+    $mainOut = Get-ArgAfter '-o'
+    Assert-True ($global:SAWDOTNET[0] -eq 'publish')                         '[aot] compare: baseline side published'
+    Assert-True ($mainOut -eq [IO.Path]::Combine($OutDir, 'aot', 'x64', 'main', 'ro')) '[aot] compare: baseline -> aot/<plat>/main/<AotDir>'
+    Build-Harness -TreeRoot $prTree -AppMeta $aotMeta
+    Assert-True ($global:SAWDOTNET[0] -eq 'publish')                         '[aot] compare: PR side published'
+    Assert-True ((Get-ArgAfter '-o') -eq $headDir)                           '[aot] compare: PR -> aot/head/<AotDir> (no collision with main)'
+    Assert-True ($global:SAW -eq 'TRUSTED')                                  '[aot] compare: PR publish saw the trusted csproj overlay'
+    Assert-True ((Get-Content $prCsproj -Raw) -eq 'PRORIG')                  '[aot] compare: PR csproj restored after publish'
+
+    # Resolve-HarnessExe: only the published exe counts — a JIT bin\ build must never be
+    # picked up under the NativeAOT label.
+    $BaselineRoot = ''
+    if (Test-Path $headDir) { Remove-Item $headDir -Recurse -Force }
+    $jitBin = Join-Path (Split-Path $prCsproj) ([IO.Path]::Combine('bin', 'x64', 'Release', 'net', 'win-x64'))
+    $null = New-Item -ItemType Directory -Force $jitBin | Out-Null
+    Set-Content -LiteralPath (Join-Path $jitBin 'RO.exe') -Value 'x' -NoNewline
+    Assert-True ($null -eq (Resolve-HarnessExe -TreeRoot $prTree -AppMeta $aotMeta)) '[aot] resolve: JIT bin exe ignored when not published'
+    $null = New-Item -ItemType Directory -Force $headDir | Out-Null
+    Set-Content -LiteralPath (Join-Path $headDir 'RO.exe') -Value 'x' -NoNewline
+    Assert-True ($null -eq (Resolve-HarnessExe -TreeRoot $prTree -AppMeta $aotMeta)) '[aot] resolve: exe without a source marker ignored'
+    Set-Content -LiteralPath (Join-Path $headDir $script:AotSourceMarker) -Value $baseTree -NoNewline
+    Assert-True ($null -eq (Resolve-HarnessExe -TreeRoot $prTree -AppMeta $aotMeta)) '[aot] resolve: exe published from another tree ignored'
+    Set-Content -LiteralPath (Join-Path $headDir $script:AotSourceMarker) -Value $prTree -NoNewline
+    Assert-True ((Resolve-HarnessExe -TreeRoot $prTree -AppMeta $aotMeta) -eq (Join-Path $headDir 'RO.exe')) '[aot] resolve: published exe returned'
+    $Platform = 'ARM64'
+    Assert-True ($null -eq (Resolve-HarnessExe -TreeRoot $prTree -AppMeta $aotMeta)) '[aot] resolve: x64 publish not reused for ARM64'
+    Assert-True ((Get-HarnessMissingHint -TreeRoot $prTree -AppMeta $aotMeta) -match [regex]::Escape([IO.Path]::Combine($OutDir, 'aot', 'ARM64', 'head', 'ro', 'RO.exe'))) '[aot] missing hint names the publish path'
+    $Platform = 'x64'
+
+    # JIT resolve after an -Aot publish: the NativeAOT intermediate (bin\...\native\) and
+    # the publish\ copy are never JIT outputs, even when newer than the JIT apphost.
+    $Aot = $false
+    $nativeDir = Join-Path $jitBin 'native'; $publishDir = Join-Path $jitBin 'publish'
+    $null = New-Item -ItemType Directory -Force $nativeDir, $publishDir | Out-Null
+    (Get-Item (Join-Path $jitBin 'RO.exe')).LastWriteTime = (Get-Date).AddHours(-1)
+    Set-Content -LiteralPath (Join-Path $nativeDir 'RO.exe') -Value 'x' -NoNewline
+    Set-Content -LiteralPath (Join-Path $publishDir 'RO.exe') -Value 'x' -NoNewline
+    Assert-True ((Resolve-HarnessExe -TreeRoot $prTree -AppMeta $aotMeta) -eq (Join-Path $jitBin 'RO.exe')) '[jit] resolve: JIT apphost preferred over newer native/publish exes'
+    Assert-True ((Get-HarnessMissingHint -TreeRoot $prTree -AppMeta $aotMeta) -eq "under $prTree") '[jit] missing hint names the tree'
+    Remove-Item (Join-Path $jitBin 'RO.exe') -Force
+    Assert-True ($null -eq (Resolve-HarnessExe -TreeRoot $prTree -AppMeta $aotMeta)) '[jit] resolve: native-only bin yields no JIT exe'
+
+    # The exclusion only applies below bin\: a checkout under a folder named native/publish
+    # must still resolve its JIT apphost.
+    $nativeTree = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'perfci-native', 'native', 'publish', 'tree')
+    $nativeBin = Join-Path (Split-Path (Join-Path $nativeTree $meta.ProjectRel)) ([IO.Path]::Combine('bin', 'x64', 'Release', 'net', 'win-x64'))
+    $null = New-Item -ItemType Directory -Force $nativeBin | Out-Null
+    Set-Content -LiteralPath (Join-Path $nativeBin 'RO.exe') -Value 'x' -NoNewline
+    Assert-True ((Resolve-HarnessExe -TreeRoot $nativeTree -AppMeta $aotMeta) -eq (Join-Path $nativeBin 'RO.exe')) '[jit] resolve: checkout under a native/publish folder still resolves'
+    Remove-Item ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'perfci-native')) -Recurse -Force
+}
+finally {
+    $Aot = $false; $Platform = 'x64'; $BaselineRoot = ''
+    Remove-Item function:Get-ArgAfter -ErrorAction SilentlyContinue
+}
+
+# Static contract: -Aot is an opt-in switch, every StressPerf macro harness is marked
+# AOT-publishable, their csprojs carry PublishAot themselves (the -Aot path relies on it),
+# and the label + buildMode reach result.json / comment.md.
+$ap = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Aot' } | Select-Object -First 1
+Assert-True ($null -ne $ap -and $ap.StaticType -eq [System.Management.Automation.SwitchParameter] -and -not $ap.DefaultValue) '[aot] -Aot is a switch, off by default'
+foreach ($k in 'ReactorOptimized', 'Direct', 'KeyedList', 'Flex', 'DataGrid') {
+    Assert-True ($src -match "(?m)^\s*$k\s*=\s*@\{[^\r\n]*AotDir\s*=\s*'\w+'") "[aot] registry marks $k AOT-publishable"
+    $csproj = [IO.Path]::Combine($PSScriptRoot, '..', "StressPerf.$k", "StressPerf.$k.csproj")
+    Assert-True ((Test-Path $csproj) -and ((Get-Content $csproj -Raw) -match '<PublishAot>true</PublishAot>')) "[aot] StressPerf.$k.csproj sets <PublishAot>true</PublishAot>"
+}
+Assert-True ($src -notmatch "(?m)^\s*MicroControlModel\s*=\s*@\{[^\r\n]*AotDir") '[aot] micro-suite stays a JIT build'
+Assert-True ($src -match '\$aggs\[\$key\] = Measure-PerfRuns')                 '[aot] local result.json keeps stable app keys'
+Assert-True ($src -match '\$row\[\$labels\[\$key\]\]')                        '[aot] local console columns use the NativeAOT label'
+Assert-True ($src -cmatch 'BuildMode = \$BuildMode')                       '[aot] compare context carries BuildMode to comment.md'
+Assert-True (([regex]::Matches($src, 'buildMode = \$BuildMode')).Count -ge 2) '[aot] result.json records buildMode in both modes'
+
+# ===========================================================================
+#  Windows App SDK override (-WindowsAppSDKVersion / -WinUIVersion)
+# ===========================================================================
+# Both set -> both -p overrides on every build and publish, both sides; empty -> none, so
+# the tree's Directory.Build.props default applies.
+$global:ForceExit = 0
+New-Tree $prTree 'PRORIG'; New-Tree $baseTree 'TRUSTED'
+$wasdkArgs = { @($global:SAWDOTNET | Where-Object { $_ -match '^-p:WindowsAppSDK(WinUI)?Version=' }) }
+$BaselineRoot = ''
+Build-Harness -TreeRoot $prTree -AppMeta $meta
+Assert-True (@(& $wasdkArgs).Count -eq 0) '[wasdk] no override -> no -p:WindowsAppSDK* (repo default)'
+$WindowsAppSDKVersion = '2.6.4'; $WinUIVersion = '2.6.5'
+try {
+    $BaselineRoot = $baseTree
+    foreach ($side in $baseTree, $prTree) {
+        foreach ($aotOn in $false, $true) {
+            $Aot = $aotOn
+            Build-Harness -TreeRoot $side -AppMeta $aotMeta
+            $tag = "$(if ($side -eq $baseTree) { 'main' } else { 'PR' }) $(if ($aotOn) { 'publish' } else { 'build' })"
+            Assert-True ($global:SAWDOTNET[0] -eq $(if ($aotOn) { 'publish' } else { 'build' })) "[wasdk] $tag ran"
+            Assert-True ($global:SAWDOTNET -contains '-p:WindowsAppSDKVersion=2.6.4') "[wasdk] $tag passes -p:WindowsAppSDKVersion"
+            Assert-True ($global:SAWDOTNET -contains '-p:WindowsAppSDKWinUIVersion=2.6.5') "[wasdk] $tag passes -p:WindowsAppSDKWinUIVersion"
+            Assert-True (@(& $wasdkArgs).Count -eq 2) "[wasdk] $tag passes each override once"
+        }
+    }
+    $Aot = $false
+    Build-Harness -TreeRoot $prTree -AppMeta $meta
+    Assert-True (@(& $wasdkArgs).Count -eq 2) '[wasdk] a non-AOT bench (micro / row-memo) gets the overrides too'
+    $buildLog = Join-Path $OutDir ("build-RO-{0}.log" -f [IO.Path]::GetFileName($prTree))
+    Assert-True ((Get-Content -LiteralPath $buildLog -Raw) -match '-p:WindowsAppSDKVersion=2\.6\.4') '[wasdk] the build log records the command line with the override'
+    $WinUIVersion = ''
+    Build-Harness -TreeRoot $prTree -AppMeta $meta
+    Assert-True ((@(& $wasdkArgs) -join ' ') -eq '-p:WindowsAppSDKVersion=2.6.4') '[wasdk] only the set version is overridden'
+} finally {
+    $WindowsAppSDKVersion = ''; $WinUIVersion = ''; $Aot = $false; $BaselineRoot = ''
+}
+foreach ($pn in 'WindowsAppSDKVersion', 'WinUIVersion') {
+    $pp = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq $pn } | Select-Object -First 1
+    Assert-True ($null -ne $pp -and $pp.DefaultValue.Extent.Text -eq "''") "[wasdk] -$pn is declared, empty by default"
+}
+# Never write the product floor: the override is a build property only.
+Assert-True ($src -notmatch 'Set-Content[^\r\n]*Directory\.Build\.props') '[wasdk] Directory.Build.props is never edited'
+Assert-True ($src -match '\(\$RustRepo, ''crates'', ''libs'', ''reactor-setup'', ''src'', ''lib\.rs''\)[\s\S]{0,300}Resolve-RustWindowsAppSdkVersions -LibText') '[wasdk] a -RustRepo checkout supplies the version locally'
+
+# The /perf shards pass the plan job's resolved versions to every Run-PerfBenchmark.ps1 call.
+$wfText = Get-Content -LiteralPath ([IO.Path]::Combine($PSScriptRoot, '..', '..', '..', '.github', 'workflows', 'perf-compare.yml')) -Raw
+Assert-True ($wfText -match 'Resolve-RustWindowsAppSdkVersions -Ref') '[wasdk] plan job resolves the versions from the Rust pin'
+Assert-True ($wfText -match '(?s)Resolve-RustWindowsAppSdkVersions -Ref.*?finally \{[^}]*\$global:LASTEXITCODE = 0') '[wasdk] plan step resets LASTEXITCODE so a handled gh failure stays best-effort'
+# The footer's Rust runtime is the staged one from the completion marker, never the declared one.
+$mdir = Join-Path ([IO.Path]::GetTempPath()) 'perfci-staged-ver'
+$null = New-Item -ItemType Directory -Force $mdir | Out-Null
+Assert-True ($null -eq (Get-StagedRustRuntimeVersion -ExeDir $mdir)) '[toolchain] no marker -> Rust runtime unknown'
+Set-Content -LiteralPath (Join-Path $mdir '.perfci-runtime-staged') -Value 'runtime=2.7.1;webview2=1.0.4078.44' -NoNewline
+Assert-True ((Get-StagedRustRuntimeVersion -ExeDir $mdir) -eq '2.7.1') '[toolchain] marker -> staged Rust runtime version'
+Remove-Item $mdir -Recurse -Force
+Assert-True ($src -match '\$staged = Get-StagedRustRuntimeVersion -ExeDir') '[toolchain] RustWindowsAppSDK comes from the staged marker'
+$tcFn = Get-Func 'Get-PerfToolchainContext'
+Assert-True (($tcFn -match 'dotnet --version') -and ($tcFn -notmatch 'Push-Location -LiteralPath \$TreeRoot')) '[toolchain] .NET SDK queried from Build-Harness''s working directory'
+Assert-True ($wfText -match 'windows_app_sdk: \$\{\{ steps\.wasdk\.outputs\.windows_app_sdk \}\}' -and $wfText -match 'winui: \$\{\{ steps\.wasdk\.outputs\.winui \}\}') '[wasdk] plan job exposes both as job outputs'
+$benchCalls = [regex]::Matches($wfText, '\./tests/stress_perf/ci/Run-PerfBenchmark\.ps1(?<args>(?:[^\r\n]*`\r?\n)*[^\r\n]*)')
+Assert-True ($benchCalls.Count -ge 1) '[wasdk] found the shard Run-PerfBenchmark.ps1 call'
+foreach ($c in $benchCalls) {
+    Assert-True ($c.Groups['args'].Value -match '-WindowsAppSDKVersion "\$env:WINDOWS_APP_SDK"' -and $c.Groups['args'].Value -match '-WinUIVersion "\$env:WINUI_VERSION"') '[wasdk] every shard call passes -WindowsAppSDKVersion and -WinUIVersion'
+}
+Assert-True ($wfText -match 'WINDOWS_APP_SDK: \$\{\{ needs\.plan\.outputs\.windows_app_sdk \}\}' -and $wfText -match 'WINUI_VERSION: \$\{\{ needs\.plan\.outputs\.winui \}\}') '[wasdk] the shard env reads the plan job outputs'
+
+# Get-CentralWinAppSdkVersions: the unconditional central values, never a conditional override.
+$propsTree = Join-Path ([IO.Path]::GetTempPath()) 'perfci-central-props'
+$null = New-Item -ItemType Directory -Force $propsTree | Out-Null
+Set-Content -LiteralPath (Join-Path $propsTree 'Directory.Build.props') -Value @'
+<Project>
+  <PropertyGroup Condition="'$(X)' == 'y'"><WindowsAppSDKVersion>9.9.9</WindowsAppSDKVersion></PropertyGroup>
+  <PropertyGroup>
+    <WindowsAppSDKVersion>2.2.0</WindowsAppSDKVersion>
+    <WindowsAppSDKWinUIVersion Condition="'$(Y)' == 'z'">8.8.8</WindowsAppSDKWinUIVersion>
+    <WindowsAppSDKWinUIVersion>2.2.1</WindowsAppSDKWinUIVersion>
+  </PropertyGroup>
+</Project>
+'@
+$central = Get-CentralWinAppSdkVersions -TreeRoot $propsTree
+Assert-True ($central.WindowsAppSDK -eq '2.2.0' -and $central.WinUI -eq '2.2.1') '[wasdk] central versions skip conditional definitions'
+Remove-Item $propsTree -Recurse -Force
+$central = Get-CentralWinAppSdkVersions -TreeRoot ([IO.Path]::Combine($PSScriptRoot, '..', '..', '..'))
+Assert-True ($central.WindowsAppSDK -match '^\d+\.\d+' -and $central.WinUI -match '^\d+\.\d+') '[wasdk] the repo''s own Directory.Build.props yields both central versions'
+
+# ===========================================================================
 #  Stage-RustRuntime — completion-marker idempotency gate (network-free)
 # ===========================================================================
 # Early-return requires BOTH the completion marker AND the core DLLs present next to the
@@ -152,14 +395,39 @@ Assert-True (-not (Test-Path "$prCsproj.perfci-orig"))   '[6] overlay-throws: no
 $exeDir = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-exedir'
 if (Test-Path $exeDir) { Remove-Item $exeDir -Recurse -Force }
 $null = New-Item -ItemType Directory -Force $exeDir | Out-Null
-Set-Content -LiteralPath (Join-Path $exeDir '.perfci-runtime-staged') -Value 'x' -NoNewline
+Set-Content -LiteralPath (Join-Path $exeDir '.perfci-runtime-staged') -Value 'runtime=2.6.4;webview2=1.0.4078.44' -NoNewline
 foreach ($f in 'microsoft.ui.xaml.dll', 'Microsoft.WindowsAppRuntime.dll', 'Microsoft.Web.WebView2.Core.dll') {
     Set-Content -LiteralPath (Join-Path $exeDir $f) -Value 'x' -NoNewline
 }
 $global:LogLines.Clear()
-Stage-RustRuntime -ExeDir $exeDir -Platform 'x64'
+Stage-RustRuntime -ExeDir $exeDir -Platform 'x64' -RuntimeVersion '2.6.4' -WebView2Version '1.0.4078.44'
 Assert-True (@($global:LogLines | Where-Object { $_ -match 'already staged' }).Count -ge 1) `
     '[stage] marker + core DLLs present -> idempotent early-return (no download)'
+
+# (1b) the same complete stage, but recorded for other versions (an earlier pin), must be
+# restaged at the requested versions, never trusted. Force the tar probe to miss so it bails
+# network-free right after the gate.
+$savedSysRoot = $env:SystemRoot
+$env:SystemRoot = [IO.Path]::GetTempPath()
+$global:LogLines.Clear()
+try { Stage-RustRuntime -ExeDir $exeDir -Platform 'x64' -RuntimeVersion '2.7.0' -WebView2Version '1.0.4078.44' } finally { $env:SystemRoot = $savedSysRoot }
+Assert-True (@($global:LogLines | Where-Object { $_ -match 'already staged' }).Count -eq 0) `
+    '[stage] marker for other versions -> does NOT early-return (no runtime downgrade/upgrade mix)'
+Assert-True (-not (Test-Path (Join-Path $exeDir '.perfci-runtime-staged'))) `
+    '[stage] marker for other versions -> dropped before restage'
+
+# Get-RustSetupVersions: the versions come from the pinned checkout's reactor-setup source.
+$setupRepo = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-setup'
+$setupSrc = [IO.Path]::Combine($setupRepo, 'crates', 'libs', 'reactor-setup', 'src')
+$null = New-Item -ItemType Directory -Force $setupSrc | Out-Null
+Set-Content -LiteralPath (Join-Path $setupSrc 'lib.rs') -Value "const RUNTIME_PKG: &str = `"Microsoft.WindowsAppSDK.Runtime`";`nconst RUNTIME_VER: &str = `"2.6.4`";`nconst WEBVIEW2_VER: &str = `"1.0.4078.44`";"
+$sv = Get-RustSetupVersions -RepoRoot $setupRepo
+Assert-True ($sv.Runtime -eq '2.6.4' -and $sv.WebView2 -eq '1.0.4078.44') '[setup] versions read from reactor-setup lib.rs'
+Remove-Item $setupRepo -Recurse -Force
+$sv = Get-RustSetupVersions -RepoRoot $setupRepo
+Assert-True ($sv.Runtime -eq '2.2.0' -and $sv.WebView2 -eq '1.0.4022.49') '[setup] missing lib.rs -> older-pin fallback versions'
+Assert-True ($src -match 'Install-RustHarnessRuntime -RepoRoot \$RustRepo -Exe \$rustExe') `
+    '[setup] Invoke-RustLeg stages the pinned checkout''s versions (via Install-RustHarnessRuntime)'
 
 # (2) a DLL subset present but NO marker must NOT early-return — a partial prior stage has
 # to be allowed to finish. Point SystemRoot at a dir with no System32\tar.exe so the
@@ -186,7 +454,7 @@ $exeDir3 = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-exedir3'
 if (Test-Path $exeDir3) { Remove-Item $exeDir3 -Recurse -Force }
 $null = New-Item -ItemType Directory -Force $exeDir3 | Out-Null
 $marker3 = Join-Path $exeDir3 '.perfci-runtime-staged'
-Set-Content -LiteralPath $marker3 -Value 'x' -NoNewline
+Set-Content -LiteralPath $marker3 -Value 'runtime=2.2.0;webview2=1.0.4022.49' -NoNewline
 $savedSysRoot = $env:SystemRoot
 $env:SystemRoot = [IO.Path]::GetTempPath()
 $global:LogLines.Clear()
@@ -205,7 +473,7 @@ $exeDir4 = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-exedir4'
 if (Test-Path $exeDir4) { Remove-Item $exeDir4 -Recurse -Force }
 $null = New-Item -ItemType Directory -Force $exeDir4 | Out-Null
 $marker4 = Join-Path $exeDir4 '.perfci-runtime-staged'
-Set-Content -LiteralPath $marker4 -Value 'x' -NoNewline
+Set-Content -LiteralPath $marker4 -Value 'runtime=2.2.0;webview2=1.0.4022.49' -NoNewline
 foreach ($f in 'microsoft.ui.xaml.dll', 'Microsoft.WindowsAppRuntime.dll') {
     Set-Content -LiteralPath (Join-Path $exeDir4 $f) -Value 'x' -NoNewline
 }
@@ -218,6 +486,38 @@ Assert-True (@($global:LogLines | Where-Object { $_ -match 'already staged' }).C
 Assert-True (-not (Test-Path $marker4)) `
     '[stage] WebView2 Core DLL missing -> stale marker dropped before restage'
 Remove-Item $exeDir4 -Recurse -Force -ErrorAction SilentlyContinue
+
+# (5) Get-StagedFileMismatch gates the completion marker on the payload actually landing:
+# every source file must sit next to the exe with the same bytes. A stale same-name DLL from
+# another version (same or different length) left behind by a failed copy must not pass.
+$payload = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-payload'
+$exeDir5 = Join-Path ([IO.Path]::GetTempPath()) 'perfci-rust-exedir5'
+foreach ($d in $payload, $exeDir5) { if (Test-Path $d) { Remove-Item $d -Recurse -Force }; $null = New-Item -ItemType Directory -Force $d | Out-Null }
+Set-Content -LiteralPath (Join-Path $payload 'a.dll') -Value 'NEW-A' -NoNewline
+Set-Content -LiteralPath (Join-Path $payload 'b.dll') -Value 'NEW-B' -NoNewline
+Set-Content -LiteralPath (Join-Path $payload 'c.pri') -Value 'NEW-C' -NoNewline
+Set-Content -LiteralPath (Join-Path $payload 'd.dll') -Value 'NEW-D' -NoNewline
+Set-Content -LiteralPath (Join-Path $exeDir5 'a.dll') -Value 'NEW-A' -NoNewline   # copied this run
+Set-Content -LiteralPath (Join-Path $exeDir5 'b.dll') -Value 'OLD-B' -NoNewline   # stale, same length
+Set-Content -LiteralPath (Join-Path $exeDir5 'c.pri') -Value 'OLD-C-LONGER' -NoNewline   # stale, other length
+$srcSet = @(Get-ChildItem -LiteralPath $payload -File)
+$mismatch = @(Get-StagedFileMismatch -SourceFiles $srcSet -DestDir $exeDir5)
+Assert-True ($mismatch -contains 'b.dll') '[stage] stale same-name file with the same length -> mismatch (hash)'
+Assert-True ($mismatch -contains 'c.pri') '[stage] stale same-name file with another length -> mismatch'
+Assert-True ($mismatch -contains 'd.dll') '[stage] payload file absent next to the exe -> mismatch'
+Assert-True (-not ($mismatch -contains 'a.dll')) '[stage] identical copy -> no mismatch'
+foreach ($f in $srcSet) { Copy-Item -LiteralPath $f.FullName -Destination $exeDir5 -Force }
+Assert-True (@(Get-StagedFileMismatch -SourceFiles $srcSet -DestDir $exeDir5).Count -eq 0) '[stage] full fresh copy -> no mismatch'
+Assert-True (@(Get-StagedFileMismatch -SourceFiles @() -DestDir $exeDir5).Count -eq 0) '[stage] empty payload -> nothing to report'
+Remove-Item $payload, $exeDir5 -Recurse -Force -ErrorAction SilentlyContinue
+
+# The marker gate uses it, a failed copy is recorded (never swallowed), and the incomplete
+# log names the files.
+$stageSrc = Get-Func 'Stage-RustRuntime'
+Assert-True ($stageSrc -match 'catch \{ \$copyFailed \+= \$f\.Name \}') '[stage] a failed runtime copy is recorded'
+Assert-True ($stageSrc -notmatch 'Copy-Item[^\r\n]*\$staged\+\+ \} catch \{\}') '[stage] no runtime copy failure is swallowed'
+Assert-True ($stageSrc -match '\$notCopied = @\(@\(\$copyFailed\) \+ @\(Get-StagedFileMismatch -SourceFiles \$srcFiles -DestDir \$ExeDir\)') '[stage] the marker gate requires this run''s copies to match the payload'
+Assert-True ($stageSrc -match 'copy failed: \$\(\$copyFailed -join') '[stage] the incomplete log lists the failed copies'
 
 # ===========================================================================
 #  Invoke-MicroRun — output-integrity discard paths (timeout / non-zero exit)
@@ -314,7 +614,7 @@ Assert-True ($microFn -match '\$timeoutSec\s*=\s*\$TimeoutSec') '[micro] Invoke-
 # counts, pick the wrong side exe, or read the wrong accumulator). The call site
 # lives in the script body (after the last function), so assert against the raw
 # source scoped to the $IncludeMicro block.
-$microWire = [regex]::Match($src, '(?s)if \(\$IncludeMicro\).*?\$main = Measure-PerfRuns').Value
+$microWire = [regex]::Match($src, '(?s)if \(\$IncludeMicro\).*?\$main = (if \(\$IncludeHeadline\) \{ )?Measure-PerfRuns').Value
 Assert-True ($microWire.Length -gt 0) '[micro-wiring] $IncludeMicro call-site block located in the orchestrator body'
 Assert-True ($microWire -match '\$exe\s*=\s*if.*\$microMainExe.*\$microPrExe') '[micro-wiring] launchRep selects the side exe (main vs pr)'
 Assert-True ($microWire -match 'Invoke-MicroRun\s+-Exe\s+\$exe\s+-Tag\s+.+-RepCount\s+1\s+-IterCount\s+\$MicroIterations\s+-TimeoutSec\s+\$MicroRepTimeoutSec') '[micro-wiring] launchRep runs ONE rep/round at the micro iter + per-round timeout budget'
@@ -344,6 +644,7 @@ Assert-True ($microWire -match 'the micro leg threw')               '[micro-wiri
 # so a floor run can't silently re-measure the 50% workload. Stub Start-Process
 # to capture the ArgumentList, plus the two PerfLib helpers Invoke-OneRun calls
 # (Read-HarnessMetrics / Format-PerfNumber) that aren't loaded in this file.
+Invoke-Expression (Get-Func 'Get-HarnessRunLog')
 Invoke-Expression (Get-Func 'Invoke-OneRun')
 $Percent = 50; $Duration = 10; $PinAffinity = $false
 $roMeta = @{ AppName = 'RO' }
@@ -582,6 +883,184 @@ finally {
     Remove-Variable -Name ThrowRounds -Scope Global -ErrorAction SilentlyContinue
     if (Test-Path $microIntTmp) { Remove-Item $microIntTmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
+
+# ===========================================================================
+#  -Legs (the /perf shard form) — rejected combinations fail before any side effect
+# ===========================================================================
+$legsOut = Join-Path ([System.IO.Path]::GetTempPath()) ("perf-legs-" + [guid]::NewGuid().ToString('N'))
+$legsErr = & pwsh -NoProfile -Command "& '$scriptPath' -Legs Flex -IncludeMicro:`$false -OutDir '$legsOut'" 2>&1 | Out-String
+Assert-True (($LASTEXITCODE -ne 0) -and ($legsErr -match 'cannot be combined with IncludeMicro')) '[legs] -Legs plus an explicit -Include* switch is rejected'
+$legsErr = & pwsh -NoProfile -Command "& '$scriptPath' -Legs SkipFloor -OutDir '$legsOut'" 2>&1 | Out-String
+Assert-True (($LASTEXITCODE -ne 0) -and ($legsErr -match "needs the 'Headline' leg")) '[legs] -Legs SkipFloor without Headline is rejected'
+Assert-True (-not (Test-Path $legsOut)) '[legs] a rejected -Legs fails before creating -OutDir or building anything'
+# Positive: run the script's own switch-resolution block (lifted verbatim from the source)
+# inside a function with the same -Legs / -Include* parameters, and check the resulting
+# -Include* variables. This is what turns the other legs off in a /perf shard.
+. (Join-Path $PSScriptRoot 'PerfLib.ps1')
+$legStart = $src.IndexOf('$includeParamFor = [ordered]@{')
+$legApply = [regex]::Match($src, 'foreach \(\$leg in \$includeParamFor\.Keys\) \{ Set-Variable[^\r\n]*')
+Assert-True (($legStart -ge 0) -and $legApply.Success -and ($legApply.Index -gt $legStart)) '[legs] the switch-resolution block is located in the orchestrator'
+$legBlock = if (($legStart -ge 0) -and $legApply.Success -and ($legApply.Index -gt $legStart)) { $src.Substring($legStart, $legApply.Index + $legApply.Length - $legStart) } else { '' }
+$incParams = '[bool]$IncludeHeadline = $true, [bool]$IncludeSkipFloor = $true, [bool]$IncludeKeyedList = $true, [bool]$IncludeFlex = $true, [bool]$IncludeDataGrid = $true, [bool]$IncludeMicro = $true, [bool]$IncludeRowMemo = $true, [bool]$IncludeCrossFramework = $true, [bool]$IncludeLightUi = $true'
+Invoke-Expression @"
+function Test-LegSwitches {
+    param([string[]]`$Legs, $incParams)
+$legBlock
+    [ordered]@{ Headline = `$IncludeHeadline; SkipFloor = `$IncludeSkipFloor; KeyedList = `$IncludeKeyedList; Flex = `$IncludeFlex; DataGrid = `$IncludeDataGrid; Micro = `$IncludeMicro; RowMemo = `$IncludeRowMemo; CrossFramework = `$IncludeCrossFramework; LightUi = `$IncludeLightUi }
+}
+"@
+$on = Test-LegSwitches -Legs @('KeyedList')
+Assert-True ($on.KeyedList -and -not ($on.Headline -or $on.SkipFloor -or $on.Flex -or $on.DataGrid -or $on.Micro -or $on.RowMemo -or $on.CrossFramework -or $on.LightUi)) '[legs] -Legs KeyedList switches every other -Include* variable off'
+$on = Test-LegSwitches -Legs @('LightUi')
+Assert-True ($on.LightUi -and -not ($on.Headline -or $on.CrossFramework -or $on.KeyedList)) '[legs] -Legs LightUi runs on its own, without the headline StocksGrid leg'
+$on = Test-LegSwitches -Legs @('Headline,SkipFloor,CrossFramework')
+Assert-True ($on.Headline -and $on.SkipFloor -and $on.CrossFramework -and -not ($on.KeyedList -or $on.Micro -or $on.RowMemo)) '[legs] the workflow''s comma-joined -Legs selects exactly those legs'
+$on = Test-LegSwitches
+Assert-True (-not ($on.Values -contains $false)) '[legs] without -Legs every leg stays on (the local default is unchanged)'
+Remove-Item function:Test-LegSwitches -ErrorAction SilentlyContinue
+# The merged /perf comment is rebuilt from result.json, so it must carry every input
+# Format-PerfComment takes from the run, and which legs ran.
+Assert-True ($src -match 'microOmitReason = \$microOmitReason;') '[legs] result.json carries microOmitReason'
+Assert-True ($src -match 'missingLegs = \$missingLegKeys;') '[legs] result.json records requested legs that produced nothing'
+# Only the headline leg's failure fails the run: a shard without it must not exit 1 (and
+# lose its tables to a caution) just because it has no StocksGrid runs.
+Assert-True ($src -match 'if \(\$RequestedLegs\.Headline -and \(\$prRuns\.Count -eq 0 -or \$mainRuns\.Count -eq 0\)\)') '[legs] the no-headline-runs failure is gated on the headline leg being requested'
+Assert-True ($src -match 'legs = \$legsRun;') '[legs] result.json records the legs that ran'
+Assert-True ($src -match 'Format-PerfComment .*-IncludeCrossFramework \$RequestedLegs\.CrossFramework') '[legs] the single-run comment drops the cross-framework table when that leg was not requested'
+
+# ===========================================================================
+#  Invoke-LightUiLeg — warmup discard, main/PR pairing, Rust collection, PR-only fallback
+# ===========================================================================
+Invoke-Expression (Get-Func 'Invoke-LightUiLeg')
+$fakeReport = {
+    param([string]$Workload, [double]$Ms)
+    $names = if ($Workload -eq 'tasks') { $script:LightUiTaskActions } else { $script:LightUiContextActions }
+    [pscustomobject]@{ Workload = $Workload; Rows = @($names | ForEach-Object { [pscustomobject]@{ Action = $_; MedianMs = $Ms; P95Ms = $Ms; MeanBytes = 100; Calls = $null } }) }
+}
+# Scripted outcomes: main fails in measured round 2 of tasks, the PR's launch throws in round 3
+# of tasks, Rust never fails. Round 1 is warmup and returns a sentinel value that must not show.
+$global:LightLaunches = [System.Collections.Generic.List[string]]::new()
+$launchFake = {
+    param($side, $workload, $workloadArgs, $round)
+    $global:LightLaunches.Add("$side/$workload/$round")
+    if ($round -eq 1) { return (& $fakeReport $workload 999) }
+    if ($workload -eq 'tasks' -and $side -eq 'main' -and $round -eq 3) { return $null }
+    if ($workload -eq 'tasks' -and $side -eq 'pr' -and $round -eq 4) { throw 'launch failed' }
+    $ms = switch ($side) { 'main' { 2 } 'pr' { 1 } default { 0.5 } }
+    & $fakeReport $workload ($ms + $round / 100)
+}
+$lu = Invoke-LightUiLeg -LaunchRun $launchFake -HasMain $true -HasRust $true -MainNote $null -RepCount 4 -WarmupCount 1
+Assert-True ($global:LightLaunches.IndexOf('pr/tasks/2') -lt $global:LightLaunches.IndexOf('main/tasks/2') -and $global:LightLaunches.IndexOf('main/tasks/3') -lt $global:LightLaunches.IndexOf('pr/tasks/3')) '[light] rounds alternate whether main or the PR goes first'
+Assert-True ($global:LightLaunches.Count -eq 30) "[light] every round launches main, PR and Rust for both workloads (got $($global:LightLaunches.Count))"
+$tMain = @($lu.tasks.main.Actions)[0]; $tPr = @($lu.tasks.pr.Actions)[0]; $tRust = @($lu.tasks.rust.Actions)[0]
+Assert-True ($lu.tasks.main.RunCount -eq 2 -and $lu.tasks.pr.RunCount -eq 2) '[light] a one-sided failure (or a throwing launch) drops both halves of that pair'
+Assert-True ($lu.tasks.rust.RunCount -eq 4) '[light] Rust runs are kept regardless of main/PR pairing'
+Assert-True ((@($tMain.MedianMsSamples) -join ',') -eq '2.02,2.05' -and (@($tPr.MedianMsSamples) -join ',') -eq '1.02,1.05') '[light] the surviving main and PR samples stay round-aligned'
+Assert-True (-not ((@($tRust.MedianMsSamples) + @($tMain.MedianMsSamples)) -contains 999)) '[light] warmup rounds never reach the aggregates'
+Assert-True ($lu.contexts.main.RunCount -eq 4 -and -not $lu.mainNote) '[light] a clean workload keeps every pair and adds no note'
+
+$mainDown = { param($side, $workload, $workloadArgs, $round) if ($side -eq 'main') { $null } else { & $fakeReport $workload 1 } }
+$lu = Invoke-LightUiLeg -LaunchRun $mainDown -HasMain $true -HasRust $false -MainNote $null -RepCount 3 -WarmupCount 0
+Assert-True ($null -eq $lu.tasks.main -and $lu.tasks.pr.RunCount -eq 3) '[light] main failing every run still leaves the PR column'
+Assert-True ($null -eq $lu.tasks.rust) '[light] no Rust exe -> no Rust column'
+Assert-True ([string]$lu.mainNote -like '*tasks and contexts workload failed*') '[light] main failing every run explains the n/a main column'
+# main and PR both succeed, but never in the same round: no pair, and main did not "fail".
+$alternate = { param($side, $workload, $workloadArgs, $round) if (($side -eq 'main') -eq ($round % 2 -eq 0)) { & $fakeReport $workload 1 } else { $null } }
+$lu = Invoke-LightUiLeg -LaunchRun $alternate -HasMain $true -HasRust $false -MainNote $null -RepCount 4 -WarmupCount 0
+Assert-True ($null -eq $lu.tasks.main -and $lu.tasks.pr.RunCount -eq 2 -and [string]$lu.mainNote -like '*had both a ``main`` and a PR result*' -and [string]$lu.mainNote -notlike '*failed*') '[light] main runs that never pair with a PR run are not reported as failed'
+$prDown = { param($side, $workload, $workloadArgs, $round) if ($side -eq 'pr') { $null } else { & $fakeReport $workload 1 } }
+Assert-True ($null -eq (Invoke-LightUiLeg -LaunchRun $prDown -HasMain $true -HasRust $true -MainNote $null -RepCount 2 -WarmupCount 0)) '[light] no PR result for either workload -> $null (the leg is reported missing)'
+Assert-True ($src -match "if \(\`$RequestedLegs\.LightUi -and \`$null -eq \`$lightUi\)") '[light] the leg is missing only when no workload produced a PR result'
+Assert-True (($src -match '\$lightPrExe = if \(\$lightPrBuilt\)') -and ($src -match '\$lightMainExe = if \(\$lightMainBuilt\)') -and ($src -match '\$lightMainBuilt = \$false')) '[light] a failed light-UI build never falls back to an exe an earlier run left behind'
+
+# Invoke-LightUiRun: a complete report counts only after a clean, in-time exit (the ports
+# write it before shutting down, so a crash or hang on the way out can leave one behind).
+Invoke-Expression (Get-Func 'Get-LightUiReportPath')
+Invoke-Expression (Get-Func 'Invoke-LightUiRun')
+$lightExeDir = Join-Path ([System.IO.Path]::GetTempPath()) ("perf-light-run-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $lightExeDir | Out-Null
+$lightExe = Join-Path $lightExeDir 'StressPerf.LightUi.exe'
+$global:LightReportText = @('action samples median_ms p95_ms mean_bytes mean_calls median_live median_private median_working live_first live_last',
+    'broad 50 9.9 14.1 1000 n/a 1 2 3 4 5', 'local 50 0.1 0.2 100 n/a 1 2 3 4 5')
+function Start-Process {
+    param([string]$FilePath, [string[]]$ArgumentList, [switch]$PassThru, [string]$RedirectStandardOutput, [string]$RedirectStandardError, $WindowStyle)
+    Set-Content -LiteralPath (Join-Path (Split-Path $FilePath) 'StressPerf.LightUi.contexts.report.txt') -Value $global:LightReportText
+    $exit = $global:LightExit; $wait = $global:LightWait
+    [pscustomobject]@{ PriorityClass = $null } |
+        Add-Member -MemberType NoteProperty -Name ExitCode -Value $exit -PassThru |
+        Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param($ms) $wait }.GetNewClosure() -PassThru |
+        Add-Member -MemberType ScriptMethod -Name Kill -Value { param($entireTree) } -PassThru
+}
+function Start-Sleep { param([int]$Seconds, [int]$Milliseconds) }
+try {
+    $runArgs = @{ Exe = $lightExe; Workload = 'contexts'; WorkloadArgs = @('--workload', 'contexts'); Tag = 'pr'; Index = 1 }
+    $global:LightExit = 0; $global:LightWait = $true
+    Assert-True ($null -ne (Invoke-LightUiRun @runArgs)) '[light] a clean exit with a complete report is a run'
+    $global:LightExit = -1073741189; $global:LightWait = $true
+    Assert-True ($null -eq (Invoke-LightUiRun @runArgs)) '[light] a non-zero exit is a failed run even with a complete report'
+    $global:LightExit = 0; $global:LightWait = $false
+    Assert-True ($null -eq (Invoke-LightUiRun @runArgs)) '[light] a timeout is a failed run even with a complete report'
+}
+finally {
+    Remove-Item function:Start-Process, function:Start-Sleep -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $lightExeDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# ===========================================================================
+#  Invoke-RustSmoke — the -RustSmoke result and exit code
+# ===========================================================================
+# Run against stubs of the cross-framework leg's own helpers, so each case drives one
+# failure point. The real Get-PerfRustSmokeMissing (PerfLib) decides usability.
+$perfLibAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'PerfLib.ps1'), [ref]$null, [ref]$null)
+Invoke-Expression ($perfLibAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-PerfRustSmokeMissing' }, $true) | Select-Object -First 1).Extent.Text
+Invoke-Expression (Get-Func 'Invoke-RustSmoke')
+Invoke-Expression (Get-Func 'Install-RustHarnessRuntime')
+# RustRepo carries a reactor-setup lib.rs, so the staged versions must come from it.
+$RustRepo = Join-Path $OutDir 'smoke-repo'; $SkipBuild = $false; $Percent = 50; $Duration = 5
+$smokeSetup = [IO.Path]::Combine($RustRepo, 'crates', 'libs', 'reactor-setup', 'src')
+$null = New-Item -ItemType Directory -Force $smokeSetup | Out-Null
+Set-Content -LiteralPath (Join-Path $smokeSetup 'lib.rs') -Value "const RUNTIME_VER: &str = `"2.6.4`";`nconst WEBVIEW2_VER: &str = `"1.0.4078.44`";"
+$global:SmokeBuildThrows = $false; $global:SmokeMetrics = $null; $global:SmokeStaged = $null
+function Build-RustHarness { param($RepoRoot) if ($global:SmokeBuildThrows) { Set-Content (Join-Path $OutDir 'build-rust.err.log') 'error[E0425]: cannot find value'; throw 'cargo build failed' } }
+function Resolve-RustExe { param($RepoRoot) Join-Path $OutDir 'test_reactor_perf.exe' }
+function Stage-RustRuntime { param($ExeDir, $Platform, $RuntimeVersion, $WebView2Version) $global:SmokeStaged = "$RuntimeVersion/$WebView2Version" }
+# Writes stderr where the real Invoke-OneRun redirects it (same Get-HarnessRunLog call).
+function Invoke-OneRun { param($Exe, $AppMeta, $Index, $Tag, [switch]$NoJson) Set-Content (Get-HarnessRunLog -AppName $AppMeta.AppName -Tag $Tag -Index $Index -Stream 'err') 'thread main panicked at grid.rs'; $global:SmokeMetrics }
+function Read-SmokeJson { Get-Content (Join-Path $OutDir 'rust-smoke.json') -Raw | ConvertFrom-Json }
+try {
+    $global:SmokeMetrics = [pscustomobject]@{ Source = 'report'; TotalRenders = 17; DurationSeconds = 5.1; RendersPerSec = 3.3; AvgReconcileMs = 13.8; AvgDiffMs = 13.3; AvgMemoryMB = 191.8; ExitCode = 0; TimedOut = $false }
+    Assert-True ((Invoke-RustSmoke) -eq 0) '[rust-smoke] a complete report exits 0'
+    $j = Read-SmokeJson
+    Assert-True ($j.ok -and $j.stage -eq 'done' -and $j.metrics.TotalRenders -eq 17) '[rust-smoke] rust-smoke.json records ok + metrics'
+    Assert-True ($global:SmokeStaged -eq '2.6.4/1.0.4078.44') '[rust-smoke] stages the versions the checkout''s reactor-setup deploys, like the Rust column'
+
+    $global:SmokeMetrics = [pscustomobject]@{ Source = 'report'; TotalRenders = 17; DurationSeconds = 5.1; RendersPerSec = 3.3; AvgReconcileMs = 13.8; AvgDiffMs = $null; AvgMemoryMB = 191.8 }
+    Assert-True ((Invoke-RustSmoke) -eq 1) '[rust-smoke] a report missing a column field exits 1'
+    $j = Read-SmokeJson
+    Assert-True (-not $j.ok -and $j.stage -eq 'report' -and (@($j.missing) -join ',') -eq 'AvgDiffMs') '[rust-smoke] the missing field is named at the report stage'
+    Assert-True ($j.logTail -match 'grid\.rs') '[rust-smoke] a report-stage failure carries the run''s stderr tail'
+
+    # A complete report from a run that then crashed or hung is still a failed smoke run.
+    $global:SmokeMetrics = [pscustomobject]@{ Source = 'report'; TotalRenders = 17; DurationSeconds = 5.1; RendersPerSec = 3.3; AvgReconcileMs = 13.8; AvgDiffMs = 13.3; AvgMemoryMB = 191.8; ExitCode = -1073741819; TimedOut = $false }
+    Assert-True ((Invoke-RustSmoke) -eq 1) '[rust-smoke] a complete report from a crashed run exits 1'
+    $j = Read-SmokeJson
+    Assert-True ($j.stage -eq 'run' -and $j.error -match '0xC0000005' -and $j.exitCode -eq -1073741819 -and $j.logTail -match 'grid\.rs') '[rust-smoke] a crash after the report names the run stage, the exit code and the stderr tail'
+    $global:SmokeMetrics = [pscustomobject]@{ Source = 'report'; TotalRenders = 17; DurationSeconds = 5.1; RendersPerSec = 3.3; AvgReconcileMs = 13.8; AvgDiffMs = 13.3; AvgMemoryMB = 191.8; ExitCode = $null; TimedOut = $true }
+    Assert-True ((Invoke-RustSmoke) -eq 1) '[rust-smoke] a complete report from a run that had to be killed exits 1'
+    Assert-True ((Read-SmokeJson).error -match 'did not exit in time') '[rust-smoke] a timeout is named'
+
+    $global:SmokeMetrics = $null
+    Assert-True ((Invoke-RustSmoke) -eq 1) '[rust-smoke] a run with no report exits 1'
+
+    $global:SmokeBuildThrows = $true
+    Assert-True ((Invoke-RustSmoke) -eq 1) '[rust-smoke] a failed cargo build exits 1'
+    $j = Read-SmokeJson
+    Assert-True ($j.stage -eq 'build' -and $j.logTail -match 'E0425') '[rust-smoke] a failed build reports the build stage and the cargo error tail'
+} finally {
+    foreach ($f in 'Build-RustHarness', 'Resolve-RustExe', 'Stage-RustRuntime', 'Invoke-OneRun', 'Read-SmokeJson') { Remove-Item "function:$f" -ErrorAction SilentlyContinue }
+}
+Assert-True ($src -match '(?m)^if \(\$RustSmoke\) \{ exit \(Invoke-RustSmoke\) \}') '[rust-smoke] -RustSmoke exits before the power plan / GC / C# legs'
+Assert-True ($src -match '\$stderr = Get-HarnessRunLog ') '[rust-smoke] Invoke-OneRun redirects stderr to the Get-HarnessRunLog path the smoke run reads'
 
 # cleanup
 foreach ($d in @($baseTree, $prTree, $OutDir, $exeDir)) {

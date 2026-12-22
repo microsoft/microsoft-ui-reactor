@@ -113,6 +113,8 @@ internal sealed partial class Md4cParser
         public char Ch;
         public bool IsLoose;
         public bool IsTask;
+        public bool IsAdmonition;
+        public MarkdownAdmonitionType AdmonitionType;
         public int Start;
         public int MarkIndent;
         public int ContentIndent;

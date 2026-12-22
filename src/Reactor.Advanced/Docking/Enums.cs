@@ -95,8 +95,9 @@ public enum DockTarget
 public enum DockGroupRole
 {
     /// <summary>
-    /// Untyped group. Accepts every <see cref="DockableContent"/> category;
-    /// removed from the layout by the post-close cull pass when emptied.
+    /// Role-neutral group. Accepts both <see cref="Document"/> and
+    /// <see cref="ToolWindow"/> panes; removed from the layout by the
+    /// post-close cull pass when emptied.
     /// </summary>
     General,
 

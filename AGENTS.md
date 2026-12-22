@@ -82,6 +82,8 @@ Echo handling is a documented hybrid (spec-047 §8.3). Synchronous, exact-compar
 
 `ReactorAttached.StateProperty` stores `ReactorState` (Element pointer + `ModifierEventHandlerState` — the routed-input family, lazily allocated — + per-control `ControlEventStateBox` for control-intrinsic events) on native elements — not `FrameworkElement.Tag` or a CWT. Composition and animation bookkeeping (visual handoff, channel ownership, keyframe triggers, interaction-state trackers) lives in the lazily allocated `ReactorState.Composition` (`CompositionState`), never in a static table keyed by the control: hosts can run on separate UI threads.
 
+`ReactorState.Wrapper` keeps the control's managed projection alive so CsWinRT reuses it on `UIElementCollection` reads instead of building a new one each time. Unmount, detach and pool return clear it, and host disposal clears what its tree walk reaches. A subtree dropped without an unmount keeps a native → state → wrapper → native cycle that the runtime's reference-tracker walk collects at the next full GC, so it is not a leak. Native attached state, never wrapper identity, remains authoritative.
+
 ## Key Conventions
 
 ### Elements are immutable records
@@ -318,8 +320,8 @@ point of return: stop and ship.
 - `src/Reactor.Analyzers` targets **`netstandard2.0`** — no `FrozenDictionary`/net8+ APIs,
   and you **cannot reference `src/Reactor.Cli`**; copy shared logic and add parity tests.
   Every new `REACTOR_*` id needs a row in `src/Reactor.Analyzers/AnalyzerReleases.Unshipped.md`
-  (else `RS2008`). `mur check` rules are reflection-discovered in `RuleRegistry.cs` — add or
-  remove a rule *file*, don't hand-edit a list.
+  (else `RS2008`). `mur check` rules are listed explicitly in `RuleRegistry.BuiltInRules()` (trim/AOT-clean) —
+  add or remove the rule file *and* its entry there; `RuleRegistryCompletenessTests` fails on a missed one.
 - Docs are generated (see above): compile only the topic you touched and revert unrelated
   snippet churn.
 - A new public API surface has **two byte-identical index copies** —
@@ -341,11 +343,72 @@ point of return: stop and ship.
     `<!-- index:<control-id> -->` marker in a SKILL.md, so index and skills cannot drift. Edit the
     marked block, not the JSON; an unclosed/nested marker or an id naming no control fails
     generation. Spec 064.
-- A new common-element modifier touches every seam: the `ElementModifiers` field, skip
-  equality, `Merge`, `ApplyModifiers` (its arms go in the matching `Apply<Family>Modifier(s)`
-  helper in `Reconciler.Modifiers.cs`, keeping the `(fe, oldM, m, …)` signature so the source
-  gates scan it), and the fluent extension. Pair a `.HasValue` write
-  with `fe.ClearValue(<DP>Property)` on unset unless intentionally matching a no-reset sibling.
+- **A new common-element modifier is a schema row** (spec 067). The schema in
+  `src/Reactor.Analyzers/Modifiers/ModifierSchema.cs` drives everything generated, and a set of
+  hand-written frozen oracles checks it, so a schema mistake can't certify itself.
+  1. Add the `ElementModifiers` bucket property, its root shim, and the fluent extension.
+     If `ModifierEmitter.ColdGroup` groups the slot (root `Behavior` family or `ReferenceEdge`
+     shape, `Layout` logical insets, `Visual` composition except `Opacity`, or `Visual` border),
+     declare the bucket property as `public partial T? Name { get; init; }` in `Element.cs`.
+     The generator supplies its storage, getter and `init` accessor.
+  2. Declare the slot in `ModifierSchema.Slots` at its apply position: bucket, receivers, skip and
+     write equality, analyzer gates. A receiver on a pooled type is reset on pool return with
+     `ClearValue` by default; declare `.Pool(type, PoolReset.WriteDefault, reason, poolDefault)`
+     for a literal write-back, or `PoolReset.NotReset` with a reason for a receiver type no pooled
+     type derives from.
+  3. Place it. A row A–D slot goes inside the `First`..`Last` range of a
+     `ModifierEmitter.GeneratedHelpers` entry (or a new entry and its call), and a converted one
+     gets its `ModifierConverters` method. An accessibility-bucket slot (Simple or Attached, one
+     ungated `FrameworkElement` receiver, compared by value) needs no placement:
+     `ApplyAccessibilityPropertyModifiers` gets its arm in schema order. A composite family's new
+     receiver needs a `ChainNames` entry in `GeneratedComposites`. A hand-coded arm goes in the
+     matching `Apply<Family>Modifier(s)` helper in `Reconciler.Modifiers.cs`, keeping the
+     `(fe, oldM, m, …)` signature so the source gates scan it (a hand-coded accessibility arm,
+     like `LabeledBy`, goes in `AccessibilityApplier.ApplyAccessibilityModifiers`), and pairs a
+     `.HasValue` write with
+     `fe.ClearValue(<DP>Property)` on unset unless intentionally matching a no-reset sibling. A pooled receiver's reset key goes in a
+     `ModifierEmitter.PoolResetPhases` entry, usually the end of `ResetStateModifiers`; never
+     hand-write it in `CleanElement`. A slot that writes a property goes in
+     `ModifierSchema.AppliedReportOrder` (a non-DP target declares `.Report(target: …)`, and one
+     that writes none goes in `ReactorDiagnosticsComponentsTests.NotPropertyWrites`). The
+     generator throws for a missing `AppliedReportOrder`, `PoolResetPhases`, `ChainNames` or
+     converter placement; `ModifierSchemaTests` and `ModifierApplyOrderTests` catch a slot no arm
+     writes, and `ReactorDiagnosticsComponentsTests` a missing `NotPropertyWrites` entry.
+  4. Run `dotnet run --project tools/Reactor.ModifierGen`. It writes skip equality and the four
+     `Merge` bodies, `AppliedModifierMap.Entries`, the ThemeRef rows, the row A–D arms, the
+     composite families' receiver write, release and reader (their BiDi resolvers stay
+     hand-written), the typed matrix probes, `ElementPool.PoolableTypes`, the pool resets, the
+     composition predicates `DeclaresTransform` and `DeclaresRestorableModifier`, the
+     accessibility arms, and the shared-target layering (`WithoutPropertiesOf` /
+     `DeclaresPropertiesNotIn`, `FamiliesNotCoveredBy`, spec 067 §6.3), which covers every slot but
+     behaviours, callbacks, reference edges and the presence-compared rich tooltip and flyout
+     slots, and rebuilds a composite family a wrapper partly drops. Never hand-edit a generated file; a stale one fails
+     `ModifierMatrixSchemaAgreementTests`.
+  5. Update the frozen oracles: `ModifierSkipPolicySnapshotTests.Frozen`,
+     `AppliedModifierMapSnapshotTests.Frozen`, `ModifierApplyOrderTests.FrozenOrder` (or
+     `FrozenAccessibilityOrder` for an accessibility slot),
+     `ModifierMatrixExpectations` with `ModifierMatrixFixtures.SampleValues` (a gated slot also
+     needs a `Negatives` entry with its DP in `NegativeDp`, or a `NoNegative` reason; a hand-coded
+     one goes in `Excluded` with a reason), and `PoolResetExpectations.Resets` (or `NotReset`)
+     with its `Dp`/`Sample` arms in `ModifierPoolResetFixture`. A `Brush` or `FontFamily` field
+     runs in the `ModifierFieldContract_BrushAndFont` selftest instead of the headless contract:
+     add it to `ModifierFieldContractSelfTestFields` and a `CheckField` line in
+     `ModifierFieldContractFixture`. If the analyzer should map the property's `.Set` form, add a
+     `Common("<Name>")` row to `ModifierTable.Properties`, which takes its gates
+     from the slot.
+  A composition modifier declares `.Restorable()` when a shared target must record its edge for
+  remaining-owner restore. If a non-identity value takes the visual at mount, it also passes
+  `takesVisualAtMount: true` with its `identity` and a `visualOwningReason`. That one flag adds its
+  `DeclaresTransform` clause and its analyzer `VisualOwningModifiers` row (`REACTOR_ANIM_004`). Then
+  update `frozenTransforms` in `ModifierSchemaTests.Composition_Flags_Match_The_Frozen_Sets`,
+  `VisualOwningModifierKeys` in `ModifierTableIntegrityTests`, the `ElementPoolLaneTests.WithFeature`
+  arm, and the hand-written release in `ClearRemovedTransformModifiers`.
+  `ModifierFieldContractTests`, `ModifierSchemaTests` and `ModifierPoolResetTests` then check the
+  slot against the reconciler, the public extensions and the pool. Pooling a new control type is
+  a schema edit too: add it to `ModifierSchema.PoolableTypeNames` (which generates
+  `ElementPool.PoolableTypes`), give it a `CleanElement` arm for its own content and state, revisit any
+  `PoolReset.NotReset` receiver it derives from, regenerate, and add it to
+  `PoolResetExpectations.PooledTypes`.
 - **Lock gates are `System.Threading.Lock`, not `object`** (issue #1350):
   `private readonly Lock _gate = new();`. IDE0330 is a build `warning` (enforced via
   `EnforceCodeStyleInBuild`), so an `object` gate fails the Release build. Keep `object` only

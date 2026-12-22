@@ -10,7 +10,7 @@ Modifiers are extension methods that return a changed copy of the element, so yo
 
 Applies the WinUI `AccentButtonStyle` — the accent-color primary-button look. The Style is resolved from `Application.Current.Resources` once; its colors still follow light/dark/contrast switches because the Style's own setters use `{ThemeResource}` values, which WinUI re-resolves on theme change.
 
-**Applied at mount only.** Like [`ApplyStyle`](appearance.md#applystyle) this runs through `OnMount`, which the reconciler gates on first mount — so conditionally chaining it (e.g. `isPrimary? btn.AccentButton(): btn`) will *not* apply or remove the style when the condition flips on an in-place update. Give the two variants different [`WithKey`](lifecycle.md#withkey) values to force a remount when the style must change.
+**Applied at mount only.** Like [`ApplyStyle`](appearance.md#applystyle) this runs through `OnMount`, which the reconciler gates on first mount — so conditionally chaining it (e.g. `isPrimary ? btn.AccentButton() : btn`) will *not* apply or remove the style when the condition flips on an in-place update. Give the two variants different [`WithKey`](lifecycle.md#withkey) values to force a remount when the style must change.
 
 ```csharp
 ButtonElement AccentButton(this ButtonElement el)
@@ -108,26 +108,6 @@ Declared in `ElementExtensions`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `delay` | `int` |  |
-
-## `DisabledFocusable`
-
-Keeps the button keyboard-focusable while presenting it as disabled (visually dimmed, click suppressed). Use for submit buttons gated on validation: a true `.IsEnabled(false)` removes the button from tab order, which combined with commit-on-blur inputs like NumberBox/ DatePicker produces a focus trap where Tab skips a Submit that is \*about\* to become valid. Conceptually the Fluent UI React `disabledFocusable` / ARIA `aria-disabled` pattern; UIA still sees the button as enabled (a custom AutomationPeer override for full AT "unavailable" reporting is a tracked follow-up).
-
-```csharp
-ButtonElement DisabledFocusable(this ButtonElement el, bool disabled = true)
-```
-
-Declared in `ElementExtensions`.
-
-> **Obsolete.** Use IsDisabledFocusable() — aligns with WinUI naming (see #268).
-
-**Applies to:** [`ButtonElement`](../elements/buttons.md#buttonelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `disabled` | `bool` | `true` |  |
 
 ## `Interval`
 

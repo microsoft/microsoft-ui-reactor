@@ -111,9 +111,13 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
     private volatile bool _needsRerender;     // only touched on UI thread
     private bool _themeListenerAttached;   // UISettings subscribed (once per control)
     private FrameworkElement? _themeListenerElement;   // current content root listened to
+    // Issue #1506: on this control, which is in the tree whenever its content is; see HighContrastProbe.
+    private HighContrastProbe? _contrastProbe;
 
-    // Test-only accessor (InternalsVisibleTo Reactor.AppTests.Host).
+    // Test-only accessors (InternalsVisibleTo Reactor.AppTests.Host).
     internal FrameworkElement? ThemeListenerElement => _themeListenerElement;
+    internal HighContrastProbe? ContrastProbeForTest => _contrastProbe;
+    internal int ContrastRefreshCountForTest { get; private set; }
     private volatile bool _disposed;
     private Curve? _pendingAnimationCurve;
     // Snapshot of AnimationAmbient.Current at setter dispatch time
@@ -822,6 +826,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
     {
         if (_disposed) return;
 
+        _reconciler.NoteRenderRequest();
         // Before the flag is set below: Note reads it to see whether a pass was already pending.
         _perfRequests.Note();
 
@@ -1060,16 +1065,20 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
             // being built stays pending for the render it queues instead of being taken by this
             // pass, whose render may already have read the old resources.
             _reconciler.BeginRootPass();
+            bool reuseRoot = _reconciler.BeginRootPassRequests(!hotReloadRender && !_showingErrorContent && !_releaseReplacedTreeOnNullRender
+                && _currentTree is not null && _currentControl is not null, _currentControl);
 
             _phaseSw.Restart();
 
-            if (Microsoft.UI.Reactor.Core.Diagnostics.ReactorPerfTrace.ComponentEnabled
+            if (!reuseRoot && Microsoft.UI.Reactor.Core.Diagnostics.ReactorPerfTrace.ComponentEnabled
                 && (_rootComponent is not null || (_rootRenderFunc is not null && _funcContext is not null)))
                 rootPerfSpan = BeginRootPerfSpan(hotReloadRender);
 
             // Captured before app code runs: the root's Render() can Mount() a replacement
             // root and then throw, and the failure belongs to the component that threw.
-            if (_rootComponent is { } renderingRoot)
+            if (reuseRoot)
+                newTree = _currentTree;
+            else if (_rootComponent is { } renderingRoot)
             {
                 renderingRoot.Context.BeginRender(RootRerenderAction(), this);
                 try
@@ -1179,7 +1188,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
                 failurePhase = RenderErrorSource.Reconcile;
                 return;
             }
-            TraceRootRendered(hotReloadRender, treeBuildMs);
+            if (!reuseRoot) TraceRootRendered(hotReloadRender, treeBuildMs);
 
             _phaseSw.Restart();
 
@@ -1208,6 +1217,8 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
                     _currentControl,
                     _requestRenderAction ??= RequestRender
                 );
+                // A component the pass missed gets the full render its request used to make.
+                if (_reconciler.FinishRootPassRequests()) RequestRender();
             }
             finally
             {
@@ -1294,9 +1305,10 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
             rootPerfSpan.Dispose();
             rootPerfSpan = default;
             failurePhase = RenderErrorSource.Effects;
-            effectsRoot = _rootComponent;
-            using (BeginRootEffectsPerfSpan(effectsRoot))
+            if (!reuseRoot)
             {
+                effectsRoot = _rootComponent;
+                using var effectsSpan = BeginRootEffectsPerfSpan(effectsRoot);
                 if (effectsRoot is not null)
                     effectsRoot.Context.FlushEffects();
                 else if (_funcContext is not null)
@@ -1416,6 +1428,11 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
         if (_themeListenerAttached) return;
         _themeListenerAttached = true;
 
+        // Issue #1506: ActualThemeChanged does not cover a contrast theme being switched on, and
+        // ColorValuesChanged below arrives before WinUI has applied it; the probe reports it once
+        // WinUI has.
+        _contrastProbe = HighContrastProbe.TryAttach(this, OnContrastThemeApplied);
+
         // Issue #660 (#86): also invalidate on high-contrast / accent / palette
         // changes, which don't raise ActualThemeChanged but can change a resolved
         // brush. ColorValuesChanged fires off the UI thread; ThemeRef cache clear
@@ -1441,6 +1458,17 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
     {
         Microsoft.UI.Reactor.Core.ThemeRef.InvalidateResolutionCache();
         RequestRender();
+    }
+
+    private void OnContrastThemeApplied()
+    {
+        if (_disposed) return;
+        _logger?.LogDebug("Contrast theme switched — refreshing theme resources");
+        ContrastRefreshCountForTest++;
+        // A resource-refresh pass, as Theme.NotifyResourcesChanged does for this host:
+        // memoized subtrees hold resolved brushes too.
+        Microsoft.UI.Reactor.Core.ThemeRef.InvalidateResolutionCache();
+        ((IThemeResourceListener)this).OnThemeResourcesChanged();
     }
 
     private void ShowErrorFallback(Exception ex, RenderErrorSource source, string? componentName = null)
@@ -1553,6 +1581,8 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
             _uiSettings.ColorValuesChanged -= OnColorValuesChanged;
             _uiSettings = null;
         }
+        _contrastProbe?.Dispose();
+        _contrastProbe = null;
         DetachThemeListener();
 
         // Issue #1291 — see ReactorHost.Dispose.
@@ -1587,6 +1617,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
         _rootRenderFunc = null;
         _funcContext = null;
         _currentTree = null;
+        if (_currentControl is not null) Reconciler.ReleaseRetainedWrappers(_currentControl);
         _currentControl = null;
         _renderedRoot = default;
         try { _overlayWiring?.Dispose(); } catch { /* best effort */ }

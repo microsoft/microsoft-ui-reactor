@@ -99,6 +99,14 @@ Hooks that follow the system theme and accessibility settings.
 | [`UseIsDarkTheme`](UseIsDarkTheme.md) | Convenience wrapper — returns `true` when the app-global color scheme is `ColorScheme.Dark`. |
 | [`UseReducedMotion`](UseReducedMotion.md) | Returns `true` when the user or system prefers reduced motion (e.g., Windows "Show animations" is off, or `SPI_GETCLIENTAREAANIMATION` returns false). |
 
+## Animation
+
+Hooks that animate a value from one render to the next.
+
+| Hook | Description |
+| --- | --- |
+| [`UseAnimatedValue`](UseAnimatedValue.md) | Returns a value that eases toward `target` once per rendered frame, and re-renders the component on each step until the value lands on the target. |
+
 ## Focus and element refs
 
 Hooks that move focus or reach a mounted control.
@@ -120,13 +128,29 @@ Hooks for page navigation and the system back button.
 | [`UseNavigationLifecycle`](UseNavigationLifecycle.md) | Registers lifecycle callbacks that fire during navigation events. |
 | [`UseSystemBackButton`](UseSystemBackButton.md) | Subscribes to Alt+Left and VirtualKey.GoBack keyboard events on the given window's content to call `NavigationHandle.GoBack`. |
 
-## Developer tools
+## Docking
 
-Hooks for the Reactor developer tools.
+Hooks that read the dock layout and the enclosing pane. From the Microsoft.UI.Reactor.Advanced package.
 
 | Hook | Description |
 | --- | --- |
-| [`UseDevtools`](UseDevtools.md) | Returns `true` when the current process is running with the in-app devtools UI enabled. |
+| [`UseActivePaneKey`](UseActivePaneKey.md) | Returns the active pane's `DockableContent.Key`, or null when no pane is active. |
+| [`UseDockHost`](UseDockHost.md) | Returns the nearest enclosing `DockHostModel`, or null when the component is rendered outside any docking host. |
+| [`UseDockLayout`](UseDockLayout.md) | Returns a wide snapshot of the dock layout — re-renders the consumer on any structural change. |
+| [`UseDockPanePersisted`](UseDockPanePersisted.md) | Per-pane persisted state. |
+| [`UseDockState`](UseDockState.md) | Returns the enclosing pane's current dock state (Docked / Floating / AutoHidden / AutoHiddenExpanded / Hidden). |
+| [`UseIsActivePane`](UseIsActivePane.md) | Returns true when the \*enclosing pane\* is the host's currently-active pane. |
+| [`UsePane`](UsePane.md) | Returns identity info for the enclosing pane subtree. |
+
+## Win2D drawing
+
+Hooks that keep Win2D draw state and device resources. From the Microsoft.UI.Reactor.Advanced package.
+
+| Hook | Description |
+| --- | --- |
+| [`UseCanvasResources`](UseCanvasResources.md) | Creates resources for the current Win2D shared device, recreates them after `CanvasDevice.DeviceLost`, and disposes them on unmount. |
+| [`UseDrawCommand`](UseDrawCommand.md) | Memoizes a Win2D draw callback and rebuilds it only when `deps` change. |
+| [`UseDrawState`](UseDrawState.md) | Creates a stable mutable draw-state reference for Win2D callbacks. |
 
 ## Types and options
 

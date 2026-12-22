@@ -4,6 +4,12 @@ using GitHub.Copilot;
 namespace Microsoft.UI.Reactor.Cli.Loc;
 
 /// <summary>
+/// The Copilot runtime could not be started. Every batch would fail the same way, so
+/// <see cref="TranslateCommand"/> reports it once and stops.
+/// </summary>
+internal sealed class CopilotRuntimeStartException(Exception inner) : Exception(inner.Message, inner);
+
+/// <summary>
 /// Translates strings using the GitHub Copilot SDK, which routes through the user's
 /// authenticated GitHub Copilot subscription. Requires the GitHub CLI (`gh`) to be
 /// installed and authenticated with a Copilot-enabled account.
@@ -13,9 +19,16 @@ internal sealed class CopilotTranslationProvider : ITranslationProvider
     public string Name => "GitHub Copilot";
 
     private readonly string _model;
+    private readonly string? _cliPath;
 
-    public CopilotTranslationProvider(string? model = null)
+    /// <param name="model">The model to request; defaults to <c>COPILOT_MODEL</c>, then gpt-5.4-mini.</param>
+    /// <param name="cliPath">
+    /// A Copilot CLI to launch instead of the runtime bundled with <c>mur</c>
+    /// (<see cref="CopilotRuntimeResolution.ExplicitCliPath"/>); <c>null</c> uses the bundled one.
+    /// </param>
+    public CopilotTranslationProvider(string? model = null, string? cliPath = null)
     {
+        _cliPath = cliPath;
         // Default model: gpt-5.4-mini — a fast, low-cost model well-suited to
         // straightforward string translation (gpt-4o is no longer offered by the
         // Copilot runtime → session.create fails). Override via --model or COPILOT_MODEL.
@@ -30,8 +43,19 @@ internal sealed class CopilotTranslationProvider : ITranslationProvider
         var userMessage = TranslationPrompt.BuildUserMessage(batch);
         var fullPrompt = $"{systemPrompt}\n\n{userMessage}";
 
-        await using var client = new CopilotClient();
-        await client.StartAsync();
+        var options = new CopilotClientOptions();
+        if (_cliPath is not null)
+            options.Connection = RuntimeConnection.ForStdio(path: _cliPath);
+
+        await using var client = new CopilotClient(options);
+        try
+        {
+            await client.StartAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new CopilotRuntimeStartException(ex);
+        }
 
         await using var session = await client.CreateSessionAsync(new SessionConfig
         {

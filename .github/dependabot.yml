@@ -130,6 +130,13 @@ updates:
       # major (3.x) bumps; 2.x security patches are still allowed.
       - dependency-name: "MessagePack"
         update-types: ["version-update:semver-major"]
+      # 11.0.x breaks net10.0 consumers of Microsoft.UI.Reactor (MSB3277, and a
+      # FileNotFoundException at runtime): dotnet/winforms#15932. 10.0.x patches are
+      # still allowed. Lift once an 11.0.x with the fix ships, or when Reactor drops
+      # net10.0 (see Directory.Packages.props). Also held back via IGNORE_PACKAGES in
+      # .github/workflows/windows-nuget-updates.yml.
+      - dependency-name: "System.Drawing.Common"
+        update-types: ["version-update:semver-major"]
       # The extension must compile against the oldest VS it supports (VS 2026 18.0,
       # the lower bound in source.extension.vsixmanifest). VS 2026 runs extensions
       # built against the 17.x API, so the 17.x SDK still covers it. A newer SDK

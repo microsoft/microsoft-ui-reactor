@@ -181,24 +181,6 @@ Optional setter for an interface-typed Items property. On mount the engine repla
 public Action<TControl, IList<object>>? SetCollection  // get, init
 ```
 
-## `ItemsHostOptions`
-
-Placeholder for future ItemsHost options (virtualization mode, container template etc.). Phase 1 carries no fields — Phase 3 may add when more handler authors arrive. Retained for source compat with the Phase 1 ItemsHost shape.
-
-```csharp
-public sealed record ItemsHostOptions
-```
-
-Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`.
-
-### Constructors
-
-#### `ItemsHostOptions`
-
-```csharp
-public ItemsHostOptions()
-```
-
 ## `NamedSlot<TElement, TControl>`
 
 One named slot on a [`NamedSlots<TElement, TControl>`](#namedslotstelement-tcontrol) host. [`NamedSlot.Name`](#name_1) is informational; binding is by lambda.
@@ -315,7 +297,7 @@ Panel host (StackPanel, Grid, Canvas). Engine mounts each child and appends to t
 
 **Phase 1 limitation:** the dispatch is append-only; structural diff against the previous render goes through the host's child collection wholesale. Spec-042 keyed-reconcile integration is a Phase 3 follow-up.
 
-**§14 Phase 3-final addition:** [`Panel.PerChildAttached`](#perchildattached) — optional callback invoked after each child mount AND after each child Update. Receives the mounted [`UIElement`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement) alongside the child element so the descriptor can write WinUI attached DPs (e.g. `Grid.SetRow`, `Canvas.SetLeft`) based on attached-prop hints carried on the child element. No-op by default.
+**§14 Phase 3-final addition:** [`Panel.PerChildAttached`](#perchildattached) — optional callback invoked after each child mount AND after each child Update. Receives the mounted [`UIElement`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement) alongside the child element so the descriptor can write WinUI attached DPs (e.g. `Grid.SetRow`, `Canvas.SetLeft`) based on attached-prop hints carried on the child element. No-op by default. With [`Panel.PerChildAttachedReadsAttachedOnly`](#perchildattachedreadsattachedonly) set, an Update reruns it only for the children whose attached hints changed when the pass kept every control in place.
 
 **§14 Phase 3 close-out addition:** [`Panel.PerChildAttachedAfterAll`](#perchildattachedafterall) — optional two-pass callback invoked once after every child has been mounted (Mount path) or reconciled (Update path). Receives the full `(UIElement, Element)` pair list in collection order so the descriptor can apply attached DPs that reference OTHER children by name (e.g. `RelativePanel.SetRightOf(b, a)`). Distinct from [`Panel.PerChildAttached`](#perchildattached), which fires per-child mid-pass and cannot see siblings that haven't mounted yet. Most descriptors set only one of the two; `RelativePanel` is the canonical consumer of the after-all shape.
 
@@ -333,7 +315,7 @@ Panel host (StackPanel, Grid, Canvas). Engine mounts each child and appends to t
 
 **Phase 1 limitation:** the dispatch is append-only; structural diff against the previous render goes through the host's child collection wholesale. Spec-042 keyed-reconcile integration is a Phase 3 follow-up.
 
-**§14 Phase 3-final addition:** [`Panel.PerChildAttached`](#perchildattached) — optional callback invoked after each child mount AND after each child Update. Receives the mounted [`UIElement`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement) alongside the child element so the descriptor can write WinUI attached DPs (e.g. `Grid.SetRow`, `Canvas.SetLeft`) based on attached-prop hints carried on the child element. No-op by default.
+**§14 Phase 3-final addition:** [`Panel.PerChildAttached`](#perchildattached) — optional callback invoked after each child mount AND after each child Update. Receives the mounted [`UIElement`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement) alongside the child element so the descriptor can write WinUI attached DPs (e.g. `Grid.SetRow`, `Canvas.SetLeft`) based on attached-prop hints carried on the child element. No-op by default. With [`Panel.PerChildAttachedReadsAttachedOnly`](#perchildattachedreadsattachedonly) set, an Update reruns it only for the children whose attached hints changed when the pass kept every control in place.
 
 **§14 Phase 3 close-out addition:** [`Panel.PerChildAttachedAfterAll`](#perchildattachedafterall) — optional two-pass callback invoked once after every child has been mounted (Mount path) or reconciled (Update path). Receives the full `(UIElement, Element)` pair list in collection order so the descriptor can apply attached DPs that reference OTHER children by name (e.g. `RelativePanel.SetRightOf(b, a)`). Distinct from [`Panel.PerChildAttached`](#perchildattached), which fires per-child mid-pass and cannot see siblings that haven't mounted yet. Most descriptors set only one of the two; `RelativePanel` is the canonical consumer of the after-all shape.
 
@@ -364,7 +346,7 @@ public Func<TControl, UIElementCollection> GetCollection  // get, init
 
 #### `PerChildAttached`
 
-Optional per-child attached-prop writer. Called by the engine after each child is mounted (Mount path) AND after each child is reconciled (Update path). The descriptor reads attached-prop hints off the child element (via `Element.GetAttached<T>()` or similar) and writes the corresponding WinUI attached DPs onto the mounted [`UIElement`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement). Defaults to `null` for containers that don't carry per-child attached props (e.g. `StackPanel`).
+Optional per-child attached-prop writer. Called by the engine after each child is mounted (Mount path) AND after each child is reconciled (Update path). The descriptor reads attached-prop hints off the child element (via `Element.GetAttached<T>()` or similar) and writes the corresponding WinUI attached DPs onto the mounted [`UIElement`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.uielement). Defaults to `null` for containers that don't carry per-child attached props (e.g. `StackPanel`). A hook that depends on nothing but those hints should also set [`Panel.PerChildAttachedReadsAttachedOnly`](#perchildattachedreadsattachedonly), which lets an Update skip the children whose hints did not change.
 
 ```csharp
 public Action<TControl, UIElement, Element>? PerChildAttached  // get, init
@@ -376,6 +358,14 @@ Optional two-pass callback fired once after every child has been mounted/reconci
 
 ```csharp
 public Action<TControl, IReadOnlyList<(UIElement Mounted, Element ChildElement)>>? PerChildAttachedAfterAll  // get, init
+```
+
+#### `PerChildAttachedReadsAttachedOnly`
+
+Declares that [`Panel.PerChildAttached`](#perchildattached) writes nothing but what it reads from the child element's attached-prop hints (`Element.Attached`): not the panel control's state, the child's position or siblings, other element props, or outside state. After an Update pass that kept every child's control in place, the engine then reruns the hook only for children whose attached hints changed, or whose own `.Set(...)` setters or OnUpdate callback ran, rather than reading every child back from the panel and rewriting it: that is what makes a large grid that changes a few cells cheap to reconcile. A pass that inserts, removes, moves or replaces a child, runs while an exit transition is in flight, or is a hot-reload pass still walks every child, as does any strategy that also sets [`Panel.PerChildAttachedAfterAll`](#perchildattachedafterall). So a write to one of the hook's DPs from elsewhere (a ref or an effect) has no defined lifetime: it is overwritten the next time the hook runs for that child. Defaults to `false`, which keeps the full walk; the built-in Grid, VariableSizedWrapGrid and Canvas descriptors set it, and a `[WrapPanelChildren]` wrapper sets it with `ReadsAttachedOnly = true`.
+
+```csharp
+public bool PerChildAttachedReadsAttachedOnly  // get, init
 ```
 
 ## `PreMountedItems<TElement, TControl>`
@@ -654,9 +644,9 @@ public Func<TElement, IKeyedItemSource> GetSource  // get, init
 
 ## `TreeChildren<TElement, TControl>`
 
-§14 Phase 3 finish — Port (8). Hierarchical children for [`TreeView`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview). The strategy declares only the data shape (a [`TreeViewNodeData`](../controls/collection-items.md#treeviewnodedata) tree); the engine builds a matching [`TreeViewNode`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeviewnode) tree on [`TreeView.RootNodes`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview.rootnodes), mounting per-node `ContentElement` through the reconciler when any node uses one.
+§14 Phase 3 finish — Port (8). Hierarchical children for [`TreeView`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview). The strategy declares only the data shape (a [`TreeViewNodeData`](../controls/collection-items.md#treeviewnodedata) tree); the engine builds a matching [`TreeViewNode`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeviewnode) tree on [`TreeView.RootNodes`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview.rootnodes). Each node's `Content` is its [`TreeViewNodeData`](../controls/collection-items.md#treeviewnodedata), shown as text through `Reconciler.TreeViewTextItemTemplate`.
 
-**MVP scope:** positional rebuild on Update — old `ContentElement` subtrees are unmounted and the WinUI tree is reconstructed. No keyed reconcile (descendant component state inside ContentElement nodes is lost across renders that touch the tree). Same correctness contract as the legacy `UpdateTreeView` arm.
+**MVP scope:** positional rebuild on Update — the WinUI tree is reconstructed. No keyed reconcile. For rich per-node visuals and keyed, in-place updates use the typed `TreeView<T>(items, keySelector, childrenSelector, viewBuilder)`.
 
 ```csharp
 public sealed record TreeChildren<TElement, TControl>(Func<TElement, IReadOnlyList<TreeViewNodeData>> GetNodes) : ChildrenStrategy<TElement, TControl> where TElement : Element where TControl : TreeView
@@ -668,9 +658,9 @@ Namespace: `Microsoft.UI.Reactor.Core.V1Protocol`. Inherits from [`ChildrenStrat
 
 #### `TreeChildren`
 
-§14 Phase 3 finish — Port (8). Hierarchical children for [`TreeView`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview). The strategy declares only the data shape (a [`TreeViewNodeData`](../controls/collection-items.md#treeviewnodedata) tree); the engine builds a matching [`TreeViewNode`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeviewnode) tree on [`TreeView.RootNodes`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview.rootnodes), mounting per-node `ContentElement` through the reconciler when any node uses one.
+§14 Phase 3 finish — Port (8). Hierarchical children for [`TreeView`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview). The strategy declares only the data shape (a [`TreeViewNodeData`](../controls/collection-items.md#treeviewnodedata) tree); the engine builds a matching [`TreeViewNode`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeviewnode) tree on [`TreeView.RootNodes`](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.treeview.rootnodes). Each node's `Content` is its [`TreeViewNodeData`](../controls/collection-items.md#treeviewnodedata), shown as text through `Reconciler.TreeViewTextItemTemplate`.
 
-**MVP scope:** positional rebuild on Update — old `ContentElement` subtrees are unmounted and the WinUI tree is reconstructed. No keyed reconcile (descendant component state inside ContentElement nodes is lost across renders that touch the tree). Same correctness contract as the legacy `UpdateTreeView` arm.
+**MVP scope:** positional rebuild on Update — the WinUI tree is reconstructed. No keyed reconcile. For rich per-node visuals and keyed, in-place updates use the typed `TreeView<T>(items, keySelector, childrenSelector, viewBuilder)`.
 
 ```csharp
 public TreeChildren(Func<TElement, IReadOnlyList<TreeViewNodeData>> GetNodes)

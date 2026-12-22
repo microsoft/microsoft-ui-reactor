@@ -1,6 +1,7 @@
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Hosting;
+using Microsoft.UI.Reactor.Markdown;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
@@ -31,6 +32,15 @@ internal static class ThemeRefStyleFixtures
     private const string XamlNs = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
 
     private static Color? ColorOf(object? brush) => (brush as SolidColorBrush)?.Color;
+
+    private static UIElement? UpdateObservingForeground(Reconciler reconciler, Element initial, Element next,
+        WinUI.RichTextBlock text, Action<Brush?> observe)
+    {
+        var observer = text.RegisterPropertyChangedCallback(WinUI.RichTextBlock.ForegroundProperty,
+            (sender, _) => observe(((WinUI.RichTextBlock)sender).Foreground));
+        try { return reconciler.Update(initial, next, text, static () => { }); }
+        finally { text.UnregisterPropertyChangedCallback(WinUI.RichTextBlock.ForegroundProperty, observer); }
+    }
 
     private static bool HasLocal(DependencyObject? d, DependencyProperty p) =>
         d is not null && !ReferenceEquals(d.ReadLocalValue(p), DependencyProperty.UnsetValue);
@@ -73,6 +83,99 @@ internal static class ThemeRefStyleFixtures
     {
         ((FrameworkElement)VisualTreeHelper.GetParent(control))!.RequestedTheme = ElementTheme.Dark;
         return await Harness.WaitFor(isDark);
+    }
+
+    internal sealed class ForegroundInteractionLookupIsLazy(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            ControlRegistry.RegisterDecorator<LookupProbe>(static () => new LookupProbeHandler());
+            using var reconciler = new Reconciler();
+            int lookups = 0;
+            var hover = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var probe = new LookupProbe(TextBlock("probe").InteractionStates(s => s.PointerOver(foreground: hover)), () => lookups++);
+            var text = new WinUI.TextBlock();
+            var border = new WinUI.Border();
+            Reconciler.SetDecoratorElementTag(text, probe);
+            Reconciler.SetDecoratorElementTag(border, probe);
+            var brush = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var empty = new ElementModifiers();
+            var foreground = new ElementModifiers { Foreground = brush };
+            try
+            {
+                Check("NoForeground", text, empty, empty, ForegroundModifier.UpdateAction.None, queries: false);
+                Check("ChangedForegroundWithoutTracker", text, empty, foreground, ForegroundModifier.UpdateAction.None, queries: false);
+                H.Check("LazyForegroundLookup_BrushApplied", ReferenceEquals(text.Foreground, brush));
+                Check("SameForeground", text, foreground, foreground, ForegroundModifier.UpdateAction.None, queries: false);
+                Check("RemovedForeground", text, foreground, empty, ForegroundModifier.UpdateAction.None, queries: false);
+                H.Check("LazyForegroundLookup_LocalBrushCleared", !HasLocal(text, WinUI.TextBlock.ForegroundProperty));
+                Check("RemovalHandled", text, empty, foreground, ForegroundModifier.UpdateAction.RemovalHandled, queries: false);
+                Check("ReapplyWithoutTracker", text, foreground, foreground, ForegroundModifier.UpdateAction.Reapply, queries: false);
+                Check("NewTargetWithoutTracker", text, foreground, foreground, ForegroundModifier.UpdateAction.NewTarget, queries: false);
+                Check("UnsupportedTarget", border, empty, foreground, ForegroundModifier.UpdateAction.None, queries: false);
+
+                InteractionStateApplier.ApplyInteractionStates(text, probe.Target.InteractionStates!);
+                var inactiveForeground = new ElementModifiers { Foreground = new SolidColorBrush(Microsoft.UI.Colors.Black) };
+                Check("InactiveInteraction", text, foreground, inactiveForeground, ForegroundModifier.UpdateAction.None, queries: false);
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                Check("SameForegroundDuringHover", text, inactiveForeground, inactiveForeground, ForegroundModifier.UpdateAction.None, queries: false);
+                var rebuiltBrush = new SolidColorBrush(Microsoft.UI.Colors.Black);
+                var rebuiltForeground = new ElementModifiers { Foreground = rebuiltBrush };
+                Check("EquivalentForegroundDuringHover", text, inactiveForeground, rebuiltForeground, ForegroundModifier.UpdateAction.None, queries: true);
+                H.Check("LazyForegroundLookup_HoverPreserved", ReferenceEquals(text.Foreground, hover));
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                H.Check("LazyForegroundLookup_ExitRestoresNewBrush", ReferenceEquals(text.Foreground, rebuiltBrush));
+
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                var blue = new SolidColorBrush(Microsoft.UI.Colors.Blue);
+                var changedForeground = new ElementModifiers { Foreground = blue };
+                Check("DifferentForegroundDuringHover", text, rebuiltForeground, changedForeground, ForegroundModifier.UpdateAction.None, queries: false);
+                H.Check("LazyForegroundLookup_DifferentBrushApplied", ReferenceEquals(text.Foreground, blue));
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                H.Check("LazyForegroundLookup_ExitKeepsDifferentBrush", ReferenceEquals(text.Foreground, blue));
+
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                text.Foreground = brush;
+                var rebuiltBlue = new SolidColorBrush(Microsoft.UI.Colors.Blue);
+                var externalForeground = new ElementModifiers { Foreground = rebuiltBlue };
+                Check("ExternalWriteDuringHover", text, changedForeground, externalForeground, ForegroundModifier.UpdateAction.None, queries: false);
+                H.Check("LazyForegroundLookup_ExternalWriteReplaced", ReferenceEquals(text.Foreground, rebuiltBlue));
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                H.Check("LazyForegroundLookup_ExternalWriteExitKeepsNormal", ReferenceEquals(text.Foreground, rebuiltBlue));
+            }
+            finally
+            {
+                InteractionStateApplier.ClearInteractionStates(text, restoreBrushes: true);
+                Reconciler.ClearElementTag(text);
+                Reconciler.ClearElementTag(border);
+            }
+            return Task.CompletedTask;
+
+            void Check(string name, FrameworkElement control, ElementModifiers previous, ElementModifiers current,
+                ForegroundModifier.UpdateAction action, bool queries)
+            {
+                int before = lookups;
+                reconciler.ApplyModifiers(control, previous, current, static () => { }, foregroundUpdate: action);
+                int count = lookups - before;
+                H.Check("LazyForegroundLookup_" + name, queries ? count > 0 : count == 0, $"lookups={count}");
+            }
+        }
+
+        private sealed record LookupProbe(Element Target, Action OnLookup) : Element;
+
+        private sealed class LookupProbeHandler : IDecoratorElementHandler<LookupProbe>
+        {
+            public UIElement Mount(MountContext ctx, LookupProbe element) => ctx.MountChild(element.Target)!;
+            public UIElement Update(UpdateContext ctx, LookupProbe previous, LookupProbe current, UIElement control)
+                => ctx.Reconciler.Update(previous.Target, current.Target, control, ctx.RequestRerender) ?? control;
+            public V1UnmountDisposition Unmount(UnmountContext ctx, LookupProbe? element, UIElement control)
+                => V1UnmountDisposition.ContinueDefaultTraversal;
+            public Element? GetSourceTarget(LookupProbe element)
+            {
+                element.OnLookup();
+                return element.Target;
+            }
+        }
     }
 
     internal sealed class ForegroundAppliedAfterBackgroundCallback(Harness h) : SelfTestFixtureBase(h)
@@ -266,7 +369,15 @@ internal static class ThemeRefStyleFixtures
                 InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
                 H.Check("RichTextHoverRemoval_HoverGreenApplied", ReferenceEquals(text.Foreground, green));
 
-                var replacement = reconciler.Update(initial, next, text, static () => { });
+                var rebuiltRed = new SolidColorBrush(Microsoft.UI.Colors.Red);
+                var rebuilt = (initial with { Text = "rebuilt" }).Foreground<RichTextBlockElement>(rebuiltRed);
+                var replacement = reconciler.Update(initial, rebuilt, text, static () => { });
+                H.Check("RichTextHoverRemoval_RebuiltTextApplied", text.Blocks.Count == 1
+                    && text.Blocks[0] is Microsoft.UI.Xaml.Documents.Paragraph { Inlines.Count: 1 } paragraph
+                    && paragraph.Inlines[0] is Microsoft.UI.Xaml.Documents.Run { Text: "rebuilt" });
+                H.Check("RichTextHoverRemoval_EquivalentBrushKeepsHover", replacement is null && ReferenceEquals(text.Foreground, green));
+
+                replacement = reconciler.Update(rebuilt, next, text, static () => { });
                 H.Check("RichTextHoverRemoval_SameControlStaysGreen", replacement is null && ReferenceEquals(text.Foreground, green));
 
                 InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
@@ -295,10 +406,13 @@ internal static class ThemeRefStyleFixtures
                     beforeSetter = control.Foreground;
                     control.Foreground = blue;
                 });
-                replacement = reconciler.Update(initial, withSetter, text, static () => { });
+                bool wroteRemovedBrush = false;
+                replacement = UpdateObservingForeground(reconciler, initial, withSetter, text,
+                    brush => wroteRemovedBrush |= ReferenceEquals(brush, red));
                 H.Check("RichTextHoverRemoval_BlackRestoredBeforeSetter", ReferenceEquals(beforeSetter, black),
                     $"foreground={ColorOf(beforeSetter)}");
                 H.Check("RichTextHoverRemoval_SetterBrushWins", replacement is null && ReferenceEquals(text.Foreground, blue));
+                H.Check("RichTextHoverRemoval_RemovedBrushWasNeverWritten", !wroteRemovedBrush);
             }
             finally { reconciler.UnmountChild(text); }
             return Task.CompletedTask;
@@ -347,6 +461,348 @@ internal static class ThemeRefStyleFixtures
         }
     }
 
+    internal sealed class RebuiltNormalForegroundKeepsInteraction(Harness h, Func<Element, Element> wrap, bool layered = true) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            CheckInteraction(pressed: false, inheritsHover: false);
+            CheckInteraction(pressed: true, inheritsHover: false);
+            CheckInteraction(pressed: true, inheritsHover: true);
+            for (int scenario = 0; scenario < 6; scenario++) CheckStateForegroundChange(scenario);
+            if (layered)
+            {
+                CheckTrackerRemoval(removesOuter: true);
+                CheckTrackerRemoval(removesOuter: false);
+            }
+            return Task.CompletedTask;
+        }
+
+        private void CheckStateForegroundChange(int scenario)
+        {
+            using var reconciler = new Reconciler();
+            var black = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var rebuiltBlack = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var green = new SolidColorBrush(Microsoft.UI.Colors.Green) { Opacity = 0.5 };
+            var orange = new SolidColorBrush(Microsoft.UI.Colors.Orange) { Opacity = 0.7 };
+            bool pressed = scenario >= 3;
+            string[] names = ["ChangedHover", "ChangedHoverBrushOpacity", "WithdrawnHover", "ChangedPressedInheritance", "ChangedPressedForeground", "EquivalentPressedForeground"];
+            string name = names[scenario];
+            var initial = wrap(TextBlock("initial state").Foreground(black))
+                .InteractionStates(s => s.PointerOver(foreground: green).Pressed(scale: 0.97f, foreground: scenario >= 4 ? orange : null));
+            Brush? nextHover = scenario switch
+            {
+                1 => new SolidColorBrush(Microsoft.UI.Colors.Green) { Opacity = 0.75 },
+                2 => null,
+                4 => new SolidColorBrush(Microsoft.UI.Colors.Green) { Opacity = 0.5 },
+                _ => new SolidColorBrush(Microsoft.UI.Colors.Purple) { Opacity = 0.5 },
+            };
+            Brush? nextPressed = scenario switch
+            {
+                4 => new SolidColorBrush(Microsoft.UI.Colors.Purple) { Opacity = 0.7 },
+                5 => new SolidColorBrush(Microsoft.UI.Colors.Orange) { Opacity = 0.7 },
+                _ => null,
+            };
+            var next = wrap(TextBlock("updated state").Foreground(rebuiltBlack))
+                .InteractionStates(s => s.PointerOver(opacity: 0.8f, foreground: nextHover).Pressed(scale: 0.97f, foreground: nextPressed));
+            var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                InteractionStateApplier.SimulatePointerOverForTests(text, true);
+                if (pressed) InteractionStateApplier.SimulatePressedForTests(text, true);
+                H.Check(name + "_InitialState", ReferenceEquals(text.Foreground, pressed && scenario >= 4 ? orange : green));
+                var replacement = reconciler.Update(initial, next, text, static () => { });
+                H.Check(name + "_UpdatedForeground", replacement is null && text.Text == "updated state"
+                    && ReferenceEquals(text.Foreground, scenario == 5 ? orange : rebuiltBlack), $"foreground={ColorOf(text.Foreground)}");
+                if (pressed)
+                {
+                    InteractionStateApplier.SimulatePressedForTests(text, false);
+                    H.Check(name + "_ReleaseUsesUpdatedHover", ReferenceEquals(text.Foreground, nextHover));
+                }
+                InteractionStateApplier.SimulatePointerOverForTests(text, false);
+                H.Check(name + "_ExitRestoresNewNormal", ReferenceEquals(text.Foreground, rebuiltBlack));
+            }
+            finally { reconciler.UnmountChild(text); }
+        }
+
+        private void CheckTrackerRemoval(bool removesOuter)
+        {
+            using var reconciler = new Reconciler();
+            var black = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var rebuiltBlack = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var green = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var initialTarget = TextBlock("initial tracker").Foreground(black).InteractionStates(s => s.PointerOver(foreground: green));
+            var nextTarget = TextBlock("updated tracker").Foreground(rebuiltBlack);
+            if (removesOuter) nextTarget = nextTarget.InteractionStates(s => s.PointerOver(foreground: green));
+            var initial = wrap(initialTarget).InteractionStates(s => s.PointerOver(foreground: green));
+            var next = wrap(nextTarget);
+            if (!removesOuter) next = next.InteractionStates(s => s.PointerOver(foreground: new SolidColorBrush(Microsoft.UI.Colors.Green)));
+            string name = removesOuter ? "OuterTrackerRemoval" : "InnerTrackerRemoval";
+            var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                InteractionStateApplier.SimulatePointerOverForTests(text, true);
+                H.Check(name + "_Entered", ReferenceEquals(text.Foreground, green));
+                var replacement = reconciler.Update(initial, next, text, static () => { });
+                H.Check(name + (removesOuter ? "_EquivalentNormalWriteStands" : "_EquivalentNormalKeepsOuterHover"),
+                    replacement is null && text.Text == "updated tracker"
+                    && ReferenceEquals(text.Foreground, removesOuter ? rebuiltBlack : green), $"foreground={ColorOf(text.Foreground)}");
+                InteractionStateApplier.SimulatePointerOverForTests(text, false);
+                H.Check(name + "_ExitKeepsNewNormal", ReferenceEquals(text.Foreground, rebuiltBlack));
+
+                // The clear veto must not affect a later update whose tracker remains alive.
+                var resumedTarget = TextBlock("resumed tracker").Foreground(rebuiltBlack).InteractionStates(s => s.PointerOver(foreground: green));
+                var resumed = wrap(resumedTarget).InteractionStates(s => s.PointerOver(foreground: green));
+                reconciler.Update(next, resumed, text, static () => { });
+                InteractionStateApplier.SimulatePointerOverForTests(text, true);
+                H.Check(name + "_Reentered", ReferenceEquals(text.Foreground, green));
+                var finalBlack = new SolidColorBrush(Microsoft.UI.Colors.Black);
+                var rebuilt = wrap((resumedTarget with { Content = "rebuilt after removal" }).Foreground(finalBlack))
+                    .InteractionStates(s => s.PointerOver(foreground: new SolidColorBrush(Microsoft.UI.Colors.Green)));
+                replacement = reconciler.Update(resumed, rebuilt, text, static () => { });
+                H.Check(name + "_LaterEquivalentUpdateKeepsHover", replacement is null && ReferenceEquals(text.Foreground, green));
+                InteractionStateApplier.SimulatePointerOverForTests(text, false);
+                H.Check(name + "_LaterExitRestoresNewNormal", ReferenceEquals(text.Foreground, finalBlack));
+            }
+            finally { reconciler.UnmountChild(text); }
+        }
+
+        private void CheckInteraction(bool pressed, bool inheritsHover)
+        {
+            using var reconciler = new Reconciler();
+            var black = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var blue = new SolidColorBrush(Microsoft.UI.Colors.Blue);
+            var red = new SolidColorBrush(Microsoft.UI.Colors.Red);
+            string name = !pressed ? "PointerOver" : inheritsHover ? "PressedInherited" : "PressedExplicit";
+            Element Render(string label, Brush foreground) => wrap(TextBlock(label).Foreground(foreground))
+                .InteractionStates(s => s
+                    .PointerOver(foreground: new SolidColorBrush(Microsoft.UI.Colors.Green) { Opacity = 0.5 })
+                    .Pressed(scale: 0.97f, foreground: inheritsHover ? null : new SolidColorBrush(Microsoft.UI.Colors.Orange)));
+
+            var initial = Render("initial", black);
+            var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+            int foregroundWrites = 0;
+            long callback = text.RegisterPropertyChangedCallback(WinUI.TextBlock.ForegroundProperty, (_, _) => foregroundWrites++);
+            try
+            {
+                H.Check(name + "_InitialForeground", ReferenceEquals(text.Foreground, black));
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                if (pressed) InteractionStateApplier.SimulatePressedForTests(text, isPressed: true);
+                var active = text.Foreground;
+                H.Check(name + "_Entered", ColorOf(active) == (pressed && !inheritsHover ? Microsoft.UI.Colors.Orange : Microsoft.UI.Colors.Green)
+                    && active.Opacity == (pressed && !inheritsHover ? 1 : 0.5));
+
+                // Change text as well as brush identity so the reconciler cannot skip this update.
+                var rebuiltBlack = new SolidColorBrush(Microsoft.UI.Colors.Black);
+                var rebuilt = Render("rebuilt", rebuiltBlack);
+                foregroundWrites = 0;
+                var replacement = reconciler.Update(initial, rebuilt, text, static () => { });
+                H.Check(name + "_EquivalentNormalKeepsInteraction", replacement is null && text.Text == "rebuilt"
+                    && ReferenceEquals(text.Foreground, active), $"foreground={ColorOf(text.Foreground)}");
+                H.Check(name + "_EquivalentNormalDoesNotWriteNativeForeground", foregroundWrites == 0, $"writes={foregroundWrites}");
+
+                if (pressed)
+                {
+                    InteractionStateApplier.SimulatePressedForTests(text, isPressed: false);
+                    H.Check(name + "_ReleaseUsesHover", ColorOf(text.Foreground) == Microsoft.UI.Colors.Green && text.Foreground.Opacity == 0.5);
+                }
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                H.Check(name + "_ExitRestoresNewBrushInstance", ReferenceEquals(text.Foreground, rebuiltBlack));
+
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                if (pressed) InteractionStateApplier.SimulatePressedForTests(text, isPressed: true);
+                var changed = Render("changed", blue);
+                foregroundWrites = 0;
+                replacement = reconciler.Update(rebuilt, changed, text, static () => { });
+                H.Check(name + "_DifferentNormalStands", replacement is null && ReferenceEquals(text.Foreground, blue));
+                // Positive control for the write counter used by the equivalent-normal assertion.
+                H.Check(name + "_DifferentNormalWritesNativeForeground", foregroundWrites > 0, $"writes={foregroundWrites}");
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                H.Check(name + "_ExitKeepsDifferentNormal", ReferenceEquals(text.Foreground, blue));
+
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                text.Foreground = red;
+                var externalWrite = Render("external", blue);
+                replacement = reconciler.Update(changed, externalWrite, text, static () => { });
+                H.Check(name + "_ExternalWriteSurvivesUnchangedNormal", replacement is null && ReferenceEquals(text.Foreground, red));
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                H.Check(name + "_ExternalWriteSurvivesExit", ReferenceEquals(text.Foreground, red));
+
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                var translucentRed = new SolidColorBrush(Microsoft.UI.Colors.Red) { Opacity = 0.75 };
+                var changedOpacity = Render("opacity", translucentRed);
+                replacement = reconciler.Update(externalWrite, changedOpacity, text, static () => { });
+                H.Check(name + "_DifferentNormalOpacityStands", replacement is null && ReferenceEquals(text.Foreground, translucentRed));
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                H.Check(name + "_ExitKeepsDifferentNormalOpacity", ReferenceEquals(text.Foreground, translucentRed));
+
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                if (pressed) InteractionStateApplier.SimulatePressedForTests(text, isPressed: true);
+                text.Foreground = blue;
+                var rebuiltRed = new SolidColorBrush(Microsoft.UI.Colors.Red) { Opacity = 0.75 };
+                var externalRebuild = Render("external rebuilt", rebuiltRed);
+                foregroundWrites = 0;
+                replacement = reconciler.Update(changedOpacity, externalRebuild, text, static () => { });
+                H.Check(name + "_EquivalentNormalAfterExternalWriteApplied", replacement is null && text.Text == "external rebuilt"
+                    && ReferenceEquals(text.Foreground, rebuiltRed), $"foreground={ColorOf(text.Foreground)}");
+                H.Check(name + "_EquivalentNormalAfterExternalWriteWritesForeground", foregroundWrites > 0, $"writes={foregroundWrites}");
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                H.Check(name + "_ExternalRebuildExitKeepsNormal", ReferenceEquals(text.Foreground, rebuiltRed));
+
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                var normalWithoutStates = new SolidColorBrush(Microsoft.UI.Colors.Red) { Opacity = 0.75 };
+                var withoutStates = Render("without states", normalWithoutStates) with { InteractionStates = null };
+                replacement = reconciler.Update(externalRebuild, withoutStates, text, static () => { });
+                H.Check(name + "_RemovingStatesAppliesEquivalentNormal", replacement is null && ReferenceEquals(text.Foreground, normalWithoutStates));
+            }
+            finally
+            {
+                text.UnregisterPropertyChangedCallback(WinUI.TextBlock.ForegroundProperty, callback);
+                reconciler.UnmountChild(text);
+            }
+        }
+    }
+
+    internal sealed class MemoKeepsHoverForegroundDuringFlyoutResourceRefresh(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            using var reconciler = new Reconciler();
+            var black = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var rebuiltBlack = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var green = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var purple = new SolidColorBrush(Microsoft.UI.Colors.Purple);
+            int factoryCalls = 0;
+            var root = Memo("stable", () =>
+            {
+                factoryCalls++;
+                return Flyout(TextBlock("target").Foreground(black), TextBlock("flyout"))
+                    .InteractionStates(s => s.PointerOver(foreground: green));
+            }).Foreground(black).InteractionStates(s => s.PointerOver(foreground: purple));
+            var text = (WinUI.TextBlock)reconciler.Mount(root, static () => { })!;
+            try
+            {
+                H.Check("MemoFlyoutHover_InitialNormalApplied", ReferenceEquals(text.Foreground, black));
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                H.Check("MemoFlyoutHover_OuterBrushApplied", ReferenceEquals(text.Foreground, purple));
+
+                int callsBeforeRefresh = factoryCalls;
+                reconciler.RequestResourceRefresh();
+                reconciler.BeginRootPass();
+                try { reconciler.Reconcile(root, root, text, static () => { }); }
+                finally { reconciler.EndRootPass(); }
+                H.Check("MemoFlyoutHover_ResourceRefreshRebuiltFlyout", factoryCalls > callsBeforeRefresh);
+                H.Check("MemoFlyoutHover_OuterBrushSurvivesRefresh", ReferenceEquals(text.Foreground, purple),
+                    $"foreground={ColorOf(text.Foreground)}");
+
+                var next = root.Foreground(rebuiltBlack)
+                    .InteractionStates(s => s.PointerOver(foreground: new SolidColorBrush(Microsoft.UI.Colors.Purple)));
+                callsBeforeRefresh = factoryCalls;
+                reconciler.RequestResourceRefresh();
+                reconciler.BeginRootPass();
+                try { reconciler.Reconcile(root, next, text, static () => { }); }
+                finally { reconciler.EndRootPass(); }
+                H.Check("MemoFlyoutHover_NormalUpdateRebuiltFlyout", factoryCalls > callsBeforeRefresh);
+                H.Check("MemoFlyoutHover_OuterBrushSurvivesEquivalentNormal", ReferenceEquals(text.Foreground, purple),
+                    $"foreground={ColorOf(text.Foreground)}");
+
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                H.Check("MemoFlyoutHover_ExitRestoresNewNormalInstance", ReferenceEquals(text.Foreground, rebuiltBlack));
+            }
+            finally { reconciler.UnmountChild(text); }
+            return Task.CompletedTask;
+        }
+    }
+
+    internal sealed class MemoForegroundUpdateKeepsEquivalentFlyoutHover(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            for (int scenario = 0; scenario < 4; scenario++) CheckForegroundUpdate(scenario);
+            return Task.CompletedTask;
+        }
+
+        private void CheckForegroundUpdate(int scenario)
+        {
+            using var reconciler = new Reconciler();
+            var black = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var nextNormal = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            int factoryCalls = 0;
+            var initial = Memo("stable", () =>
+            {
+                factoryCalls++;
+                return Flyout(TextBlock("target"), TextBlock("flyout"))
+                    .InteractionStates(s => s.PointerOver(foreground: new SolidColorBrush(Microsoft.UI.Colors.Green)));
+            }).Foreground(black);
+            var next = initial.Foreground(nextNormal);
+            if (scenario != 0)
+            {
+                initial = initial.InteractionStates(s => s.PointerOver(foreground: new SolidColorBrush(Microsoft.UI.Colors.Green)));
+                next = scenario switch
+                {
+                    1 => next.InteractionStates(s => s.PointerOver(foreground: new SolidColorBrush(Microsoft.UI.Colors.Purple))),
+                    2 => next,
+                    _ => next.InteractionStates(s => s.PointerOver(opacity: 0.8f)),
+                };
+            }
+
+            string[] names = ["MemoRebuiltHover", "MemoChangedHover", "MemoRemovedStates", "MemoWithdrawnForeground"];
+            string name = names[scenario];
+            var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                H.Check(name + "_InitialNormalApplied", ReferenceEquals(text.Foreground, black));
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                var hover = text.Foreground;
+                H.Check(name + "_HoverApplied", ColorOf(hover) == Microsoft.UI.Colors.Green);
+
+                int callsBeforeRefresh = factoryCalls;
+                reconciler.RequestResourceRefresh();
+                reconciler.BeginRootPass();
+                try { reconciler.Reconcile(initial, next, text, static () => { }); }
+                finally { reconciler.EndRootPass(); }
+                H.Check(name + "_FactoryRebuilt", factoryCalls > callsBeforeRefresh);
+                H.Check(name + "_ForegroundAfterOuterWrite",
+                    ReferenceEquals(text.Foreground, scenario == 0 ? hover : nextNormal), $"foreground={ColorOf(text.Foreground)}");
+
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                H.Check(name + "_ExitRestoresOuterNormal", ReferenceEquals(text.Foreground, nextNormal));
+            }
+            finally { reconciler.UnmountChild(text); }
+        }
+    }
+
+    internal sealed class NestedFlyoutDoesNotRestoreWithdrawnHoverForeground(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            using var reconciler = new Reconciler();
+            var black = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var blue = new SolidColorBrush(Microsoft.UI.Colors.Blue);
+            var innerHover = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var outerHover = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var target = TextBlock("target").Foreground(black);
+            var inner = Flyout(target, TextBlock("inner")).InteractionStates(s => s.PointerOver(foreground: innerHover));
+            var initial = Flyout(inner, TextBlock("outer")).InteractionStates(s => s.PointerOver(foreground: outerHover));
+            var next = (initial with { Target = inner with { Target = target.Foreground(blue) } })
+                .InteractionStates(s => s.PointerOver(opacity: 0.8f));
+            var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                H.Check("NestedFlyoutWithdrawal_OuterBrushApplied", ReferenceEquals(text.Foreground, outerHover));
+
+                var replacement = reconciler.Update(initial, next, text, static () => { });
+                H.Check("NestedFlyoutWithdrawal_UpdatedNormalRemainsVisible",
+                    replacement is null && ReferenceEquals(text.Foreground, blue), $"foreground={ColorOf(text.Foreground)}");
+
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                H.Check("NestedFlyoutWithdrawal_ExitKeepsUpdatedNormal", ReferenceEquals(text.Foreground, blue));
+            }
+            finally { reconciler.UnmountChild(text); }
+            return Task.CompletedTask;
+        }
+    }
+
     internal sealed class FlyoutKeepsHoverForegroundWhenTargetDropsInteractionStates(Harness h) : SelfTestFixtureBase(h)
     {
         public override Task RunAsync()
@@ -354,24 +810,588 @@ internal static class ThemeRefStyleFixtures
             using var reconciler = new Reconciler();
             var white = new SolidColorBrush(Microsoft.UI.Colors.White);
             var green = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var purple = new SolidColorBrush(Microsoft.UI.Colors.Purple);
             var target = AnimatedIcon(new WinUI.AnimatedVisuals.AnimatedBackVisualSource()).Foreground(white);
-            var initial = Flyout(target.InteractionStates(s => s.PointerOver(opacity: 0.8f)), TextBlock("flyout"))
-                .InteractionStates(s => s.PointerOver(foreground: green));
-            var next = initial with { Target = target };
-            var icon = (WinUI.AnimatedIcon)reconciler.Mount(initial, static () => { })!;
-            try
+            var targetWithStates = target.InteractionStates(s => s.PointerOver(opacity: 0.8f, foreground: purple));
+            (string Name, Func<Element, Element> Wrap)[] cases =
             {
-                H.Check("FlyoutHoverForeground_NormalWhiteApplied", ReferenceEquals(icon.Foreground, white));
-                InteractionStateApplier.SimulatePointerOverForTests(icon, isOver: true);
-                H.Check("FlyoutHoverForeground_OuterGreenApplied", ReferenceEquals(icon.Foreground, green));
+                ("FlyoutHoverForeground", WithHover),
+                ("MiddleFlyoutHoverForeground", child => Flyout(WithHover(child), TextBlock("outer flyout"))),
+                ("OutermostFlyoutHoverForeground", child => WithHover(Flyout(child, TextBlock("middle flyout")))),
+                ("MenuFlyoutHoverForeground", child => MenuFlyout(child).InteractionStates(s => s.PointerOver(foreground: green))),
+                ("CommandBarFlyoutHoverForeground", child => CommandBarFlyout(child).InteractionStates(s => s.PointerOver(foreground: green))),
+            };
+            foreach (var (name, wrap) in cases)
+            {
+                var initial = wrap(targetWithStates);
+                var next = wrap(target);
+                var icon = (WinUI.AnimatedIcon)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    H.Check(name + "_NormalWhiteApplied", ReferenceEquals(icon.Foreground, white));
+                    InteractionStateApplier.SimulatePointerOverForTests(icon, isOver: true);
+                    H.Check(name + "_OuterGreenApplied", ReferenceEquals(icon.Foreground, green));
 
-                var replacement = reconciler.Update(initial, next, icon, static () => { });
-                H.Check("FlyoutHoverForeground_TargetDropsStatesOuterStaysGreen",
-                    replacement is null && ReferenceEquals(icon.Foreground, green), $"foreground={ColorOf(icon.Foreground)}");
+                    var replacement = reconciler.Update(initial, next, icon, static () => { });
+                    H.Check(name + "_TargetDropsStatesOuterStaysGreen",
+                        replacement is null && ReferenceEquals(icon.Foreground, green), $"foreground={ColorOf(icon.Foreground)}");
+
+                    InteractionStateApplier.SimulatePointerOverForTests(icon, isOver: false);
+                    H.Check(name + "_ExitRestoresWhite", ReferenceEquals(icon.Foreground, white),
+                        $"foreground={ColorOf(icon.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(icon); }
             }
-            finally { reconciler.UnmountChild(icon); }
+
+            var firstNormal = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var rebuiltNormal = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var latestNormal = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var targetText = TextBlock("rebuilt normal foreground").Foreground(firstNormal);
+            var hoveredFlyout = Flyout(targetText.InteractionStates(s => s.PointerOver(opacity: 0.8f)), TextBlock("flyout"))
+                .InteractionStates(s => s.PointerOver(foreground: green));
+            var rebuiltFlyout = hoveredFlyout with { Target = targetText.Foreground(rebuiltNormal) };
+            // A text change forces the second update even though the latest brush is also black.
+            const string UpdatedText = "rebuilt again";
+            var latestFlyout = rebuiltFlyout with { Target = TextBlock(UpdatedText).Foreground(latestNormal) };
+            foreach (var (name, rebuildAgain) in new[]
+            {
+                ("FlyoutRebuiltForeground", false),
+                ("FlyoutRepeatedRebuildForeground", true),
+            })
+            {
+                var textBlock = (WinUI.TextBlock)reconciler.Mount(hoveredFlyout, static () => { })!;
+                try
+                {
+                    H.Check($"{name}_FirstNormalApplied", ReferenceEquals(textBlock.Foreground, firstNormal));
+                    InteractionStateApplier.SimulatePointerOverForTests(textBlock, isOver: true);
+                    H.Check($"{name}_OuterHoverApplied", ReferenceEquals(textBlock.Foreground, green));
+
+                    var replacement = reconciler.Update(hoveredFlyout, rebuiltFlyout, textBlock, static () => { });
+                    H.Check($"{name}_SameTargetStaysHovered",
+                        replacement is null && ReferenceEquals(textBlock.Foreground, green), $"foreground={ColorOf(textBlock.Foreground)}");
+
+                    if (rebuildAgain)
+                    {
+                        replacement = reconciler.Update(rebuiltFlyout, latestFlyout, textBlock, static () => { });
+                        H.Check($"{name}_SecondUpdateStaysHovered",
+                            replacement is null && textBlock.Text == UpdatedText && ReferenceEquals(textBlock.Foreground, green),
+                            $"text={textBlock.Text}, foreground={ColorOf(textBlock.Foreground)}");
+                    }
+
+                    var expectedNormal = rebuildAgain ? latestNormal : rebuiltNormal;
+                    InteractionStateApplier.SimulatePointerOverForTests(textBlock, isOver: false);
+                    H.Check($"{name}_ExitRestoresRebuiltBrush", ReferenceEquals(textBlock.Foreground, expectedNormal),
+                        $"foreground={ColorOf(textBlock.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(textBlock); }
+            }
+
+            var black = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var red = new SolidColorBrush(Microsoft.UI.Colors.Red);
+            var blue = new SolidColorBrush(Microsoft.UI.Colors.Blue);
+            var noFallback = RichTextBlock("foreground");
+            var textTarget = noFallback.Foreground(black);
+            var hoveredTarget = textTarget.InteractionStates(s => s.PointerOver(foreground: blue));
+            foreach (var (name, oldTarget, nextTarget, normal, updated, restored) in new[]
+            {
+                ("KeepsBrush", hoveredTarget, textTarget, (Brush?)black, (Brush?)green, (Brush?)black),
+                ("DropsCommonBrush", hoveredTarget.Foreground<RichTextBlockElement>(red), textTarget, red, green, black),
+                ("DropsCommonBrushWithoutFallback", noFallback.Foreground<RichTextBlockElement>(red)
+                    .InteractionStates(s => s.PointerOver(foreground: blue)), noFallback, red, null, null),
+                ("AddsFirstCommonBrush", noFallback.InteractionStates(s => s.PointerOver(opacity: 0.8f)),
+                    noFallback.Foreground<RichTextBlockElement>(blue), null, blue, blue),
+            })
+            foreach (var (layer, wrap) in new (string, Func<Element, Element>)[]
+            {
+                ("Direct", static child => child),
+                ("Menu", static child => MenuFlyout(child)),
+                ("CommandBar", static child => CommandBarFlyout(child)),
+            })
+            {
+                var caseName = $"FlyoutHoverForeground_{layer}_{name}";
+                var oldFlyout = Flyout(wrap(oldTarget), TextBlock("flyout"))
+                    .InteractionStates(s => s.PointerOver(foreground: green));
+                var newFlyout = oldFlyout with { Target = wrap(nextTarget) };
+                var text = (WinUI.RichTextBlock)reconciler.Mount(oldFlyout, static () => { })!;
+                try
+                {
+                    H.Check($"{caseName}_NormalApplied", normal is null
+                        ? !HasLocal(text, WinUI.RichTextBlock.ForegroundProperty) : ReferenceEquals(text.Foreground, normal));
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                    H.Check($"{caseName}_OuterGreenApplied", ReferenceEquals(text.Foreground, green));
+
+                    var replacement = reconciler.Update(oldFlyout, newFlyout, text, static () => { });
+                    H.Check($"{caseName}_UpdatedForeground", replacement is null && (updated is null
+                        ? !HasLocal(text, WinUI.RichTextBlock.ForegroundProperty)
+                        : ReferenceEquals(text.Foreground, updated)), $"foreground={ColorOf(text.Foreground)}");
+
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                    H.Check($"{caseName}_ExitRestoresNormal", restored is null
+                        ? !HasLocal(text, WinUI.RichTextBlock.ForegroundProperty)
+                        : ReferenceEquals(text.Foreground, restored),
+                        $"foreground={ColorOf(text.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(text); }
+            }
+            foreach (var (name, wrap) in cases)
+            foreach (bool writeFromSetter in new[] { false, true })
+            {
+                var caseName = $"LateFirstForeground_{name}_{writeFromSetter}";
+                var targetWithoutForeground = TextBlock("late foreground");
+                var initial = wrap(targetWithoutForeground.InteractionStates(s => s.PointerOver(opacity: 0.8f)));
+                var withoutStates = wrap(targetWithoutForeground);
+                var text = (WinUI.TextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    H.Check($"{caseName}_NoInitialLocalForeground", !HasLocal(text, WinUI.TextBlock.ForegroundProperty));
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                    H.Check($"{caseName}_HoverApplied", ReferenceEquals(text.Foreground, green));
+
+                    var replacement = reconciler.Update(initial, withoutStates, text, static () => { });
+                    H.Check($"{caseName}_DropsStatesKeepsHover", replacement is null && ReferenceEquals(text.Foreground, green));
+
+                    Brush? beforeSetter = null;
+                    var nextTarget = targetWithoutForeground.Set(control =>
+                    {
+                        beforeSetter = control.Foreground;
+                        if (writeFromSetter) control.Foreground = purple;
+                    }).Foreground(blue);
+                    var withFirstForeground = wrap(nextTarget);
+                    replacement = reconciler.Update(withoutStates, withFirstForeground, text, static () => { });
+                    H.Check($"{caseName}_SetterSeesHover", ReferenceEquals(beforeSetter, green));
+                    H.Check($"{caseName}_FirstNormalAppliedImmediately", replacement is null && ReferenceEquals(text.Foreground, blue),
+                        $"foreground={ColorOf(text.Foreground)}");
+
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                    H.Check($"{caseName}_ExitRestoresFirstBrush", ReferenceEquals(text.Foreground, blue),
+                        $"foreground={ColorOf(text.Foreground)}");
+                }
+                finally { reconciler.UnmountChild(text); }
+            }
+            return Task.CompletedTask;
+
+            FlyoutElement WithHover(Element child) => Flyout(child, TextBlock("flyout"))
+                .InteractionStates(s => s.PointerOver(foreground: green));
+        }
+    }
+
+    internal sealed class FlyoutNormalForegroundAliasesHover(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            using var reconciler = new Reconciler();
+            var previous = new SolidColorBrush(Microsoft.UI.Colors.Red);
+            var hover = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var setterBrush = new SolidColorBrush(Microsoft.UI.Colors.Purple);
+            (string Name, Func<Element, Element> Wrap)[] overlays =
+            {
+                ("Flyout", child => Flyout(child, TextBlock("flyout"))),
+                ("MenuFlyout", child => MenuFlyout(child)),
+                ("CommandBarFlyout", child => CommandBarFlyout(child)),
+            };
+            foreach (var (name, wrap) in overlays)
+            foreach (bool commonOnOuter in new[] { false, true })
+            foreach (bool writeFromSetter in new[] { false, true })
+            {
+                var caseName = $"AliasForeground_{name}_{(commonOnOuter ? "Outer" : "Target")}_{writeFromSetter}";
+                var target = RichTextBlock("aliased foreground");
+                var oldTarget = target.InteractionStates(s => s.PointerOver(opacity: 0.9f));
+                if (!commonOnOuter) oldTarget = oldTarget.Foreground<RichTextBlockElement>(previous);
+                var before = wrap(oldTarget).InteractionStates(s => s.PointerOver(foreground: hover));
+                if (commonOnOuter) before = ElementExtensions.Foreground(before, previous);
+                var text = (WinUI.RichTextBlock)reconciler.Mount(before, static () => { })!;
+                try
+                {
+                    H.Check($"{caseName}_PreviousApplied", ReferenceEquals(text.Foreground, previous));
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                    H.Check($"{caseName}_HoverApplied", ReferenceEquals(text.Foreground, hover));
+                    Brush? beforeSetter = null;
+                    bool setterFinished = false;
+                    var nextTarget = target.Set(control =>
+                    {
+                        beforeSetter = control.Foreground;
+                        if (writeFromSetter) control.Foreground = setterBrush;
+                        setterFinished = true;
+                    });
+                    if (!commonOnOuter) nextTarget = nextTarget.Foreground<RichTextBlockElement>(hover);
+                    var after = wrap(nextTarget).InteractionStates(s => s.PointerOver(foreground: hover));
+                    if (commonOnOuter) after = ElementExtensions.Foreground(after, hover);
+                    bool wrotePrevious = false, wroteHoverBeforeSetter = false, wroteHoverAfterSetter = false;
+                    var observer = text.RegisterPropertyChangedCallback(WinUI.RichTextBlock.ForegroundProperty, (sender, _) =>
+                    {
+                        var brush = ((WinUI.RichTextBlock)sender).Foreground;
+                        wrotePrevious |= ReferenceEquals(brush, previous);
+                        if (ReferenceEquals(brush, hover))
+                        {
+                            wroteHoverBeforeSetter |= !setterFinished;
+                            wroteHoverAfterSetter |= setterFinished;
+                        }
+                    });
+                    try
+                    {
+                        var replacement = reconciler.Update(before, after, text, static () => { });
+                        H.Check($"{caseName}_SetterSeesHover", ReferenceEquals(beforeSetter, hover));
+                        H.Check($"{caseName}_CommonWriteAfterSetter", !wroteHoverBeforeSetter
+                            && (!writeFromSetter || wroteHoverAfterSetter));
+                        H.Check($"{caseName}_CurrentBrush", replacement is null && ReferenceEquals(text.Foreground, hover));
+                        InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                        H.Check($"{caseName}_ExitKeepsLatest", ReferenceEquals(text.Foreground, hover),
+                            $"foreground={ColorOf(text.Foreground)}");
+                        H.Check($"{caseName}_NoPreviousBrushWrite", !wrotePrevious);
+                    }
+                    finally { text.UnregisterPropertyChangedCallback(WinUI.RichTextBlock.ForegroundProperty, observer); }
+                }
+                finally { reconciler.UnmountChild(text); }
+            }
             return Task.CompletedTask;
         }
+    }
+
+    internal sealed class FlyoutTypedForegroundAliasesHover(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            using var reconciler = new Reconciler();
+            var previous = new SolidColorBrush(Microsoft.UI.Colors.Red);
+            var hover = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var setterBrush = new SolidColorBrush(Microsoft.UI.Colors.Purple);
+            (string Name, Func<Element, Element> Wrap)[] overlays =
+            {
+                ("Flyout", child => Flyout(child, TextBlock("flyout"))),
+                ("MenuFlyout", child => MenuFlyout(child)),
+                ("CommandBarFlyout", child => CommandBarFlyout(child)),
+            };
+            foreach (var (name, wrap) in overlays)
+            foreach (var transition in new[] { "DropsStates", "AfterDrop", "AfterClear" })
+            foreach (bool writeFromSetter in new[] { false, true })
+            {
+                var caseName = $"TypedAliasForeground_{name}_{transition}_{writeFromSetter}";
+                var target = RichTextBlock("typed foreground").Foreground(previous);
+                var before = wrap(target.InteractionStates(s => s.PointerOver(opacity: 0.9f)))
+                    .InteractionStates(s => s.PointerOver(foreground: hover));
+                var text = (WinUI.RichTextBlock)reconciler.Mount(before, static () => { })!;
+                try
+                {
+                    H.Check($"{caseName}_PreviousApplied", ReferenceEquals(text.Foreground, previous));
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                    H.Check($"{caseName}_HoverApplied", ReferenceEquals(text.Foreground, hover));
+                    if (transition != "DropsStates")
+                    {
+                        var intermediateTarget = transition == "AfterClear" ? target with { Foreground = null } : target;
+                        var intermediate = wrap(intermediateTarget).InteractionStates(s => s.PointerOver(foreground: hover));
+                        reconciler.Update(before, intermediate, text, static () => { });
+                        H.Check($"{caseName}_IntermediateBrush", transition == "AfterClear"
+                            ? ReferenceEquals(text.ReadLocalValue(WinUI.RichTextBlock.ForegroundProperty), DependencyProperty.UnsetValue)
+                            : ReferenceEquals(text.Foreground, hover));
+                        before = intermediate;
+                    }
+                    var nextTarget = target.Foreground(hover);
+                    Brush? beforeSetter = null;
+                    if (writeFromSetter)
+                        nextTarget = nextTarget.Set(control =>
+                        {
+                            beforeSetter = control.Foreground;
+                            control.Foreground = setterBrush;
+                        });
+                    var after = wrap(nextTarget).InteractionStates(s => s.PointerOver(foreground: hover));
+                    bool wrotePrevious = false;
+                    var observer = text.RegisterPropertyChangedCallback(WinUI.RichTextBlock.ForegroundProperty,
+                        (sender, _) => wrotePrevious |= ReferenceEquals(((WinUI.RichTextBlock)sender).Foreground, previous));
+                    try
+                    {
+                        var replacement = reconciler.Update(before, after, text, static () => { });
+                        H.Check($"{caseName}_DescriptorBeforeSetter", !writeFromSetter || ReferenceEquals(beforeSetter, hover));
+                        var expected = writeFromSetter ? setterBrush : hover;
+                        H.Check($"{caseName}_CurrentBrush", replacement is null && ReferenceEquals(text.Foreground, expected));
+                        InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                        H.Check($"{caseName}_ExitKeepsLatest", ReferenceEquals(text.Foreground, expected),
+                            $"foreground={ColorOf(text.Foreground)}");
+                        H.Check($"{caseName}_NoPreviousBrushWrite", !wrotePrevious);
+                    }
+                    finally { text.UnregisterPropertyChangedCallback(WinUI.RichTextBlock.ForegroundProperty, observer); }
+                }
+                finally { reconciler.UnmountChild(text); }
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    internal sealed class FlyoutForegroundRemovedAfterDisplacedHover(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            using var reconciler = new Reconciler();
+            var previous = new SolidColorBrush(Microsoft.UI.Colors.Red);
+            var hover = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var displaced = new SolidColorBrush(Microsoft.UI.Colors.Purple);
+            (string Name, Func<Element, Element> Wrap)[] overlays =
+            {
+                ("Flyout", child => Flyout(child, TextBlock("flyout"))),
+                ("MenuFlyout", child => MenuFlyout(child)),
+                ("CommandBarFlyout", child => CommandBarFlyout(child)),
+            };
+            foreach (var (name, wrap) in overlays)
+            foreach (bool setterReusesHover in new[] { false, true })
+            {
+                var caseName = $"DisplacedRemoval_{name}_{setterReusesHover}";
+                var target = RichTextBlock("displaced foreground").Foreground(hover)
+                    .Foreground<RichTextBlockElement>(previous).InteractionStates(s => s.PointerOver(opacity: 0.9f));
+                var initial = wrap(target).InteractionStates(s => s.PointerOver(foreground: hover));
+                var text = (WinUI.RichTextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    H.Check($"{caseName}_PreviousApplied", ReferenceEquals(text.Foreground, previous));
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                    var before = wrap(target.Set(control => control.Foreground = displaced))
+                        .InteractionStates(s => s.PointerOver(foreground: hover));
+                    reconciler.Update(initial, before, text, static () => { });
+                    H.Check($"{caseName}_SetterDisplacedHover", ReferenceEquals(text.Foreground, displaced));
+                    var expected = setterReusesHover ? hover : displaced;
+                    Brush? beforeSetter = null;
+                    var after = wrap(RichTextBlock("displaced foreground").Foreground(hover).Set(control =>
+                    {
+                        beforeSetter = control.Foreground;
+                        control.Foreground = expected;
+                    })).InteractionStates(s => s.PointerOver(foreground: hover));
+                    bool wrotePrevious = false;
+                    var observer = text.RegisterPropertyChangedCallback(WinUI.RichTextBlock.ForegroundProperty,
+                        (sender, _) => wrotePrevious |= ReferenceEquals(((WinUI.RichTextBlock)sender).Foreground, previous));
+                    try
+                    {
+                        reconciler.Update(before, after, text, static () => { });
+                        H.Check($"{caseName}_UnownedValueBeforeSetter", ReferenceEquals(beforeSetter, displaced));
+                        H.Check($"{caseName}_SetterWins", ReferenceEquals(text.Foreground, expected));
+                        InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                        H.Check($"{caseName}_ExitKeepsSetter", ReferenceEquals(text.Foreground, expected));
+                        H.Check($"{caseName}_NoPreviousBrushWrite", !wrotePrevious);
+                    }
+                    finally { text.UnregisterPropertyChangedCallback(WinUI.RichTextBlock.ForegroundProperty, observer); }
+                }
+                finally { reconciler.UnmountChild(text); }
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    internal sealed class FlyoutReleasesRemovedHoverForeground(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            using var reconciler = new Reconciler();
+            var normal = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var common = new SolidColorBrush(ExplicitColor);
+            var hover = new SolidColorBrush(HoverColor);
+            var target = RichTextBlock("foreground").Foreground(normal);
+            var initial = Flyout(target.Foreground<RichTextBlockElement>(common)
+                    .InteractionStates(s => s.PointerOver(opacity: 0.9f)), TextBlock("flyout"))
+                .InteractionStates(s => s.PointerOver(foreground: hover));
+            var innerRemoved = initial with { Target = target };
+
+            var text = (WinUI.RichTextBlock)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                reconciler.Update(initial, innerRemoved, text, static () => { });
+                H.Check("FlyoutReleaseForeground_OuterStillHovered", ReferenceEquals(text.Foreground, hover));
+
+                Brush? beforeFlyoutSetter = null;
+                var withoutStates = (innerRemoved with { InteractionStates = null }).Set(_ =>
+                {
+                    beforeFlyoutSetter = text.Foreground;
+                    text.Foreground = hover;
+                });
+                var replacement = reconciler.Update(innerRemoved, withoutStates, text, static () => { });
+                H.Check("FlyoutReleaseForeground_UnchangedTargetRestoresNormalBeforeFlyoutSetter",
+                    ReferenceEquals(beforeFlyoutSetter, normal), $"before setter={ColorOf(beforeFlyoutSetter)}");
+                H.Check("FlyoutReleaseForeground_FlyoutSetterCanReuseHoverBrush",
+                    replacement is null && ReferenceEquals(text.Foreground, hover), $"foreground={ColorOf(text.Foreground)}");
+            }
+            finally { reconciler.UnmountChild(text); }
+
+            text = (WinUI.RichTextBlock)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                H.Check("FlyoutReleaseForeground_OuterHoverBeforeChannelRemoval", ReferenceEquals(text.Foreground, hover));
+                var setterBrush = new SolidColorBrush(OtherExplicitColor);
+                Brush? beforeSetter = null;
+                var withSetter = innerRemoved with
+                {
+                    Target = target.Set(control =>
+                    {
+                        beforeSetter = control.Foreground;
+                        control.Foreground = setterBrush;
+                    }),
+                };
+                var opacityOnly = withSetter.InteractionStates(s => s.PointerOver(opacity: 0.8f));
+                bool wroteRemovedBrush = false;
+                UpdateObservingForeground(reconciler, initial, opacityOnly, text,
+                    brush => wroteRemovedBrush |= ReferenceEquals(brush, common));
+                H.Check("FlyoutReleaseForeground_OpacityOnlyRestoresNormalBeforeSetter",
+                    ReferenceEquals(beforeSetter, normal), $"before setter={ColorOf(beforeSetter)}");
+                H.Check("FlyoutReleaseForeground_OpacityOnlyKeepsSetterBrush", ReferenceEquals(text.Foreground, setterBrush));
+                H.Check("FlyoutReleaseForeground_RemovedBrushWasNeverWritten", !wroteRemovedBrush);
+            }
+            finally { reconciler.UnmountChild(text); }
+
+            var added = new SolidColorBrush(Microsoft.UI.Colors.Blue);
+            var displaced = new SolidColorBrush(Microsoft.UI.Colors.Purple);
+            (string Name, Func<Element, Element> Wrap)[] overlays =
+            {
+                ("Flyout", child => Flyout(child, TextBlock("flyout"))),
+                ("MenuFlyout", child => MenuFlyout(child)),
+                ("CommandBarFlyout", child => CommandBarFlyout(child)),
+            };
+            foreach (var (name, wrap) in overlays)
+            foreach (bool typedFallback in new[] { false, true })
+            foreach (bool removeOuterStates in new[] { false, true })
+            {
+                var caseName = $"FirstCommonOnRelease_{name}_{typedFallback}_{removeOuterStates}";
+                var firstTarget = RichTextBlock("first common foreground");
+                if (typedFallback) firstTarget = firstTarget.Foreground(normal);
+                var before = wrap(firstTarget.InteractionStates(s => s.PointerOver(opacity: 0.9f)))
+                    .InteractionStates(s => s.PointerOver(foreground: hover));
+                text = (WinUI.RichTextBlock)reconciler.Mount(before, static () => { })!;
+                try
+                {
+                    H.Check($"{caseName}_InitialNormal", typedFallback ? ReferenceEquals(text.Foreground, normal)
+                        : !HasLocal(text, WinUI.RichTextBlock.ForegroundProperty));
+                    InteractionStateApplier.SimulatePointerOverForTests(text, true);
+                    H.Check($"{caseName}_HoverApplied", ReferenceEquals(text.Foreground, hover));
+                    Brush? beforeSetter = null;
+                    bool setterFinished = false, wrotePrevious = false, addedBeforeSetter = false, addedAfterSetter = false;
+                    var nextTarget = firstTarget.Set(native =>
+                    {
+                        beforeSetter = native.Foreground;
+                        native.Foreground = displaced;
+                        setterFinished = true;
+                    }).Foreground<RichTextBlockElement>(added);
+                    var after = wrap(nextTarget);
+                    if (!removeOuterStates) after = after.InteractionStates(s => s.PointerOver(opacity: 0.8f));
+                    var observer = text.RegisterPropertyChangedCallback(WinUI.RichTextBlock.ForegroundProperty, (sender, _) =>
+                    {
+                        var native = (WinUI.RichTextBlock)sender;
+                        wrotePrevious |= typedFallback ? ReferenceEquals(native.Foreground, normal)
+                            : !HasLocal(native, WinUI.RichTextBlock.ForegroundProperty);
+                        if (ReferenceEquals(native.Foreground, added))
+                        {
+                            addedBeforeSetter |= !setterFinished;
+                            addedAfterSetter |= setterFinished;
+                        }
+                    });
+                    try
+                    {
+                        var replacement = reconciler.Update(before, after, text, static () => { });
+                        H.Check($"{caseName}_SetterSeesHover", ReferenceEquals(beforeSetter, hover));
+                        H.Check($"{caseName}_NewNormalAfterSetter", !addedBeforeSetter && addedAfterSetter);
+                        H.Check($"{caseName}_NewNormalApplied", replacement is null && ReferenceEquals(text.Foreground, added));
+                        InteractionStateApplier.SimulatePointerOverForTests(text, false);
+                        H.Check($"{caseName}_ExitKeepsNewNormal", ReferenceEquals(text.Foreground, added));
+                        H.Check($"{caseName}_NoPreviousNormalWrite", !wrotePrevious);
+                    }
+                    finally { text.UnregisterPropertyChangedCallback(WinUI.RichTextBlock.ForegroundProperty, observer); }
+                }
+                finally { reconciler.UnmountChild(text); }
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    internal sealed class MiddleFlyoutForegroundRemoval(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            using var reconciler = new Reconciler();
+            var common = new SolidColorBrush(Microsoft.UI.Colors.Red);
+            var hover = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var setterBrush = new SolidColorBrush(Microsoft.UI.Colors.Purple);
+            var target = RichTextBlock("middle foreground");
+            var middle = Flyout(target, TextBlock("middle flyout"));
+            var initial = Flyout(ElementExtensions.Foreground(middle, common), TextBlock("outer flyout"))
+                .InteractionStates(s => s.PointerOver(foreground: hover));
+            foreach (bool releaseOuterForeground in new[] { false, true })
+            {
+                var name = releaseOuterForeground ? "MiddleForeground_ReleaseOuter" : "MiddleForeground_KeepOuter";
+                var text = (WinUI.RichTextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    H.Check($"{name}_CommonRedApplied", ReferenceEquals(text.Foreground, common));
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                    H.Check($"{name}_OuterHoverApplied", ReferenceEquals(text.Foreground, hover));
+                    Brush? beforeSetter = null;
+                    bool setterFinished = false;
+                    var nextTarget = target.Set(control =>
+                    {
+                        beforeSetter = control.Foreground;
+                        if (releaseOuterForeground) control.Foreground = setterBrush;
+                        setterFinished = true;
+                    });
+                    var next = initial with { Target = middle with { Target = nextTarget } };
+                    if (releaseOuterForeground) next = next.InteractionStates(s => s.PointerOver(opacity: 0.8f));
+                    bool wroteRemovedBrush = false, clearedBeforeSetter = false, clearedAfterSetter = false;
+                    var replacement = UpdateObservingForeground(reconciler, initial, next, text, brush =>
+                    {
+                        wroteRemovedBrush |= ReferenceEquals(brush, common);
+                        if (!HasLocal(text, WinUI.RichTextBlock.ForegroundProperty))
+                        {
+                            clearedBeforeSetter |= !setterFinished;
+                            clearedAfterSetter |= setterFinished;
+                        }
+                    });
+                    H.Check($"{name}_SetterSeesHover", ReferenceEquals(beforeSetter, hover), $"before setter={ColorOf(beforeSetter)}");
+                    H.Check($"{name}_NoRemovedBrushWrite", !wroteRemovedBrush);
+                    H.Check($"{name}_ClearsAfterSetter", replacement is null && !clearedBeforeSetter && clearedAfterSetter
+                        && !HasLocal(text, WinUI.RichTextBlock.ForegroundProperty));
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                    H.Check($"{name}_ExitClearsRemovedForeground", !HasLocal(text, WinUI.RichTextBlock.ForegroundProperty));
+                }
+                finally { reconciler.UnmountChild(text); }
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    internal sealed class FlyoutRestoresThemeForegroundWhenTargetDropsInteractionStates(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => WithThemeKey(H, "TrsFlyoutHoverForeground", async host =>
+        {
+            var theme = Theme.Ref("TrsFlyoutHoverForeground");
+            var hover = new SolidColorBrush(HoverColor);
+            var innerHover = new SolidColorBrush(ExplicitColor);
+            const string Caption = "themed flyout target";
+            Action<bool>? dropTargetStates = null;
+            host.Mount(ctx =>
+            {
+                var (dropped, setDropped) = ctx.UseState(false);
+                dropTargetStates = setDropped;
+                var target = TextBlock(Caption).Foreground(theme);
+                if (!dropped)
+                    target = target.InteractionStates(s => s.PointerOver(foreground: innerHover));
+                return VStack(Flyout(target, TextBlock("flyout"))
+                    .InteractionStates(s => s.PointerOver(foreground: hover))).RequestedTheme(ElementTheme.Light);
+            });
+            await Harness.Render();
+
+            var text = H.FindText(Caption);
+            H.Check("FlyoutHoverTheme_NormalIsLight", ColorOf(text?.Foreground) == LightColor);
+            if (text is null) return;
+            InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+            H.Check("FlyoutHoverTheme_OuterHoverApplied", ReferenceEquals(text.Foreground, hover));
+
+            dropTargetStates!(true);
+            await Harness.Render();
+            H.Check("FlyoutHoverTheme_TargetDropsStatesOuterStaysHovered",
+                ReferenceEquals(H.FindText(Caption), text) && ReferenceEquals(text.Foreground, hover));
+
+            InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+            H.Check("FlyoutHoverTheme_ExitReleasesLocalBrush",
+                !HasLocal(text, WinUI.TextBlock.ForegroundProperty) && ColorOf(text.Foreground) == LightColor,
+                $"foreground={ColorOf(text.Foreground)}");
+            H.Check("FlyoutHoverTheme_FollowsDarkAfterExit",
+                await FlipToDark(text, () => ColorOf(text.Foreground) == DarkColor),
+                $"foreground={ColorOf(text.Foreground)}");
+        });
     }
 
     internal sealed class DerivedIconThemeForeground(Harness h) : SelfTestFixtureBase(h)
@@ -412,6 +1432,389 @@ internal static class ThemeRefStyleFixtures
                 H.Check("RichTextReset_LocalValueCleared", !HasLocal(text, WinUI.RichTextBlock.ForegroundProperty));
             }
             finally { reconciler.UnmountChild(text); }
+            return Task.CompletedTask;
+        }
+    }
+
+    internal sealed class RichTextHoverForegroundWithoutTypedFallback(Harness h, bool sharedFlyout = false,
+        bool replaceCommon = false, bool commonOnFlyout = false)
+        : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            using var reconciler = new Reconciler();
+            var common = new SolidColorBrush(Microsoft.UI.Colors.Red);
+            var hover = new SolidColorBrush(HoverColor);
+            var setterBrush = new SolidColorBrush(OtherExplicitColor);
+            var replacementBrush = replaceCommon ? new SolidColorBrush(Microsoft.UI.Colors.Blue) : null;
+            var target = RichTextBlock("reset");
+            if (!commonOnFlyout) target = target.Foreground<RichTextBlockElement>(common);
+            Element initial = target.InteractionStates(s => s.PointerOver(foreground: hover));
+            if (sharedFlyout)
+            {
+                var flyout = Flyout(target.InteractionStates(s => s.PointerOver(foreground: setterBrush)), TextBlock("flyout"))
+                    .InteractionStates(s => s.PointerOver(foreground: hover));
+                initial = commonOnFlyout ? ElementExtensions.Foreground(flyout, common) : flyout;
+            }
+            var name = commonOnFlyout ? "OuterFlyoutCommon" : sharedFlyout ? "FlyoutTargetCommon" : "RichTextCommon";
+            name += replaceCommon ? "Replaced" : "Removed";
+            var text = (WinUI.RichTextBlock)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                H.Check($"{name}_NormalBrushApplied", ReferenceEquals(text.Foreground, common));
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                H.Check($"{name}_HoverApplied", ReferenceEquals(text.Foreground, hover));
+                Brush? beforeSetter = null;
+                bool setterFinished = false;
+                var nextTarget = RichTextBlock("reset").Set(control =>
+                {
+                    beforeSetter = control.Foreground;
+                    control.Foreground = setterBrush;
+                    setterFinished = true;
+                });
+                if (replacementBrush is not null && !commonOnFlyout)
+                    nextTarget = nextTarget.Foreground<RichTextBlockElement>(replacementBrush);
+                Element next = initial is FlyoutElement flyout
+                    ? (flyout with { Target = nextTarget }).InteractionStates(s => s.PointerOver(opacity: 0.8f))
+                    : nextTarget;
+                if (commonOnFlyout) next = next with { Modifiers = initial.Modifiers! with { Foreground = replacementBrush } };
+                bool wroteRemovedBrush = false;
+                bool wroteReplacementBeforeSetter = false;
+                bool wroteReplacementAfterSetter = false;
+                var replacement = UpdateObservingForeground(reconciler, initial, next, text, value =>
+                {
+                    wroteRemovedBrush |= ReferenceEquals(value, common);
+                    if (replacementBrush is not null && ReferenceEquals(value, replacementBrush))
+                    {
+                        wroteReplacementBeforeSetter |= !setterFinished;
+                        wroteReplacementAfterSetter |= setterFinished;
+                    }
+                });
+                H.Check($"{name}_SetterRunsBeforeCommonModifier",
+                    ReferenceEquals(beforeSetter, hover), $"before setter={ColorOf(beforeSetter)}");
+                H.Check($"{name}_RemovedBrushWasNeverWritten", !wroteRemovedBrush);
+                if (replacementBrush is null)
+                    H.Check($"{name}_LocalValueCleared",
+                        replacement is null && !HasLocal(text, WinUI.RichTextBlock.ForegroundProperty));
+                else
+                    H.Check($"{name}_ReplacementAppliedAfterSetter",
+                        replacement is null && !wroteReplacementBeforeSetter && wroteReplacementAfterSetter
+                        && ReferenceEquals(text.Foreground, replacementBrush), $"foreground={ColorOf(text.Foreground)}");
+
+                if (sharedFlyout)
+                {
+                    text.Foreground = hover;
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                    H.Check($"{name}_ExitKeepsLaterBrushWrite", ReferenceEquals(text.Foreground, hover));
+                }
+            }
+            finally { reconciler.UnmountChild(text); }
+            return Task.CompletedTask;
+        }
+    }
+
+    internal sealed class MenuOverlaysRestoreRichTextForegroundBeforeSetter(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            using var reconciler = new Reconciler();
+            var normal = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var common = new SolidColorBrush(Microsoft.UI.Colors.Red);
+            var hover = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var setterBrush = new SolidColorBrush(Microsoft.UI.Colors.Blue);
+            var target = RichTextBlock("foreground").Foreground(normal);
+            (string Name, Func<Element, Element> Wrap)[] cases =
+            {
+                ("MenuFlyout", static child => MenuFlyout(child)),
+                ("CommandBarFlyout", static child => CommandBarFlyout(child)),
+            };
+            foreach (var (name, wrap) in cases)
+            {
+                var initial = wrap(target.Foreground<RichTextBlockElement>(common)
+                    .InteractionStates(s => s.PointerOver(opacity: 0.9f)))
+                    .InteractionStates(s => s.PointerOver(foreground: hover));
+                var text = (WinUI.RichTextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                    H.Check($"{name}_HoverBrushApplied", ReferenceEquals(text.Foreground, hover));
+                    Brush? beforeSetter = null;
+                    var next = wrap(target.Set(control =>
+                    {
+                        beforeSetter = control.Foreground;
+                        control.Foreground = setterBrush;
+                    })).InteractionStates(s => s.PointerOver(opacity: 0.8f));
+                    var replacement = reconciler.Update(initial, next, text, static () => { });
+                    H.Check($"{name}_ExplicitBrushRestoredBeforeSetter", ReferenceEquals(beforeSetter, normal),
+                        $"before setter={ColorOf(beforeSetter)}");
+                    H.Check($"{name}_SetterBrushWins", replacement is null && ReferenceEquals(text.Foreground, setterBrush));
+                }
+                finally { reconciler.UnmountChild(text); }
+
+                var leaf = TextBlock("before").Foreground(normal);
+                var inner = Flyout(leaf, TextBlock("inner flyout"))
+                    .InteractionStates(s => s.PointerOver(opacity: 0.8f));
+                var mixed = wrap(inner).InteractionStates(s => s.PointerOver(foreground: hover));
+                var mixedNext = wrap(inner with { Target = leaf with { Content = "after" } })
+                    .InteractionStates(s => s.PointerOver(foreground: hover));
+                var textBlock = (WinUI.TextBlock)reconciler.Mount(mixed, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(textBlock, isOver: true);
+                    H.Check($"{name}_NestedHoverApplied", ReferenceEquals(textBlock.Foreground, hover));
+                    var replacement = reconciler.Update(mixed, mixedNext, textBlock, static () => { });
+                    H.Check($"{name}_NestedTextUpdateKeepsHover", replacement is null
+                        && textBlock.Text == "after" && ReferenceEquals(textBlock.Foreground, hover));
+                    InteractionStateApplier.SimulatePointerOverForTests(textBlock, isOver: false);
+                    H.Check($"{name}_NestedExitRestoresNormal", ReferenceEquals(textBlock.Foreground, normal));
+                }
+                finally { reconciler.UnmountChild(textBlock); }
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    internal sealed class CustomFlyoutRestoresForegroundBeforeSetter(Harness h) : SelfTestFixtureBase(h)
+    {
+        private sealed class Forwarder : IDecoratorElementHandler<FlyoutElement>
+        {
+            public UIElement Mount(MountContext ctx, FlyoutElement element) => ctx.MountChild(element.Target)!;
+            public UIElement Update(UpdateContext ctx, FlyoutElement previous, FlyoutElement current, UIElement control)
+                => ctx.Reconciler.Update(previous.Target, current.Target, control, ctx.RequestRerender) ?? control;
+            public V1UnmountDisposition Unmount(UnmountContext ctx, FlyoutElement? element, UIElement control)
+            {
+                if (element is not null && control is FrameworkElement target)
+                    Reconciler.SetElementTag(target, element.Target);
+                ctx.Reconciler.UnmountChild(control);
+                return V1UnmountDisposition.SkipPool;
+            }
+            public Element? GetSourceTarget(FlyoutElement element) => element.Target;
+        }
+
+        public override Task RunAsync()
+        {
+            using var reconciler = new Reconciler();
+            // Use the host-local registration so the built-in stays available to other fixtures.
+            reconciler.RegisterDecoratorHandler(new Forwarder());
+            var normal = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var common = new SolidColorBrush(Microsoft.UI.Colors.Red);
+            var hover = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var setterBrush = new SolidColorBrush(Microsoft.UI.Colors.Blue);
+            var target = RichTextBlock("foreground").Foreground(normal);
+            var initial = Flyout(target.Foreground<RichTextBlockElement>(common)
+                .InteractionStates(s => s.PointerOver(opacity: 0.9f)), TextBlock("flyout"))
+                .InteractionStates(s => s.PointerOver(foreground: hover));
+            var text = (WinUI.RichTextBlock)reconciler.Mount(initial, static () => { })!;
+            try
+            {
+                InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                H.Check("CustomFlyout_HoverApplied", ReferenceEquals(text.Foreground, hover));
+                Brush? beforeSetter = null;
+                var next = (initial with { Target = target.Set(control =>
+                {
+                    beforeSetter = control.Foreground;
+                    control.Foreground = setterBrush;
+                }) }).InteractionStates(s => s.PointerOver(opacity: 0.8f));
+                var replacement = reconciler.Update(initial, next, text, static () => { });
+                H.Check("CustomFlyout_RestoresNormalBeforeSetter", ReferenceEquals(beforeSetter, normal));
+                H.Check("CustomFlyout_SetterWins", replacement is null && ReferenceEquals(text.Foreground, setterBrush));
+            }
+            finally { reconciler.UnmountChild(text); }
+            return Task.CompletedTask;
+        }
+    }
+
+    internal sealed class FlyoutThroughTransparentDecorator(Harness h) : SelfTestFixtureBase(h)
+    {
+        private sealed record Forwarder(Element Target, Action<UIElement>? AfterUpdate = null) : Element;
+
+        private sealed class ForwarderHandler(bool skipUnchangedTarget = false) : IDecoratorElementHandler<Forwarder>
+        {
+            public UIElement Mount(MountContext ctx, Forwarder element) => ctx.MountChild(element.Target)!;
+            public UIElement Update(UpdateContext ctx, Forwarder previous, Forwarder current, UIElement control)
+            {
+                var next = skipUnchangedTarget && ReferenceEquals(previous.Target, current.Target)
+                    ? control : ctx.ReconcileChild(previous.Target, current.Target, control)!;
+                current.AfterUpdate?.Invoke(next);
+                return next;
+            }
+            public V1UnmountDisposition Unmount(UnmountContext ctx, Forwarder? element, UIElement control)
+            {
+                if (element is not null && control is FrameworkElement target)
+                    Reconciler.SetElementTag(target, element.Target);
+                ctx.Reconciler.UnmountChild(control);
+                return V1UnmountDisposition.SkipPool;
+            }
+            public Element? GetSourceTarget(Forwarder element) => element.Target;
+        }
+
+        public override Task RunAsync()
+        {
+            using var reconciler = new Reconciler();
+            reconciler.RegisterDecoratorHandler(new ForwarderHandler());
+            var normal = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var common = new SolidColorBrush(Microsoft.UI.Colors.Red);
+            var hover = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var setterBrush = new SolidColorBrush(Microsoft.UI.Colors.Purple);
+            var replacementBrush = new SolidColorBrush(Microsoft.UI.Colors.Blue);
+            foreach (var (name, typedFallback, replaceCommon) in new[]
+            {
+                ("TypedFallback", true, false), ("ClearCommon", false, false), ("ReplaceCommon", false, true),
+            })
+            {
+                var target = RichTextBlock("forwarded");
+                if (typedFallback) target = target.Foreground(normal);
+                var initial = Flyout(new Forwarder(target.Foreground<RichTextBlockElement>(common)
+                    .InteractionStates(s => s.PointerOver(opacity: 0.9f))), TextBlock("flyout"))
+                    .InteractionStates(s => s.PointerOver(foreground: hover));
+                Brush? beforeSetter = null;
+                var nextTarget = target.Set(text =>
+                {
+                    beforeSetter = text.Foreground;
+                    text.Foreground = setterBrush;
+                });
+                if (replaceCommon) nextTarget = nextTarget.Foreground<RichTextBlockElement>(replacementBrush);
+                var next = (initial with { Target = new Forwarder(nextTarget) })
+                    .InteractionStates(s => s.PointerOver(opacity: 0.8f));
+                var text = (WinUI.RichTextBlock)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    H.Check($"Forwarded_{name}_CommonApplied", ReferenceEquals(text.Foreground, common));
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                    H.Check($"Forwarded_{name}_HoverApplied", ReferenceEquals(text.Foreground, hover));
+                    bool wroteRemovedBrush = false;
+                    var replacement = UpdateObservingForeground(reconciler, initial, next, text,
+                        brush => wroteRemovedBrush |= ReferenceEquals(brush, common));
+                    H.Check($"Forwarded_{name}_NoRemovedBrushWrite", !wroteRemovedBrush);
+                    H.Check($"Forwarded_{name}_SetterOrder", ReferenceEquals(beforeSetter, typedFallback ? normal : hover));
+                    var expectedBrush = typedFallback ? setterBrush : replacementBrush;
+                    H.Check($"Forwarded_{name}_FinalBrush", replacement is null && (typedFallback || replaceCommon
+                        ? ReferenceEquals(text.Foreground, expectedBrush)
+                        : !HasLocal(text, WinUI.RichTextBlock.ForegroundProperty)));
+                }
+                finally { reconciler.UnmountChild(text); }
+            }
+
+            var unchanged = RichTextBlock("unchanged").Foreground(normal).Foreground<RichTextBlockElement>(common);
+            foreach (bool replaceTarget in new[] { false, true })
+            {
+                var initial = Flyout(new Forwarder(unchanged), TextBlock("flyout"))
+                    .InteractionStates(s => s.PointerOver(foreground: hover));
+                Element nextTarget = replaceTarget ? Icon(FontIcon("A")).Foreground(normal) : unchanged;
+                Brush? beforeSetter = null;
+                var next = (initial with { Target = new Forwarder(nextTarget, control =>
+                {
+                    beforeSetter = control is WinUI.RichTextBlock text ? text.Foreground : ((WinUI.FontIcon)control).Foreground;
+                }) }).InteractionStates(s => s.PointerOver(opacity: 0.8f));
+                var control = reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(control, isOver: true);
+                    H.Check($"Forwarded_SkipOrReplace_{replaceTarget}_HoverApplied", ReferenceEquals(((WinUI.RichTextBlock)control).Foreground, hover));
+                    var replacement = reconciler.Update(initial, next, control, static () => { });
+                    if (replacement is not null) control = replacement;
+                    H.Check($"Forwarded_SkipOrReplace_{replaceTarget}_ControlIdentity", replaceTarget == (replacement is WinUI.FontIcon));
+                    H.Check($"Forwarded_SkipOrReplace_{replaceTarget}_RestoredBeforeCallback",
+                        ReferenceEquals(beforeSetter, replaceTarget ? normal : common));
+                }
+                finally { reconciler.UnmountChild(control); }
+            }
+
+            using var skippingReconciler = new Reconciler();
+            // The handler reuses the unchanged child without calling ReconcileChild, so the
+            // leaf never reaches Update's shallow-skip arm to release the hover foreground.
+            skippingReconciler.RegisterDecoratorHandler(new ForwarderHandler(skipUnchangedTarget: true));
+            foreach (var name in new[] { "Flyout", "MenuFlyout", "CommandBarFlyout" })
+            {
+                var forwarder = new Forwarder(RichTextBlock("skipped target").Foreground(normal));
+                Element initial = name switch
+                {
+                    "Flyout" => Flyout(forwarder, TextBlock("flyout")).InteractionStates(s => s.PointerOver(foreground: hover)),
+                    "MenuFlyout" => MenuFlyout(forwarder).InteractionStates(s => s.PointerOver(foreground: hover)),
+                    _ => CommandBarFlyout(forwarder).InteractionStates(s => s.PointerOver(foreground: hover)),
+                };
+                var text = (WinUI.RichTextBlock)skippingReconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: true);
+                    H.Check($"{name}_SkippedTarget_HoverApplied", ReferenceEquals(text.Foreground, hover));
+                    int updates = 0;
+                    Brush? beforeSetter = null;
+                    var nextForwarder = forwarder with { AfterUpdate = _ => updates++ };
+                    void SetForeground()
+                    {
+                        beforeSetter = text.Foreground;
+                        text.Foreground = setterBrush;
+                    }
+                    Element next = name switch
+                    {
+                        "Flyout" => Flyout(nextForwarder, TextBlock("flyout")).InteractionStates(s => s.PointerOver(opacity: 0.8f)).Set(_ => SetForeground()),
+                        "MenuFlyout" => MenuFlyout(nextForwarder).InteractionStates(s => s.PointerOver(opacity: 0.8f)).Set(_ => SetForeground()),
+                        _ => CommandBarFlyout(nextForwarder).InteractionStates(s => s.PointerOver(opacity: 0.8f)).Set(_ => SetForeground()),
+                    };
+                    var replacement = skippingReconciler.Update(initial, next, text, static () => { });
+                    H.Check($"{name}_SkippedTarget_ForwarderUpdated", replacement is null && updates == 1);
+                    H.Check($"{name}_SkippedTarget_RestoresBeforeSetter", ReferenceEquals(beforeSetter, normal),
+                        $"before setter={ColorOf(beforeSetter)}");
+                    H.Check($"{name}_SkippedTarget_SetterWins", ReferenceEquals(text.Foreground, setterBrush));
+                    InteractionStateApplier.SimulatePointerOverForTests(text, isOver: false);
+                    H.Check($"{name}_SkippedTarget_ExitKeepsSetter", ReferenceEquals(text.Foreground, setterBrush));
+                }
+                finally { skippingReconciler.UnmountChild(text); }
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    internal sealed class FlyoutThroughMarkdownSelection(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            using var reconciler = new Reconciler();
+            var normal = new SolidColorBrush(Microsoft.UI.Colors.Black);
+            var hover = new SolidColorBrush(Microsoft.UI.Colors.Green);
+            var setterBrush = new SolidColorBrush(Microsoft.UI.Colors.Purple);
+            var target = MarkdownTextSelection.Surface("markdown target", TextBlock("markdown target"))
+                .Foreground(normal);
+            foreach (var name in new[] { "Flyout", "MenuFlyout", "CommandBarFlyout" })
+            {
+                Element initial = name switch
+                {
+                    "Flyout" => Flyout(target, TextBlock("flyout")).InteractionStates(s => s.PointerOver(foreground: hover)),
+                    "MenuFlyout" => MenuFlyout(target).InteractionStates(s => s.PointerOver(foreground: hover)),
+                    _ => CommandBarFlyout(target).InteractionStates(s => s.PointerOver(foreground: hover)),
+                };
+                var control = (WinUI.Control)reconciler.Mount(initial, static () => { })!;
+                try
+                {
+                    H.Check($"{name}_Markdown_NormalApplied", ReferenceEquals(control.Foreground, normal));
+                    InteractionStateApplier.SimulatePointerOverForTests(control, isOver: true);
+                    H.Check($"{name}_Markdown_HoverApplied", ReferenceEquals(control.Foreground, hover));
+                    Brush? beforeSetter = null;
+                    void SetForeground()
+                    {
+                        beforeSetter = control.Foreground;
+                        control.Foreground = setterBrush;
+                    }
+                    // Update the Markdown wrapper while retaining its unchanged TextBlock child.
+                    // The child's native control differs from the target holding the pending release.
+                    var nextTarget = target.Margin(1);
+                    Element next = name switch
+                    {
+                        "Flyout" => Flyout(nextTarget, TextBlock("flyout")).InteractionStates(s => s.PointerOver(opacity: 0.8f)).Set(_ => SetForeground()),
+                        "MenuFlyout" => MenuFlyout(nextTarget).InteractionStates(s => s.PointerOver(opacity: 0.8f)).Set(_ => SetForeground()),
+                        _ => CommandBarFlyout(nextTarget).InteractionStates(s => s.PointerOver(opacity: 0.8f)).Set(_ => SetForeground()),
+                    };
+                    var replacement = reconciler.Update(initial, next, control, static () => { });
+                    H.Check($"{name}_Markdown_TargetUpdatedInPlace", replacement is null && control.Margin == new Thickness(1));
+                    H.Check($"{name}_Markdown_RestoresBeforeSetter", ReferenceEquals(beforeSetter, normal),
+                        $"before setter={ColorOf(beforeSetter)}");
+                    H.Check($"{name}_Markdown_SetterWins", ReferenceEquals(control.Foreground, setterBrush));
+                    InteractionStateApplier.SimulatePointerOverForTests(control, isOver: false);
+                    H.Check($"{name}_Markdown_ExitKeepsSetter", ReferenceEquals(control.Foreground, setterBrush));
+                }
+                finally { reconciler.UnmountChild(control); }
+            }
             return Task.CompletedTask;
         }
     }

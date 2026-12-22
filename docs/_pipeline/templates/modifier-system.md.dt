@@ -81,6 +81,17 @@ record. That is why "modifier order doesn't matter" is true for almost
 every Reactor modifier: the merge target is a field on a flat record,
 not a position in a wrapper chain.
 
+Flat describes the API, not the memory layout. A cell that sets only
+`Padding` and `Foreground` shares empty storage for routed handlers,
+interactions, logical insets, transforms and border geometry. On x64, an
+empty `ElementModifiers` allocates 248 bytes, `LayoutModifiers` 248 bytes
+and `VisualModifiers` 72 bytes. Writing a grouped property copies its group,
+leaving earlier records untouched. `Merge` combines a whole group at once,
+but each write in a record initializer can still allocate a copy. If the
+values are fixed across cells, hoist one `static readonly ElementModifiers`
+instance (or just the shared bucket) out of the hot loop and share it
+across cells instead of rebuilding it for each cell.
+
 Dropping a modifier on a later render is a genuine reset, not a no-op:
 the reconciler calls `ClearValue` on the dependency property instead of
 writing that property's default value. The distinction is invisible on a
@@ -124,6 +135,22 @@ reset the whole control. Restoring that value respects the configuration's
 selected property flags; an explicit ambient `WithAnimation` scope still takes
 precedence.
 <!-- /ai:caveat -->
+
+### Modifiers on a shared target
+
+A flyout decorator or keyed `Memo` puts its own modifiers on the control of the
+element it wraps, so both layers can declare the same property. The wrapper's
+value wins, at mount and on every update: in
+`Flyout(TextBlock(t).Width(100), menu).Width(50)` the width stays 50 when only
+the inner `Width` changes, and dropping the wrapper's `.Width(50)` brings back
+100. Within a composite family the result matches mount too: a wrapper's `.Margin()`
+replaces the target's `.MarginInlineStart()`, and a wrapper's `.MarginInlineStart(8)` lays
+its edge over the target's `.Margin(2)` (`8,2,2,2`). The same goes for `Padding` and
+`.BorderThickness()` with `.BorderInlineStart()`.
+Handlers, gestures, lifecycle callbacks, `.Ref()`, reference edges, and
+`.WithToolTip()`, `.WithFlyout()` and `.WithContextFlyout()` content apply on
+every layer. A text `.ToolTip()` follows the wrapper-wins rule, but mixing it
+with `.WithToolTip()` across layers isn't resolved.
 
 Reference modifiers are the exception to "just write this value" in the
 implementation, but not in the authoring model. `.Ref(cell)` binds the

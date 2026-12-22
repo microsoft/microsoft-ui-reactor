@@ -238,7 +238,7 @@ return TextBox(amount,
 | `InputFormatter.LowerCase` | Force lowercase |
 | `InputFormatter.TitleCase` | Title Case |
 | `InputFormatter.MaxLength(n)` | Truncate at n chars |
-| `InputFormatter.AllowOnly(regex)` | Whitelist characters |
+| `InputFormatter.AllowOnly(regex)` | Allowlist characters |
 
 ## Critical gotchas
 

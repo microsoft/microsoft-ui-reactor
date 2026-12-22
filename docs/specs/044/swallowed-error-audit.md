@@ -50,9 +50,9 @@ any one of them. Three are currently in use; **framework-internal** is
 reserved for a §6.3 carve-out that stays a broad `Keep` rather than
 becoming `Trace`, and no row uses it today.
 
-Entries whose verdict has **shipped** also name the migration commit, so
+Entries whose verdict has **shipped** also name the migration PR, so
 the verdict is auditable against the working code. Entries still marked
-`deferred` have no commit yet by definition — their Notes name the phase
+`deferred` have no PR yet by definition — their Notes name the phase
 the work is scheduled into instead.
 
 ## Ledger schema
@@ -158,7 +158,7 @@ their own rows, which is a conflict you can see.
 ledger records adjudications; the code moves on. Verified examples in both
 directions, as of this writing: `ReactorWindow.cs` carries 31
 narrow-shaped `catch` clauses in source against 22 adjudicated below;
-`LayoutEtwConsumer.cs` was removed wholesale in `25a753d2` (#507); and
+`LayoutEtwConsumer.cs` was removed wholesale in #507; and
 several adjudicated operation labels (`UseEffect.cleanup`,
 `RunCleanups.persistedSave`, `ConnectedAnimation.*`) no longer appear in
 `src/`. Reconciling the ledger against today's source is a separate spec
@@ -190,7 +190,7 @@ moment it describes. The gate's parser skips this section.
 
 Every site listed below was inspected against the template in spec
 §6.7.1. For `Keep` verdicts the template is collapsed to the audit
-trail (site → migration commit) plus the justification tag naming
+trail (site → migration PR) plus the justification tag naming
 which of the four `Keep` justifications applies. For `Narrow` /
 `PromoteEvent` / `TryXxx` verdicts, the per-site context is included.
 
@@ -204,7 +204,7 @@ file that exists, unless the heading carries a `(retired …)` marker.
 
 <!-- ledger:begin -->
 
-### `src/Reactor/Core/Localization/IntlAccessor.cs` — Phase C.3 (commit `7312ce73`)
+### `src/Reactor/Core/Localization/IntlAccessor.cs` — Phase C.3 (#351)
 
 | Site(s) | Sites | Verdict | Status | Notes |
 |---|---|---|---|---|
@@ -212,7 +212,7 @@ file that exists, unless the heading carries a `(retired …)` marker.
 | `Message` format failure | 1 | `Keep` | shipped | **fail-safe-to-default.** `LogCategory.Intl` — the failure could be malformed pattern data, which is contributor-shaped not user-shaped. |
 | `RichMessage` format failure | 1 | `Keep` | shipped | **fail-safe-to-default.** Same as above. |
 
-### `src/Reactor/Core/Navigation/NavigationDiagnostics.cs` — Phase C.2 (commit `e2a755b2`)
+### `src/Reactor/Core/Navigation/NavigationDiagnostics.cs` — Phase C.2 (#351)
 
 | Site(s) | Sites | Verdict | Status | Notes |
 |---|---|---|---|---|
@@ -226,7 +226,7 @@ file that exists, unless the heading carries a `(retired …)` marker.
 | `OnTransitionCompleted` | 1 | `PromoteEvent` | shipped | `NavigationTransitionCompleted(routeTemplate, durationMs)` (id 34). |
 | `OnDeepLinkResolved` | 1 | `PromoteEvent` | shipped | `NavigationDeepLinkResolved(matched, routeCount)` (id 35). **PII (§6.2.1):** the raw `path` is attacker-controllable; the typed event emits `matched` + `routeCount` only. The `NavigationDiagnosticsEtwBridgeTests.OnDeepLinkResolved_match_emits_outcome_only_no_path` regression guard pins this. |
 
-### `src/Reactor/Hosting/Persistence/JsonFileStore.cs` — Phase C.5 (commit `21e22e1c`)
+### `src/Reactor/Hosting/Persistence/JsonFileStore.cs` — Phase C.5 (#351)
 
 | Site(s) | Sites | Verdict | Status | Notes |
 |---|---|---|---|---|
@@ -253,7 +253,7 @@ file that exists, unless the heading carries a `(retired …)` marker.
 | `EndOfStreamException` reject | 1 | `PromoteEvent` | shipped | Same. |
 | Outer catches — `Capture`, `Restore` | 2 | `Narrow` | shipped | Narrowed to `IOException`. One clause each on the capture and restore paths; the original entry said "Outer catches" without a count. |
 
-### `src/Reactor/Core/Reconciler.cs` — Phase C.7b (commit `054c53ef`) + Phase C.8 (commit `21cd6ef9`) + render-error reporting (issue #1321)
+### `src/Reactor/Core/Reconciler.cs` — Phase C.7b (#351) + Phase C.8 (#351) + render-error reporting (issue #1321)
 
 | Site(s) | Sites | Verdict | Status | Notes |
 |---|---|---|---|---|
@@ -266,7 +266,7 @@ file that exists, unless the heading carries a `(retired …)` marker.
 | `ReconcileComponent` render catch outside any `ErrorBoundary` (`_errorBoundaryDepth == 0`) | 1 | `Keep` | shipped | **user-callback isolation** per §6.7.3 — the `try` wraps the app's `Render()` and the effect flush, so the failure class is arbitrary app code and cannot be narrowed. The render is replaced by `ErrorFallback`, and the failure is reported through `ILogger` and the typed `RenderError` event, naming the component (issue #1321, PR #1323), then handed to the app's `RenderErrorHandler` when one is set (issue #1291). `OutOfMemoryException` / `StackOverflowException` are filtered out and propagate (after the report-and-rethrow arm has reported them). Pre-dates the ledger; adjudicated when #1321 touched it. |
 | `ReconcileComponent` report-and-rethrow arm — inside an `ErrorBoundary` (`_errorBoundaryDepth > 0`), or `OutOfMemoryException` / `StackOverflowException` anywhere | 1 | `PromoteEvent` | shipped | Report-and-rethrow, **not a swallow**: emits `RenderError` naming the component that threw — the only frame that knows it — then `throw;` rethrows unchanged to the enclosing boundary, which renders its fallback and does not report again (one event per throw). No exception-type filter — not even the `OutOfMemoryException` / `StackOverflowException` carve-out — because the boundary's own `catch` takes every exception, so every exception it recovers from is reported. Outside a boundary the arm also takes OOM/SO, which skip the fallback arm and reach the host's outer `catch` — itself a recovery — so they are reported once here too. Like every Reactor catch site since issue #1291, it lets an exception the app declined via `RenderError.Propagate()` pass (`!RenderErrorDispatch.IsPropagating(ex)`): its throw site already reported it. Added by issue #1321 / PR #1323. |
 
-### `src/Reactor/Core/Reconciler.Mount.cs` — Phase C.8 (commit `21cd6ef9`) + render-error reporting (issue #1321)
+### `src/Reactor/Core/Reconciler.Mount.cs` — Phase C.8 (#351) + render-error reporting (issue #1321)
 
 | Site(s) | Sites | Verdict | Status | Notes |
 |---|---|---|---|---|
@@ -274,7 +274,7 @@ file that exists, unless the heading carries a `(retired …)` marker.
 | First-render catches outside any `ErrorBoundary` (`_errorBoundaryDepth == 0`) — `MountComponent`, `MountFuncComponent`, `MountMemoComponent` | 3 | `Keep` | shipped | **user-callback isolation** per §6.7.3 — each `try` wraps the app's first `Render()` (class, function or memo component) and its effect flush; arbitrary app code, so no narrowing. The render is replaced by `ErrorFallback` and reported through `ILogger` and, since issue #1321 (PR #1323), the typed `RenderError` event — these arms previously only logged — then handed to the app's `RenderErrorHandler` when one is set (issue #1291). `OutOfMemoryException` / `StackOverflowException` propagate (after the report-and-rethrow arm has reported them). Pre-date the ledger; adjudicated when #1321 touched them. |
 | First-render report-and-rethrow arms — inside an `ErrorBoundary` (`_errorBoundaryDepth > 0`), or `OutOfMemoryException` / `StackOverflowException` anywhere — `MountComponent`, `MountFuncComponent`, `MountMemoComponent` | 3 | `PromoteEvent` | shipped | Report-and-rethrow, **not a swallow**: emits `RenderError` naming the component that threw, then `throw;` rethrows unchanged to the enclosing boundary, which does not report again (one event per throw). Same filter as the update-path arm: every exception inside a boundary, plus OOM/SO outside one (the host recovers from those too), minus a declined propagation. Added by issue #1321 / PR #1323. |
 
-### `src/Reactor/Core/RenderContext.cs` — Phase C.6 (commit `90d516b0`) + Phase C.9 narrowing
+### `src/Reactor/Core/RenderContext.cs` — Phase C.6 (#351) + Phase C.9 narrowing
 
 | Site(s) | Sites | Verdict | Status | Notes |
 |---|---|---|---|---|
@@ -285,7 +285,7 @@ file that exists, unless the heading carries a `(retired …)` marker.
 | `RunCleanups.effectCleanup` | 1 | `Keep` | shipped | **sibling-independence.** Same. |
 | `RunCleanups.persistedSave` | 1 | `Keep` | shipped | **sibling-independence** — persisted-slot independence. The try-catch wraps the user contact point (`IPersistedStateScope.Set`); the surrounding hook-iteration loop is outside. |
 
-### `src/Reactor/Hosting/Etw/LayoutEtwConsumer.cs` — Phase C.7a (commit `b761a7a1`) — (retired: file removed in `25a753d2` / #507)
+### `src/Reactor/Hosting/Etw/LayoutEtwConsumer.cs` — Phase C.7a (#351) — (retired: file removed in #507)
 
 The layout-cost visualizer and its ETW infrastructure were deleted from the
 repo. Under the cumulative-ledger definition these adjudications stay
@@ -325,7 +325,7 @@ types without making it a narrowing. Same shape as the existing convention at
 | Root render catches in `Render` — root component `Render()`, root render function | 2 | `Keep` | shipped | **user-callback isolation** per §6.7.3. Same shape and reporting as `ReactorHost.cs` above. |
 | Outer render-loop catch in `Render` ("Render FAILED") | 1 | `Keep` | shipped | **user-callback isolation** per §6.7.3. Same shape and reporting as `ReactorHost.cs` above. |
 
-### `src/Reactor/Hosting/ReactorWindow.cs` — Phase C.8 (commit `21cd6ef9`) + Phase C.9 narrowing
+### `src/Reactor/Hosting/ReactorWindow.cs` — Phase C.8 (#351) + Phase C.9 narrowing
 
 Phase C.8 migrated the file's `Debug.WriteLine` calls to `DiagnosticLog` with
 the catch shape unchanged. Phase C.9 applies the actual §6.7.2 narrowing per
@@ -346,7 +346,7 @@ LogCategory.Hosting except for the two persistence-shaped placement
 sites (LogCategory.Persistence) and the user-event sites which now
 have no catch at all.
 
-### `src/Reactor/Hosting/Shell/JumpListComInterop.cs` — Phase C.4 (commit `301593bc`)
+### `src/Reactor/Hosting/Shell/JumpListComInterop.cs` — Phase C.4 (#351)
 
 | Site(s) | Sites | Verdict | Status | Notes |
 |---|---|---|---|---|
@@ -364,7 +364,7 @@ have no catch at all.
 |---|---|---|---|---|
 | `GetDpiForMonitor` | 1 | `PromoteEvent` | deferred | Same. |
 
-### `src/Reactor.Advanced/Markdown/Md4cParser.Block.cs` — Phase C.1 (commit `79b27be6`)
+### `src/Reactor.Advanced/Markdown/Md4cParser.Block.cs` — Phase C.1 (#351)
 
 | Site(s) | Sites | Verdict | Status | Notes |
 |---|---|---|---|---|

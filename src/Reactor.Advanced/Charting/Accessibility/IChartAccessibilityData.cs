@@ -17,7 +17,8 @@ internal interface IChartAccessibilityData
     /// Human-readable chart type name for auto-generated accessible names
     /// (e.g., "Line", "Bar", "Pie", "Tree", "Force graph").
     /// </summary>
-    string ChartTypeName => "Chart";
+
+    string ChartTypeName => Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartTypeChart);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -100,6 +101,13 @@ internal record ChartScannerHint(Core.CanvasElement InnerCanvas);
 /// </summary>
 internal sealed record ChartA11yData(IChartAccessibilityData Data)
 {
+    /// <summary>
+    /// The placeholder accessible name this canvas got because its chart has no title ("Plot
+    /// area", or its translation in the locale the canvas rendered under), or null. Recorded per
+    /// canvas so the scanner treats exactly that name as unset, whatever locale it runs under.
+    /// </summary>
+    public string? StructuralName { get; init; }
+
     /// <summary>Chart used <c>.ColorOnly()</c> — scanner flags as A11Y_CHART_004.</summary>
     public bool IsColorOnly { get; init; }
 

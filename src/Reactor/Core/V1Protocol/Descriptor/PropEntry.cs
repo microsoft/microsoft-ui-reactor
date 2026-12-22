@@ -61,6 +61,14 @@ public abstract class PropEntry<TElement, TControl>
     internal virtual bool HasUnmount => false;
     internal virtual void Unmount(in UnmountContext ctx, TControl ctrl) { }
 
+    // Whether the interpreter must create the control's ReactorState at mount so unmount reaches
+    // this entry. An entry that tags the control itself when it has teardown to do overrides this.
+    internal virtual bool ForcesTagAtMount => HasUnmount;
+
+    // Whether AfterSetters runs after the element's .Set(...) setters, when it has any.
+    internal virtual bool ObservesSetters => false;
+    internal virtual void AfterSetters(TControl ctrl, TElement el) { }
+
     /// <summary>Event subscription hook. Default = no-op (one-way / initial
     /// entries do not subscribe to events). Controlled entries override.
     ///

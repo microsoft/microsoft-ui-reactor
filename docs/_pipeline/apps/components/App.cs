@@ -48,6 +48,17 @@ class Alert : Component<AlertProps>
 }
 // </snippet:props-component>
 
+// Screenshot host for props-component: a Component<TProps> previewed on its own has no Props.
+class AlertDemo : Component
+{
+    public override Element Render() =>
+        VStack(12,
+            Component<Alert, AlertProps>(new("Success", "It works!")),
+            Component<Alert, AlertProps>(new("Careful", "Check your input", "warning")),
+            Component<Alert, AlertProps>(new("Oops", "Something broke", "error"))
+        ).Padding(16);
+}
+
 // <snippet:should-update>
 record ExpensiveProps(string Label, int Value);
 
@@ -218,7 +229,7 @@ class MutatingPropsDont : Component<ItemsProps>
     public override Element Render()
     {
         // Don't — this mutates the parent's collection, so the parent never
-        // sees the change and doesn't re-render.
+        // sees the change and doesn't re-render. REACTOR_STATE_002 flags it.
         Props.Items.Add("new item");
         return VStack(4, ForEach(Props.Items, (item, i) => TextBlock(item).WithKey($"{i}-{item}")));
     }

@@ -84,6 +84,12 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
     private FrameworkElement? _themeListenerElement;
     // Test-only accessor (InternalsVisibleTo Reactor.AppTests.Host).
     internal FrameworkElement? ThemeListenerElement => _themeListenerElement;
+    // Issue #1506: follows the content root with the theme listener; see HighContrastProbe.
+    private HighContrastProbe? _contrastProbe;
+    // The contrast state of the last disposed probe, handed to the next one.
+    private bool? _renderedHighContrast;
+    internal HighContrastProbe? ContrastProbeForTest => _contrastProbe;
+    internal int ContrastRefreshCountForTest { get; private set; }
     private volatile bool _disposed;
 
     // Set at the start of Dispose(), before component cleanups run.
@@ -108,6 +114,8 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
     /// </summary>
     internal BackdropApplier BackdropApplier => _backdropApplier;
     private readonly global::Windows.Foundation.TypedEventHandler<object, WindowEventArgs> _closedHandler;
+    // Null when the window has no activation event to hook (windowless / headless host).
+    private global::Windows.Foundation.TypedEventHandler<object, WindowActivatedEventArgs>? _activatedHandler;
 
     // Accessibility: forced-colors and reduced-motion auto-propagation.
     // Allocation is deferred until the first chart element is created (see
@@ -395,22 +403,19 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
                 action(); // dispatcher shut down — fall back to inline
         };
 
-        // Hook the window's Activated event into the focus-revalidation service.
-        // The service itself lives in <see cref="AppContexts.FocusRevalidation"/> and is
-        // always live; enrollment is a no-op when nothing has opted in. Only fire the
-        // sweep when the feature flag is on — apps that don't want window-focus
-        // revalidation pay zero cost.
+        // Hook the window's Activated event into the focus-revalidation service in
+        // <see cref="AppContexts.FocusRevalidation"/>. The sweep only touches resources
+        // that opted in with ResourceOptions.RefetchOnWindowFocus, so an app with none
+        // pays one throttle check per activation.
         var focusService = AppContexts.FocusRevalidation.DefaultValue;
         if (focusService is not null)
         {
+            global::Windows.Foundation.TypedEventHandler<object, WindowActivatedEventArgs> activated =
+                (_, args) => focusService.OnWindowActivated(args.WindowActivationState);
             try
             {
-                _window.Activated += (_, args) =>
-                {
-                    if (!ReactorFeatureFlags.FocusRevalidation) return;
-                    if (args.WindowActivationState != WindowActivationState.Deactivated)
-                        focusService.RevalidateNow();
-                };
+                _window.Activated += activated;
+                _activatedHandler = activated;
             }
             catch { /* windowless / headless host — no activation hook */ }
         }
@@ -894,6 +899,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
     {
         if (_disposed) return;
 
+        _reconciler.NoteRenderRequest();
         // Before the flag is set below: Note reads it to see whether a pass was already pending.
         _perfRequests.Note();
 
@@ -1123,6 +1129,8 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
             // being built stays pending for the render it queues instead of being taken by this
             // pass, whose render may already have read the old resources.
             _reconciler.BeginRootPass();
+            bool reuseRoot = _reconciler.BeginRootPassRequests(!hotReloadRender && !_showingErrorContent && !_releaseReplacedTreeOnNullRender
+                && _currentTree is not null && _currentControl is not null, _currentControl);
 
             _phaseSw.Restart();
 
@@ -1147,13 +1155,15 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
             // phase) also covers the charting-state push above.
             _rootRenderOffsetMs = _phaseSw.Elapsed.TotalMilliseconds;
 
-            if (Microsoft.UI.Reactor.Core.Diagnostics.ReactorPerfTrace.ComponentEnabled
+            if (!reuseRoot && Microsoft.UI.Reactor.Core.Diagnostics.ReactorPerfTrace.ComponentEnabled
                 && (_rootComponent is not null || (_rootRenderFunc is not null && _funcContext is not null)))
                 rootPerfSpan = BeginRootPerfSpan(hotReloadRender);
 
             // Captured before app code runs: the root's Render() can Mount() a replacement
             // root and then throw, and the failure belongs to the component that threw.
-            if (_rootComponent is { } renderingRoot)
+            if (reuseRoot)
+                newTree = _currentTree;
+            else if (_rootComponent is { } renderingRoot)
             {
                 renderingRoot.Context.BeginRender(RootRerenderAction(), this);
                 try
@@ -1262,7 +1272,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
                 failurePhase = RenderErrorSource.Reconcile;
                 return;
             }
-            TraceRootRendered(hotReloadRender, treeBuildMs);
+            if (!reuseRoot) TraceRootRendered(hotReloadRender, treeBuildMs);
 
             _phaseSw.Restart();
 
@@ -1295,6 +1305,8 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
                     _currentControl,
                     rerender
                 );
+                // A component the pass missed gets the full render its request used to make.
+                if (_reconciler.FinishRootPassRequests()) RequestRender();
             }
             finally
             {
@@ -1419,9 +1431,10 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
             rootPerfSpan.Dispose();
             rootPerfSpan = default;
             failurePhase = RenderErrorSource.Effects;
-            effectsRoot = _rootComponent;
-            using (BeginRootEffectsPerfSpan(effectsRoot))
+            if (!reuseRoot)
             {
+                effectsRoot = _rootComponent;
+                using var effectsSpan = BeginRootEffectsPerfSpan(effectsRoot);
                 if (effectsRoot is not null)
                     effectsRoot.Context.FlushEffects();
                 else if (_funcContext is not null)
@@ -1542,11 +1555,41 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
         if (control is not FrameworkElement fe)
         {
             _themeListenerElement = null;
+            DetachContrastProbe();
             return;
         }
 
         _themeListenerElement = fe;
         fe.ActualThemeChanged += OnActualThemeChanged;
+
+        // Issue #1506: ActualThemeChanged does not cover a contrast theme being switched on, so
+        // a probe on the same root reports it, once WinUI has applied it.
+        if (!ReferenceEquals(_contrastProbe?.Owner, fe))
+        {
+            DetachContrastProbe();
+            _contrastProbe = HighContrastProbe.TryAttach(fe, OnContrastThemeApplied, _renderedHighContrast);
+        }
+    }
+
+    private void DetachContrastProbe()
+    {
+        if (_contrastProbe is null) return;
+        // The next probe starts from this one's state, so a switch it had not reported yet, or
+        // one made while the host had no probe, still refreshes the host.
+        _renderedHighContrast = _contrastProbe.LastHighContrast;
+        _contrastProbe.Dispose();
+        _contrastProbe = null;
+    }
+
+    private void OnContrastThemeApplied()
+    {
+        if (_disposed) return;
+        _logger?.LogDebug("Contrast theme switched — refreshing theme resources");
+        ContrastRefreshCountForTest++;
+        // A resource-refresh pass, as Theme.NotifyResourcesChanged does for this host:
+        // memoized subtrees hold resolved brushes too.
+        Microsoft.UI.Reactor.Core.ThemeRef.InvalidateResolutionCache();
+        ((IThemeResourceListener)this).OnThemeResourcesChanged();
     }
 
     private void OnActualThemeChanged(FrameworkElement sender, object args)
@@ -1645,6 +1688,11 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
         Core.Diagnostics.ReactorHostRegistry.Unregister(this);
 
         _window.Closed -= _closedHandler;
+        if (_activatedHandler is not null)
+        {
+            _window.Activated -= _activatedHandler;
+            _activatedHandler = null;
+        }
 
         // Theme listener touches UI-affine objects — marshal to UI thread if needed.
         _dispatcherQueue.TryEnqueue(() =>
@@ -1652,6 +1700,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
             if (_themeListenerElement is not null)
                 _themeListenerElement.ActualThemeChanged -= OnActualThemeChanged;
             _themeListenerElement = null;
+            DetachContrastProbe();
         });
 
         // Accessibility listener cleanup
@@ -1712,6 +1761,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
         _rootRenderFunc = null;
         _funcContext = null;
         _currentTree = null;
+        if (_currentControl is not null) Reconciler.ReleaseRetainedWrappers(_currentControl);
         _currentControl = null;
         _renderedRoot = default;
         ReleaseContentTarget();

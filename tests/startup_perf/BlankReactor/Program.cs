@@ -83,12 +83,24 @@ internal sealed class BlankApp : Component
                     {
                         if (Metrics.IsFinalized) return;
                         Metrics.RecordInteractive(); // emits FirstIdle ETW
+
+                        // Without ETW (unelevated, or NativeAOT, which trims the EventSource),
+                        // REACTOR_STARTUP_RESULT receives the in-process timings and the app exits.
+                        if (Environment.GetEnvironmentVariable("REACTOR_STARTUP_RESULT") is { Length: > 0 } path)
+                        {
+                            File.AppendAllText(path, FormattableString.Invariant(
+                                $"{Metrics.FirstFrameMsPrecise:F2} {Metrics.InteractiveMsPrecise:F2}{Environment.NewLine}"));
+                            Microsoft.UI.Xaml.Application.Current.Exit();
+                        }
                     });
             };
             CompositionTarget.Rendering += handler;
 
             return () => { /* one-shot — handler unsubscribes itself */ };
         }, Array.Empty<object>());
+
+        if (BlankReactor.SlotScenario.Enabled)
+            return BlankReactor.SlotScenario.Render();
 
         return TextBlock("Blank Reactor — see ETW trace for timings")
             .FontSize(14)

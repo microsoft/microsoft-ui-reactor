@@ -129,13 +129,22 @@ public static class UseInfiniteResourceExtensions
 /// </summary>
 internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
 {
-    private readonly QueryCache _cache;
+    // Null when the state is driven without a render context (DataGridState.LoadDataAsync):
+    // pages then live only in the resource. A private QueryCache would start an eviction
+    // timer that roots the cache, and through it the resource, after its owner is dropped.
+    private readonly QueryCache? _cache;
     private readonly InfiniteResourceOptions _options;
     private readonly string _hookId;
     private readonly Action _rerender;
     private readonly IHookDispatcher? _dispatcher;
 
     private Func<TCursor?, CancellationToken, Task<Page<TItem, TCursor>>>? _fetcher;
+
+    // Serializes the bookkeeping below. A rendered hook runs on the UI thread, where this is
+    // uncontended; DataGridState.LoadDataAsync without a SynchronizationContext completes pages
+    // inline on thread-pool threads while the caller can request more. Reentrant: a fetch that
+    // completes synchronously, and the rerender it triggers, run inside the same hold.
+    private readonly Lock _gate = new();
     private readonly Dictionary<int, CancellationTokenSource> _pageCts = new();
     private readonly HashSet<string> _subscribedKeys = new();
     // Pages the hook wanted to fetch but couldn't yet because the cursor for that page
@@ -144,6 +153,13 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
     // is inherently serial, so deep-scroll requests must chain forward one page at a
     // time rather than all-at-once.
     private readonly SortedSet<int> _deferredRequests = new();
+    // Next cursors of pages MaxLoadedPages evicted. The page's cache entry is released with it
+    // and can expire, and with it the cursor the next page needs; a cursor costs next to
+    // nothing to keep, while losing it means fetching the whole chain again.
+    private readonly Dictionary<int, TCursor?> _evictedCursors = new();
+
+    // Test-only (InternalsVisibleTo Reactor.Tests).
+    internal int EvictedCursorCountForTests { get { lock (_gate) return _evictedCursors.Count; } }
 
     /// <summary>
     /// Optional: computes the cursor for an arbitrary page index directly, bypassing the
@@ -160,7 +176,7 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
     private readonly PendingScope? _pendingScope;
 
     public InfiniteHookState(
-        QueryCache cache, InfiniteResourceOptions options, string hookId,
+        QueryCache? cache, InfiniteResourceOptions options, string hookId,
         Action rerender, IHookDispatcher? dispatcher, PendingScope? pendingScope = null)
     {
         _cache = cache;
@@ -193,6 +209,11 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
 
     public void TransitionToDeps(string newPrefix, object[] newDeps)
     {
+        lock (_gate) TransitionToDepsCore(newPrefix, newDeps);
+    }
+
+    private void TransitionToDepsCore(string newPrefix, object[] newDeps)
+    {
         // Cancel all in-flight.
         foreach (var cts in _pageCts.Values)
         {
@@ -200,13 +221,10 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
         }
         _pageCts.Clear();
         _deferredRequests.Clear();
+        _evictedCursors.Clear();
 
         // Unsubscribe from old keys.
-        foreach (var key in _subscribedKeys)
-        {
-            try { _cache.Unsubscribe(key); } catch (InvalidOperationException) { /* defensive */ }
-        }
-        _subscribedKeys.Clear();
+        UnsubscribeAll();
 
         KeyPrefix = newPrefix;
         LastDeps = newDeps.ToArray();
@@ -224,13 +242,35 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
     private InfiniteResource<TItem> CreateResource()
     {
         var r = new InfiniteResource<TItem>(_options);
-        r.BindCallbacks(RequestPage, Refresh);
+        r.BindCallbacks(RequestPage, Refresh, OnPageEvicted);
         return r;
+    }
+
+    // An LRU-evicted page (MaxLoadedPages) releases its cache subscription, so the cache can
+    // drop it after CacheTime instead of holding every page the resource ever loaded.
+    private void OnPageEvicted(int pageIndex, object? nextCursor)
+    {
+        lock (_gate)
+        {
+            // An indexed source computes any page's cursor itself, so only a chained one needs
+            // the history.
+            if (CursorFromPageIndex is null)
+                _evictedCursors[pageIndex] = nextCursor is TCursor c ? c : default;
+            if (_cache is null) return;
+            var key = CacheKeyFor(pageIndex);
+            if (!_subscribedKeys.Remove(key)) return;
+            try { _cache.Unsubscribe(key); } catch (InvalidOperationException) { /* defensive */ }
+        }
     }
 
     private string CacheKeyFor(int pageIndex) => $"{KeyPrefix}/size:{_options.PageSize}/page:{pageIndex}";
 
     private void RequestPage(int pageIndex)
+    {
+        lock (_gate) RequestPageCore(pageIndex);
+    }
+
+    private void RequestPageCore(int pageIndex)
     {
         if (_disposed) return;
         if (_fetcher is null) return;
@@ -239,7 +279,7 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
         // Try cache first.
         string key = CacheKeyFor(pageIndex);
         var deps = LastDeps!;
-        if (_cache.TryGetResource<Page<TItem, TCursor>>(key, deps, out var entry))
+        if (_cache is not null && _cache.TryGetResource<Page<TItem, TCursor>>(key, deps, out var entry))
         {
             Resource.ApplyPageResult(pageIndex, entry.Value);
             SubscribeKey(key);
@@ -332,25 +372,39 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
             ApplyError(pageIndex, task.Exception!.GetBaseException());
             return;
         }
-        if (task.IsCanceled) return;
+        if (task.IsCanceled)
+        {
+            // Nothing has cancelled this page's token yet, so the source cancelled on its own
+            // (an HTTP timeout, say). Fail the page like any other error, so it can be retried,
+            // rather than leaving it in flight forever.
+            ApplyError(pageIndex, new TaskCanceledException(task));
+            return;
+        }
 
         task.ContinueWith(t =>
         {
             void Apply()
             {
-                if (_disposed) return;
-                if (!_pageCts.TryGetValue(pageIndex, out var ourCts) || ourCts != cts) return;
-                if (cts.IsCancellationRequested) return;
-
-                if (t.IsCanceled) { _pageCts.Remove(pageIndex); return; }
-                if (t.IsFaulted)
+                lock (_gate)
                 {
-                    var ex = t.Exception!.GetBaseException();
-                    if (ex is OperationCanceledException) { _pageCts.Remove(pageIndex); return; }
-                    ApplyError(pageIndex, ex);
-                    return;
+                    if (_disposed) return;
+                    if (!_pageCts.TryGetValue(pageIndex, out var ourCts) || ourCts != cts) return;
+                    // Our own cancellation (deps change, refresh, unmount): the result is stale.
+                    if (cts.IsCancellationRequested) return;
+
+                    // Any other cancellation came from the source; see the synchronous case above.
+                    if (t.IsCanceled)
+                    {
+                        ApplyError(pageIndex, new TaskCanceledException(t));
+                        return;
+                    }
+                    if (t.IsFaulted)
+                    {
+                        ApplyError(pageIndex, t.Exception!.GetBaseException());
+                        return;
+                    }
+                    CommitSuccess(pageIndex, t.Result, key, deps);
                 }
-                CommitSuccess(pageIndex, t.Result, key, deps);
             }
 
             if (_dispatcher is { } d) d.Post(Apply);
@@ -360,7 +414,7 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
 
     private void CommitSuccess(int pageIndex, Page<TItem, TCursor> page, string key, object[] deps)
     {
-        _cache.SetResource(key, page, _options.EffectiveStaleTime, _options.EffectiveCacheTime, deps);
+        _cache?.SetResource(key, page, _options.EffectiveStaleTime, _options.EffectiveCacheTime, deps);
         Resource.ApplyPageResult(pageIndex, page);
         _pageCts.Remove(pageIndex);
         // Advance any deferred request whose cursor chain this completion unblocks.
@@ -384,6 +438,16 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
     {
         Resource.ApplyPageError(pageIndex, ex);
         _pageCts.Remove(pageIndex);
+        // The page holds nothing; release its subscription so the cache doesn't keep an empty
+        // slot pinned for every failed page. Retry subscribes again.
+        if (_cache is not null)
+        {
+            var key = CacheKeyFor(pageIndex);
+            if (_subscribedKeys.Remove(key))
+            {
+                try { _cache.Unsubscribe(key); } catch (InvalidOperationException) { /* defensive */ }
+            }
+        }
         // Drop any deferred requests that depend on this page — the cursor chain is
         // broken, and Retry() on the errored page is the right way to resume.
         _deferredRequests.Clear();
@@ -395,22 +459,40 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
     {
         // A colliding cache write does not unload pages retained by this resource.
         if (Resource.TryGetPageCursor(pageIndex, out cursor)) return true;
-        if (_cache.TryGetResource<Page<TItem, TCursor>>(CacheKeyFor(pageIndex), LastDeps, out var entry))
+        if (_cache is not null && _cache.TryGetResource<Page<TItem, TCursor>>(CacheKeyFor(pageIndex), LastDeps, out var entry))
         {
             cursor = entry.Value.NextCursor;
             return true;
         }
+        if (_evictedCursors.TryGetValue(pageIndex, out cursor)) return true;
         cursor = default;
         return false;
     }
 
     private void SubscribeKey(string key)
     {
-        if (_subscribedKeys.Add(key))
+        if (_cache is not null && _subscribedKeys.Add(key))
             _cache.Subscribe(key);
     }
 
+    private void UnsubscribeAll()
+    {
+        if (_cache is not null)
+        {
+            foreach (var key in _subscribedKeys)
+            {
+                try { _cache.Unsubscribe(key); } catch (InvalidOperationException) { /* defensive */ }
+            }
+        }
+        _subscribedKeys.Clear();
+    }
+
     private void Refresh()
+    {
+        lock (_gate) RefreshCore();
+    }
+
+    private void RefreshCore()
     {
         if (_disposed) return;
 
@@ -421,26 +503,30 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
         }
         _pageCts.Clear();
         _deferredRequests.Clear();
-        foreach (var key in _subscribedKeys.ToArray())
-        {
-            _cache.Invalidate(key);
-        }
-        // Keep subscriptions so cache retains ref-count correctness — we'll re-subscribe
-        // lazily on RequestPage calls. Actually simpler: unsubscribe and re-subscribe.
-        foreach (var key in _subscribedKeys)
-        {
-            try { _cache.Unsubscribe(key); } catch (InvalidOperationException) { /* defensive */ }
-        }
-        _subscribedKeys.Clear();
+        // Every page of this query, including ones MaxLoadedPages evicted and so no longer
+        // subscribed: their entries can outlive the eviction until CacheTime, and must not
+        // answer the refetch.
+        _cache?.InvalidatePattern($"{KeyPrefix}/size:{_options.PageSize}/page:");
+        _evictedCursors.Clear();
+        // Unsubscribe now; RequestPage re-subscribes each key as its page is requested again.
+        UnsubscribeAll();
 
-        // Reset the resource and kick off page 0.
+        // Reset the resource and kick off page 0, keeping the known total (see
+        // InfiniteResource.Refresh) so the list doesn't collapse while it reloads.
+        var previousTotal = Resource.TotalCount;
         Resource = CreateResource();
+        if (previousTotal is { } total) Resource.SeedTotalCount(total);
         _pendingScope?.SetLoading(this, true);
         _rerender();
-        RequestPage(0);
+        RequestPageCore(0);
     }
 
     public void Dispose()
+    {
+        lock (_gate) DisposeCore();
+    }
+
+    private void DisposeCore()
     {
         if (_disposed) return;
         _disposed = true;
@@ -450,11 +536,7 @@ internal sealed class InfiniteHookState<TItem, TCursor> : IDisposable
         }
         _pageCts.Clear();
         _deferredRequests.Clear();
-        foreach (var key in _subscribedKeys)
-        {
-            try { _cache.Unsubscribe(key); } catch (InvalidOperationException) { /* defensive */ }
-        }
-        _subscribedKeys.Clear();
+        UnsubscribeAll();
         _pendingScope?.Unregister(this);
     }
 }

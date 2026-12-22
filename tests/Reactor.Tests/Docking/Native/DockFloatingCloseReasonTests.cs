@@ -20,7 +20,7 @@ namespace Microsoft.UI.Reactor.Tests.Docking.Native;
 [Xunit.Collection("DockingGlobals")]
 public class DockFloatingCloseReasonTests
 {
-    private static DockableContent Pane(string key) => new(key, Key: key);
+    private static DockableContent Pane(string key) => new Document { Title = key, Key = key };
 
     private static DockManager Mgr(DockableContent pane) => new() { Layout = pane };
 

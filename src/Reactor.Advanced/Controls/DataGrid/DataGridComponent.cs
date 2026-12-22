@@ -4,6 +4,7 @@ using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Data;
 using Microsoft.UI.Reactor.Hooks;
 using Microsoft.UI.Reactor.Layout;
+using Microsoft.UI.Reactor.Localization;
 using Microsoft.UI.Reactor.Controls;
 using Advanced = global::Microsoft.UI.Reactor.Advanced;
 using Microsoft.UI.Xaml;
@@ -110,10 +111,11 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 
     public override Element Render()
     {
+        // Subscribes to the LocaleProvider so the grid's built-in strings follow a locale switch.
+        UseIntl();
         var el = Props;
         var source = el.Source;
         var registry = el.Registry ?? UseMemo(() => new TypeRegistry());
-        var useHookPaging = ReactorFeatureFlags.UseHookBasedPaging;
 
         // Resolve columns: use explicit columns from props, or auto-generate from
         // reflection. Re-resolve when explicit columns change (e.g., external state
@@ -124,6 +126,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 
         // Create the headless state machine once and hold it in a ref.
         var stateRef = UseRef<DataGridState<T>>(null!);
+        var onRowsArrivedRef = UseRef<Action?>(null);
         var (renderCount, forceRender) = UseReducer(0);
 
         if (stateRef.Current is null)
@@ -174,27 +177,36 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 };
             }
 
+            // Whether the grid scrolled within the last 100ms.
+            bool IsScrollActive()
+            {
+                var scrollTick = s.LastScrollTick;
+                var elapsed = scrollTick > 0
+                    ? (global::System.Diagnostics.Stopwatch.GetTimestamp() - scrollTick) * 1000.0 / global::System.Diagnostics.Stopwatch.Frequency
+                    : double.MaxValue;
+                return elapsed < 100;
+            }
+
+            // Scrolling is active — leave the render to the settle timer.
+            void DeferRenderToSettle()
+            {
+                if (!hasDeferredRender)
+                {
+                    hasDeferredRender = true;
+                    settleTimer!.Stop();
+                    settleTimer.Start();
+                }
+                // If timer already running, let it handle it — don't restart
+                // on every StateChanged to avoid pushing the deadline out forever.
+            }
+
             s.StateChanged += () =>
             {
                 if (dq is not null)
                 {
-                    // Check if scroll is active: was there a ViewChanged within the last 100ms?
-                    var scrollTick = s.LastScrollTick;
-                    var elapsed = scrollTick > 0
-                        ? (global::System.Diagnostics.Stopwatch.GetTimestamp() - scrollTick) * 1000.0 / global::System.Diagnostics.Stopwatch.Frequency
-                        : double.MaxValue;
-
-                    if (elapsed < 100)
+                    if (IsScrollActive())
                     {
-                        // Scrolling is active — defer render.
-                        if (!hasDeferredRender)
-                        {
-                            hasDeferredRender = true;
-                            settleTimer!.Stop();
-                            settleTimer.Start();
-                        }
-                        // If timer already running, let it handle it — don't restart
-                        // on every StateChanged to avoid pushing the deadline out forever.
+                        DeferRenderToSettle();
                     }
                     else
                     {
@@ -210,6 +222,36 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 else
                 {
                     forceRender(n => n + 1);
+                }
+            };
+
+            // Rows from the UseDataSource hook arrive through a render the hook triggers itself,
+            // not through StateChanged. That render is already under way, so outside a scroll it
+            // only has to be stamped, or the realized-row refresh skips it as a render from before
+            // the last scroll (ShouldSkipRefresh). During a scroll the settle timer renders once
+            // scrolling stops, exactly as for a StateChanged.
+            onRowsArrivedRef.Current = () =>
+            {
+                if (dq is not null && IsScrollActive())
+                {
+                    DeferRenderToSettle();
+                    return;
+                }
+                s.RenderDispatchTick = global::System.Diagnostics.Stopwatch.GetTimestamp();
+
+                // Pages requested during a fast scroll can land after it stopped, and each one
+                // that lands can evict the least recently used page past MaxLoadedPages, which
+                // may be one in view. Mark the rows in view as recently used again, which also
+                // reloads any that were evicted; outside the render, since it can fetch.
+                // A failed page also lands here (its slot is gone), so leave failures alone: asking
+                // again would fail again, in a loop. Scrolling or Retry() asks for them again.
+                if (dq is not null && s.LastVisibleLast > 0)
+                {
+                    dq.TryEnqueue(() =>
+                    {
+                        if (s.RowsResource?.LoadState is LoadState.Error) return;
+                        s.EnsureRangeLoaded(s.LastVisibleFirst, s.LastVisibleLast);
+                    });
                 }
             };
 
@@ -255,40 +297,84 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             ? null
             : (key, newItem, origItem) => _ = commitMutation.RunAsync(new CommitMutationInput(key, newItem, origItem));
 
-        // ── Hook-based paging (Phase 3) ──────────────────────────
-        // Under ReactorFeatureFlags.UseHookBasedPaging, data loading flows through
-        // UseInfiniteResource / UseDataSource instead of DataGridState.LoadDataAsync.
-        // The hook owns fetch lifecycle, cache subscriptions, and deps-change restart.
-        if (useHookPaging)
+        // ── Paging ───────────────────────────────────────────────
+        // Rows load through UseDataSource / UseInfiniteResource (spec 020 §11). The hook owns
+        // fetch lifecycle, cache subscriptions, and deps-change restart; the state's paging
+        // source adds the client-side sort/filter fallback for sources that can't do them.
+
+        // Page size is the mount-time value derived from RowHeight when the state was created.
+        // UseDataSource latches its first page size for the hook's lifetime anyway, so
+        // re-deriving it from a runtime RowHeight change could never take effect — it would only
+        // trip the UseDataSource.PageSize warning and, via the memo below, restart pagination.
+        var pageSize = state.BlockSize;
+
+        // Memoize the DataRequest on the sort/filter/search identity. Rebuilding it every
+        // render allocated two fresh List copies (Sort/Filters) whose references then
+        // changed UseDataSource's deps every render, restarting pagination. Keyed on the
+        // version counters, the request and its list references stay stable until the
+        // underlying sort/filter/search actually change.
+        var request = UseMemo(() => new DataRequest
         {
-            // Page size is the same mount-time value the legacy path sizes its cache with
-            // (derived once from RowHeight when the state was created). UseDataSource latches
-            // its first page size for the hook's lifetime anyway, so re-deriving it from a
-            // runtime RowHeight change could never take effect — it would only trip the
-            // UseDataSource.PageSize warning and, via the memo below, restart pagination.
-            var pageSize = state.BlockSize;
+            PageSize = pageSize,
+            Sort = state.Sorts.Count > 0 ? state.Sorts.ToList() : null,
+            Filters = state.Filters.Count > 0 ? state.Filters.ToList() : null,
+            SearchQuery = state.SearchQuery,
+            // One culture for the whole query, so every page shares one order. Keyed on the
+            // source and the culture too, so swapping either re-captures it.
+            Culture = global::System.Globalization.CultureInfo.CurrentCulture,
+        }, state.SortVersion, state.FilterVersion, state.SearchQuery ?? string.Empty, source,
+           global::System.Globalization.CultureInfo.CurrentCulture);
 
-            // Memoize the DataRequest on the sort/filter/search identity. Rebuilding it every
-            // render allocated two fresh List copies (Sort/Filters) whose references then
-            // changed UseDataSource's deps every render, restarting pagination. Keyed on the
-            // version counters, the request and its list references stay stable until the
-            // underlying sort/filter/search actually change.
-            var request = UseMemo(() => new DataRequest
-            {
-                PageSize = pageSize,
-                Sort = state.Sorts.Count > 0 ? state.Sorts.ToList() : null,
-                Filters = state.Filters.Count > 0 ? state.Filters.ToList() : null,
-                SearchQuery = state.SearchQuery,
-            }, state.SortVersion, state.FilterVersion, state.SearchQuery ?? string.Empty);
+        // Every sort, filter or search change fetches its rows again, so returning to an earlier
+        // query never shows that query's pages from before a data change. The grid's pages share
+        // one cache-key prefix, and a new request drops all of them before UseDataSource looks
+        // its first page up. Pages of the current query stay cached until it changes; a data
+        // change drops those through InfiniteResource.Refresh.
+        var queryCache = UseContext(AppContexts.QueryCache);
+        var cacheKeyPrefixRef = UseRef<string?>(null);
+        var cacheKeyPrefix = cacheKeyPrefixRef.Current ??= $"Microsoft.UI.Reactor.DataGrid/{Guid.NewGuid():N}";
+        var lastRequestRef = UseRef<DataRequest?>(null);
+        if (lastRequestRef.Current is not null && !ReferenceEquals(lastRequestRef.Current, request))
+            queryCache.InvalidatePattern(cacheKeyPrefix + "/");
+        lastRequestRef.Current = request;
 
-            var resource = UseDataSource(
-                source,
-                request,
-                options: new InfiniteResourceOptions(PageSize: pageSize));
+        // Keep at most MaxLoadedPages pages, dropping the least recently used, and let the
+        // shared cache drop a page as soon as nothing holds it (CacheTime zero): the prefix is
+        // unique to this mount, so no other hook can reuse the grid's pages after it unmounts.
+        var resource = UseDataSource(
+            state.PagingSource,
+            request,
+            options: new InfiniteResourceOptions(
+                PageSize: pageSize,
+                MaxLoadedPages: DataGridState<T>.MaxLoadedPages,
+                CacheTime: TimeSpan.Zero,
+                CacheKeyPrefix: cacheKeyPrefix));
 
-            // Attach (or re-attach on deps-change) the latest resource reference. The
-            // state reads data from this resource in its accessors when set.
-            state.SetHookResource(resource);
+        // Drop the grid's cached pages on unmount right away rather than at the next eviction
+        // sweep; a client-side sorted or filtered page can hold MaxClientFallbackPageSize rows.
+        UseEffect(() => () => queryCache.InvalidatePattern(cacheKeyPrefix + "/"));
+
+        // Attach (or re-attach on deps-change) the latest resource reference. The
+        // state reads data from this resource in its accessors.
+        state.SetHookResource(resource);
+
+        // A new resource starts with only its first page requested. After a refresh it keeps the
+        // old extent, so the list stays where the user scrolled; ask for the rows in view again,
+        // since no scroll event will. For a new query the list starts over at the top and this
+        // is clamped to the first page.
+        UseEffect(() =>
+        {
+            if (state.LastVisibleLast > 0)
+                state.EnsureRangeLoaded(state.LastVisibleFirst, state.LastVisibleLast);
+        }, resource);
+
+        // The resource swaps its Items view whenever a page lands, so a new view means the hook
+        // re-rendered with new rows.
+        var lastItemsRef = UseRef<object?>(null);
+        if (!ReferenceEquals(lastItemsRef.Current, resource.Items))
+        {
+            lastItemsRef.Current = resource.Items;
+            onRowsArrivedRef.Current?.Invoke();
         }
 
         // Subscribe to observable data sources (e.g. ObservableListDataSource)
@@ -298,34 +384,28 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         {
             if (source is IObservableDataSource<T> observable)
             {
-                void OnDataChanged(object? sender, EventArgs e)
+                // A source can raise DataChanged on any thread (ObservableListDataSource forwards
+                // item property changes from the thread that made them); the edit state and the
+                // paging hook belong to the UI thread.
+                var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+                void Reload()
                 {
                     if (state.IsEditing || state.IsRowEditing)
                         state.CancelEdit();
-                    if (useHookPaging)
-                        state.HookResource?.Refresh();
+                    state.RowsResource?.Refresh();
+                }
+                void OnDataChanged(object? sender, EventArgs e)
+                {
+                    if (dispatcher is null || dispatcher.HasThreadAccess)
+                        Reload();
                     else
-                        _ = state.LoadDataAsync();
+                        dispatcher.TryEnqueue(Reload);
                 }
                 observable.DataChanged += OnDataChanged;
                 return () => observable.DataChanged -= OnDataChanged;
             }
             return () => { };
         }, source);
-
-        // Load data on mount and when sort changes (legacy path only — hook path
-        // reacts to sort/filter changes through its own deps).
-        // Memoize the sort key so the Select + interpolation + Join only runs when sorts change,
-        // not on every render. It feeds the LoadDataAsync effect's deps below.
-        var sortKey = UseMemo(
-            () => string.Join(",", state.Sorts.Select(s => $"{s.Field}:{s.Direction}")),
-            state.SortVersion);
-
-        UseEffect(() =>
-        {
-            if (!useHookPaging)
-                _ = state.LoadDataAsync();
-        }, sortKey);
 
         // Notify selection changes via effect (not during render)
         var selVersion = UseRef(0);
@@ -365,8 +445,8 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             {
                 Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                 {
+                    // The re-render rebuilds the request, which restarts the hook's paging.
                     state.SetSearchQuery(q);
-                    _ = state.LoadDataAsync();
                 });
             };
             gridChildren.Add(
@@ -385,18 +465,16 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         if (state.TotalCount is not null)
         {
             gridChildren.Add(
-                TextBlock($"{state.TotalCount:N0} items").Opacity(0.5).FontSize(12)
+                TextBlock(ReactorStrings.Format(ReactorStringKeys.DataGridItemCount, ("count", state.TotalCount.Value.ToString("N0")))).Opacity(0.5).FontSize(12)
                     .Padding(8, 2, 8, 2).Grid(row: gridRow, column: 0)
             );
             gridRow++;
         }
 
-        // Surface hook-path fetch errors directly — otherwise a failed page 0 just
-        // collapses into the empty template and users have no idea why their grid is
-        // blank. Legacy path never had this affordance because LoadDataAsync swallowed
-        // exceptions too; this fills both gaps.
+        // Surface fetch errors directly — otherwise a failed page 0 just collapses into
+        // the empty template and users have no idea why their grid is blank.
         Exception? loadError = null;
-        if (useHookPaging && state.HookResource?.LoadState is LoadState.Error err)
+        if (state.RowsResource?.LoadState is LoadState.Error err)
             loadError = err.Exception;
 
         // One-shot "this grid is owed focus" debt for the real-XAML-focus seam (#976).
@@ -420,7 +498,9 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         var focusDebtRef = UseRef<FrameworkElement?>(null);
 
         Element dataContent;
-        if (loadError is not null && itemCount == 0)
+        // A failed refresh keeps the previous extent but has no rows to show, so check for rows,
+        // not the count.
+        if (loadError is not null && !state.HasLoadedRows)
         {
             dataContent = RenderDefaultError(loadError);
         }
@@ -835,7 +915,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 if (state.SearchQuery is not null && value is not null)
                 {
                     var valueStr = value.ToString() ?? "";
-                    if (valueStr.Contains(state.SearchQuery, StringComparison.OrdinalIgnoreCase))
+                    if (DataGridText.Contains(valueStr, state.SearchQuery))
                         cellContent = cellContent.Background(SystemAttentionBackground);
                 }
             }
@@ -878,7 +958,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             {
                 var capturedIdx = index;
                 cells[actionsCol] = FlexRow(
-                    Button("Save", () =>
+                    Button(ReactorStrings.Get(ReactorStringKeys.DataGridSave), () =>
                     {
                         Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                         {
@@ -889,7 +969,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                                 HandleAsyncCommit(state, el, result.Value.Key, result.Value.NewItem, origItem!);
                         });
                     }).Padding(2),
-                    Button("Cancel", () =>
+                    Button(ReactorStrings.Get(ReactorStringKeys.DataGridCancel), () =>
                     {
                         Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                         {
@@ -901,7 +981,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             else
             {
                 var capturedIdx = index;
-                cells[actionsCol] = Button("Edit", () =>
+                cells[actionsCol] = Button(ReactorStrings.Get(ReactorStringKeys.DataGridEdit), () =>
                 {
                     Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                     {
@@ -966,7 +1046,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             var capturedKey = rowKey;
             commitErrorBar = FlexRow(
                 TextBlock(commitError).Foreground(SystemCritical).FontSize(11).Flex(grow: 1),
-                Button("Dismiss", () =>
+                Button(ReactorStrings.Get(ReactorStringKeys.DataGridDismiss), () =>
                 {
                     Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                     {
@@ -2021,17 +2101,23 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     }
 
     private static Element RenderDefaultLoading()
-        => TextBlock("Loading...").Opacity(0.5).Padding(16)
+        => TextBlock(ReactorStrings.Get(ReactorStringKeys.DataGridLoading)).Opacity(0.5).Padding(16)
             .HAlign(HorizontalAlignment.Center);
 
     private static Element RenderDefaultEmpty()
-        => TextBlock("No data to display").Opacity(0.5).Padding(16)
+        => TextBlock(ReactorStrings.Get(ReactorStringKeys.DataGridEmpty)).Opacity(0.5).Padding(16)
             .HAlign(HorizontalAlignment.Center);
 
+    // The heading always shows; the exception's type and message only when Reactor's built-in
+    // render-error fallback would show details (a Debug build, or a debugger attached), so a
+    // shipped app doesn't put load-failure details (server names, paths, query text) on screen.
     private static Element RenderDefaultError(Exception ex)
     {
+        var heading = TextBlock(ReactorStrings.Get(ReactorStringKeys.DataGridLoadFailed)).FontSize(14).Bold().Foreground(SystemCritical);
+        if (!ErrorFallback.ShowsDetails)
+            return FlexColumn(heading).Padding(16);
         return FlexColumn(
-            TextBlock("Failed to load data").FontSize(14).Bold().Foreground(SystemCritical),
+            heading,
             TextBlock(ex.GetType().Name).FontSize(11).Opacity(0.6),
             TextBlock(ex.Message).FontSize(12).Opacity(0.8)
         ).Padding(16);

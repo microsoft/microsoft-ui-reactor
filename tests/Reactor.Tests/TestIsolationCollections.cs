@@ -26,8 +26,8 @@ public sealed class UnobservedTaskExceptionCollection { }
 /// The singleton is process-wide, so tests that clear or write it must not run
 /// concurrently with other tests that assert values remain present.
 /// </summary>
-[CollectionDefinition("PersistedStateCache", DisableParallelization = true)]
-public sealed class PersistedStateCacheCollection { }
+[CollectionDefinition("ApplicationPersistedScope", DisableParallelization = true)]
+public sealed class ApplicationPersistedScopeCollection { }
 
 /// <summary>
 /// xUnit collection marker for tests that mutate
@@ -128,3 +128,12 @@ public sealed class RenderErrorGlobalsCollection { }
 /// </summary>
 [CollectionDefinition("DataSourceDiagnostics", DisableParallelization = true)]
 public sealed class DataSourceDiagnosticsCollection { }
+
+/// <summary>
+/// xUnit collection marker for tests that set the process-wide
+/// <see cref="Microsoft.UI.Reactor.Localization.ReactorStrings.Resolver"/> or
+/// <see cref="Microsoft.UI.Reactor.Docking.DockingStrings.Resolver"/>, or that assert built-in
+/// strings other tests' resolvers would change.
+/// </summary>
+[CollectionDefinition("ReactorStringsResolver", DisableParallelization = true)]
+public sealed class ReactorStringsResolverCollection { }

@@ -10,16 +10,6 @@ Namespace: `Microsoft.UI.Reactor`.
 
 ## Properties
 
-### `ActiveHost`
-
-Legacy alias for the host of the first window opened in this process. (spec 036 §4.3 / §12.4)
-
-```csharp
-public static ReactorHost? ActiveHost  // get
-```
-
-> **Obsolete.** Use ReactorApp.PrimaryWindow.Host or ReactorApp.Windows.
-
 ### `AppLogger`
 
 ```csharp
@@ -28,7 +18,7 @@ public static ILogger? AppLogger  // get, set
 
 ### `DefaultRenderErrorHandler`
 
-App-wide replacement for the built-in render-error fallback, which shows the full exception text (type, message, stack trace). `null` (the default) keeps the built-in fallback. (issue #1291)
+App-wide replacement for the built-in render-error fallback. `null` (the default) keeps the built-in fallback, which shows the full exception text (type, message, stack trace) only when the app was built in Debug (or `<ReactorRenderErrorDetails>` is `true`) or a debugger is attached, and a neutral "Something went wrong." message otherwise. (issue #1291)
 
 ```csharp
 public static RenderErrorHandler? DefaultRenderErrorHandler  // get, set
@@ -295,7 +285,7 @@ public static void Run(WindowSpec spec, Func<RenderContext, Element> rootRender,
 
 #### `Run<TRoot>(string, double?, double?, bool, WindowIcon?, Action<ReactorHost>?)`
 
-Launches the app. `width` / `height` are DIPs; leave them `null` (the default) to let the OS pick the initial window size, exactly as a plain XAML `Window` does. Enable the `Reactor.DevtoolsSupport` runtime host configuration switch in DEBUG builds to allow the `mur devtools` / `--devtools` surface: component switching via VS Code, MCP agent tools, and component listing.
+Launches the app. `width` / `height` are DIPs; leave them `null` (the default) to let the OS pick the initial window size, exactly as a plain XAML `Window` does. With the `Reactor.DevtoolsSupport` runtime host configuration switch on (the Debug default) and the deprecated Microsoft.UI.Reactor.Devtools package referenced, `--devtools run` starts the in-app preview host that the VS Code and Visual Studio previews use (component switching and listing). To inspect a running app, use the WinUI DevTools: `winapp run . --devtools on`.
 
 ```csharp
 public static void Run<TRoot>(string title = "Reactor App", double? width = null, double? height = null, bool fullScreen = false, WindowIcon? icon = null, Action<ReactorHost>? configure = null) where TRoot : Component, new()

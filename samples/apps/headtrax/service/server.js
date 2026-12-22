@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // HeadTrax GraphQL Service
-// Serves employee data from SQLite via Apollo Server 5 + Express.
+// Serves employee data from SQLite via Apollo Server 6 + Express.
 //
 // Usage:
 //   npm start              # default port 4000, db = ./headtrax.db
@@ -122,7 +122,7 @@ const typeDefs = `#graphql
   }
 `;
 
-// ── Column whitelist (prevents SQL injection) ───────────────────────────────
+// ── Column allowlist (prevents SQL injection) ───────────────────────────────
 
 const ALLOWED_COLUMNS = new Set([
   "id", "employee_number", "first_name", "last_name", "email", "phone",

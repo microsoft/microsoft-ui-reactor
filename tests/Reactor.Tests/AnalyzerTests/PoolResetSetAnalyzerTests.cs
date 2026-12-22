@@ -7,7 +7,7 @@ using Xunit;
 namespace Microsoft.UI.Reactor.Tests.AnalyzerTests;
 
 /// <summary>
-/// Tests for <see cref="PoolResetSetAnalyzer"/> (<c>REACTOR_POOL_001</c>) and its
+/// Tests for <see cref="PoolResetSetAnalyzer"/> (<c>REACTOR_MOD_002</c>) and its
 /// <see cref="PoolResetSetCodeFix"/>. Stubs a minimal Reactor-shaped fluent
 /// element so the analyzer's syntactic match against <c>.Set(fe =&gt; fe.PROP = ...)</c>
 /// fires without pulling the framework in.
@@ -44,10 +44,7 @@ namespace Microsoft.UI.Xaml.Controls
 {
 using Microsoft.UI.Xaml;
 
-// The .Set receiver is a Button, not a synthetic type, because REACTOR_POOL_001 claims the
-// write is unwound on pool return — true only of a control ElementPool actually recycles.
-// Button is in PoolableTypes; anything outside it reports REACTOR_MOD_002 instead. Every
-// real .Set overload takes a concrete WinUI control for the same reason.
+// The .Set receiver is a concrete WinUI control, as every real .Set overload takes.
 public class Button
 {
     public double MaxHeight;
@@ -106,7 +103,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => fe.MaxHeight = 260)|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.MaxHeight = 260)|};
     }
 }";
 
@@ -125,7 +122,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => fe.HorizontalAlignment = HorizontalAlignment.Center)|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.HorizontalAlignment = HorizontalAlignment.Center)|};
     }
 }";
 
@@ -144,7 +141,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set((fe) => fe.MinWidth = 100)|};
+        {|REACTOR_MOD_002:el.Set((fe) => fe.MinWidth = 100)|};
     }
 }";
 
@@ -155,10 +152,9 @@ class C
     }
 
     [Fact]
-    public async Task No_Diagnostic_For_Untrapped_Property()
+    public async Task No_Diagnostic_For_Unmapped_Property()
     {
-        // .Text is not in ElementPool.CleanElement's FE-prop reset list and has
-        // no equivalent modifier — .Set is legitimate here.
+        // .Text has no row in ModifierTable — .Set is legitimate here.
         var source = Stubs + @"
 class C
 {
@@ -203,7 +199,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => fe.MaxHeight = 260)|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.MaxHeight = 260)|};
     }
 }";
 
@@ -233,7 +229,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => fe.HorizontalAlignment = HorizontalAlignment.Center)|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.HorizontalAlignment = HorizontalAlignment.Center)|};
     }
 }";
 
@@ -257,9 +253,9 @@ class C
     [Fact]
     public async Task No_Diagnostic_When_Assigning_A_Captured_Objects_Property()
     {
-        // The trapped property is set on a *captured* object, not the .Set lambda
-        // parameter, so the pooled-control modifier rewrite would not apply — must not fire.
-        // 'other' is deliberately the same poolable control type as the lambda parameter, so
+        // The property is set on a *captured* object, not the .Set lambda
+        // parameter, so the modifier rewrite would not apply — must not fire.
+        // 'other' is deliberately the same control type as the lambda parameter, so
         // being-the-wrong-receiver is the only reason left for the analyzer to stay silent.
         var source = Stubs + @"
 class C
@@ -281,7 +277,7 @@ class C
     public async Task No_Diagnostic_For_NonReactor_Set_Helper()
     {
         // A '.Set' that isn't a Reactor DSL setter (different namespace) must not fire even
-        // for a trapped property — the '.Margin(...)' etc. modifiers only exist for Reactor
+        // for a mapped property — the '.Margin(...)' etc. modifiers only exist for Reactor
         // elements, so the fix would not compile.
         var source = Stubs + @"
 class C
@@ -315,7 +311,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => { fe.MaxHeight = 260; })|};
+        {|REACTOR_MOD_002:el.Set(fe => { fe.MaxHeight = 260; })|};
     }
 }";
 
@@ -340,16 +336,15 @@ class C
         // Detection is still deliberately wider than the fix: a body that mixes convertible
         // and non-convertible statements is reported but not auto-fixed, because a partial
         // extraction would reorder the extracted write against the ones left in .Set. That
-        // asymmetry matters — this shape hid live bugs, and the widening immediately surfaced
-        // MaxWidth/MaxHeight writes in minesweeper's App.cs that were silently lost on pool
-        // reuse.
+        // asymmetry matters — the widening immediately surfaced MaxWidth/MaxHeight .Set writes
+        // in minesweeper's App.cs.
         var source = Stubs + @"
 class C
 {
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:{|REACTOR_POOL_001:el.Set(fe => { fe.MaxHeight = 260; fe.MinHeight = 100; })|}|};
+        {|REACTOR_MOD_002:{|REACTOR_MOD_002:el.Set(fe => { fe.MaxHeight = 260; fe.MinHeight = 100; })|}|};
     }
 }";
 
@@ -368,7 +363,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => { fe.MaxHeight = 260; })|};
+        {|REACTOR_MOD_002:el.Set(fe => { fe.MaxHeight = 260; })|};
     }
 }";
 
@@ -400,7 +395,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => fe.Margin = new Thickness(8))|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.Margin = new Thickness(8))|};
     }
 }";
 
@@ -430,7 +425,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => fe.Margin = new Thickness(1, 2, 3, 4))|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.Margin = new Thickness(1, 2, 3, 4))|};
     }
 }";
 
@@ -464,7 +459,7 @@ class C
     void M(Thickness margin)
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => fe.Margin = margin)|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.Margin = margin)|};
     }
 }";
 
@@ -497,8 +492,8 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => fe.Margin = new(8))|};
-        {|REACTOR_POOL_001:el.Set(fe => fe.Margin = new(1, 2, 3, 4))|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.Margin = new(8))|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.Margin = new(1, 2, 3, 4))|};
     }
 }";
 
@@ -525,8 +520,8 @@ class C
     {
         // `new Thickness(8) { Left = 5 }` is Thickness(5,8,8,8). Decomposing to the
         // constructor arguments alone would emit `.Margin(8)` and silently drop the
-        // initializer, changing the value written — the exact silent behaviour change
-        // REACTOR_POOL_001 exists to prevent. The struct overload takes the whole
+        // initializer, changing the value written — a silent behaviour change a code fix
+        // must never make. The struct overload takes the whole
         // expression instead, so the value survives intact.
         var before = Stubs + @"
 class C
@@ -534,7 +529,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => fe.Margin = new Thickness(8) { Left = 5 })|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.Margin = new Thickness(8) { Left = 5 })|};
     }
 }";
 
@@ -568,7 +563,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => fe.Margin = new(8) { Left = 5 })|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.Margin = new(8) { Left = 5 })|};
     }
 }";
 
@@ -593,7 +588,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => fe.Margin = new())|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.Margin = new())|};
     }
 }";
 
@@ -618,7 +613,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => fe.Margin = new Thickness(uniformLength: 8))|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.Margin = new Thickness(uniformLength: 8))|};
     }
 }";
 
@@ -651,7 +646,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => fe.Margin = new(uniformLength: 8))|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.Margin = new(uniformLength: 8))|};
     }
 }";
 
@@ -678,7 +673,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => { fe.AccessKey = ""F""; fe.AccessKey = null; })|};
+        {|REACTOR_MOD_002:el.Set(fe => { fe.AccessKey = ""F""; fe.AccessKey = null; })|};
     }
 }";
 
@@ -691,7 +686,7 @@ class C
 
     // ── Attached properties ─────────────────────────────────────────────
     //
-    // The second syntactic shape behind REACTOR_POOL_001: an attached-property write is
+    // The second syntactic shape behind REACTOR_MOD_002: an attached-property write is
     // `Owner.SetPROP(x, v)` — an invocation, not an assignment — so none of the tests above
     // exercise any of this path.
 
@@ -724,7 +719,7 @@ namespace Microsoft.UI.Xaml.Controls
         public static void SetIsDragRegion(object target, bool value) { }
     }
 
-    // Attached owners with no pool-reset entry — the real-world call sites in
+    // Attached owners with no modifier mapping — the real-world call sites in
     // docs/_pipeline/apps/layout and samples/apps/widget-creator. Must stay silent.
     public static class Canvas
     {
@@ -738,8 +733,6 @@ namespace Microsoft.UI.Xaml.Controls
         public static void SetVerticalScrollMode(object target, int value) { }
     }
 
-    // The .Set receiver, for the same reason as the instance-property stubs: POOL_001 only
-    // claims a pool round-trip for a control ElementPool recycles, and Button is one.
     public class Button
     {
         public double Width;
@@ -747,9 +740,27 @@ namespace Microsoft.UI.Xaml.Controls
         public Button Child = null!;
     }
 
-    // Not in ElementPool.PoolableTypes — the counterpart receiver for the de-escalation.
+    // Not in ElementPool.PoolableTypes.
     public class CheckBox
     {
+    }
+
+    // Not Button-derived, so the FlyoutBase row reports on it.
+    public class TextBlock
+    {
+    }
+
+    // Button-derived: .WithFlyout fills its own Flyout slot, so the FlyoutBase row skips it.
+    public class DropDownButton : Button
+    {
+    }
+}
+
+namespace Microsoft.UI.Xaml.Controls.Primitives
+{
+    public static class FlyoutBase
+    {
+        public static void SetAttachedFlyout(object target, object? value) { }
     }
 }
 
@@ -784,6 +795,16 @@ namespace Microsoft.UI.Reactor
     public class UnpooledElement
     {
         public UnpooledElement Set(Action<Microsoft.UI.Xaml.Controls.CheckBox> configure) { configure(new Microsoft.UI.Xaml.Controls.CheckBox()); return this; }
+    }
+
+    public class FakeTextElement
+    {
+        public FakeTextElement Set(Action<Microsoft.UI.Xaml.Controls.TextBlock> configure) { configure(new Microsoft.UI.Xaml.Controls.TextBlock()); return this; }
+    }
+
+    public class FakeDropDownElement
+    {
+        public FakeDropDownElement Set(Action<Microsoft.UI.Xaml.Controls.DropDownButton> configure) { configure(new Microsoft.UI.Xaml.Controls.DropDownButton()); return this; }
     }
 
     public static class UnpooledElementExtensions
@@ -823,7 +844,7 @@ class C
     void M()
     {{
         var el = new FakeElement();
-        {{|REACTOR_POOL_001:el.Set(fe => {call})|}};
+        {{|REACTOR_MOD_002:el.Set(fe => {call})|}};
     }}
 }}";
 
@@ -834,20 +855,61 @@ class C
     }
 
     [Fact]
-    public async Task Attached_Setter_Reports_ModifierAvailable_On_An_Unpooled_Receiver()
+    public async Task AttachedFlyout_Reports_On_A_NonButton_Receiver_Without_A_Fix()
     {
-        // REACTOR_POOL_001's claim is "CleanElement clears this on pool return", so it needs a
-        // receiver the pool recycles. CheckBox is not in ElementPool.PoolableTypes, so the
-        // attached write falls to REACTOR_MOD_002 — same advice, without the false claim. The
-        // FakeElement line is the positive control: both receivers, one id each, in one body,
-        // so a regression that collapses the distinction fails whichever way it collapses.
+        // SetAttachedFlyout takes a FlyoutBase and .WithFlyout a Reactor element, so the row is
+        // diagnostic-only: TestCode == FixedCode proves no rewrite is offered.
+        var code = AttachedStubs + @"
+class C
+{
+    void M()
+    {
+        var el = new FakeTextElement();
+        {|REACTOR_MOD_002:el.Set(tb => Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.SetAttachedFlyout(tb, new object()))|};
+    }
+}";
+
+        await new CSharpCodeFixTest<PoolResetSetAnalyzer, PoolResetSetCodeFix, DefaultVerifier>
+        {
+            TestCode = code,
+            FixedCode = code,
+        }.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task AttachedFlyout_Is_Not_Reported_On_Button_Receivers()
+    {
+        // On a Button .WithFlyout writes Button.Flyout, which opens on click, so suggesting it for
+        // an attached flyout would change behaviour. A subclass is skipped too.
+        var source = AttachedStubs + @"
+class C
+{
+    void M()
+    {
+        new FakeElement().Set(b => Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.SetAttachedFlyout(b, new object()));
+        new FakeDropDownElement().Set(d => Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.SetAttachedFlyout(d, new object()));
+    }
+}";
+
+        await new CSharpAnalyzerTest<PoolResetSetAnalyzer, DefaultVerifier>
+        {
+            TestCode = source,
+        }.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Attached_Setter_Reports_ModifierAvailable_On_Pooled_And_Unpooled_Receivers()
+    {
+        // Whether ElementPool recycles the receiver does not change the id. Button is pooled and
+        // CheckBox is not; REACTOR_POOL_001 used to split them, and was retired because a .Set
+        // write is not lost on pool reuse (spec 067 §13 Q4).
         var source = AttachedStubs + @"
 class C
 {
     void M()
     {
         var pooled = new FakeElement();
-        {|REACTOR_POOL_001:pooled.Set(fe => Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe, ""Save""))|};
+        {|REACTOR_MOD_002:pooled.Set(fe => Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe, ""Save""))|};
 
         var unpooled = new UnpooledElement();
         {|REACTOR_MOD_002:unpooled.Set(cb => Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(cb, ""Save""))|};
@@ -873,7 +935,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => Microsoft.UI.Xaml.Automation.AutomationProperties.SetName((object)fe, ""Save""))|};
+        {|REACTOR_MOD_002:el.Set(fe => Microsoft.UI.Xaml.Automation.AutomationProperties.SetName((object)fe, ""Save""))|};
     }
 }";
 
@@ -906,7 +968,7 @@ namespace TestApp
         void M()
         {{
             var el = new FakeElement();
-            {{|REACTOR_POOL_001:el.Set(fe => {call})|}};
+            {{|REACTOR_MOD_002:el.Set(fe => {call})|}};
         }}
     }}
 }}";
@@ -928,7 +990,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe =>
+        {|REACTOR_MOD_002:el.Set(fe =>
         {
             var label = ""Save"";
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe, label);
@@ -947,12 +1009,12 @@ class C
     // The regression corpus. Each of these is a real, legitimate call site shape that the
     // invocation-matching must leave alone.
     //
-    // Different target — the write does not reach the pooled control the .Set configures.
+    // Different target — the write does not reach the control the .Set configures.
     [InlineData(@"Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(other, ""Save"")")]
     [InlineData(@"Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe.Child, ""Save"")")]
     // Same simple name, unrelated namespace.
     [InlineData(@"Contoso.Ui.AutomationProperties.SetName(fe, ""Save"")")]
-    // Attached owners with no pool-reset entry (docs/_pipeline/apps/layout,
+    // Attached owners with no modifier mapping (docs/_pipeline/apps/layout,
     // samples/ReactorGallery, samples/apps/widget-creator).
     [InlineData(@"Microsoft.UI.Xaml.Controls.Canvas.SetLeft((object)fe, 10)")]
     [InlineData(@"Microsoft.UI.Xaml.Controls.Canvas.SetTop((object)fe, 10)")]
@@ -1019,7 +1081,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(b => Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(b, ""This is a native tooltip""))|};
+        {|REACTOR_MOD_002:el.Set(b => Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(b, ""This is a native tooltip""))|};
     }
 }";
 
@@ -1049,7 +1111,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:{|REACTOR_POOL_001:el.Set(fe => { fe.Width = 10; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe, ""Save""); })|}|};
+        {|REACTOR_MOD_002:{|REACTOR_MOD_002:el.Set(fe => { fe.Width = 10; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe, ""Save""); })|}|};
     }
 }";
 
@@ -1102,7 +1164,7 @@ class C
     void M(object tip, string? maybeTip)
     {{
         var el = new FakeElement();
-        {{|REACTOR_POOL_001:el.Set(fe => {call})|}};
+        {{|REACTOR_MOD_002:el.Set(fe => {call})|}};
     }}
 }}";
 
@@ -1126,7 +1188,7 @@ class C
     void M(object tip)
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:{|REACTOR_POOL_001:el.Set(fe => { Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(fe, ""Save""); Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(fe, tip); })|}|};
+        {|REACTOR_MOD_002:{|REACTOR_MOD_002:el.Set(fe => { Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(fe, ""Save""); Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(fe, tip); })|}|};
     }
 }";
 
@@ -1150,7 +1212,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.Set(fe => { Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(fe, ""Save""); Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(fe, null); })|};
+        {|REACTOR_MOD_002:el.Set(fe => { Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(fe, ""Save""); Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(fe, null); })|};
     }
 }";
 
@@ -1174,7 +1236,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.AutomationName(""old"").Set(fe => Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe, ""new""))|};
+        {|REACTOR_MOD_002:el.AutomationName(""old"").Set(fe => Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe, ""new""))|};
     }
 }";
 
@@ -1199,7 +1261,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:el.ToolTip(""Save"", 1).Set(fe => Microsoft.UI.Xaml.Controls.ToolTipService.SetPlacement(fe, 2))|};
+        {|REACTOR_MOD_002:el.ToolTip(""Save"", 1).Set(fe => Microsoft.UI.Xaml.Controls.ToolTipService.SetPlacement(fe, 2))|};
     }
 }";
 
@@ -1221,7 +1283,7 @@ class C
     void M()
     {
         var el = new FakeElement();
-        {|REACTOR_POOL_001:{|REACTOR_POOL_001:el.Set(fe => { Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe, ""Save""); Microsoft.UI.Reactor.Layout.FlexPanel.SetGrow(fe, 1); })|}|};
+        {|REACTOR_MOD_002:{|REACTOR_MOD_002:el.Set(fe => { Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe, ""Save""); Microsoft.UI.Reactor.Layout.FlexPanel.SetGrow(fe, 1); })|}|};
     }
 }";
 
@@ -1232,71 +1294,13 @@ class C
         }.RunAsync(TestContext.Current.CancellationToken);
     }
 
-    // ── Contravariance and the .Set lambda ────────────────────────────────────────────
-    //
-    // A review of this PR raised REACTOR_POOL_001 misclassifying a *contravariant* `.Set`
-    // lambda: because `Action<T>` is contravariant, the argument would ostensibly be free to
-    // declare a BASE type (an `Action<Control>` lambda passed to a `Set(Action<Button>)`
-    // overload), <see cref="PoolResetSetAnalyzer"/>'s receiver check would read `Control` off
-    // that parameter, and a genuinely pooled receiver would be downgraded to
-    // `REACTOR_MOD_002`.
-    //
-    // The premise does not hold, and the two tests below are the measurement rather than the
-    // argument. Variance governs *delegate conversions*, not *anonymous-function*
-    // conversions: C# requires an explicitly typed lambda's parameter types to match the
-    // delegate's exactly, so the claimed call site does not compile at all. The one argument
-    // shape that does convert contravariantly — a delegate-typed value — carries no lambda
-    // syntax, so `SetLambdaHelpers.GetSingleLambdaParameter` returns null and the analyzer
-    // returns before it classifies anything. Neither route reaches the receiver check with a
-    // base type, so neither can produce the downgrade.
-    //
-    // Both tests are written so the refutation can fail: if a future C# relaxed the parameter
-    // match, the first would report the expected compiler errors as absent rather than
-    // quietly pass.
-
-    [Fact]
-    public async Task Contravariance_Does_Not_Permit_A_Base_Typed_Set_Lambda()
-    {
-        // `object` is the strongest available vehicle for the claim — it is a base of every
-        // receiver type, so if variance did reach lambdas, this is the case that would
-        // succeed most readily.
-        var source = Stubs + @"
-class C
-{
-    void M()
-    {
-        var el = new FakeElement();
-
-        // The claimed call site. CS1678 (""declared as type 'object' but should be
-        // 'Button'"") and CS1661 (""the parameter types do not match the delegate parameter
-        // types"") are the compiler refusing it: there is no base-typed .Set lambda for the
-        // receiver check to misread.
-        el.Set((object {|CS1678:fe|}) {|CS1661:=>|} { });
-
-        // Positive control, same overload, same compilation: the contravariant conversion IS
-        // available here. Action<object> converts to Action<Button> and this raises nothing.
-        // So the line above is rejected for being a lambda, not for lacking the conversion —
-        // without this control the CS errors above would be equally consistent with variance
-        // simply being unavailable on FakeElement.Set.
-        Action<object> handler = o => { };
-        el.Set(handler);
-    }
-}";
-
-        await new CSharpAnalyzerTest<PoolResetSetAnalyzer, DefaultVerifier>
-        {
-            TestCode = source,
-        }.RunAsync(TestContext.Current.CancellationToken);
-    }
+    // ── Delegate-valued .Set ──────────────────────────────────────────────────────────
 
     [Fact]
     public async Task Set_With_A_Delegate_Value_Is_Not_Classified_At_All()
     {
-        // The delegate-typed value is the only argument shape a contravariant conversion can
-        // take. It is not lambda syntax, so GetSingleLambdaParameter returns null and the
-        // analyzer returns at the top of the .Set handler — before the receiver check, and
-        // before either REACTOR_POOL_001 or the REACTOR_MOD_002 downgrade is chosen. The
-        // claimed misclassification has no site at which to occur.
+        // A delegate-typed value is not lambda syntax, so GetSingleLambdaParameter returns null
+        // and the analyzer returns at the top of the .Set handler without classifying anything.
         //
         // The silent half is non-vacuous only because of the second .Set: the identical
         // write, as a lambda, in the SAME compilation, still fires. Neuter the analyzer and
@@ -1312,7 +1316,7 @@ class C
         Action<Microsoft.UI.Xaml.Controls.Button> handler = fe => fe.MaxHeight = 260;
         el.Set(handler);
 
-        {|REACTOR_POOL_001:el.Set(fe => fe.MaxHeight = 260)|};
+        {|REACTOR_MOD_002:el.Set(fe => fe.MaxHeight = 260)|};
     }
 }";
 

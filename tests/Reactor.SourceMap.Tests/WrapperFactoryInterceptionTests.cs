@@ -448,6 +448,35 @@ public sealed class WrapperFactoryInterceptionTests : IDisposable
     }
 
     [Fact]
+    public void GeneratedAndCoreModifiersOnAWrapper_KeepTheContainerStamped()
+    {
+        // BackgroundSizing is a generated modifier (spec 058 §5.5) and nothing else of that name
+        // is in view, so the call can only bind to it and yields the record. CornerRadius is also
+        // a surfaced Border property, but a core modifier the generator never emits. The enum
+        // qualifier `WinUI.BackgroundSizing` names a type that shares a surfaced property's name,
+        // which must not count as a modifier call.
+        var sizing = WinUI.BackgroundSizing.OuterBorderEdge;
+        var chained = VStack(8, WrappedBorderElement.Border().BackgroundSizing(sizing)
+            .CornerRadius(sizing == WinUI.BackgroundSizing.OuterBorderEdge ? 4 : 0)); var chainedLine = Line();
+        WrappedBorderElement typed = WrappedBorderElement.Border();
+        var local = VStack(8, typed.BackgroundSizing(sizing)); var localLine = Line();
+
+        AssertStampedAt(chained, chainedLine - 1, "VStack(");
+        AssertStampedAt(local, localLine, "VStack(");
+    }
+
+    [Fact]
+    public void GeneratedModifierOnAWrapperThatSpellsItsOwnBase_KeepsTheContainerStamped()
+    {
+        // FakeBeaconElement declares `: Element` itself, so it is complete here, but its generated
+        // Online modifier is still invisible; with no rival in scope the call can only bind to it.
+        FakeBeaconElement beacon = FakeBeaconElement.FakeBeacon();
+        var stack = VStack(8, beacon.Online(true)); var line = Line();
+
+        AssertStampedAt(stack, line, "VStack(");
+    }
+
+    [Fact]
     public void WrapperFactory_StampsNothingWhileMappingIsOff()
     {
         ReactorSourceMap.Enabled = false;

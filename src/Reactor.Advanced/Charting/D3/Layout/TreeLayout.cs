@@ -260,7 +260,7 @@ public sealed class TreeLayout<T>
         if (xRange == 0) xRange = 1;
         double yRange = maxDepth == 0 ? 1 : maxDepth;
 
-        double margin = 40;
+        double margin = TreeLayout.Margin;
         double usableWidth = _width - 2 * margin;
         double usableHeight = _height - 2 * margin;
 
@@ -280,5 +280,8 @@ public sealed class TreeLayout<T>
 
 public static class TreeLayout
 {
+    /// <summary>Space the layout leaves on every side, in DIPs.</summary>
+    internal const double Margin = 40;
+
     public static TreeLayout<T> Create<T>() => new();
 }

@@ -690,10 +690,10 @@ internal static class CompositorTransitionFixtures
                 && KeyDelay(second, "Opacity") == TimeSpan.Zero,
                 $"rotationAxis={KeyDelay(second, "RotationAxis")} opacity={KeyDelay(second, "Opacity")}");
 
-            // A child wrapped in a ModifiedElement, whose opacity the wrapper declares.
-            Element Wrapped(double opacity) => new ModifiedElement(
+            // A child wrapped in a flyout decorator, whose opacity the decorator declares.
+            Element Wrapped(double opacity) => Flyout(
                 Target().OpacityTransition(Long).Set(b => _seen = KeyDelay(b, "Opacity")).WithKey("w"),
-                TextBlock("").Opacity(opacity).Modifiers!).WithKey("w");
+                TextBlock("flyout")).Opacity(opacity).WithKey("w");
             await Update(StaggeredPanel(step, Target().OpacityTransition(Long).WithKey("a"), Wrapped(1)));
             _seen = null;
             await Update(StaggeredPanel(step * 2, Target().OpacityTransition(Long).WithKey("a"), Wrapped(0.9)));

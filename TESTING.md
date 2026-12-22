@@ -39,6 +39,18 @@ dotnet test tests/Reactor.Tests -p:Platform=x64 && dotnet test tests/Reactor.Sel
 
 For `Reactor.DocPipeline.Tests`, see [Running the doc pipeline tests](docs/contributing/doc-pipeline.md#running-the-doc-pipeline-tests).
 
+## Keeping test projects connected to CI
+
+When adding a test project, declare `<IsTestProject>true</IsTestProject>` in its
+csproj and add a direct, single-command `dotnet test` step in an unrestricted PR
+workflow. `CiTestProjectCoverageTests` checks this wiring recursively. For a suite
+intentionally excluded from PR testing, keep the declaration and add its
+repository-relative csproj path and a reason to `PrTestExemptions` in that test
+class. Follow the gate's failure diagnostics, and check CI results to confirm
+tests ran. Steps mentioning `TESTINGPLATFORM_EXITCODE_IGNORE` anywhere in their
+workflow or command are rejected. The check uses literal csproj XML without
+evaluating imports, SDK defaults, or `if`/`needs` reachability.
+
 ## Flag translation
 
 The suites moved to Microsoft.Testing.Platform when xunit.v3 v4 removed VSTest
@@ -142,9 +154,17 @@ Rule of thumb: start with a unit test. Drop to selftest only when you need a liv
 
 For native control-identity checks, compare the control's attached `ReactorState`
 (`Reconciler.GetOrCreateReactorState`), not `RuntimeHelpers.GetHashCode` of a
-C#/WinRT wrapper. GC can collect an unrooted wrapper while its native control
-remains mounted; a later query then gets a different managed hash for the same
-control. The Stack/WrapGrid panel fixtures force GC between observations and
+C#/WinRT wrapper. A control carrying `ReactorState` keeps its wrapper until
+unmount, detach or pool return, so a mounted control's wrapper survives GC. A
+subtree dropped without an unmount is only collected by a full GC: its
+native/state/wrapper cycle is broken by the runtime's reference-tracker walk,
+which young collections skip, so use `GC.Collect()` (not `GC.Collect(0)`) when
+asserting that one is collectible.
+
+A fixture that deliberately exercises a second projection must call
+`Harness.ReleaseWrapperForCollection(control)` before
+`GC.Collect()` and keep the original wrapper out of the collecting method's
+locals. The Stack/WrapGrid panel fixtures do this between observations and
 assert both native identity and the reordered child sequence.
 
 Before interpreting a green mutation run, verify the source diff contains the intended edit at
@@ -195,6 +215,23 @@ including the CI solution build, fail on malformed XML (`CS1570`) or unresolved
 `cref` references (`CS1574`). Fix `CS1570` first so the compiler can report the
 remaining documentation diagnostics. Missing member documentation (`CS1591`)
 is permitted. See [issue #1053](https://github.com/microsoft/microsoft-ui-reactor/issues/1053).
+
+### Committed index generation and verification
+
+Run generation and verification separately. `ApiIndexGeneratorTests.Index_IsUpToDate`
+compares both the primary API index and the plugin copy.
+The API and Search index tests only compare the committed files and never rewrite them.
+
+From the repo root, generate with `mur --regen-api` (both API copies) or
+`dotnet run --project tools/Reactor.SearchIndex` (the Gallery search index), then verify:
+
+```powershell
+dotnet test tests/Reactor.Tests -p:Platform=x64 -p:SkipSignaturesGen=true -p:SkipReactorApiGen=true --filter-class "*Tooling.ApiIndexGeneratorTests" --filter-method "*Index_IsUpToDate"
+dotnet run --project tools/Reactor.SearchIndex -- --check
+```
+
+Use `-p:Platform=ARM64` for the API test on ARM64. Keep both `Skip*` build properties:
+without them, the build can regenerate an API index before the test gets to compare it.
 
 ### Console-mutating tests need collection isolation
 
@@ -290,11 +327,24 @@ dotnet run --project tests/Reactor.AppTests.Host -- --self-test --filter "Flex"
 dotnet run --project tests/Reactor.AppTests.Host -- --self-test --shard 1/2
 ```
 
+For several filters on the same edit, build the Debug host once. It builds Reactor through
+its project reference. A separate Release build checks Release-only settings but does not
+warm the Debug build. Stop on build failure so you don't run an old binary.
+
+```powershell
+dotnet build tests\Reactor.AppTests.Host -c Debug -p:Platform=x64
+if ($LASTEXITCODE) { throw 'Host build failed' }
+foreach ($filter in 'Flex', 'SourceMapReadPath_') {
+    dotnet run --project tests\Reactor.AppTests.Host --no-build -c Debug -p:Platform=x64 -- --self-test --filter $filter
+    if ($LASTEXITCODE) { throw "Selftest failed for $filter" }
+}
+```
+
 ### Sharding the corpus across runners
 
 CI splits the selftest corpus across runners with `--shard <k>/<n>`: three for the Selftests and
 Packaged Selftests jobs, four for AOT Selftests (its per-shard NativeAOT publish is the longest
-fixed cost, so it needs the extra shard to finish with the others), and two for the Coverage
+fixed cost, so it needs the extra shard to finish with the others), and three for the Coverage
 lanes. The split lives in
 `tests/_shared/SelfTestShard.cs`, which both hosts and both wrappers compile.
 
@@ -618,6 +668,9 @@ Fixtures with no result are reported **Skipped (`Assert.Inconclusive`)**, not pa
 | `REACTOR_SELFTEST_HANG_TIMEOUT_SECONDS` | 60 | Host off-dispatcher hang watchdog. **`0` or negative disables it entirely** (useful when attaching a debugger, which also auto-disables it); malformed values fall back to 60. |
 | `REACTOR_SELFTEST_VIZ_PACING` | unset | Set to `1` to restore the human-observable pacing in the docking visual-demo fixtures. |
 | `REACTOR_SELFTEST_SHARD` | unset | `<k>/<n>` runs one shard of the corpus (see [Sharding](#sharding-the-corpus-across-runners)). Read by both wrappers. Malformed values fail discovery rather than falling back. |
+| `REACTOR_SELFTEST_DIAG_DIR` | unset | Directory for the Host's one loopback stall dump (see the note below). Unset means no dump. CI sets it in the Coverage and Packaged lanes. |
+
+> **The loopback warm-up (issue #1718).** Before the first fixture, the Host starts one loopback `HttpListener`, sends it one request and closes it, off the UI thread. In the JIT lanes the first use of that path has stalled for tens of seconds, and before the warm-up it landed inside the first network fixture (`Hosting_PreviewCaptureServerEndpoints`). Every run prints `# Loopback warm-up: <ms> ms` with process counters (`cpu`, `jit`, `asm`, `gc`, `tp`), plus a per-step line when it took a second or more. A warm-up that fails or runs past 120 s is reported, and on GitHub Actions also emitted as a `::warning`, but never fails the run. That fixture still starts its server off the UI thread within a 25 s budget (`SelfTest/LoopbackHttp.cs`), so a stall there is one `_CRASH`, not a shard abort. With `REACTOR_SELFTEST_DIAG_DIR` set, a warm-up still running after 10 s makes the Host ask its own runtime for a heap dump and print `# Loopback stall: ... dump written to <path>`. The "Print loopback stall stacks" steps in `ci.yml` and `coverage.yml` run `tests/Reactor.AppTests.Host/Show-LoopbackStallDumps.ps1`, which prints the managed (`dotnet-dump`) and native (`cdb`) stacks on the runner. As with the packaged host's crash dumps, the dump itself is never uploaded. The same script reads a dump locally: `pwsh tests/Reactor.AppTests.Host/Show-LoopbackStallDumps.ps1 -DumpDir <dir>`.
 
 **Keeping the margin.** The Host emits `# Suite elapsed: <seconds>` and `# Fixture time: <name> <ms>` as TAP comments (inert to `ParseTap` and to CI's `^not ok ` greps), and `SelfTestBatch.SuiteDuration_WithinBudget` reports elapsed / budget / % every run. Above `SuiteDurationWarnSeconds` it also reports Inconclusive — deliberately not a failure, since duration depends on runner speed and a hard gate here would itself be a flake. If you see that warning, trim suite time or raise the budget **deliberately**, rather than discovering the cap in an unrelated red PR.
 
@@ -711,9 +764,9 @@ default and the repository's SDK injection is absent:
 # $consumer is the full path to the copied Reactor.WrapperMetadata.csproj.
 # Use the current central values from Directory.Build.props / Directory.Packages.props.
 dotnet add $consumer package Microsoft.WindowsAppSDK --version 2.2.0 --no-restore
-dotnet add $consumer package CommunityToolkit.WinUI.Controls.SettingsControls --version 8.3.260402-preview2 --no-restore
-dotnet add $consumer package CommunityToolkit.WinUI.Controls.HeaderedControls --version 8.3.260402-preview2 --no-restore
-dotnet add $consumer package CommunityToolkit.WinUI.Controls.RadialGauge --version 8.3.260402-preview2 --no-restore
+dotnet add $consumer package CommunityToolkit.WinUI.Controls.SettingsControls --version 8.3.261208 --no-restore
+dotnet add $consumer package CommunityToolkit.WinUI.Controls.HeaderedControls --version 8.3.261208 --no-restore
+dotnet add $consumer package CommunityToolkit.WinUI.Controls.RadialGauge --version 8.3.261208 --no-restore
 ```
 
 Then run the same build/publish commands against the external project with
@@ -761,7 +814,7 @@ Output is the same TAP stream as a normal selftest run. The runner detects AOT a
 
 A native crash terminates the AOT process — the per-fixture managed watchdog can't fire. Iterate by tailing the TAP output for the *last* `# Running: <name>` line before exit, add that name to the skip list, and re-run. Be conservative when wildcarding a family: many `Family_*` fixtures pass even when one member crashes.
 
-**4. Expected pass count.** As of 2026-10-05, an AOT run of the suite produces: 1598 fixtures total → 19 skipped, 0 failed. Seventeen of those skips come from `DefaultAotSkipPatterns` (they are the ones tagged `# SKIP crashes/hangs under NativeAOT`); `SelfTestVerdict_OnlySkips_PositiveControl` is skipped by design on every run; and `ValCov_Issue1262_PredicateCancellationReported` self-skips its checks because `EventListener` callbacks do not flow under a NativeAOT publish. The skip list covers fixtures that exercise subsystems documented as not-yet-AOT-clean in [`docs/aot-support.md`](docs/aot-support.md) (PropertyGrid auto-discovery, three Devtools fixtures whose reflection targets get trimmed — `fire`'s handler lookup, `state`'s hook read, and DependencyProperty discovery for `properties`/`setProperty` — `UseObservable` on POCOs, hot-reload state migration, XAML-metadata-dependent control hosting). When you fix one of those subsystems, drop the corresponding entries from `DefaultAotSkipPatterns` — `SelfTestRunner.ValidateDefaultSkipPatterns` aborts the run (TAP `Bail out!`, exit 1) if an entry stops matching a real fixture, but nothing detects an entry that has merely started *passing*, so re-probe periodically.
+**4. Expected pass count.** As of 2026-10-05, an AOT run of the suite produces: 1598 fixtures total → 19 skipped, 0 failed. Seventeen of those skips came from `DefaultAotSkipPatterns` (they are the ones tagged `# SKIP crashes/hangs under NativeAOT`); `SelfTestVerdict_OnlySkips_PositiveControl` is skipped by design on every run; and `ValCov_Issue1262_PredicateCancellationReported` self-skips its checks because `EventListener` callbacks do not flow under a NativeAOT publish. Since then the three Devtools fixtures in that list went with the in-app MCP server, so `DefaultAotSkipPatterns` now has 14 entries; re-probe for the current totals. The skip list covers fixtures that exercise subsystems documented as not-yet-AOT-clean in [`docs/aot-support.md`](docs/aot-support.md) (PropertyGrid auto-discovery, `UseObservable` on POCOs, hot-reload state migration, XAML-metadata-dependent control hosting). When you fix one of those subsystems, drop the corresponding entries from `DefaultAotSkipPatterns` — `SelfTestRunner.ValidateDefaultSkipPatterns` aborts the run (TAP `Bail out!`, exit 1) if an entry stops matching a real fixture, but nothing detects an entry that has merely started *passing*, so re-probe periodically.
 
 ### Transforms matrix and behaviour ledger
 
@@ -1464,20 +1517,24 @@ pwsh tests/coverage/ci/Merge-Cobertura.ps1 -OutFile coverage\merged.cobertura.xm
 You don't have to run the merge locally — the **Coverage** workflow
 (`.github/workflows/coverage.yml`) runs this same unit + selftest recipe and
 reports the merged line/branch numbers, **compared against a cached `main`
-baseline**. It runs the recipe as parallel lanes: one unit lane and two selftest
+baseline**. It runs the recipe as parallel lanes: one unit lane and three selftest
 shards, each running `Measure-Coverage.ps1 -Part Unit|SelfTest`. A final
 **Merged coverage** job unions their reports (`-Part Merge`), and refuses to
 report a number unless it received exactly the expected lane reports.
 
 - **Automatic on every PR:** it runs on each PR commit, measures the merged
-  coverage of the **PR head** (a unit lane and two selftest shards, merged), and posts a **sticky
+  coverage of the **PR head** (a unit lane and three selftest shards, merged), and posts a **sticky
   comment** showing `base | PR | Δ` for line + branch, with a direction-aware
   status (✅ higher / ⚠️ lower / ≈ within noise). It updates in place on new
   commits. No action needed — it just works. (Doc-only PRs are skipped.)
-- **Baseline refresh on `main`:** each push to `main` (re)measures main and stores
-  a `coverage-baseline` artifact; PRs compare against the newest one, so they never
-  re-measure main. Until the first post-merge push publishes a baseline, PRs render
-  "baseline unavailable".
+- **Baseline refresh on `main`:** each push to `main` measures that commit and stores
+  a `coverage-baseline` artifact, so PRs never re-measure main. A PR compares
+  against the baseline of the `main` commit it is based on (its merge base), waiting
+  up to 45 minutes if that commit is still being measured. If that commit has no
+  baseline, the PR uses its nearest ancestor's and the comment says how many commits
+  apart they are. See the
+  [baseline model](tests/coverage/ci/README.md#baseline-model). Until the first
+  post-merge push publishes a baseline, PRs render "baseline unavailable".
 - **Manual trigger (PR):** use **Actions → Coverage → Run workflow** and enter the
   PR number, or run `gh workflow run coverage.yml -f pr_number=<PR>`. This measures
   that PR head (works for forks) and writes the numbers to the run's **job
@@ -1491,7 +1548,7 @@ report a number unless it received exactly the expected lane reports.
 The measurement runs in the unprivileged `pull_request` context (it builds and
 runs PR code, so it holds no write token) and uploads only the raw numbers; the
 privileged `coverage-comment.yml` (`workflow_run`) checks out trusted code,
-re-validates the head numbers **and** the cached `main` baseline, renders the
+re-validates the head numbers **and** the `main` baseline for the PR's base, renders the
 comparison comment, and posts it, resolving the target PR from the trusted
 `workflow_run` head SHA. Measuring only the head, not the base as well, keeps a PR to
 one measurement; a missing baseline is non-fatal (it degrades to a "baseline unavailable"

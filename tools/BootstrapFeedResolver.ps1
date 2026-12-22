@@ -251,6 +251,133 @@ function Get-ReactorToolArguments {
     return @($arguments)
 }
 
+# Working directory for `winapp new --list`, whose `dotnet new install` reads NuGet
+# configuration from its current directory upward. From the repo root that is the
+# repo nuget.config (<clear/> + nuget.org), and RestoreConfigFile/RestoreSources do
+# not reach `dotnet new install`, so a selected feed is ignored there (issue #1508).
+#
+# When a feed is selected this creates a folder outside the repo holding:
+#   * a copy of the repo global.json, so dotnet resolves the same SDK as at the root;
+#   * a nuget.config that, like the other steps' RestoreConfigFile/RestoreSources,
+#     uses only the selected feed. NuGet still merges the user and machine configs
+#     above %TEMP%, so every list that could reach the install is cleared first:
+#     packageSources, disabledPackageSources and packageSourceMapping (a user
+#     mapping naming a source this config lacks would otherwise block the pack).
+#     The explicit config is copied with relative paths made absolute. A selected
+#     source keeps the user's own key, so a credential entry for it still applies.
+# Returns $null when nothing is selected: the caller keeps running at the repo root.
+# The caller deletes the returned folder.
+function New-ReactorTemplateInstallDirectory {
+    param(
+        [string]$NuGetConfig,
+        [string]$NuGetSource,
+        [string]$SourceKey,
+        [string]$GlobalJson,
+        [string]$Root = [IO.Path]::GetTempPath()
+    )
+
+    $hasConfig = -not [string]::IsNullOrWhiteSpace($NuGetConfig)
+    $hasSource = -not [string]::IsNullOrWhiteSpace($NuGetSource)
+    if (-not $hasConfig -and -not $hasSource) { return $null }
+
+    $dir = Join-Path $Root ('reactor-templates-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    try {
+        if (-not [string]::IsNullOrWhiteSpace($GlobalJson) -and (Test-Path -LiteralPath $GlobalJson -PathType Leaf)) {
+            Copy-Item -LiteralPath $GlobalJson -Destination (Join-Path $dir 'global.json')
+        }
+
+        $xml = New-Object System.Xml.XmlDocument
+        if ($hasConfig) {
+            $configPath = (Resolve-Path -LiteralPath $NuGetConfig).Path
+            $configDir = Split-Path -Parent $configPath
+            $xml.Load($configPath)
+            $configuration = $xml.DocumentElement
+            $pathEntries = @($xml.SelectNodes('/configuration/packageSources/add')) +
+                @($xml.SelectNodes('/configuration/fallbackPackageFolders/add')) +
+                @($xml.SelectNodes("/configuration/config/add[@key='globalPackagesFolder' or @key='repositoryPath']"))
+            foreach ($entry in $pathEntries) {
+                $value = $entry.GetAttribute('value')
+                if ([string]::IsNullOrWhiteSpace($value)) { continue }
+                # Only a relative path depends on where the config lives. URLs, file:
+                # URIs, drive and UNC paths all mean the same thing from the copy,
+                # including when they come from a %VAR% NuGet expands, so classify
+                # the expanded value but keep the original text. A relative value is
+                # resolved after expansion, so `%VAR%\..\x` keeps its meaning.
+                $expanded = [Environment]::ExpandEnvironmentVariables($value)
+                $uri = $null
+                if ([Uri]::TryCreate($expanded, [UriKind]::Absolute, [ref]$uri)) { continue }
+                if ([IO.Path]::IsPathRooted($expanded)) { continue }
+                $entry.SetAttribute('value', [IO.Path]::GetFullPath((Join-Path $configDir $expanded)))
+            }
+        } else {
+            $key = if ([string]::IsNullOrWhiteSpace($SourceKey)) { 'reactor-selected-feed' } else { $SourceKey }
+            $xml.AppendChild($xml.CreateXmlDeclaration('1.0', 'utf-8', $null)) | Out-Null
+            $configuration = $xml.AppendChild($xml.CreateElement('configuration'))
+            $sources = $configuration.AppendChild($xml.CreateElement('packageSources'))
+            $add = $sources.AppendChild($xml.CreateElement('add'))
+            $add.SetAttribute('key', $key)
+            $add.SetAttribute('value', $NuGetSource)
+        }
+
+        foreach ($sectionName in 'packageSources', 'disabledPackageSources', 'packageSourceMapping') {
+            $section = $configuration.SelectSingleNode($sectionName)
+            if (-not $section) { $section = $configuration.AppendChild($xml.CreateElement($sectionName)) }
+            if (-not $section.SelectSingleNode('clear')) {
+                $section.PrependChild($xml.CreateElement('clear')) | Out-Null
+            }
+        }
+        $xml.Save((Join-Path $dir 'nuget.config'))
+    } catch {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        throw
+    }
+
+    return $dir
+}
+
+# Runs $Action (the step-5 `winapp new --list`) where the selected feed applies:
+# in a New-ReactorTemplateInstallDirectory folder when one is selected, otherwise
+# in the current directory, as before. If the folder can't be prepared, warns and
+# falls back to the current directory instead of ending bootstrap, so the step's
+# own install-failure guidance still runs. The folder may hold a copy of an
+# explicit -NuGetConfig, credentials included, so a failed delete is reported
+# rather than left behind silently.
+function Invoke-ReactorInTemplateInstallDirectory {
+    param(
+        [string]$NuGetConfig,
+        [string]$NuGetSource,
+        [string]$SourceKey,
+        [string]$GlobalJson,
+        [Parameter(Mandatory)][scriptblock]$Action,
+        [Parameter(Mandatory)][ref]$ExitCode,
+        [string]$Root = [IO.Path]::GetTempPath()
+    )
+
+    $dir = $null
+    try {
+        $dir = New-ReactorTemplateInstallDirectory `
+            -NuGetConfig $NuGetConfig -NuGetSource $NuGetSource -SourceKey $SourceKey `
+            -GlobalJson $GlobalJson -Root $Root
+    } catch {
+        Write-Host "    [warn] Could not prepare a folder for the selected NuGet feed ($($_.Exception.Message)); installing templates with the repo NuGet config." -ForegroundColor Yellow
+    }
+
+    if ($dir) { Push-Location -LiteralPath $dir }
+    try {
+        & $Action
+        $ExitCode.Value = $LASTEXITCODE
+    } finally {
+        if ($dir) {
+            Pop-Location
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $dir) {
+                Write-Host "    [warn] Could not delete $dir. It holds a copy of the NuGet config used for the template install; delete it yourself." -ForegroundColor Yellow
+            }
+        }
+    }
+}
+
 function Invoke-ReactorWithRestoreEnvironment {
     param(
         [string]$NuGetConfig,

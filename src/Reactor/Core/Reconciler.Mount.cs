@@ -33,16 +33,7 @@ public sealed partial class Reconciler
     // <snippet:mount-phase>
     public UIElement? Mount(Element element, Action requestRerender)
     {
-        var modifierTarget = element;
-        // Unwrap legacy ModifiedElement (backward compat)
         ElementModifiers? modifiers = element.Modifiers;
-        if (element is ModifiedElement mod)
-        {
-            modifiers = mod.WrappedModifiers;
-            if (mod.Inner.Modifiers is not null)
-                modifiers = modifiers.Merge(mod.Inner.Modifiers);
-            element = mod.Inner;
-        }
         // </snippet:mount-phase>
 
         // A direct Mount from outside is an outermost frame for render-error propagation
@@ -87,6 +78,10 @@ public sealed partial class Reconciler
         var outerVisualLaneRental = _visualLaneRental;
         _visualLaneRental = null;
         FrameworkElement? visualLaneRental = null;
+        // A keyed Memo or flyout decorator mounts what it wraps one layer deeper on the same
+        // control; anything else starts the elements it mounts at depth 0 (see FlyoutLayer).
+        int sharedLayerDepth = _sharedLayerDepth;
+        _sharedLayerDepth = WrapsSharedLayer(element) ? sharedLayerDepth + 1 : 0;
         try
         {
         // The innermost element being mounted owns any virtualized-host context capture
@@ -112,7 +107,7 @@ public sealed partial class Reconciler
             // one is app code that may write a facade on the control its child rents.
             if ((_rentContext.Candidate && MayUseAppHandler(element.GetType())) || _rentContext.Transparent)
                 _rentContext = _rentContext with { Candidate = false, Transparent = false };
-            control = v1Entry.Mount(element, requestRerender, this);
+            control = MountV1Tracked(v1Entry, element, requestRerender);
             ownsControl = v1Entry.OwnsControl(element);
         }
         // Registered types checked first
@@ -126,7 +121,7 @@ public sealed partial class Reconciler
         {
             if ((_rentContext.Candidate && MayUseAppHandler(element.GetType())) || _rentContext.Transparent)
                 _rentContext = _rentContext with { Candidate = false, Transparent = false };
-            control = v1Entry.Mount(element, requestRerender, this);
+            control = MountV1Tracked(v1Entry, element, requestRerender);
             ownsControl = v1Entry.OwnsControl(element);
         }
         else
@@ -157,6 +152,7 @@ public sealed partial class Reconciler
         // Composition primitives mount their own Border wrapper; a keyed memo is transparent.
         ownsControl = element is ErrorBoundaryElement or ComponentElement or FuncElement or MemoElement;
         }
+        _sharedLayerDepth = sharedLayerDepth;
 
         if (control is not null)
         {
@@ -312,6 +308,7 @@ public sealed partial class Reconciler
         finally
         {
             _reconcilingElement = prevReconcilingElement;
+            _sharedLayerDepth = sharedLayerDepth;
             _rentContext = outerRent;
             visualLaneRental = _visualLaneRental;
             _visualLaneRental = outerVisualLaneRental;
@@ -326,8 +323,17 @@ public sealed partial class Reconciler
         if (visualLaneRental is not null) ElementPool.SyncOpacityWhenLoaded(visualLaneRental);
         if (control is not null && _modifierMountParent is not null
             && ReferenceEquals(prevReconcilingElement, _modifierMountParent))
-            (_modifierMounts ??= []).Add((control, modifierTarget));
+            (_modifierMounts ??= []).Add((control, element));
         return control;
+    }
+
+    // Issue #1920: records whether the handler pushed context values through MountContext.
+    private UIElement MountV1Tracked(IV1HandlerEntry entry, Element element, Action requestRerender)
+    {
+        var dispatch = BeginHandlerDispatch(null);
+        UIElement? control = null;
+        try { return control = entry.Mount(element, requestRerender, this); }
+        finally { EndHandlerDispatch(dispatch, control); }
     }
 
     private UIElement? MountKeyedMemo(KeyedMemoElement memo, Action requestRerender)
@@ -708,53 +714,6 @@ public sealed partial class Reconciler
         return btn;
     }
 
-
-    // Legacy TreeViewNodeData.ContentElement reads — the property is [Obsolete]
-    // in favor of typed TreeView<T> (issue #447) but the path stays functional
-    // for back-compat, so suppress CS0618 at the internal use sites.
-#pragma warning disable CS0618
-    private static bool HasAnyContentElement(TreeViewNodeData[] nodes)
-    {
-        foreach (var node in nodes)
-        {
-            if (node.ContentElement is not null) return true;
-            if (node.Children is not null && HasAnyContentElement(node.Children)) return true;
-        }
-        return false;
-    }
-
-    private WinUI.TreeViewNode CreateTreeNode(TreeViewNodeData data, bool mountElements, Action requestRerender)
-    {
-        var node = new WinUI.TreeViewNode { IsExpanded = data.IsExpanded };
-
-        if (mountElements && data.ContentElement is not null)
-        {
-            // Mount the Element and store the UIElement as Content.
-            // The ContentControl template will display it via ContentPresenter.
-            var ctrl = Mount(data.ContentElement, requestRerender);
-            node.Content = ctrl;
-        }
-        else
-        {
-            node.Content = data;
-        }
-
-        if (data.Children is not null)
-            foreach (var child in data.Children)
-                node.Children.Add(CreateTreeNode(child, mountElements, requestRerender));
-        return node;
-    }
-#pragma warning restore CS0618
-
-    /// <summary>Backward-compatible overload for non-ContentElement code paths.</summary>
-    private static WinUI.TreeViewNode CreateTreeNode(TreeViewNodeData data)
-    {
-        var node = new WinUI.TreeViewNode { Content = data, IsExpanded = data.IsExpanded };
-        if (data.Children is not null)
-            foreach (var child in data.Children) node.Children.Add(CreateTreeNode(child));
-        return node;
-    }
-
     // ── Typed, data-driven TreeView<T> ───────────────────────────────────
     // Mount/Update bodies relocated to Reconciler.TemplatedTree.cs (spec 047 §14).
 
@@ -987,8 +946,8 @@ public sealed partial class Reconciler
         // Perf span: Render(), effects and the subtree mount (spans close on every exit).
         using var perfSpan = BeginPerfComponentSpan(node, compElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
-        // Pass the component's own wrapped rerender to children so that child state
-        // changes propagate SelfTriggered up through all component ancestors.
+        // Children are mounted with the component's own rerender callback, which marks only
+        // the component that set state (see Reconciler.ScopedRender.cs).
         var componentRerender = CreateComponentRerender(node, requestRerender);
 
         bool traceRendered = Diagnostics.ComponentRenderTrace.IsEnabled;
@@ -1074,8 +1033,8 @@ public sealed partial class Reconciler
         // Perf span: Render(), effects and the subtree mount (spans close on every exit).
         using var perfSpan = BeginPerfComponentSpan(node, funcElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
-        // Pass the component's own wrapped rerender to children so that child state
-        // changes propagate SelfTriggered up through all component ancestors.
+        // Children are mounted with the component's own rerender callback, which marks only
+        // the component that set state (see Reconciler.ScopedRender.cs).
         var componentRerender = CreateComponentRerender(node, requestRerender);
 
         bool traceRendered = Diagnostics.ComponentRenderTrace.IsEnabled;
@@ -1160,8 +1119,8 @@ public sealed partial class Reconciler
         // Perf span: Render(), effects and the subtree mount (spans close on every exit).
         using var perfSpan = BeginPerfComponentSpan(node, memoElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
-        // Pass the component's own wrapped rerender to children so that child state
-        // changes propagate SelfTriggered up through all component ancestors.
+        // Children are mounted with the component's own rerender callback, which marks only
+        // the component that set state (see Reconciler.ScopedRender.cs).
         var componentRerender = CreateComponentRerender(node, requestRerender);
 
         bool traceRendered = Diagnostics.ComponentRenderTrace.IsEnabled;

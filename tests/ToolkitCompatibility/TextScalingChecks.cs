@@ -12,7 +12,7 @@ internal static class TextScalingChecks
 {
     internal static void CheckBoundedTargets(FrameworkElement control, string name)
     {
-        Program.Check(control.GetType().FullName == $"CommunityToolkit.WinUI.Controls.{name}",
+        Program.Check(CompatibilityRoot.ToolkitType(control)?.FullName == $"CommunityToolkit.WinUI.Controls.{name}",
             $"Text-scale subject does not match {name}.");
         var targets = new List<(Native.TextBlock Text, string Role)>();
 
@@ -133,20 +133,22 @@ internal static class TextScalingChecks
     {
         Program.Check(control is Wct.SettingsCard, "Text-scaling subject is not the expected Toolkit SettingsCard.");
         var card = (Wct.SettingsCard)control;
-        if (card.Header is not string || card.Description is not Native.TextBlock)
-            throw new ScenarioBlockedException("Text-scaling coverage requires a string Header and a TextBlock Description; other slot shapes are not implemented.");
+        if (card.Header is not string header || card.Description is not string descriptionText)
+            throw new ScenarioBlockedException("Text-scaling coverage requires a string Header and Description; other slot shapes are not implemented.");
 
-        string header = (string)card.Header;
-        var description = (Native.TextBlock)card.Description;
         // Header and Content may contain the same string in the core scenario. Do not
         // let the content's TextBlock substitute for a missing native header.
-        var excluded = new HashSet<DependencyObject>(CompatibilityRoot.Descendants(description));
+        var excluded = new HashSet<DependencyObject>();
         if (card.Content is DependencyObject content) excluded.UnionWith(CompatibilityRoot.Descendants(content));
         if (card.HeaderIcon is DependencyObject icon) excluded.UnionWith(CompatibilityRoot.Descendants(icon));
-        var headers = CompatibilityRoot.Descendants(card).OfType<Native.TextBlock>()
-            .Where(t => t.Text == header && !excluded.Contains(t)).ToArray();
-        Program.Results.Note($"Text-scale header='{header}'; matching header TextBlocks={headers.Length}; description='{description.Text}'");
+        Native.TextBlock[] Realized(string text) => CompatibilityRoot.Descendants(card).OfType<Native.TextBlock>()
+            .Where(t => t.Text == text && !excluded.Contains(t)).ToArray();
+        var headers = Realized(header);
+        var descriptions = Realized(descriptionText);
+        Program.Results.Note($"Text-scale header='{header}'; matching header TextBlocks={headers.Length}; description='{descriptionText}'; matching description TextBlocks={descriptions.Length}");
         Program.Check(headers.Length == 1, $"Expected exactly one realized SettingsCard header, found {headers.Length}.");
+        Program.Check(descriptions.Length == 1, $"Expected exactly one realized SettingsCard description, found {descriptions.Length}.");
+        var description = descriptions[0];
 
         control.UpdateLayout();
         CheckText(headers[0], "Header");

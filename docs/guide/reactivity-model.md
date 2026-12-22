@@ -118,6 +118,14 @@ A few details matter for understanding the model:
   components' state changes; they re-render when their own slots
   change, when their parent re-renders, or when a context value they
   consume changes — and not otherwise.
+- **Only the owner renders.** A setter renders the component that owns
+  the slot, not its parent or the root. The render pass still starts
+  at the root, but every component above the one that changed skips its
+  own `Render()` and walks down the output it already has, so its
+  effects don't run either. The one exception is flyout or popup
+  content, which isn't in the root's visual tree: a setter there still
+  renders the components above it. A parent that needs to see a child's
+  change should hold that state itself, or read it from a context.
 - **Equality short-circuits.** If you set `count` to its current value,
   no rerender. This is why hook-driven re-renders compose cleanly:
   passing the same slot value through three parent renders does not
@@ -239,7 +247,14 @@ public abstract class Component
     /// <summary>
     /// Controls whether this propless component should re-render when its parent re-renders.
     /// Default: false — propless components only re-render from their own state changes or context changes.
-    /// Override and return true to always re-render when the parent re-renders.
+    /// Override and return true to re-render whenever the parent re-renders and creates this
+    /// component's element again; an element instance the parent hands back unchanged (cached,
+    /// or a pass the parent itself skipped) re-renders it only when a context it reads changed,
+    /// whatever this returns.
+    /// Overriding it is rarely needed: context reads through UseContext are already tracked, and other data
+    /// the component shows belongs in state, a context or an observable. A
+    /// <see cref="Component{TProps}"/> never calls this overload; it uses
+    /// <c>ShouldUpdate(oldProps, newProps)</c>.
     /// </summary>
     protected internal virtual bool ShouldUpdate() => false;
 ```
@@ -262,10 +277,14 @@ Give a class-typed props type its own `Equals` override if you want
 structural comparison rather than identity.
 
 Override `ShouldUpdate()` to opt a propless component back in (rare —
-the typical reason is a context value the component implicitly reads
-that you want it to pick up), or override the two-argument form to
-replace the default props comparison. Don't reach for either to
-memoize: use
+context reads through `UseContext` already re-render it when the value
+changes, so you don't need it for those, and
+[`REACTOR_STATE_006`](analyzers.md#reactor_state_006) notes an override
+that always returns `true`), or override the two-argument form to
+replace the default props comparison. A component with props never calls
+the parameterless form
+([`REACTOR_STATE_008`](analyzers.md#reactor_state_008)). Don't reach for
+either to memoize: use
 [`UseMemo`](hooks.md) on the expensive computation, or hoist state
 upward so the parent doesn't need to re-render for an unrelated
 change.

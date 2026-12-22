@@ -40,7 +40,7 @@ public record ComponentElement<TProps> : ComponentElement
 
 Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`ComponentElement`](#componentelement).
 
-**Created by:** [`Component`](../factories/composition.md#component), [`LocaleProvider`](../factories/composition.md#localeprovider), [`PropertyGrid`](../factories/composition.md#propertygrid), [`VirtualList`](../factories/composition.md#virtuallist)
+**Created by:** [`Component`](../factories/composition.md#component), [`DataGrid`](../factories/data-grid.md#datagrid), [`LocaleProvider`](../factories/composition.md#localeprovider), [`PropertyGrid`](../factories/composition.md#propertygrid), [`VirtualList`](../factories/composition.md#virtuallist)
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -164,21 +164,6 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
 | --- | --- | --- | --- |
 | `Dependencies` | `object?[]?` | `null` |  |
 | `RenderFunc` | `Func<RenderContext, Element>` |  |  |
-
-## `ModifiedElement`
-
-Wraps any element with layout modifiers (margin, alignment, size, etc.). Kept for backward compatibility. New code stores modifiers inline on Element.Modifiers.
-
-```csharp
-public record ModifiedElement(Element Inner, ElementModifiers WrappedModifiers) : Element
-```
-
-Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](Element.md).
-
-| Property | Type | Description |
-| --- | --- | --- |
-| `Inner` | [`Element`](Element.md) |  |
-| `WrappedModifiers` | [`ElementModifiers`](../modifiers/ElementModifiers.md) |  |
 
 ## `SemanticElement`
 

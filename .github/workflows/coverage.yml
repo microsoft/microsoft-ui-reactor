@@ -1,9 +1,9 @@
 name: Coverage
 
 # Automatic merged unit + selftest coverage. On every PR this measures ONLY the PR
-# head (never its base) and posts a sticky comment comparing it against a
-# cached `main` baseline. The baseline itself is (re)measured on push to `main` and
-# stored as a downloadable artifact, so PRs never pay to re-measure main. Also
+# head (never its base) and posts a sticky comment comparing it against the `main`
+# baseline of the commit the PR is based on. Baselines are measured on push to `main` and
+# stored as downloadable artifacts, so PRs never pay to re-measure main. Also
 # runnable manually via workflow_dispatch (a PR number, or blank to measure the
 # selected branch — on the default branch that refreshes the main baseline).
 #
@@ -13,7 +13,7 @@ name: Coverage
 # untrusted PR code, which is unsafe. Instead this workflow runs in the unprivileged
 # `pull_request` context (read-only token, no secrets, NO ability to comment) and
 # uploads ONLY the raw coverage numbers; the privileged `coverage-comment.yml`
-# (`workflow_run`) re-validates those numbers, fetches the cached main baseline,
+# (`workflow_run`) re-validates those numbers, fetches the main baseline for the PR's base,
 # renders the comparison, and posts it. That split runs untrusted build code with
 # zero write privilege and still comments on PRs — including from forks. It mirrors
 # the trust boundary documented in perf-compare.yml / build-metrics.yml.
@@ -21,12 +21,12 @@ name: Coverage
 # ── Baseline model ────────────────────────────────────────────────────────────
 # A push to `main` measures main and uploads a `coverage-baseline` artifact (numbers
 # only). A PR run measures the head and uploads `coverage-data`. The poster reads the
-# head from the triggering run and the base from the newest successful push-to-main
-# `coverage-baseline` artifact, then renders `base | PR | Δ`. Trade-off vs
-# re-measuring the PR's exact base on every run: ~half the CI cost, against a small
-# staleness window (the baseline is "main as of its last coverage run"). Until the
-# first post-merge push publishes one, PRs render "baseline unavailable". See
-# tests/coverage/ci/README.md.
+# head from the triggering run and the base from the `coverage-baseline` of the main
+# commit the PR head is based on (its merge base), waiting for that run if it is still
+# going and otherwise using the nearest ancestor that has one, then renders
+# `base | PR | Δ`. Comparing against any other main commit would fold unrelated main
+# changes into the delta (#1905). Until the first post-merge push publishes one, PRs
+# render "baseline unavailable". See tests/coverage/ci/README.md.
 
 on:
   pull_request:
@@ -59,18 +59,24 @@ permissions:
   contents: read
   pull-requests: read
 
-# One in-flight run per target — a PR number, or the branch ref for a push /
-# blank-input dispatch. A newer trigger supersedes an older one. Workflow-level, so the
-# lanes and the merge are cancelled together.
+# One in-flight run per PR (or per blank-input dispatch ref): a newer trigger supersedes
+# an older one. Workflow-level, so the lanes and the merge are cancelled together. A push
+# to `main` gets its own group (its run id), so main pushes run side by side and every
+# one finishes: each publishes the baseline for its commit, and a PR based on a commit
+# whose run was cancelled could only be compared against an older one (#1905).
 concurrency:
-  group: coverage-${{ github.event.pull_request.number || github.event.inputs.pr_number || github.ref }}
+  group: coverage-${{ github.event.pull_request.number || github.event.inputs.pr_number || (github.event_name == 'push' && github.run_id) || github.ref }}
   cancel-in-progress: true
 
 # ── Lanes ─────────────────────────────────────────────────────────────────────
 # The measurement used to be one serial job: build Reactor.Tests, build the Host, run the
 # unit leg, then the ~6-minute selftest leg. The legs are independent until the final
-# merge, so they now run on separate runners, and the selftest leg is split in two with
-# the Host's --shard partition (tests/_shared/SelfTestShard.cs). The merge
+# merge, so they now run on separate runners, and the selftest leg is split in three with
+# the Host's --shard partition (tests/_shared/SelfTestShard.cs). Measured on run 49477945238
+# (main, before the #1788 build regression), a two-shard selftest lane took about 12.5 minutes:
+# about 5 minutes of setup, build and instrumentation that every lane pays, and 6.2 minutes of
+# fixtures. A third shard keeps these lanes level with the CI workflow's Build solution job.
+# Adding a shard means a matrix entry and its name in -ExpectedParts below. The merge
 # (tests/coverage/ci/Merge-Cobertura.ps1) takes the exact union of the lane reports: a line
 # is covered when any lane covers it. It refuses to run unless it received every expected
 # lane report and nothing else. `dotnet-coverage merge` is not used because it drops lines
@@ -154,10 +160,13 @@ jobs:
             shard: ''
           - lane: selftest-1
             part: SelfTest
-            shard: '1/2'
+            shard: '1/3'
           - lane: selftest-2
             part: SelfTest
-            shard: '2/2'
+            shard: '2/3'
+          - lane: selftest-3
+            part: SelfTest
+            shard: '3/3'
     steps:
       # Unprivileged checkout of the single commit to measure. On a pull_request this
       # is the PR head — untrusted PR code — but the job is read-only (no write token,
@@ -182,12 +191,24 @@ jobs:
 
       - name: Measure ${{ matrix.lane }} coverage
         shell: pwsh
+        # Issue #1718: the selftest host dumps itself if its loopback warm-up stalls. The
+        # dump stays on the runner, outside the uploaded report; the next step prints its
+        # stacks.
+        env:
+          REACTOR_SELFTEST_DIAG_DIR: ${{ runner.temp }}\loopback-stall-dumps
         run: |
           ./tests/coverage/ci/Measure-Coverage.ps1 `
             -Root . `
             -Part ${{ matrix.part }} `
             -Shard '${{ matrix.shard }}' `
             -WorkDir "$env:GITHUB_WORKSPACE/coverage-out/${{ matrix.lane }}"
+
+      - name: Print loopback stall stacks
+        if: always() && matrix.part == 'SelfTest'
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./tests/Reactor.AppTests.Host/Show-LoopbackStallDumps.ps1 -DumpDir (Join-Path $env:RUNNER_TEMP 'loopback-stall-dumps')
 
       - name: Upload ${{ matrix.lane }} report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -222,6 +243,8 @@ jobs:
         run: |
           ./tests/coverage/ci/CoverageLib.Tests.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tests/coverage/ci/Find-CoverageBaseline.Tests.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./tests/coverage/ci/Measure-Coverage.Tests.ps1
 
       - name: Download lane reports
@@ -244,7 +267,7 @@ jobs:
             -Root . `
             -Part Merge `
             -PartsDir "$env:GITHUB_WORKSPACE/coverage-out/parts" `
-            -ExpectedParts unit, selftest-1, selftest-2 `
+            -ExpectedParts unit, selftest-1, selftest-2, selftest-3 `
             -OutFile "$env:GITHUB_WORKSPACE/coverage-out/coverage.json" `
             -WorkDir "$env:GITHUB_WORKSPACE/coverage-out/reports"
 
@@ -315,11 +338,12 @@ jobs:
       # SECURITY: this job runs untrusted PR code, so it must NOT render the PR
       # comment body. It uploads ONLY the machine-readable numbers. The privileged
       # workflow_run poster (coverage-comment.yml) validates the numbers, fetches the
-      # cached main baseline, and renders + posts the sticky comparison comment.
+      # main baseline for the PR's base, and renders + posts the sticky comparison comment.
       #
       # PR runs upload `coverage-data` (read by the poster for THIS run). Push-to-main
-      # runs upload `coverage-baseline` (the cached baseline future PRs compare
-      # against) with a longer retention so it survives between main pushes.
+      # runs upload `coverage-baseline`, the baseline for that commit, which PRs based on
+      # it (or on a later commit without its own) compare against. The longer retention
+      # keeps it for PRs that stay open for a while.
       - name: Upload coverage data (PR)
         if: ${{ always() && needs.target.outputs.is_baseline != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

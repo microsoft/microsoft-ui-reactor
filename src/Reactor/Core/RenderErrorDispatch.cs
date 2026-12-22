@@ -21,8 +21,11 @@ internal sealed record FallbackGuardElement(Element Child, Func<Exception, Eleme
 /// <see cref="ErrorFallback"/> goes through here instead.
 /// </summary>
 /// <remarks>
-/// Outcome table — the detailed built-in fallback appears only when no handler is set or
-/// the handler explicitly returned <c>null</c>. Once an app configured a handler it asked
+/// Outcome table — the built-in fallback appears only when no handler is set or the handler
+/// explicitly returned <c>null</c>, and it shows the exception text only when
+/// <see cref="ErrorFallback.ShowsDetails"/> (a Debug build of the app, or a debugger attached);
+/// otherwise it is the neutral
+/// <see cref="ErrorFallback.SafeMessage"/>. Once an app configured a handler it asked
 /// for the exception text to stay off screen, so every failure of the handler path (the
 /// handler throws, or its element throws while rendering) fails closed to the neutral
 /// <see cref="ErrorFallback.SafeMessage"/>.
@@ -56,7 +59,7 @@ internal static class RenderErrorDispatch
     /// <summary>What the handler decided.</summary>
     internal enum Outcome
     {
-        /// <summary>No handler, or it returned null: detailed built-in fallback.</summary>
+        /// <summary>No handler, or it returned null: built-in fallback (detailed only when <see cref="ErrorFallback.ShowsDetails"/>).</summary>
         BuiltIn,
         /// <summary>The handler returned an element.</summary>
         AppElement,
@@ -140,6 +143,42 @@ internal static class RenderErrorDispatch
         return true;
     }
 
+    private static Action<RenderError>? s_observer;
+
+    /// <summary>
+    /// Process-wide observer told about every render error that replaces content: each call
+    /// of <see cref="BuildInTreeFallback"/> or <see cref="BuildHostFallback"/>, whatever the
+    /// app's handler then shows. A host-level cleanup failure (deferred root retirement) is
+    /// included because it does replace the content; report-only disposal failures
+    /// (<see cref="ReportCleanup"/>) are not. Called on the rendering thread before the
+    /// handler runs; an observer that throws is ignored.
+    /// </summary>
+    /// <remarks>
+    /// Set by the devtools preview host so the docs screenshot pipeline can refuse a frame
+    /// that shows an error panel instead of the requested component. Exceptions caught by an
+    /// <c>ErrorBoundary</c> never get here, so a sample that demonstrates one is unaffected.
+    /// </remarks>
+    internal static Action<RenderError>? Observer
+    {
+        get => global::System.Threading.Volatile.Read(ref s_observer);
+        set => global::System.Threading.Volatile.Write(ref s_observer, value);
+    }
+
+    private static void NotifyObserver(RenderError error)
+    {
+        var observer = Observer;
+        if (observer is null) return;
+        try
+        {
+            observer(error);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            global::System.Diagnostics.Debug.WriteLine(
+                $"[Reactor] Render error observer threw ({ex.GetType().Name}: {ex.Message}); ignored.");
+        }
+    }
+
     /// <summary>
     /// Invokes <paramref name="handler"/> and classifies the result. A handler that throws is
     /// logged, any <see cref="RenderError.Propagate"/> it requested is cancelled, and the
@@ -171,10 +210,12 @@ internal static class RenderErrorDispatch
 
     /// <summary>
     /// Builds the in-tree placeholder for a component whose render (or effect flush) threw.
-    /// With no handler this is exactly the built-in <see cref="ErrorFallback.BuildElement"/>.
+    /// With no handler this is the built-in <see cref="ErrorFallback.BuildElement"/> when
+    /// <see cref="ErrorFallback.ShowsDetails"/>, else <see cref="ErrorFallback.BuildSafeElement"/>.
     /// </summary>
     internal static Element BuildInTreeFallback(RenderErrorHandler? handler, RenderError error, ILogger? logger)
     {
+        NotifyObserver(error);
         switch (InvokeHandler(handler, error, logger, out var appElement))
         {
             case Outcome.AppElement:
@@ -185,7 +226,9 @@ internal static class RenderErrorDispatch
                 RaiseUnhandled(error.Exception);
                 return EmptyElement.Instance;
             default:
-                return ErrorFallback.BuildElement(error.Exception);
+                return ErrorFallback.ShowsDetails
+                    ? ErrorFallback.BuildElement(error.Exception)
+                    : ErrorFallback.BuildSafeElement(error.Exception);
         }
     }
 
@@ -213,7 +256,8 @@ internal static class RenderErrorDispatch
     /// before calling <see cref="RaiseUnhandled"/>.
     /// </summary>
     /// <remarks>
-    /// With no handler (or one returning <c>null</c>) the built-in panel replaces the content
+    /// With no handler (or one returning <c>null</c>) the built-in panel (detailed only when
+    /// <see cref="ErrorFallback.ShowsDetails"/>) replaces the content
     /// exactly as before #1291, current tree and theme listener included, unless the current
     /// tree is itself an earlier app fallback: that one is released like any replaced
     /// fallback. Every outcome that replaces the tree (<c>ReplacesTree</c>) has the host move
@@ -223,6 +267,7 @@ internal static class RenderErrorDispatch
         RenderErrorHandler? handler, RenderError error, ILogger? logger,
         Func<Element, UIElement?> install, Action releaseCurrent, bool currentIsAppFallback)
     {
+        NotifyObserver(error);
         switch (InvokeHandler(handler, error, logger, out var appElement))
         {
             case Outcome.AppElement:
@@ -249,13 +294,17 @@ internal static class RenderErrorDispatch
                 return (null, null, true, true);
             default:
                 if (!currentIsAppFallback)
-                    return (ErrorFallback.BuildPanel(error.Exception), null, false, false);
+                    return (BuildBuiltInPanel(error.Exception), null, false, false);
                 // The handler was removed or now returns null after an earlier failure showed
                 // an app fallback: release that fallback rather than abandon it.
                 Release(releaseCurrent, logger);
-                return (ErrorFallback.BuildPanel(error.Exception), null, false, true);
+                return (BuildBuiltInPanel(error.Exception), null, false, true);
         }
     }
+
+    // The no-handler host panel: detailed only when ErrorFallback.ShowsDetails.
+    private static UIElement BuildBuiltInPanel(Exception ex) =>
+        ErrorFallback.ShowsDetails ? ErrorFallback.BuildPanel(ex) : ErrorFallback.BuildSafePanel();
 
     private static void Release(Action releaseCurrent, ILogger? logger)
     {

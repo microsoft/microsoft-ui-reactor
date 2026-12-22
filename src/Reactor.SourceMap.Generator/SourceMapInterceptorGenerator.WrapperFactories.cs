@@ -433,7 +433,17 @@ public sealed partial class SourceMapInterceptorGenerator
     {
         var memo = s_dependsMemo.GetValue(model.Compilation, static _ => new System.Collections.Concurrent.ConcurrentDictionary<SyntaxNode, bool>());
         visiting ??= new HashSet<SyntaxNode>();
-        return Walk(model, root, ct, depth, visiting, memo).Depends;
+        var finished = new HashSet<SyntaxNode>();
+        var result = Walk(model, root, ct, depth, visiting, memo, finished);
+        // Depends is reachability: true when the walk reaches a node that depends by itself.
+        // Every node this walk finished reaches only nodes the root reaches too, so when the
+        // root reaches none, the answers a cycle cut short are final as well. A cut at the
+        // depth bound answers true, so it never gets here.
+        if (!result.Depends)
+        {
+            foreach (var node in finished) memo[node] = false;
+        }
+        return result.Depends;
     }
 
     /// <summary>
@@ -459,7 +469,11 @@ public sealed partial class SourceMapInterceptorGenerator
     /// <summary>
     /// <see cref="DependsOnWrappers"/> for one node. <c>Incomplete</c> is true when the answer
     /// was cut short — by a cycle back into a declaration still being followed, or by the depth
-    /// bound — so it holds for this walk but is not memoized.
+    /// bound — so it holds for this walk but is not memoized. <paramref name="finished"/> holds
+    /// the nodes this walk already answered false: asking one again can only reach what it
+    /// already reached, so it is not walked twice. Without that, every reference to an
+    /// implicitly typed lambda parameter, whose sources lead back into the lambda, walked the
+    /// call around it again.
     /// </summary>
     private static (bool Depends, bool Incomplete) Walk(
         SemanticModel model,
@@ -467,9 +481,11 @@ public sealed partial class SourceMapInterceptorGenerator
         System.Threading.CancellationToken ct,
         int depth,
         HashSet<SyntaxNode> visiting,
-        System.Collections.Concurrent.ConcurrentDictionary<SyntaxNode, bool> memo)
+        System.Collections.Concurrent.ConcurrentDictionary<SyntaxNode, bool> memo,
+        HashSet<SyntaxNode> finished)
     {
         if (memo.TryGetValue(node, out var known)) return (known, false);
+        if (finished.Contains(node)) return (false, true);
         if (IsNameof(node, model)) return (false, false);
         if (depth > MaxDependencyDepth) return (true, true);
         if (HasWrapperTypeArgument(model, node, ct)
@@ -518,7 +534,7 @@ public sealed partial class SourceMapInterceptorGenerator
                         incomplete = true;
                         continue;
                     }
-                    var result = Walk(model, source, ct, depth + 1, visiting, memo);
+                    var result = Walk(model, source, ct, depth + 1, visiting, memo, finished);
                     visiting.Remove(source);
                     if (result.Depends) return (true, result.Incomplete);
                     incomplete |= result.Incomplete;
@@ -526,7 +542,7 @@ public sealed partial class SourceMapInterceptorGenerator
             }
         }
 
-        foreach (var result in node.ChildNodes().Select(child => Walk(model, child, ct, depth, visiting, memo)))
+        foreach (var result in node.ChildNodes().Select(child => Walk(model, child, ct, depth, visiting, memo, finished)))
         {
             if (result.Depends)
             {
@@ -537,6 +553,7 @@ public sealed partial class SourceMapInterceptorGenerator
         }
 
         if (!incomplete) memo[node] = false;
+        else finished.Add(node);
         return (false, incomplete);
     }
 
@@ -1338,7 +1355,34 @@ public sealed partial class SourceMapInterceptorGenerator
         }
 
         /// <summary>
-        /// Every method the call could resolve to, as open definitions, or null when that set
+        /// <c>card.Header("x")</c> on a value of the wrapper record itself, where nothing of that
+        /// name is visible on the record or on Element: the only thing it can bind to in the real
+        /// compilation is the generated modifier <c>TRecord Header(this TRecord, …)</c> (spec 058
+        /// §5.5), which returns the receiver's type, like a core fluent modifier. Without it the
+        /// call does not compile at all, so trusting it cannot misplace an interceptor.
+        /// </summary>
+        private bool OnlyAGeneratedModifierCanBind(InvocationExpressionSyntax call, INamedTypeSymbol record)
+        {
+            if (call.Expression is not MemberAccessExpressionSyntax { Name: IdentifierNameSyntax name } member
+                || !member.IsKind(SyntaxKind.SimpleMemberAccessExpression))
+            {
+                return false;
+            }
+            var text = name.Identifier.ValueText;
+            // An On* name may also be a generated instance member (an On{Event} delegate).
+            if ((WrapperFactoryCalls.IsInstanceMemberName(text) && WrapperFactoryCalls.MayGainInstanceMember(record, text))
+                || !WrapperFactoryCalls.MayGainModifier(record, text, _model.Compilation))
+            {
+                return false;
+            }
+            var position = call.SpanStart;
+            if (_model.Compilation.GetTypeByMetadataName(ElementMetadataName) is { } element
+                && !_model.LookupSymbols(position, element, text, includeReducedExtensionMethods: true).IsEmpty)
+            {
+                return false;
+            }
+            return _model.LookupSymbols(position, record, text, includeReducedExtensionMethods: true).IsEmpty;
+        }
         /// cannot be determined. With <paramref name="receiverRecord"/>, the receiver is a
         /// wrapper value, so members reachable from the finished record (and so from Element)
         /// are included too.
@@ -1358,7 +1402,7 @@ public sealed partial class SourceMapInterceptorGenerator
                     {
                         // A member the wrapper generator adds to the record would beat whatever
                         // extension binds here, and it is not in view.
-                        if (WrapperFactoryCalls.MayGainInvocableMember(record!, name)) return null;
+                        if (WrapperFactoryCalls.MayGainInvocableMember(record!, name, _model.Compilation)) return null;
                         if (_model.Compilation.GetTypeByMetadataName(ElementMetadataName) is { } element)
                             symbols.AddRange(_model.LookupSymbols(position, element, name, includeReducedExtensionMethods: true));
                         symbols.AddRange(_model.LookupSymbols(position, record, name, includeReducedExtensionMethods: true));
@@ -1421,13 +1465,47 @@ public sealed partial class SourceMapInterceptorGenerator
 
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
-            if (_model.GetSymbolInfo(node, _ct) is { Symbol: null, CandidateSymbols.IsEmpty: true }
-                && WrapperFactoryCalls.ResolveUnboundCall(_model, node, _ct) is { } element)
+            if (_model.GetSymbolInfo(node, _ct) is { Symbol: null, CandidateSymbols.IsEmpty: true })
             {
-                return Placeholder(element, node);
+                if (WrapperFactoryCalls.ResolveUnboundCall(_model, node, _ct) is { } element)
+                    return Placeholder(element, node);
+                // `Gauge().Header("x")`: a generated fluent modifier returns its record, so the
+                // whole call stands in for the record (its arguments cannot change that).
+                if (GeneratedModifierRecord(node) is { } modified)
+                    return Placeholder(modified, node);
             }
 
             return base.VisitInvocationExpression(node);
+        }
+
+        /// <summary>
+        /// The record a call to one of its generated fluent modifiers (spec 058 §5.5) returns,
+        /// when the receiver is certainly that record (a wrapper factory call, another such
+        /// modifier call, or a value certainly typed as the record) and the modifier is the only
+        /// thing the call can bind to. Null otherwise.
+        /// </summary>
+        private INamedTypeSymbol? GeneratedModifierRecord(InvocationExpressionSyntax call)
+        {
+            if (call.Expression is not MemberAccessExpressionSyntax { Expression: var receiver } member
+                || !member.IsKind(SyntaxKind.SimpleMemberAccessExpression))
+            {
+                return null;
+            }
+            INamedTypeSymbol? record = null;
+            if (receiver is InvocationExpressionSyntax inner
+                && _model.GetSymbolInfo(inner, _ct) is { Symbol: null, CandidateSymbols.IsEmpty: true })
+            {
+                record = WrapperFactoryCalls.ResolveUnboundCall(_model, inner, _ct) ?? GeneratedModifierRecord(inner);
+            }
+            // Any source wrapper, complete or not: a record that spells its own `: Element`
+            // base still lacks its generated modifiers here.
+            else if (ValueType(receiver) is INamedTypeSymbol typed
+                     && WrapperFactoryCalls.SourceWrapperRecords(_model.Compilation).Contains(typed.OriginalDefinition)
+                     && CertainlyRecord(receiver, typed))
+            {
+                record = typed;
+            }
+            return record is not null && OnlyAGeneratedModifierCanBind(call, record) ? record : null;
         }
 
         public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node)
