@@ -110,8 +110,8 @@ mur check <path>
    │             fuzzy-match against the real Reactor API surface.
    │
    │   Tier 3 — induced + vocabulary rules   (SHIPPED in part, Phase 3)
-   │             Small symbol-bound rewriters. Eleven rules live today
-   │             (4 Class-A + 2 Class-B + 5 analyzer mirrors).
+   │             Small symbol-bound rewriters. Eighteen rules live today
+   │             (4 Class-A + 2 Class-B + 12 analyzer mirrors).
    │             Rules can cover diagnostic codes Tier-2 doesn't
    │             (e.g. CS1955). Rules WIN over Tier-2 when both match.
    │
@@ -169,7 +169,7 @@ Each rule is a small file under `src/Reactor.Cli/Check/Rules/`, listed explicitl
 
 Each rule passes a six-bar **Validation Gate** before merge (frequency, cross-agent reproducibility, positive fixtures, negative counter-examples, independent reviewer signoff, kill-switch). The gate exists because a bad rule is worse than no rule — it contaminates every downstream agent session. Class-B (vocabulary-translation) rules waive bar #1 (frequency) — their justification is the documented prior-framework citation rather than a corpus cluster. The audit at `docs/specs/tasks/038-tuning-reports/2026-05-11-cross-agent-audit.md` is where bar #2 (cross-agent) gets formally cleared per cluster.
 
-**Eleven rules shipped to date** (four Class-A induced + two Class-B vocabulary + five analyzer mirrors):
+**Eighteen rules shipped to date** (four Class-A induced + two Class-B vocabulary + twelve analyzer mirrors):
 
 | Rule | Class | Code(s) | Receiver | What it suggests | Cross-agent events |
 |---|---|---|---|---|---|
@@ -184,6 +184,13 @@ Each rule passes a six-bar **Validation Gate** before merge (frequency, cross-ag
 | `FitParentChartMarginRule` | analyzer mirror | `REACTOR_CHART_001` | `ElementExtensions` | `move .Margin(40, 10, 10, 30) before .FitParent()` for an axis margin chained after a line/bar/area chart's `.FitParent()`, where it binds to the wrapper's layout margin instead (issue #174). The call is read from the analyzer's message (quoted on one line, so it survives a multi-line argument list), and matches the move the IDE code fix makes for the `.FitParent()` extension call | n/a — mirrors the in-build analyzer |
 | `FitParentUnsizedStackRule` | analyzer mirror | `REACTOR_LAYOUT_001` | `Factories` | `add .Height(...) after FitParent` (`.Width` for an `HStack`) for a FitParent passed directly to a stack with no size on the stacking axis, which stays an empty placeholder (issue #174). It names the modifier, not a value, because there is no correct default size | n/a — mirrors the in-build analyzer |
 | `FitParentMeasuredCaptureRule` | analyzer mirror | `REACTOR_LAYOUT_002` (Info) | `Factories` | `use the builder's width argument 'w' for 'wide'` for a FitParent builder that reads a local measured from `ActualWidth`/`ActualHeight` outside it, which a resize does not recompute because it reruns only the builder. Shows only when a project raises the Info diagnostic to a warning | n/a — mirrors the in-build analyzer |
+| `PropsMutationRule` | analyzer mirror | `REACTOR_STATE_002` | `Component<TProps>` | `don't change 'Props.Items', ask the parent through a callback prop` for a component that mutates an object it received through `Props` in a handler, or `work on a copy of 'Props.Items' instead of changing it` during render (issue #1924) | n/a — mirrors the in-build analyzer |
+| `SharedMutationSetterRule` | analyzer mirror | `REACTOR_STATE_003` | `Component` | `keep 'Store.Cart.Items' in state or a context and pass a new value` for a handler that changes a static another component renders, or a context value, and then calls an unrelated setter (issue #1924); for a context value it says to have the provider replace the whole value. Reported when the build ends, after the analyzer has seen every reader | n/a — mirrors the in-build analyzer |
+| `MutableStaticReadRule` | analyzer mirror | `REACTOR_STATE_004` (Info) | `Component` | `move 'Title' into state, a context or UseObservable` for render reading a static that other code changes (issue #1924). Shows only when a project raises the Info diagnostic to a warning | n/a — mirrors the in-build analyzer |
+| `ComponentFieldStateRule` | analyzer mirror | `REACTOR_STATE_005` | `Component` | `hold '_count' in UseState, or UseRef if it isn't rendered` for a component field that render reads and a handler or effect writes (issue #1924) | n/a — mirrors the in-build analyzer |
+| `AlwaysShouldUpdateRule` | analyzer mirror | `REACTOR_STATE_006` (Info) | `Component` | `move what 'Badge' reads into state, a context or an observable, then remove ShouldUpdate()` for a propless component whose `ShouldUpdate()` always returns `true` (issue #1924). Shows only when a project raises the Info diagnostic to a warning | n/a — mirrors the in-build analyzer |
+| `HandlerLocalWriteRule` | analyzer mirror | `REACTOR_STATE_007` | `Component` | `hold 'count' in UseState, or UseRef if it isn't rendered` for a local that a handler writes and render reads, or `call 'setCount' instead of assigning 'count'` when the local is a `UseState` value (issue #1924) | n/a — mirrors the in-build analyzer |
+| `PropsShouldUpdateRule` | analyzer mirror | `REACTOR_STATE_008` | `Component<TProps>` | `override ShouldUpdate(P? oldProps, P? newProps) instead` for a parameterless `ShouldUpdate()` override on a `Component<TProps>`, which the reconciler never calls (`move this logic into the existing ...` when that override exists; plain `int` for value-type props) (issue #1924) | n/a — mirrors the in-build analyzer |
 
 ### Suggest-gate carve-out for Tier-3 rules
 
