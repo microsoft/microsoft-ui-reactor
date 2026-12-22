@@ -263,13 +263,93 @@ public class KeyedListDiffTests
 
         var stats = KeyedListDiff.Apply(s, Items("e", "a", "b", "c", "d"), Key);
 
-        // The diff might emit this as a single Move or multiple — the
-        // important contract is that no inserts/removes happen and the
-        // final order is correct.
+        // a..d keep their relative order, so only e moves (issue #1949).
         Assert.Equal(0, stats.Inserts);
         Assert.Equal(0, stats.Removes);
-        Assert.True(stats.Moves >= 1);
+        Assert.Equal(1, stats.Moves);
+        Assert.Equal(1, rec.Count(NotifyCollectionChangedAction.Move));
         AssertKeysMatch(s, "e", "a", "b", "c", "d");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Apply_Moving_One_Row_Across_The_List_Is_One_Move(bool repeater)
+    {
+        // Issue #1949: the forward walk moved every row the first row passed (99 Moves here).
+        var keys = Keys(100);
+        var s = Seed(keys);
+        s.ReorderWithReset = repeater;
+        var rec = new Recorder(s);
+        var next = keys.Skip(1).Append(keys[0]).ToArray();
+
+        var stats = KeyedListDiff.Apply(s, Items(next), Key);
+
+        Assert.Equal(1, stats.Moves);
+        Assert.Single(rec.Events);
+        Assert.Equal(1, rec.Count(NotifyCollectionChangedAction.Move));
+        AssertKeysMatch(s, next);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Apply_Moves_Every_Survivor_Outside_The_Longest_Kept_Run_And_No_Other(int seed)
+    {
+        // Oracle: an O(n²) longest increasing subsequence of the survivors' old positions in new
+        // order. Every survivor outside it must move once, and none inside it.
+        var random = new global::System.Random(seed);
+        for (int round = 0; round < 300; round++)
+        {
+            int oldCount = random.Next(0, 40);
+            var oldKeys = Keys(oldCount);
+            var next = oldKeys.Where(_ => random.Next(8) != 0).ToList();
+            switch (random.Next(3))
+            {
+                case 0: next = next.OrderBy(_ => random.Next()).ToList(); break;
+                case 1:
+                    for (int m = random.Next(1, 4); m > 0 && next.Count > 1; m--)
+                    {
+                        int from = random.Next(next.Count);
+                        var moved = next[from];
+                        next.RemoveAt(from);
+                        next.Insert(random.Next(next.Count + 1), moved);
+                    }
+                    break;
+                default:
+                    int start = random.Next(next.Count + 1), end = random.Next(start, next.Count + 1);
+                    next.Reverse(start, end - start);
+                    break;
+            }
+            int added = random.Next(0, 3);
+            for (int i = 0; i < added; i++)
+                next.Insert(random.Next(next.Count + 1), $"n{round}_{i}");
+            var newKeys = next.ToArray();
+
+            var s = Seed(oldKeys);
+            var rows = s.ByKey.ToDictionary(p => p.Key, p => p.Value);
+            var rec = new Recorder(s);
+            var stats = KeyedListDiff.Apply(s, Items(newKeys), Key);
+            if (stats.Bailout) continue;
+
+            var oldPos = newKeys.Where(rows.ContainsKey).Select(k => global::System.Array.IndexOf(oldKeys, k)).ToArray();
+            var best = new int[oldPos.Length];
+            for (int i = 0; i < oldPos.Length; i++)
+            {
+                best[i] = 1;
+                for (int j = 0; j < i; j++)
+                    if (oldPos[j] < oldPos[i]) best[i] = global::System.Math.Max(best[i], best[j] + 1);
+            }
+            int kept = best.Length == 0 ? 0 : best.Max();
+
+            Assert.Equal(oldPos.Length - kept, stats.Moves);
+            Assert.Equal(stats.Moves, rec.Count(NotifyCollectionChangedAction.Move));
+            AssertKeysMatch(s, newKeys);
+            foreach (var key in newKeys)
+                if (rows.TryGetValue(key, out var row))
+                    Assert.Same(row, s.ByKey[key]);
+        }
     }
 
     [Fact]
@@ -564,7 +644,8 @@ public class KeyedListDiffTests
 
         Assert.Equal(0, rec.Count(NotifyCollectionChangedAction.Reset));
         Assert.Equal(stats.Moves, rec.Count(NotifyCollectionChangedAction.Move));
-        Assert.Equal(stats.Moves, stats.MovedRows?.Count);
+        // Every row changes place in a reverse, so every row gets the move animation.
+        Assert.Equal(keys.Length, stats.MovedRows?.Count);
     }
 
     [Theory]
@@ -628,10 +709,10 @@ public class KeyedListDiffTests
     [InlineData(100, 26, true)]  // over a quarter
     public void ReorderWithReset_Takes_The_Reset_At_The_Floor_And_Ratio(int count, int moves, bool reset)
     {
-        // Moving the first row to just after k[moves] makes the survivor walk move each row it
-        // passes: exactly `moves` Moves.
+        // Rotating the first `moves` rows to the end keeps the longer run in place and moves
+        // each rotated row once: exactly `moves` Moves.
         var keys = Keys(count);
-        var next = keys.Skip(1).Take(moves).Append(keys[0]).Concat(keys.Skip(moves + 1)).ToArray();
+        var next = keys.Skip(moves).Concat(keys.Take(moves)).ToArray();
         var s = SeedRepeater(keys);
         var rec = new Recorder(s);
 

@@ -332,6 +332,8 @@ internal static class SelfTestFixtureRegistry
         ("KLR_ListView_Reverse_KeepsMoves", static harness => new KeyedListReconciliationFixtures.ListView_Reverse_KeepsMoves(harness)),
         ("KLR_ItemsRepeaterT_Reverse_OneReset", static harness => new KeyedListReconciliationFixtures.ItemsRepeaterT_Reverse_OneReset(harness)),
         ("KLR_ItemsView_Reverse_KeepsMoves", static harness => new KeyedListReconciliationFixtures.ItemsView_Reverse_KeepsMoves(harness)),
+        ("KLR_ListView_MoveFirstToEnd_OneMove", static harness => new KeyedListReconciliationFixtures.ListView_MoveFirstToEnd_OneMove(harness)),
+        ("KLR_LazyVStack_MoveFirstToEnd_OneMove", static harness => new KeyedListReconciliationFixtures.LazyVStack_MoveFirstToEnd_OneMove(harness)),
         ("KLR_LazyVStack_ChurnBailout_OneReset", static harness => new KeyedListReconciliationFixtures.LazyVStack_ChurnBailout_OneReset(harness)),
         ("KLR_FlexColumn_KeyedChildren_SurvivorIdentityPreserved", static harness => new KeyedListReconciliationFixtures.FlexColumn_KeyedChildren_SurvivorIdentityPreserved(harness)),
         ("KLR_FlexColumn_KeyedChildren_RemoveMiddle_SurvivorsKeepIdentity", static harness => new KeyedListReconciliationFixtures.FlexColumn_KeyedChildren_RemoveMiddle_SurvivorsKeepIdentity(harness)),

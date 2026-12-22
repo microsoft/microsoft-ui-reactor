@@ -23,18 +23,22 @@ internal readonly record struct KeyedListAttribution(string? ComponentName, Sour
 /// </summary>
 /// <remarks>
 /// <para>
-/// The algorithm is single-pass O(n) with one auxiliary hash map (pooled
-/// on <see cref="ReactorListState.Scratch"/> so per-render allocation is
-/// avoided in the steady state):
+/// The algorithm is O(n) with one auxiliary hash map (pooled on
+/// <see cref="ReactorListState.Scratch"/> so per-render allocation is avoided
+/// in the steady state), plus an O(n log n) longest-increasing-subsequence
+/// pass when the survivors changed order:
 /// </para>
 /// <list type="number">
-///   <item><description>Lockstep prefix walk: while old and new keys match
-///   index-for-index, advance both. Skips the entire diff in the common
-///   "nothing structural changed" case.</description></item>
+///   <item><description>Lockstep prefix and suffix walks: while old and new
+///   keys match index-for-index, advance both. Skips the entire diff in the
+///   common "nothing structural changed" case.</description></item>
 ///   <item><description>Build a key→row map of the remaining old rows.</description></item>
-///   <item><description>Walk the remaining new keys: survivor → emit
-///   <c>Source.Move</c> if current index differs from desired; otherwise
-///   emit <c>Source.Insert</c> with a new <see cref="ReactorRow"/>.</description></item>
+///   <item><description>Keep in place the survivors on a longest increasing
+///   subsequence of their old positions (issue #1949). Walk the remaining new
+///   keys from the end, placing each row just before the row after it: emit
+///   <c>Source.Move</c> for a survivor outside the subsequence and
+///   <c>Source.Insert</c> with a new <see cref="ReactorRow"/> for a new key, so
+///   the move count is the minimum.</description></item>
 ///   <item><description>Whatever stayed in the map is unmatched old rows →
 ///   emit <c>Source.RemoveAt</c> in descending index order so earlier
 ///   indices stay stable.</description></item>
@@ -52,7 +56,7 @@ internal readonly record struct KeyedListAttribution(string? ComponentName, Sour
 /// </para>
 /// <para>
 /// Large reorder: on a host that sets <see cref="ReactorListState.ReorderWithReset"/>
-/// (the <c>ItemsRepeater</c> ones), a diff whose survivor walk would emit at least 8
+/// (the <c>ItemsRepeater</c> ones), a diff that would emit at least 8
 /// <c>Move</c>s and more than a quarter of the list is applied as one <c>Reset</c> that keeps
 /// every surviving <see cref="ReactorRow"/>, unless an ambient animation needs the moves
 /// (issue #1919).
@@ -84,8 +88,9 @@ internal static class KeyedListDiff
     /// Phase 3 animation pipeline) so they can observe the op shape
     /// without walking the OC. When the caller passes a non-null ambient
     /// animation, <see cref="MovedRows"/> is populated with the survivors
-    /// whose index changed so the caller can drive per-container offset
-    /// animations on the matching realized containers.
+    /// the reorder displaced (see <c>CollectDisplacedRows</c>) so the caller
+    /// can drive per-container offset animations on the matching realized
+    /// containers.
     /// </summary>
     internal readonly record struct DiffStats(
         int Inserts,
@@ -135,7 +140,7 @@ internal static class KeyedListDiff
     /// When non-null and <see cref="AmbientAnimation.HasEffect"/> is true,
     /// inserted rows are tagged with the kind so the templated control's
     /// container-realization path can apply a per-container enter animation,
-    /// and survivor rows that moved are reported via
+    /// and survivor rows the reorder displaced are reported via
     /// <see cref="DiffStats.MovedRows"/> so the caller can drive offset
     /// animations on the corresponding realized containers.
     /// (spec 042 §6.)</param>
@@ -416,118 +421,209 @@ internal static class KeyedListDiff
         for (int i = prefix; i < oldDiffEnd; i++)
             state.Scratch[state.LastKeys[i]] = state.Source[i];
 
-        // 3a) Bulk-replace bailout (#34, folded in). Count how many new
-        // diff-range keys survive (are present in the old diff-range map);
-        // additions/removals follow without a second populate pass.
-        int retained = 0;
-        for (int i = prefix; i < newDiffEnd; i++)
-            if (state.Scratch.ContainsKey(newKeys[i])) retained++;
-
-        int additions = (newDiffEnd - prefix) - retained;
-        int removals = (oldDiffEnd - prefix) - retained;
-        int churn = additions + removals;
-        const int BailoutFloor = 8;
-        // Bailout if (churn / max(oldCount, 1)) > 0.25 AND churn >= floor.
-        // Compute the ratio without floats: churn * 4 > oldCount.
-        if (churn >= BailoutFloor && churn * 4 > global::System.Math.Max(oldCount, 1))
+        int newSpan = newDiffEnd - prefix;
+        // newToOld[k]: the old position, relative to `prefix`, of the row that new slot
+        // prefix + k reuses, or -1 for a new row. Read before any op, so each survivor's
+        // Index is still its old position.
+        int[] newToOld = ArrayPool<int>.Shared.Rent(newSpan);
+        bool[]? inLis = null;
+        try
         {
-            state.Scratch.Clear();
-            return Bailout(state, newItems, keySelector);
-        }
-
-        // 3b) Reorder as one Reset (issue #1919). Each Move below raises a CollectionChanged the
-        // bound control handles synchronously, and costs O(n) in the collection, so a reverse or
-        // sort of a long list took milliseconds. Hosts that re-place their realized rows after a
-        // Reset opt in; under an ambient animation the moves stay, since MovedRows drives the
-        // move animations.
-        if (enterKind is null && state.ReorderWithReset)
-        {
-            int rangeSpan = global::System.Math.Min(newDiffEnd, oldDiffEnd) - prefix;
-            if (rangeSpan >= BailoutFloor && rangeSpan * 4 > oldCount)
+            // 3a) Bulk-replace bailout (#34, folded in). Count how many new
+            // diff-range keys survive (are present in the old diff-range map);
+            // additions/removals follow without a second populate pass.
+            int retained = 0;
+            int lastOld = -1;
+            bool inOrder = true;
+            for (int k = 0; k < newSpan; k++)
             {
-                int predictedMoves = CountMoves(state, newKeys, prefix, newDiffEnd, oldDiffEnd);
-                if (predictedMoves >= BailoutFloor && predictedMoves * 4 > oldCount)
+                if (state.Scratch.TryGetValue(newKeys[prefix + k], out var row))
+                {
+                    int old = row.Index - prefix;
+                    newToOld[k] = old;
+                    if (old < lastOld) inOrder = false;
+                    lastOld = old;
+                    retained++;
+                }
+                else
+                {
+                    newToOld[k] = -1;
+                }
+            }
+
+            int additions = newSpan - retained;
+            int removals = (oldDiffEnd - prefix) - retained;
+            int churn = additions + removals;
+            const int BailoutFloor = 8;
+            // Bailout if (churn / max(oldCount, 1)) > 0.25 AND churn >= floor.
+            // Compute the ratio without floats: churn * 4 > oldCount.
+            if (churn >= BailoutFloor && churn * 4 > global::System.Math.Max(oldCount, 1))
+            {
+                state.Scratch.Clear();
+                return Bailout(state, newItems, keySelector);
+            }
+
+            // 3b) The survivors that stay put (issue #1949): a longest increasing subsequence of
+            // their old positions, taken in new order, as Vue 3 and Inferno do. Every other
+            // survivor takes exactly one Move, so moving one row a long way is one Move instead of
+            // one per row it passes. Survivors already in old order skip the LIS: nothing moves.
+            int predictedMoves = 0;
+            if (!inOrder)
+            {
+                inLis = ArrayPool<bool>.Shared.Rent(newSpan);
+                ChildReconciler.ComputeLISInto(newToOld, newSpan, inLis);
+                int stay = 0;
+                for (int k = 0; k < newSpan; k++)
+                    if (inLis[k]) stay++;
+                predictedMoves = retained - stay;
+            }
+
+            // 3c) Reorder as one Reset (issue #1919). Each Move below raises a CollectionChanged
+            // the bound control handles synchronously, and costs O(n) in the collection, so a
+            // reverse or sort of a long list took milliseconds. Hosts that re-place their realized
+            // rows after a Reset opt in; under an ambient animation the moves stay, since
+            // MovedRows drives the move animations.
+            if (enterKind is null && state.ReorderWithReset)
+            {
+                int rangeSpan = global::System.Math.Min(newDiffEnd, oldDiffEnd) - prefix;
+                if (rangeSpan >= BailoutFloor && rangeSpan * 4 > oldCount
+                    && predictedMoves >= BailoutFloor && predictedMoves * 4 > oldCount)
                     return ApplyAsReset(state, newKeys, newCount, oldCount, prefix, newDiffEnd, additions, removals, predictedMoves);
             }
-        }
 
-        int inserts = 0;
-        int moves = 0;
-        int survivors = prefix + suffix;
-        // Collected lazily — only allocated when an ambient animation is
-        // active AND at least one survivor actually moves (#35). Consumers
-        // treat null as "no moved rows" (they gate on `is { Count: > 0 }`).
-        List<ReactorRow>? movedRows = null;
+            int inserts = 0;
+            int moves = 0;
+            int survivors = prefix + suffix;
+            var source = state.Source;
 
-        // 4) Walk new keys in the diff range.
-        for (int desired = prefix; desired < newDiffEnd; desired++)
-        {
-            string key = newKeys[desired];
-            if (state.Scratch.TryGetValue(key, out var survivor))
+            // 4) Walk the new diff range from its end, placing each row just before the row
+            // placed after it (the anchor; at first, the shared suffix). Rows to remove stay
+            // where they are until step 5, so positions are taken from the anchor's current
+            // Index rather than from the row's final index.
+            ReactorRow? anchor = null;
+            for (int k = newSpan - 1; k >= 0; k--)
             {
-                state.Scratch.Remove(key);
-                int currentIndex = survivor.Index;
-                if (currentIndex != desired)
+                int anchorIndex = anchor?.Index ?? source.Count - suffix;
+                string key = newKeys[prefix + k];
+                if (newToOld[k] < 0)
                 {
-                    state.Source.Move(currentIndex, desired);
-                    RefreshIndices(state, global::System.Math.Min(desired, currentIndex), global::System.Math.Max(desired, currentIndex));
-                    moves++;
-                    if (enterKind is not null)
-                        (movedRows ??= new List<ReactorRow>()).Add(survivor);
+                    var row = new ReactorRow { Index = anchorIndex, Key = key, PendingEnterAnimation = enterKind };
+                    source.Insert(anchorIndex, row);
+                    state.ByKey[key] = row;
+                    RefreshIndices(state, anchorIndex + 1, source.Count - 1);
+                    inserts++;
+                    anchor = row;
+                    continue;
+                }
+
+                state.Scratch.Remove(key, out var survivor);
+                if (!inOrder && !inLis![k])
+                {
+                    int currentIndex = survivor!.Index;
+                    // Move removes first, so a row left of the anchor lands one slot lower.
+                    int to = currentIndex < anchorIndex ? anchorIndex - 1 : anchorIndex;
+                    if (currentIndex != to)
+                    {
+                        source.Move(currentIndex, to);
+                        RefreshIndices(state, global::System.Math.Min(to, currentIndex), global::System.Math.Max(to, currentIndex));
+                        moves++;
+                    }
                 }
                 survivors++;
+                anchor = survivor;
             }
-            else
-            {
-                var row = new ReactorRow { Index = desired, Key = key, PendingEnterAnimation = enterKind };
-                state.Source.Insert(desired, row);
-                state.ByKey[key] = row;
-                RefreshIndices(state, desired, state.Source.Count - 1);
-                inserts++;
-            }
-        }
 
-        // 5) Whatever remains in the scratch map are removed rows. Remove
-        // them in descending OC-index order so earlier indices stay stable.
-        // The doomed buffer is rented from the pool and cleared+returned on
-        // every exit (#3) so it never pins removed rows across frames.
-        int removes = state.Scratch.Count;
-        if (removes > 0)
-        {
-            ReactorRow[] doomed = ArrayPool<ReactorRow>.Shared.Rent(removes);
-            try
+            // 5) Whatever remains in the scratch map are removed rows. Remove
+            // them in descending OC-index order so earlier indices stay stable.
+            // The doomed buffer is rented from the pool and cleared+returned on
+            // every exit (#3) so it never pins removed rows across frames.
+            int removes = state.Scratch.Count;
+            if (removes > 0)
             {
-                int j = 0;
-                foreach (var row in state.Scratch.Values) doomed[j++] = row;
-                global::System.Array.Sort(doomed, 0, removes, RowIndexDescendingComparer.Instance);
-                for (int i = 0; i < removes; i++)
+                ReactorRow[] doomed = ArrayPool<ReactorRow>.Shared.Rent(removes);
+                try
                 {
-                    state.Source.RemoveAt(doomed[i].Index);
-                    state.ByKey.Remove(doomed[i].Key);
+                    int j = 0;
+                    foreach (var row in state.Scratch.Values) doomed[j++] = row;
+                    global::System.Array.Sort(doomed, 0, removes, RowIndexDescendingComparer.Instance);
+                    for (int i = 0; i < removes; i++)
+                    {
+                        source.RemoveAt(doomed[i].Index);
+                        state.ByKey.Remove(doomed[i].Key);
+                    }
                 }
+                finally
+                {
+                    ArrayPool<ReactorRow>.Shared.Return(doomed, clearArray: true);
+                }
+                RefreshIndices(state, 0, source.Count - 1);
             }
-            finally
-            {
-                ArrayPool<ReactorRow>.Shared.Return(doomed, clearArray: true);
-            }
-            RefreshIndices(state, 0, state.Source.Count - 1);
+
+            state.Scratch.Clear();
+
+            // 6) Sync LastKeys to match the final Source order in place (#10),
+            // overwriting shared slots and trimming/extending the tail rather
+            // than Clear()+Add — which would null the whole backing array and
+            // regrow it every diff.
+            SyncLastKeysToSource(state);
+
+            return new DiffStats(
+                Inserts: inserts,
+                Removes: removes,
+                Moves: moves,
+                Survivors: survivors,
+                Bailout: false,
+                MovedRows: enterKind is not null && !inOrder
+                    ? CollectDisplacedRows(source, newToOld, prefix, newSpan, oldDiffEnd - prefix)
+                    : null);
         }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(newToOld);
+            if (inLis is not null) ArrayPool<bool>.Shared.Return(inLis);
+        }
+    }
 
-        state.Scratch.Clear();
+    /// <summary>
+    /// The survivors the reorder displaced: those whose place among the surviving rows changed,
+    /// whether the walk moved them or they shifted because another row moved past them. Rows that
+    /// only shift because of an insert or a remove aren't included. Allocated only under an
+    /// ambient animation (#35), and <see langword="null"/> when no survivor was displaced.
+    /// </summary>
+    /// <remarks>
+    /// The minimal walk moves only the rows outside the LIS (issue #1949), so moving the first row
+    /// to the end is one <c>Move</c>, but every other row still slides up by one. They are
+    /// reported too, so each row that visibly changes place gets the move animation, as it did
+    /// when the walk moved each of them.
+    /// </remarks>
+    private static List<ReactorRow>? CollectDisplacedRows(
+        ReactorRowCollection source, int[] newToOld, int prefix, int newSpan, int oldSpan)
+    {
+        int[] oldRank = ArrayPool<int>.Shared.Rent(oldSpan);
+        try
+        {
+            global::System.Array.Fill(oldRank, -1, 0, oldSpan);
+            for (int k = 0; k < newSpan; k++)
+                if (newToOld[k] >= 0) oldRank[newToOld[k]] = 0;
+            int rank = 0;
+            for (int o = 0; o < oldSpan; o++)
+                if (oldRank[o] == 0) oldRank[o] = rank++;
 
-        // 6) Sync LastKeys to match the final Source order in place (#10),
-        // overwriting shared slots and trimming/extending the tail rather
-        // than Clear()+Add — which would null the whole backing array and
-        // regrow it every diff.
-        SyncLastKeysToSource(state);
-
-        return new DiffStats(
-            Inserts: inserts,
-            Removes: removes,
-            Moves: moves,
-            Survivors: survivors,
-            Bailout: false,
-            MovedRows: movedRows);
+            List<ReactorRow>? displaced = null;
+            int newRank = 0;
+            for (int k = 0; k < newSpan; k++)
+            {
+                if (newToOld[k] < 0) continue;
+                if (oldRank[newToOld[k]] != newRank)
+                    (displaced ??= new List<ReactorRow>()).Add(source[prefix + k]);
+                newRank++;
+            }
+            return displaced;
+        }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(oldRank);
+        }
     }
 
     /// <summary>
@@ -550,40 +646,6 @@ internal static class KeyedListDiff
         else
             for (int i = lastKeys.Count; i < srcCount; i++)
                 lastKeys.Add(source[i].Key);
-    }
-
-    /// <summary>
-    /// The number of <c>Move</c>s the survivor walk in <see cref="ApplyGeneral{T}"/> would
-    /// emit, without emitting them. At step <c>d</c> the walk has placed the rows of
-    /// <c>[prefix, d)</c>; every other old row of the diff range (unplaced survivors and the
-    /// rows to remove, which go last) still sits after them in its old relative order. So a
-    /// survivor is already at <c>d</c>, and isn't moved, exactly when no unplaced old row comes
-    /// before it. Reads <see cref="ReactorListState.Scratch"/> (the diff range's old rows,
-    /// whose <see cref="ReactorRow.Index"/> is still their old position) without changing it.
-    /// </summary>
-    private static int CountMoves(ReactorListState state, string[] newKeys, int prefix, int newDiffEnd, int oldDiffEnd)
-    {
-        int oldSpan = oldDiffEnd - prefix;
-        bool[] placed = ArrayPool<bool>.Shared.Rent(oldSpan);
-        try
-        {
-            global::System.Array.Clear(placed, 0, oldSpan);
-            int firstUnplaced = 0;
-            int moves = 0;
-            for (int d = prefix; d < newDiffEnd; d++)
-            {
-                if (!state.Scratch.TryGetValue(newKeys[d], out var survivor)) continue;
-                int old = survivor.Index - prefix;
-                if (old != firstUnplaced) moves++;
-                placed[old] = true;
-                while (firstUnplaced < oldSpan && placed[firstUnplaced]) firstUnplaced++;
-            }
-            return moves;
-        }
-        finally
-        {
-            ArrayPool<bool>.Shared.Return(placed);
-        }
     }
 
     /// <summary>

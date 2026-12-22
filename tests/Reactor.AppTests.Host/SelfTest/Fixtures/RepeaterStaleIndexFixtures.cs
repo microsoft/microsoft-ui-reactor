@@ -251,7 +251,7 @@ internal static class RepeaterStaleIndexFixtures
     private static List<int> Swap2And3(List<int> k) { (k[2], k[3]) = (k[3], k[2]); return k; }
     private static List<int> Move2ToTop(List<int> k) { k.RemoveAt(2); k.Insert(0, 2); return k; }
     private static List<int> Remove2(List<int> k) { k.RemoveAt(2); return k; }
-    private static List<int> Move2ToEnd(List<int> k) { k.RemoveAt(2); k.Add(2); return k; }
+    private static List<int> Swap2AndLast(List<int> k) { (k[2], k[^1]) = (k[^1], k[2]); return k; }
     private static List<int> Clear(List<int> k) { k.Clear(); return k; }
     private static List<int> Move4To1(List<int> k) { var t = k[4]; k.RemoveAt(4); k.Insert(1, t); return k; }
     private static List<int> Reverse(List<int> k) { k.Reverse(); return k; }
@@ -346,10 +346,13 @@ internal static class RepeaterStaleIndexFixtures
     // The focused row moves into the rows on screen while scrolled away, so its key is realized
     // again before the stale control is recycled: focus follows the item to its new row, and
     // recycling the stale control must leave the new row's tracking alone (it used to freeze).
+    // A swap with the last row rather than a move to the end: that is one Move (issue #1949), and
+    // removing a row above the viewport makes the scroller's anchoring keep the visible rows
+    // still, so the item would land just below the viewport instead of in view.
     internal class FocusedRowMovedIntoViewWhileScrolledAway_FocusFollows(Harness h) : SelfTestFixtureBase(h)
     {
         public override Task RunAsync() => RepeaterStaleIndexFixtures.RunAsync(H,
-            new("FocusedMovedIntoView", Move2ToEnd, Focus: true, ChangeWhileScrolledAway: true, StayScrolledAway: true));
+            new("FocusedMovedIntoView", Swap2AndLast, Focus: true, ChangeWhileScrolledAway: true, StayScrolledAway: true));
     }
 
     // Rows whose root can't take focus (a stack around the button): focus has to move to a

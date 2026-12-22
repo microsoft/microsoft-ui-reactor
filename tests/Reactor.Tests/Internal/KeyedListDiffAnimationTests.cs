@@ -12,7 +12,7 @@ namespace Microsoft.UI.Reactor.Tests.Internal;
 /// <item><description>Inserted rows carry <see cref="ReactorRow.PendingEnterAnimation"/>
 /// so the container-realization path can apply a per-container enter
 /// animation when WinUI materializes the container.</description></item>
-/// <item><description>Survivor rows that moved index are reported via
+/// <item><description>Survivor rows the reorder displaced are reported via
 /// <see cref="KeyedListDiff.DiffStats.MovedRows"/> so the caller can
 /// drive offset animations on the corresponding realized containers.</description></item>
 /// <item><description>Bailout / no-op / no-ambient paths produce zero
@@ -133,13 +133,10 @@ public class KeyedListDiffAnimationTests
     }
 
     [Fact]
-    public void Reverse_With_Ambient_Reports_Explicitly_Moved_Rows()
+    public void Reverse_With_Ambient_Reports_Every_Displaced_Row()
     {
-        // The forward-walk diff implicitly relocates the tail row as
-        // earlier survivors are moved past it, so the explicit Move count
-        // is N-1 rather than N. We assert the contract that *every*
-        // row appearing in MovedRows had Source.Move called on it (so a
-        // move animation is the right per-container effect).
+        // The minimal walk keeps one row in place and moves the other three, but every row
+        // changes place in a reverse, so every row is reported for the move animation.
         var state = Seed("a", "b", "c", "d");
         var items = Items("d", "c", "b", "a");
         var ambient = new AmbientAnimation(AnimationKind.EaseOut);
@@ -148,11 +145,42 @@ public class KeyedListDiffAnimationTests
 
         Assert.Equal(0, stats.Inserts);
         Assert.Equal(0, stats.Removes);
+        Assert.Equal(3, stats.Moves);
         Assert.NotNull(stats.MovedRows);
-        Assert.Equal(stats.Moves, stats.MovedRows!.Count);
-        // The final OC order is the new order — that's the data correctness
-        // contract, independent of move counting.
+        Assert.Equal(new[] { "d", "c", "b", "a" }, stats.MovedRows!.Select(r => r.Key));
         Assert.Equal(new[] { "d", "c", "b", "a" }, state.LastKeys);
+    }
+
+    [Fact]
+    public void Moving_One_Row_With_Ambient_Reports_The_Rows_It_Passed()
+    {
+        // Issue #1949: one Move, but the rows "a" passed slide up a slot, so they animate too.
+        // "x" only shifts because "e" was removed and "n" inserted; it keeps its place among
+        // the survivors and isn't reported.
+        var state = Seed("a", "b", "c", "d", "e", "x", "z");
+        var items = Items("b", "c", "a", "d", "n", "x", "z");
+        var ambient = new AmbientAnimation(AnimationKind.Spring);
+
+        var stats = KeyedListDiff.Apply(state, items, Key, ambient: ambient);
+
+        Assert.Equal(1, stats.Moves);
+        Assert.Equal(1, stats.Inserts);
+        Assert.Equal(1, stats.Removes);
+        Assert.Equal(new[] { "b", "c", "a" }, stats.MovedRows!.Select(r => r.Key));
+        Assert.Equal(new[] { "b", "c", "a", "d", "n", "x", "z" }, state.LastKeys);
+    }
+
+    [Fact]
+    public void Insert_And_Remove_Without_Reorder_Report_No_Moved_Rows()
+    {
+        var state = Seed("a", "b", "c", "d", "e");
+        var items = Items("a", "n", "b", "d", "e");
+        var ambient = new AmbientAnimation(AnimationKind.Spring);
+
+        var stats = KeyedListDiff.Apply(state, items, Key, ambient: ambient);
+
+        Assert.Equal(0, stats.Moves);
+        Assert.Null(stats.MovedRows);
     }
 
     // ════════════════════════════════════════════════════════════════════
