@@ -13,7 +13,7 @@
     "smoke": "node smoke.mjs"
   },
   "dependencies": {
-    "@apollo/server": "^6.0.0",
+    "@apollo/server": "^6.0.1",
     "@as-integrations/express5": "^2.0.0",
     "better-sqlite3": "^11.7.0",
     "cors": "^2.8.5",
