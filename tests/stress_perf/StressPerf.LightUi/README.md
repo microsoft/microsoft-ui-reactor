@@ -49,6 +49,9 @@ every context; each leaf also provides its own value for the first `--provider-d
 The driver alternates a broad update (the root's values change) and a local one (one leaf's
 own state), waits for the target's commit, checks that the expected number of leaves
 re-rendered, and excludes one broad/local warmup cycle. 700x500 DIP client area at (100, 100).
+As in the Rust port, the `Forest` component between the root and the leaves renders once: a
+broad update skips it and reaches the leaves through the changed provider above it, and the
+harness fails if it renders again.
 `median_live` is `GC.GetTotalMemory(false)`, which includes garbage not yet collected;
 private bytes and working set come from `GetProcessMemoryInfo` at the following tick.
 
@@ -69,17 +72,6 @@ differ, because the frameworks do:
 - **Providers.** Rust nests one provider node per overridden context. `.Provide()` merges every
   value an element provides into one dictionary, so each leaf has one provider holding
   `--provider-depth` values. The values each leaf reads are the same.
-- **`Forest` renders with the root and reuses its tree.** Reactor's component memo skip does
-  not look for context consumers below a skipped component, so with the default `ShouldUpdate`
-  a broad update would commit with no leaf updated (they catch up on the next pass that renders
-  `Forest`) and the leaf-count check fails (#1917). `Forest` opts out of the memo skip, and returns the
-  tree it built on its first render, as Rust's `Forest` keeps its one view. The reconciler skips
-  each unchanged leaf by reference, and its context check sends through only the leaves whose
-  consumed values changed.
-- **Every pass renders the root.** `ReactorHost` re-runs the root component on every render pass,
-  and a component's state change also marks its ancestor components, so on `Type` and `Status`
-  the workspace re-renders (view count 1) where the Rust port renders only the detail or status
-  component. This is Reactor's behaviour, measured as is.
 - **Key revision.** Reactor's keyed list diffs keys itself, so the model's `KeyRevision` is
   computed (same work as the Rust model) but nothing reads it.
 - **Bytes.** Rust counts process-wide Rust allocator traffic; C# counts managed allocations on
