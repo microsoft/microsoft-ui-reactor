@@ -25,8 +25,8 @@ internal static class ItemsViewDescriptor
         SelectionChangedTrampoline = (s, _) =>
         {
             var c = (WinUI.ItemsView)s!;
-            // Issue #1955 — the keyed diff re-selects moved rows inside a suppression scope.
-            if (!Reconciler.TryGetReactorState(c, out var state) || ChangeEchoSuppressor.ShouldSuppress(state)) return;
+            // Issue #1955 — the keyed diff reports its own selection change afterwards.
+            if (!Reconciler.TryGetReactorState(c, out var state) || state.ListState is { KeepingSelection: true }) return;
             if (state.Element is not ItemsViewElementBase current) return;
             KeyedListSelection.Dispatch(c, current);
         };

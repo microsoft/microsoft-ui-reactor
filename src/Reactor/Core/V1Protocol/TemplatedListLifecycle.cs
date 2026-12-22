@@ -68,6 +68,8 @@ internal static class TemplatedListLifecycle
             // synthesized SelectionChanged is dropped here instead of looping
             // back through OnSelectedIndexChanged → setState → re-render.
             if (!Reconciler.TryGetReactorState(l, out var state)) return;
+            // Issue #1955 — the keyed diff reports its own selection change afterwards.
+            if (state.ListState is { KeepingSelection: true }) return;
             if (ChangeEchoSuppressor.ShouldSuppress(state)) return;
             if (state.Element is not TemplatedListElementBase tel) return;
             KeyedListSelection.Dispatch(l, tel);
@@ -132,6 +134,7 @@ internal static class TemplatedListLifecycle
             var g = (WinUI.GridView)s!;
             // Issue #495 — see ListView trampoline above.
             if (!Reconciler.TryGetReactorState(g, out var state)) return;
+            if (state.ListState is { KeepingSelection: true }) return;
             if (ChangeEchoSuppressor.ShouldSuppress(state)) return;
             if (state.Element is not TemplatedListElementBase tel) return;
             KeyedListSelection.Dispatch(g, tel);
@@ -298,7 +301,7 @@ internal static class TemplatedListLifecycle
         var ambient = AnimationAmbient.Current;
         var attribution = reconciler.KeyedListAttributionFor(n);
         // Issue #1955 — a Move clears the ListViewBase selection; put it back on its rows.
-        var selection = KeyedListSelection.Capture(lvb, suppress: true);
+        var selection = KeyedListSelection.Capture(lvb, state);
         KeyedListDiff.DiffStats stats;
         bool selectedRowLeft;
         try
@@ -312,13 +315,15 @@ internal static class TemplatedListLifecycle
                 ambient,
                 controlInstance: lvb,
                 attribution: attribution);
-            selectedRowLeft = selection.Restore(lvb, state);
+            selectedRowLeft = selection.Restore(lvb, reordered: stats.Moves > 0 || stats.Bailout);
         }
         finally
         {
             selection.End();
         }
-        if (selectedRowLeft) KeyedListSelection.Dispatch(lvb, n);
+        // Before the controlled SelectedIndex write in Update*, which still wins: an app that
+        // keeps an index gets the row now at it, one that follows this callback gets its row.
+        selection.Report(lvb, n, selectedRowLeft);
 
         // Drive per-container offset animations for survivors that moved.
         // Insert / Remove animations attach through the realize/recycle

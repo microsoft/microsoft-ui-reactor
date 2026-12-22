@@ -155,6 +155,14 @@ internal sealed class ReactorListState
     /// </summary>
     internal bool ReorderWithReset { get; set; }
 
+    /// <summary>
+    /// Set while the keyed diff of a <c>ListView</c> / <c>GridView</c> / <c>ItemsView</c> with a
+    /// selection runs and puts that selection back on its rows (<see cref="KeyedListSelection"/>,
+    /// issue #1955). The controls' <c>SelectionChanged</c> handlers drop the events raised
+    /// meanwhile; the diff's caller reports the real change afterwards.
+    /// </summary>
+    internal bool KeepingSelection { get; set; }
+
     public ReactorListState()
     {
         Source = new ReactorRowCollection();

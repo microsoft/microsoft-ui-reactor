@@ -323,7 +323,7 @@ public sealed partial class Reconciler
         var ambient = AnimationAmbient.Current;
         // Issue #1955 — the selection model keeps its indices across a Move; put the selection
         // back on its rows.
-        var selection = KeyedListSelection.Capture(iv);
+        var selection = KeyedListSelection.Capture(iv, state);
         KeyedListDiff.DiffStats stats;
         bool selectedRowLeft;
         try
@@ -337,7 +337,7 @@ public sealed partial class Reconciler
                 ambient,
                 controlInstance: iv,
                 attribution: KeyedListAttributionFor(source as Element));
-            selectedRowLeft = selection.Restore(iv, state, reordered: stats.Moves > 0 || stats.Bailout);
+            selectedRowLeft = selection.Restore(iv, reordered: stats.Moves > 0 || stats.Bailout);
         }
         finally
         {
@@ -371,7 +371,7 @@ public sealed partial class Reconciler
             lvb.SelectionChanged += (s, _) =>
             {
                 var c = (WinUI.ListViewBase)s!;
-                if (!TryGetReactorState(c, out var st) || ChangeEchoSuppressor.ShouldSuppress(st)) return;
+                if (!TryGetReactorState(c, out var st) || st.ListState is { KeepingSelection: true }) return;
                 if (st.Element is not TemplatedListElementBase tel) return;
                 KeyedListSelection.Dispatch(c, tel);
             };
@@ -430,9 +430,10 @@ public sealed partial class Reconciler
         {
             var ambient = AnimationAmbient.Current;
             var keyAdapter = new KeyedSourceKeyAdapter(source);
-            // Issue #1955 — a Move clears the ListViewBase selection; put it back on its rows.
+            // Issue #1955 — a Move clears the ListViewBase selection; put it back on its rows. Only
+            // for a templated list, whose SelectionChanged handler above can be held off.
             var owner = source as TemplatedListElementBase;
-            var selection = KeyedListSelection.Capture(lvb, suppress: owner is not null);
+            var selection = owner is not null ? KeyedListSelection.Capture(lvb, existing) : default;
             KeyedListDiff.DiffStats stats;
             bool selectedRowLeft;
             try
@@ -446,13 +447,13 @@ public sealed partial class Reconciler
                     ambient,
                     controlInstance: lvb,
                     attribution: KeyedListAttributionFor(source as Element));
-                selectedRowLeft = selection.Restore(lvb, existing);
+                selectedRowLeft = selection.Restore(lvb, reordered: stats.Moves > 0 || stats.Bailout);
             }
             finally
             {
                 selection.End();
             }
-            if (selectedRowLeft && owner is not null) KeyedListSelection.Dispatch(lvb, owner);
+            if (owner is not null) selection.Report(lvb, owner, selectedRowLeft);
 
             if (ambient is { HasEffect: true } && stats.MovedRows is { Count: > 0 } movedRows)
             {
@@ -542,10 +543,6 @@ public sealed partial class Reconciler
         {
             var ambient = AnimationAmbient.Current;
             var keyAdapter = new ItemsKeyAdapter<TItem>(items, keySelector);
-            // Issue #1955 — a Move clears the ListViewBase selection; put it back on its rows.
-            // The descriptor owns this control's SelectionChanged handlers, so its deselect and
-            // reselect are not suppressed: a handler sees both and ends on the restored selection.
-            var selection = KeyedListSelection.Capture(lvb, suppress: false);
             var stats = KeyedListDiff.Apply(
                 existing,
                 keyAdapter,
@@ -555,7 +552,6 @@ public sealed partial class Reconciler
                 ambient,
                 controlInstance: lvb,
                 attribution: attribution);
-            selection.Restore(lvb, existing);
 
             // Per-container offset animations for moved survivors. Insert
             // / Remove paths attach through realize/recycle so they need
