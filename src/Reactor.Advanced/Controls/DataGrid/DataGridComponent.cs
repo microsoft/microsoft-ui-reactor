@@ -263,7 +263,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             el.OnStateReadyInternal?.Invoke(s);
         }
         var state = stateRef.Current!;
-        state.PagingSource.SetColumns(columns);
+        state.PagingSource.SetColumns(columns, state.Sorts, state.Filters);
 
         // Reconcile the SelectionMode prop onto the live state each render (issue #872). The state
         // is created once (above), capturing the initial mode; without this a later selectionMode:
@@ -313,7 +313,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         // render allocated two fresh List copies (Sort/Filters) whose references then
         // changed UseDataSource's deps every render, restarting pagination. Keyed on the
         // version counters, the request and its list references stay stable until the
-        // underlying sort/filter/search actually change.
+        // underlying sort/filter/search or a queried column's accessor actually change.
         var request = UseMemo(() => new DataRequest
         {
             PageSize = pageSize,
@@ -324,7 +324,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             // source and the culture too, so swapping either re-captures it.
             Culture = global::System.Globalization.CultureInfo.CurrentCulture,
         }, state.SortVersion, state.FilterVersion, state.SearchQuery ?? string.Empty, source,
-           global::System.Globalization.CultureInfo.CurrentCulture);
+           global::System.Globalization.CultureInfo.CurrentCulture, state.PagingSource.QueryVersion);
 
         // Every sort, filter or search change fetches its rows again, so returning to an earlier
         // query never shows that query's pages from before a data change. The grid's pages share

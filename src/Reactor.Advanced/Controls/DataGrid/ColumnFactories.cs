@@ -33,20 +33,32 @@ public static partial class Factories
             setter = ColumnHelpers.BuildSetValue<T>(name);
         }
 
+        var values = new ColumnAccessor<T>(accessor, format);
+
         var descriptor = new FieldDescriptor
         {
             Name = name,
             DisplayName = displayName ?? name,
             FieldType = fieldType,
-            GetValue = obj => accessor((T)obj),
+            GetValue = values.GetValue,
             SetValue = setter,
             IsReadOnly = !editable || setter is null,
             Width = width,
             Pin = pin,
-            FormatValue = format is not null ? val => ColumnHelpers.FormatWithSpec(val, format) : null,
+            FormatValue = format is not null ? values.FormatValue : null,
         };
 
         return new ColumnBuilder<T>(descriptor);
+    }
+
+    // Retain the user's delegate for query equality when inline columns recreate this adapter.
+    private sealed class ColumnAccessor<T>(Func<T, object?> accessor, string? format) : IColumnAccessor
+    {
+        private Func<object, object?>? _getValue;
+        public Delegate Accessor => accessor;
+        public Func<object, object?> GetValue => _getValue ??= Read;
+        private object? Read(object owner) => accessor((T)owner);
+        public string FormatValue(object? value) => ColumnHelpers.FormatWithSpec(value, format!);
     }
 
     /// <summary>
@@ -94,6 +106,13 @@ public static partial class Factories
 
         return descriptors;
     }
+}
+
+/// <summary>Identifies the typed accessor behind a column's object adapter.</summary>
+internal interface IColumnAccessor
+{
+    Delegate Accessor { get; }
+    Func<object, object?> GetValue { get; }
 }
 
 file static class ColumnHelpers

@@ -57,7 +57,213 @@ public class DataGridPagingSourceTests
 
     private static readonly SortDescriptor[] NameDescending = [new("Name", SortDirection.Descending)];
 
+    private static FieldDescriptor[] InlineQueryColumns(double width)
+        => Enumerable.Range(0, 64).Select(i => i == 0
+            ? (FieldDescriptor)Microsoft.UI.Reactor.Advanced.Factories.Column<Item>("Name", static item => item.Name, width: width)
+            : Microsoft.UI.Reactor.Advanced.Factories.Column<Item>($"Extra{i - 1}", static item => item.Id, width: width)).ToArray();
+
+    private static SortDescriptor[] QuerySorts(int count)
+        => Enumerable.Range(0, count).Select(i => new SortDescriptor(i == 0 ? "Name" : $"Extra{i - 1}")).ToArray();
+
+    private static FilterDescriptor[] QueryFilters(int count)
+        => Enumerable.Range(0, count).Select(i => i == 0
+            ? new FilterDescriptor("Name", FilterOperator.Equals, "Name 0001")
+            : new FilterDescriptor($"Extra{i - 1}", FilterOperator.IsNotNull)).ToArray();
+
     // ── Client sort/filter fallback ──────────────────────────────
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    [InlineData(false, 32)]
+    [InlineData(true, 32)]
+    public void Client_Query_Version_Tracks_Only_Active_Field_Resolutions(bool filtering, int queryCount)
+    {
+        var columns = Columns.Concat(InlineQueryColumns(100).Skip(1)).ToArray();
+        var paging = new DataGridPagingSource<Item>(
+            new RecordingSource(CreateItems(3), DataSourceCapabilities.None), columns);
+        SortDescriptor[] sorts = filtering ? [] : QuerySorts(queryCount);
+        FilterDescriptor[] filters = filtering ? QueryFilters(queryCount) : [];
+        void SetColumns(IReadOnlyList<FieldDescriptor> columns) => paging.SetColumns(columns, sorts, filters);
+        SetColumns(columns);
+        var version = paging.QueryVersion;
+
+        SetColumns(columns.Select(column => column with { Width = 123 }).ToArray());
+        SetColumns(columns.Select(column => column.Name == "Group"
+            ? column with { GetValue = static _ => "Other" } : column).ToArray());
+        Assert.Equal(version, paging.QueryVersion);
+
+        var changed = columns.Select(column => column.Name == "Name"
+            ? column with { GetValue = static item => "New " + ((Item)item).Name } : column).ToArray();
+        SetColumns(changed);
+        Assert.Equal(++version, paging.QueryVersion);
+        var missing = changed.Where(column => column.Name != "Name").ToArray();
+        SetColumns(missing);
+        Assert.Equal(++version, paging.QueryVersion);
+        SetColumns(missing.Select(column => column.Name == "Group"
+            ? column with { GetValue = static _ => "Unqueried" } : column).ToArray());
+        Assert.Equal(version, paging.QueryVersion);
+        SetColumns(changed);
+        Assert.Equal(++version, paging.QueryVersion);
+    }
+
+    [Theory]
+    [InlineData(DataSourceCapabilities.ServerSort, false)]
+    [InlineData(DataSourceCapabilities.ServerFilter, true)]
+    [InlineData(DataSourceCapabilities.ServerSort | DataSourceCapabilities.ServerFilter, false)]
+    [InlineData(DataSourceCapabilities.ServerSort | DataSourceCapabilities.ServerFilter, true)]
+    public void Source_Handled_Fields_Do_Not_Change_Client_Query_Version(DataSourceCapabilities caps, bool filtering)
+    {
+        var paging = new DataGridPagingSource<Item>(new RecordingSource(CreateItems(3), caps), Columns);
+        SortDescriptor[] sorts = filtering ? [] : NameDescending;
+        FilterDescriptor[] filters = filtering ? [new("Name", FilterOperator.Equals, "Name 0001")] : [];
+        paging.SetColumns(Columns, sorts, filters);
+        paging.SetColumns(Columns.Select(column => column with { GetValue = static _ => "Other" }).ToArray(),
+            sorts, filters);
+
+        Assert.Equal(0, paging.QueryVersion);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(15)]
+    [InlineData(16)]
+    [InlineData(17)]
+    [InlineData(32)]
+    public void Inline_Factory_Columns_Keep_The_Query_Despite_New_Object_Adapters(int queryCount)
+    {
+        var columns = InlineQueryColumns(100);
+        var sorts = QuerySorts(queryCount);
+        var paging = new DataGridPagingSource<Item>(new RecordingSource(CreateItems(3), DataSourceCapabilities.None), columns);
+        paging.SetColumns(columns, sorts);
+        var version = paging.QueryVersion;
+        var rebuilt = InlineQueryColumns(200);
+        Assert.NotSame(columns[0].GetValue, rebuilt[0].GetValue);
+        paging.SetColumns(rebuilt, sorts);
+        Assert.Equal(version, paging.QueryVersion);
+
+        // A direct with-expression override must take precedence over the factory's identity.
+        rebuilt[0] = rebuilt[0] with { GetValue = static item => -((Item)item).Id };
+        paging.SetColumns(rebuilt, sorts);
+        Assert.Equal(version + 1, paging.QueryVersion);
+    }
+
+    [Fact]
+    public void Client_Query_Lookup_Switches_Between_Short_Long_And_Empty_Queries()
+    {
+        var columns = InlineQueryColumns(100);
+        var paging = new DataGridPagingSource<Item>(new RecordingSource(CreateItems(3), DataSourceCapabilities.None), columns);
+        List<SortDescriptor> sorts = [new("Name")];
+        var filters = new List<FilterDescriptor>();
+        paging.SetColumns(columns, sorts, filters);
+        var version = paging.QueryVersion;
+
+        foreach (var count in new[] { 31, 0, 31, 0 })
+        {
+            filters.Clear();
+            filters.AddRange(QueryFilters(count + 1).Skip(1));
+            columns = InlineQueryColumns(200);
+            paging.SetColumns(columns, sorts, filters);
+            Assert.Equal(++version, paging.QueryVersion);
+            paging.SetColumns(InlineQueryColumns(300), sorts, filters);
+            Assert.Equal(version, paging.QueryVersion);
+            columns[0] = columns[0] with { GetValue = static item => ((Item)item).Id };
+            paging.SetColumns(columns, sorts, filters);
+            Assert.Equal(++version, paging.QueryVersion);
+        }
+
+        sorts.Clear();
+        paging.SetColumns(columns, sorts, filters);
+        Assert.Equal(++version, paging.QueryVersion);
+        filters.AddRange(QueryFilters(32));
+        paging.SetColumns(columns, sorts, filters);
+        Assert.Equal(++version, paging.QueryVersion);
+        paging.SetColumns(columns, sorts, filters);
+        Assert.Equal(version, paging.QueryVersion);
+        paging.SetColumns(columns.Take(8).ToArray(), sorts, filters);
+        Assert.Equal(++version, paging.QueryVersion);
+        paging.SetColumns(columns, sorts, filters);
+        Assert.Equal(++version, paging.QueryVersion);
+        paging.SetColumns(columns.ToArray(), sorts, filters);
+        Assert.Equal(version, paging.QueryVersion);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(15)]
+    [InlineData(16)]
+    [InlineData(17)]
+    [InlineData(32)]
+    public void Client_Query_Lookup_Keeps_The_First_Duplicate_Column(int queryCount)
+    {
+        var columns = InlineQueryColumns(100);
+        var duplicate = columns[0] with { GetValue = static _ => "later" };
+        columns = columns.Take(1).Append(duplicate).Concat(columns.Skip(1)).ToArray();
+        var paging = new DataGridPagingSource<Item>(new RecordingSource(CreateItems(3), DataSourceCapabilities.None), columns);
+        var sorts = QuerySorts(queryCount);
+        paging.SetColumns(columns, sorts);
+        var version = paging.QueryVersion;
+
+        columns[1] = duplicate with { GetValue = static _ => "changed later" };
+        paging.SetColumns(columns, sorts);
+        Assert.Equal(version, paging.QueryVersion);
+        columns[0] = columns[0] with { GetValue = static _ => "changed first" };
+        paging.SetColumns(columns, sorts);
+        Assert.Equal(++version, paging.QueryVersion);
+        paging.SetColumns(columns.Skip(1).ToArray(), sorts);
+        Assert.Equal(++version, paging.QueryVersion);
+    }
+
+    [Fact]
+    public void Client_Query_Lookup_Column_Threshold_Does_Not_Invalidate_Unchanged_Fields()
+    {
+        var columns = InlineQueryColumns(100).Take(16).ToArray();
+        var paging = new DataGridPagingSource<Item>(new RecordingSource(CreateItems(3), DataSourceCapabilities.None), columns);
+        // Name is both sorted and filtered: 16 query items resolve to 15 distinct columns.
+        var filters = QueryFilters(15);
+        paging.SetColumns(columns, NameDescending, filters);
+        var version = paging.QueryVersion;
+        foreach (var count in new[] { 15, 16, 15, 16 })
+        {
+            paging.SetColumns(columns.Take(count).ToArray(), NameDescending, filters);
+            Assert.Equal(version, paging.QueryVersion);
+        }
+    }
+
+    [Fact]
+    public void A_Factory_Formatter_Used_As_The_Getter_Is_A_Different_Query_Accessor()
+    {
+        FieldDescriptor column = Microsoft.UI.Reactor.Advanced.Factories.Column<Item>("Id", static item => item.Id, format: "N0");
+        SortDescriptor[] sorts = [new("Id")];
+        var paging = new DataGridPagingSource<Item>(new RecordingSource(CreateItems(3), DataSourceCapabilities.None), [column]);
+        paging.SetColumns([column], sorts);
+        var version = paging.QueryVersion;
+
+        Func<object, object?> formatter = column.FormatValue!;
+        Assert.Same(column.GetValue.Target, formatter.Target);
+        paging.SetColumns([column with { GetValue = formatter }], sorts);
+
+        Assert.Equal(version + 1, paging.QueryVersion);
+    }
+
+    [Fact]
+    public async Task Replacing_A_Factory_Closure_Changes_The_Client_Query()
+    {
+        static FieldDescriptor[] Build(bool reverse) =>
+            [Microsoft.UI.Reactor.Advanced.Factories.Column<Item>("Id", item => reverse ? -item.Id : item.Id)];
+        SortDescriptor[] sorts = [new("Id")];
+        var initial = Build(false);
+        var paging = new DataGridPagingSource<Item>(new RecordingSource(CreateItems(3), DataSourceCapabilities.None), initial);
+        paging.SetColumns(initial, sorts);
+        var version = paging.QueryVersion;
+        var first = await paging.GetPageAsync(new DataRequest { Sort = sorts }, TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { 0, 1, 2 }, first.Items.Select(item => item.Id));
+
+        paging.SetColumns(Build(true), sorts);
+        Assert.Equal(version + 1, paging.QueryVersion);
+        var second = await paging.GetPageAsync(new DataRequest { Sort = sorts }, TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { 2, 1, 0 }, second.Items.Select(item => item.Id));
+    }
 
     [Fact]
     public async Task Client_Fallback_Uses_Updated_Columns_For_The_Next_Query()

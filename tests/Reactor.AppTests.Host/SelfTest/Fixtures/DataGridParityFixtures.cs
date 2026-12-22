@@ -596,20 +596,35 @@ internal static class DataGridParityFixtures
             }).ToArray();
             DataGridState<ParityItem>? state = null;
             Action<IReadOnlyList<FieldDescriptor>>? setColumns = null;
+            Action<int>? rerenderColumns = null;
+            Func<object, object?>? titleGetter = null;
+            var columnRenders = 0;
 
             var host = H.CreateHost();
             host.Mount(ctx =>
             {
                 var (currentColumns, updateColumns) = ctx.UseState<IReadOnlyList<FieldDescriptor>>(columns);
                 setColumns = updateColumns;
-                var grid = DataGrid(source: source, columns: currentColumns, rowHeight: 36).Height(500);
+                var (renderTick, setRenderTick) = ctx.UseState(0);
+                rerenderColumns = setRenderTick;
+                // Rebuild a real factory column, not just the array, on every parent render.
+                var renderedColumns = currentColumns.Select(column =>
+                {
+                    if (column.Name != "Title") return column;
+                    FieldDescriptor title = Column<ParityItem>("Title", static item => item.Title,
+                        width: 160 + renderTick);
+                    titleGetter = title.GetValue;
+                    return title;
+                }).ToArray();
+                columnRenders++;
+                var grid = DataGrid(source: source, columns: renderedColumns, rowHeight: 36).Height(500);
                 return grid with { Props = grid.Props with { OnStateReadyInternal = s => state = s } };
             });
 
             H.Check("Fallback_Mounted",
                 await Harness.WaitFor(() => state is not null && H.FindTextContaining("Emp-000000") is not null,
                     maxPasses: 25, perPassMs: 20));
-            if (state is null || setColumns is null) return;
+            if (state is null || setColumns is null || rerenderColumns is null) return;
 
             state.ToggleSort("Name");
             state.ToggleSort("Name"); // descending
@@ -652,6 +667,22 @@ internal static class DataGridParityFixtures
                         .SequenceEqual(new[] { 7, 57, 107, 157 }),
                     maxPasses: 50, perPassMs: 20));
 
+            await Harness.Render();
+            var inlineCalls = source.CallCount;
+            var inlineResource = state.RowsResource;
+            var inlineRenders = columnRenders;
+            var previousTitleGetter = titleGetter;
+            for (var tick = 1; tick <= 2; tick++)
+            {
+                rerenderColumns(tick);
+                await Harness.Render();
+            }
+            H.Check("Fallback_InlineFactoryColumnWasRebuilt",
+                columnRenders >= inlineRenders + 2 && !ReferenceEquals(previousTitleGetter, titleGetter));
+            H.Check("Fallback_InlineColumnsDoNotRefetch",
+                source.CallCount == inlineCalls && ReferenceEquals(state.RowsResource, inlineResource)
+                && state.LoadedItems.Select(i => i.Id).SequenceEqual(new[] { 7, 57, 107, 157 }));
+
             // These column names aren't CLR properties. They must use their accessors even
             // when hidden, including in this fixture's NativeAOT run.
             state.HideColumn("Rank");
@@ -670,6 +701,40 @@ internal static class DataGridParityFixtures
                 state.LoadedItems.Select(i => i.Id).SequenceEqual(expectedIds));
             H.Check("Fallback_HiddenColumnsRemainQueryable",
                 state.Columns.All(c => c.Name is not ("Rank" or "Department")));
+
+            async Task CheckColumnQuery(string name, FieldDescriptor[] nextColumns, int[] ids)
+            {
+                await Harness.Render();
+                var calls = source.CallCount;
+                setColumns(nextColumns);
+                H.Check(name, await Harness.WaitFor(
+                    () => state.LoadedItems.Select(i => i.Id).SequenceEqual(ids),
+                    maxPasses: 50, perPassMs: 20));
+                await Harness.Render();
+                H.Check(name + "_RefetchedOnce", source.CallCount == calls + 1);
+            }
+
+            // Keep the existing Rank sort and Department filter active throughout these changes.
+            columns = columns.Select(column => column.Name == "Rank"
+                ? column with { GetValue = static item => ((ParityItem)item).Id }
+                : column).ToArray();
+            await CheckColumnQuery("Fallback_ActiveSortAccessorChanged", columns,
+                expectedIds.Reverse().ToArray());
+
+            var department = columns.First(column => column.Name == "Department") with
+            {
+                GetValue = static item => ((ParityItem)item).Id % 2 == 0 ? "Dept-5" : "Other",
+            };
+            columns = columns.Select(column => column.Name == "Department" ? department : column).ToArray();
+            var evenIds = Enumerable.Range(0, 200).Where(id => id % 2 == 0).ToArray();
+            await CheckColumnQuery("Fallback_ActiveFilterAccessorChanged", columns, evenIds);
+            await CheckColumnQuery("Fallback_ActiveColumnRemoved",
+                columns.Where(column => column.Name != "Department").ToArray(),
+                Enumerable.Range(0, 200).ToArray());
+            await CheckColumnQuery("Fallback_ActiveColumnRestored", columns, evenIds);
+            H.Check("Fallback_ColumnChangesPreserveQueryDescriptors",
+                state.Sorts is [{ Field: "Rank", Direction: SortDirection.Ascending }]
+                && state.Filters is [{ Field: "Department", Operator: FilterOperator.Equals, Value: "Dept-5" }]);
         }
     }
 
