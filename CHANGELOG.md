@@ -558,6 +558,15 @@ Conventions for contributors:
   plus layout instead of ~10.2 ms, and re-renders about 8 rows instead of 26
   (spec 042 §4, issue #1950).
 
+- A keyed list now moves only the rows that change place in a reorder: the rows on a longest
+  increasing subsequence of their old positions stay put (spec 042 §4, issue #1949). Moving one
+  row to the other end of the list is one `Move` instead of one per row it passes. On a live
+  1,000-row `ListView` that took ~370 ms and now takes ~7 ms, and on a `LazyVStack` it takes
+  ~0.8 ms instead of ~5 ms. Under `Animate(...)`, every row the reorder displaced still gets the
+  move animation. On a `LazyVStack`, when a row moves from above the viewport to below it, the
+  visible rows now stay in place instead of shifting up a slot. If that row had focus while
+  scrolled out of view, focus goes to a visible row rather than following it below the viewport.
+
 - `UseState` setters and both `UseReducer` callbacks defer marshaling closures
   until an off-thread call needs the UI dispatcher. UI-thread and `threadSafe: true`
   invocations avoid those allocations, including unchanged values; callback identity,

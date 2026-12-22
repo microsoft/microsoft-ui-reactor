@@ -111,15 +111,17 @@ through `KeyedListDiff.Apply`. It emits `ObservableCollection<ReactorRow>`
 ops (`Add`, `Move`, `Remove`) that WinUI consumes as incremental
 container updates — the visible viewport keeps its realized containers,
 inserts get the platform's per-container theme transition, and inserts
-at index 0 don't cascade-rebuild the trailing rows. On `LazyVStack` /
+at index 0 don't cascade-rebuild the trailing rows. A reorder moves only
+the rows outside the longest run that kept its order, so moving one row
+to the other end of the list is one `Move`. On `LazyVStack` /
 `LazyHStack` / `ItemsRepeater<T>`, a reorder that would take 8 or more
 moves and over a quarter of the list (a reverse, a sort) is sent as one
 `Reset` instead, which the repeater re-realizes in one layout pass.
 `ListView` / `GridView` / `ItemsView`, and reorders inside `Animate(...)`,
-keep one `Move` per row.
+keep per-row `Move`s.
 
 Hand-built `.WithKey(...)` children run through `ChildReconciler`, which
-uses keyed longest-increasing-subsequence (LIS) matching — same shape, no
+uses the same keyed longest-increasing-subsequence (LIS) matching, with no
 `ObservableCollection`. Survivors keep their `RuntimeHelpers.GetHashCode`
 across re-renders.
 
