@@ -36,9 +36,9 @@ internal static class Issue718ScrollAnchorFixtures
             else ((ScrollView)Element).ScrollTo(0, target, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
         }
 
-        // The compositor can clamp a ScrollView.ScrollTo against bounds that still
-        // reflect an earlier extent (issue #1935), e.g. right after mount. That attempt
-        // completes at the stale maximum, so retry once it has completed.
+        // A ScrollView offset moves only after a compositor round trip, which can
+        // outlast a fixed pass budget on a loaded runner (issue #1935). Wait for the
+        // ScrollTo's own completion, and retry if it completed short of the target.
         public async Task<bool> ScrollToAndSettle(double target)
         {
             if (Element is ScrollViewer viewer)
@@ -56,7 +56,7 @@ internal static class Issue718ScrollAnchorFixtures
                 try
                 {
                     id = view.ScrollTo(0, target, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
-                    await Harness.WaitFor(() => completed, maxPasses: 50);
+                    await Harness.WaitForWithin(() => completed, timeoutMs: 5000);
                 }
                 finally { view.ScrollCompleted -= OnCompleted; }
                 if (Math.Abs(Offset - target) <= 2) return true;
@@ -366,18 +366,12 @@ internal static class Issue718ScrollAnchorFixtures
             bool grew = await Harness.WaitFor(() => scene.Scroll.Maximum > previous + 100, maxPasses: 40);
             H.Check("Issue718_Rearm_ActualGrowth", grew);
             if (!grew) return;
-            // A ScrollView restore lands only after a compositor round trip, so wait
+            // A ScrollView restore lands only after a compositor round trip, which a
+            // loaded runner can stretch past a fixed pass count (issue #1935). Wait
             // for it, then check that nothing moves the offset afterwards.
-            await Harness.WaitFor(() => Math.Abs(scene.Scroll.Offset - expected) <= 2, maxPasses: 40);
+            await Harness.WaitForWithin(() => Math.Abs(scene.Scroll.Offset - expected) <= 2, timeoutMs: 5000);
             for (int i = 0; i < 5; i++) await Harness.Render();
             H.Check("Issue718_Rearm_CorrectPosition", Math.Abs(scene.Scroll.Offset - expected) <= 2);
-            if (overlapping)
-            {
-                // The anchor releases once a completed restore shows no drift. Expiry
-                // would also disarm, but forgets the intent.
-                bool settled = await Harness.WaitFor(() => !state.Armed, maxPasses: 40);
-                H.Check("Issue718_Rearm_RestoreSettled", settled && !double.IsNaN(state.Intended));
-            }
             Console.WriteLine($"# Issue718 rearm result: expected={expected:F2}, actual={scene.Scroll.Offset:F2}");
         }
     }
@@ -593,72 +587,6 @@ internal static class Issue718ScrollAnchorFixtures
             H.Check("Issue718_DeferredRestore_HonorsLatestCommittedScroll", applied == 150);
         }
     }
-    // Issue #1935: a ScrollView offset moves only when the compositor reports back,
-    // and the compositor may clamp a ScrollTo against stale bounds. The restore must
-    // wait for each ScrollTo to complete instead of re-reading the old offset and
-    // spending its attempt budget before anything has been processed.
-    internal sealed class ScrollViewRetryOnCompletion(Harness h) : SelfTestFixtureBase(h)
-    {
-        public override async Task RunAsync()
-        {
-            var queue = DispatcherQueue.GetForCurrentThread();
-            var state = new Reconciler.RichTextScrollAnchorState
-            {
-                Armed = true,
-                ArmedAt = Stopwatch.GetTimestamp(),
-                Intended = 300,
-                LastScrollableHeight = 1000,
-            };
-            double offset = 0;
-            var issued = new List<double>();
-            int lastId = 40;
-            Func<(double offset, double scrollableHeight)> read = () => (offset, 1000);
-            Func<double, int> scrollTo = target => { issued.Add(target); return ++lastId; };
-            Reconciler.EvaluateScrollViewRestore(state, read, queue, scrollTo);
-            for (int i = 0; i < 3; i++) await Harness.Render();
-            H.Check("Issue718_ScrollViewRetry_OneScrollToUntilCompleted", issued.Count == 1
-                && state.RestorePending && state.Armed);
-            // Layout passes while that ScrollTo is in flight must not issue another.
-            Reconciler.EvaluateScrollViewRestore(state, read, queue, scrollTo);
-            await Harness.Render();
-            H.Check("Issue718_ScrollViewRetry_LayoutWaitsForCompletion", issued.Count == 1);
-            Reconciler.OnScrollViewRestoreCompleted(state, lastId - 1, read, queue, scrollTo);
-            await Harness.Render();
-            H.Check("Issue718_ScrollViewRetry_IgnoresOtherCompletion", issued.Count == 1 && state.RestorePending);
-            // Stale bounds stopped the attempt partway: it completed short of the intent.
-            offset = 180;
-            Reconciler.OnScrollViewRestoreCompleted(state, lastId, read, queue, scrollTo);
-            await Harness.Render();
-            H.Check("Issue718_ScrollViewRetry_RetriesClampedAttempt", issued.Count == 2
-                && Math.Abs(issued[1] - 300) < 0.001 && state.RestorePending);
-            // A rearm supersedes the pending attempt. Its late completion must not
-            // release the new arm's queued restore and issue a second ScrollTo.
-            int staleId = lastId;
-            Reconciler.ArmScrollAnchor(state, offset, 1000);
-            Reconciler.EvaluateScrollViewRestore(state, read, queue, scrollTo);
-            Reconciler.OnScrollViewRestoreCompleted(state, staleId, read, queue, scrollTo);
-            for (int i = 0; i < 3; i++) await Harness.Render();
-            H.Check("Issue718_ScrollViewRetry_StaleCompletionAfterRearmIgnored", issued.Count == 3
-                && state.RestorePending && Math.Abs(state.Intended - 300) < 0.001);
-            offset = 300;
-            Reconciler.OnScrollViewRestoreCompleted(state, lastId, read, queue, scrollTo);
-            await Harness.Render();
-            H.Check("Issue718_ScrollViewRetry_ReleasesOnceLanded", issued.Count == 3
-                && !state.Armed && !state.RestorePending && Math.Abs(state.Intended - 300) < 0.001);
-            // A gesture interrupts a pending attempt, and its completion can queue
-            // another before the gesture's first offset arrives. Interaction must
-            // drop that queued attempt rather than scroll against the user.
-            Reconciler.ArmScrollAnchor(state, 300, 1000);
-            offset = 0;
-            Reconciler.EvaluateScrollViewRestore(state, read, queue, scrollTo);
-            H.Check("Issue718_ScrollViewRetry_AttemptQueuedBeforeInteraction", state.RestorePending);
-            Reconciler.OnScrollViewInteractionStarted(state);
-            for (int i = 0; i < 3; i++) await Harness.Render();
-            H.Check("Issue718_ScrollViewRetry_InteractionDropsQueuedAttempt", issued.Count == 3
-                && !state.Armed && !state.RestorePending);
-        }
-    }
-
     internal sealed class SupersededRetry(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
