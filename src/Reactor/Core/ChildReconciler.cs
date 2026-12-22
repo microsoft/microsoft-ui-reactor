@@ -89,8 +89,9 @@ internal static class ChildReconciler
     /// children on the dirty-ancestor path have anything to do. Visits just those, instead of
     /// walking every sibling (O(dirty) rather than O(children)). Returns false, leaving the
     /// full walk to run, whenever a sibling could still need a visit: a hot-reload or resource
-    /// refresh pass, an animation ambient, active context values or a theme change on the path
-    /// (a consumer or theme-keyed override below a sibling may need it), a child carrying
+    /// refresh pass, an animation ambient, a context or theme change on the path (see
+    /// <see cref="Reconciler.MayHaveChangedContext"/>; a consumer or theme-keyed override below a
+    /// sibling may need it), a child carrying
     /// callbacks, a flyout or gesture slots (its skip refreshes them), controls an exit
     /// transition left in the collection, a slot without a control, or dirty children that had
     /// to be probed one by one.
@@ -105,7 +106,7 @@ internal static class ChildReconciler
     {
         if (ambientKind is not null
             || reconciler.ForceFullRenderActive
-            || reconciler.HasActiveContextValues
+            || reconciler.MayHaveChangedContext
             || dirty.ToIndices() is not { } indices
             || collection.Count != children.Length
             || HoldsExitingControls(collection, reconciler))
@@ -416,8 +417,8 @@ internal static class ChildReconciler
             && !reconciler.ForceRenderThroughWrapper(newEl)
             && !dirty.Contains(dirtyIndex, i, children, reconciler, ref existingControl))
         {
-            if (!reconciler.HasActiveContextValues
-                || !reconciler.ShouldDeclineSkip(existingControl ??= children.Get(i)))
+            if (!reconciler.MayHaveChangedContext
+                || !reconciler.ShouldDeclineSkip(existingControl ??= children.Get(i), newEl))
             {
                 reconciler.DebugElementsSkipped++;
                 // Refresh Tag when the element carries callbacks. The skip short-
@@ -708,9 +709,9 @@ internal static class ChildReconciler
             if (Element.CanSkipUpdate(oldEl, newEl)
                 && !reconciler.ForceRenderThroughWrapper(newEl)
                 && !DirtyContains(dirty, ref map, prefixLen, children, reconciler, ref existingControl)
-                && (!reconciler.HasActiveContextValues
+                && (!reconciler.MayHaveChangedContext
                     || map.At(prefixLen) >= childCount
-                    || !reconciler.ShouldDeclineSkip(existingControl ??= map.ControlAt(prefixLen))))
+                    || !reconciler.ShouldDeclineSkip(existingControl ??= map.ControlAt(prefixLen), newEl)))
             {
                 reconciler.DebugElementsSkipped++;
                 // Refresh the Tag when the element carries callbacks so the
@@ -765,10 +766,10 @@ internal static class ChildReconciler
             if (Element.CanSkipUpdate(oldEl, newEl)
                 && !reconciler.ForceRenderThroughWrapper(newEl)
                 && !DirtyContains(dirty, ref map, oldIdx, children, reconciler, ref existingControl)
-                && (!reconciler.HasActiveContextValues
+                && (!reconciler.MayHaveChangedContext
                     || map.At(oldIdx) < 0
                     || map.At(oldIdx) >= childCount
-                    || !reconciler.ShouldDeclineSkip(existingControl ??= map.ControlAt(oldIdx))))
+                    || !reconciler.ShouldDeclineSkip(existingControl ??= map.ControlAt(oldIdx), newEl)))
             {
                 reconciler.DebugElementsSkipped++;
                 // #721 — refresh Tag + cached gesture/drag dispatch closures on skip.
