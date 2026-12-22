@@ -48,6 +48,11 @@ updates evaluate a dispatcher-deferred restore.
   priority retries check it **before** reading or changing the new arm's flags.
   Checking `Armed` alone is insufficient when the same state has already been rearmed.
   Apply-time intent is re-read so a later committed user scroll wins.
+- `ScrollView` retries on completion, not on the next dispatcher turn. Its offset
+  only moves when the compositor's InteractionTracker reports back, and the tracker
+  can clamp a `ScrollTo` against bounds that still reflect the shrunk extent. So each
+  restore attempt keeps `RestorePending` until that `ScrollTo`'s `ScrollCompleted`,
+  then re-evaluates (issue #1935). `ScrollViewer` keeps the low-priority retry.
 - Pool return forgets transient intent while preserving the state object and
   `Wired` guard. The single lifetime handler pair survives; a new renter cannot
   inherit old deferred work. The internal committed-event counter makes duplicate
@@ -71,6 +76,7 @@ for both unpackaged and MSIX hosts.
 | M3: restore the intended middle | `MiddleTwoMutations_*` causes two real clamps and restores to the same middle offset, below the bottom. |
 | M4: nearest nested host | `Nested_*` covers all four classic/modern inner and outer host combinations. |
 | H1: safe pool reuse | `PoolReuse` counts native layout/view events and observes pending flags; `PoolRealTenant` uses actual reconciler unmount/rent; `SupersededRetry` rejects an old low-priority retry. |
+| `ScrollView` restore pacing | `ScrollViewRetryOnCompletion` checks that a `ScrollView` restore issues no further `ScrollTo` until the pending one completes, and retries a completed attempt that the tracker clamped. |
 
 For valid samples, `Intended <= LastScrollableHeight`. If a real clamp satisfies
 `Intended > ScrollableHeight + epsilon`, the saved baseline necessarily exceeds

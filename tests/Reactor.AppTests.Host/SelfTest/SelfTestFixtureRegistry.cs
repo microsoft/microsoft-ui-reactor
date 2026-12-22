@@ -631,6 +631,7 @@ internal static class SelfTestFixtureRegistry
         ("Issue718_RearmDeadline", static h => new Issue718ScrollAnchorFixtures.RearmDeadline(h)),
         ("Issue718_CommittedScrollWins", static h => new Issue718ScrollAnchorFixtures.CommittedScrollWins(h)),
         ("Issue718_SupersededRetry", static h => new Issue718ScrollAnchorFixtures.SupersededRetry(h)),
+        ("Issue718_ScrollViewRetryOnCompletion", static h => new Issue718ScrollAnchorFixtures.ScrollViewRetryOnCompletion(h)),
         // Issue #487 — RichTextBlock + inline UI inside ScrollViewer scroll anchor
         ("Issue487_ScrollOffsetRestoredAfterRunMutation", static harness => new Issue487ScrollAnchorFixtures.Issue487_ScrollOffsetRestoredAfterRunMutation(harness)),
         ("Issue487_RepeatedMutationDoesNotDrift", static harness => new Issue487ScrollAnchorFixtures.Issue487_RepeatedMutationDoesNotDrift(harness)),

@@ -47,6 +47,8 @@ public sealed partial class Reconciler
         public int CommittedOffsetEvents; // Test observation of lifetime-wired ViewChanged calls.
         public bool Armed;            // Set before yielding after a mutation; gates restore.
         public bool RestorePending;   // Single in-flight deferred restore.
+        public bool AwaitingScrollCompleted; // ScrollView only: RestorePending until PendingScrollId completes.
+        public int PendingScrollId;   // Correlation id of the restore's in-flight ScrollView.ScrollTo.
         public bool SawClamp;         // True once we've observed the clamp (drift) this arm.
         public int RestoreAttempts;   // Bounded self-retry counter (mechanism #5).
         public int PreClampWaits;     // Bounded passes spent armed-but-not-yet-clamped.
@@ -360,6 +362,7 @@ public sealed partial class Reconciler
         st.Generation++;
         st.Armed = false;
         st.RestorePending = false;
+        st.AwaitingScrollCompleted = false;
         st.SawClamp = false;
         st.RestoreAttempts = 0;
         st.PreClampWaits = 0;
@@ -444,6 +447,44 @@ public sealed partial class Reconciler
         Func<(double offset, double scrollableHeight)> read,
         DispatcherQueue dispatcher,
         Action<double> applyOffset)
+        => EvaluateRestoreCore(st, read, dispatcher, applyOffset, scrollTo: null);
+
+    // ScrollView variant. ScrollView.VerticalOffset only moves when the compositor's
+    // InteractionTracker reports back, so re-reading it on the next dispatcher turn
+    // (as the ScrollViewer path does) sees the old offset, spends the whole retry
+    // budget before the first ScrollTo is processed, and then forgets the intent. That
+    // loses the restore whenever the tracker clamps those ScrollTo calls against
+    // bounds that still reflect the shrunk extent: WinUI's ScrollPresenter evaluates
+    // MinPosition/MaxPosition on the compositor, and they can lag a content resize
+    // (issue #1935). Each attempt therefore waits for its own ScrollCompleted
+    // (see OnScrollViewRestoreCompleted) before the next evaluation, so a clamped
+    // attempt is retried against the updated bounds.
+    internal static void EvaluateScrollViewRestore(
+        RichTextScrollAnchorState st,
+        Func<(double offset, double scrollableHeight)> read,
+        DispatcherQueue dispatcher,
+        Func<double, int> scrollTo)
+        => EvaluateRestoreCore(st, read, dispatcher, applyOffset: null, scrollTo);
+
+    internal static void OnScrollViewRestoreCompleted(
+        RichTextScrollAnchorState st,
+        int correlationId,
+        Func<(double offset, double scrollableHeight)> read,
+        DispatcherQueue dispatcher,
+        Func<double, int> scrollTo)
+    {
+        if (!st.AwaitingScrollCompleted || st.PendingScrollId != correlationId) return;
+        st.AwaitingScrollCompleted = false;
+        st.RestorePending = false;
+        EvaluateScrollViewRestore(st, read, dispatcher, scrollTo);
+    }
+
+    private static void EvaluateRestoreCore(
+        RichTextScrollAnchorState st,
+        Func<(double offset, double scrollableHeight)> read,
+        DispatcherQueue dispatcher,
+        Action<double>? applyOffset,
+        Func<double, int>? scrollTo)
     {
         long generation = st.Generation;
         if (!IsCurrentScrollAnchorArm(st, generation) || double.IsNaN(st.Intended)) return;
@@ -493,10 +534,26 @@ public sealed partial class Reconciler
                 // Check before touching any flags: a new arm can already have its
                 // own restore pending on this same state object.
                 if (!IsCurrentScrollAnchorArm(st, generation)) return;
+                if (scrollTo is not null)
+                {
+                    if (double.IsNaN(st.Intended))
+                    {
+                        st.RestorePending = false;
+                        return;
+                    }
+                    // Read at apply time so a genuine committed user scroll wins.
+                    int id = scrollTo(st.Intended);
+                    // Applying can synchronously rearm/unmount the host through events.
+                    if (!IsCurrentScrollAnchorArm(st, generation)) return;
+                    // RestorePending stays set until this ScrollTo's ScrollCompleted.
+                    st.PendingScrollId = id;
+                    st.AwaitingScrollCompleted = true;
+                    return;
+                }
                 st.RestorePending = false;
                 // Read at apply time so a genuine committed user scroll wins.
                 if (!double.IsNaN(st.Intended))
-                    applyOffset(st.Intended);
+                    applyOffset!(st.Intended);
                 // Applying can synchronously rearm/unmount the host through events.
                 if (!IsCurrentScrollAnchorArm(st, generation)) return;
                 if (!dispatcher.TryEnqueue(
@@ -504,7 +561,7 @@ public sealed partial class Reconciler
                     () =>
                     {
                         if (IsCurrentScrollAnchorArm(st, generation))
-                            EvaluateRestore(st, read, dispatcher, applyOffset);
+                            EvaluateRestoreCore(st, read, dispatcher, applyOffset, scrollTo: null);
                     }))
                     DisarmScrollAnchor(st, forgetIntent: true);
             }))
@@ -560,19 +617,27 @@ public sealed partial class Reconciler
                 RecordCommittedOffset(GetAnchorState(host), host.VerticalOffset, host.ScrollableHeight);
             };
             sv.LayoutUpdated += (_, _) =>
+                EvaluateScrollViewRestore(GetAnchorState(sv), ReadScrollView(sv), sv.DispatcherQueue, ScrollViewTo(sv));
+            // Restore attempts advance on completion, not on the next dispatcher turn.
+            sv.ScrollCompleted += (s, e) =>
             {
-                var s2 = GetAnchorState(sv);
-                EvaluateRestore(
-                    s2, () => (sv.VerticalOffset, sv.ScrollableHeight), sv.DispatcherQueue,
-                    target => sv.ScrollTo(
-                        sv.HorizontalOffset, target,
-                        new WinUI.ScrollingScrollOptions(WinUI.ScrollingAnimationMode.Disabled)));
+                if (s is not WinUI.ScrollView host) return;
+                OnScrollViewRestoreCompleted(GetAnchorState(host), e.CorrelationId,
+                    ReadScrollView(host), host.DispatcherQueue, ScrollViewTo(host));
             };
             st.Wired = true;
         }
 
         ArmScrollAnchor(st, sv.VerticalOffset, sv.ScrollableHeight);
     }
+
+    private static Func<(double offset, double scrollableHeight)> ReadScrollView(WinUI.ScrollView sv)
+        => () => (sv.VerticalOffset, sv.ScrollableHeight);
+
+    private static Func<double, int> ScrollViewTo(WinUI.ScrollView sv)
+        => target => sv.ScrollTo(
+            sv.HorizontalOffset, target,
+            new WinUI.ScrollingScrollOptions(WinUI.ScrollingAnimationMode.Disabled));
 
     // corr-c / #487-H1: invoked from ElementPool.CleanElement when a pooled scroll
     // host (currently ScrollViewer) is returned, so a recycled host can't inherit a
