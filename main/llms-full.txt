@@ -4337,29 +4337,25 @@ values that do not cause a render.
 
 ### Running with devtools [#running-with-devtools]
 
-The dev menu needs **two** separate signals. Neither one is `#if DEBUG`.
+The devtools for a running Reactor app are the WinUI DevTools in the
+[winapp CLI](https://github.com/microsoft/winappCli). They attach from outside
+the app, so you don't add anything to your project. Launch a Debug build with
+them:
 
-1. **Build-time capability.** The `Reactor.DevtoolsSupport` feature switch.
-   `dotnet new reactor` sets it in Debug builds, together with the
-   `Microsoft.UI.Reactor.Devtools` package.
-2. **Session opt-in.** A command-line argument:
+```powershell
+winapp run . --devtools on
+```
 
-   ```powershell
-   dotnet run -- --devtools app
-   ```
+Then use `winapp devtools inspect` to see the component tree and
+`winapp ui ...` to click and type. Add `--watch` to apply edits with hot reload
+and attach again after a restart. See [Devtools](/microsoft-ui-reactor/main/tools/devtools).
 
-`dotnet run` passes everything after `--` to the app, and a packaged app still
-gets it. The default profile in the template's
-`Properties/launchSettings.json` passes no arguments, so a plain
-`dotnet run -c Debug` starts the app **without** the dev menu. Keep the word
-`app`: a bare `--devtools` means `--devtools run`, the heavier session behind
-[`mur devtools`](/microsoft-ui-reactor/main/tools/devtools#mcp-server) that also starts an MCP endpoint.
-
-`UseDevtools()` returns `true` only when both signals are present. The
-signals do not draw anything by themselves. The menu is the `DevtoolsMenu(...)`
-element, so it appears only if your tree renders one. To add it to the title
-bar, see [In-app dev menu](/microsoft-ui-reactor/main/tools/devtools#in-app-dev-menu). Release builds
-leave out the package and the switch, so the devtools code is trimmed away.
+`dotnet new reactor` also adds the deprecated `Microsoft.UI.Reactor.Devtools`
+package to Debug builds. It runs the live previews in Visual Studio and VS Code.
+Release builds leave it out, so its code is trimmed away. If your template has an
+`"<AppName> (Unpackaged, Devtools)"` launch profile, a bare `--devtools` starts
+that preview. `--devtools app` used to open the in-app dev menu, which has been
+removed, so the app now prints a notice and starts normally.
 
 ## Common Mistakes [#common-mistakes]
 
@@ -4467,8 +4463,8 @@ container, chain modifiers: `TextBlock("hi").Margin(8).Bold()`.
   with `UseEffect`.
 - **[Hot reload and live preview](/microsoft-ui-reactor/main/tools/hot-reload)**: see each change in the
   running app as you save.
-- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)**: the dev menu, the element tree inspector and
-  the MCP server.
+- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)**: inspect and drive a running app with the
+  WinUI DevTools.
 
 Working on Reactor itself? The source checkout setup is in
 [CONTRIBUTING.md](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md).
@@ -5946,14 +5942,16 @@ The commands on this page use `x64`. On an Arm PC, use `ARM64`. A few
 commands also set `-p:RuntimeIdentifier=win-x64`, as the sample's README does.
 Change that value to `win-arm64` when you change the platform.
 
-Debug builds of the samples also reference `Reactor.Devtools`, so you can add
-a `--devtools` argument after `--`:
+To inspect a sample while it runs, start it with the WinUI DevTools in the
+winapp CLI:
 
 ```powershell
-dotnet run --project samples/TodoApp -p:Platform=x64 -- --devtools app
+winapp run samples/TodoApp --devtools on
 ```
 
-See [Devtools](/microsoft-ui-reactor/main/tools/devtools) for the other launch modes.
+Debug builds of the samples also reference the deprecated `Reactor.Devtools`
+project, so `-- --devtools run <Component>` opens one component. See
+[Devtools](/microsoft-ui-reactor/main/tools/devtools).
 
 ## Start here [#start-here]
 
@@ -6238,7 +6236,6 @@ Doc apps inherit `Reactor.DevtoolsSupport=true` from `docs/_pipeline/apps/Direct
 | `UseFocusTrap(isActive)` | `FocusTrapHandle` | Trap Tab inside a sub-tree. |
 | `UseAnnounce()` | `AnnounceHandle` | Push a screen-reader announcement (via `.Announce(string)` method). |
 | `UseElementRef<T>()` | `ElementRef<T>` | Reference a realized element for focus, `TeachingTip.Target`, UIA relationships, or XYFocus. |
-| `UseDevtools()` | `bool` | [Dev-tooling](/microsoft-ui-reactor/main/tools) gate — true when devtools are enabled. |
 
 ```csharp
 class StateVignette : Component
@@ -10306,8 +10303,7 @@ details never reach the end user. The exception is also logged through
 `ReactorApp.AppLogger` (or the host's own logger) when one is configured. None
 is by default, so set `ReactorApp.AppLogger` before creating hosts if you want a
 record of failures. The `--devtools run` preview is the exception: it always
-shows the details, whatever the build, since only a developer sees it. Other
-devtools modes (`--devtools app`) follow the build like any run.
+shows the details, whatever the build, since only a developer sees it.
 
 The `ReactorRenderErrorDetails` MSBuild property overrides the build
 configuration's default. An attached debugger always shows the details, so run
@@ -13706,8 +13702,6 @@ scheme actually changes.
   values; how the brush transitions through a theme swap.
 - **[Accessibility](/microsoft-ui-reactor/main/guides/accessibility)** — Contrast budgets that
   determine which token to reach for in each surface.
-- **[Devtools Internals](/microsoft-ui-reactor/main/how-it-works/devtools-internals)** — How the dev-menu's
-  theme-swap toggle drives the same resolver this page documents.
 - **[Rules of Reactor](/microsoft-ui-reactor/main/get-started/rules-of-reactor)** — Where the
   REACTOR_THEME_001 analyzer is listed alongside the rest of the
   enforced idioms.
@@ -21145,10 +21139,9 @@ the whole list: a fixture that asserts the scan is completely clean
 starts failing the day an unrelated rule is added, and the failure
 will not be about the thing the test was written to protect.
 
-The same scanner backs the in-app dev menu's "Run accessibility scan"
-button, so a fixture that passes here is the same shape that passes in
-the running app. Treat scanner-clean as the standing bar for every new
-component you ship.
+Because the scanner takes an `Element`, a fixture that passes here
+checks the same tree the running app renders. Treat scanner-clean as
+the standing bar for every new component you ship.
 
 ## Self-tests (real WinUI tree) [#self-tests-real-winui-tree]
 
@@ -21271,7 +21264,7 @@ first trace.
 | `dotnet-trace` | EventPipe | `.nettrace` opened in speedscope.app or VS Profiler | Reactor-only timing on any OS, AOT-friendly |
 | PerfView / xperf | Classic ETW | `.etl` opened in PerfView's Events view or WPA | Frame stutter that may be Reactor *or* WinUI native |
 | `tests/perf_bench/PerfBench.*` | In-process `BenchTracker` | `*.report.txt` next to the exe | Reproducing a regression with FPS / update-ms / GC numbers |
-| Reconcile-highlight overlay | Dev menu | Flashing rectangle per re-render | Finding which component re-rendered without taking a trace |
+| Reconcile-highlight overlay | `ReactorFeatureFlags.HighlightReconcileChanges` | Flashing rectangle per re-render | Finding which component re-rendered without taking a trace |
 
 The reconcile-highlight overlay is documented in
 [Dev Tooling](/microsoft-ui-reactor/main/tools); reach for it first when "something
@@ -21283,7 +21276,7 @@ per span and a complete hierarchy you can sort.
 
 The Reactor provider's events split across fifteen keywords. A consumer
 masks in only the ones it wants, so a "just reconcile" trace doesn't
-pay for state writes, MCP traffic, or trampoline dispatches:
+pay for state writes or trampoline dispatches:
 
 ```csharp
 public static class Keywords
@@ -21312,7 +21305,8 @@ public static class Keywords
 The seven that cover the render loop: `Reconcile` covers reconcile-pass
 boundaries and the child-list diff, `Render` covers per-component render
 timing and the effect-flush boundary, `State` covers `UseState` writes,
-`Mcp` covers [devtools](/microsoft-ui-reactor/main/tools) tool dispatch, `Lifecycle` covers
+`Mcp` is reserved (its events are no longer emitted since the in-app MCP
+server was removed), `Lifecycle` covers
 mount and unmount, `Errors` is severity-Error events, and `EventDispatch`
 covers the trampoline that fans WinUI routed events out to your Reactor
 callbacks. The rest (`Hosting` through `HotReload`, and `RenderDetail` for
@@ -21866,26 +21860,26 @@ remove them. The repo-internal
 clone (`Directory.Build.props`); consumer projects pick their version
 directly.
 
-**Debug builds of the scaffolded template auto-include the
+**Debug builds of the scaffolded template auto-include the deprecated
 `Microsoft.UI.Reactor.Devtools` package** (gated by a
 `Condition="'$(Configuration)' == 'Debug'"` ItemGroup that adds both
 the package and `RuntimeHostConfigurationOption
-Reactor.DevtoolsSupport=true`). That makes devtools available without
-turning them on: the default launch profile passes no arguments, so launch
-with `dotnet run -- --devtools app` and render `DevtoolsMenu(...)` to get the
-[in-app dev menu](/microsoft-ui-reactor/main/tools/devtools#in-app-dev-menu) (see
+Reactor.DevtoolsSupport=true`). The package now only hosts the in-app
+component preview that the VS Code live preview and the Reactor Visual
+Studio embedded-preview extension (spec 056) use: the VSIX's
+`dotnet watch run -- --devtools run --embed --embed-host-pid <pid>`
+activation needs the devtools assembly loadable in the user's process.
+The default launch profile passes no arguments. A
+`"<AppName> (Unpackaged, Devtools)"` profile, where your template pack has
+one, starts that preview host when it passes a bare `--devtools`; one that
+passes `--devtools app` now starts the app normally with a notice, because
+the in-app dev menu has been removed (see
 [Running with devtools](/microsoft-ui-reactor/main/get-started/first-app#running-with-devtools)).
-The Reactor Visual
-Studio embedded-preview extension (spec 056) also relies on this
-Debug wiring — its `dotnet watch run -- --devtools run --embed
---embed-host-pid <pid>` activation needs the devtools assembly
-loadable in the user's process. That VSIX is the roughest and most
-experimental consumer of this wiring today; keep the Debug-only
-boundary in place unless you are deliberately testing the embedded
-preview. Release builds drop both the package
-and the host-config switch so the trim / AOT analyzers stay quiet;
-move the ItemGroup out of the Debug condition if you want devtools
-in Release too.
+To inspect or drive a running app, use the WinUI DevTools in the winapp
+CLI (`winapp run . --devtools on`), which need no package. Keep the
+Debug-only boundary in place: Release builds drop the package so the
+trim / AOT analyzers stay quiet, and a reference outside Debug gets
+build warning `REACTOR_DEVTOOLS_001`.
 
 ## Next Steps [#next-steps]
 
@@ -22134,7 +22128,6 @@ at run time in an AOT app:
 | `UseObservableTree` on plain objects | `Observable<T>` or an observable collection |
 | PropertyGrid auto-discovery and its array editor | Register editors by hand, or use a JIT build |
 | `FormField(field, value, onChange)`, which picks the editor from a `FieldDescriptor` | `FormField(content, label: ...)` with an editor you choose |
-| Devtools DP discovery (`properties`, `setProperty`) | Inspect a JIT build |
 | `{TemplateBinding}` to private DPs in a third-party assembly with no `.xaml` file | `ReactorApp.RegisterControlAssembly(provider)` |
 
 The full list, with issue links, is in
@@ -22306,19 +22299,20 @@ To turn the switch on for one build without editing the project, pass
 `Reactor.targets` warns not to ship a build made with it. You still need the
 Devtools package for `--devtools`.
 
-If an app built without devtools gets `--devtools run`, it does not open a
-normal window. It writes this to standard error and exits with code 2:
+If an app built without the switch gets `--devtools run`, it does not open a
+normal window. It writes a message like this to standard error and exits with
+code 2:
 
 ```text
-[reactor] --devtools requested but this binary was built without Reactor.DevtoolsSupport or without the Microsoft.UI.Reactor.Devtools package. Devtools must be enabled at build time. Add the following to your csproj and rebuild:
-  <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport" Value="true" Trim="true" />
+[reactor] The in-app preview host (--devtools run) is off in this build: it needs the Reactor.DevtoolsSupport switch, which is on in Debug unless ReactorDiagnostics or Reactor.DevtoolsSupport is set to false. Run a Debug build instead, for example `winapp run . --devtools on -- --devtools run <Name>` (Debug is winapp's default). It also needs the Microsoft.UI.Reactor.Devtools package, referenced for Debug:
+  <PackageReference Include="Microsoft.UI.Reactor.Devtools" Version="0.1.0-preview.18" Condition="'$(Configuration)' == 'Debug'" />
 ```
 
-Some devtools features do less under AOT. DP discovery for `properties` and
-`setProperty` returns empty results, and the tool adds a notice that says
-why. For day-to-day work, use devtools in a Debug (JIT) build. Build an AOT
-devtools binary only to look at a problem that only happens under AOT. See
-[Devtools](/microsoft-ui-reactor/main/tools/devtools) for how to use devtools.
+The WinUI DevTools in the winapp CLI need none of this: they attach to an AOT
+build from outside. Without source mapping they can't show which line created
+each element, so for day-to-day work use a Debug (JIT) build. Build an AOT
+binary with the preview host only to look at a problem that only happens under
+AOT. See [Devtools](/microsoft-ui-reactor/main/tools/devtools).
 
 ## Tracing in AOT builds [#tracing-in-aot-builds]
 
@@ -22488,28 +22482,28 @@ your app passes to Reactor.
   messages can contain paths and user data. Don't add the message back when
   you forward events to your own logs. [Diagnostics](/microsoft-ui-reactor/main/tools/diagnostics) has the
   details.
-- **No listening ports unless you turn on devtools.** The only servers Reactor
-  starts are the devtools servers described below, and only in a build and a
-  launch where you turned them on.
+- **No listening ports unless you turn on the preview host.** The only server
+  Reactor starts is the preview server described below, and only in a build and
+  a launch where you turned it on.
 
 ## Keep devtools out of shipped builds [#keep-devtools-out-of-shipped-builds]
 
-[Devtools](/microsoft-ui-reactor/main/tools/devtools) give a developer, or an AI agent, control of the
-running app. The MCP server that `--devtools run` starts can read the visual
-tree, hook state, screenshots and the app's captured console and debug output.
-It can also click, type, change properties and call event handlers. The
-preview server that editor extensions use serves screenshots of the window and
-can switch the component on screen.
+To inspect and drive a running app, use the WinUI DevTools in the winapp CLI
+(`winapp run . --devtools on`), which need no Reactor package. See
+[Devtools](/microsoft-ui-reactor/main/tools/devtools). The deprecated `Microsoft.UI.Reactor.Devtools` package
+now holds only the component preview host that `--devtools run` starts, which
+the VS Code and Visual Studio previews use. Its preview server serves
+screenshots of the window and can switch the component on screen.
 
-Devtools turn on only when all three of these are true:
+The preview host turns on only when all three of these are true:
 
 1. The app references the `Microsoft.UI.Reactor.Devtools` package.
 2. The `Reactor.DevtoolsSupport` build switch is on. The `Microsoft.UI.Reactor`
    package turns it on in Debug builds and off in every other configuration.
-   With the switch off, devtools can't start, and a trimmed or Native AOT
-   build removes their code.
-3. The app is started with a `--devtools` argument. Without the package or
-   the switch, that argument prints an error and the app exits with code 2.
+   With the switch off, the preview host can't start, and a trimmed or Native
+   AOT build removes its code.
+3. The app is started with `--devtools run`. Without the package or the
+   switch, that argument prints an error and the app exits with code 2.
 
 Keep the package, and the `Reactor.DevtoolsSupport` switch if you set it
 yourself, in a Debug-only `ItemGroup`:
@@ -22523,7 +22517,7 @@ yourself, in a Debug-only `ItemGroup`:
 
 A switch set to `true` outside that condition turns devtools on in every
 configuration, Release included. Never hand a Debug build to users either.
-Anyone who can start it can start it with `--devtools`. Don't ship a build
+Anyone who can start it can start it with `--devtools run`. Don't ship a build
 made with `-p:ReactorDiagnostics=true`. That property turns the devtools
 switch on even in Release, and it also embeds source-map tables in the
 binary, including the project's absolute path on the build machine.
@@ -22533,37 +22527,33 @@ Before you ship, check the publish folder. It should have no
 `<YourApp>.runtimeconfig.json` should not set `"Reactor.DevtoolsSupport"` to
 `true`.
 
-### How the devtools servers are protected [#how-the-devtools-servers-are-protected]
+### How the preview server is protected [#how-the-preview-server-is-protected]
 
-While a devtools session runs, its servers have these defenses:
+The preview server starts only in the editor-extension modes (`--vscode` and
+`--embed`), and it has these defenses:
 
 | Defense | What it does |
 |---|---|
-| Loopback only | The servers listen on `http://127.0.0.1:<port>/`, so other machines can't reach them. |
-| Per-launch token | Each launch creates a random 256-bit token, and every request that reads or changes anything must send it as `Authorization: Bearer <token>`. |
+| Loopback only | The server listens on `http://127.0.0.1:<port>/`, so other machines can't reach it. |
+| Per-launch token | Each launch creates a random 256-bit token, and every request must send it as `Authorization: Bearer <token>`. |
 | Host check | Requests that name a host other than `127.0.0.1` or `localhost` are rejected. This blocks DNS rebinding from a web page. |
-| Origin check | Requests from a web page that isn't on loopback or a VS Code webview are rejected. MCP tool calls must also be JSON `POST` requests, which a plain web form can't send. |
+| Origin check | Requests from a web page that isn't on loopback or a VS Code webview are rejected. Requests that change anything must be `POST`, and most must be JSON, which a plain web form can't send. |
 | Limits | Request size, the number of requests handled at once, and slow connections are all capped. |
 
 [`INTERNALS.md`](https://github.com/microsoft/microsoft-ui-reactor/blob/main/src/Reactor.Devtools/INTERNALS.md#security-model)
-lists the exact checks, their order and their limits.
+lists the exact checks and their order.
 
-The MCP token is written, with the endpoint, to a lock file under
-`%TEMP%\reactor-devtools\`. The preview server prints its token on the app's
-standard output. That is how `mur devtools` and the editor extensions find
-them. With `--mcp-transport stdio` the MCP server opens no port, and only the
-process that started the app can send it tool calls. The editor-extension
-modes (`--vscode` and `--embed`) still start the preview server on loopback,
-with its own token.
+The preview server prints its token on the app's standard output. That is how
+the editor extensions find it.
 
 > **Caveat:** The token keeps out web pages. It doesn't keep out programs running under your
-> own Windows account, or an administrator, because they can read the lock file
-> in your `%TEMP%` folder or the app's output. Other users can't read them as
-> long as `%TEMP%` and the app's output stay private to you, which is the Windows
-> default. While a session runs, treat it as giving full control of the app to
-> anything running as you. Don't run devtools next to code you don't trust, and
-> don't expose the port beyond loopback with a reverse proxy, an SSH remote
-> forward or a container port published on `0.0.0.0`.
+> own Windows account, or an administrator, because they can read the app's
+> output. Other users can't read it as long as that output stays private to you,
+> which is the Windows default. While a preview runs, treat its screenshots and
+> its component switching as open to anything running as you. Don't run a preview
+> next to code you don't trust, and don't expose the port beyond loopback with a
+> reverse proxy, an SSH remote forward or a container port published on
+> `0.0.0.0`.
 
 The same build switch gates inspector diagnostics. In a process started with
 `REACTOR_DIAGNOSTICS=1`, Reactor writes each control's source location,
@@ -22736,7 +22726,7 @@ in the repository, which explains how to report them to Microsoft privately.
 
 ## Next Steps [#next-steps]
 
-- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)**: set up devtools and the `--devtools` launch modes
+- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)**: inspect apps with the winapp DevTools, and the `--devtools run` preview host
 - **[Packaging](/microsoft-ui-reactor/main/guides/packaging)**: publish a Release build of your app
 - **[Native AOT](/microsoft-ui-reactor/main/guides/native-aot)**: keep devtools out of, or deliberately in, an AOT build
 - **[Advanced patterns](/microsoft-ui-reactor/main/guides/advanced#app-wide-render-error-handling)**: app-wide render error handling
@@ -31652,7 +31642,7 @@ Source: https://microsoft.github.io/microsoft-ui-reactor/main/tools
 | Project templates | Create a new Reactor app | Windows App SDK template pack, through `winapp new` or `dotnet new` | [Install Reactor](/microsoft-ui-reactor/main/get-started/install) |
 | `mur` CLI | Create, check, inspect, and localize from the terminal | Skill kit zip from GitHub Releases, or [contributor setup](https://github.com/microsoft/microsoft-ui-reactor/blob/main/CONTRIBUTING.md#setting-up-a-source-checkout) for a source checkout | [mur CLI](/microsoft-ui-reactor/main/tools/mur-cli) |
 | Hot reload | Apply code edits to a running app and keep its state | Built into `Microsoft.UI.Reactor`; run with `dotnet watch` | [Hot reload](/microsoft-ui-reactor/main/tools/hot-reload) |
-| Devtools | In-app dev menu, overlays, and a local MCP server | NuGet package `Microsoft.UI.Reactor.Devtools` | [Devtools](/microsoft-ui-reactor/main/tools/devtools) |
+| WinUI DevTools | Inspect, edit, and drive a running app from the terminal or an agent | The winapp CLI: `winapp run . --devtools on` | [Devtools](/microsoft-ui-reactor/main/tools/devtools) |
 | Visual Studio extension | Live preview inside Visual Studio 2026 | `Reactor.VsExtension.vsix` on the GitHub release | [Extensions](/microsoft-ui-reactor/main/tools/vs-extension) |
 | VS Code extension | Live preview panel in VS Code | Run from source in `src/vscode-reactor` | [Extensions](/microsoft-ui-reactor/main/tools/vs-extension) |
 | Analyzers | Report Reactor mistakes in the editor and the build, with code fixes | Inside the `Microsoft.UI.Reactor` package | [Analyzers](/microsoft-ui-reactor/main/tools/analyzers) |
@@ -31660,7 +31650,7 @@ Source: https://microsoft.github.io/microsoft-ui-reactor/main/tools
 | Agent plugin and skill kit | Teach AI coding agents the Reactor DSL and tools | `plugins/reactor` in the repo, or the skill kit zip | [Build with AI](/microsoft-ui-reactor/main/tools/build-with-ai) |
 | Diagnostics | Release-safe events, traces, and logs | Built into `Microsoft.UI.Reactor` | [Diagnostics](/microsoft-ui-reactor/main/tools/diagnostics) |
 
-![The Reactor inner dev loop. 1 Create, with project templates and mur --create. 2 Edit live, with dotnet watch, hot reload, and live preview. 3 Inspect, with devtools. 4 Catch mistakes early, with analyzers and mur check. 5 Debug and measure, with diagnostics. An arrow labeled next change goes back to Edit live. In the center, Work with AI agents has dashed arrows to each stage.](/microsoft-ui-reactor/main/images/dev-tooling/inner-loop.svg)
+![The Reactor inner dev loop. 1 Create, with project templates and mur --create. 2 Edit live, with dotnet watch, hot reload, and live preview. 3 Inspect, with the WinUI DevTools in the winapp CLI. 4 Catch mistakes early, with analyzers and mur check. 5 Debug and measure, with diagnostics. An arrow labeled next change goes back to Edit live. In the center, Work with AI agents has dashed arrows to each stage.](/microsoft-ui-reactor/main/images/dev-tooling/inner-loop.svg)
 
 ## Create a project [#create-a-project]
 
@@ -31707,48 +31697,62 @@ show the live app next to your code.
 
 ## Inspect the running app [#inspect-the-running-app]
 
-Devtools let you look inside a running Debug build. Add the
-`Microsoft.UI.Reactor.Devtools` package, then launch the app with
-`--devtools app` for the in-app dev menu, or `--devtools run` to also start a
-local MCP server. With the MCP server running, `mur devtools` can take
-screenshots, read the visual tree and hook state, and click or type into the
-app from a terminal.
+The WinUI DevTools in the [winapp CLI](https://github.com/microsoft/winappCli)
+let you look inside a running Debug build. They attach from outside the app, so
+you don't add anything to your project:
 
-Your own debug-only UI can check the same gate. `UseDevtools()` returns `true`
-only when devtools are on for this session:
+```
+winapp run . --devtools on
+```
+
+`winapp devtools inspect` shows the component tree with the line of C# that
+created each element. Other `winapp devtools` commands read and change
+properties, resources, and hook state, and `winapp ui` clicks, types, and takes
+screenshots.
+
+For your own debug switches, such as a debug overlay or a "clear cache" command,
+build an ordinary menu that only Debug builds compile:
 
 ```csharp
-static class DevGate
+static class DevMenu
 {
-    // UseDevtools() is a RenderContext extension, so it is reached from a
-    // function component's ctx (or any helper you hand the ctx to) — there is
-    // no Component-level forwarder. It returns true only when BOTH the
-    // Reactor.DevtoolsSupport build switch and `--devtools app` (or `run`) are set.
-    //
-    // UseDevtools() uses no hook slot, but it is still a Use* call:
-    // REACTOR_HOOKS_005 only permits Use* calls from Render() or a Use*-named
-    // method, so a helper called `Shell` here would warn.
-    public static Element UseShell(RenderContext ctx)
+    // Named Use* because it consumes a hook slot: REACTOR_HOOKS_005 only
+    // permits hook calls from Render() or a Use*-named method.
+    public static Element UseTitleBar(RenderContext ctx)
     {
-        var dev = ctx.UseDevtools();
+        // Subscribe during render — not inside a menu item callback, which
+        // runs when the item is clicked rather than during a render pass.
+        var debugUI = ctx.UseObservable(AppFlags.DebugUI).Value;
 
-        return VStack(8,
-            MainContent(),
-            dev ? DebugOverlay() : Empty()
+        return HStack(8,
+            TextBlock("My App"),
+#if DEBUG
+            // An ordinary menu, compiled into Debug builds only.
+            DropDownButton("Dev", MenuItems(new MenuFlyoutItemBase[]
+            {
+                ToggleMenuItem("Debug UI", debugUI,
+                    v => AppFlags.DebugUI.Value = v),
+                MenuSeparator(),
+                MenuItem("Clear cache", () => CacheService.Clear()),
+                MenuItem("Slow mode off", () => AppFlags.SlowMode.Value = false),
+            })),
+#endif
+            // Only *constructed* when the flag is on: in retail the ternary
+            // costs one bool read — no element tree, no children reconciled.
+            debugUI ? TextBlock("debug overlay").Opacity(0.6) : null
         );
     }
+}
 
-    private static Element MainContent() => TextBlock("App content");
-
-    // Only *constructed* when dev is true. In retail the ternary costs one
-    // bool read plus one branch — no element tree, no children reconciled.
-    private static Element DebugOverlay() =>
-        TextBlock("debug overlay").Opacity(0.6);
+// Stand-in for whatever your app actually caches.
+static class CacheService
+{
+    public static void Clear() { }
 }
 ```
 
-Read [Devtools](/microsoft-ui-reactor/main/tools/devtools) for setup, the dev menu, overlays, the MCP
-server, and how devtools stay out of Release and AOT builds.
+Read [Devtools](/microsoft-ui-reactor/main/tools/devtools) for the commands, the overlays, and the deprecated
+`Microsoft.UI.Reactor.Devtools` package that the live previews still use.
 
 ## Catch mistakes early [#catch-mistakes-early]
 
@@ -31784,8 +31788,9 @@ class HookOrderGood : Component
 
 AI coding agents can do every stage of this loop. The Reactor agent plugin and
 the skill kit teach an agent the DSL, the hooks rules, and the tools on this
-page. `mur check` gives the agent build feedback with fix hints, and
-`mur devtools` lets it see and drive the running app. The docs site also
+page. `mur check` gives the agent build feedback with fix hints, and the
+winapp CLI with `--json` and the `winui-devtools` skill lets it see and drive
+the running app. The docs site also
 publishes `llms.txt` and a Markdown copy of each page.
 
 Read [Build with AI](/microsoft-ui-reactor/main/tools/build-with-ai) for install steps for each agent.
@@ -31794,9 +31799,8 @@ Read [Build with AI](/microsoft-ui-reactor/main/tools/build-with-ai) for install
 
 In Release builds, Reactor reports swallowed exceptions and failed HRESULTs
 through the `Microsoft-UI-Reactor` EventSource. Capture them with environment
-variables, `dotnet-trace`, the Visual Studio profiler, or in process. During a
-devtools session, the `logs` tool returns the same events next to stdout and
-debug output.
+variables, `dotnet-trace`, the Visual Studio profiler, or in process.
+`winapp devtools logs` shows the warnings and errors among them.
 
 - [Diagnostics](/microsoft-ui-reactor/main/tools/diagnostics): capture and read Reactor's events and traces.
 - [Performance](/microsoft-ui-reactor/main/guides/performance): find and fix slow renders.
@@ -31807,8 +31811,8 @@ debug output.
 These pages explain the machinery behind the tools. You do not need them to
 use the tools.
 
-- [Devtools internals](/microsoft-ui-reactor/main/how-it-works/devtools-internals): the MCP server, tree walker, and
-  selectors.
+- [Devtools internals](/microsoft-ui-reactor/main/how-it-works/devtools-internals): the in-app preview host behind
+  the Visual Studio and VS Code previews.
 - [Analyzer architecture](/microsoft-ui-reactor/main/how-it-works/analyzer-architecture): how the analyzers and
   code fixes are built.
 - [Source mapping](/microsoft-ui-reactor/main/how-it-works/source-mapping): how a control maps back to the line of
@@ -31830,7 +31834,7 @@ use the tools.
 ## Next Steps [#next-steps]
 
 - **[Hot reload and live preview](/microsoft-ui-reactor/main/tools/hot-reload)**: edit a running app
-- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)**: the dev menu, overlays, and MCP server
+- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)**: inspect and drive a running app with winapp
 - **[mur CLI](/microsoft-ui-reactor/main/tools/mur-cli)**: every command and its options
 - **[Analyzers](/microsoft-ui-reactor/main/tools/analyzers)**: every `REACTOR_*` rule
 - **[Build with AI](/microsoft-ui-reactor/main/tools/build-with-ai)**: use Reactor with AI coding agents
@@ -31883,9 +31887,8 @@ call:
 // Program entry point — this is the entire App.cs file:
 // ReactorApp.Run<DevToolingApp>("Dev Tooling Demo");
 //
-// Hot reload works when the app is launched under dotnet watch. Devtools
-// screenshot capture is enabled by the app project's Reactor.DevtoolsSupport
-// switch and activated by launching with --devtools.
+// Hot reload works when the app is launched under dotnet watch. Inspect the
+// running app with the WinUI DevTools: winapp run . --devtools on
 ```
 
 Here is a small app to try it with:
@@ -32042,6 +32045,11 @@ run the app under `dotnet watch`, so hot reload works there too.
 See [Visual Studio and VS Code extensions](/microsoft-ui-reactor/main/tools/vs-extension) to install and use
 them. The `mur` CLI has no preview command.
 
+To keep the WinUI DevTools attached while you edit, run
+`winapp run . --devtools on --watch` instead of `dotnet watch`. When an edit
+needs a restart, winapp rebuilds the app and attaches DevTools again. See
+[Devtools](/microsoft-ui-reactor/main/tools/devtools#start-a-session).
+
 ## Tips [#tips]
 
 - Keep `dotnet watch` running between edits. You don't need to restart it.
@@ -32067,81 +32075,152 @@ them. The `mur` CLI has no preview command.
 # Devtools
 Source: https://microsoft.github.io/microsoft-ui-reactor/main/tools/devtools
 
-There are two parts. The in-app dev menu adds a
-button to your window with debug overlays and your own debug commands. The MCP
-server lets `mur devtools` and AI agents read the visual tree and hook state,
-take screenshots, and click or type into the app.
+The winapp CLI is at
+[github.com/microsoft/winappCli](https://github.com/microsoft/winappCli).
+Reactor support needs winapp 0.9.0 or later. Earlier versions don't show
+Reactor components, hook state, or source lines. Check with `winapp --version`.
 
-## Launch modes [#launch-modes]
+Reactor used to ship its own devtools: an in-app dev menu, an MCP server, and
+`mur devtools`. Those have been removed. The `Microsoft.UI.Reactor.Devtools`
+package is deprecated. It stays only for the live previews in Visual Studio and
+VS Code. See [Move from `mur devtools`](#move-from-mur-devtools).
 
-Devtools stay off until you start the app with a `--devtools` argument. With
-`dotnet run`, put it after `--`:
+## Start a session [#start-a-session]
+
+Run a Debug build of the app with DevTools attached:
 
 ```
-dotnet run -- --devtools app
+winapp run . --devtools on
 ```
 
-| Argument | What it does |
+`--devtools` takes `on` (a toolbar in the app), `headless` (nothing drawn in the
+app), or `off`. For WinUI projects outside CI, DevTools are on by default, so a
+plain `winapp run .` attaches them too. With `--devtools on`, winapp fails
+instead of starting the app without them.
+
+To get your terminal back, add `--detach`. It prints the app's process ID. To
+apply code edits with hot reload, add `--watch` instead. When an edit needs a
+restart, winapp rebuilds the app and attaches DevTools again. You can't use
+`--watch` and `--detach` together.
+
+Keep a Debug build. Reactor records the line that created each element only
+when [source mapping](/microsoft-ui-reactor/main/how-it-works/source-mapping) is on, and it is on by default in Debug.
+
+## Inspect and change the app [#inspect-and-change-the-app]
+
+Then, from a second terminal:
+
+```
+winapp devtools inspect
+winapp devtools get-property "<Counter>/Button"
+winapp devtools get-state "<Counter>"
+winapp devtools invoke-handler "<Counter>/Button" OnClick
+winapp ui click "<Counter>/Button"
+winapp ui screenshot
+```
+
+`inspect` shows the tree your C# created in every window: component rows such
+as `<Counter>`, element kinds, keys, and the `App.cs:67` line of each element.
+These selectors work in both `winapp devtools` and `winapp ui`:
+
+| Selector | Matches |
 |---|---|
-| none | A normal run. `UseDevtools()` returns `false`, and the dev menu renders nothing. |
-| `--devtools app` | Turns on the dev menu, the overlays, and `UseDevtools()`. No MCP server. |
-| `--devtools run [Component]` | Everything in `app`, plus the MCP server and log capture. Pass a component name to open that component instead of the app's root. `--devtools` with no verb means `run`. |
-| `--devtools list [file]` | Prints the names of the app's components and exits. With a file name, it also writes the list to that file. |
-| `--devtools screenshot [Component] --out shot.png` | Opens one component, saves a PNG of the window, and exits. `--out` is required. |
+| `<Counter>/Button` | A `Button` inside the `Counter` component |
+| `key=t1` | The element with that key |
+| `App.cs:67` | The element created on that line |
 
-## Set up devtools [#set-up-devtools]
+Give important controls an `.AutomationId(...)` too. It is the most stable
+selector, and it also helps [UI tests](/microsoft-ui-reactor/main/guides/testing).
 
-Devtools need two things at build time: the package and a build switch.
+`winapp devtools logs` shows the Reactor warnings and errors the app has raised:
+render and swallowed errors, framework warnings, keyed lists with null or
+duplicate keys, hot reload, and window events. Add `--follow` to keep reading.
+For `Debug.WriteLine` and `Trace` output, start the app with
+`winapp run . --devtools on --debug-output`. See [Diagnostics](/microsoft-ui-reactor/main/tools/diagnostics).
 
-1. Add the package. Reference it in Debug builds only, so a Release build
-   doesn't include it:
+AI agents use the same commands with `--json`. The `winui-devtools` skill teaches
+them how. See [Build with AI](/microsoft-ui-reactor/main/tools/build-with-ai).
 
-   ```xml
-   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
-     <PackageReference Include="Microsoft.UI.Reactor.Devtools" Version="0.1.0-preview.18" />
-   </ItemGroup>
-   ```
+## Move from `mur devtools` [#move-from-mur-devtools]
 
-2. Check the build switch. `Reactor.DevtoolsSupport` decides if the devtools
-   code is kept in the build. In a Debug build, the `Microsoft.UI.Reactor`
-   package turns it on for you. In every other configuration it is off, and
-   the trimmer removes the devtools code. To set it yourself, add it to the
-   project:
+Every `mur devtools` command now prints its winapp equivalent and exits `1`. It
+doesn't run anything. `mur devtools --help` prints the whole list:
 
-   ```xml
-   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
-     <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport" Value="true" Trim="true" />
-   </ItemGroup>
-   ```
+| `mur devtools` (removed) | use instead |
+|---|---|
+| `mur devtools [project]` | `winapp run . --devtools on` (add `--watch` for hot reload with automatic re-attach) |
+| `session list` / `session clean` | `winapp devtools list` / not needed |
+| `version` | `winapp devtools call DevTools.negotiate` (reports the Reactor version) |
+| `tree`, `ancestors` | `winapp devtools inspect [<selector> --ancestors]` |
+| `properties`, `set-property`, `styles` | `winapp devtools get-property`, `set-property` |
+| `resources`, `set-resource` | `winapp devtools get-resource`, `set-resource` |
+| `state` | `winapp devtools get-state`, `set-state`, `rerender` (any component) |
+| `fire` | `winapp devtools invoke-handler <selector> <event>` (for example `OnClick`) |
+| `click`, `type`, `focus`, `invoke`, `scroll`, `wait` | `winapp ui click`, `set-value`, `focus`, `invoke`, `scroll`, `wait-for` |
+| `toggle`, `select`, `expand`, `collapse` | `winapp ui invoke <selector> --action toggle` (`select`, `expand`, `collapse`) |
+| `screenshot`, `windows`, `windows.list`, `windows.activate` | `winapp ui screenshot`, `winapp ui list-windows`, `winapp ui focus -w <hwnd>` |
+| In-app ⚡ dev menu | The DevTools overlay toolbar |
+| `--print-config`, `call <tool>` (MCP) | Not carried over: the matching winapp command with `--json` |
+| `windows.close`, `shutdown`, `call docking.*` | No tool equivalent: app behavior — drive the app's UI with `winapp ui` |
+| `logs` | `winapp devtools logs [--follow]` |
+| `reload` | `winapp run . --devtools on --watch` |
+| References overlay (`call references`) | `winapp devtools get-property <selector>` (References section) |
+| `--component`, `components`, `switch`, `windows.open` | `winapp run . --devtools on -- --devtools run <Name>` — the preview host lives in the app, so for now the app must reference `Microsoft.UI.Reactor.Devtools` |
 
-Then start the app with a `--devtools` argument. The build gives the app the
-ability to run devtools. The argument turns them on for one session.
+### MCP server [#mcp-server]
 
-![How devtools turn on. The build switch Reactor.DevtoolsSupport, on by default in Debug builds, and the Microsoft.UI.Reactor.Devtools package reference are both needed. Then the launch flag decides: --devtools app gives the in-app dev menu and overlays; --devtools run also starts the MCP server on 127.0.0.1, which mur devtools and agents can attach to; no flag gives a normal run. In a Release or Native AOT build of the same project, the switch defaults to false, so the trimmer removes the devtools code.](/microsoft-ui-reactor/main/images/devtools/opt-in.svg)
+The in-app MCP server has been removed, and so has `--print-config`. The app
+ignores the `--mcp-port`, `--mcp-transport`, `--devtools-log-level`,
+`--devtools-logs*`, and `--devtools-project` flags and prints a notice. Use the
+winapp CLI with `--json` instead.
 
-If the switch or the package is missing and you pass a `--devtools` argument,
-the app does not open a window. It prints a message that shows the
-`RuntimeHostConfigurationOption` line above, then exits with code 2.
+### In-app dev menu [#in-app-dev-menu]
 
-If the versions of `Microsoft.UI.Reactor` and `Microsoft.UI.Reactor.Devtools`
-don't match, the app prints both versions and stops. This usually means NuGet
-restored an old local package. Run `mur pack-local`, delete the app's `bin`
-and `obj` folders, and build again.
+`DevtoolsMenu(...)` and `UseDevtools()` have been removed, so code that calls
+them no longer compiles. The DevTools toolbar in the app takes over from the
+built-in menu. For your own debug commands, build an ordinary menu and compile it
+into Debug builds only:
 
-You can also turn the switch on or off for one build from the command line.
-`-p:ReactorDiagnostics=true` turns it on, even in Release. It also turns on
-[source mapping](/microsoft-ui-reactor/main/how-it-works/source-mapping). `-p:ReactorDiagnostics=false` turns it
-off, even in Debug. Don't ship a build made with `ReactorDiagnostics=true`.
+```csharp
+static class DevMenu
+{
+    // Named Use* because it consumes a hook slot: REACTOR_HOOKS_005 only
+    // permits hook calls from Render() or a Use*-named method.
+    public static Element UseTitleBar(RenderContext ctx)
+    {
+        // Subscribe during render — not inside a menu item callback, which
+        // runs when the item is clicked rather than during a render pass.
+        var debugUI = ctx.UseObservable(AppFlags.DebugUI).Value;
 
-## In-app dev menu [#in-app-dev-menu]
+        return HStack(8,
+            TextBlock("My App"),
+#if DEBUG
+            // An ordinary menu, compiled into Debug builds only.
+            DropDownButton("Dev", MenuItems(new MenuFlyoutItemBase[]
+            {
+                ToggleMenuItem("Debug UI", debugUI,
+                    v => AppFlags.DebugUI.Value = v),
+                MenuSeparator(),
+                MenuItem("Clear cache", () => CacheService.Clear()),
+                MenuItem("Slow mode off", () => AppFlags.SlowMode.Value = false),
+            })),
+#endif
+            // Only *constructed* when the flag is on: in retail the ternary
+            // costs one bool read — no element tree, no children reconciled.
+            debugUI ? TextBlock("debug overlay").Opacity(0.6) : null
+        );
+    }
+}
 
-The dev menu is a small amber button with a flyout. Put it in your title bar
-or toolbar with `DevtoolsMenu(...)`. When devtools are off, `DevtoolsMenu`
-returns an empty element and never calls your item list.
+// Stand-in for whatever your app actually caches.
+static class CacheService
+{
+    public static void Clear() { }
+}
+```
 
-First, declare your debug flags. `Observable<T>` is a small value cell that
-components can watch. Make the flags `static readonly`, so every component
-shares one instance:
+The flags are `Observable<T>` cells. Make them `static readonly`, so every
+component shares one instance:
 
 ```csharp
 // Observable<T> is the lightweight INPC cell that backs dev-only flags.
@@ -32154,250 +32233,116 @@ public static class AppFlags
 }
 ```
 
-Then build the menu. Read the flags with `ctx.UseObservable(...)` in the render
-body, and pass your items to `DevtoolsMenu`:
+Read a flag with `ctx.UseObservable(...)` in the render body, not in a menu item
+callback, which runs on a click instead of during a render. Changing a flag
+re-renders every component that reads it. See [Advanced patterns](/microsoft-ui-reactor/main/guides/advanced)
+for more about observables.
+
+The two built-in menu items are still available from code. Add them to your own
+menu:
 
 ```csharp
-static class DevMenu
+static class DebugOverlays
 {
-    public static Element UseTitleBar(RenderContext ctx)
+    // The two items the removed dev menu built in, as ordinary menu items.
+    // Add them to your own Debug-only menu.
+    public static MenuFlyoutItemBase[] Items() => new MenuFlyoutItemBase[]
     {
-        // Subscribe in the render body, not inside the menu builder. The builder
-        // runs only when devtools are on, so a hook call in there would be a
-        // conditional hook and break hook ordering.
-        //
-        // Named Use* because UseObservable is a hook, and REACTOR_HOOKS_005
-        // only permits hook calls from Render() or a Use*-named helper.
-        var debugUI = ctx.UseObservable(AppFlags.DebugUI).Value;
-
-        return HStack(8,
-            TextBlock("My App"),
-            // DevtoolsMenu renders nothing unless UseDevtools() is true,
-            // so the same cost model carries over.
-            DevtoolsMenu(() => new MenuFlyoutItemBase[]
+        // After each render, mounted controls flash red and changed ones yellow.
+        ToggleMenuItem("Highlight reconcile changes",
+            ReactorFeatureFlags.HighlightReconcileChanges,
+            v => ReactorFeatureFlags.HighlightReconcileChanges = v),
+        // The latest duplicate or null keys in keyed lists, newest first.
+        MenuItem("Log keyed-list warnings", () =>
+        {
+            foreach (var w in ReactorDiagnostics.RecentKeyedListWarnings)
             {
-                ToggleMenuItem("Debug UI", debugUI,
-                    v => AppFlags.DebugUI.Value = v),
-                MenuSeparator(),
-                MenuItem("Clear cache", () => CacheService.Clear()),
-                MenuItem("Slow mode off", () => AppFlags.SlowMode.Value = false),
-            })
-        );
-    }
-}
-
-// Stand-in for whatever your app actually caches.
-static class CacheService
-{
-    public static void Clear() { }
+                System.Diagnostics.Debug.WriteLine(
+                    $"{w.Kind} in {w.ControlContext}: {string.Join(", ", w.SampleKeys)} ({w.Count}x)");
+            }
+        }),
+    };
 }
 ```
 
-The item list is a function. It runs only when devtools are on, so never call
-a hook inside it. A hook there would run in some renders and not in others,
-which breaks the hook order. Changing a flag re-renders every component that
-reads it with `UseObservable`. See [Advanced patterns](/microsoft-ui-reactor/main/guides/advanced) for more
-about observables.
-
-After your items, the menu adds two built-in items:
-
-| Item | What it does |
+| Item | Use instead |
 |---|---|
-| Highlight reconcile changes | Toggles an overlay. After each render, controls that were mounted flash red and controls that changed flash yellow, for about 600 ms. |
-| Keyed-list diagnostics | Opens a dialog that lists recent duplicate or null keys in `ListView<T>`, `GridView<T>`, `LazyVStack<T>`, and `LazyHStack<T>`. The item shows the count, or "(none)". |
+| Highlight reconcile changes | Set `ReactorFeatureFlags.HighlightReconcileChanges = true`. After each render, controls that were mounted flash red and controls that changed flash yellow. When it is off, the reconciler collects nothing. |
+| Keyed-list diagnostics | Read `ReactorDiagnostics.RecentKeyedListWarnings`, or run `winapp devtools logs`. |
 
-The highlight overlay helps you find renders you did not expect. It does not
-take input, and when it is off the reconciler collects nothing. The
-[Rules of Reactor](/microsoft-ui-reactor/main/get-started/rules-of-reactor) page covers the most common causes of
-extra renders.
+The highlight helps you find renders you did not expect. The
+[Rules of Reactor](/microsoft-ui-reactor/main/get-started/rules-of-reactor) page covers the most common causes.
 
-### Gate your own debug UI [#gate-your-own-debug-ui]
+## The deprecated preview package [#the-deprecated-preview-package]
 
-`UseDevtools()` returns `true` only when devtools are on for this session. Use
-it to show your own debug UI:
+`Microsoft.UI.Reactor.Devtools` still runs the in-app preview host. The
+[Visual Studio and VS Code previews](/microsoft-ui-reactor/main/tools/vs-extension) start the app with it, and
+`--devtools run <Component>` uses it to open one component. It stays until winapp has
+its own previewer.
 
-```csharp
-static class DevGate
-{
-    // UseDevtools() is a RenderContext extension, so it is reached from a
-    // function component's ctx (or any helper you hand the ctx to) — there is
-    // no Component-level forwarder. It returns true only when BOTH the
-    // Reactor.DevtoolsSupport build switch and `--devtools app` (or `run`) are set.
-    //
-    // UseDevtools() uses no hook slot, but it is still a Use* call:
-    // REACTOR_HOOKS_005 only permits Use* calls from Render() or a Use*-named
-    // method, so a helper called `Shell` here would warn.
-    public static Element UseShell(RenderContext ctx)
-    {
-        var dev = ctx.UseDevtools();
+`dotnet new reactor` references it in Debug builds only. If you add it yourself,
+keep the same condition:
 
-        return VStack(8,
-            MainContent(),
-            dev ? DebugOverlay() : Empty()
-        );
-    }
-
-    private static Element MainContent() => TextBlock("App content");
-
-    // Only *constructed* when dev is true. In retail the ternary costs one
-    // bool read plus one branch — no element tree, no children reconciled.
-    private static Element DebugOverlay() =>
-        TextBlock("debug overlay").Opacity(0.6);
-}
+```xml
+<ItemGroup Condition="'$(Configuration)' == 'Debug'">
+  <PackageReference Include="Microsoft.UI.Reactor.Devtools" Version="0.1.0-preview.18" />
+</ItemGroup>
 ```
 
-The value is fixed when the app starts. `UseDevtools()` does not use a hook
-slot and never causes a render. It is still named like a hook, so call it from
-`Render()` or from a helper whose name starts with `Use`. Otherwise the
-`REACTOR_HOOKS_005` analyzer warns. Build the debug elements inside the
-`true` branch, so a normal run doesn't create them.
+A reference outside Debug gets build warning `REACTOR_DEVTOOLS_001`. Suppress it
+with `<NoWarn>$(NoWarn);REACTOR_DEVTOOLS_001</NoWarn>`.
 
-## MCP server [#mcp-server]
+The preview host also needs the `Reactor.DevtoolsSupport` build switch. The
+`Microsoft.UI.Reactor` package turns it on in Debug builds, and the trimmer
+removes the preview host code in other builds. The WinUI DevTools use the same
+switch to read C# call sites, so the switch is not deprecated.
+`-p:ReactorDiagnostics=true` turns it on for one build, even in Release, and
+`-p:ReactorDiagnostics=false` turns it off. Don't ship a build made with
+`ReactorDiagnostics=true`.
 
-`--devtools run` starts a [Model Context Protocol](https://modelcontextprotocol.io/)
-server inside the app. The server describes the running app, not your source
-code: its windows, visual tree, hook state, screenshots, and logs. It can also
-click, type, and scroll through UI Automation.
+![How the preview host turns on. The build switch Reactor.DevtoolsSupport, on by default in Debug builds, and the deprecated Microsoft.UI.Reactor.Devtools package reference are both needed. Then the launch flag decides: --devtools run with a component name starts the preview host that the VS Code and Visual Studio previews use; --devtools list prints the names of the app's components and exits; no flag gives a normal run, and winapp run . --devtools on still attaches. In a Release or Native AOT build of the same project, the switch defaults to false, so the trimmer removes the preview host code.](/microsoft-ui-reactor/main/images/devtools/opt-in.svg)
 
-The easy way to start it is `mur devtools`. Run it from the project folder:
-
-```
-mur devtools
-```
-
-`mur devtools` finds the `.csproj` in the current folder, builds the app, and
-starts it with `--devtools run`. It watches the app and starts it again after
-a `reload`. Options:
-
-| Option | What it does |
+| Argument | What it does |
 |---|---|
-| `[project.csproj]` | The project to run. The default is the `.csproj` in the current folder. |
-| `--component <Name>` | Open this component instead of the app's root. |
-| `--mcp-port <N>` | Use a fixed port. Without it, `mur devtools` picks a free port. |
-| `--print-config` | Print MCP client config for Claude Code, VS Code, and GitHub Copilot. |
+| none | A normal run. |
+| `--devtools run [Component]` | Starts the preview host. With a component name, it opens that component instead of the app's root. `--devtools` with no verb means `run`. |
+| `--devtools list [file]` | Prints the names of the app's components and exits. With a file name, it also writes the list to that file. |
+| `--devtools app` | Used to open the dev menu. The app now prints a notice and starts normally. |
+| `--devtools screenshot`, `tree`, `on`, `off`, or `headless` | Prints the winapp command to use and exits with code 2. |
 
-Then, from a second terminal, talk to the app:
-
-```
-mur devtools session list --pretty
-mur devtools tree --view summary
-mur devtools screenshot --out shot.png
-mur devtools click "#increment"
-mur devtools state
-mur devtools logs --tail 50
-mur devtools shutdown
-```
-
-Each command finds the running session by itself. Run `mur devtools shutdown`
-when you are done. It closes the app and frees the build output, so the next
-build can write to it.
-
-### Commands [#commands]
-
-| Group | Commands |
-|---|---|
-| Look | `tree`, `screenshot`, `state`, `properties`, `styles`, `ancestors`, `resources`, `components`, `windows`, `version` |
-| Act | `click`, `type`, `focus`, `invoke`, `toggle`, `select`, `scroll`, `expand`, `collapse`, `wait` |
-| Change | `set-property`, `set-resource`, `fire` |
-| Session | `switch`, `reload`, `windows.open`, `windows.activate`, `windows.close`, `shutdown`, `session list`, `session clean` |
-| Logs and raw tools | `logs`, `call <tool> --args <json>` |
-
-Add `--pretty` to any command for indented JSON. The exit code tells you what
-happened:
-
-| Code | Meaning |
-|---|---|
-| 0 | Success |
-| 1 | Bad arguments |
-| 2 | The app could not be reached |
-| 3 | Another session is already running for this project |
-| 4 | No session is running |
-| 5 | The tool returned an error |
-
-### Selectors [#selectors]
-
-Commands that act on a control take a selector:
-
-| Selector | Example | Matches |
-|---|---|---|
-| Node id | `r:main/CounterDemo.SubmitButton` | The id that `tree` returns |
-| Automation id | `#increment` | `.AutomationId("increment")` |
-| Name | `[name='Increment']` | The UI Automation name |
-| Type path | `Button`, `Button[2]`, `StackPanel > Button` | Controls by type and position |
-
-Give important controls an `.AutomationId(...)`. It is the most stable
-selector, and it also helps [UI tests](/microsoft-ui-reactor/main/guides/testing). Node ids change after
-`switch` and `reload`, so get them again with `tree`.
-
-### Connect an MCP client [#connect-an-mcp-client]
-
-> **Caveat:** The server listens on `127.0.0.1` only. Each launch creates a random bearer
-> token and writes it, with the endpoint, to a lock file under
-> `%TEMP%\reactor-devtools\`. The `mur devtools` commands read that file and
-> send the token for you. The config from `mur devtools --print-config` does
-> not include the token yet, so a client that uses it as-is gets
-> `401 Unauthorized`. Programs running under your Windows account can read the
-> lock file too, so treat a running session as open to them. See
-> [Security](/microsoft-ui-reactor/main/guides/security#how-the-devtools-servers-are-protected).
-
-For an MCP client that starts its own servers, launch the app with
-`--devtools run --mcp-transport stdio`. The server then reads requests from
-stdin and writes replies to stdout, with no port and no token.
-
-For agents, the Reactor agent plugin includes a devtools skill that teaches
-these commands. See [Build with AI](/microsoft-ui-reactor/main/tools/build-with-ai).
-
-### Logs [#logs]
-
-In `run` mode, the app keeps the latest console output, debug output, and
-trace output in memory, 4 MB by default. `mur devtools logs` reads it.
-Filter with `--tail <N>`, `--filter <text>`, or
-`--source stdout|stderr|debug|trace`, and add `--follow` to keep reading. To
-change the buffer, start the app with `--devtools-logs-capacity <MB>`, or turn
-capture off with `--devtools-logs off`. Reactor's own diagnostic events are in
-the same stream; see [Diagnostics](/microsoft-ui-reactor/main/tools/diagnostics).
+If the switch or the package is missing and you pass `--devtools run`, the app
+doesn't open a window. It prints how to turn the preview host on and exits with
+code 2. If the versions of `Microsoft.UI.Reactor` and
+`Microsoft.UI.Reactor.Devtools` don't match, the app prints both versions and
+exits with code 2. This usually means NuGet restored an old local package.
+Delete the app's `bin` and `obj` folders and build again.
 
 ## Release builds and Native AOT [#release-builds-and-native-aot]
 
-A Release build has no devtools by default. The switch is off and the trimmer
-removes the devtools code. If you also reference the package only in Debug, as
-shown above, it isn't in the Release build at all.
+A Release build has no preview host. The switch is off, the trimmer removes the
+code, and a Debug-only package reference isn't in the build at all. The WinUI
+DevTools still attach to a Release build, but without source mapping they can't
+show which line created each element.
 
-You can keep devtools in a Native AOT build for testing. The sample
+You can keep the preview host in a Native AOT build for testing. The sample
 [`hello-world-aot-devtools-on`](https://github.com/microsoft/microsoft-ui-reactor/tree/main/samples/apps/hello-world-aot-devtools-on)
-shows how:
-
-- Its project file sets the switch to `true` in every configuration and
-  references the devtools project.
-- Its `Program.cs` calls `ReactorDevtools.EnsureRegistered()` before
-  `ReactorApp.Run`. Reactor normally loads the devtools assembly by name, and
-  the AOT compiler can't see that. The direct call makes the compiler keep the
-  assembly.
-
-Under Native AOT, `properties` and `set-property` can't find dependency
-properties, because their metadata is trimmed. Use a JIT build to inspect
-properties. [Native AOT](/microsoft-ui-reactor/main/guides/native-aot#devtools-in-aot-builds) has the full
-steps.
+shows how. [Native AOT](/microsoft-ui-reactor/main/guides/native-aot#devtools-in-aot-builds) has the steps.
 
 ## Tips [#tips]
 
-- Give the controls you want to drive an `.AutomationId(...)`. Then
-  `mur devtools click "#id"` keeps working when the layout changes.
-- Use `mur devtools screenshot --out shot.png` to check a layout without
-  looking at the screen. It works well in scripts and for agents.
-- Only one session can run for each project. If `mur devtools` exits with
-  code 3, run `mur devtools shutdown` first.
-- Popups are not in the `tree` output. ComboBox drop-downs, flyouts, and
-  context menus live outside the window's main visual tree.
-- Keep the devtools package reference in a Debug-only `ItemGroup`.
+- Give the controls you want to drive an `.AutomationId(...)`. Then your
+  `winapp ui` commands keep working when the layout changes.
+- Use `winapp ui screenshot` to check a layout without looking at the screen. It
+  works well in scripts and for agents.
+- Keep the deprecated package reference in a Debug-only `ItemGroup`.
 
 ## Next Steps [#next-steps]
 
 - **[Developer tools](/microsoft-ui-reactor/main/tools)**: the whole inner loop
-- **[mur CLI](/microsoft-ui-reactor/main/tools/mur-cli)**: every `mur` command
+- **[Hot reload and live preview](/microsoft-ui-reactor/main/tools/hot-reload)**: edit a running app
 - **[Build with AI](/microsoft-ui-reactor/main/tools/build-with-ai)**: let an agent drive the app
 - **[Diagnostics](/microsoft-ui-reactor/main/tools/diagnostics)**: Reactor's events, traces, and logs
-- **[DevTools Internals](/microsoft-ui-reactor/main/how-it-works/devtools-internals)**: how the MCP server, selectors, and overlays work
+- **[DevTools Internals](/microsoft-ui-reactor/main/how-it-works/devtools-internals)**: how the preview host works
 - **[Source mapping](/microsoft-ui-reactor/main/how-it-works/source-mapping)**: map a control back to its line of code
 - **[Security](/microsoft-ui-reactor/main/guides/security)**: keep devtools out of the builds you ship
 
@@ -32407,9 +32352,13 @@ steps.
 Source: https://microsoft.github.io/microsoft-ui-reactor/main/tools/vs-extension
 
 Each one starts the app with
-`dotnet watch` and devtools turned on, so edits reach the preview as described
+`dotnet watch` and the preview host turned on, so edits reach the preview as described
 in [Hot reload and live preview](/microsoft-ui-reactor/main/tools/hot-reload). The Visual Studio extension
 embeds the real app window. The VS Code extension shows screenshots of it.
+
+The preview host is in the deprecated `Microsoft.UI.Reactor.Devtools` package,
+which `dotnet new reactor` references in Debug builds. It stays until winapp has
+its own previewer, so keep the reference if you use either extension.
 
 Both extensions are experimental. The Visual Studio extension is the least
 stable part of Reactor. Expect install problems, races while a solution loads,
@@ -32558,7 +32507,8 @@ set `<WindowsPackageType>None</WindowsPackageType>`.
   shows an error.
 - There are no settings yet. A **Tools > Options** page is planned.
 - The control reference graph is not shown in Visual Studio yet. Use the
-  VS Code panel or the devtools `references` tool.
+  VS Code panel, or `winapp devtools get-property <selector>`, which lists an
+  element's references.
 
 For more fixes, see the
 [troubleshooting section of the extension README](https://github.com/microsoft/microsoft-ui-reactor/blob/main/src/vs-reactor/README.md#troubleshooting).
@@ -32628,16 +32578,18 @@ Run these from the Command Palette:
   `dotnet watch` output and the handshake.
 - Restart the preview before you assume the app is broken. The extensions are
   rougher than the framework.
-- For a preview with no editor, run `mur devtools` in the project folder. See
-  [Devtools](/microsoft-ui-reactor/main/tools/devtools).
-- Both extensions need a debug build with devtools available. See
-  [Devtools](/microsoft-ui-reactor/main/tools/devtools) to set it up.
+- For a preview with no editor, run `dotnet run -- --devtools run <Component>` in the
+  project folder. Use `winapp run . --devtools on -- --devtools run <Component>` to
+  attach the WinUI DevTools too.
+- Both extensions need a Debug build that references the deprecated
+  `Microsoft.UI.Reactor.Devtools` package. See
+  [Devtools](/microsoft-ui-reactor/main/tools/devtools#the-deprecated-preview-package) to set it up.
 
 ## Next Steps [#next-steps]
 
 - **[Hot reload and live preview](/microsoft-ui-reactor/main/tools/hot-reload)**: what survives an edit and what a rude edit is
-- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)**: the launch flags and the MCP server that both extensions use
-- **[mur CLI](/microsoft-ui-reactor/main/tools/mur-cli)**: `mur devtools` and `mur upgrade`
+- **[Devtools](/microsoft-ui-reactor/main/tools/devtools#the-deprecated-preview-package)**: the preview host and the launch flags that both extensions use
+- **[mur CLI](/microsoft-ui-reactor/main/tools/mur-cli)**: `mur upgrade` refreshes the Visual Studio extension
 - **[Developer tools](/microsoft-ui-reactor/main/tools)**: overview of all Reactor tools
 
 ---
@@ -32649,8 +32601,8 @@ Source: https://microsoft.github.io/microsoft-ui-reactor/main/tools/build-with-a
   rules, and the tools.
 - **Build feedback:** `mur check` prints each diagnostic on one line with a
   fix hint.
-- **Eyes on the app:** `mur devtools` and its MCP server let an agent see and
-  drive the running app.
+- **Eyes on the app:** the WinUI DevTools in the winapp CLI let an agent see
+  and drive the running app.
 - **Docs for AI tools:** the docs site publishes `llms.txt` and a Markdown
   copy of each page.
 
@@ -32661,7 +32613,7 @@ Source: https://microsoft.github.io/microsoft-ui-reactor/main/tools/build-with-a
 | Agent plugin | The `reactor-dev` agent and 16 skills | `plugins/reactor` in the repository, or `agentkit/plugins/reactor/` in the `Microsoft.UI.Reactor` package |
 | Skill kit | `SKILL.md`, the topic files in `skills/`, and `mur` | The `reactor-skill-kit-<version>.zip` release asset |
 | `mur check` | Build output with fix hints | The [mur CLI](/microsoft-ui-reactor/main/tools/mur-cli) |
-| Devtools MCP server | A live view of the running app, and input | The `Microsoft.UI.Reactor.Devtools` package; see [Devtools](/microsoft-ui-reactor/main/tools/devtools) |
+| WinUI DevTools | A live view of the running app, and input | The winapp CLI and its `winui-devtools` skill; see [Devtools](/microsoft-ui-reactor/main/tools/devtools) |
 | Docs for AI tools | `llms.txt`, `llms-full.txt`, and a Markdown copy of each page | The docs site |
 
 ## The agent plugin [#the-agent-plugin]
@@ -32683,7 +32635,7 @@ Code (`.claude-plugin/plugin.json`). It contains:
 | `reactor-getting-started` | The mental model, hooks, common factories, gotchas, and project setup. Enough for most tasks. |
 | `reactor-dsl` | The full index of public signatures, `reactor.api.txt`. |
 | `reactor-build-and-check` | Building with `mur check` and fixing common diagnostics. |
-| `reactor-devtools` | Driving a running app with `mur devtools`. |
+| `reactor-devtools` | Translating an old `mur devtools` command into its winapp equivalent. |
 | `reactor-recipes` | Single-file recipes to copy and adjust. |
 | `reactor-design` | Windows 11 design rules: theme tokens, typography, accessibility. |
 | `reactor-async` | `UseResource`, `UseMutation`, and `UseInfiniteResource`. |
@@ -32807,29 +32759,23 @@ rules, and the [mur CLI](/microsoft-ui-reactor/main/tools/mur-cli#check-your-cod
 
 ## Let the agent see the app [#let-the-agent-see-the-app]
 
-`mur devtools` builds the app and starts it with an MCP server inside. From
-another terminal, an agent can read the visual tree and hook state, take
-screenshots, and click, type, and scroll:
+The WinUI DevTools in the [winapp CLI](https://github.com/microsoft/winappCli)
+let an agent read the component tree and hook state, take screenshots, and
+click, type, and scroll. They attach from outside the app, so the project needs
+nothing extra:
 
 ```shell
-mur devtools
-mur devtools tree --view summary
-mur devtools screenshot --out shot.png
-mur devtools click "#save"
+winapp run . --devtools on --detach --json
+winapp devtools inspect --json
+winapp ui screenshot
+winapp ui click "<Editor>/Button" --json
 ```
 
-The `reactor-devtools` skill teaches these commands, so an agent with the
-plugin can use them without more setup.
+The `winui-devtools` skill in winapp's agent plugin teaches these commands. See
+[Devtools](/microsoft-ui-reactor/main/tools/devtools) for the selectors and the full list.
 
-You can also connect an MCP client directly. `mur devtools --print-config`
-prints config for Claude Code, VS Code (`.vscode/mcp.json`), and GitHub
-Copilot. That config does not include the bearer token yet, so read
-[Connect an MCP client](/microsoft-ui-reactor/main/tools/devtools#connect-an-mcp-client) first. The
-token-free option is the stdio transport, where the MCP client starts the app
-itself with `--devtools run --mcp-transport stdio`.
-
-This is the only MCP server in Reactor. It describes the running app, not your
-source code.
+Reactor no longer has an MCP server. The one that ran inside the app, behind
+`mur devtools`, has been removed.
 
 ## Docs for AI tools [#docs-for-ai-tools]
 
@@ -32859,8 +32805,8 @@ results:
   warns that hand-written project files lead to invented API names.
 - **Ask for `mur check` after each batch of edits,** and for every `REACTOR_*`
   warning to be fixed. Ask for `mur check --final` at the end.
-- **Ask the agent to look at the app.** A screenshot and the visual tree from
-  `mur devtools` show layout and contrast bugs that a build can't.
+- **Ask the agent to look at the app.** A screenshot and the component tree
+  from the WinUI DevTools show layout and contrast bugs that a build can't.
 - **Name the feature.** Words like "form validation", "navigation", or
   "docking" match a topic skill, so the agent loads the right one.
 
@@ -32870,15 +32816,15 @@ results:
 > notes and a form to add one, with validation. Run `mur check` after each batch
 > of edits and fix every REACTOR_* warning.
 
-**The Save button is cut off. Start the app with `mur devtools`, take a screenshot, read the visual tree, and fix the layout.**
+**The Save button is cut off. Start the app with `winapp run . --devtools on`, take a screenshot, read the component tree, and fix the layout.**
 
-> The Save button is cut off. Start the app with `mur devtools`, take a
-> screenshot, read the visual tree, and fix the layout.
+> The Save button is cut off. Start the app with `winapp run . --devtools on`,
+> take a screenshot, read the component tree, and fix the layout.
 
 ## Next Steps [#next-steps]
 
 - **[mur CLI](/microsoft-ui-reactor/main/tools/mur-cli)**: install `mur` and see every command
-- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)**: the MCP server, commands, and selectors
+- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)**: the WinUI DevTools commands and selectors
 - **[Analyzers](/microsoft-ui-reactor/main/tools/analyzers)**: every `REACTOR_*` rule that `mur check` reports
 - **[Rules of Reactor](/microsoft-ui-reactor/main/get-started/rules-of-reactor)**: the rules behind the most common
   diagnostics
@@ -33845,23 +33791,19 @@ lists every hint.
 
 ## Drive a running app [#drive-a-running-app]
 
-`mur devtools` builds your app, starts it with the devtools MCP server, and
-restarts it after a reload. In a second terminal, commands such as
-`mur devtools tree`, `mur devtools screenshot --out shot.png`, and
-`mur devtools click "#id"` act on the running app.
+`mur devtools` has been removed. Every `mur devtools` command now prints its
+winapp equivalent and exits `1`, and `mur devtools --help` prints the whole
+list. Inspect and drive a running app with the WinUI DevTools in the winapp
+CLI instead:
 
-| Command | What it does |
-|---|---|
-| `mur devtools [project.csproj]` | Build and start the app with devtools. |
-| `mur devtools --component <Name>` | Open one component instead of the app's root. |
-| `mur devtools --mcp-port <N>` | Use a fixed port. |
-| `mur devtools --print-config` | Print MCP client config for Claude Code, VS Code, and GitHub Copilot. |
-| `mur devtools session list` | List the running sessions. |
-| `mur devtools session clean` | Remove lock files left by sessions that are no longer running. Add `--dry-run` to only list them. |
-| `mur devtools <verb> ...` | Run one devtools command against the running app. |
+```
+winapp run . --devtools on
+winapp devtools inspect
+winapp ui screenshot
+```
 
-[Devtools](/microsoft-ui-reactor/main/tools/devtools#mcp-server) lists every verb, the selectors, and the
-exit codes.
+[Devtools](/microsoft-ui-reactor/main/tools/devtools#move-from-mur-devtools) maps each old command to the
+winapp command that replaces it.
 
 ## Localize [#localize]
 
@@ -33939,7 +33881,7 @@ If that is not set, it looks for an MCP server entry that sets
 ## Next Steps [#next-steps]
 
 - **[Developer tools](/microsoft-ui-reactor/main/tools)**: how `mur` fits into the inner loop
-- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)**: the in-app dev menu and the MCP server behind `mur devtools`
+- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)**: the WinUI DevTools that replace `mur devtools`
 - **[Analyzers](/microsoft-ui-reactor/main/tools/analyzers)**: the rules behind `mur check`
 - **[Localization](/microsoft-ui-reactor/main/guides/localization)**: resource files and `mur loc`
 - **[Build with AI](/microsoft-ui-reactor/main/tools/build-with-ai)**: the skill kit and agent plugin
@@ -33965,15 +33907,14 @@ Spec 044 changed this. Error and HRESULT diagnostics now go through the
 - are grouped by keyword, so you turn on only the groups you need;
 - allocate nothing when no listener is attached.
 
-The devtools `logs` tool can also return these framework events, next to
-stdout, stderr, and debug output. An AI agent connected to the
-[devtools MCP server](/microsoft-ui-reactor/main/tools/devtools#mcp-server) gets all of them in one call.
+The WinUI DevTools show the warnings and errors among these events with
+`winapp devtools logs`. See [Logs from the WinUI DevTools](#logs-from-the-winui-devtools).
 
 To add or change events, read [perf-instrumentation.md](/microsoft-ui-reactor/main/how-it-works/perf-instrumentation)
 first. It covers keywords, the `IsEnabled` gate, event IDs, and the split
 between EventPipe and ETW.
 
-![Reactor diagnostics flow — a framework catch site delegates to DiagnosticLog, which emits to ReactorEventSource for the Release path and mirrors to Debug.WriteLine in Debug builds; four consumers read the event surface: env-var / dotnet-trace capture, Visual Studio Profiler, the in-process ReactorTrace.Subscribe helper, and the reactor.logs MCP tool](/microsoft-ui-reactor/main/images/diagnostics/flow.svg)
+![Reactor diagnostics flow — a framework catch site delegates to DiagnosticLog, which emits to ReactorEventSource for the Release path and mirrors to Debug.WriteLine in Debug builds; four consumers read the event surface: env-var / dotnet-trace capture, Visual Studio Profiler, the in-process ReactorTrace.Subscribe helper, and ETW tools such as PerfView and xperf](/microsoft-ui-reactor/main/images/diagnostics/flow.svg)
 
 ## The rule [#the-rule]
 
@@ -34246,53 +34187,20 @@ custom diagnostics page) need access to the same events the env-var
 route writes to disk. For a `.nettrace` file, use one of the three
 routes above — they cost less and emit a richer format.
 
-## `reactor.logs source=event` — MCP integration [#reactorlogs-sourceevent-mcp-integration]
+## Logs from the WinUI DevTools [#logs-from-the-winui-devtools]
 
-The Reactor in-process devtools (`mur devtools`) expose a `logs` MCP
-tool that drains the captured `Console.Out` / `Console.Error` /
-`Debug.WriteLine` ring buffer. Spec 044 extended the tool so the
-buffer also captures `Microsoft-UI-Reactor` ETW events, surfaced
-under a new `source=event` filter:
-
-```jsonc
-// Request
-{
-  "method": "tools/call",
-  "params": {
-    "name": "logs",
-    "arguments": { "source": "event", "tail": 20, "level": "Warning" }
-  }
-}
-
-// Response — each entry now carries eventName / eventId
-{
-  "entries": [
-    {
-      "seq": 142,
-      "ts": "2026-05-19T17:42:11.330Z",
-      "source": "event",
-      "level": "Warning",
-      "text": "SwallowedError category=Hosting operation=ReactorWindow.Close exceptionType=COMException",
-      "eventName": "SwallowedError",
-      "eventId": 16
-    }
-  ],
-  "nextSeq": 143,
-  "dropped": 0
-}
-```
-
-Existing clients that don't pass `source=event` see zero behavior
-change — the `stdout` / `stderr` / `debug` filters still return their
-dedicated streams. The `eventName` and `eventId` fields are present
-on every entry but are `null` for non-event sources, so a client
-written before spec 044 ignores them safely.
-
-HR-style payload fields render in the same `0x{X8}` shape the
-pre-migration `Debug.WriteLine` sites used (`HResultFailed
-category=Shell operation=JumpList.Begin hr=0x80004002`), so log
-greps that matched the old shape continue to hit.
-
+The in-app `reactor.logs` MCP tool has been removed with the rest of the MCP
+server in the deprecated `Microsoft.UI.Reactor.Devtools` package. Launch the app
+with the WinUI DevTools (`winapp run . --devtools on`) and use
+`winapp devtools logs [--follow]` for the Reactor warnings and errors the app has
+raised since launch: render and swallowed errors, framework warnings, failed
+HRESULTs, keyed-list warnings, hot reload and window events. It doesn't show the
+app's own output, which the removed tool also captured. For `Debug.WriteLine` and
+`Trace` output, launch with `winapp run . --devtools on --debug-output` (it
+captures `OutputDebugString`; it can't be combined with `--watch`, `--detach` or
+`--json`). To route `Microsoft-UI-Reactor` events into your own logger, subscribe
+in process with `ReactorTrace.Subscribe` (above); for a file to hand to someone
+else, use the environment-variable or `dotnet-trace` route.
 ## Patterns [#patterns]
 
 ### Reading a swallow that happened in production [#reading-a-swallow-that-happened-in-production]
@@ -34488,11 +34396,10 @@ not at the `ReactorTrace.Subscribe` boundary.
 
 ## Tips [#tips]
 
-**`reactor.logs source=event` is the fastest read.** Inside a
-devtools session, calling the MCP tool returns the last N events
-instantly without spinning up a `dotnet-trace` capture. Use the
-env-var route when you need to hand a file to someone else; use the
-MCP tool when you're sitting in front of the running app.
+**`ReactorTrace.Subscribe` is the fastest read.** In front of the running
+app, an in-process subscription shows events as they happen without
+spinning up a `dotnet-trace` capture. Use the env-var route when you need
+to hand a file to someone else.
 
 **The keyword mask is the audience pre-filter.** Subscribing on
 `Keywords.Errors` alone is dramatically cheaper than `(-1)` because
@@ -34501,17 +34408,11 @@ check immediately. A long-lived broad subscription raises the cost
 of every hot-path call site on the framework for as long as it
 lives.
 
-**HR fields are `0x{X8}`-rendered in `reactor.logs` text.** The MCP
-tool's text rendering recognizes payload field names `hr`,
-`hresult`, and `hwnd` and formats them as 8-digit uppercase hex.
-This matches the pre-migration `Debug.WriteLine` shape so existing
-log greps keep working.
-
 ## Next Steps [#next-steps]
 
 - **[Developer tools](/microsoft-ui-reactor/main/tools)** — Overview of the Tools section: hot reload, devtools, `mur`, analyzers, and AI agents.
 - **[Perf Instrumentation](/microsoft-ui-reactor/main/how-it-works/perf-instrumentation)** — The emission pipeline, keyword design, and the IsEnabled gate. Read first if you're adding events.
-- **[DevTools Internals](/microsoft-ui-reactor/main/how-it-works/devtools-internals)** — The MCP server and `logs` tool plumbing the diagnostic events flow through.
+- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)** — The WinUI DevTools, including `winapp devtools logs`.
 - **[Persistence](/microsoft-ui-reactor/main/guides/persistence)** — Where `PersistenceRead` / `PersistenceWrite` / `PersistenceRejected` fire from.
 - **[Navigation](/microsoft-ui-reactor/main/guides/navigation)** — The route lifecycle that emits the Navigation-keyword events.
 
@@ -34675,14 +34576,6 @@ Hooks for page navigation and the system back button.
 | [`UseNavigation`](/microsoft-ui-reactor/main/reference/hooks/UseNavigation) | Child mode: retrieves an ancestor's `NavigationHandle<TRoute>` from context. |
 | [`UseNavigationLifecycle`](/microsoft-ui-reactor/main/reference/hooks/UseNavigationLifecycle) | Registers lifecycle callbacks that fire during navigation events. |
 | [`UseSystemBackButton`](/microsoft-ui-reactor/main/reference/hooks/UseSystemBackButton) | Subscribes to Alt+Left and VirtualKey.GoBack keyboard events on the given window's content to call `NavigationHandle.GoBack`. |
-
-## Developer tools [#developer-tools]
-
-Hooks for the Reactor developer tools.
-
-| Hook | Description |
-| --- | --- |
-| [`UseDevtools`](/microsoft-ui-reactor/main/reference/hooks/UseDevtools) | Returns `true` when the current process is running with the in-app devtools UI enabled. |
 
 ## Docking [#docking]
 
@@ -36920,29 +36813,6 @@ protected void UseSystemBackButton<TRoute>(NavigationHandle<TRoute> nav, Window 
 
 ---
 
-# UseDevtools
-Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseDevtools
-
-1. The binary was built with `Reactor.DevtoolsSupport` enabled (build-time capability gate).
-2. The process was launched with `--devtools app` or `--devtools run` (session-scoped opt-in by the user running the app).
-
-The value is frozen for the session; this call does not consume a hook slot and does not cause re-renders. Components use it to gate dev-only UX so the subtree is never constructed in retail sessions:
-
-```csharp
-var dev = ctx.UseDevtools();
-return VStack(Content(), dev ? DebugOverlay() : null);
-```
-
-```csharp
-public static bool UseDevtools(this RenderContext ctx)
-```
-
-An extension method on [`RenderContext`](/microsoft-ui-reactor/main/reference/components/RenderContext), declared in `UseDevtoolsExtensions`.
-
-**Learn more:** [Devtools](/microsoft-ui-reactor/main/tools/devtools), [Hooks](/microsoft-ui-reactor/main/guides/hooks)
-
----
-
 # UseActivePaneKey
 Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseActivePaneKey
 
@@ -38669,7 +38539,7 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 
 ## Remarks [#remarks]
 
-When a data type implements [`IReactorKeyed`](/microsoft-ui-reactor/main/reference/components/IReactorKeyed), collection elements default their `KeySelector` to `t => t.Key` and a `WithKey<T, TKey>(this T el, TKey item) where T: Element where TKey: IReactorKeyed` overload becomes available (the open `T` preserves the element's concrete type through the fluent chain). Explicit `KeySelector` and `WithKey(string)` continue to work for types you do not own.
+When a data type implements [`IReactorKeyed`](/microsoft-ui-reactor/main/reference/components/IReactorKeyed), collection elements default their `KeySelector` to `t => t.Key` and a `WithKey<T, TKey>(this T el, TKey item) where T : Element where TKey : IReactorKeyed` overload becomes available (the open `T` preserves the element's concrete type through the fluent chain). Explicit `KeySelector` and `WithKey(string)` continue to work for types you do not own.
 
 The returned [`IReactorKeyed.Key`](#key) value must be:
 
@@ -44886,25 +44756,6 @@ CommandHostElement CommandHost(Command[] commands, Element child)
 | `commands` | [`Command[]`](/microsoft-ui-reactor/main/reference/input/Command) |  |
 | `child` | [`Element`](/microsoft-ui-reactor/main/reference/elements/Element) |  |
 
-## `DevtoolsMenu` [#devtoolsmenu]
-
-Renders the optional in-app devtools menu when Microsoft.UI.Reactor.Devtools is referenced and active; otherwise returns [`Empty`](/microsoft-ui-reactor/main/reference/factories/composition#empty).
-
-```csharp
-Element DevtoolsMenu(Func<IEnumerable<MenuFlyoutItemBase>>? items = null, string glyph = "⚡", string toolTip = "Devtools", string? automationId = null)
-```
-
-**Returns:** [`Element`](/microsoft-ui-reactor/main/reference/elements/Element).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `items` | `Func<IEnumerable<MenuFlyoutItemBase>>?` | `null` |  |
-| `glyph` | `string` | `"⚡"` |  |
-| `toolTip` | `string` | `"Devtools"` |  |
-| `automationId` | `string?` | `null` |  |
-
 ## `Menu` [#menu]
 
 ```csharp
@@ -50628,7 +50479,7 @@ Modifiers are extension methods that return a changed copy of the element, so yo
 
 Applies the WinUI `AccentButtonStyle` — the accent-color primary-button look. The Style is resolved from `Application.Current.Resources` once; its colors still follow light/dark/contrast switches because the Style's own setters use `{ThemeResource}` values, which WinUI re-resolves on theme change.
 
-**Applied at mount only.** Like [`ApplyStyle`](/microsoft-ui-reactor/main/reference/modifiers/appearance#applystyle) this runs through `OnMount`, which the reconciler gates on first mount — so conditionally chaining it (e.g. `isPrimary? btn.AccentButton(): btn`) will *not* apply or remove the style when the condition flips on an in-place update. Give the two variants different [`WithKey`](/microsoft-ui-reactor/main/reference/modifiers/lifecycle#withkey) values to force a remount when the style must change.
+**Applied at mount only.** Like [`ApplyStyle`](/microsoft-ui-reactor/main/reference/modifiers/appearance#applystyle) this runs through `OnMount`, which the reconciler gates on first mount — so conditionally chaining it (e.g. `isPrimary ? btn.AccentButton() : btn`) will *not* apply or remove the style when the condition flips on an in-place update. Give the two variants different [`WithKey`](/microsoft-ui-reactor/main/reference/modifiers/lifecycle#withkey) values to force a remount when the style must change.
 
 ```csharp
 ButtonElement AccentButton(this ButtonElement el)
@@ -59269,7 +59120,7 @@ public static void Run(WindowSpec spec, Func<RenderContext, Element> rootRender,
 
 #### `Run<TRoot>(string, double?, double?, bool, WindowIcon?, Action<ReactorHost>?)` [#runtrootstring-double-double-bool-windowicon-actionreactorhost]
 
-Launches the app. `width` / `height` are DIPs; leave them `null` (the default) to let the OS pick the initial window size, exactly as a plain XAML `Window` does. Enable the `Reactor.DevtoolsSupport` runtime host configuration switch in DEBUG builds to allow the `mur devtools` / `--devtools` surface: component switching via VS Code, MCP agent tools, and component listing.
+Launches the app. `width` / `height` are DIPs; leave them `null` (the default) to let the OS pick the initial window size, exactly as a plain XAML `Window` does. With the `Reactor.DevtoolsSupport` runtime host configuration switch on (the Debug default) and the deprecated Microsoft.UI.Reactor.Devtools package referenced, `--devtools run` starts the in-app preview host that the VS Code and Visual Studio previews use (component switching and listing). To inspect a running app, use the WinUI DevTools: `winapp run . --devtools on`.
 
 ```csharp
 public static void Run<TRoot>(string title = "Reactor App", double? width = null, double? height = null, bool fullScreen = false, WindowIcon? icon = null, Action<ReactorHost>? configure = null) where TRoot : Component, new()
@@ -79137,7 +78988,7 @@ Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/diagnost
 Parsed result of a `--devtools` invocation. [`DevtoolsCliOptions.Subverb`](#subverb) is `null` when the command line has no devtools verb, or when its arguments fail validation.
 
 ```csharp
-public sealed record DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, string? ScreenshotOutputPath, int? McpPort, string? LogLevel, McpTransport Transport, string? ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
+public sealed record DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
 ```
 
 Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
@@ -79149,7 +79000,7 @@ Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
 Parsed result of a `--devtools` invocation. [`DevtoolsCliOptions.Subverb`](#subverb) is `null` when the command line has no devtools verb, or when its arguments fail validation.
 
 ```csharp
-public DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, string? ScreenshotOutputPath, int? McpPort, string? LogLevel, McpTransport Transport, string? ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
+public DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
 ```
 
 **Parameters**
@@ -79161,13 +79012,6 @@ public DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool 
 | `VsCodeMode` | `bool` |  |  |
 | `Fps` | `int` |  |  |
 | `ListOutputPath` | `string?` |  |  |
-| `ScreenshotOutputPath` | `string?` |  |  |
-| `McpPort` | `int?` |  |  |
-| `LogLevel` | `string?` |  |  |
-| `Transport` | [`McpTransport`](#mcptransport) |  |  |
-| `ProjectIdentifier` | `string?` | `null` |  |
-| `LogsDisabled` | `bool` | `false` |  |
-| `LogsCapacityMb` | `int?` | `null` |  |
 | `EmbedRequested` | `bool` | `false` |  |
 | `EmbedStyle` | [`WindowEmbedStyle`](/microsoft-ui-reactor/main/reference/hosting/window-options#windowembedstyle) | `WindowEmbedStyle.Child` |  |
 | `EmbedHostPid` | `int?` | `null` |  |
@@ -79228,52 +79072,10 @@ public int Fps  // get, init
 public string? ListOutputPath  // get, init
 ```
 
-#### `LogLevel` [#loglevel]
-
-```csharp
-public string? LogLevel  // get, init
-```
-
-#### `LogsCapacityMb` [#logscapacitymb]
-
-```csharp
-public int? LogsCapacityMb  // get, init
-```
-
-#### `LogsDisabled` [#logsdisabled]
-
-```csharp
-public bool LogsDisabled  // get, init
-```
-
-#### `McpPort` [#mcpport]
-
-```csharp
-public int? McpPort  // get, init
-```
-
-#### `ProjectIdentifier` [#projectidentifier]
-
-```csharp
-public string? ProjectIdentifier  // get, init
-```
-
-#### `ScreenshotOutputPath` [#screenshotoutputpath]
-
-```csharp
-public string? ScreenshotOutputPath  // get, init
-```
-
 #### `Subverb` [#subverb]
 
 ```csharp
 public DevtoolsSubverb? Subverb  // get, init
-```
-
-#### `Transport` [#transport]
-
-```csharp
-public McpTransport Transport  // get, init
 ```
 
 #### `VsCodeMode` [#vscodemode]
@@ -79308,6 +79110,8 @@ public double? WindowY  // get, init
 
 ## `DevtoolsSubverb` [#devtoolssubverb]
 
+What the in-app preview host was asked to do: [`DevtoolsSubverb.Run`](#values) the preview (the VS Code live preview and the Visual Studio embedded preview launch this), or [`DevtoolsSubverb.List`](#values) the app's components.
+
 ```csharp
 public enum DevtoolsSubverb
 ```
@@ -79320,11 +79124,10 @@ Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
 | --- | --- | --- |
 | `Run` | `0` |  |
 | `List` | `1` |  |
-| `Screenshot` | `2` |  |
-| `Tree` | `3` |  |
-| `App` | `4` |  |
 
 ## `IReactorDevtoolsHost` [#ireactordevtoolshost]
+
+Implemented by the `Microsoft.UI.Reactor.Devtools` package: the in-app preview host that the VS Code live preview and the Visual Studio embedded preview launch with `--devtools run`.
 
 ```csharp
 public interface IReactorDevtoolsHost
@@ -79333,21 +79136,6 @@ public interface IReactorDevtoolsHost
 Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
 
 ### Methods [#methods]
-
-#### `BuildDevtoolsMenu` [#builddevtoolsmenu]
-
-```csharp
-public Element? BuildDevtoolsMenu(Func<IEnumerable<MenuFlyoutItemBase>>? items, string glyph, string toolTip, string? automationId)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `items` | `Func<IEnumerable<MenuFlyoutItemBase>>?` |  |
-| `glyph` | `string` |  |
-| `toolTip` | `string` |  |
-| `automationId` | `string?` |  |
 
 #### `TryHandleCommandLine` [#tryhandlecommandline]
 
@@ -79360,23 +79148,6 @@ public bool TryHandleCommandLine(ReactorDevtoolsBootRequest request)
 | Name | Type | Description |
 | --- | --- | --- |
 | `request` | [`ReactorDevtoolsBootRequest`](#reactordevtoolsbootrequest) |  |
-
-## `McpTransport` [#mcptransport]
-
-Which MCP transport the devtools surface uses.
-
-```csharp
-public enum McpTransport
-```
-
-Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
-
-### Values [#values_1]
-
-| Name | Value | Description |
-| --- | --- | --- |
-| `Http` | `0` |  |
-| `Stdio` | `1` |  |
 
 ## `ReactorDevtoolsBootRequest` [#reactordevtoolsbootrequest]
 
@@ -80360,7 +80131,7 @@ Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/diagnost
 
 **It does not change control tagging for leaves.** The reconciler attaches a `ReactorState` (the control → element back-pointer) only to controls that something will read back — callbacks, a key, extras, or reference modifiers (see `Reconciler.NeedsTag`), which is the allocation win PR #468 landed. `NeedsTag` has no arm for this flag on ordinary elements: a stamped element carries its `CallSite` in the `Extensions` bucket and so already satisfies the existing `Extensions is not null` test. Adding one would only tag *unstamped* elements, which have no location to return, while re-introducing the per-leaf allocation. Elements the generator does not reach (wrapper factories, bare-string children) therefore stay untagged and report no location rather than a wrong one. The one exception is component boundaries: while this flag is on, every component's Border wrapper is tagged so an inspector can find where each component starts — one allocation per component, never per leaf.
 
-**Who turns it on.** The devtools session switch. `ReactorApp` sets [`ReactorSourceMap.Enabled`](#enabled) when the process was launched with `--devtools app` / `--devtools run`, so a retail session never pays. It is public-settable so a host that embeds its own inspector (or a test) can opt in without going through the CLI.
+**Who turns it on.** `winapp run --devtools on` launches the app with `REACTOR_SOURCEMAP=1` (see below) and `REACTOR_DIAGNOSTICS=1` (microsoft/winappCli#1197), and `ReactorApp` sets [`ReactorSourceMap.Enabled`](#enabled) when the process was launched under the in-app preview host (`--devtools run`), so a retail session never pays. It is public-settable so a host that embeds its own inspector (or a test) can opt in without going through the CLI.
 
 ```csharp
 public static class ReactorSourceMap
@@ -80448,7 +80219,7 @@ public ReactorSourceTransparentAttribute()
 # ReactorTrace
 Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/diagnostics/ReactorTrace
 
-In-process subscription helper for the `Microsoft-UI-Reactor` [`EventSource`](https://learn.microsoft.com/dotnet/api/system.diagnostics.tracing.eventsource). Lets an app developer (or an internal devtools surface — `reactor.logs` MCP, an `ILogger` bridge) observe framework events without writing an [`EventListener`](https://learn.microsoft.com/dotnet/api/system.diagnostics.tracing.eventlistener) subclass.
+In-process subscription helper for the `Microsoft-UI-Reactor` [`EventSource`](https://learn.microsoft.com/dotnet/api/system.diagnostics.tracing.eventsource). Lets an app developer (or an internal surface such as an `ILogger` bridge or a debug overlay) observe framework events without writing an [`EventListener`](https://learn.microsoft.com/dotnet/api/system.diagnostics.tracing.eventlistener) subclass.
 
 This is deliberately **not** a file-capture API. The .NET runtime already provides three:
 
@@ -82606,7 +82377,7 @@ Namespace: `Microsoft.UI.Reactor.Core.V1Protocol.Descriptor`.
 
 ## Remarks [#remarks]
 
-Spec 048 §7 — **unsealed** so the built-in catalog can expose a thin, `new()`-constructible registration subclass per descriptor (e.g. `TextBlockDescriptorHandler(): DescriptorHandler<…>(TextBlockDescriptor.Descriptor)`). That subclass is what the `Reg` shim instantiates via its `static () => new THandler()` lambda, so the descriptor path registers through the exact same zero-closure mechanism as a hand-coded handler. The base interpreter has no virtual members the subclass overrides; unsealing carries no dispatch cost (calls already route through the [`IElementHandler<TElement, TControl>`](/microsoft-ui-reactor/main/reference/extensibility/IElementHandler) interface via the adapter).
+Spec 048 §7 — **unsealed** so the built-in catalog can expose a thin, `new()`-constructible registration subclass per descriptor (e.g. `TextBlockDescriptorHandler() : DescriptorHandler<…>(TextBlockDescriptor.Descriptor)`). That subclass is what the `Reg` shim instantiates via its `static () => new THandler()` lambda, so the descriptor path registers through the exact same zero-closure mechanism as a hand-coded handler. The base interpreter has no virtual members the subclass overrides; unsealing carries no dispatch cost (calls already route through the [`IElementHandler<TElement, TControl>`](/microsoft-ui-reactor/main/reference/extensibility/IElementHandler) interface via the adapter).
 
 ## Constructors [#constructors]
 
@@ -96792,7 +96563,7 @@ public DockManager? Manager  // get
 
 ## `DockHostRegistry` [#dockhostregistry]
 
-Process-wide registry of mounted [`DockManager`](/microsoft-ui-reactor/main/reference/elements/docking#dockmanager) elements. Used by the §2.26 MCP tools and the corresponding devtools surface to enumerate hosts without holding strong refs.
+Process-wide registry of mounted [`DockManager`](/microsoft-ui-reactor/main/reference/elements/docking#dockmanager) elements. Lets tools and tests enumerate live hosts without holding strong refs (spec 045 §2.26; the MCP tools that first used it have been removed).
 
 ```csharp
 public static class DockHostRegistry
@@ -99533,8 +99304,8 @@ synchronous handler that calls three setters produces one re-render.
 
 ### Tracing a render end-to-end [#tracing-a-render-end-to-end]
 
-When you need to know what happened on a single frame, enable the
-reconcile overlay from the [dev menu](/microsoft-ui-reactor/main/tools) and watch the ETW
+When you need to know what happened on a single frame, turn on the
+[reconcile-highlight overlay](/microsoft-ui-reactor/main/tools/devtools#in-app-dev-menu) and watch the ETW
 `ReactorEventSource` provider. The keywords are split so you can subscribe
 to `State`, `Render`, `Reconcile`, and `Effect` independently — each
 roughly corresponds to one box on the diagram above. The
@@ -100829,7 +100600,7 @@ state changed under structurally unchanged parents.
 The reconciler holds debug counters (`DebugElementsDiffed`,
 `DebugElementsSkipped`, `DebugUIElementsCreated`,
 `DebugUIElementsModified`) reset at depth 0 and reported at the end of
-the pass. The reconcile overlay in the [dev menu](/microsoft-ui-reactor/main/tools)
+the pass. The [reconcile-highlight overlay](/microsoft-ui-reactor/main/tools/devtools#in-app-dev-menu)
 reads these.
 
 > **Caveat:** The reconciler returns the *new* `UIElement` because Update can
@@ -104257,11 +104028,12 @@ six body sections above are the recipe; [the protocol page](/microsoft-ui-reacto
 specification it implements. The two pages together are the complete
 contract — bookmark both.
 
-**Keep devtools-adjacent hooks in the optional package.** Control helpers
-that only serve the `--devtools` MCP/preview surface belong in
-`Microsoft.UI.Reactor.Devtools`, not core `Microsoft.UI.Reactor`. That
-keeps retail apps from resolving or shipping devtools implementation IL
-unless they add the optional package and enable `Reactor.DevtoolsSupport`.
+**Keep devtools-adjacent hooks out of core.** Control helpers that only
+serve the `--devtools run` preview surface belong in the (deprecated)
+`Microsoft.UI.Reactor.Devtools` package, not core `Microsoft.UI.Reactor`,
+so retail apps never resolve or ship that IL. New inspector hooks go
+through the public `ReactorDiagnostics` APIs that the WinUI DevTools read,
+gated by `Reactor.DevtoolsSupport`.
 
 ## Next Steps [#next-steps]
 
@@ -105576,8 +105348,9 @@ produced it. This page covers both.
 > embeds source paths — see below), mirroring how WPF gates XAML source
 > info behind `XamlDebuggingInformation`. The **runtime** gate,
 > `ReactorSourceMap.Enabled`, decides whether those interceptors actually
-> stamp anything, and it defaults to **false even in Debug** — the
-> devtools verb turns it on, and a host can set it directly or start the
+> stamp anything, and it defaults to **false even in Debug** —
+> `winapp run . --devtools on` turns it on (it launches the app with
+> `REACTOR_SOURCEMAP=1`), and a host can set it directly or start the
 > process with `REACTOR_SOURCEMAP=1`. So a plain Debug build generates
 > interceptors but stamps no elements until something enables it. The
 > design reference is
@@ -105742,7 +105515,7 @@ gallery (1,660 call sites) that is about one second on an incremental rebuild.
 A Debug build that never turns the runtime flag on allocates nothing extra
 per render: the interceptor checks `ReactorSourceMap.Enabled` and returns the
 original element untouched, measured as byte-identical to a build with no
-generator at all on the M12 control-model benchmark. The devtools verb sets that flag for you; a host embedding
+generator at all on the M12 control-model benchmark. `winapp run . --devtools on` sets that flag for you; a host embedding
 its own inspector can set `ReactorSourceMap.Enabled` directly, and a process that
 never goes through the CLI (a benchmark host, a repro) can start with
 `REACTOR_SOURCEMAP=1` in the environment.
@@ -106844,322 +106617,270 @@ too narrow — both warrant a look before merge.
 # DevTools Internals
 Source: https://microsoft.github.io/microsoft-ui-reactor/main/how-it-works/devtools-internals
 
-The Microsoft.UI.Reactor (Reactor) devtools surface is two subsystems that share a single
-gate. The MCP server speaks JSON-RPC over either HTTP loopback or
-stdio, exposing a fixed inventory of tools (`tools/list`, `tools/call`)
-that an external CLI, editor, or agent harness drives against the
-running app. The in-app dev menu — `DevtoolsMenu(...)`, the keyboard
-shortcuts, the reconcile-highlight overlay —
-runs entirely in-process, observes the same component tree the user
-sees, and is gated by the same `UseDevtools()` flag. Both subsystems
-are zero-cost in retail: the gate evaluates a `static readonly bool`,
-and code paths gated behind it never construct elements or register
-ETW listeners. The most common mistake is reaching for a devtools
-modifier outside the gate; in retail it's still a `null`-returning
-factory and contributes nothing visual, but the code path still
-allocates whatever the surrounding component constructed to pass to
-it. Gate the construction, not just the rendering.
+The Microsoft.UI.Reactor (Reactor) preview host mounts a single component, or the
+whole app, in a window. When an editor asks for it, the host runs a loopback
+capture server that streams frames, lists components, switches the previewed
+component, draws the reference graph, and hands the window to Visual Studio for
+embedding. Inspecting and editing a running app, UI automation, logs, and agents
+are the job of the WinUI DevTools (`winapp run . --devtools on`), which attach
+from outside the app and need nothing in your project. The preview host is
+zero-cost in retail: without the `Reactor.DevtoolsSupport` switch the package's
+code is trimmed and a `--devtools` argument only prints how to enable it.
 
-[Dev Tooling](/microsoft-ui-reactor/main/tools) is the user-facing companion; this is the
-internals view.
+> **Deprecated.** This page describes the in-app preview host in the
+> `Microsoft.UI.Reactor.Devtools` package. Its MCP server, its in-app dev menu
+> (`DevtoolsMenu`, `UseDevtools`) and the `mur devtools` CLI have been **removed**; use
+> the WinUI DevTools in the winapp CLI (`winapp run . --devtools on`) — see
+> [Devtools](/microsoft-ui-reactor/main/tools/devtools#move-from-mur-devtools) for the mapping. The package stays
+> (deprecated) until winapp has its own previewer, because the VS Code live preview and
+> the Visual Studio embedded preview run on it; this page goes with it. The
+> `Microsoft-UI-Reactor` ETW provider stays.
 
-## The MCP loop [#the-mcp-loop]
+[Devtools](/microsoft-ui-reactor/main/tools/devtools) is the user-facing companion; this is the internals
+view.
 
-![DevTools MCP loop — CLI reads lockfile, POSTs JSON-RPC tools/call, server dispatches to McpDispatcher, hops to UI thread, tool runs against live tree, returns JSON-RPC response. In-app DevtoolsMenu observes the same UseDevtools gate](/microsoft-ui-reactor/main/images/devtools-internals/mcp-loop.svg)
-
-The MCP server is a loopback `HttpListener` (or a stdio reader/writer
-loop) running inside the host process. On startup it picks a free
-port, generates a per-launch bearer token, and writes a lockfile under
-`%TEMP%/reactor-devtools/<hash>.json` advertising the endpoint, the
-port, the pid, the build tag, and the token. The CLI reads that
-lockfile to find the running app — there's no service registry, no
-broadcast discovery, just a file in tempdir keyed by the project's
-canonicalized path. Any process running as the same user can read
-the lockfile, present the token, and call tools.
+![The in-app preview host: the VS Code live preview, the Visual Studio embedded preview and the doc screenshot pipeline launch the app, read CAPTURE_PORT and CAPTURE_TOKEN, and call the bearer-authed PreviewCaptureServer, which hops to the UI thread to capture frames, switch the previewed component or walk the reference graph. The MCP server, the in-app dev menu and mur devtools are removed in favour of the winapp CLI.](/microsoft-ui-reactor/main/images/devtools-internals/preview-host.svg)
 
 ## Reference [#reference]
 
 | Subsystem | Owner type | Source | Gate |
 |---|---|---|---|
-| Gate hook | `UseDevtools()` | `src/Reactor/Hooks/UseDevtools.cs` | Build-time `Reactor.DevtoolsSupport` AND session-time `--devtools app` |
-| MCP server | `DevtoolsMcpServer` | `src/Reactor.Devtools/DevtoolsMcpServer.cs` | Bearer token + project lockfile |
-| Tool registry | `McpToolRegistry` | `src/Reactor.Devtools/McpToolRegistry.cs` | Per-tool input-schema validation |
-| JSON-RPC dispatch | `McpDispatcher` | `src/Reactor.Devtools/McpDispatcher.cs` | Method allowlist + `tools/call` routing |
-| CLI client | `McpCliClient` | `src/Reactor.Cli/Devtools/McpCliClient.cs` | Reads lockfile, posts bearer-authed JSON-RPC |
-| In-app menu | `DevtoolsMenu(...)` factory | `src/Reactor.Devtools/DevtoolsMenuFactory.cs` | `UseDevtools()` — returns `Empty()` when off |
-| Overlays | `ReactorFeatureFlags` | `src/Reactor/Core/` | Toggle binds an ETW listener only when on |
+| Host registration | `ModuleInit` → `ReactorDevtoolsBootstrap.Register` | `src/Reactor.Devtools/ModuleInit.cs` | Package referenced |
+| Launch parsing | `DevtoolsCliParser` | `src/Reactor/Hosting/Devtools/DevtoolsCliParser.cs` | `--devtools run`/`list` |
+| Preview host | `DevtoolsHost` | `src/Reactor.Devtools/DevtoolsHost.cs` | Build-time `Reactor.DevtoolsSupport` switch |
+| Capture server | `PreviewCaptureServer` | `src/Reactor.Devtools/PreviewCaptureServer.cs` | `--vscode` (implied by `--embed`) + per-launch bearer token |
+| Reference graph | `ReferenceOverlay` | `src/Reactor.Devtools/ReferenceOverlay.cs` | `GET /references` |
+| Overlays | `ReactorFeatureFlags` | `src/Reactor/Core/` | Set from code |
 
 ## The gate [#the-gate]
 
 ```csharp
-public static bool UseDevtools(this RenderContext ctx) =>
-    ReactorApp.DevtoolsEnabled;
-```
+var options = DevtoolsCliParser.Parse(args);
 
-`UseDevtools()` returns `ReactorApp.DevtoolsEnabled` — the AND of two
-independent signals captured at process startup. The build-time signal
-is the `Reactor.DevtoolsSupport` runtime host configuration switch in
-the app project; ship a release binary without it and the AND is false
-no matter what flags the user passes. The session-time signal is the `--devtools app` (or
-`--devtools run`) command-line argument the user supplies. Both must
-hold for the gate to open.
-
-The value is frozen for the session and the hook deliberately does
-not consume a slot in the [hook table](/microsoft-ui-reactor/main/how-it-works/hooks-internals). That's
-why `UseDevtools()` can be called from helpers that aren't part of
-the render path — there's no positional invariant to violate. The
-trade-off: the value can't change at runtime. Flipping
-`ReactorApp.DevtoolsEnabled` mid-session would produce a stale
-gate read in every component already rendered.
-
-> **Caveat:** Calling `UseDevtools()` does not opt the component into observing the
-> flag — the flag is frozen for the session, so observation isn't
-> needed. But code inside the `dev ? DebugOverlay() : null` branch is
-> still evaluated when the gate is open, even if your overlay never
-> displays anything user-visible. A `DebugOverlay()` factory that
-> constructs 200 children to display in a dev-only data panel is 200
-> allocations per render whenever devtools are enabled, including
-> during automated UI testing that happens to launch with `--devtools
-> app`. Gate construction, not just display.
-
-## The CLI client [#the-cli-client]
-
-```csharp
-internal sealed class McpCliClient : IDisposable
+var error = DevtoolsCliParser.RemovedSubverbMessage(args)
+    ?? options.EmbedValidationError;
+if (!string.IsNullOrEmpty(error))
 {
-    private readonly HttpClient _http;
-    private readonly string _endpoint;
-    private readonly string? _token;
+    Console.Error.WriteLine($"[reactor] {error}");
+    Environment.ExitCode = 2;
+    if (exitOnUnavailable) Environment.Exit(2);
+    return true;
+}
 
-    public McpCliClient(string endpoint, TimeSpan? timeout = null, string? token = null)
+if (DevtoolsCliParser.RemovedAppVerbNotice(args) is { } appNotice)
+    Console.Error.WriteLine($"[reactor] {appNotice}");
+
+if (options.Subverb is null) return false;
+
+if (DevtoolsCliParser.RemovedFlagsNotice(args) is { } ignored)
+    Console.Error.WriteLine($"[reactor] {ignored}");
+
+if (ReactorFeatures.IsDevtoolsSupported && ReactorDevtoolsBootstrap.Current is { } host)
+{
+    var request = new ReactorDevtoolsBootRequest(
+        options,
+        title,
+        options.WindowWidth ?? width,
+        options.WindowHeight ?? height,
+        fullScreen,
+        hostRoot,
+        hostRootFactory,
+        rootRenderFunc,
+        configure)
     {
-        _endpoint = endpoint;
-        _token = token;
-        _http = LoopbackHttpClient.Create(timeout ?? TimeSpan.FromSeconds(30));
-        if (!string.IsNullOrEmpty(token))
-        {
-            _http.DefaultRequestHeaders.Authorization =
-                new global::System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-        }
+        RootMountSite = rootMountSite,
+    };
+    // Checked here, not in the package: a Devtools package from another release can fail to
+    // JIT TryHandleCommandLine against this core and would crash before its own check ran.
+    if (DevtoolsPackageMismatchMessage(host.GetType().Assembly) is { } mismatch)
+    {
+        Console.Error.WriteLine(mismatch);
+        Environment.ExitCode = 2;
+        if (exitOnUnavailable) Environment.Exit(2);
+        return true;
     }
+    return host.TryHandleCommandLine(request);
+}
+
+EmitDevtoolsNotAvailableMessage();
+Environment.ExitCode = 2;
+if (exitOnUnavailable) Environment.Exit(2);
+return true;
 ```
 
-`McpCliClient` is the CLI-side terminus of the MCP loop. It takes an
-endpoint URL, an optional bearer token, and an optional timeout, and
-exposes `InvokeTool` and `InvokeMethod` as the two entry points; the
-CLI's verb commands (`mur devtools components`, `mur devtools click`,
-…) all layer on top of `InvokeTool` with the tool name baked in. The
-token comes from the lockfile the server wrote on startup, so the
-discovery flow is open-the-lockfile → read endpoint + token →
-construct client. The `Authorization: Bearer <token>` header is the
-only thing standing between an attacker on localhost and the
-running app's MCP surface — the lockfile sits in the user's tempdir
-so any process running as the user can read it, but processes
-running as other users can't.
+Two signals combine. The build-time signal is the `Reactor.DevtoolsSupport`
+runtime host configuration switch in the app project (`ReactorFeatures.IsDevtoolsSupported`);
+ship a Release binary without it and the package's code is trimmed away. The
+launch-time signal is the command line: `--devtools run [<Component>]` runs the
+preview host, and `--devtools list` writes the component list and exits. `ReactorApp.Run` parses the
+arguments with `DevtoolsCliParser` before it creates a window. With no devtools
+argument it returns at once and the app starts normally; with one but without the
+switch or the package, it prints how to enable them and exits `2`.
 
-## Endpoint discovery [#endpoint-discovery]
-
-The lockfile under `%TEMP%/reactor-devtools/<hash>.json` carries the
-endpoint URL, the per-launch bearer token, the pid (for liveness
-probing), the build tag, the transport (`http` or `stdio`), and the
-project identifier. The path hash is a truncated SHA-256 of that identifier
-after path normalization. `mur devtools` passes the full `.csproj` path,
-and standard IDE previews fall back to the entry assembly path. A second
-launch that resolves to a live lockfile reports the existing endpoint and
-PID, exits with code `3`, and preserves the first session's lockfile.
-The check runs before the MCP listener and the preview capture server start.
-
-An HTTP lockfile is live when its PID belongs to a running process and
-`GET /mcp` returns the expected schema tag. The probe sends the
-lockfile's token as `Authorization: Bearer <token>`. The application
-uses PID liveness alone for stdio sessions. A failed check marks the
-lockfile as stale so startup can clear it and continue.
-
-## Tool dispatch — the UI-thread hop [#tool-dispatch-the-ui-thread-hop]
+The verbs that went with the MCP server and the dev menu — `--devtools app`,
+`--devtools screenshot`, `--devtools tree` — are still recognised, so they don't
+fall through to `run` with the verb read as a component name. `app` used to run
+the app with the dev menu, so it is ignored with a notice and the app runs
+normally; `screenshot` and `tree` print the winapp command to use and exit `2`.
+So does winapp's own `--devtools on|off|headless` when it is passed to the app
+instead of to `winapp run`.
 
 ```csharp
-private object? HandleCall(JsonElement? @params)
+/// <summary>
+/// The error for a <c>--devtools</c> value the app no longer accepts, or null: the headless
+/// verbs removed with the MCP server, and winapp's own <c>on</c> / <c>off</c> /
+/// <c>headless</c>, which belong on <c>winapp run</c>. Without this they would fall through to
+/// <c>run</c> with the value read as a component name.
+/// </summary>
+internal static string? RemovedSubverbMessage(string[] args) => TokenAfterDevtools(args) switch
 {
-    if (@params is not { } p || p.ValueKind != JsonValueKind.Object)
-        throw new McpToolException("tools/call params must be an object with { name, arguments? }.",
-            JsonRpcErrorCodes.InvalidParams);
-    if (!p.TryGetProperty("name", out var nameEl) || nameEl.ValueKind != JsonValueKind.String)
-        throw new McpToolException("tools/call requires a string 'name' field.", JsonRpcErrorCodes.InvalidParams);
+    "screenshot" => "'--devtools screenshot' was removed. Use: winapp ui screenshot -a <app>",
+    "tree" => "'--devtools tree' was removed. Use: winapp devtools inspect",
+    var value when value is "on" or "off" or "headless" =>
+        $"'--devtools {value}' is a winapp option, not an app argument. Use: winapp run . --devtools {value}",
+    _ => null,
+};
 
-    var name = nameEl.GetString()!;
-    JsonElement? args = p.TryGetProperty("arguments", out var argsEl) ? argsEl : null;
-    return Invoke(name, args);
+/// <summary>
+/// The notice for <c>--devtools app</c>, or null. It used to run the app with the in-app dev
+/// menu. The menu is gone, so the app now runs normally (a launch profile that passes it keeps
+/// working) and the notice names the replacement.
+/// </summary>
+internal static string? RemovedAppVerbNotice(string[] args) => TokenAfterDevtools(args) == "app"
+    ? "Ignoring '--devtools app': the in-app dev menu was removed, so the app runs normally. Inspect it with the WinUI DevTools: winapp run . --devtools on"
+    : null;
+```
+
+`ReactorApp.DevtoolsEnabled` is true while the preview host runs. Source
+mapping keys on it, which is how the VS Code panel can jump from an element to its
+call site.
+
+## The preview host [#the-preview-host]
+
+`DevtoolsHost` registers itself from a module initializer, so referencing the
+package is enough; `ReactorDevtools.EnsureRegistered()` runs the registration
+explicitly, before `ReactorApp.Run`, for apps that must not depend on module-initializer
+order (the NativeAOT sample does this). On `run` it mounts the requested
+component (or the app's root when none is named) in a window sized by the app's
+`ReactorApp.Run` call, or by `--width`/`--height`/`--x`/`--y` when given.
+
+## The capture server [#the-capture-server]
+
+When an editor launches the app with `--vscode` (the VS Code panel does this;
+`--embed` implies it), the host starts `PreviewCaptureServer`, a loopback
+`HttpListener` on a free port. It prints `CAPTURE_PORT=<port>` and
+`CAPTURE_TOKEN=<token>` on stdout and requires `Authorization: Bearer <token>`
+on every request, including `/status`:
+
+```csharp
+// SECURITY (TASK-018): require bearer auth on every endpoint.
+if (!BearerMatches(ctx.Request.Headers["Authorization"]))
+{
+    response.StatusCode = 401;
+    response.Headers.Add("WWW-Authenticate", "Bearer realm=\"reactor-preview\"");
+    response.Close();
+    return;
 }
 ```
 
-Tool handlers reach the UI dispatcher, but not because the dispatcher
-puts them there. `McpDispatcher.HandleCall` parses `{ name, arguments }`
-off the JSON-RPC `params`, looks the handler up in the
-[`McpToolRegistry`](https://github.com/microsoft/reactor), and invokes
-it *inline on the transport's worker thread*. Each handler that touches
-WinUI wraps its body in `server.OnDispatcher<T>(...)`, which returns
-immediately when it already has thread access and otherwise posts
-through `DispatcherQueue.TryEnqueue` and waits (5 s default timeout).
-That hop is what makes it safe for a handler to query the live WinUI
-tree — `WindowRegistry.Snapshot()`, `host.Mount(new T())`, every
-property read on a `FrameworkElement` — all of which assume the calling
-thread is the one that owns the visual tree. A handler that forgets the
-wrapper races against the UI thread and either throws
-`COMException` or produces a stale snapshot.
+> **Caveat:** The bearer token is the only thing between the capture server and any other
+> process running as the same user: the port is loopback-only but discoverable.
+> Don't log `CAPTURE_TOKEN` anywhere persistent, don't relax the check for
+> "read-only" endpoints such as `/frame` (a frame can show anything on screen), and
+> keep state-changing endpoints (`/focus`, `/preview`, `/embed/*`) POST-only, and
+> `/preview` and `/embed/*` on `application/json`, so a browser page can't drive
+> them with a simple cross-origin request (the required `Authorization` header
+> already forces a preflight).
 
-The dispatch path is the same for HTTP and stdio. The two transports
-diverge only at the read boundary (`HttpListenerContext` vs
-`StreamReader`) and the write boundary (`HttpListenerResponse` vs
-`StreamWriter`). Everything between — JSON-RPC parsing, the
-`McpDispatcher.Dispatch(body)` call, the registry lookup, the tool
-handler — is shared code.
+| Endpoint | Used by | What it does |
+|---|---|---|
+| `GET /frame` | VS Code panel | Latest captured frame as JPEG (the doc screenshot pipeline captures with winapp instead) |
+| `GET /status` | Both extensions | Liveness, port, frame rate and embed protocol version |
+| `POST /focus` | VS Code panel | Brings the preview window forward |
+| `GET /components` | Both extensions | The app's previewable components |
+| `POST /preview` | VS Code panel, doc screenshot pipeline | Switches the previewed component |
+| `GET /references` | VS Code panel | The reference graph (below) |
+| `GET /hwnd`, `POST /embed/*` | Visual Studio | The `--embed` handshake: the window handle, then ack, resize, move and release (embed mode only) |
 
 ## The reference-graph overlay [#the-reference-graph-overlay]
 
-The `references` MCP tool walks the visual tree and returns the app's
-reactive reference graph: the reference edges every control declares
-through `descriptor.Reference`/`.ReferenceList`, the `binding.Reference`
-bridge, and the modifier-level edges (`.LabeledBy`, `.DescribedBy`,
-`.FlowsTo`/`.FlowsFrom`, `.XYFocusUp/Down/Left/Right`). Each edge is
-emitted as `{from, to, label, slot, kind, resolved}` keyed to the same
-node ids the `tree` tool uses, plus diagnostics for **cycles** and
-**unresolved** (perpetually-null) references. Cycles are a supported
-topology — push resolution converges on them by design — so they are
-reported informationally, not as errors. The edges live in each
-control's own `ReactorState.ReferenceEdges` bag; the overlay
-(`ReferenceOverlay`) reads those bags after the `TreeWalker` records its
-element→id map, so it never re-walks or re-renders.
-
-The same overlay is served over the preview loopback at `GET /references`
-(`PreviewCaptureServer`) so the VS Code live-preview extension can draw
-the graph next to the streamed frame. Like every tool handler, the build
-hops the UI dispatcher first, because reading the per-control reference
-state touches attached dependency properties that only the UI thread may
-read.
-
-## The in-app menu [#the-in-app-menu]
-
-`DevtoolsMenu(...)` is the in-app counterpart to the MCP server: a
-titlebar widget that shows up only when `UseDevtools()` is true and
-hosts a flyout of `MenuFlyoutItemBase` items the host app supplies.
-The pattern is `static readonly Observable<bool>` fields in an
-`AppFlags` class, mutated by `ToggleMenuItem` callbacks, observed by
-components via `ctx.UseObservable(AppFlags.DebugUI).Value`. The
-`DevtoolsMenu` factory also appends a built-in
-"Highlight reconcile changes" toggle that drives the
-[overlay](#overlays) subsystem.
-
-When the gate is closed, the factory returns `Empty()` *and* never
-invokes the `items` lambda — every menu construction inside the
-lambda is skipped at retail cost of one bool check. That asymmetry
-matters: callers can freely allocate `Observable<bool>` fields,
-construct `MenuItem` records, and read state from the surrounding
-component without paying for any of it when the app ships without
-the gate flipped.
+`GET /references` walks the visual tree and returns the app's reactive reference
+graph: the reference edges every control declares through
+`descriptor.Reference`/`.ReferenceList`, the `binding.Reference` bridge, and the
+modifier-level edges (`.LabeledBy`, `.DescribedBy`, `.FlowsTo`/`.FlowsFrom`,
+`.XYFocusUp/Down/Left/Right`). Each edge is emitted as
+`{from, to, label, slot, kind, resolved}` keyed to node ids, plus diagnostics for
+**cycles** and **unresolved** (perpetually-null) references. Cycles are a supported
+topology — push resolution converges on them by design — so they are reported
+informationally, not as errors. The edges live in each control's own
+`ReactorState.ReferenceEdges` bag; `ReferenceOverlay` reads those bags after the
+`TreeWalker` records its element→id map, so it never re-walks or re-renders. The
+build hops the UI dispatcher first, because reading the per-control reference
+state touches attached dependency properties that only the UI thread may read.
+The payload serializes through a source-generated `JsonSerializerContext`, so it
+stays NativeAOT-safe.
 
 ## Overlays [#overlays]
 
-The reconcile-highlight overlay attaches to a running app when the
-gate is open. It's driven by
-`ReactorFeatureFlags.HighlightReconcileChanges`, a simple `static bool`
-property the dev menu toggles. The overlay is a stateless wrapper
-that paints a brief flash on every element the reconciler patched on
-the most recent render. It does not allocate per frame when its flag
-is off.
+The reconcile-highlight overlay is driven by
+`ReactorFeatureFlags.HighlightReconcileChanges`, a simple `static bool` property
+an app sets from code (for example from a Debug-only menu item). The overlay paints
+a brief flash on every element the reconciler patched on the most recent render. It
+does not allocate per frame when its flag is off.
 
 ## Patterns [#patterns]
 
-### Adding a new MCP tool [#adding-a-new-mcp-tool]
+### Previewing a component from a script [#previewing-a-component-from-a-script]
 
-The MCP tool surface is `internal` to `Reactor.Devtools` — the registry
-(`McpToolRegistry`), the descriptor (`McpToolDescriptor`), and the
-schema node (`SchemaNode`) are all internal types, so this is a
-framework-contributor extension point, not a host-app one. A host that
-wants agent-visible custom state exposes it through an existing tool's
-payload rather than registering a new verb.
+Launch the app the way the doc screenshot pipeline does — `--devtools run
+<Component> --vscode` — and read `CAPTURE_PORT` and `CAPTURE_TOKEN` from stdout. Then use
+`GET /frame` with the bearer token for a JPEG of the window (the doc pipeline itself
+takes its pixels with winapp's screen capture instead), and
+`POST /preview` with `{"component":"<Name>"}` to switch components without a
+relaunch. For anything beyond pixels — the tree, properties, clicks — use the
+WinUI DevTools (`winapp run . --devtools on`, then `winapp devtools inspect` or
+`winapp ui click`) instead of extending the capture server.
 
-Inside the assembly, registration happens at server bring-up. The shape
-is a descriptor (name, description, input schema built with the
-`Schema` helpers) plus an `McpToolHandler` — a
-`delegate object? (JsonElement? @params)` — that returns a
-JSON-serializable result:
+### Adding an endpoint [#adding-an-endpoint]
 
-```csharp
-server.Tools.Register(
-    new McpToolDescriptor(
-        Name: "docking.list",
-        Description:
-            "Enumerates every live DockManager host in the process. " +
-            "Returns { hosts: [{ id, paneCount, activeKey, sideCounts }] }. " +
-            "Host ids are stable for as long as the host stays mounted; " +
-            "agents pass them to docking.snapshot / docking.dock.",
-        InputSchema: Schema.Root()),
-    _ => server.OnDispatcher<object>(() => BuildListPayload()));
-```
-
-The tool shows up in `tools/list` on the next call, with the input
-schema echoed back to agents that introspect their tool inventory.
-`Schema.Root()` with no arguments is the "takes no parameters" shape;
-the overloads take a `required` name array and `(name, node)` pairs, and
-a required name that isn't a declared property is a hard error at
-registration time rather than a wire-level surprise. Handlers that touch
-WinUI state wrap their body in `server.OnDispatcher<T>(...)`, which is
-the dispatcher trampoline every built-in tool uses — see the
-`docking.list` registration in
-`src/Reactor.Devtools/DevtoolsDockingTools.cs` for the canonical shape.
+Don't, unless the VS Code or Visual Studio preview needs it: the package is
+deprecated and goes away once winapp has its own previewer. If a preview does need
+one, follow the existing shape — route it in the `switch` after the bearer check,
+reject the wrong HTTP method with `405`, hop the UI dispatcher before touching
+WinUI state, and serialize through a source-generated `JsonSerializerContext` so
+the payload stays NativeAOT-safe.
 
 ## Common Mistakes [#common-mistakes]
 
-### Reaching for UseDevtools to gate a render-time decision [#reaching-for-usedevtools-to-gate-a-render-time-decision]
+### Expecting the preview host to inspect the app [#expecting-the-preview-host-to-inspect-the-app]
 
-```csharp
-// Don't:
-public override Element Render()
-{
-    var (dev, _) = UseState(this.UseDevtools());  // captures once, never refreshes
-    return dev ? VStack(...) : VStack(...);
-}
-```
+The preview host renders and streams; it does not inspect. Component trees,
+properties, state, handlers and UI automation are the WinUI DevTools:
+`winapp run . --devtools on`, then `winapp devtools inspect` or `winapp ui ...`.
 
-```csharp
-public static bool UseDevtools(this RenderContext ctx) =>
-    ReactorApp.DevtoolsEnabled;
-```
+### Shipping the switch in Release [#shipping-the-switch-in-release]
 
-`UseDevtools()` is already a static read; wrapping it in
-[`UseState`](/microsoft-ui-reactor/main/guides/hooks) gains nothing and loses the contract: the
-state cell only captures the value once and ignores subsequent
-session changes. Just call `UseDevtools()` inline at the branch
-point — it's a `static readonly bool` read, allocation-free, and
-the value doesn't change for the life of the session anyway.
+`Reactor.DevtoolsSupport`, with the package referenced, keeps the preview host in the
+binary. Reference the package in Debug only so Release/AOT binaries trim it; a
+reference outside Debug gets build warning `REACTOR_DEVTOOLS_001`.
 
 ## Tips [#tips]
 
-**The lockfile is the discovery contract.** When an agent or CLI
-can't find a running app, the first thing to check is whether the
-lockfile exists at `%TEMP%/reactor-devtools/`. Missing means the
-session didn't pass the build-time gate. Present but stale means
-the previous session crashed; deleting the file unblocks the next
-launch.
+**The token is printed, not discovered.** There is no lockfile any more. A client
+that connects to an already-running preview reads `CAPTURE_PORT` and
+`CAPTURE_TOKEN` from that process's output.
 
-**`Observable<bool>` is the dev-flag pattern.** Plain `static bool`
-fields don't notify, so toggling them from the dev menu doesn't
-re-render components that observe them. The
-[devtools-menu](/microsoft-ui-reactor/main/tools) cookbook in `dev-tooling.md` uses
-`static readonly Observable<bool>` fields exactly so the
-[`UseObservable`](/microsoft-ui-reactor/main/guides/hooks) hook can pick up changes.
-
-**Tools that touch the tree must hop the dispatcher.** JSON-RPC
-dispatch runs the handler inline on the transport thread; the UI-thread
-hop is opt-in per handler via `server.OnDispatcher<T>(...)`. Any
-[reconciler](/microsoft-ui-reactor/main/how-it-works/reconciliation)-touching or `FrameworkElement`-reading
-code path belongs inside that wrapper.
+**`Observable<bool>` is the dev-flag pattern.** Plain `static bool` fields don't
+notify, so toggling them doesn't re-render components that observe them. The
+Debug-only menu in [Dev Tooling](/microsoft-ui-reactor/main/tools) uses
+`static readonly Observable<bool>` fields so the [`UseObservable`](/microsoft-ui-reactor/main/guides/hooks) hook
+picks up changes.
 
 ## Next Steps [#next-steps]
 
-- **[Dev Tooling](/microsoft-ui-reactor/main/tools)** — User-facing devtools API and the inner-loop story.
-- **[Perf Instrumentation](/microsoft-ui-reactor/main/how-it-works/perf-instrumentation)** — ETW provider the overlays consume.
-- **[Hooks Internals](/microsoft-ui-reactor/main/how-it-works/hooks-internals)** — Why `UseDevtools` doesn't consume a slot.
+- **[Dev Tooling](/microsoft-ui-reactor/main/tools)** — The WinUI DevTools and the inner-loop story.
+- **[Visual Studio Embedded Preview](/microsoft-ui-reactor/main/tools/vs-extension)** — The `--embed` client.
+- **[Perf Instrumentation](/microsoft-ui-reactor/main/how-it-works/perf-instrumentation)** — The ETW provider.
 - **[Reconciliation](/microsoft-ui-reactor/main/how-it-works/reconciliation)** — How the reconcile-highlight overlay observes patches.
 - **[Focus and Input Internals](/microsoft-ui-reactor/main/how-it-works/focus-and-input-internals)** — Previous under-the-hood page.
 
@@ -107169,11 +106890,11 @@ code path belongs inside that wrapper.
 Source: https://microsoft.github.io/microsoft-ui-reactor/main/how-it-works/perf-instrumentation
 
 Microsoft.UI.Reactor (Reactor) publishes a structured account of its internal work — every
-reconcile pass, every component render, every state write, every MCP
-tool call, every effect flush — through one managed
+reconcile pass, every component render, every state write, every
+effect flush — through one managed
 `EventSource` named `Microsoft-UI-Reactor`. Consumers can subscribe to
 the full firehose or to a subset by keyword (just reconcile events,
-just render events, just MCP traffic), and the emission path is
+just render events, just state writes), and the emission path is
 keyword-gated so retail with no consumer attached pays one branch
 and zero allocations per event site. The provider flows through both
 EventPipe (cross-platform, what `dotnet-trace` consumes) and classic
@@ -107248,8 +106969,9 @@ exactly the events it wants. The original seven cover the render loop:
 `Reconcile` (0x1) covers the reconciler pass
 boundaries and the child-list diff; `Render` (0x2) covers per-component
 render timing and the effect-flush boundary; `State` (0x4) covers
-[`UseState`](/microsoft-ui-reactor/main/how-it-works/hooks-internals) writes; `Mcp` (0x8) covers
-[devtools](/microsoft-ui-reactor/main/how-it-works/devtools-internals) tool dispatch; `Lifecycle` (0x10) covers
+[`UseState`](/microsoft-ui-reactor/main/how-it-works/hooks-internals) writes; `Mcp` (0x8) is reserved — its
+`McpCallStart` / `McpCallStop` events (ids 7/8) are still declared but no longer
+emitted, since the in-app MCP server was removed; `Lifecycle` (0x10) covers
 mount and unmount; `Errors` (0x20) is severity-Error events;
 `EventDispatch` (0x40)
 covers the trampoline that fans WinUI routed events out to the
@@ -107490,8 +107212,8 @@ in the band's event payload.
 
 ## Next Steps [#next-steps]
 
-- **[Diagnostics](/microsoft-ui-reactor/main/tools/diagnostics)** — How to capture, filter, and read the error / HR / subsystem events Reactor emits in Release builds, plus `ReactorTrace.Subscribe` and `reactor.logs source=event`.
-- **[DevTools Internals](/microsoft-ui-reactor/main/how-it-works/devtools-internals)** — Where the overlays consume these events.
+- **[Diagnostics](/microsoft-ui-reactor/main/tools/diagnostics)** — How to capture, filter, and read the error / HR / subsystem events Reactor emits in Release builds, plus `ReactorTrace.Subscribe`.
+- **[DevTools Internals](/microsoft-ui-reactor/main/how-it-works/devtools-internals)** — The in-app preview host and the reconcile-highlight overlay.
 - **[Reconciliation](/microsoft-ui-reactor/main/how-it-works/reconciliation)** — What the reconcile-stop counters describe.
 - **[Hooks Internals](/microsoft-ui-reactor/main/how-it-works/hooks-internals)** — Why `StateChange` fires from inside the slot table.
 - **[Animation Pipeline](/microsoft-ui-reactor/main/how-it-works/animation-pipeline)** — Companion under-the-hood page on animation.

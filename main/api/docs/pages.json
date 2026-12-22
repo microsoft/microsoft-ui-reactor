@@ -1,5 +1,5 @@
 {
-  "count": 448,
+  "count": 447,
   "generator": "blume@2.3.1",
   "pages": [
     {
@@ -770,7 +770,7 @@
       "route": "/how-it-works/devtools-internals",
       "title": "DevTools Internals",
       "url": "https://microsoft.github.io/microsoft-ui-reactor/main/how-it-works/devtools-internals",
-      "description": "This page covers the internals of Reactor's devtools — the MCP server that external agents talk to, the in-app dev menu, the runtime overlays, and the gate that keeps the whole subsystem out of retail."
+      "description": "What is left of Reactor's own devtools is the preview host in the deprecated Microsoft.UI.Reactor.Devtools package. The VS Code live preview and the Visual Studio embedded preview run on it. Everything else is the WinUI DevTools in the winapp CLI."
     },
     {
       "contentType": "doc",
@@ -2813,17 +2813,6 @@
     },
     {
       "contentType": "doc",
-      "json": "https://microsoft.github.io/microsoft-ui-reactor/main/api/docs/pages/reference/hooks/UseDevtools.json",
-      "lastModified": null,
-      "locale": "",
-      "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseDevtools.md",
-      "route": "/reference/hooks/UseDevtools",
-      "title": "UseDevtools",
-      "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseDevtools",
-      "description": "Returns true when the current process is running with the in-app devtools UI enabled. This is the AND of two independent signals:"
-    },
-    {
-      "contentType": "doc",
       "json": "https://microsoft.github.io/microsoft-ui-reactor/main/api/docs/pages/reference/hooks/UseDisplays.json",
       "lastModified": null,
       "locale": "",
@@ -4805,7 +4794,7 @@
       "route": "/tools/devtools",
       "title": "Devtools",
       "url": "https://microsoft.github.io/microsoft-ui-reactor/main/tools/devtools",
-      "description": "Devtools let you look inside a running Reactor app and control it. They come in the Microsoft.UI.Reactor.Devtools NuGet package, and they only work in a build where you turn them on."
+      "description": "The devtools for a running Reactor app are the WinUI DevTools in the winapp CLI. They attach to the app from outside, so you don't add anything to your project. They show the component tree and the line of C# that created each element. They change properties, resources, and hook state, and they click and type into the app."
     },
     {
       "contentType": "doc",
@@ -4838,7 +4827,7 @@
       "route": "/tools/mur-cli",
       "title": "mur CLI",
       "url": "https://microsoft.github.io/microsoft-ui-reactor/main/tools/mur-cli",
-      "description": "mur is the Reactor command-line tool. It checks your code with fix hints, starts and drives devtools sessions, manages localization files, prints the API index for AI agents, and keeps a source checkout of Reactor up to date. Run mur --help to see the list of commands, and mur --version to see which version you have."
+      "description": "mur is the Reactor command-line tool. It checks your code with fix hints, manages localization files, prints the API index for AI agents, and keeps a source checkout of Reactor up to date. Run mur --help to see the list of commands, and mur --version to see which version you have."
     },
     {
       "contentType": "doc",

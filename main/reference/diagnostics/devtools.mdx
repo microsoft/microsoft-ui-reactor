@@ -10,7 +10,7 @@ description: "Types the developer tools use to start inside an app."
 Parsed result of a `--devtools` invocation. [`DevtoolsCliOptions.Subverb`](#subverb) is `null` when the command line has no devtools verb, or when its arguments fail validation.
 
 ```csharp
-public sealed record DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, string? ScreenshotOutputPath, int? McpPort, string? LogLevel, McpTransport Transport, string? ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
+public sealed record DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
 ```
 
 Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
@@ -22,7 +22,7 @@ Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
 Parsed result of a `--devtools` invocation. [`DevtoolsCliOptions.Subverb`](#subverb) is `null` when the command line has no devtools verb, or when its arguments fail validation.
 
 ```csharp
-public DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, string? ScreenshotOutputPath, int? McpPort, string? LogLevel, McpTransport Transport, string? ProjectIdentifier = null, bool LogsDisabled = false, int? LogsCapacityMb = null, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
+public DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool VsCodeMode, int Fps, string? ListOutputPath, bool EmbedRequested = false, WindowEmbedStyle EmbedStyle = WindowEmbedStyle.Child, int? EmbedHostPid = null, string? EmbedValidationError = null, bool EmbedAutoEnabledVsCode = false, double? WindowWidth = null, double? WindowHeight = null, double? WindowX = null, double? WindowY = null)
 ```
 
 **Parameters**
@@ -34,13 +34,6 @@ public DevtoolsCliOptions(DevtoolsSubverb? Subverb, string? ComponentName, bool 
 | `VsCodeMode` | `bool` |  |  |
 | `Fps` | `int` |  |  |
 | `ListOutputPath` | `string?` |  |  |
-| `ScreenshotOutputPath` | `string?` |  |  |
-| `McpPort` | `int?` |  |  |
-| `LogLevel` | `string?` |  |  |
-| `Transport` | [`McpTransport`](#mcptransport) |  |  |
-| `ProjectIdentifier` | `string?` | `null` |  |
-| `LogsDisabled` | `bool` | `false` |  |
-| `LogsCapacityMb` | `int?` | `null` |  |
 | `EmbedRequested` | `bool` | `false` |  |
 | `EmbedStyle` | [`WindowEmbedStyle`](/microsoft-ui-reactor/main/reference/hosting/window-options#windowembedstyle) | `WindowEmbedStyle.Child` |  |
 | `EmbedHostPid` | `int?` | `null` |  |
@@ -101,52 +94,10 @@ public int Fps  // get, init
 public string? ListOutputPath  // get, init
 ```
 
-#### `LogLevel` [#loglevel]
-
-```csharp
-public string? LogLevel  // get, init
-```
-
-#### `LogsCapacityMb` [#logscapacitymb]
-
-```csharp
-public int? LogsCapacityMb  // get, init
-```
-
-#### `LogsDisabled` [#logsdisabled]
-
-```csharp
-public bool LogsDisabled  // get, init
-```
-
-#### `McpPort` [#mcpport]
-
-```csharp
-public int? McpPort  // get, init
-```
-
-#### `ProjectIdentifier` [#projectidentifier]
-
-```csharp
-public string? ProjectIdentifier  // get, init
-```
-
-#### `ScreenshotOutputPath` [#screenshotoutputpath]
-
-```csharp
-public string? ScreenshotOutputPath  // get, init
-```
-
 #### `Subverb` [#subverb]
 
 ```csharp
 public DevtoolsSubverb? Subverb  // get, init
-```
-
-#### `Transport` [#transport]
-
-```csharp
-public McpTransport Transport  // get, init
 ```
 
 #### `VsCodeMode` [#vscodemode]
@@ -181,6 +132,8 @@ public double? WindowY  // get, init
 
 ## `DevtoolsSubverb` [#devtoolssubverb]
 
+What the in-app preview host was asked to do: [`DevtoolsSubverb.Run`](#values) the preview (the VS Code live preview and the Visual Studio embedded preview launch this), or [`DevtoolsSubverb.List`](#values) the app's components.
+
 ```csharp
 public enum DevtoolsSubverb
 ```
@@ -193,11 +146,10 @@ Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
 | --- | --- | --- |
 | `Run` | `0` |  |
 | `List` | `1` |  |
-| `Screenshot` | `2` |  |
-| `Tree` | `3` |  |
-| `App` | `4` |  |
 
 ## `IReactorDevtoolsHost` [#ireactordevtoolshost]
+
+Implemented by the `Microsoft.UI.Reactor.Devtools` package: the in-app preview host that the VS Code live preview and the Visual Studio embedded preview launch with `--devtools run`.
 
 ```csharp
 public interface IReactorDevtoolsHost
@@ -206,21 +158,6 @@ public interface IReactorDevtoolsHost
 Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
 
 ### Methods [#methods]
-
-#### `BuildDevtoolsMenu` [#builddevtoolsmenu]
-
-```csharp
-public Element? BuildDevtoolsMenu(Func<IEnumerable<MenuFlyoutItemBase>>? items, string glyph, string toolTip, string? automationId)
-```
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `items` | `Func<IEnumerable<MenuFlyoutItemBase>>?` |  |
-| `glyph` | `string` |  |
-| `toolTip` | `string` |  |
-| `automationId` | `string?` |  |
 
 #### `TryHandleCommandLine` [#tryhandlecommandline]
 
@@ -233,23 +170,6 @@ public bool TryHandleCommandLine(ReactorDevtoolsBootRequest request)
 | Name | Type | Description |
 | --- | --- | --- |
 | `request` | [`ReactorDevtoolsBootRequest`](#reactordevtoolsbootrequest) |  |
-
-## `McpTransport` [#mcptransport]
-
-Which MCP transport the devtools surface uses.
-
-```csharp
-public enum McpTransport
-```
-
-Namespace: `Microsoft.UI.Reactor.Hosting.Devtools`.
-
-### Values [#values_1]
-
-| Name | Value | Description |
-| --- | --- | --- |
-| `Http` | `0` |  |
-| `Stdio` | `1` |  |
 
 ## `ReactorDevtoolsBootRequest` [#reactordevtoolsbootrequest]
 

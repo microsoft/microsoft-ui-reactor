@@ -106,7 +106,7 @@
 ### Inner loop
 
 - [Hot reload and live preview](https://microsoft.github.io/microsoft-ui-reactor/main/tools/hot-reload): Hot reload applies your code edits to a running app. You save a file, and the window updates in place. You keep the same process, the same window, and in most cases the same state. Reactor builds on .NET hot reload: dotnet watch sends the edit to the process, and Reactor re-renders every component against its existing hook state.
-- [Devtools](https://microsoft.github.io/microsoft-ui-reactor/main/tools/devtools): Devtools let you look inside a running Reactor app and control it. They come in the Microsoft.UI.Reactor.Devtools NuGet package, and they only work in a build where you turn them on.
+- [Devtools](https://microsoft.github.io/microsoft-ui-reactor/main/tools/devtools): The devtools for a running Reactor app are the WinUI DevTools in the winapp CLI. They attach to the app from outside, so you don't add anything to your project. They show the component tree and the line of C# that created each element. They change properties, resources, and hook state, and they click and type into the app.
 - [Visual Studio and VS Code extensions](https://microsoft.github.io/microsoft-ui-reactor/main/tools/vs-extension): Reactor has two editor extensions. Both are named Reactor Preview, and both show your running app next to the code.
 
 ### AI
@@ -116,7 +116,7 @@
 ### Code quality
 
 - [Analyzers](https://microsoft.github.io/microsoft-ui-reactor/main/tools/analyzers): Reactor ships a set of Roslyn analyzers that catch common mistakes while you write code: a hook inside an if, a list item with no key, a hard-coded color, an icon button with no name for screen readers. Each rule has an ID that starts with REACTOR. Many rules also have a code fix that rewrites the code for you.
-- [mur CLI](https://microsoft.github.io/microsoft-ui-reactor/main/tools/mur-cli): mur is the Reactor command-line tool. It checks your code with fix hints, starts and drives devtools sessions, manages localization files, prints the API index for AI agents, and keeps a source checkout of Reactor up to date. Run mur --help to see the list of commands, and mur --version to see which version you have.
+- [mur CLI](https://microsoft.github.io/microsoft-ui-reactor/main/tools/mur-cli): mur is the Reactor command-line tool. It checks your code with fix hints, manages localization files, prints the API index for AI agents, and keeps a source checkout of Reactor up to date. Run mur --help to see the list of commands, and mur --version to see which version you have.
 - [Diagnostics](https://microsoft.github.io/microsoft-ui-reactor/main/tools/diagnostics): This page shows how to read Reactor's diagnostics from a running app, including a Release build.
 
 ## API reference
@@ -208,10 +208,6 @@
 - [UseNavigation](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseNavigation): Child mode: retrieves an ancestor's NavigationHandle<TRoute> from context. Throws if no ancestor provides one (i.e., no root UseNavigation with a NavigationHost exists above this component in the tree).
 - [UseNavigationLifecycle](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseNavigationLifecycle): Registers lifecycle callbacks that fire during navigation events.
 - [UseSystemBackButton](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseSystemBackButton): Subscribes to Alt+Left and VirtualKey.GoBack keyboard events on the given window's content to call NavigationHandle.GoBack. Unsubscribes on unmount.
-
-#### Developer tools
-
-- [UseDevtools](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseDevtools): Returns true when the current process is running with the in-app devtools UI enabled. This is the AND of two independent signals:
 
 #### Docking
 
@@ -534,7 +530,7 @@
 - [ReactorEvent](https://microsoft.github.io/microsoft-ui-reactor/main/reference/diagnostics/ReactorEvent): A single event captured from the Microsoft-UI-Reactor EventSource, delivered to subscribers of ReactorTrace.Subscribe.
 - [ReactorSourceMap](https://microsoft.github.io/microsoft-ui-reactor/main/reference/diagnostics/ReactorSourceMap): Spec 010 — runtime switch and read path for Reactor source mapping.
 - [ReactorSourceTransparentAttribute](https://microsoft.github.io/microsoft-ui-reactor/main/reference/diagnostics/ReactorSourceTransparentAttribute): Spec 010 — marks a helper method as source-transparent: elements it returns are attributed to the line that CALLED it, not to the line inside it that ran the DSL factory.
-- [ReactorTrace](https://microsoft.github.io/microsoft-ui-reactor/main/reference/diagnostics/ReactorTrace): In-process subscription helper for the Microsoft-UI-Reactor EventSource. Lets an app developer (or an internal devtools surface — reactor.logs MCP, an ILogger bridge) observe framework events without writing an EventListener subclass.
+- [ReactorTrace](https://microsoft.github.io/microsoft-ui-reactor/main/reference/diagnostics/ReactorTrace): In-process subscription helper for the Microsoft-UI-Reactor EventSource. Lets an app developer (or an internal surface such as an ILogger bridge or a debug overlay) observe framework events without writing an EventListener subclass.
 
 ### Extensibility
 
@@ -648,7 +644,7 @@
 
 - [Source Mapping](https://microsoft.github.io/microsoft-ui-reactor/main/how-it-works/source-mapping): "Source mapping" in Microsoft.UI.Reactor (Reactor) is the chain that ties a runtime artifact — an ETW event, a devtools overlay highlight, a thrown exception — back to the C# source that produced it.
 - [Analyzer Architecture](https://microsoft.github.io/microsoft-ui-reactor/main/how-it-works/analyzer-architecture): This page walks through the Reactor analyzer pipeline end-to-end: how a diagnostic descriptor wires into the C# compilation, what happens on each InvocationExpression, and how to add your own rule.
-- [DevTools Internals](https://microsoft.github.io/microsoft-ui-reactor/main/how-it-works/devtools-internals): This page covers the internals of Reactor's devtools — the MCP server that external agents talk to, the in-app dev menu, the runtime overlays, and the gate that keeps the whole subsystem out of retail.
+- [DevTools Internals](https://microsoft.github.io/microsoft-ui-reactor/main/how-it-works/devtools-internals): What is left of Reactor's own devtools is the preview host in the deprecated Microsoft.UI.Reactor.Devtools package. The VS Code live preview and the Visual Studio embedded preview run on it. Everything else is the WinUI DevTools in the winapp CLI.
 - [Perf Instrumentation](https://microsoft.github.io/microsoft-ui-reactor/main/how-it-works/perf-instrumentation): This page covers what Reactor publishes, where to read it, and how to get a clean trace.
 
 ## Pages

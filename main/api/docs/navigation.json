@@ -495,63 +495,48 @@
             {
               "children": [
                 {
-                  "description": "Returns true when the current process is running with the in-app devtools UI enabled. This is the AND of two independent signals:",
-                  "kind": "page",
-                  "label": "UseDevtools",
-                  "pageId": "filesystem:reference/01-hooks/11-(tools)/UseDevtools.md",
-                  "route": "/reference/hooks/UseDevtools"
-                }
-              ],
-              "display": "flat",
-              "kind": "group",
-              "label": "Developer tools",
-              "path": "/reference/hooks"
-            },
-            {
-              "children": [
-                {
                   "kind": "page",
                   "label": "UseActivePaneKey",
-                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UseActivePaneKey.md",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseActivePaneKey.md",
                   "route": "/reference/hooks/UseActivePaneKey"
                 },
                 {
                   "kind": "page",
                   "label": "UseDockHost",
-                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UseDockHost.md",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseDockHost.md",
                   "route": "/reference/hooks/UseDockHost"
                 },
                 {
                   "description": "Returns a wide snapshot of the dock layout — re-renders the consumer on any structural change. Documented as \"used sparingly — devtools, not pane content.\"",
                   "kind": "page",
                   "label": "UseDockLayout",
-                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UseDockLayout.md",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseDockLayout.md",
                   "route": "/reference/hooks/UseDockLayout"
                 },
                 {
                   "kind": "page",
                   "label": "UseDockPanePersisted",
-                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UseDockPanePersisted.md",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseDockPanePersisted.md",
                   "route": "/reference/hooks/UseDockPanePersisted"
                 },
                 {
                   "description": "Returns the enclosing pane's current dock state (Docked / Floating / AutoHidden / AutoHiddenExpanded / Hidden). Re-renders the consumer only on transitions.",
                   "kind": "page",
                   "label": "UseDockState",
-                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UseDockState.md",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseDockState.md",
                   "route": "/reference/hooks/UseDockState"
                 },
                 {
                   "description": "Returns true when the \\enclosing pane\\ is the host's currently-active pane. Re-renders the consumer only on the false ↔ true transition.",
                   "kind": "page",
                   "label": "UseIsActivePane",
-                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UseIsActivePane.md",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseIsActivePane.md",
                   "route": "/reference/hooks/UseIsActivePane"
                 },
                 {
                   "kind": "page",
                   "label": "UsePane",
-                  "pageId": "filesystem:reference/01-hooks/12-(docking)/UsePane.md",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UsePane.md",
                   "route": "/reference/hooks/UsePane"
                 }
               ],
@@ -566,21 +551,21 @@
                   "description": "Creates resources for the current Win2D shared device, recreates them after CanvasDevice.DeviceLost, and disposes them on unmount.",
                   "kind": "page",
                   "label": "UseCanvasResources",
-                  "pageId": "filesystem:reference/01-hooks/13-(win2d)/UseCanvasResources.md",
+                  "pageId": "filesystem:reference/01-hooks/12-(win2d)/UseCanvasResources.md",
                   "route": "/reference/hooks/UseCanvasResources"
                 },
                 {
                   "description": "Memoizes a Win2D draw callback and rebuilds it only when deps change.",
                   "kind": "page",
                   "label": "UseDrawCommand",
-                  "pageId": "filesystem:reference/01-hooks/13-(win2d)/UseDrawCommand.md",
+                  "pageId": "filesystem:reference/01-hooks/12-(win2d)/UseDrawCommand.md",
                   "route": "/reference/hooks/UseDrawCommand"
                 },
                 {
                   "description": "Creates a stable mutable draw-state reference for Win2D callbacks.",
                   "kind": "page",
                   "label": "UseDrawState",
-                  "pageId": "filesystem:reference/01-hooks/13-(win2d)/UseDrawState.md",
+                  "pageId": "filesystem:reference/01-hooks/12-(win2d)/UseDrawState.md",
                   "route": "/reference/hooks/UseDrawState"
                 }
               ],
@@ -595,21 +580,21 @@
                   "description": "The focus manager and the modifiers that the UseFocus hooks work with.",
                   "kind": "page",
                   "label": "Focus helpers",
-                  "pageId": "filesystem:reference/01-hooks/14-(types)/focus-helpers.md",
+                  "pageId": "filesystem:reference/01-hooks/13-(types)/focus-helpers.md",
                   "route": "/reference/hooks/focus-helpers"
                 },
                 {
                   "description": "Small types that hooks return or take as options.",
                   "kind": "page",
                   "label": "Hook results and options",
-                  "pageId": "filesystem:reference/01-hooks/14-(types)/hook-types.md",
+                  "pageId": "filesystem:reference/01-hooks/13-(types)/hook-types.md",
                   "route": "/reference/hooks/hook-types"
                 },
                 {
                   "description": "The Pending element that shows a fallback while resources below it load.",
                   "kind": "page",
                   "label": "Pending",
-                  "pageId": "filesystem:reference/01-hooks/14-(types)/pending.md",
+                  "pageId": "filesystem:reference/01-hooks/13-(types)/pending.md",
                   "route": "/reference/hooks/pending"
                 }
               ],
@@ -3501,7 +3486,7 @@
               "route": "/how-it-works/analyzer-architecture"
             },
             {
-              "description": "This page covers the internals of Reactor's devtools — the MCP server that external agents talk to, the in-app dev menu, the runtime overlays, and the gate that keeps the whole subsystem out of retail.",
+              "description": "What is left of Reactor's own devtools is the preview host in the deprecated Microsoft.UI.Reactor.Devtools package. The VS Code live preview and the Visual Studio embedded preview run on it. Everything else is the WinUI DevTools in the winapp CLI.",
               "kind": "page",
               "label": "DevTools internals",
               "pageId": "filesystem:how-it-works/04-(tooling)/devtools-internals.md",
@@ -3545,7 +3530,7 @@
               "route": "/tools/hot-reload"
             },
             {
-              "description": "Devtools let you look inside a running Reactor app and control it. They come in the Microsoft.UI.Reactor.Devtools NuGet package, and they only work in a build where you turn them on.",
+              "description": "The devtools for a running Reactor app are the WinUI DevTools in the winapp CLI. They attach to the app from outside, so you don't add anything to your project. They show the component tree and the line of C# that created each element. They change properties, resources, and hook state, and they click and type into the app.",
               "kind": "page",
               "label": "Devtools",
               "pageId": "filesystem:tools/01-(inner-loop)/devtools.md",
@@ -3589,7 +3574,7 @@
               "route": "/tools/analyzers"
             },
             {
-              "description": "mur is the Reactor command-line tool. It checks your code with fix hints, starts and drives devtools sessions, manages localization files, prints the API index for AI agents, and keeps a source checkout of Reactor up to date. Run mur --help to see the list of commands, and mur --version to see which version you have.",
+              "description": "mur is the Reactor command-line tool. It checks your code with fix hints, manages localization files, prints the API index for AI agents, and keeps a source checkout of Reactor up to date. Run mur --help to see the list of commands, and mur --version to see which version you have.",
               "kind": "page",
               "label": "mur CLI",
               "pageId": "filesystem:tools/03-(code-quality)/mur-cli.md",

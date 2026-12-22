@@ -131,14 +131,6 @@ Hooks for page navigation and the system back button.
 | [`UseNavigationLifecycle`](/microsoft-ui-reactor/main/reference/hooks/UseNavigationLifecycle) | Registers lifecycle callbacks that fire during navigation events. |
 | [`UseSystemBackButton`](/microsoft-ui-reactor/main/reference/hooks/UseSystemBackButton) | Subscribes to Alt+Left and VirtualKey.GoBack keyboard events on the given window's content to call `NavigationHandle.GoBack`. |
 
-## Developer tools [#developer-tools]
-
-Hooks for the Reactor developer tools.
-
-| Hook | Description |
-| --- | --- |
-| [`UseDevtools`](/microsoft-ui-reactor/main/reference/hooks/UseDevtools) | Returns `true` when the current process is running with the in-app devtools UI enabled. |
-
 ## Docking [#docking]
 
 Hooks that read the dock layout and the enclosing pane. From the Microsoft.UI.Reactor.Advanced package.

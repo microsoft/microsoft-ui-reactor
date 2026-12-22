@@ -272,7 +272,7 @@ public DockManager? Manager  // get
 
 ## `DockHostRegistry` [#dockhostregistry]
 
-Process-wide registry of mounted [`DockManager`](/microsoft-ui-reactor/main/reference/elements/docking#dockmanager) elements. Used by the §2.26 MCP tools and the corresponding devtools surface to enumerate hosts without holding strong refs.
+Process-wide registry of mounted [`DockManager`](/microsoft-ui-reactor/main/reference/elements/docking#dockmanager) elements. Lets tools and tests enumerate live hosts without holding strong refs (spec 045 §2.26; the MCP tools that first used it have been removed).
 
 ```csharp
 public static class DockHostRegistry

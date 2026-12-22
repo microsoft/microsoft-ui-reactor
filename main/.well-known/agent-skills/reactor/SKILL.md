@@ -109,10 +109,6 @@ This skill points you at the Reactor docs, at https://microsoft.github.io/micros
 - [UseNavigationLifecycle](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseNavigationLifecycle.md): Registers lifecycle callbacks that fire during navigation events.
 - [UseSystemBackButton](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseSystemBackButton.md): Subscribes to Alt+Left and VirtualKey.GoBack keyboard events on the given window's content to call NavigationHandle.GoBack. Unsubscribes on unmount.
 
-##### Developer tools
-
-- [UseDevtools](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseDevtools.md): Returns true when the current process is running with the in-app devtools UI enabled. This is the AND of two independent signals:
-
 ##### Docking
 
 - [UseActivePaneKey](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseActivePaneKey.md): Returns the active pane's DockableContent.Key, or null when no pane is active. Re-renders the consumer only when the active key changes (selector-style scope).
@@ -305,5 +301,6 @@ This skill points you at the Reactor docs, at https://microsoft.github.io/micros
 
 - [Data](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data.md): Async values, resources, the query cache and data sources.
 - [Async values](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/async-values.md): The value a resource hook returns while it loads, after it loads and after it fails.
+- [Column attributes](https://microsoft.github.io/microsoft-ui-reactor/main/reference/data/column-attributes.md): Attributes that change how a property shows as a column.
 
-…and 241 more. [llms.txt](https://microsoft.github.io/microsoft-ui-reactor/main/llms.txt) lists every page.
+…and 240 more. [llms.txt](https://microsoft.github.io/microsoft-ui-reactor/main/llms.txt) lists every page.

@@ -443,8 +443,6 @@ scheme actually changes.
   values; how the brush transitions through a theme swap.
 - **[Accessibility](/microsoft-ui-reactor/main/guides/accessibility)** — Contrast budgets that
   determine which token to reach for in each surface.
-- **[Devtools Internals](/microsoft-ui-reactor/main/how-it-works/devtools-internals)** — How the dev-menu's
-  theme-swap toggle drives the same resolver this page documents.
 - **[Rules of Reactor](/microsoft-ui-reactor/main/get-started/rules-of-reactor)** — Where the
   REACTOR_THEME_001 analyzer is listed alongside the rest of the
   enforced idioms.

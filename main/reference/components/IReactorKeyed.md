@@ -16,7 +16,7 @@ Namespace: `Microsoft.UI.Reactor.Core`.
 
 ## Remarks [#remarks]
 
-When a data type implements [`IReactorKeyed`](/microsoft-ui-reactor/main/reference/components/IReactorKeyed), collection elements default their `KeySelector` to `t => t.Key` and a `WithKey<T, TKey>(this T el, TKey item) where T: Element where TKey: IReactorKeyed` overload becomes available (the open `T` preserves the element's concrete type through the fluent chain). Explicit `KeySelector` and `WithKey(string)` continue to work for types you do not own.
+When a data type implements [`IReactorKeyed`](/microsoft-ui-reactor/main/reference/components/IReactorKeyed), collection elements default their `KeySelector` to `t => t.Key` and a `WithKey<T, TKey>(this T el, TKey item) where T : Element where TKey : IReactorKeyed` overload becomes available (the open `T` preserves the element's concrete type through the fluent chain). Explicit `KeySelector` and `WithKey(string)` continue to work for types you do not own.
 
 The returned [`IReactorKeyed.Key`](#key) value must be:
 

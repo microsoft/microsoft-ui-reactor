@@ -120,25 +120,6 @@ CommandHostElement CommandHost(Command[] commands, Element child)
 | `commands` | [`Command[]`](/microsoft-ui-reactor/main/reference/input/Command) |  |
 | `child` | [`Element`](/microsoft-ui-reactor/main/reference/elements/Element) |  |
 
-## `DevtoolsMenu` [#devtoolsmenu]
-
-Renders the optional in-app devtools menu when Microsoft.UI.Reactor.Devtools is referenced and active; otherwise returns [`Empty`](/microsoft-ui-reactor/main/reference/factories/composition#empty).
-
-```csharp
-Element DevtoolsMenu(Func<IEnumerable<MenuFlyoutItemBase>>? items = null, string glyph = "⚡", string toolTip = "Devtools", string? automationId = null)
-```
-
-**Returns:** [`Element`](/microsoft-ui-reactor/main/reference/elements/Element).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `items` | `Func<IEnumerable<MenuFlyoutItemBase>>?` | `null` |  |
-| `glyph` | `string` | `"⚡"` |  |
-| `toolTip` | `string` | `"Devtools"` |  |
-| `automationId` | `string?` | `null` |  |
-
 ## `Menu` [#menu]
 
 ```csharp

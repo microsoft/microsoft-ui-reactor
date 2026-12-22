@@ -31,28 +31,28 @@ your app passes to Reactor.
   messages can contain paths and user data. Don't add the message back when
   you forward events to your own logs. [Diagnostics](/microsoft-ui-reactor/main/tools/diagnostics) has the
   details.
-- **No listening ports unless you turn on devtools.** The only servers Reactor
-  starts are the devtools servers described below, and only in a build and a
-  launch where you turned them on.
+- **No listening ports unless you turn on the preview host.** The only server
+  Reactor starts is the preview server described below, and only in a build and
+  a launch where you turned it on.
 
 ## Keep devtools out of shipped builds [#keep-devtools-out-of-shipped-builds]
 
-[Devtools](/microsoft-ui-reactor/main/tools/devtools) give a developer, or an AI agent, control of the
-running app. The MCP server that `--devtools run` starts can read the visual
-tree, hook state, screenshots and the app's captured console and debug output.
-It can also click, type, change properties and call event handlers. The
-preview server that editor extensions use serves screenshots of the window and
-can switch the component on screen.
+To inspect and drive a running app, use the WinUI DevTools in the winapp CLI
+(`winapp run . --devtools on`), which need no Reactor package. See
+[Devtools](/microsoft-ui-reactor/main/tools/devtools). The deprecated `Microsoft.UI.Reactor.Devtools` package
+now holds only the component preview host that `--devtools run` starts, which
+the VS Code and Visual Studio previews use. Its preview server serves
+screenshots of the window and can switch the component on screen.
 
-Devtools turn on only when all three of these are true:
+The preview host turns on only when all three of these are true:
 
 1. The app references the `Microsoft.UI.Reactor.Devtools` package.
 2. The `Reactor.DevtoolsSupport` build switch is on. The `Microsoft.UI.Reactor`
    package turns it on in Debug builds and off in every other configuration.
-   With the switch off, devtools can't start, and a trimmed or Native AOT
-   build removes their code.
-3. The app is started with a `--devtools` argument. Without the package or
-   the switch, that argument prints an error and the app exits with code 2.
+   With the switch off, the preview host can't start, and a trimmed or Native
+   AOT build removes its code.
+3. The app is started with `--devtools run`. Without the package or the
+   switch, that argument prints an error and the app exits with code 2.
 
 Keep the package, and the `Reactor.DevtoolsSupport` switch if you set it
 yourself, in a Debug-only `ItemGroup`:
@@ -66,7 +66,7 @@ yourself, in a Debug-only `ItemGroup`:
 
 A switch set to `true` outside that condition turns devtools on in every
 configuration, Release included. Never hand a Debug build to users either.
-Anyone who can start it can start it with `--devtools`. Don't ship a build
+Anyone who can start it can start it with `--devtools run`. Don't ship a build
 made with `-p:ReactorDiagnostics=true`. That property turns the devtools
 switch on even in Release, and it also embeds source-map tables in the
 binary, including the project's absolute path on the build machine.
@@ -76,37 +76,33 @@ Before you ship, check the publish folder. It should have no
 `<YourApp>.runtimeconfig.json` should not set `"Reactor.DevtoolsSupport"` to
 `true`.
 
-### How the devtools servers are protected [#how-the-devtools-servers-are-protected]
+### How the preview server is protected [#how-the-preview-server-is-protected]
 
-While a devtools session runs, its servers have these defenses:
+The preview server starts only in the editor-extension modes (`--vscode` and
+`--embed`), and it has these defenses:
 
 | Defense | What it does |
 |---|---|
-| Loopback only | The servers listen on `http://127.0.0.1:<port>/`, so other machines can't reach them. |
-| Per-launch token | Each launch creates a random 256-bit token, and every request that reads or changes anything must send it as `Authorization: Bearer <token>`. |
+| Loopback only | The server listens on `http://127.0.0.1:<port>/`, so other machines can't reach it. |
+| Per-launch token | Each launch creates a random 256-bit token, and every request must send it as `Authorization: Bearer <token>`. |
 | Host check | Requests that name a host other than `127.0.0.1` or `localhost` are rejected. This blocks DNS rebinding from a web page. |
-| Origin check | Requests from a web page that isn't on loopback or a VS Code webview are rejected. MCP tool calls must also be JSON `POST` requests, which a plain web form can't send. |
+| Origin check | Requests from a web page that isn't on loopback or a VS Code webview are rejected. Requests that change anything must be `POST`, and most must be JSON, which a plain web form can't send. |
 | Limits | Request size, the number of requests handled at once, and slow connections are all capped. |
 
 [`INTERNALS.md`](https://github.com/microsoft/microsoft-ui-reactor/blob/main/src/Reactor.Devtools/INTERNALS.md#security-model)
-lists the exact checks, their order and their limits.
+lists the exact checks and their order.
 
-The MCP token is written, with the endpoint, to a lock file under
-`%TEMP%\reactor-devtools\`. The preview server prints its token on the app's
-standard output. That is how `mur devtools` and the editor extensions find
-them. With `--mcp-transport stdio` the MCP server opens no port, and only the
-process that started the app can send it tool calls. The editor-extension
-modes (`--vscode` and `--embed`) still start the preview server on loopback,
-with its own token.
+The preview server prints its token on the app's standard output. That is how
+the editor extensions find it.
 
 > **Caveat:** The token keeps out web pages. It doesn't keep out programs running under your
-> own Windows account, or an administrator, because they can read the lock file
-> in your `%TEMP%` folder or the app's output. Other users can't read them as
-> long as `%TEMP%` and the app's output stay private to you, which is the Windows
-> default. While a session runs, treat it as giving full control of the app to
-> anything running as you. Don't run devtools next to code you don't trust, and
-> don't expose the port beyond loopback with a reverse proxy, an SSH remote
-> forward or a container port published on `0.0.0.0`.
+> own Windows account, or an administrator, because they can read the app's
+> output. Other users can't read it as long as that output stays private to you,
+> which is the Windows default. While a preview runs, treat its screenshots and
+> its component switching as open to anything running as you. Don't run a preview
+> next to code you don't trust, and don't expose the port beyond loopback with a
+> reverse proxy, an SSH remote forward or a container port published on
+> `0.0.0.0`.
 
 The same build switch gates inspector diagnostics. In a process started with
 `REACTOR_DIAGNOSTICS=1`, Reactor writes each control's source location,
@@ -279,7 +275,7 @@ in the repository, which explains how to report them to Microsoft privately.
 
 ## Next Steps [#next-steps]
 
-- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)**: set up devtools and the `--devtools` launch modes
+- **[Devtools](/microsoft-ui-reactor/main/tools/devtools)**: inspect apps with the winapp DevTools, and the `--devtools run` preview host
 - **[Packaging](/microsoft-ui-reactor/main/guides/packaging)**: publish a Release build of your app
 - **[Native AOT](/microsoft-ui-reactor/main/guides/native-aot)**: keep devtools out of, or deliberately in, an AOT build
 - **[Advanced patterns](/microsoft-ui-reactor/main/guides/advanced#app-wide-render-error-handling)**: app-wide render error handling
