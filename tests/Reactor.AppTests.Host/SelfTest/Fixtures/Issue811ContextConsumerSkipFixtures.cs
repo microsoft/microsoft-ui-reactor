@@ -745,32 +745,50 @@ internal static class Issue811ContextConsumerSkipFixtures
         }
     }
 
+    /// <summary>Holds the guard flag for <see cref="GuardedPage"/>.</summary>
+    private sealed class NavGuard { public bool Cancel; }
+
+    private sealed record GuardedPageProps(Element Content, NavGuard Guard);
+
+    /// <summary>A navigation page whose <c>onNavigatingTo</c> guard cancels while <see cref="NavGuard.Cancel"/> is set.</summary>
+    private sealed class GuardedPage : Component<GuardedPageProps>
+    {
+        public override Element Render()
+        {
+            UseNavigationLifecycle(onNavigatingTo: ctx => { if (Props.Guard.Cancel) ctx.Cancel(); });
+            return Props.Content;
+        }
+    }
+
     /// <summary>
     /// A page holding a list whose row refresh is pending goes into the navigation cache. While
-    /// it is cached it doesn't keep skip checks on for the rest of the app, and when it comes
-    /// back the pending refresh still reaches its rows.
+    /// it is cached it doesn't keep skip checks on for the rest of the app. When it comes back
+    /// the restore itself reaches its rows, with no further pass needed. With
+    /// <paramref name="cancelRestore"/>, the page's <c>onNavigatingTo</c> rejects the restore,
+    /// so the page goes back into the cache and its pending rows are set aside again.
     /// </summary>
-    internal sealed class Issue1920_CachedPagePendingRows_SuspendedAndResumed(Harness h)
+    internal sealed class Issue1920_CachedPagePendingRows_SuspendedAndResumed(Harness h, bool cancelRestore = false)
         : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
+            string name = cancelRestore ? "Issue1920_CachedPendingCancelled" : "Issue1920_CachedPending";
+            string label = cancelRestore ? "cancelrow" : "cachedrow";
             var probe = new Probe();
-            var stableRow = Border(Component<CountConsumer, CountProps>(new CountProps(probe, "cachedrow"))).WithKey("r");
-            var stablePage = LazyVStack(new[] { "r" }, static s => s, (_, _) => stableRow).Height(200);
+            var guard = new NavGuard();
+            var stableRow = Border(Component<CountConsumer, CountProps>(new CountProps(probe, label))).WithKey("r");
+            var stableList = LazyVStack(new[] { "r" }, static s => s, (_, _) => stableRow).Height(200);
+            var stablePage = Component<GuardedPage, GuardedPageProps>(new GuardedPageProps(stableList, guard));
             var nav = new Microsoft.UI.Reactor.Navigation.NavigationHandle<string>(
                 new Microsoft.UI.Reactor.Navigation.NavigationStack<string>("a"));
             var host = H.CreateHost();
-            Action? bump = null, tick = null;
+            Action? bump = null;
             host.Mount(ctx =>
             {
                 var (n, setN) = ctx.UseState(1);
-                var (t, setT) = ctx.UseState(0);
                 bump = () => setN(n + 1);
-                tick = () => setT(t + 1);
                 return VStack(
-                        TextBlock($"cache-tick:{t}"),
-                        NavigationHost(nav, route => route == "a" ? stablePage : TextBlock("cache-page-b")) with
+                        NavigationHost(nav, route => route == "a" ? stablePage : TextBlock(label + "-page-b")) with
                         {
                             Transition = Microsoft.UI.Reactor.Navigation.NavigationTransition.None,
                             CacheMode = Microsoft.UI.Reactor.Navigation.NavigationCacheMode.Enabled,
@@ -778,11 +796,11 @@ internal static class Issue811ContextConsumerSkipFixtures
                     .Provide(CountCtx, n);
             });
             await Harness.Render();
-            H.Check("Issue1920_CachedPending_Mount", await Harness.WaitFor(() => H.FindText("cachedrow:1") is not null));
+            H.Check(name + "_Mount", await Harness.WaitFor(() => H.FindText(label + ":1") is not null));
 
             var factory = H.FindControl<Microsoft.UI.Xaml.Controls.ItemsRepeater>(_ => true)?.ItemTemplate
                 as Microsoft.UI.Reactor.Core.ElementFactory<string>;
-            H.Check("Issue1920_CachedPending_FactoryFound", factory is not null);
+            H.Check(name + "_FactoryFound", factory is not null);
             if (factory is null) return;
             var reconciler = host.Reconciler;
 
@@ -790,20 +808,27 @@ internal static class Issue811ContextConsumerSkipFixtures
             factory.ShouldSkipRefresh = () => deferring;
             bump!();
             await Harness.Render();
-            H.Check("Issue1920_CachedPending_PendingBeforeNavigating", reconciler.MayHaveChangedContext);
+            H.Check(name + "_PendingBeforeNavigating", reconciler.MayHaveChangedContext);
 
             nav.Navigate("b");
-            H.Check("Issue1920_CachedPending_Navigated", await Harness.WaitFor(() => H.FindText("cache-page-b") is not null));
-            H.Check("Issue1920_CachedPending_SuspendedWhileCached", await Harness.WaitFor(() => !reconciler.MayHaveChangedContext));
+            H.Check(name + "_Navigated", await Harness.WaitFor(() => H.FindText(label + "-page-b") is not null));
+            H.Check(name + "_SuspendedWhileCached", await Harness.WaitFor(() => !reconciler.MayHaveChangedContext));
 
-            deferring = false;
+            // A cancelled restore keeps deferring, so its rows are still pending when the guard rejects it.
+            deferring = cancelRestore;
+            guard.Cancel = cancelRestore;
             nav.GoBack();
-            H.Check("Issue1920_CachedPending_Restored", await Harness.WaitFor(() => H.FindText("cache-page-b") is null));
-            tick!();
             await Harness.Render();
-            H.Check("Issue1920_CachedPending_RowSeesNewValue", H.FindText("cachedrow:2") is not null,
+            if (cancelRestore)
+            {
+                H.Check(name + "_RestoreRejected", H.FindText(label + "-page-b") is not null);
+                H.Check(name + "_PendingSetAsideAgain", !reconciler.MayHaveChangedContext);
+                return;
+            }
+            H.Check(name + "_Restored", await Harness.WaitFor(() => H.FindText(label + "-page-b") is null));
+            H.Check(name + "_RowSeesNewValue", H.FindText(label + ":2") is not null,
                 $"renders={probe.RenderCount}");
-            H.Check("Issue1920_CachedPending_ClearedAfterRefresh", !reconciler.MayHaveChangedContext);
+            H.Check(name + "_ClearedAfterRefresh", !reconciler.MayHaveChangedContext);
         }
     }
 }

@@ -217,8 +217,10 @@ internal static class NavigationHostLifecycle
                 // Issue #1920: skip checks only look for stale consumers below a provider that
                 // changed in the current pass, and the cached page missed every pass since it
                 // was last reconciled. If a provider or theme changed anywhere meanwhile,
-                // recheck the restored page now.
-                bool contextMayHaveChanged = cached.ContextStamp != reconciler.ContextStamp;
+                // recheck the restored page now. Rows left pending a refresh when the page was
+                // cached need the same: their refresh missed a change the stamp already covers.
+                bool contextMayHaveChanged = cached.ContextStamp != reconciler.ContextStamp
+                    || cached.SuspendedRowRefreshes is { Count: > 0 };
                 if (connectedKey is not null && newChildControl is { } cachedControl)
                 {
                     // Route payloads can change while the page is cached (for
@@ -257,6 +259,20 @@ internal static class NavigationHostLifecycle
             {
                 if (!wasCacheHit && newChildControl is not null)
                     reconciler.UnmountChild(newChildControl);
+                else if (wasCacheHit && newChildControl is not null && node.Cache is not null)
+                {
+                    // The restored page stays parked: back into the cache, with its pending row
+                    // refreshes set aside again so they don't keep skip checks on (issue #1920).
+                    node.Cache.Add(currentRoute, new Navigation.CachedPage
+                    {
+                        MountedControl = newChildControl,
+                        LastElement = newChildElement,
+                        LastAccessed = DateTime.UtcNow,
+                        CacheMode = node.CacheMode,
+                        ContextStamp = reconciler.ContextStamp,
+                        SuspendedRowRefreshes = reconciler.SuspendPendingRowRefreshes(newChildControl),
+                    });
+                }
                 return null;
             }
 
