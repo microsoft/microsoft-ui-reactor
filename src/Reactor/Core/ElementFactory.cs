@@ -107,8 +107,10 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
     // collapses its content root instead. Visibility stores that target's value
     // source and Target remembers the element we collapsed.
     private readonly record struct ParkedVisibility(UIElement? Target, object? Visibility);
+    // Unparked: recycled by a Reset and not collapsed yet (see RecycleElement); parked by
+    // FlushAfterReset if the layout after the Reset doesn't realize it again.
     private readonly record struct PoolEntry(UIElement Control, ParkedVisibility ParkedVisibility,
-        List<ContextCapture>? SuspendedRowRefreshes = null);
+        List<ContextCapture>? SuspendedRowRefreshes = null, bool Unparked = false);
 
     // Retaining a container that cannot serve the current row is what bounds the
     // working set across a root-type flip (issue #919) — but it only ever pays
@@ -675,6 +677,7 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
 
         if (index < 0 || index >= _items.Count)
             return new TextBlock { Text = "" };
+        _realizedSinceReset++;
 
         using var restoreContext = _reconciler.EnterRealization(_hostCapture ?? _ownCapture, args.Parent);
 
@@ -801,7 +804,12 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
         [NotNullWhen(true)] out Element? oldElement,
         out ParkedVisibility parkedVisibility)
     {
-        for (var pass = 0; pass < 2; pass++)
+        // While the rows a Reset recycled are realized again, only take exact matches: adopting
+        // another row's container would consume a container whose own row may be realized next,
+        // or come back with the following reorder. Mount fresh instead while the pool has room
+        // (see RecycleElement); past that, adopt, so the repeater's children stay bounded.
+        var passes = AfterResetPending && _recyclePool.Count <= PoolBaseCapacity ? 1 : 2;
+        for (var pass = 0; pass < passes; pass++)
         {
             for (var i = _recyclePool.Count - 1; i >= 0; i--)
             {
@@ -1057,6 +1065,18 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
         // tearing down Reactor state here would just be discarded work.
         // The _lastElementByControl entry stays valid for the next realize.
         //
+        // Issue #1950: a Reset (ReactorRowCollection.ReplaceAll) hands every realized row back
+        // here, and the layout that follows realizes the rows in view again. Pool those
+        // containers without parking them: collapsing and restoring a row invalidates its whole
+        // subtree's measure, and a row realized again needs neither. The repeater arranges a
+        // container it no longer holds offscreen in that same layout pass, so none of them can
+        // paint as a ghost row first; FlushAfterReset parks what that layout didn't take.
+        if (_listState is { ReorderWithReset: true, Source.ResetInProgress: true } && args.Parent is ItemsRepeater resetRepeater)
+        {
+            PoolAfterReset(args.Element, resetRepeater, stashedKey);
+            return;
+        }
+
         // Hide while parked, remembering the local values to restore. The
         // repeater stops arranging a recycled child as a live row but keeps it
         // parented, so without parking it can paint at its last arranged bounds:
@@ -1096,7 +1116,7 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
         // Cheap path first: the shape census below only matters once the pool
         // has outgrown the two-window base, which a single- or dual-shape list
         // never does.
-        var capacity = global::System.Math.Max(32, _maxRealized * 2);
+        var capacity = PoolBaseCapacity;
         if (_recyclePool.Count <= capacity) return;
 
         CensusShapes();

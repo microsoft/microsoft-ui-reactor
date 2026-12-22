@@ -42,6 +42,12 @@ once as warmup and then `--cycles` times. 1100x750 DIP client area.
 | `mean_calls` | `n/a`: .NET has no allocation-call counter (the Rust port counts allocator calls) |
 | `mean_views` | Workspace, list, detail, status and row `Render()` calls through the following tick |
 
+A second table, with rows starting `layout`, times a forced `UpdateLayout()` on the window
+content right after each commit (`median_ms`, `p95_ms`) and adds it to the commit time
+(`commit+layout_median_ms`). It covers the rows the list realizes after a change, which the
+commit interval excludes, without the idle wait for the next frame. The Rust port has no such
+table, and `Read-LightUiReport`'s column pattern skips these rows.
+
 ## `--workload contexts`
 
 `--count` retained leaf components, each reading all `--contexts` values. The root provides

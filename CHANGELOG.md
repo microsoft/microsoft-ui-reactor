@@ -549,6 +549,13 @@ Conventions for contributors:
   selection and scroll position survive, and so do reorders inside an `Animate(...)`
   (spec 042 §4, issue #1919).
 
+- After that `Reset`, the list keeps the rows it had realized instead of collapsing and
+  re-realizing them. A row still in view keeps its control without being re-measured, and the
+  rows a reorder brings into view no longer take over the containers of the rows that just left,
+  so reordering back re-renders none of them. A row that had keyboard focus gets it back after
+  the reorder. On the light-UI benchmark, reversing 1,000 rows takes ~7 ms of commit plus
+  layout instead of ~10.6 ms (spec 042 §4, issue #1950).
+
 - `UseState` setters and both `UseReducer` callbacks defer marshaling closures
   until an off-thread call needs the UI dispatcher. UI-thread and `threadSafe: true`
   invocations avoid those allocations, including unchanged values; callback identity,

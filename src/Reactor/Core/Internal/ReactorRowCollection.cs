@@ -22,7 +22,9 @@ namespace Microsoft.UI.Reactor.Core.Internal;
 /// hand its realized elements back by unique id after a <c>Reset</c> instead of realizing the
 /// rows again, but its stable-reset path puts a focused element from its pinned pool in the
 /// reset pool without taking it out of the pinned pool, so the element can be recycled twice
-/// or while it is still laid out; it also throws on a repeated id and cuts ids at a NUL.</para>
+/// or while it is still laid out; it also throws on a repeated id and cuts ids at a NUL.
+/// <see cref="ElementFactory{T}"/> keeps the rows a <c>Reset</c> recycles itself instead
+/// (issue #1950, see <see cref="ResetInProgress"/>).</para>
 /// </remarks>
 internal sealed partial class ReactorRowCollection : ObservableCollection<ReactorRow>
 {
@@ -54,6 +56,21 @@ internal sealed partial class ReactorRowCollection : ObservableCollection<Reacto
         if (oldCount != rows.Length)
             OnPropertyChanged(CountChanged);
         OnPropertyChanged(IndexerChanged);
-        OnCollectionChanged(ResetArgs);
+        ResetInProgress = true;
+        try
+        {
+            OnCollectionChanged(ResetArgs);
+        }
+        finally
+        {
+            ResetInProgress = false;
+        }
     }
+
+    /// <summary>
+    /// True while <see cref="ReplaceAll"/> raises its <c>Reset</c>. An <c>ItemsRepeater</c> hands
+    /// every realized element back to its element factory synchronously from that event, which
+    /// is how <see cref="ElementFactory{T}"/> tells those recycles apart from scrolling ones.
+    /// </summary>
+    internal bool ResetInProgress { get; private set; }
 }
