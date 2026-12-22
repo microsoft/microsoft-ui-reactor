@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -18,15 +19,20 @@ namespace Microsoft.UI.Reactor.Core;
 //
 // So the containers a Reset recycles go into the pool unparked, and until the layout after the
 // Reset has run GetElement takes only exact matches from the pool, mounting a new container
-// instead of adopting while the pool is within its base capacity. FlushAfterReset then parks
-// what that layout didn't realize again and trims the pool as usual, which bounds the
-// repeater's children the same way scrolling does.
+// instead of adopting while the list's live containers stay within one realized window plus
+// the pool's base capacity (past it, containers parked before the Reset are adopted first).
+// FlushAfterReset then parks what that layout didn't realize again. It leaves trimming to the
+// next recycle: the repeater realizes its cache region in later passes by adopting from the
+// pool, and a trimmed container stays a repeater child for good.
 //
 // Focus: a Reset clears the focused element to the factory too, and the repeater then moves
 // focus to the next element it still holds, which the same Reset clears next. Focus walks down
 // the old rows and stops on the last one, wherever that row's container is realized again.
-// So RecycleElement remembers the key whose row had focus, and FlushAfterReset puts focus back
-// on that item's row when it's on screen (MoveFocusOffStaleContainer's rules), before parking.
+// So the first recycle of a Reset records which row holds focus, and FlushAfterReset puts focus
+// back on the element that had it when it's still in that row and fully visible, otherwise on
+// that item's row or the nearest visible row (MoveFocusOffStaleContainer's rules). While
+// another window of this process is active, moving focus would activate the list's window, so
+// the restore waits for activation and the container holding focus stays unparked until then.
 //
 // This replaces the IKeyIndexMapping route, which would have the repeater keep realized
 // elements itself: its stable-reset path is unsafe for Reactor's rows (see the
@@ -36,7 +42,14 @@ public sealed partial class ElementFactory<T>
     private ItemsRepeater? _afterResetRepeater;
     private EventHandler<object>? _afterResetFlush;
     private int _realizedSinceReset;
-    private string? _resetFocusKey;
+
+    // The focus a Reset took from a row: the first Reset recycle probes it once
+    // (_focusProbedReset), and FlushAfterReset or, while the window is inactive, the focused
+    // container check after activation restores it.
+    private int _focusProbedReset = -1;
+    private UIElement? _resetFocusedChild;
+    private ResetFocus? _resetFocus;
+    private sealed record ResetFocus(string Key, WeakReference<UIElement>? Element, FocusState State);
 
     // Between a Reset's recycles and the end of the layout that realizes rows after it.
     private bool AfterResetPending => _afterResetFlush is not null;
@@ -59,48 +72,94 @@ public sealed partial class ElementFactory<T>
     // Called from RecycleElement for each container a Reset clears.
     private void PoolAfterReset(UIElement control, ItemsRepeater repeater, string? key)
     {
-        // WinUI moves focus off the focused element only after this call returns, so the first
-        // container found holding focus is the row that had it before the Reset.
-        if (_resetFocusKey is null && key is not null && ReferenceEquals(FindFocusedChild(repeater), control))
-            _resetFocusKey = key;
+        // WinUI moves focus off a cleared element only after this call returns, so focus is
+        // still where it was before the Reset when its first recycle probes it.
+        var resetCount = _listState!.Source.ResetCount;
+        if (_focusProbedReset != resetCount)
+        {
+            _focusProbedReset = resetCount;
+            _resetFocusedChild = null;
+            if (repeater.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is UIElement focused
+                && FindFocusedChild(repeater) is { } child)
+            {
+                _resetFocusedChild = child;
+                var state = focused is Control { FocusState: not FocusState.Unfocused } focusedControl
+                    ? focusedControl.FocusState
+                    : FocusState.Programmatic;
+                _resetFocus = new ResetFocus("", ReferenceEquals(focused, child) ? null : new WeakReference<UIElement>(focused), state);
+            }
+        }
+        if (_resetFocusedChild is not null && ReferenceEquals(_resetFocusedChild, control))
+        {
+            _resetFocusedChild = null;
+            _resetFocus = key is null ? null : _resetFocus! with { Key = key };
+        }
 
         _recyclePool.Add(new PoolEntry(control, default,
             _reconciler.SuspendPendingRowRefreshes(control), Unparked: true));
 
         _realizedSinceReset = 0;
         if (_afterResetFlush is not null) return;
-        EventHandler<object> handler = (_, _) =>
+        // Weak, like the focus watchers: a replaced template must not be kept alive by its
+        // repeater's handler list.
+        var self = new WeakReference<ElementFactory<T>>(this);
+        EventHandler<object> handler = null!;
+        handler = (_, _) =>
         {
+            if (!self.TryGetTarget(out var factory))
+            {
+                repeater.LayoutUpdated -= handler;
+                return;
+            }
             // A LayoutUpdated raised for a pass that ran before the repeater realized its rows
-            // again would park the very containers that pass is about to reuse.
-            if (_realizedSinceReset == 0 && _listState is { Source.Count: > 0 }) return;
-            FlushAfterReset();
+            // again would park the very containers that pass is about to reuse. A repeater that
+            // left the tree, or took another template, won't realize them through this factory.
+            bool live = repeater.IsLoaded && ReferenceEquals(repeater.ItemTemplate, factory);
+            if (live && factory._realizedSinceReset == 0 && factory._listState is { Source.Count: > 0 }) return;
+            factory.FlushAfterReset(restoreFocus: live);
         };
         _afterResetRepeater = repeater;
         _afterResetFlush = handler;
         repeater.LayoutUpdated += handler;
     }
 
-    private void FlushAfterReset()
+    private void FlushAfterReset(bool restoreFocus)
     {
         var repeater = _afterResetRepeater;
         if (repeater is not null && _afterResetFlush is { } handler)
             repeater.LayoutUpdated -= handler;
         _afterResetRepeater = null;
         _afterResetFlush = null;
+        _resetFocusedChild = null;
 
         // Before parking: collapsing the container focus walked onto would move focus again.
-        if (_resetFocusKey is { } focusKey)
+        UIElement? keepUnparked = null;
+        if (_resetFocus is { Key.Length: > 0 } && restoreFocus && repeater is not null)
         {
-            _resetFocusKey = null;
-            if (repeater is not null)
-                RestoreFocusAfterReset(repeater, focusKey);
+            if (FocusWouldStealActivation(repeater))
+            {
+                keepUnparked = FindFocusedChild(repeater);
+                WaitForActivation(repeater);
+            }
+            else
+            {
+                RestoreResetFocus(repeater);
+            }
+        }
+        else
+        {
+            _resetFocus = null;
         }
 
+        ParkUnparked(keepUnparked);
+    }
+
+    private void ParkUnparked(UIElement? keep)
+    {
         for (var i = _recyclePool.Count - 1; i >= 0; i--)
         {
             var entry = _recyclePool[i];
-            if (!entry.Unparked) continue;
+            if (!entry.Unparked || ReferenceEquals(entry.Control, keep)) continue;
             if (TryParkForPool(entry.Control, out var restore))
             {
                 _recyclePool[i] = entry with { ParkedVisibility = restore, Unparked = false };
@@ -112,22 +171,53 @@ public sealed partial class ElementFactory<T>
                 RetireContainer(entry.Control);
             }
         }
-
-        TrimPool();
+        // No TrimPool here: the repeater realizes the rest of its cache region in the passes after
+        // this one, adopting from the pool, and a container trimmed now would be retired for good.
+        // GetElement keeps the live containers within what TrimPool allows; the next recycle trims.
     }
 
-    private void RestoreFocusAfterReset(ItemsRepeater repeater, string key)
+    // From RunFocusedContainerCheck: a restore FlushAfterReset deferred to the window's activation.
+    private bool TryRestoreDeferredResetFocus(ItemsRepeater repeater)
     {
+        if (_resetFocus is null || AfterResetPending) return false;
+        if (FocusWouldStealActivation(repeater))
+        {
+            WaitForActivation(repeater);
+            return true;
+        }
+        RestoreResetFocus(repeater);
+        ParkUnparked(keep: null);
+        return true;
+    }
+
+    private void RestoreResetFocus(ItemsRepeater repeater)
+    {
+        var focus = _resetFocus!;
+        _resetFocus = null;
         // Focus that has left the list was moved by someone else; leave it there.
         if (!ReferenceEquals(repeater.ItemTemplate, this) || FindFocusedChild(repeater) is not { } focused)
             return;
-        if (_keyByControl.TryGetValue(focused, out var focusedKey) && focusedKey == key)
+
+        var viewport = FindViewport(repeater);
+        bool itemInList = _listState is not null && _listState.ByKey.ContainsKey(focus.Key);
+        if (itemInList && _controlByKey.TryGetValue(focus.Key, out var row) && repeater.GetElementIndex(row) >= 0)
+        {
+            // The element that had focus, when its row's container came back with it.
+            if (focus.Element is { } weak && weak.TryGetTarget(out var element)
+                && IsDescendantOf(element, row) && IsFullyInViewport(element, viewport))
+            {
+                if (ReferenceEquals(FocusManager.GetFocusedElement(repeater.XamlRoot), element)
+                    || FocusWithoutScrolling(element, focus.State))
+                    return;
+            }
+            if (ReferenceEquals(focused, row))
+                return;
+        }
+        // The item left the list: any fully visible row focus walked onto is as good as another.
+        if (!itemInList && repeater.GetElementIndex(focused) >= 0 && IsFullyInViewport(focused, viewport))
             return;
-        if (FocusWouldStealActivation(repeater))
-            return;
-        int index = _listState is not null && _listState.ByKey.TryGetValue(key, out var row)
-            ? row.Index
-            : repeater.GetElementIndex(focused);
-        MoveFocusOffStaleContainer(repeater, focused, key, index);
+
+        int index = itemInList ? _listState!.ByKey[focus.Key].Index : repeater.GetElementIndex(focused);
+        MoveFocusOffStaleContainer(repeater, focused, focus.Key, index);
     }
 }

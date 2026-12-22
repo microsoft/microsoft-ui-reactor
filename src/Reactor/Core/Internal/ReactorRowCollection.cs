@@ -57,6 +57,7 @@ internal sealed partial class ReactorRowCollection : ObservableCollection<Reacto
             OnPropertyChanged(CountChanged);
         OnPropertyChanged(IndexerChanged);
         ResetInProgress = true;
+        ResetCount++;
         try
         {
             OnCollectionChanged(ResetArgs);
@@ -73,4 +74,7 @@ internal sealed partial class ReactorRowCollection : ObservableCollection<Reacto
     /// is how <see cref="ElementFactory{T}"/> tells those recycles apart from scrolling ones.
     /// </summary>
     internal bool ResetInProgress { get; private set; }
+
+    /// <summary>The number of <c>Reset</c>s <see cref="ReplaceAll"/> has raised.</summary>
+    internal int ResetCount { get; private set; }
 }

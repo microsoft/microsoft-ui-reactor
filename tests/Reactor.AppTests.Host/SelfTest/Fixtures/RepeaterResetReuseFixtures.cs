@@ -17,19 +17,20 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 /// </summary>
 internal static class RepeaterResetReuseFixtures
 {
-    internal sealed record RowProps(int Key, int Gen, Dictionary<int, int> Renders);
+    internal sealed record RowProps(int Key, int Gen, bool EditButton, Dictionary<int, int> Renders);
 
     internal sealed class Row : Component<RowProps>
     {
         public override Element Render()
         {
-            var (key, gen, renders) = Props;
+            var (key, gen, editButton, renders) = Props;
             renders[key] = renders.GetValueOrDefault(key) + 1;
-            return Button($"r{key} g{gen}").Height(32);
+            var label = Button($"r{key} g{gen}").Height(32);
+            return editButton ? HStack(label, Button($"edit r{key}").Height(32)) : label;
         }
     }
 
-    private sealed class Fixture(Harness h, string name, int height = 400)
+    private sealed class Fixture(Harness h, string name, int height = 400, bool editButton = false)
     {
         public Dictionary<int, int> Renders { get; } = new();
         public WinXC.ItemsRepeater Repeater { get; private set; } = null!;
@@ -44,11 +45,14 @@ internal static class RepeaterResetReuseFixtures
             {
                 var (phase, setPhase) = ctx.UseState(0);
                 var (gen, setGen) = ctx.UseState(0);
+                var (hidden, setHidden) = ctx.UseState(false);
                 return VStack(
                     Button("Next", () => setPhase(phase + 1)),
                     Button("Bump", () => setGen(gen + 1)),
-                    LazyVStack(phases[phase % phases.Count], k => k.ToString(),
-                        (k, _) => Component<Row, RowProps>(new RowProps(k, gen, renders))).Height(height));
+                    Button("Toggle", () => setHidden(!hidden)),
+                    Border(LazyVStack(phases[phase % phases.Count], k => k.ToString(),
+                            (k, _) => Component<Row, RowProps>(new RowProps(k, gen, editButton, renders))).Height(height))
+                        .Set(b => b.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible));
             });
             await Harness.Render();
             Repeater = h.FindControl<WinXC.ItemsRepeater>(_ => true)!;
@@ -57,21 +61,25 @@ internal static class RepeaterResetReuseFixtures
             return Repeater is not null && Viewport is not null;
         }
 
-        public async Task NextAsync()
+        public async Task ClickAsync(string button)
         {
-            h.ClickButton("Next");
+            h.ClickButton(button);
             await Harness.Render();
         }
 
-        public async Task BumpAsync()
+        public Task NextAsync() => ClickAsync("Next");
+        public Task BumpAsync() => ClickAsync("Bump");
+
+        public async Task ScrollToAsync(double offset, string check)
         {
-            h.ClickButton("Bump");
+            Viewport.ChangeView(null, offset, null, disableAnimation: true);
+            h.Check(Name(check), await Harness.WaitFor(() => global::System.Math.Abs(Viewport.VerticalOffset - global::System.Math.Min(offset, Viewport.ScrollableHeight)) < 1));
             await Harness.Render();
         }
 
         public ElementFactory<int>? Factory => Repeater.ItemTemplate as ElementFactory<int>;
 
-        // The repeater children painted in the viewport, top to bottom, with their button labels.
+        // The repeater children painted in the viewport, top to bottom, with their row labels.
         public List<(string Label, FrameworkElement Control)> Painted()
         {
             var rows = new List<(double Y, string Label, FrameworkElement Control)>();
@@ -91,8 +99,9 @@ internal static class RepeaterResetReuseFixtures
         {
             var painted = Painted().Select(p => p.Label).ToList();
             // Offset-independent: the rows from the first painted one on, in list order.
-            int first = painted.Count == 0 ? 0 : keys.Select(k => $"r{k} g{gen}").ToList().IndexOf(painted[0]);
-            var expected = keys.Skip(global::System.Math.Max(first, 0)).Take(painted.Count).Select(k => $"r{k} g{gen}").ToList();
+            var labels = keys.Select(k => $"r{k} g{gen}").ToList();
+            int first = painted.Count == 0 ? 0 : global::System.Math.Max(labels.IndexOf(painted[0]), 0);
+            var expected = labels.Skip(first).Take(painted.Count).ToList();
             h.Check(Name(check), painted.Count >= 5 && painted.SequenceEqual(expected),
                 $"painted [{string.Join(", ", painted)}], expected [{string.Join(", ", expected)}]");
         }
@@ -101,6 +110,19 @@ internal static class RepeaterResetReuseFixtures
         {
             h.Check(Name(check), await Harness.WaitFor(() => Factory is { DebugUnparkedPoolCount: 0 }),
                 $"unparked {Factory?.DebugUnparkedPoolCount}");
+        }
+
+        public bool InViewport(FrameworkElement element)
+        {
+            var y = element.TransformToVisual(Viewport).TransformPoint(default).Y;
+            return y >= 0 && y + element.ActualHeight <= Viewport.ViewportHeight + 0.5;
+        }
+
+        public bool IsInList(DependencyObject? node)
+        {
+            for (; node is not null; node = VisualTreeHelper.GetParent(node))
+                if (ReferenceEquals(node, Repeater)) return true;
+            return false;
         }
     }
 
@@ -113,7 +135,9 @@ internal static class RepeaterResetReuseFixtures
         return null;
     }
 
-    private static List<int> Keys(int count) => Enumerable.Range(0, count).ToList();
+    private static List<int> Keys(int count, int from = 0) => Enumerable.Range(from, count).ToList();
+
+    private static List<int> Reversed(List<int> keys) => keys.AsEnumerable().Reverse().ToList();
 
     // Reversing the first 16 of 40 rows moves 15 of them: enough for the diff to apply it as one Reset.
     private static List<int> ReverseFirst16(List<int> keys)
@@ -123,57 +147,95 @@ internal static class RepeaterResetReuseFixtures
         return result;
     }
 
-    // A row still in view after a reorder Reset keeps its control, and the control is never
-    // collapsed on the way: parking and restoring it would re-measure the whole row.
+    private static int KeyOf(string label) =>
+        int.Parse(label[1..label.IndexOf(' ')], global::System.Globalization.CultureInfo.InvariantCulture);
+
+    // Rows still in view after the reorder keep their controls, and none of those is collapsed on
+    // the way: parking and restoring a row would re-measure it.
+    private static async Task CheckSurvivorsAsync(Harness h, Fixture f, IReadOnlyList<int> changed, int minSurvivors)
+    {
+        var before = f.Painted();
+        // Every realized row, cache region included (parked containers are collapsed).
+        var realizedBefore = new HashSet<int>();
+        int childCount = VisualTreeHelper.GetChildrenCount(f.Repeater);
+        for (int i = 0; i < childCount; i++)
+            if (VisualTreeHelper.GetChild(f.Repeater, i) is FrameworkElement { Visibility: Visibility.Visible } child
+                && FirstButton(child) is { Content: string realizedLabel })
+                realizedBefore.Add(KeyOf(realizedLabel));
+        var rendersBefore = new Dictionary<int, int>(f.Renders);
+        var toggles = new Dictionary<FrameworkElement, int>(ReferenceEqualityComparer.Instance);
+        var tokens = new List<(FrameworkElement Control, long Token)>();
+        foreach (var (_, control) in before)
+        {
+            toggles[control] = 0;
+            tokens.Add((control, control.RegisterPropertyChangedCallback(UIElement.VisibilityProperty,
+                (sender, _) => toggles[(FrameworkElement)sender]++)));
+        }
+
+        await f.NextAsync();
+
+        var after = f.Painted();
+        var beforeByLabel = before.ToDictionary(p => p.Label, p => p.Control);
+        var survivors = after.Where(p => beforeByLabel.ContainsKey(p.Label)).ToList();
+        h.Check(f.Name("SurvivorsInView"), survivors.Count >= minSurvivors, $"{survivors.Count} survivors");
+        var moved = survivors.Where(p => !ReferenceEquals(p.Control, beforeByLabel[p.Label])).Select(p => p.Label).ToList();
+        h.Check(f.Name("SurvivorsKeepControl"), moved.Count == 0, $"new controls for [{string.Join(", ", moved)}]");
+        var collapsed = survivors.Where(p => toggles.GetValueOrDefault(p.Control) > 0).Select(p => p.Label).ToList();
+        h.Check(f.Name("SurvivorsNeverCollapsed"), collapsed.Count == 0, $"collapsed and restored [{string.Join(", ", collapsed)}]");
+        foreach (var (control, token) in tokens)
+            control.UnregisterPropertyChangedCallback(UIElement.VisibilityProperty, token);
+        // A row realized before the reorder finds its own container again, so it doesn't render.
+        var rerendered = realizedBefore.Where(k => f.Renders.GetValueOrDefault(k) != rendersBefore.GetValueOrDefault(k)).OrderBy(k => k).ToList();
+        h.Check(f.Name("RealizedRowsNotRerendered"), realizedBefore.Count >= 5 && rerendered.Count == 0,
+            $"re-rendered [{string.Join(", ", rerendered)}] of {realizedBefore.Count} realized");
+
+        f.CheckPainted("RowsMatchKeys", changed, 0);
+        await f.CheckParkedAsync("LeftoversParked");
+        await f.BumpAsync();
+        f.CheckPainted("RowsMatchKeysAfterBump", changed, 1);
+    }
+
     internal class SurvivingRowsKeepTheirControlsVisible(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
             var f = new Fixture(H, "Surviving");
-            var initial = Keys(40);
-            var changed = ReverseFirst16(initial);
+            var changed = ReverseFirst16(Keys(40));
+            if (!await f.MountAsync([Keys(40), changed])) return;
+            await CheckSurvivorsAsync(H, f, changed, minSurvivors: 3);
+        }
+    }
+
+    // The same with the pool already past its base capacity (scrolling filled it with other
+    // rows' containers) and new items coming into view: those adopt the containers parked before
+    // the Reset, not the ones it just recycled from rows that stay in view.
+    internal class SurvivingRowsKeepTheirControlsWithFullPool(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var f = new Fixture(H, "SurvivingFullPool");
+            var initial = Keys(300);
+            // Five items never realized go first; the rows in view move down five places; the
+            // rest is reversed, so the reorder is a Reset.
+            var changed = Keys(5, from: 290).Concat(Keys(100)).Concat(Reversed(Keys(190, from: 100))).Concat(Keys(5, from: 295)).ToList();
             if (!await f.MountAsync([initial, changed])) return;
-
-            var before = f.Painted();
-            var toggles = new Dictionary<FrameworkElement, int>(ReferenceEqualityComparer.Instance);
-            var tokens = new List<(FrameworkElement Control, long Token)>();
-            foreach (var (_, control) in before)
-            {
-                toggles[control] = 0;
-                tokens.Add((control, control.RegisterPropertyChangedCallback(UIElement.VisibilityProperty,
-                    (sender, _) => toggles[(FrameworkElement)sender]++)));
-            }
-
-            await f.NextAsync();
-
-            var after = f.Painted();
-            var beforeByLabel = before.ToDictionary(p => p.Label, p => p.Control);
-            var survivors = after.Where(p => beforeByLabel.ContainsKey(p.Label)).ToList();
-            H.Check(f.Name("SurvivorsInView"), survivors.Count >= 3, $"{survivors.Count} survivors");
-            var moved = survivors.Where(p => !ReferenceEquals(p.Control, beforeByLabel[p.Label])).Select(p => p.Label).ToList();
-            H.Check(f.Name("SurvivorsKeepControl"), moved.Count == 0, $"new controls for [{string.Join(", ", moved)}]");
-            var collapsed = survivors.Where(p => toggles.GetValueOrDefault(p.Control) > 0).Select(p => p.Label).ToList();
-            H.Check(f.Name("SurvivorsNeverCollapsed"), collapsed.Count == 0, $"collapsed and restored [{string.Join(", ", collapsed)}]");
-            foreach (var (control, token) in tokens)
-                control.UnregisterPropertyChangedCallback(UIElement.VisibilityProperty, token);
-
-            f.CheckPainted("RowsMatchKeys", changed, 0);
-            await f.CheckParkedAsync("LeftoversParked");
-            await f.BumpAsync();
-            f.CheckPainted("RowsMatchKeysAfterBump", changed, 1);
+            for (int i = 1; i <= 4; i++)
+                await f.ScrollToAsync(i * 1200, $"Scrolled{i}");
+            await f.ScrollToAsync(0, "ScrolledBack");
+            await CheckSurvivorsAsync(H, f, changed, minSurvivors: 3);
         }
     }
 
     // Reversing a long list shows other items. Those are mounted instead of adopting the rows that
     // just left the view, so reversing back finds each row's own container in the pool and
-    // re-renders none of them; the repeater's children stay bounded across many reversals.
+    // re-renders none of them.
     internal class ReverseAndBack_ReusesRowsWithoutRerendering(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
             var f = new Fixture(H, "ReverseAndBack", height: 300);
             var initial = Keys(60);
-            var reversed = initial.AsEnumerable().Reverse().ToList();
+            var reversed = Reversed(initial);
             if (!await f.MountAsync([initial, reversed])) return;
 
             var before = f.Painted();
@@ -185,8 +247,7 @@ internal static class RepeaterResetReuseFixtures
             await f.NextAsync();
             var after = f.Painted();
             f.CheckPainted("RowsMatchKeysAfterReversingBack", initial, 0);
-            var rerendered = after
-                .Select(p => int.Parse(p.Label[1..p.Label.IndexOf(' ')], global::System.Globalization.CultureInfo.InvariantCulture))
+            var rerendered = after.Select(p => KeyOf(p.Label))
                 .Where(k => f.Renders.GetValueOrDefault(k) != rendersBefore.GetValueOrDefault(k))
                 .ToList();
             H.Check(f.Name("NoRowRerendered"), after.Count >= 5 && rerendered.Count == 0,
@@ -194,50 +255,81 @@ internal static class RepeaterResetReuseFixtures
             var beforeByLabel = before.ToDictionary(p => p.Label, p => p.Control);
             H.Check(f.Name("RowsKeepTheirControls"),
                 after.All(p => beforeByLabel.TryGetValue(p.Label, out var c) && ReferenceEquals(c, p.Control)));
-
-            int children = VisualTreeHelper.GetChildrenCount(f.Repeater);
-            for (int i = 0; i < 8; i++)
-                await f.NextAsync();
-            int childrenAfter = VisualTreeHelper.GetChildrenCount(f.Repeater);
-            H.Check(f.Name("ChildrenBounded"), childrenAfter <= children, $"{children} -> {childrenAfter} repeater children");
-            f.CheckPainted("RowsMatchKeysAfterManyReversals", initial, 0);
             await f.BumpAsync();
             f.CheckPainted("RowsMatchKeysAfterBump", initial, 1);
         }
     }
 
-    // A Reset clears the focused row to the factory too, and WinUI then walks focus down the
-    // rows the same Reset clears next. Focus has to end up on the focused item's row when the
-    // reorder leaves it on screen, and on an on-screen row of the list when it doesn't.
-    private static async Task RunFocusedAsync(Harness h, string name, List<int> initial, List<int> changed, int focusKey, bool expectOnItem)
+    // Every Reset brings rows the pool has no container for. New containers are mounted only while
+    // the pool has room; after that the Reset adopts, so the repeater's children (which can never
+    // be removed) stop growing.
+    internal class ResetsToNewItems_ChildrenBounded(Harness h) : SelfTestFixtureBase(h)
     {
-        var f = new Fixture(h, name);
+        public override async Task RunAsync()
+        {
+            var f = new Fixture(H, "NewItems");
+            var phases = Enumerable.Range(0, 12).Select(i => (IReadOnlyList<int>)Keys(40, from: i * 100)).ToList();
+            if (!await f.MountAsync(phases)) return;
+
+            for (int i = 0; i < 4; i++)
+                await f.NextAsync();
+            int children = VisualTreeHelper.GetChildrenCount(f.Repeater);
+            for (int i = 4; i < 11; i++)
+                await f.NextAsync();
+            int childrenAfter = VisualTreeHelper.GetChildrenCount(f.Repeater);
+            H.Check(f.Name("ChildrenBounded"), childrenAfter <= children, $"{children} -> {childrenAfter} repeater children");
+            f.CheckPainted("RowsMatchKeys", phases[11], 0);
+            await f.CheckParkedAsync("LeftoversParked");
+            await f.BumpAsync();
+            f.CheckPainted("RowsMatchKeysAfterBump", phases[11], 1);
+        }
+    }
+
+    // A Reset clears the focused row to the factory too, and WinUI then walks focus down the
+    // rows the same Reset clears next. Focus has to end up on the element that had it when its
+    // row stays on screen, and on an on-screen row of the list when it doesn't.
+    private static async Task RunFocusedAsync(Harness h, string name, List<int> initial, List<int> changed,
+        string focusLabel, string? expectFocusOn, bool editButton = false, bool whileInactive = false)
+    {
+        var f = new Fixture(h, name, editButton: editButton);
         if (!await f.MountAsync([initial, changed])) return;
 
-        string label = $"r{focusKey} g0";
-        var target = h.FindControl<Button>(b => b.Content as string == label);
+        var target = h.FindControl<Button>(b => b.Content as string == focusLabel);
         h.Check(f.Name("FocusTaken"), target?.Focus(FocusState.Programmatic) == true);
         await Harness.Render();
         if (target is null) return;
+        var root = target.XamlRoot;
+
+        Window? otherWindow = null;
+        nint otherHwnd = 0;
+        if (whileInactive)
+        {
+            otherWindow = new Window { Content = new TextBlock { Text = "other window" } };
+            otherWindow.Activate();
+            otherHwnd = WinRT.Interop.WindowNative.GetWindowHandle(otherWindow);
+            if (!await Harness.WaitFor(() => ForegroundWindow.Get() == otherHwnd))
+            {
+                // Only possible while this process holds the foreground (an interactive run).
+                h.Skip(f.Name("FocusDeferredWhileInactive"), "this process can't take the foreground here, so no window of it is active");
+                otherWindow.Close();
+                return;
+            }
+        }
 
         await f.NextAsync();
 
-        bool InViewport(FrameworkElement element)
+        if (otherWindow is not null)
         {
-            var y = element.TransformToVisual(f.Viewport).TransformPoint(default).Y;
-            return y >= 0 && y + element.ActualHeight <= f.Viewport.ViewportHeight + 0.5;
+            // Moving focus would activate the list's window, so the restore has to wait.
+            h.Check(f.Name("FocusDeferredWhileInactive"), ForegroundWindow.Get() == otherHwnd);
+            otherWindow.Close();
         }
-        bool IsDescendantOf(DependencyObject? node, DependencyObject ancestor)
-        {
-            for (; node is not null; node = VisualTreeHelper.GetParent(node))
-                if (ReferenceEquals(node, ancestor)) return true;
-            return false;
-        }
-        h.Check(f.Name(expectOnItem ? "FocusOnItem" : "FocusOnScreenRow"), await Harness.WaitFor(() =>
-            FocusManager.GetFocusedElement(target.XamlRoot) is Button { Content: string focusedLabel } focused
-            && (!expectOnItem || focusedLabel == label)
-            && IsDescendantOf(focused, f.Repeater) && InViewport(focused)),
-            $"focused '{(FocusManager.GetFocusedElement(target.XamlRoot) as Button)?.Content}'");
+
+        h.Check(f.Name(expectFocusOn is null ? "FocusOnScreenRow" : "FocusOnElement"), await Harness.WaitFor(() =>
+            FocusManager.GetFocusedElement(root) is Button { Content: string label } focused
+            && (expectFocusOn is null || label == expectFocusOn)
+            && f.IsInList(focused) && f.InViewport(focused), maxPasses: 40, perPassMs: 25),
+            $"focused '{(FocusManager.GetFocusedElement(root) as Button)?.Content}'");
         f.CheckPainted("RowsMatchKeys", changed, 0);
         await f.CheckParkedAsync("LeftoversParked");
         await f.BumpAsync();
@@ -246,12 +338,58 @@ internal static class RepeaterResetReuseFixtures
 
     internal class FocusedRowAcrossReorderReset_FocusFollows(Harness h) : SelfTestFixtureBase(h)
     {
-        public override Task RunAsync() => RunFocusedAsync(H, "Focused", Keys(40), ReverseFirst16(Keys(40)), focusKey: 8, expectOnItem: true);
+        public override Task RunAsync() => RunFocusedAsync(H, "Focused", Keys(40), ReverseFirst16(Keys(40)), "r8 g0", "r8 g0");
+    }
+
+    // The row's second focusable element had focus: it gets it back, not the row's first one.
+    internal class FocusedInnerElementAcrossReorderReset_FocusReturns(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => RunFocusedAsync(H, "FocusedInner", Keys(40), ReverseFirst16(Keys(40)), "edit r8", "edit r8", editButton: true);
     }
 
     internal class FocusedRowReversedOffScreen_FocusStaysOnScreen(Harness h) : SelfTestFixtureBase(h)
     {
-        public override Task RunAsync() => RunFocusedAsync(H, "FocusedOffScreen", Keys(40), Keys(40).AsEnumerable().Reverse().ToList(), focusKey: 3, expectOnItem: false);
+        public override Task RunAsync() => RunFocusedAsync(H, "FocusedOffScreen", Keys(40), Reversed(Keys(40)), "r3 g0", null);
+    }
+
+    // Dropping 15 of 40 rows, the focused one among them, is a churn Reset of new rows.
+    internal class FocusedRowRemovedByReset_FocusStaysOnScreen(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => RunFocusedAsync(H, "FocusedRemoved", Keys(40), Keys(25, from: 15), "r8 g0", null);
+    }
+
+    // Duplicate keys make the diff rebuild the list as one Reset of new rows.
+    internal class FocusedRowWithDuplicateKeys_FocusStaysOnScreen(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            var withDuplicate = Keys(40).Prepend(7).ToList();
+            return RunFocusedAsync(H, "FocusedDuplicate", withDuplicate, ReverseFirst16(withDuplicate), "r7 g0", null);
+        }
+    }
+
+    internal class FocusedRowReorderedWhileWindowInactive_WaitsForActivation(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => RunFocusedAsync(H, "FocusedInactive", Keys(40), ReverseFirst16(Keys(40)), "r8 g0", "r8 g0", whileInactive: true);
+    }
+
+    // A Reset while the list is collapsed realizes nothing until it's shown; the containers it
+    // recycled are parked once it is, and no stale row is painted.
+    internal class ReorderWhileCollapsed_RowsMatchWhenShown(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var f = new Fixture(H, "Collapsed");
+            var changed = ReverseFirst16(Keys(40));
+            if (!await f.MountAsync([Keys(40), changed])) return;
+            await f.ClickAsync("Toggle");
+            await f.NextAsync();
+            await f.ClickAsync("Toggle");
+            f.CheckPainted("RowsMatchKeys", changed, 0);
+            await f.CheckParkedAsync("LeftoversParked");
+            await f.BumpAsync();
+            f.CheckPainted("RowsMatchKeysAfterBump", changed, 1);
+        }
     }
 
     // Duplicate keys make the diff rebuild the list as one Reset of new rows. The rows realized

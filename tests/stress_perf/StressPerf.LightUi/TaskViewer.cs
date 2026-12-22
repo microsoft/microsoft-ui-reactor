@@ -204,10 +204,13 @@ internal static class TaskViewer
             {
                 pending.Committed = (Probe.MsSince(pending.Started), Probe.Bytes() - pending.Bytes);
                 // Layout runs on a later frame, after an idle wait that would swamp it, so it is
-                // forced here and timed on its own. It includes the rows the list realizes.
+                // forced here and timed on its own. It includes the rows the list realizes. The
+                // second pass catches what LayoutUpdated handlers (which run inside the first)
+                // invalidated, such as recycled containers parked after the realization.
                 if (ReactorApp.PrimaryWindow?.NativeWindow.Content is UIElement root)
                 {
                     long started = Probe.Now();
+                    root.UpdateLayout();
                     root.UpdateLayout();
                     pending.LayoutMs = Probe.MsSince(started);
                 }
@@ -272,7 +275,7 @@ internal static class TaskViewer
                 report.Append(inv, $"{action,-12} {samples.Count,7} {Probe.Percentile(times, 50),11:0.0000} {Probe.Percentile(times, 95),11:0.0000} {samples.Sum(s => s.AppMs) / count,12:0.0000} {samples.Sum(s => s.Bytes) / count,12:0} {samples.Sum(s => s.AppBytes) / count,11:0} {"n/a",11} [{string.Join(", ", views)}]\n");
             }
             // Its own section: Read-LightUiReport's column regex (shared with the Rust port) skips these rows.
-            report.Append("Layout = a forced UpdateLayout() right after the commit, timed on its own (Rust port n/a).\n");
+            report.Append("Layout = forced UpdateLayout() passes right after the commit, timed on their own (Rust port n/a).\n");
             report.Append("layout       action        samples   median_ms      p95_ms  commit+layout_median_ms\n");
             foreach (var action in ReportOrder)
             {

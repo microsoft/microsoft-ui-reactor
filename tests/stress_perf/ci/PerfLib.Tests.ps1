@@ -1444,6 +1444,18 @@ try {
     Assert-Equal 9 @($ct.Rows).Count 'Read-LightUiReport: the C# report (calls n/a) parses too'
     Assert-Null @($ct.Rows)[0].Calls 'Read-LightUiReport: n/a calls read as $null'
 
+    # The C# report's separate layout table (StressPerf.LightUi only) must not feed the action rows.
+    $csWithLayout = @($rustTasks -replace '^(\w+)(\s+\d+(?:\s+[0-9.]+){5})\s+[0-9.]+ ', '$1$2 n/a ') + @(
+        'Layout = forced UpdateLayout() passes right after the commit, timed on their own (Rust port n/a).'
+        'layout       action        samples   median_ms      p95_ms  commit+layout_median_ms'
+        'layout       Reverse            40      9.2630     12.4393                  10.1796'
+        'layout       Select             20      0.0335      0.0486                   1.4242'
+    )
+    Set-Content -LiteralPath $csTasksPath -Encoding UTF8 -Value $csWithLayout
+    $cl = Read-LightUiReport -Path $csTasksPath -Workload tasks
+    Assert-Equal 9 @($cl.Rows).Count 'Read-LightUiReport: the layout table adds no rows'
+    Assert-Equal 0.5329 (@($cl.Rows) | Where-Object Action -eq 'Reverse').MedianMs 'Read-LightUiReport: Reverse keeps its commit median, not the layout one'
+
     Set-Content -LiteralPath $csTasksPath -Encoding UTF8 -Value ($rustTasks | Where-Object { $_ -notlike 'Close *' })
     Assert-Null (Read-LightUiReport -Path $csTasksPath -Workload tasks) 'Read-LightUiReport: a report missing an action is rejected, not half-parsed'
     Assert-Null (Read-LightUiReport -Path (Join-Path $lightTmp 'missing.txt') -Workload tasks) 'Read-LightUiReport: missing file -> $null'

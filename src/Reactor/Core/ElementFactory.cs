@@ -677,7 +677,6 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
 
         if (index < 0 || index >= _items.Count)
             return new TextBlock { Text = "" };
-        _realizedSinceReset++;
 
         using var restoreContext = _reconciler.EnterRealization(_hostCapture ?? _ownCapture, args.Parent);
 
@@ -806,14 +805,21 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
     {
         // While the rows a Reset recycled are realized again, only take exact matches: adopting
         // another row's container would consume a container whose own row may be realized next,
-        // or come back with the following reorder. Mount fresh instead while the pool has room
-        // (see RecycleElement); past that, adopt, so the repeater's children stay bounded.
-        var passes = AfterResetPending && _recyclePool.Count <= PoolBaseCapacity ? 1 : 2;
+        // or come back with the following reorder. Mount fresh instead while the list's live
+        // containers (realized plus pooled) stay within one realized window plus the pool's base
+        // capacity, so trimming never has to retire one (a retired container stays a repeater
+        // child for good); past that, adopt, and adopt containers parked before the Reset first,
+        // since the ones it recycled may belong to rows that are still in view.
+        _realizedSinceReset++;
+        var afterReset = AfterResetPending;
+        var passes = !afterReset ? 2
+            : _keyByControl.Count + _recyclePool.Count < _maxRealized + PoolBaseCapacity ? 1 : 3;
         for (var pass = 0; pass < passes; pass++)
         {
             for (var i = _recyclePool.Count - 1; i >= 0; i--)
             {
                 var entry = _recyclePool[i];
+                if (pass == 1 && afterReset && entry.Unparked) continue;
                 if (!_lastElementByControl.TryGetValue(entry.Control, out var candidateElement))
                 {
                     // Untracked pool entry (its tracking was dropped elsewhere) can
@@ -1096,7 +1102,10 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
         // reused, so its pending row refresh mustn't keep skip checks on for the rest of the app.
         _recyclePool.Add(new PoolEntry(args.Element, restore, _reconciler.SuspendPendingRowRefreshes(args.Element)));
 
-        TrimPool();
+        // The repeater can recycle a row while it realizes rows after a Reset; trimming then would
+        // retire the containers it's about to adopt (see ElementFactory.ResetReuse.cs).
+        if (!AfterResetPending)
+            TrimPool();
     }
 
     // Evict once the pool exceeds the capacity its realized window and shape mix

@@ -552,9 +552,11 @@ Conventions for contributors:
 - After that `Reset`, the list keeps the rows it had realized instead of collapsing and
   re-realizing them. A row still in view keeps its control without being re-measured, and the
   rows a reorder brings into view no longer take over the containers of the rows that just left,
-  so reordering back re-renders none of them. A row that had keyboard focus gets it back after
-  the reorder. On the light-UI benchmark, reversing 1,000 rows takes ~7 ms of commit plus
-  layout instead of ~10.6 ms (spec 042 §4, issue #1950).
+  so reordering back re-renders none of them. Keyboard focus that the `Reset` took from a row
+  comes back to the element that had it when the row stays on screen, and otherwise to the
+  nearest visible row. On the light-UI benchmark, reversing 1,000 rows takes ~3.8 ms of commit
+  plus layout instead of ~12.3 ms, and re-renders no rows instead of 26
+  (spec 042 §4, issue #1950).
 
 - `UseState` setters and both `UseReducer` callbacks defer marshaling closures
   until an off-thread call needs the UI dispatcher. UI-thread and `threadSafe: true`
