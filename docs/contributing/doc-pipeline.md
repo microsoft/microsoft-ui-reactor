@@ -125,9 +125,9 @@ generated one from the template's perspective.
 > read from the root `Directory.Build.props` (via `VersionSource`, a committed
 > file read — never a live NuGet lookup, so the output stays deterministic and
 > the CI freshness gate can't false-fail when a new version publishes). That
-> property is the one place a release bumps the version; the templates csproj
-> derives its `MicrosoftUIReactorVersion` fallback from the same property, so
-> the docs and the scaffolded template share a single literal. `README.md` is
+> property is the one place a release bumps the version. The `dotnet new reactor`
+> templates aren't tied to it: they ship from the Windows App SDK repo and float
+> to the latest Reactor prerelease. `README.md` is
 > deliberately version-agnostic (it names no version and links to NuGet /
 > Releases) and is **not** touched by `dotnet run --project tools/Reactor.DocPipeline -- compile`.
 
