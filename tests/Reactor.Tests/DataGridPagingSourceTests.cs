@@ -282,15 +282,18 @@ public class DataGridPagingSourceTests
         Assert.Equal(new[] { 4, 1 }, page.Items.Select(i => i.Id));
     }
 
-    [Fact]
-    public async Task Client_Fallback_Keeps_The_Query_Column_Snapshot_Across_Await_And_Continuation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Client_Fallback_Keeps_The_Query_Column_Snapshot_Across_Await_And_Continuation(bool replaceInPlace)
     {
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var inner = new RecordingSource(CreateItems(4), DataSourceCapabilities.None)
         {
             Gate = (_, _) => gate.Task,
         };
-        var paging = new DataGridPagingSource<Item>(inner, Columns);
+        var columns = Columns.ToArray();
+        var paging = new DataGridPagingSource<Item>(inner, columns);
         var request = new DataRequest
         {
             PageSize = 2,
@@ -300,10 +303,14 @@ public class DataGridPagingSourceTests
         var pending = paging.GetPageAsync(request, TestContext.Current.CancellationToken);
         Assert.False(pending.IsCompleted);
 
-        paging.SetColumns([new FieldDescriptor
+        var replacement = new FieldDescriptor
         {
             Name = "Id", FieldType = typeof(int), GetValue = o => -((Item)o).Id,
-        }]);
+        };
+        if (replaceInPlace)
+            columns[0] = replacement;
+        else
+            paging.SetColumns([replacement]);
         gate.SetResult();
         var first = await pending;
         Assert.Equal(new[] { 1, 2, 3 }, first.Items.Select(i => i.Id));

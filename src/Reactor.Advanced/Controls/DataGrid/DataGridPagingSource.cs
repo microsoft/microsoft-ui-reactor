@@ -186,8 +186,8 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
 
     private async Task<T[]> LoadAllAsync(DataRequest request, CancellationToken cancellationToken)
     {
-        // Keep one column set for this query even if props change while the source is loading.
-        var columns = _columns;
+        // Copy descriptors before awaiting so in-place column replacements cannot change this query.
+        var columns = _columns.ToArray();
         var caps = _inner.Capabilities;
         var serverSort = caps.HasFlag(DataSourceCapabilities.ServerSort);
         var serverFilter = caps.HasFlag(DataSourceCapabilities.ServerFilter);
