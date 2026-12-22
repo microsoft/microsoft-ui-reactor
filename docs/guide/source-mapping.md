@@ -18,8 +18,9 @@ produced it. This page covers both.
 > embeds source paths — see below), mirroring how WPF gates XAML source
 > info behind `XamlDebuggingInformation`. The **runtime** gate,
 > `ReactorSourceMap.Enabled`, decides whether those interceptors actually
-> stamp anything, and it defaults to **false even in Debug** — the
-> devtools verb turns it on, and a host can set it directly or start the
+> stamp anything, and it defaults to **false even in Debug** —
+> `winapp run . --devtools on` turns it on (it launches the app with
+> `REACTOR_SOURCEMAP=1`), and a host can set it directly or start the
 > process with `REACTOR_SOURCEMAP=1`. So a plain Debug build generates
 > interceptors but stamps no elements until something enables it. The
 > design reference is
@@ -131,7 +132,14 @@ public abstract class Component
     /// <summary>
     /// Controls whether this propless component should re-render when its parent re-renders.
     /// Default: false — propless components only re-render from their own state changes or context changes.
-    /// Override and return true to always re-render when the parent re-renders.
+    /// Override and return true to re-render whenever the parent re-renders and creates this
+    /// component's element again; an element instance the parent hands back unchanged (cached,
+    /// or a pass the parent itself skipped) re-renders it only when a context it reads changed,
+    /// whatever this returns.
+    /// Overriding it is rarely needed: context reads through UseContext are already tracked, and other data
+    /// the component shows belongs in state, a context or an observable. A
+    /// <see cref="Component{TProps}"/> never calls this overload; it uses
+    /// <c>ShouldUpdate(oldProps, newProps)</c>.
     /// </summary>
     protected internal virtual bool ShouldUpdate() => false;
 ```
@@ -177,7 +185,7 @@ gallery (1,660 call sites) that is about one second on an incremental rebuild.
 A Debug build that never turns the runtime flag on allocates nothing extra
 per render: the interceptor checks `ReactorSourceMap.Enabled` and returns the
 original element untouched, measured as byte-identical to a build with no
-generator at all on the M12 control-model benchmark. The devtools verb sets that flag for you; a host embedding
+generator at all on the M12 control-model benchmark. `winapp run . --devtools on` sets that flag for you; a host embedding
 its own inspector can set `ReactorSourceMap.Enabled` directly, and a process that
 never goes through the CLI (a benchmark host, a repro) can start with
 `REACTOR_SOURCEMAP=1` in the environment.

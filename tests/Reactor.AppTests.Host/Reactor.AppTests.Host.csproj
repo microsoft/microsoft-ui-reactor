@@ -76,6 +76,24 @@
                       ReferenceOutputAssembly="false" />
   </ItemGroup>
 
+  <!-- WinUI compiles the host twice. The temporary assembly needs the wrapper types
+       for XAML metadata, but never runs the source-map interceptors. Restore the
+       original analyzer order for the real assembly, even if precompile was up to date. -->
+  <Target Name="ExcludeHostSourceMapFromXaml" BeforeTargets="XamlPreCompile"
+          Condition="'$(ReactorSourceMap)' == 'true'">
+    <ItemGroup>
+      <_HostAnalyzersBeforeXaml Include="@(Analyzer)" />
+      <Analyzer Remove="@(Analyzer->WithMetadataValue('Filename', 'Reactor.SourceMap.Generator'))" />
+    </ItemGroup>
+  </Target>
+  <Target Name="RestoreHostAnalyzersAfterXaml" AfterTargets="XamlPreCompile"
+          Condition="'@(_HostAnalyzersBeforeXaml)' != ''">
+    <ItemGroup>
+      <Analyzer Remove="@(_HostAnalyzersBeforeXaml)" />
+      <Analyzer Include="@(_HostAnalyzersBeforeXaml)" />
+    </ItemGroup>
+  </Target>
+
   <!-- Window-icon selftest asset (WindowModel_WindowIcon fixtures). Deliberately NOT
        named AppIcon.ico: ReactorWindow's no-icon fallback probes Assets\AppIcon.ico, and
        an asset by that name here would give every window an icon and silently make the
@@ -113,5 +131,7 @@
   </ItemGroup>
 
   <Import Project="ToolkitInputSamples.props" />
+  <Import Project="SourceMapBuild.Tests.targets"
+          Condition="'$(CI)' == 'true' and '$(ReactorSourceMap)' == 'true' and '$(DesignTimeBuild)' != 'true'" />
 
 </Project>

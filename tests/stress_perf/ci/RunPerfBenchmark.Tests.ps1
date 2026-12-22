@@ -903,16 +903,18 @@ $legStart = $src.IndexOf('$includeParamFor = [ordered]@{')
 $legApply = [regex]::Match($src, 'foreach \(\$leg in \$includeParamFor\.Keys\) \{ Set-Variable[^\r\n]*')
 Assert-True (($legStart -ge 0) -and $legApply.Success -and ($legApply.Index -gt $legStart)) '[legs] the switch-resolution block is located in the orchestrator'
 $legBlock = if (($legStart -ge 0) -and $legApply.Success -and ($legApply.Index -gt $legStart)) { $src.Substring($legStart, $legApply.Index + $legApply.Length - $legStart) } else { '' }
-$incParams = '[bool]$IncludeHeadline = $true, [bool]$IncludeSkipFloor = $true, [bool]$IncludeKeyedList = $true, [bool]$IncludeFlex = $true, [bool]$IncludeDataGrid = $true, [bool]$IncludeMicro = $true, [bool]$IncludeRowMemo = $true, [bool]$IncludeCrossFramework = $true'
+$incParams = '[bool]$IncludeHeadline = $true, [bool]$IncludeSkipFloor = $true, [bool]$IncludeKeyedList = $true, [bool]$IncludeFlex = $true, [bool]$IncludeDataGrid = $true, [bool]$IncludeMicro = $true, [bool]$IncludeRowMemo = $true, [bool]$IncludeCrossFramework = $true, [bool]$IncludeLightUi = $true'
 Invoke-Expression @"
 function Test-LegSwitches {
     param([string[]]`$Legs, $incParams)
 $legBlock
-    [ordered]@{ Headline = `$IncludeHeadline; SkipFloor = `$IncludeSkipFloor; KeyedList = `$IncludeKeyedList; Flex = `$IncludeFlex; DataGrid = `$IncludeDataGrid; Micro = `$IncludeMicro; RowMemo = `$IncludeRowMemo; CrossFramework = `$IncludeCrossFramework }
+    [ordered]@{ Headline = `$IncludeHeadline; SkipFloor = `$IncludeSkipFloor; KeyedList = `$IncludeKeyedList; Flex = `$IncludeFlex; DataGrid = `$IncludeDataGrid; Micro = `$IncludeMicro; RowMemo = `$IncludeRowMemo; CrossFramework = `$IncludeCrossFramework; LightUi = `$IncludeLightUi }
 }
 "@
 $on = Test-LegSwitches -Legs @('KeyedList')
-Assert-True ($on.KeyedList -and -not ($on.Headline -or $on.SkipFloor -or $on.Flex -or $on.DataGrid -or $on.Micro -or $on.RowMemo -or $on.CrossFramework)) '[legs] -Legs KeyedList switches every other -Include* variable off'
+Assert-True ($on.KeyedList -and -not ($on.Headline -or $on.SkipFloor -or $on.Flex -or $on.DataGrid -or $on.Micro -or $on.RowMemo -or $on.CrossFramework -or $on.LightUi)) '[legs] -Legs KeyedList switches every other -Include* variable off'
+$on = Test-LegSwitches -Legs @('LightUi')
+Assert-True ($on.LightUi -and -not ($on.Headline -or $on.CrossFramework -or $on.KeyedList)) '[legs] -Legs LightUi runs on its own, without the headline StocksGrid leg'
 $on = Test-LegSwitches -Legs @('Headline,SkipFloor,CrossFramework')
 Assert-True ($on.Headline -and $on.SkipFloor -and $on.CrossFramework -and -not ($on.KeyedList -or $on.Micro -or $on.RowMemo)) '[legs] the workflow''s comma-joined -Legs selects exactly those legs'
 $on = Test-LegSwitches
@@ -927,6 +929,84 @@ Assert-True ($src -match 'missingLegs = \$missingLegKeys;') '[legs] result.json 
 Assert-True ($src -match 'if \(\$RequestedLegs\.Headline -and \(\$prRuns\.Count -eq 0 -or \$mainRuns\.Count -eq 0\)\)') '[legs] the no-headline-runs failure is gated on the headline leg being requested'
 Assert-True ($src -match 'legs = \$legsRun;') '[legs] result.json records the legs that ran'
 Assert-True ($src -match 'Format-PerfComment .*-IncludeCrossFramework \$RequestedLegs\.CrossFramework') '[legs] the single-run comment drops the cross-framework table when that leg was not requested'
+
+# ===========================================================================
+#  Invoke-LightUiLeg — warmup discard, main/PR pairing, Rust collection, PR-only fallback
+# ===========================================================================
+Invoke-Expression (Get-Func 'Invoke-LightUiLeg')
+$fakeReport = {
+    param([string]$Workload, [double]$Ms)
+    $names = if ($Workload -eq 'tasks') { $script:LightUiTaskActions } else { $script:LightUiContextActions }
+    [pscustomobject]@{ Workload = $Workload; Rows = @($names | ForEach-Object { [pscustomobject]@{ Action = $_; MedianMs = $Ms; P95Ms = $Ms; MeanBytes = 100; Calls = $null } }) }
+}
+# Scripted outcomes: main fails in measured round 2 of tasks, the PR's launch throws in round 3
+# of tasks, Rust never fails. Round 1 is warmup and returns a sentinel value that must not show.
+$global:LightLaunches = [System.Collections.Generic.List[string]]::new()
+$launchFake = {
+    param($side, $workload, $workloadArgs, $round)
+    $global:LightLaunches.Add("$side/$workload/$round")
+    if ($round -eq 1) { return (& $fakeReport $workload 999) }
+    if ($workload -eq 'tasks' -and $side -eq 'main' -and $round -eq 3) { return $null }
+    if ($workload -eq 'tasks' -and $side -eq 'pr' -and $round -eq 4) { throw 'launch failed' }
+    $ms = switch ($side) { 'main' { 2 } 'pr' { 1 } default { 0.5 } }
+    & $fakeReport $workload ($ms + $round / 100)
+}
+$lu = Invoke-LightUiLeg -LaunchRun $launchFake -HasMain $true -HasRust $true -MainNote $null -RepCount 4 -WarmupCount 1
+Assert-True ($global:LightLaunches.IndexOf('pr/tasks/2') -lt $global:LightLaunches.IndexOf('main/tasks/2') -and $global:LightLaunches.IndexOf('main/tasks/3') -lt $global:LightLaunches.IndexOf('pr/tasks/3')) '[light] rounds alternate whether main or the PR goes first'
+Assert-True ($global:LightLaunches.Count -eq 30) "[light] every round launches main, PR and Rust for both workloads (got $($global:LightLaunches.Count))"
+$tMain = @($lu.tasks.main.Actions)[0]; $tPr = @($lu.tasks.pr.Actions)[0]; $tRust = @($lu.tasks.rust.Actions)[0]
+Assert-True ($lu.tasks.main.RunCount -eq 2 -and $lu.tasks.pr.RunCount -eq 2) '[light] a one-sided failure (or a throwing launch) drops both halves of that pair'
+Assert-True ($lu.tasks.rust.RunCount -eq 4) '[light] Rust runs are kept regardless of main/PR pairing'
+Assert-True ((@($tMain.MedianMsSamples) -join ',') -eq '2.02,2.05' -and (@($tPr.MedianMsSamples) -join ',') -eq '1.02,1.05') '[light] the surviving main and PR samples stay round-aligned'
+Assert-True (-not ((@($tRust.MedianMsSamples) + @($tMain.MedianMsSamples)) -contains 999)) '[light] warmup rounds never reach the aggregates'
+Assert-True ($lu.contexts.main.RunCount -eq 4 -and -not $lu.mainNote) '[light] a clean workload keeps every pair and adds no note'
+
+$mainDown = { param($side, $workload, $workloadArgs, $round) if ($side -eq 'main') { $null } else { & $fakeReport $workload 1 } }
+$lu = Invoke-LightUiLeg -LaunchRun $mainDown -HasMain $true -HasRust $false -MainNote $null -RepCount 3 -WarmupCount 0
+Assert-True ($null -eq $lu.tasks.main -and $lu.tasks.pr.RunCount -eq 3) '[light] main failing every run still leaves the PR column'
+Assert-True ($null -eq $lu.tasks.rust) '[light] no Rust exe -> no Rust column'
+Assert-True ([string]$lu.mainNote -like '*tasks and contexts workload failed*') '[light] main failing every run explains the n/a main column'
+# main and PR both succeed, but never in the same round: no pair, and main did not "fail".
+$alternate = { param($side, $workload, $workloadArgs, $round) if (($side -eq 'main') -eq ($round % 2 -eq 0)) { & $fakeReport $workload 1 } else { $null } }
+$lu = Invoke-LightUiLeg -LaunchRun $alternate -HasMain $true -HasRust $false -MainNote $null -RepCount 4 -WarmupCount 0
+Assert-True ($null -eq $lu.tasks.main -and $lu.tasks.pr.RunCount -eq 2 -and [string]$lu.mainNote -like '*had both a ``main`` and a PR result*' -and [string]$lu.mainNote -notlike '*failed*') '[light] main runs that never pair with a PR run are not reported as failed'
+$prDown = { param($side, $workload, $workloadArgs, $round) if ($side -eq 'pr') { $null } else { & $fakeReport $workload 1 } }
+Assert-True ($null -eq (Invoke-LightUiLeg -LaunchRun $prDown -HasMain $true -HasRust $true -MainNote $null -RepCount 2 -WarmupCount 0)) '[light] no PR result for either workload -> $null (the leg is reported missing)'
+Assert-True ($src -match "if \(\`$RequestedLegs\.LightUi -and \`$null -eq \`$lightUi\)") '[light] the leg is missing only when no workload produced a PR result'
+Assert-True (($src -match '\$lightPrExe = if \(\$lightPrBuilt\)') -and ($src -match '\$lightMainExe = if \(\$lightMainBuilt\)') -and ($src -match '\$lightMainBuilt = \$false')) '[light] a failed light-UI build never falls back to an exe an earlier run left behind'
+
+# Invoke-LightUiRun: a complete report counts only after a clean, in-time exit (the ports
+# write it before shutting down, so a crash or hang on the way out can leave one behind).
+Invoke-Expression (Get-Func 'Get-LightUiReportPath')
+Invoke-Expression (Get-Func 'Invoke-LightUiRun')
+$lightExeDir = Join-Path ([System.IO.Path]::GetTempPath()) ("perf-light-run-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $lightExeDir | Out-Null
+$lightExe = Join-Path $lightExeDir 'StressPerf.LightUi.exe'
+$global:LightReportText = @('action samples median_ms p95_ms mean_bytes mean_calls median_live median_private median_working live_first live_last',
+    'broad 50 9.9 14.1 1000 n/a 1 2 3 4 5', 'local 50 0.1 0.2 100 n/a 1 2 3 4 5')
+function Start-Process {
+    param([string]$FilePath, [string[]]$ArgumentList, [switch]$PassThru, [string]$RedirectStandardOutput, [string]$RedirectStandardError, $WindowStyle)
+    Set-Content -LiteralPath (Join-Path (Split-Path $FilePath) 'StressPerf.LightUi.contexts.report.txt') -Value $global:LightReportText
+    $exit = $global:LightExit; $wait = $global:LightWait
+    [pscustomobject]@{ PriorityClass = $null } |
+        Add-Member -MemberType NoteProperty -Name ExitCode -Value $exit -PassThru |
+        Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param($ms) $wait }.GetNewClosure() -PassThru |
+        Add-Member -MemberType ScriptMethod -Name Kill -Value { param($entireTree) } -PassThru
+}
+function Start-Sleep { param([int]$Seconds, [int]$Milliseconds) }
+try {
+    $runArgs = @{ Exe = $lightExe; Workload = 'contexts'; WorkloadArgs = @('--workload', 'contexts'); Tag = 'pr'; Index = 1 }
+    $global:LightExit = 0; $global:LightWait = $true
+    Assert-True ($null -ne (Invoke-LightUiRun @runArgs)) '[light] a clean exit with a complete report is a run'
+    $global:LightExit = -1073741189; $global:LightWait = $true
+    Assert-True ($null -eq (Invoke-LightUiRun @runArgs)) '[light] a non-zero exit is a failed run even with a complete report'
+    $global:LightExit = 0; $global:LightWait = $false
+    Assert-True ($null -eq (Invoke-LightUiRun @runArgs)) '[light] a timeout is a failed run even with a complete report'
+}
+finally {
+    Remove-Item function:Start-Process, function:Start-Sleep -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $lightExeDir -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 # ===========================================================================
 #  Invoke-RustSmoke — the -RustSmoke result and exit code

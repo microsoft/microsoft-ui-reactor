@@ -15,10 +15,14 @@ public static partial class PerfWindow
 
     /// <summary>The 1600x900 DIP client area in physical pixels for <paramref name="hwnd"/>'s DPI.</summary>
     public static (int Width, int Height) ClientSizePx(nint hwnd)
+        => ClientSizePx(hwnd, ClientWidthDip, ClientHeightDip);
+
+    /// <summary>A <paramref name="widthDip"/> x <paramref name="heightDip"/> client area in physical pixels for <paramref name="hwnd"/>'s DPI.</summary>
+    public static (int Width, int Height) ClientSizePx(nint hwnd, double widthDip, double heightDip)
     {
         uint dpi = GetDpiForWindow(hwnd);
         if (dpi == 0) dpi = 96;
-        return ((int)Math.Round(ClientWidthDip * dpi / 96.0), (int)Math.Round(ClientHeightDip * dpi / 96.0));
+        return ((int)Math.Round(widthDip * dpi / 96.0), (int)Math.Round(heightDip * dpi / 96.0));
     }
 
     [LibraryImport("user32.dll")]

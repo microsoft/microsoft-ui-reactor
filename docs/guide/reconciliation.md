@@ -165,7 +165,7 @@ state changed under structurally unchanged parents.
 The reconciler holds debug counters (`DebugElementsDiffed`,
 `DebugElementsSkipped`, `DebugUIElementsCreated`,
 `DebugUIElementsModified`) reset at depth 0 and reported at the end of
-the pass. The reconcile overlay in the [dev menu](dev-tooling.md)
+the pass. The [reconcile-highlight overlay](devtools.md#in-app-dev-menu)
 reads these.
 
 > **Caveat:** The reconciler returns the *new* `UIElement` because Update can
@@ -284,6 +284,10 @@ internal static void Reconcile(
     // skip arms below must still descend into them, or the pass never reaches the
     // component. Resolved once here (default when nothing in the pass self-triggered).
     var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
+
+    if (ReferenceEquals(oldChildren, newChildren)
+        && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
+        return;
 
     if (hasKeys)
         ReconcileKeyed(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, dirty);
@@ -565,6 +569,10 @@ internal static void Reconcile(
     // skip arms below must still descend into them, or the pass never reaches the
     // component. Resolved once here (default when nothing in the pass self-triggered).
     var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
+
+    if (ReferenceEquals(oldChildren, newChildren)
+        && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
+        return;
 
     if (hasKeys)
         ReconcileKeyed(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, dirty);

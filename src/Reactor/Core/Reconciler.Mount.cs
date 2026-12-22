@@ -107,7 +107,7 @@ public sealed partial class Reconciler
             // one is app code that may write a facade on the control its child rents.
             if ((_rentContext.Candidate && MayUseAppHandler(element.GetType())) || _rentContext.Transparent)
                 _rentContext = _rentContext with { Candidate = false, Transparent = false };
-            control = v1Entry.Mount(element, requestRerender, this);
+            control = MountV1Tracked(v1Entry, element, requestRerender);
             ownsControl = v1Entry.OwnsControl(element);
         }
         // Registered types checked first
@@ -121,7 +121,7 @@ public sealed partial class Reconciler
         {
             if ((_rentContext.Candidate && MayUseAppHandler(element.GetType())) || _rentContext.Transparent)
                 _rentContext = _rentContext with { Candidate = false, Transparent = false };
-            control = v1Entry.Mount(element, requestRerender, this);
+            control = MountV1Tracked(v1Entry, element, requestRerender);
             ownsControl = v1Entry.OwnsControl(element);
         }
         else
@@ -325,6 +325,15 @@ public sealed partial class Reconciler
             && ReferenceEquals(prevReconcilingElement, _modifierMountParent))
             (_modifierMounts ??= []).Add((control, element));
         return control;
+    }
+
+    // Issue #1920: records whether the handler pushed context values through MountContext.
+    private UIElement MountV1Tracked(IV1HandlerEntry entry, Element element, Action requestRerender)
+    {
+        var dispatch = BeginHandlerDispatch(null);
+        UIElement? control = null;
+        try { return control = entry.Mount(element, requestRerender, this); }
+        finally { EndHandlerDispatch(dispatch, control); }
     }
 
     private UIElement? MountKeyedMemo(KeyedMemoElement memo, Action requestRerender)
@@ -937,8 +946,8 @@ public sealed partial class Reconciler
         // Perf span: Render(), effects and the subtree mount (spans close on every exit).
         using var perfSpan = BeginPerfComponentSpan(node, compElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
-        // Pass the component's own wrapped rerender to children so that child state
-        // changes propagate SelfTriggered up through all component ancestors.
+        // Children are mounted with the component's own rerender callback, which marks only
+        // the component that set state (see Reconciler.ScopedRender.cs).
         var componentRerender = CreateComponentRerender(node, requestRerender);
 
         bool traceRendered = Diagnostics.ComponentRenderTrace.IsEnabled;
@@ -1024,8 +1033,8 @@ public sealed partial class Reconciler
         // Perf span: Render(), effects and the subtree mount (spans close on every exit).
         using var perfSpan = BeginPerfComponentSpan(node, funcElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
-        // Pass the component's own wrapped rerender to children so that child state
-        // changes propagate SelfTriggered up through all component ancestors.
+        // Children are mounted with the component's own rerender callback, which marks only
+        // the component that set state (see Reconciler.ScopedRender.cs).
         var componentRerender = CreateComponentRerender(node, requestRerender);
 
         bool traceRendered = Diagnostics.ComponentRenderTrace.IsEnabled;
@@ -1110,8 +1119,8 @@ public sealed partial class Reconciler
         // Perf span: Render(), effects and the subtree mount (spans close on every exit).
         using var perfSpan = BeginPerfComponentSpan(node, memoElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
-        // Pass the component's own wrapped rerender to children so that child state
-        // changes propagate SelfTriggered up through all component ancestors.
+        // Children are mounted with the component's own rerender callback, which marks only
+        // the component that set state (see Reconciler.ScopedRender.cs).
         var componentRerender = CreateComponentRerender(node, requestRerender);
 
         bool traceRendered = Diagnostics.ComponentRenderTrace.IsEnabled;

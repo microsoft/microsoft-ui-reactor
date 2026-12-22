@@ -137,8 +137,8 @@ public sealed partial class Reconciler
         // the recursive HasConsumedContextChangedInSubtree walk only runs after the
         // cheap structural gates pass (via && short-circuiting). Elements that can't
         // be skipped (e.g. ShallowEquals false) never pay for the subtree traversal,
-        // and HasActiveContextValues short-circuits it away entirely when no provider
-        // is on the stack.
+        // and MayHaveChangedContext short-circuits it away entirely unless a provider or
+        // RequestedTheme on the current path changed in this pass (issue #1920).
         // Issue #1784: whether this element is a layer of a shared target (its parent on the control
         // published its layer state). What the layers above declare is read only for a layer, after the skip.
         bool sharedLayer = modifierParent is not null && ReferenceEquals(_sharedLayerHost, modifierParent);
@@ -148,7 +148,7 @@ public sealed partial class Reconciler
             && oldEl.HasCallbacks == newEl.HasCallbacks
             && !ForceRenderThroughWrapper(newEl)
             && !IsOnDirtyAncestorPath(control)
-            && !ShouldDeclineSkip(control)
+            && !ShouldDeclineSkip(control, newEl)
             // A layer above dropped a property: one declared here (or below) takes it over and must be written.
             && !(sharedLayer && SharedLayerAboveDroppedProperty()))
         {
@@ -206,8 +206,9 @@ public sealed partial class Reconciler
         ElementModifiers? modifiers, bool sharesModifierTarget, ElementTheme prevAmbientTheme, ElementTheme effectiveTheme,
         bool sharedLayer, bool shallowEqual)
     {
-        // The resize target ends replay before we unwind through its retained ancestors.
-        bool replayingResize = _activeResize is not null;
+        // An element reconciled against itself (a component that skipped its render descending
+        // into its existing output toward a self-triggered descendant) was not built again.
+        bool reusedElement = ReferenceEquals(oldEl, newEl);
         // Issue #1784: what the layers above this one on a shared target declare (old and new render).
         var layersAbove = sharedLayer ? SharedLayersDeclared() : default;
         // The foreground this layer writes, as LayeredModifiers will hand it to ApplyModifiers.
@@ -443,6 +444,15 @@ public sealed partial class Reconciler
             return null;
         }
 
+        // Issue #1920: tracks whether the handler pushes context values through UpdateContext.
+        UIElement? UpdateV1Tracked(IV1HandlerEntry entry)
+        {
+            var dispatch = BeginHandlerDispatch(control);
+            UIElement? updated = null;
+            try { return updated = UpdateWithV1Handler(entry); }
+            finally { EndHandlerDispatch(dispatch, updated ?? control); }
+        }
+
         UIElement UpdateFlyoutWithDeferredForegroundRelease(IV1HandlerEntry entry)
         {
             var previousRelease = _pendingFlyoutForegroundRelease;
@@ -570,7 +580,7 @@ public sealed partial class Reconciler
         //   (3) global `ControlRegistry`, (4) composition-primitive switch.
         if (v1Found)
         {
-            result = UpdateWithV1Handler(v1Entry);
+            result = UpdateV1Tracked(v1Entry);
         }
         // Registered types checked first
         else if (_typeRegistry.TryGetValue(newEl.GetType(), out var reg))
@@ -582,7 +592,7 @@ public sealed partial class Reconciler
         }
         else if (TryResolveFromControlRegistry(newEl.GetType(), out v1Entry))
         {
-            result = UpdateWithV1Handler(v1Entry);
+            result = UpdateV1Tracked(v1Entry);
         }
         else
         {
@@ -743,11 +753,11 @@ public sealed partial class Reconciler
         // Grid/Canvas/Flex-positioned element does not pay an attached-state DP read on
         // every update for a verdict it never had.
         var newValidation = newEl.GetAttached<ValidationAttached>();
-        // A replayed element did not run .Validate() again. Its existing binding still
+        // A reused element did not run .Validate() again. Its existing binding still
         // owns the verdict; asking for a fresh claim would withdraw it instead.
         if ((newValidation is not null || oldEl.GetAttached<ValidationAttached>() is not null)
             && target is FrameworkElement valFe
-            && !(replayingResize && ReferenceEquals(oldEl, newEl) && ReferenceEquals(control, target)))
+            && !(reusedElement && ReferenceEquals(control, target)))
             V1Protocol.CompositeLifecycle.TrackElementValidation(valFe, newValidation);
 
         // Re-apply the TitleBar's caption-derived height after modifiers so

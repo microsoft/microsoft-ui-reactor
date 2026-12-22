@@ -307,6 +307,34 @@ internal static class RealizationIsolationFixtures
                 // The live stack is now empty (the removal happened): the nested host's
                 // snapshot still holds the removed provider, so it must decline the skip.
                 H.Check("Iso_StaleReplay_NestedHostDeclinesSkip", reconciler.ShouldDeclineSkip(nestedSv));
+
+                // Issue #1920: the nested list's rows were built from the outdated snapshot, so a
+                // refresh deferred after the traversal must still register them as pending, or a
+                // reference-stable ancestor could skip them from then on.
+                if ((nestedSv.Content as ItemsRepeater) is { ItemTemplate: ElementFactory<int> nestedFactory } nestedRepeater
+                    && nested?.ContextCapture is { } nestedCapture)
+                {
+                    reconciler.ExitProviderChange();
+                    try
+                    {
+                        nestedFactory.ShouldSkipRefresh = static () => true;
+                        nestedFactory.RefreshRealizedItems(nestedRepeater);
+                        H.Check("Iso_StaleReplay_DeferredNestedRefreshPending", nestedCapture.PendingRowRefreshOwner is not null);
+
+                        // Recycling the outer row parks the nested list where no refresh reaches it,
+                        // so its pending entry is set aside until the row is reused.
+                        ((IElementFactory)outer).RecycleElement(new ElementFactoryRecycleArgs { Element = row });
+                        H.Check("Iso_StaleReplay_RecycledRowSuspendsPending",
+                            nestedCapture.PendingRowRefreshOwner is null && !reconciler.MayHaveChangedContext);
+                        var reused = ((IElementFactory)outer).GetElement(new ElementFactoryGetArgs { Data = 0 });
+                        H.Check("Iso_StaleReplay_ReusedRowResumesPending",
+                            ReferenceEquals(reused, row) && nestedCapture.PendingRowRefreshOwner is not null,
+                            $"sameRow={ReferenceEquals(reused, row)}");
+                    }
+                    finally { reconciler.EnterProviderChange(); }
+                }
+                else
+                    H.Check("Iso_StaleReplay_DeferredNestedRefreshPending", false, "nested factory or capture missing");
             }
             finally
             {

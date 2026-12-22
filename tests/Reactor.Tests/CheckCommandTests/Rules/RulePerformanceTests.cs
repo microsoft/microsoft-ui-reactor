@@ -49,6 +49,8 @@ namespace Microsoft.UI.Reactor.Core
         public static object SolidBackground => null!;
     }
     public abstract record Element {}
+    public abstract class Component {}
+    public abstract class Component<TProps> : Component {}
     public sealed record ButtonElement(string Label = """") : Element;
     public sealed record TextBlockElement(string Text = """") : Element;
 }

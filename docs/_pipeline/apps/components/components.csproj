@@ -7,6 +7,8 @@
     <Nullable>enable</Nullable>
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
+    <!-- The mutating-props "Don't" snippet keeps the mistake as live code on purpose. -->
+    <NoWarn>$(NoWarn);REACTOR_STATE_002</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Reactor\Reactor.csproj" />

@@ -196,6 +196,13 @@ and report missing native guard symbols.
 | `REACTOR_PERSIST_001` | Warning | 2-arg UsePersisted defaults to Application scope; specify scope | `UsePersistedScopeAnalyzer.cs` |
 | `REACTOR_DESC_001` | Warning | ControlRegistry.Register* lambda should be static (trim hygiene) | `StaticRegisterLambdaAnalyzer.cs` |
 | `REACTOR_STATE_001` | Warning | INotifyPropertyChanged on a Component is invisible to the render loop | `ComponentInpcAnalyzer.cs` |
+| `REACTOR_STATE_002` | Warning | Component mutates an object it received through `Props` (a mutator call, member or indexer assignment, followed through single-value locals and `foreach` variables; observable and Reactor-owned objects are skipped) | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_003` | Warning | A handler mutates a shared object in place and then calls an unrelated setter: a static another component reads during render, or a `UseContext` value. Reported at compilation end, once every render-time reader is known | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_004` | Info | Render reads a static that other code assigns or mutates in place outside render and static constructors (values passed straight to a `Use*` hook and `Context<T>` tokens are skipped). Reported at compilation end | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_005` | Warning | Component field read during render and written in a handler, an effect, or a method group passed to a Reactor API | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_006` | Info | Propless component's `ShouldUpdate()` always returns `true` | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_007` | Warning | Local written by a handler and read during render (a fresh collection mutated in place counts as a write) | `RenderPurityAnalyzer.cs` |
+| `REACTOR_STATE_008` | Warning | Parameterless `ShouldUpdate()` override on a `Component<TProps>`, which the reconciler never calls | `RenderPurityAnalyzer.cs` |
 | `REACTOR_THREAD_002` | Warning | Blocking a Task (.Result/.Wait) in Render/effect | `BlockingTaskAnalyzer.cs` |
 | `REACTOR_OPT_001` | Info | Selection sentinel literal force-asserts instead of Optional<T>.Unset | `OptionalSentinelAnalyzer.cs` |
 | `REACTOR_CMD_001` | Info | Raw-init Command + own click callback both set (callback wins; command never runs) | `RawCommandCallbackAnalyzer.cs` |
@@ -221,7 +228,7 @@ and report missing native guard symbols.
 | `REACTOR_MOD_004` | Info | A later declaration of a property modifier replaces this one, in the same chain (`.Width(100).Width(50)`) or on a flyout or keyed `Memo` wrapper that shares the control (`Flyout(TextBlock(t).Width(100), menu).Width(50)`). The layered slots and the modifier-to-slot map (each slot's `FluentNames`, inverted) come from `ModifierSchema`, and a test checks that map against the `ElementExtensions` source. Ships a removal fix. | `OverlappingModifierAnalyzer.cs` |
 | `REACTOR_MEDIA_001` | Info | WebView2 is a direct child of an auto-layout stack (HStack/VStack/FlexRow/FlexColumn) without explicit .Width/.Height | `UnsizedWebViewInStackAnalyzer.cs` |
 | `REACTOR_LAYOUT_001` | Warning | `FitParent(...)` or a chart's `.FitParent()` is a direct child of `VStack`/`HStack` with no `.Height`/`.Width` on the stacking axis after it, so it measures 0 and never renders. The stack and the FitParent root bind through the semantic model, and opaque children (variables, calls, wrappers) are skipped | `FitParentUnsizedStackAnalyzer.cs` |
-| `REACTOR_LAYOUT_002` | Info | A `FitParent` builder whose options provably set `ScopedResize = true` reads an outer local computed from `ActualWidth`/`ActualHeight`/`ActualSize`/`RenderSize`. A scoped resize reruns only the builder, so the local is stale. Locals are followed through their initializers and assignments; options are resolved through object creation, `with`, locals and same-file readonly members, and anything unknown stays quiet. No code fix | `FitParentScopedResizeCaptureAnalyzer.cs`, `LambdaCaptures.cs` |
+| `REACTOR_LAYOUT_002` | Info | A `FitParent` builder reads an outer local computed from `ActualWidth`/`ActualHeight`/`ActualSize`/`RenderSize`. A resize reruns only the builder, not the parent's render code, so the local is stale. Applies with or without options. Locals are followed through their initializers and assignments, and anything unknown stays quiet. No code fix | `FitParentMeasuredCaptureAnalyzer.cs`, `LambdaCaptures.cs` |
 | `REACTOR_CHART_001` | Warning | Four-argument `.Margin(l, t, r, b)` chained after the `ChartElement<T>` overload of `Charts.FitParent` (directly or through generic layout modifiers) binds to the generic layout margin on the wrapper, so the axis margins revert to their defaults. Quiet when the builder chain already calls `ChartElement<T>.Margin`. Ships a fix that moves the call before `.FitParent()`, offered only when the move can't reorder side effects | `FitParentChartMarginAnalyzer.cs` |
 | `REACTOR_ANIM_003` | Warning | async lambda to WithAnimation loses the ThreadStatic scope after await | `AnimationScopeAsyncAnalyzer.cs` |
 | `REACTOR_ANIM_004` | Warning | `.Set` writes a `UIElement` transform facade (`Rotation`, `Scale`, `CenterPoint`, `RotationAxis`, `TransformMatrix`, the `*Transition` properties) or calls `StartAnimation` on an element whose chain uses a modifier that takes the composition visual (`ModifierTable.VisualOwningModifiers`), so WinUI rejects the write. Since spec 066 layer 4 that includes a non-identity `.Scale`/`.Rotation`/`.Translation`/`.CenterPoint`, and since layer 5 a `.TransformOrigin` other than `(0, 0)` (a constant identity value doesn't take the visual, unless the `.Set` writes the same facade); also flags a `.Set` `Translation` write that conflicts with `.Translation(...)` (#1642). Ships a fix to `.Rotation`/`.Scale`/`.CenterPoint` and to the `.XxxTransition()` modifiers, which run on the visual since spec 066 layer 2 (spec 066 §9.1) | `FacadeTransformSetAnalyzer.cs` |
@@ -239,6 +246,23 @@ and report missing native guard symbols.
 (variable hook counts across early returns, async boundaries inside `UseEffect`);
 they now ship — `_002` flags a hook after a single-guard early return, `_003`
 flags an `async`-void `UseEffect` body (spec 060 §4.1).
+
+`RenderPurityAnalyzer` (`REACTOR_STATE_002` to `_008`, issue #1924) finds code
+that relies on a setter re-rendering more than its own component: code that
+changes data it doesn't own, or reads shared mutable data during render.
+Since issue #1921 a setter re-renders only its own component, so that code
+no longer refreshes. The analyzer works on
+`IOperation` and decides when each read or write runs: during render (a
+`Render` override or a `RenderContext => Element` render function, seen
+through lambdas that return an `Element` and through `WithAnimation` and
+`Animate`), in a handler (a lambda that returns `void`, a task or an `Action`
+and is passed straight to a Reactor API, or one subscribed to an event with
+`+=`), or in an ordinary method. Any other lambda in between makes the timing
+unknown, and the rules stay quiet. `_003` needs a setter that runs after the
+write on the same path and, for a static, a reader in another type whose
+member path overlaps the write. `_003` and `_004` need the whole compilation
+(who reads a static during render, and who changes it), so they report at
+compilation end and show in the IDE only with full-solution analysis.
 
 `REACTOR_MOD_003` checks `ModifierInfo.ControlGate` for common modifier writes.
 When a `ThemeRef` overload has a separate receiver list,

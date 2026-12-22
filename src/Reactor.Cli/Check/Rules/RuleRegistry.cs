@@ -149,14 +149,21 @@ internal sealed class RuleRegistry
     // a dropped-in rule can't silently go missing.
     static IEnumerable<IRulePattern> BuiltInRules() =>
     [
+        new AlwaysShouldUpdateRule(),
         new ButtonOnClickFactoryMoveRule(),
         new ColorStringLiteralRule(),
+        new ComponentFieldStateRule(),
         new FitParentChartMarginRule(),
-        new FitParentScopedResizeCaptureRule(),
+        new FitParentMeasuredCaptureRule(),
         new FitParentUnsizedStackRule(),
         new GridSizeFactoryParensRule(),
         new GridSizePxRenameRule(),
+        new HandlerLocalWriteRule(),
+        new MutableStaticReadRule(),
         new OverlappingModifierRule(),
+        new PropsMutationRule(),
+        new PropsShouldUpdateRule(),
+        new SharedMutationSetterRule(),
         new TextBlockStyleHintRule(),
         new ThemeBackgroundSuffixRule(),
         new ThemeRawResourceKeyRule(),

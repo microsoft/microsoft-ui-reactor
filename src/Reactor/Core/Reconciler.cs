@@ -469,7 +469,9 @@ public sealed partial class Reconciler : IDisposable
     /// </summary>
     internal void EndRootPass()
     {
-        _activeResize = null;
+        // A pass that threw before FinishRootPassRequests must not keep the controls and nodes
+        // it set out to reach (an error fallback may have unmounted them).
+        _passTargets?.Clear();
         if (!_resourceRefreshArmed) return;
         _resourceRefreshArmed = false;
         Interlocked.Exchange(ref _resourceRefreshPending, 1);
@@ -1206,12 +1208,11 @@ public sealed partial class Reconciler : IDisposable
             return;
         }
 
-        if (_activeResize is not null && TryReplayResizeAncestor(node, newEl, control, requestRerender))
-            return;
-
         // ── Memo check: skip render if props/context unchanged and not self-triggered ──
         bool selfTriggered = node.SelfTriggered;
         node.SelfTriggered = false;
+        node.ReconciledPass = _rootPassId;
+        node.MissEscalated = false;
 
         // ComponentRendered bookkeeping: what forced or let this render through. Plain
         // locals holding interned constants, so they cost nothing when tracing is off.
@@ -1234,7 +1235,18 @@ public sealed partial class Reconciler : IDisposable
         {
             bool skipRender = false;
 
-            if (node.Component is not null && newEl is ComponentElement newCompEl)
+            if (ReferenceEquals(oldEl, newEl))
+            {
+                // The same element instance: whatever rendered it did not create it again (the
+                // pass reconciles a reused tree, or a parent returned a cached element), so
+                // nothing passed to this component changed. Only its own consumed contexts can.
+                // Applies to every kind, including FuncElement and a ShouldUpdate that always
+                // returns true, as React bails out on an unchanged element.
+                skipRender = !HasConsumedContextChanged(node);
+                memoGated = true;
+                memoReason = Diagnostics.ComponentRenderTrace.Reasons.Context;
+            }
+            else if (node.Component is not null && newEl is ComponentElement newCompEl)
             {
                 // Class component memo check
                 var oldProps = node.PreviousProps;
@@ -1291,6 +1303,18 @@ public sealed partial class Reconciler : IDisposable
                 memoReason = Diagnostics.ComponentRenderTrace.Reasons.Context;
             }
 
+            // Whether the pass has to go through this component: a component below it set its own
+            // state (dirty-ancestor path) or reads a context that changed.
+            bool descend = false;
+            if (skipRender)
+            {
+                descend = IsOnDirtyAncestorPath(control) || ShouldDeclineSkip(control);
+                // A component showing an app error fallback retries its render instead, as it
+                // did when every component request rendered all the ancestors.
+                if (descend && RenderErrorDispatch.IsAppFallback(node.RenderedElement))
+                    skipRender = false;
+            }
+
             if (skipRender)
             {
                 // A memo hit on the perf provider (the render it saved is not a span).
@@ -1316,6 +1340,14 @@ public sealed partial class Reconciler : IDisposable
                     skipReceiver.SetProps(skipCompEl.Props);
                     node.PreviousProps = skipCompEl.Props;
                 }
+
+                // The render is skipped, not the subtree (issues #1921, #1917). Reconcile the
+                // output this component already has against itself: every unchanged branch
+                // skips by reference, and only the paths to the pending work are walked. This
+                // component's own effects don't run, since it didn't render.
+                if (descend)
+                    ReconcileComponentChild(node, newEl, node.RenderedElement, control,
+                        CreateComponentRerender(node, requestRerender));
                 return;
             }
         }
@@ -1328,8 +1360,8 @@ public sealed partial class Reconciler : IDisposable
                 memoMiss: memoGated)
             : default;
 
-        // Pass the component's own wrapped rerender to children so that child state
-        // changes propagate SelfTriggered up through all component ancestors.
+        // Children are mounted and updated with the component's own rerender callback, which
+        // marks only the component that set state (see Reconciler.ScopedRender.cs).
         var componentRerender = CreateComponentRerender(node, requestRerender);
 
         // Only compute component name + timestamps when the Render keyword is
@@ -1520,77 +1552,6 @@ public sealed partial class Reconciler : IDisposable
     }
 
     /// <summary>
-    /// Creates a rerender callback that marks the component node as self-triggered
-    /// before invoking the parent requestRerender, so the memo check is bypassed.
-    /// Captures the node directly to avoid accessing _componentNodes from background threads.
-    /// </summary>
-    private Action CreateComponentRerender(ComponentNode node, Action requestRerender)
-    {
-        return () =>
-        {
-            // SECURITY (TASK-059): bound rerender re-entrancy. A component
-            // that calls its own requestRerender synchronously from Render()
-            // or an effect's cleanup would otherwise blow the stack.
-            if (t_rerenderDepth >= MaxRerenderReentrancy)
-                throw new InvalidOperationException(
-                    "Render loop detected: requestRerender re-entered more than " +
-                    $"{MaxRerenderReentrancy} times. Likely cause: setState called " +
-                    "synchronously inside Render() or effect cleanup.");
-
-            // SECURITY (TASK-063): if invoked off the UI thread (e.g.,
-            // setState(threadSafe:true) firing from a worker, or a worker
-            // that owns its own DispatcherQueue), marshal onto the UI
-            // dispatcher so we don't race the reconciler and ElementPool from
-            // a background thread. That is this reconciler's owning thread
-            // (its host's), not the process-wide one: hosts on a second UI
-            // thread must render on theirs. A non-null GetForCurrentThread()
-            // doesn't imply UI affinity — the only authoritative check is
-            // HasThreadAccess on the UI DQ.
-            var uiDq = OwningDispatcher ?? Microsoft.UI.Reactor.ReactorApp.UIDispatcher;
-            bool onUiThread = false;
-            if (uiDq is not null)
-            {
-                try { onUiThread = uiDq.HasThreadAccess; }
-                catch { onUiThread = false; }
-            }
-
-            if (!onUiThread && uiDq is not null)
-            {
-                uiDq.TryEnqueue(() =>
-                {
-                    node.SelfTriggered = true;
-                    InvokeRerenderTracked(requestRerender, node, this);
-                });
-                return;
-            }
-
-            // Either we're on the UI thread, or no UI DQ has been captured
-            // (test/headless host) — run inline.
-            node.SelfTriggered = true;
-            InvokeRerenderTracked(requestRerender, node, this);
-        };
-    }
-
-    private static void InvokeRerenderTracked(Action requestRerender, ComponentNode requester, Reconciler? resizeOwner = null)
-    {
-        // Only the originating component counts. State in chart content bubbles through
-        // the very same FitParent wrapper, but must request an ordinary pass.
-        var previous = t_bubblingResize;
-        if (resizeOwner is not null && t_rerenderDepth == 0 && requester.Context is { } context
-            && FitParentBox.IsCommitting(context))
-            t_bubblingResize = new(resizeOwner, requester, requestRerender);
-        t_rerenderDepth++;
-        // The perf RenderPass names the component that asked: the innermost wrapper claims the
-        // thread before the request climbs through its ancestors' wrappers to the host.
-        try { Diagnostics.RenderPassRequests.InvokeAs(requester, requestRerender); }
-        finally
-        {
-            t_rerenderDepth--;
-            if (t_rerenderDepth == 0) t_bubblingResize = previous;
-        }
-    }
-
-    /// <summary>
     /// Checks whether any context consumed by a component has changed since the last render.
     /// </summary>
     private bool HasConsumedContextChanged(ComponentNode node)
@@ -1616,8 +1577,11 @@ public sealed partial class Reconciler : IDisposable
         // A virtualized host has no realized consumer for rows it has yet to realize,
         // so its own snapshot stands in for them: if the providers above it changed,
         // decline the skip so the Update path re-snapshots before the next realization.
+        // A host whose rows are pending a refresh after a provider change declines too, even
+        // when none of its rows reads a changed value, so the refresh runs and clears it.
         if (TryGetContextCapture(control) is { } capture
-            && (capture.IsStale(_contextScope) || capture.ThemeGeneration != _themeGeneration))
+            && (capture.IsStale(_contextScope) || capture.ThemeGeneration != _themeGeneration
+                || capture.PendingRowRefreshOwner is not null))
             return true;
 
         bool found = false;
@@ -1635,8 +1599,23 @@ public sealed partial class Reconciler : IDisposable
         return found;
     }
 
-    internal bool ShouldDeclineSkip(UIElement control)
-        => HasActiveContextValues && HasConsumedContextChangedInSubtree(control);
+    /// <summary>
+    /// Whether the skip of a reference-equal child must be declined because a consumer in its
+    /// subtree (or a virtualized host's snapshot) no longer matches the providers above it.
+    /// Pass the skipped element as <paramref name="skipped"/> when there is one: the skip runs
+    /// before its own <c>ContextValues</c> are pushed, so they are pushed here for the walk,
+    /// otherwise a consumer below a child that overrides a context compares against the
+    /// parent's value and the child takes the full Update path for nothing.
+    /// </summary>
+    internal bool ShouldDeclineSkip(UIElement control, Element? skipped = null)
+    {
+        if (!MayHaveChangedContext) return false;
+        if (skipped?.ContextValues is not { Count: > 0 } own)
+            return HasConsumedContextChangedInSubtree(control);
+        _contextScope.Push(own);
+        try { return HasConsumedContextChangedInSubtree(control); }
+        finally { _contextScope.Pop(own.Count); }
+    }
 
     /// <summary>
     /// Calls ShouldUpdate(oldProps, newProps) on a Component&lt;TProps&gt; via interface dispatch.
@@ -2098,6 +2077,12 @@ public sealed partial class Reconciler : IDisposable
         /// Accessed from background threads (UseState callbacks) — use volatile field.</summary>
         private volatile bool _selfTriggered;
         public bool SelfTriggered { get => _selfTriggered; set => _selfTriggered = value; }
+        /// <summary>The node's own rerender callback, cached while its parent's callback is unchanged.</summary>
+        public ComponentRerender? Rerender { get; set; }
+        /// <summary>The root pass that last reconciled this node (see <c>BeginRootPassRequests</c>).</summary>
+        public int ReconciledPass { get; set; }
+        /// <summary>A pass missed this node and escalated its ancestors; not repeated until it is reached.</summary>
+        public bool MissEscalated { get; set; }
         /// <summary>
         /// <c>componentId</c> of this node in <c>ReactorEventSource.ComponentRendered</c> and the
         /// <c>Microsoft-UI-Reactor-Perf</c> events; 0 until first assigned
@@ -2215,7 +2200,8 @@ public sealed partial class Reconciler : IDisposable
     internal global::System.Runtime.ExceptionServices.ExceptionDispatchInfo? DisposeCollectingPropagation()
     {
         _pendingRender = null;
-        _activeResize = null;
+        ReleasePendingRowRefreshes();
+        _passTargets?.Clear();
         RetireContentDialogs();
         // Hosts dispose through here rather than Dispose(); a disposed reconciler's nodes are dead.
         _disposedForDiagnostics = true;

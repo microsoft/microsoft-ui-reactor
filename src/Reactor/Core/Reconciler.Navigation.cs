@@ -41,6 +41,12 @@ public sealed partial class Reconciler
         public Element? CurrentChildElement { get; set; }
         /// <summary>The mounted WinUI control for the current route.</summary>
         public UIElement? CurrentChildControl { get; set; }
+        /// <summary>
+        /// <see cref="Reconciler.ContextStamp"/> when the current page was last reconciled,
+        /// carried into the page cache so a restored page can tell whether a provider above it
+        /// changed while it was away (issue #1920).
+        /// </summary>
+        public (long Provider, long Theme) ChildContextStamp { get; set; }
         /// <summary>The route-mapping function (type-erased).</summary>
         public Func<object, Element> RouteMap { get; set; } = null!;
         /// <summary>The rerender callback for triggering content swap.</summary>

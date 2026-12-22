@@ -143,8 +143,7 @@ details never reach the end user. The exception is also logged through
 `ReactorApp.AppLogger` (or the host's own logger) when one is configured. None
 is by default, so set `ReactorApp.AppLogger` before creating hosts if you want a
 record of failures. The `--devtools run` preview is the exception: it always
-shows the details, whatever the build, since only a developer sees it. Other
-devtools modes (`--devtools app`) follow the build like any run.
+shows the details, whatever the build, since only a developer sees it.
 
 The `ReactorRenderErrorDetails` MSBuild property overrides the build
 configuration's default. An attached debugger always shows the details, so run

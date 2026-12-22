@@ -62,6 +62,10 @@ internal static class ChildReconciler
         // component. Resolved once here (default when nothing in the pass self-triggered).
         var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
 
+        if (ReferenceEquals(oldChildren, newChildren)
+            && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
+            return;
+
         if (hasKeys)
             ReconcileKeyed(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, dirty);
         // The slot walk also steps past controls an earlier pass left playing an exit
@@ -77,6 +81,63 @@ internal static class ChildReconciler
 
     private static bool HoldsExitingControls(IChildCollection children, Reconciler reconciler) =>
         reconciler.HoldsExitingControlIn(children);
+
+    /// <summary>
+    /// The very same children array the container mounted: a component above skipped its render
+    /// and is walking its existing output down to pending work (issue #1921), or a parent reused
+    /// a memoized array. Every child is reference-equal to the one it mounted, so only the
+    /// children on the dirty-ancestor path have anything to do. Visits just those, instead of
+    /// walking every sibling (O(dirty) rather than O(children)). Returns false, leaving the
+    /// full walk to run, whenever a sibling could still need a visit: a hot-reload or resource
+    /// refresh pass, an animation ambient, a context or theme change on the path (see
+    /// <see cref="Reconciler.MayHaveChangedContext"/>; a consumer or theme-keyed override below a
+    /// sibling may need it), a child carrying
+    /// callbacks, a flyout or gesture slots (its skip refreshes them), controls an exit
+    /// transition left in the collection, a slot without a control, or dirty children that had
+    /// to be probed one by one.
+    /// </summary>
+    private static bool ReconcileDirtyOnly(
+        Element[] children,
+        IChildCollection collection,
+        Reconciler reconciler,
+        Action requestRerender,
+        AnimationKind? ambientKind,
+        in DirtyChildIndices dirty)
+    {
+        if (ambientKind is not null
+            || reconciler.ForceFullRenderActive
+            || reconciler.MayHaveChangedContext
+            || dirty.ToIndices() is not { } indices
+            || collection.Count != children.Length
+            || HoldsExitingControls(collection, reconciler))
+            return false;
+
+        foreach (var index in indices)
+        {
+            if ((uint)index >= (uint)children.Length) return false;
+        }
+
+        // A skipped child can still need its live callbacks refreshed: the same element can stand
+        // for different mounted state when a caller reconciles fresh output against itself (a
+        // keyed Memo re-running its factory toward a dirty descendant). The full walk's skip arm
+        // does that refresh, so leave such a list to it.
+        foreach (var child in children)
+        {
+            if (child.HasCallbacks || Reconciler.IsFlyoutDecorator(child)
+                || GestureDispatch.HasGestureOrDragSlots(child.Modifiers))
+                return false;
+        }
+
+        foreach (var index in indices)
+        {
+            // Old and new are the same element, so this can only update in place; it never
+            // replaces the control or re-inserts one for an exit transition.
+            UpdateChildAt(children[index], children[index], index, index, collection, reconciler, requestRerender, dirty);
+        }
+        reconciler.DebugElementsSkipped += children.Length - indices.Length;
+        reconciler.DebugDirtyOnlyChildPasses++;
+        return true;
+    }
 
     /// <summary>
     /// Unkeyed reconciliation when a conditional child (null / <see cref="EmptyElement"/> /
@@ -356,8 +417,8 @@ internal static class ChildReconciler
             && !reconciler.ForceRenderThroughWrapper(newEl)
             && !dirty.Contains(dirtyIndex, i, children, reconciler, ref existingControl))
         {
-            if (!reconciler.HasActiveContextValues
-                || !reconciler.ShouldDeclineSkip(existingControl ??= children.Get(i)))
+            if (!reconciler.MayHaveChangedContext
+                || !reconciler.ShouldDeclineSkip(existingControl ??= children.Get(i), newEl))
             {
                 reconciler.DebugElementsSkipped++;
                 // Refresh Tag when the element carries callbacks. The skip short-
@@ -648,9 +709,9 @@ internal static class ChildReconciler
             if (Element.CanSkipUpdate(oldEl, newEl)
                 && !reconciler.ForceRenderThroughWrapper(newEl)
                 && !DirtyContains(dirty, ref map, prefixLen, children, reconciler, ref existingControl)
-                && (!reconciler.HasActiveContextValues
+                && (!reconciler.MayHaveChangedContext
                     || map.At(prefixLen) >= childCount
-                    || !reconciler.ShouldDeclineSkip(existingControl ??= map.ControlAt(prefixLen))))
+                    || !reconciler.ShouldDeclineSkip(existingControl ??= map.ControlAt(prefixLen), newEl)))
             {
                 reconciler.DebugElementsSkipped++;
                 // Refresh the Tag when the element carries callbacks so the
@@ -705,10 +766,10 @@ internal static class ChildReconciler
             if (Element.CanSkipUpdate(oldEl, newEl)
                 && !reconciler.ForceRenderThroughWrapper(newEl)
                 && !DirtyContains(dirty, ref map, oldIdx, children, reconciler, ref existingControl)
-                && (!reconciler.HasActiveContextValues
+                && (!reconciler.MayHaveChangedContext
                     || map.At(oldIdx) < 0
                     || map.At(oldIdx) >= childCount
-                    || !reconciler.ShouldDeclineSkip(existingControl ??= map.ControlAt(oldIdx))))
+                    || !reconciler.ShouldDeclineSkip(existingControl ??= map.ControlAt(oldIdx), newEl)))
             {
                 reconciler.DebugElementsSkipped++;
                 // #721 — refresh Tag + cached gesture/drag dispatch closures on skip.
@@ -1424,6 +1485,15 @@ internal readonly struct DirtyChildIndices
 
     /// <summary>True when no child of the container leads to pending work.</summary>
     internal bool IsEmpty => _indexPlusOne == 0 && _indices is null && !_probeEachChild;
+
+    /// <summary>
+    /// The dirty indices in ascending order, or <see langword="null"/> for
+    /// <see cref="ProbeEachChild"/>. Empty when nothing is dirty.
+    /// </summary>
+    internal int[]? ToIndices() =>
+        _probeEachChild ? null
+        : _indexPlusOne != 0 ? [_indexPlusOne - 1]
+        : _indices ?? [];
 
     /// <summary>
     /// Whether the child at <paramref name="panelIndex"/> leads to a self-triggered component.
