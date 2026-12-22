@@ -911,6 +911,13 @@ Conventions for contributors:
 
 ### Fixed
 
+- **A keyed `ListView`, `GridView` or `ItemsView` keeps its selection when the list is reordered
+  (#1955, spec 042 §4).** WinUI's `ListView` and `GridView` clear their whole selection on any
+  `CollectionChanged` `Move`, even when the moved row isn't selected, and an `ItemsView` keeps the
+  selected indices, so its selection ended up on other rows. Reactor now reads the selected rows
+  by key before the keyed diff and selects them again after it. A reorder raises no selection
+  callback. A selected row that leaves the list is still reported, once, after the diff.
+
 - `--devtools run <Name>` in a `ReactorApp.Run<T>()` app now mounts `<Name>`.
   The preview host used `Run<T>`'s own root factory whenever there was one, so it mounted `T` while
   the window title said `<Name>`. `Run<T>`'s root, and its mount site, are used only when no

@@ -93,8 +93,10 @@ A reorder that moves most of the rows of a `LazyVStack`, `LazyHStack` or
 `ItemsRepeater<T>` (a reverse or a sort) reaches the repeater as one reset
 instead.
 `ListView`, `GridView` and `ItemsView` keep per-row moves, so their
-selection and scroll position survive, and so does a reorder inside
-`Animate(...)`.
+scroll position survives, and so does a reorder inside `Animate(...)`.
+Their selection stays on the same rows: Reactor reads the selected rows by
+key before a reorder and selects them again after it, without raising a
+selection callback.
 You get this for free as long as `keySelector` returns a value that is:
 
 - **Stable** across re-renders for the lifetime of the item — using a

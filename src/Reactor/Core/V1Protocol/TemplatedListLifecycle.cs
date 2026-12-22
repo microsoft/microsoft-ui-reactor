@@ -70,20 +70,7 @@ internal static class TemplatedListLifecycle
             if (!Reconciler.TryGetReactorState(l, out var state)) return;
             if (ChangeEchoSuppressor.ShouldSuppress(state)) return;
             if (state.Element is not TemplatedListElementBase tel) return;
-            tel.InvokeSelectionChanged(l.SelectedIndex);
-            if (tel.HasMultiSelectionCallback)
-            {
-                var snapshot = new List<int>(l.SelectedItems.Count);
-                foreach (var item in l.SelectedItems)
-                {
-                    // Spec 042 Phase 1: items in SelectedItems are
-                    // ReactorRow when the OC delta path is active; preserve
-                    // the legacy int path for the rare direct-int consumer.
-                    if (item is ReactorRow row) snapshot.Add(row.Index);
-                    else if (item is int i) snapshot.Add(i);
-                }
-                tel.InvokeMultiSelectionChanged(snapshot);
-            }
+            KeyedListSelection.Dispatch(l, tel);
         };
         listView.ItemClick += (s, args) =>
         {
@@ -147,17 +134,7 @@ internal static class TemplatedListLifecycle
             if (!Reconciler.TryGetReactorState(g, out var state)) return;
             if (ChangeEchoSuppressor.ShouldSuppress(state)) return;
             if (state.Element is not TemplatedListElementBase tel) return;
-            tel.InvokeSelectionChanged(g.SelectedIndex);
-            if (tel.HasMultiSelectionCallback)
-            {
-                var snapshot = new List<int>(g.SelectedItems.Count);
-                foreach (var item in g.SelectedItems)
-                {
-                    if (item is ReactorRow row) snapshot.Add(row.Index);
-                    else if (item is int i) snapshot.Add(i);
-                }
-                tel.InvokeMultiSelectionChanged(snapshot);
-            }
+            KeyedListSelection.Dispatch(g, tel);
         };
         gridView.ItemClick += (s, args) =>
         {
@@ -320,15 +297,28 @@ internal static class TemplatedListLifecycle
         // enter animation as those containers realize. (spec 042 §6.)
         var ambient = AnimationAmbient.Current;
         var attribution = reconciler.KeyedListAttributionFor(n);
-        var stats = KeyedListDiff.Apply(
-            state,
-            new TemplatedKeyAdapter(n),
-            static (item, _) => item.Key!,
-            reconciler._logger,
-            lvb.GetType().Name,
-            ambient,
-            controlInstance: lvb,
-            attribution: attribution);
+        // Issue #1955 — a Move clears the ListViewBase selection; put it back on its rows.
+        var selection = KeyedListSelection.Capture(lvb, suppress: true);
+        KeyedListDiff.DiffStats stats;
+        bool selectedRowLeft;
+        try
+        {
+            stats = KeyedListDiff.Apply(
+                state,
+                new TemplatedKeyAdapter(n),
+                static (item, _) => item.Key!,
+                reconciler._logger,
+                lvb.GetType().Name,
+                ambient,
+                controlInstance: lvb,
+                attribution: attribution);
+            selectedRowLeft = selection.Restore(lvb, state);
+        }
+        finally
+        {
+            selection.End();
+        }
+        if (selectedRowLeft) KeyedListSelection.Dispatch(lvb, n);
 
         // Drive per-container offset animations for survivors that moved.
         // Insert / Remove animations attach through the realize/recycle

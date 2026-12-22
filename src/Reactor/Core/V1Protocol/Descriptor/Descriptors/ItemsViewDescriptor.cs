@@ -25,20 +25,10 @@ internal static class ItemsViewDescriptor
         SelectionChangedTrampoline = (s, _) =>
         {
             var c = (WinUI.ItemsView)s!;
-            if (Reconciler.GetElementTag(c) is not ItemsViewElementBase current) return;
-            var selected = c.SelectedItems;
-            if (selected is null || selected.Count == 0)
-            {
-                current.InvokeSelectionChanged(global::System.Array.Empty<int>());
-                return;
-            }
-
-            var indices = new global::System.Collections.Generic.List<int>(selected.Count);
-            for (int i = 0; i < selected.Count; i++)
-            {
-                if (selected[i] is ReactorRow row) indices.Add(row.Index);
-            }
-            current.InvokeSelectionChanged(indices);
+            // Issue #1955 — the keyed diff re-selects moved rows inside a suppression scope.
+            if (!Reconciler.TryGetReactorState(c, out var state) || ChangeEchoSuppressor.ShouldSuppress(state)) return;
+            if (state.Element is not ItemsViewElementBase current) return;
+            KeyedListSelection.Dispatch(c, current);
         };
 
     public static readonly ControlDescriptor<ItemsViewElementBase, WinUI.ItemsView> Descriptor =
