@@ -286,11 +286,13 @@ Conventions for contributors:
   update any more. Move that value into state or a context. A component in flyout or popup
   content, which isn't in the root's visual tree, still makes its ancestors render.
 
-- **DataGrid's client-side sort and filter use declared column accessors instead of
+- **Breaking: DataGrid's client-side sort and filter use declared column accessors instead of
   reflection (spec 020 §11.3, issue #1873).** Hidden and computed columns participate through
   `FieldDescriptor.GetValue`, removing the two trimming suppressions from this path. A sort or
   filter field that does not name a declared column is ignored by the grid's fallback, even
   when a public CLR property has that name; requests handled by the data source are unchanged.
+  **Migration:** declare a column whose `GetValue` reads that property, then hide the column
+  with `HideColumn` if it should not be displayed. Hidden columns remain available to the fallback.
 
 - **Fewer allocations when updating mounted controls (spec 047 §3).** A control
   carrying `ReactorState` now keeps its managed WinRT wrapper until unmount, detach

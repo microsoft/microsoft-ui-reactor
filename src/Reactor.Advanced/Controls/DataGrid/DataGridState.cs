@@ -664,6 +664,13 @@ public class DataGridState<T>
     /// Toggles sort on a column: None -> Ascending -> Descending -> None.
     /// When additive is true (Ctrl+click), adds to multi-sort. Otherwise replaces.
     /// </summary>
+    /// <param name="field">The column's <see cref="FieldDescriptor.Name"/>.</param>
+    /// <param name="additive">Whether to preserve other sorted columns.</param>
+    /// <remarks>
+    /// The grid's client-side fallback ignores fields without a declared column; hidden columns
+    /// remain sortable. Data sources with <see cref="DataSourceCapabilities.ServerSort"/>
+    /// resolve fields themselves.
+    /// </remarks>
     public void ToggleSort(string field, bool additive = false)
     {
         var existing = _sorts.FindIndex(s => s.Field == field);
@@ -722,6 +729,15 @@ public class DataGridState<T>
     // ── Filter operations ───────────────────────────────────────
 
     /// <summary>Set a filter on a column. Replaces any existing filter on the same field.</summary>
+    /// <param name="filter">
+    /// The filter whose <see cref="FilterDescriptor.Field"/> identifies the column by
+    /// <see cref="FieldDescriptor.Name"/>.
+    /// </param>
+    /// <remarks>
+    /// The grid's client-side fallback ignores fields without a declared column; hidden columns
+    /// remain filterable. Data sources with <see cref="DataSourceCapabilities.ServerFilter"/>
+    /// resolve fields themselves.
+    /// </remarks>
     public void SetFilter(FilterDescriptor filter)
     {
         _filters.RemoveAll(f => f.Field == filter.Field);
