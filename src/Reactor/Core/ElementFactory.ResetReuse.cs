@@ -53,6 +53,9 @@ public sealed partial class ElementFactory<T>
     // The container holding focus while a restore waits for activation: it isn't parked, adopted
     // or evicted until then, since collapsing or unmounting it would move focus.
     private UIElement? _focusHolder;
+    // The element focus was on when the restore was deferred: focus moved anywhere since, even
+    // within the same row, is the user's and wins over the restore.
+    private object? _focusedAtDeferral;
     private sealed record ResetFocus(string? Key, WeakReference<UIElement>? Element, FocusState State);
 
     // Between a Reset's recycles and the end of the layout that realizes rows after it.
@@ -134,6 +137,7 @@ public sealed partial class ElementFactory<T>
             if (FocusWouldStealActivation(repeater))
             {
                 _focusHolder = FindFocusedChild(repeater);
+                _focusedAtDeferral = repeater.XamlRoot is { } deferralRoot ? FocusManager.GetFocusedElement(deferralRoot) : null;
                 WaitForActivation(repeater);
             }
             else
@@ -182,9 +186,13 @@ public sealed partial class ElementFactory<T>
             WaitForActivation(repeater);
             return true;
         }
-        // Focus that moved off the container it waited on (say the user clicked another row to
-        // activate the window) is newer than the Reset's: keep it.
-        if (_focusHolder is not null && !ReferenceEquals(FindFocusedChild(repeater), _focusHolder))
+        // Focus that moved since the restore was deferred (say the user clicked another row, or
+        // another control of the same row, to activate the window) is newer than the Reset's:
+        // keep it.
+        var focusedAtDeferral = _focusedAtDeferral;
+        _focusedAtDeferral = null;
+        if (_focusHolder is not null
+            && !ReferenceEquals(repeater.XamlRoot is { } restoreRoot ? FocusManager.GetFocusedElement(restoreRoot) : null, focusedAtDeferral))
         {
             _resetFocus = null;
             _focusHolder = null;
