@@ -625,11 +625,8 @@ internal static class Issue718ScrollAnchorFixtures
             Reconciler.OnScrollViewRestoreCompleted(state, lastId - 1, read, queue, scrollTo);
             await Harness.Render();
             H.Check("Issue718_ScrollViewRetry_IgnoresOtherCompletion", issued.Count == 1 && state.RestorePending);
-            // Stale bounds stopped the attempt partway. Its ViewChanged must not
-            // become the intent, or the completion would see no drift.
+            // Stale bounds stopped the attempt partway: it completed short of the intent.
             offset = 180;
-            Reconciler.RecordScrollViewCommittedOffset(state, offset, 1000);
-            H.Check("Issue718_ScrollViewRetry_PartialClampNotRecorded", state.Intended == 300);
             Reconciler.OnScrollViewRestoreCompleted(state, lastId, read, queue, scrollTo);
             await Harness.Render();
             H.Check("Issue718_ScrollViewRetry_RetriesClampedAttempt", issued.Count == 2
@@ -648,6 +645,17 @@ internal static class Issue718ScrollAnchorFixtures
             await Harness.Render();
             H.Check("Issue718_ScrollViewRetry_ReleasesOnceLanded", issued.Count == 3
                 && !state.Armed && !state.RestorePending && state.Intended == 300);
+            // A gesture interrupts a pending attempt, and its completion can queue
+            // another before the gesture's first offset arrives. Interaction must
+            // drop that queued attempt rather than scroll against the user.
+            Reconciler.ArmScrollAnchor(state, 300, 1000);
+            offset = 0;
+            Reconciler.EvaluateScrollViewRestore(state, read, queue, scrollTo);
+            H.Check("Issue718_ScrollViewRetry_AttemptQueuedBeforeInteraction", state.RestorePending);
+            Reconciler.OnScrollViewInteractionStarted(state);
+            for (int i = 0; i < 3; i++) await Harness.Render();
+            H.Check("Issue718_ScrollViewRetry_InteractionDropsQueuedAttempt", issued.Count == 3
+                && !state.Armed && !state.RestorePending);
         }
     }
 

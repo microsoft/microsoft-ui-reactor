@@ -52,9 +52,13 @@ updates evaluate a dispatcher-deferred restore.
   only moves when the compositor's InteractionTracker reports back, and the tracker
   can clamp a `ScrollTo` against bounds that still reflect the shrunk extent. So each
   restore attempt keeps `RestorePending` until that `ScrollTo`'s `ScrollCompleted`,
-  then re-evaluates (issue #1935). While it is pending, an offset short of the
-  intent is not recorded as the new intent, since it can only be that clamped
-  attempt. `ScrollViewer` keeps the low-priority retry.
+  then re-evaluates (issue #1935). A user gesture (`StateChanged` entering
+  `Interaction`) disarms the anchor, so an attempt queued by the gesture's own
+  interruption never scrolls against it. `ScrollViewer` keeps the low-priority retry.
+  A committed `ViewChanged` is still recorded as intent while an attempt is pending:
+  `ScrollView` gives no way to tell the restore's own partially clamped offset from
+  a newer scroll, so a stale bound between the clamped offset and the target can
+  still stop a restore short.
 - Pool return forgets transient intent while preserving the state object and
   `Wired` guard. The single lifetime handler pair survives; a new renter cannot
   inherit old deferred work. The internal committed-event counter makes duplicate
@@ -78,7 +82,7 @@ for both unpackaged and MSIX hosts.
 | M3: restore the intended middle | `MiddleTwoMutations_*` causes two real clamps and restores to the same middle offset, below the bottom. |
 | M4: nearest nested host | `Nested_*` covers all four classic/modern inner and outer host combinations. |
 | H1: safe pool reuse | `PoolReuse` counts native layout/view events and observes pending flags; `PoolRealTenant` uses actual reconciler unmount/rent; `SupersededRetry` rejects an old low-priority retry. |
-| `ScrollView` restore pacing | `ScrollViewRetryOnCompletion` checks that a `ScrollView` restore issues no further `ScrollTo` until the pending one completes, and retries a completed attempt that the tracker clamped. |
+| `ScrollView` restore pacing | `ScrollViewRetryOnCompletion` checks that a `ScrollView` restore issues no further `ScrollTo` until the pending one completes, and retries a completed attempt that the tracker clamped. It also covers a stale completion after a rearm, and a gesture dropping a queued attempt. |
 
 For valid samples, `Intended <= LastScrollableHeight`. If a real clamp satisfies
 `Intended > ScrollableHeight + epsilon`, the saved baseline necessarily exceeds

@@ -616,34 +616,29 @@ public sealed partial class Reconciler
             // ScrollView's ViewChanged carries no intermediate flag; the
             // clamp-signature filter still protects the recorded intent.
             sv.ViewChanged += (_, _) =>
-                RecordScrollViewCommittedOffset(GetAnchorState(sv), sv.VerticalOffset, sv.ScrollableHeight);
+                RecordCommittedOffset(GetAnchorState(sv), sv.VerticalOffset, sv.ScrollableHeight);
             sv.LayoutUpdated += (_, _) =>
                 EvaluateScrollViewRestore(GetAnchorState(sv), read, sv.DispatcherQueue, scrollTo);
             // Restore attempts advance on completion, not on the next dispatcher turn.
             sv.ScrollCompleted += (_, e) =>
                 OnScrollViewRestoreCompleted(GetAnchorState(sv), e.CorrelationId, read, sv.DispatcherQueue, scrollTo);
+            sv.StateChanged += (_, _) =>
+            {
+                if (sv.State == WinUI.ScrollingInteractionState.Interaction)
+                    OnScrollViewInteractionStarted(GetAnchorState(sv));
+            };
             st.Wired = true;
         }
 
         ArmScrollAnchor(st, sv.VerticalOffset, sv.ScrollableHeight);
     }
 
-    // While the restore's own ScrollTo is pending and the layout extent can hold the
-    // intent, an offset short of the intent can only be that ScrollTo clamped by stale
-    // compositor bounds. Recording it would make the completion see no drift and stop
-    // short. User input interrupts the pending ScrollTo first, which clears
-    // AwaitingScrollCompleted before its offsets arrive, so those are still recorded.
-    internal static void RecordScrollViewCommittedOffset(
-        RichTextScrollAnchorState st, double verticalOffset, double scrollableHeight)
+    // A user gesture owns the view. Interaction completes the pending ScrollTo, and
+    // that completion can queue another attempt before the gesture's first offset is
+    // recorded, so drop the arm (and with it any queued attempt) instead of fighting it.
+    internal static void OnScrollViewInteractionStarted(RichTextScrollAnchorState st)
     {
-        if (st.AwaitingScrollCompleted
-            && scrollableHeight + ScrollAnchorEpsilon >= st.Intended
-            && verticalOffset + ScrollAnchorEpsilon < st.Intended)
-        {
-            st.CommittedOffsetEvents++;
-            return;
-        }
-        RecordCommittedOffset(st, verticalOffset, scrollableHeight);
+        if (st.Armed) DisarmScrollAnchor(st);
     }
 
     private static Func<(double offset, double scrollableHeight)> ReadScrollView(WinUI.ScrollView sv)
