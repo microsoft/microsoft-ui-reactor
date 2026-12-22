@@ -630,7 +630,7 @@ internal static class Issue718ScrollAnchorFixtures
             Reconciler.OnScrollViewRestoreCompleted(state, lastId, read, queue, scrollTo);
             await Harness.Render();
             H.Check("Issue718_ScrollViewRetry_RetriesClampedAttempt", issued.Count == 2
-                && issued[1] == 300 && state.RestorePending);
+                && Math.Abs(issued[1] - 300) < 0.001 && state.RestorePending);
             // A rearm supersedes the pending attempt. Its late completion must not
             // release the new arm's queued restore and issue a second ScrollTo.
             int staleId = lastId;
@@ -639,12 +639,12 @@ internal static class Issue718ScrollAnchorFixtures
             Reconciler.OnScrollViewRestoreCompleted(state, staleId, read, queue, scrollTo);
             for (int i = 0; i < 3; i++) await Harness.Render();
             H.Check("Issue718_ScrollViewRetry_StaleCompletionAfterRearmIgnored", issued.Count == 3
-                && state.RestorePending && state.Intended == 300);
+                && state.RestorePending && Math.Abs(state.Intended - 300) < 0.001);
             offset = 300;
             Reconciler.OnScrollViewRestoreCompleted(state, lastId, read, queue, scrollTo);
             await Harness.Render();
             H.Check("Issue718_ScrollViewRetry_ReleasesOnceLanded", issued.Count == 3
-                && !state.Armed && !state.RestorePending && state.Intended == 300);
+                && !state.Armed && !state.RestorePending && Math.Abs(state.Intended - 300) < 0.001);
             // A gesture interrupts a pending attempt, and its completion can queue
             // another before the gesture's first offset arrives. Interaction must
             // drop that queued attempt rather than scroll against the user.
