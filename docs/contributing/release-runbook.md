@@ -233,7 +233,7 @@ After pushing the tag:
    dotnet new reactor -n ReactorTemplateSmoke -o $scratch --no-restore
    Select-String "$scratch\ReactorTemplateSmoke.csproj" -Pattern 'Microsoft\.UI\.Reactor.*\*-\*'   # no match: the pack predates the floating change
    dotnet restore "$scratch\ReactorTemplateSmoke.csproj" --no-http-cache --source https://api.nuget.org/v3/index.json
-   dotnet list "$scratch\ReactorTemplateSmoke.csproj" package | Select-String Microsoft.UI.Reactor
+   dotnet list "$scratch\ReactorTemplateSmoke.csproj" package --no-restore | Select-String Microsoft.UI.Reactor
    ```
 
 > **Two-person rule (submitter ≠ approver).** Publishing passes through two distinct gates, not one: the ADO Environment approval *and* the OneBranch ApprovalService / ServiceTree compliance check. The OneBranch approver **must be a different person than whoever pushed the release tag** — a self-approval by the tag pusher will be rejected by the compliance gate (and has bitten past release cycles). Line up a second approver before tagging so the publish is not blocked.
