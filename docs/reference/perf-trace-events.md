@@ -75,7 +75,7 @@ always follow the earlier revisions' fields of the same event.
 
 - **`RenderPass`** — one host render pass, from the moment the host's render loop runs to the
   end of the pass: the root component's `Render()` (skipped when only components asked for
-  the pass), the reconcile, the commit into the window (or `ReactorHostControl`), and the
+  the pass, unless it is `escalated`, see `reason` below), the reconcile, the commit into the window (or `ReactorHostControl`), and the
   root's effects when the root rendered. `hostId` is a process-unique id per
   `ReactorHost` / `ReactorHostControl` instance. The Start also says what scheduled the pass,
   without the verbose `State` keyword:
@@ -121,11 +121,13 @@ always follow the earlier revisions' fields of the same event.
     Native AOT without the method's metadata it falls back to the bare factory name (`RenderEachTime`,
     `Memo`, `render`). The EventSource keeps reporting `FuncElement` / `MemoElement`.
   - `reason` — why it rendered: `mount`, `state` (its own state changed; for a host root, also
-    a request the host made itself), `escalated` (Reactor rendered it only to reach a component
-    below it that the pass can't reach from the root, such as one in a flyout or popup, or one
-    a pass missed; its own state didn't change), `props`, `context`, `parent` (no memo gate
-    could skip it), `hotReload`, `forced`. Treat a value you don't know as "other": new ones
-    may be added.
+    a request the host made itself), `escalated` (Reactor rendered it for a change below it,
+    not for its own state: to reach a component the pass can't reach from the root, such as
+    one in a flyout or popup, or one a pass missed, or to retry a render that shows an error
+    fallback), `props`, `context`, `parent` (no memo gate could skip it), `hotReload`,
+    `forced`. `escalated` wins over `props`, `context` and `parent`: Reactor doesn't check
+    those for a component it renders anyway, so they may have changed too. Treat a value you
+    don't know as "other": new ones may be added.
   - `callSiteFile`, `callSiteLine`, `callSiteColumn` — where the C# that created the component
     is: the `Component<T>()`, `RenderEachTime(…)` or `Memo(…)` call for a child, and the
     `ReactorApp.Run` / `OpenWindow` / `Mount` call for a host root. The line is 1-based; the
@@ -223,8 +225,9 @@ always follow the earlier revisions' fields of the same event.
   the enclosing span: the parent's `ComponentRender`, or the `Reconcile` span of a virtualized
   row reconciled during layout. A list of memoized rows writes one per row when its parent
   re-renders. A component handed the same element instance again never reaches its memo gate
-  and writes nothing. That covers the components a pass only walks through on its way to the
-  one that set state.
+  and writes nothing. That includes one a pass walks through on its way to the component that
+  set state, unless its parent rendered too and created its element again: then its gate runs,
+  and the skip is written.
 
 ### Spotting wasted work
 

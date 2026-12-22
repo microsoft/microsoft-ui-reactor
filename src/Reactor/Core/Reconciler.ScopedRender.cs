@@ -93,19 +93,16 @@ public sealed partial class Reconciler
     [ThreadStatic]
     private static Reconciler? t_componentRequest;
 
-    // Set while FinishRootPassRequests asks the host for its recovery pass, so NoteRenderRequest
-    // can tell that request from an ordinary one.
-    [ThreadStatic]
-    private static Reconciler? t_recoveryRequest;
-
-    // The pending batch: null (none), ComponentRequestMarker (only components asked),
-    // RecoveryRequestMarker (also the recovery of a missed component, which needs the root to
-    // render) or OrdinaryRequestMarker (something else needs the root to render).
+    // The pending batch: null (none), ComponentRequestMarker (only components asked) or
+    // OrdinaryRequestMarker (something needs the root to render).
     private static readonly object ComponentRequestMarker = new();
-    private static readonly object RecoveryRequestMarker = new();
     private static readonly object OrdinaryRequestMarker = new();
     private object? _pendingRender;
     internal bool HasPendingRenderRequestForTest => Volatile.Read(ref _pendingRender) is not null;
+
+    // The next root pass recovers a component the last one missed, so it renders the root even
+    // though only components asked. UI thread only.
+    private bool _recoveryPending;
 
     // The self-triggered nodes a root pass set out to reach, checked by FinishRootPassRequests.
     private List<(UIElement Control, ComponentNode Node)>? _passTargets;
@@ -154,13 +151,6 @@ public sealed partial class Reconciler
     {
         if (ConsumeComponentRequest(this))
             Interlocked.CompareExchange(ref _pendingRender, ComponentRequestMarker, null);
-        else if (t_recoveryRequest == this)
-        {
-            // Over a component request, never over an ordinary one.
-            var seen = Interlocked.CompareExchange(ref _pendingRender, RecoveryRequestMarker, null);
-            if (ReferenceEquals(seen, ComponentRequestMarker))
-                Interlocked.CompareExchange(ref _pendingRender, RecoveryRequestMarker, ComponentRequestMarker);
-        }
         else
             Volatile.Write(ref _pendingRender, OrdinaryRequestMarker);
     }
@@ -193,8 +183,8 @@ public sealed partial class Reconciler
     }
 
     /// <summary>
-    /// Whether the current root pass renders the root only to reach a component below it:
-    /// nothing but components asked for the pass, and one of them had its ancestors escalated.
+    /// Whether the root renders in the current pass although only components asked for it: one of
+    /// them had its ancestors escalated, or the host shows error content and retries the root.
     /// </summary>
     internal bool RootEscalated { get; private set; }
 
@@ -207,17 +197,14 @@ public sealed partial class Reconciler
     internal bool BeginRootPassRequests(bool allow, UIElement? rootControl)
     {
         _rootPassId++;
-        var pending = Interlocked.Exchange(ref _pendingRender, null);
-        bool recovery = ReferenceEquals(pending, RecoveryRequestMarker);
-        // Nothing but components' own requests (and their recovery) needs this pass.
-        bool componentOnly = (recovery || ReferenceEquals(pending, ComponentRequestMarker))
-            && allow && rootControl is not null
-            && !ForceFullRenderPending && !HotReloadRetryPending && !_resourceRefreshArmed;
-        RootEscalated = componentOnly && recovery;
+        bool componentOnly = ReferenceEquals(Interlocked.Exchange(ref _pendingRender, null), ComponentRequestMarker);
+        bool escalated = _recoveryPending;
+        _recoveryPending = false;
+        // Holds unless the root is reused below.
+        RootEscalated = componentOnly && !_resourceRefreshArmed;
         _passTargets?.Clear();
         if (_componentRequestsSinceRootPass == 0) return false;
         _componentRequestsSinceRootPass = 0;
-        bool escalated = false;
         foreach (var (control, node) in _componentNodes)
         {
             if (!node.SelfTriggered) continue;
@@ -229,8 +216,10 @@ public sealed partial class Reconciler
             }
         }
 
-        RootEscalated = componentOnly && (recovery || escalated);
-        return componentOnly && !RootEscalated;
+        bool reuseRoot = componentOnly && allow && !escalated && rootControl is not null
+            && !ForceFullRenderPending && !HotReloadRetryPending && !_resourceRefreshArmed;
+        if (reuseRoot) RootEscalated = false;
+        return reuseRoot;
     }
 
     private static bool IsUnder(UIElement control, UIElement root)
@@ -265,8 +254,10 @@ public sealed partial class Reconciler
         targets.Clear();
         if (!missed) return;
 
-        t_recoveryRequest = this;
+        // Tagged as a component's request: a component asked for this, not the root or the host.
+        _recoveryPending = true;
+        t_componentRequest = this;
         try { requestRender(); }
-        finally { t_recoveryRequest = null; }
+        finally { t_componentRequest = null; }
     }
 }

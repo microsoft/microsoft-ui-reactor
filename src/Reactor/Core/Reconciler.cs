@@ -1312,9 +1312,14 @@ public sealed partial class Reconciler : IDisposable
             {
                 descend = IsOnDirtyAncestorPath(control) || ShouldDeclineSkip(control);
                 // A component showing an app error fallback retries its render instead, as it
-                // did when every component request rendered all the ancestors.
+                // did when every component request rendered all the ancestors. Nothing it depends
+                // on changed, so it reports an escalation, not the gate's verdict.
                 if (descend && RenderErrorDispatch.IsAppFallback(node.RenderedElement))
+                {
                     skipRender = false;
+                    memoGated = false;
+                    memoReason = Diagnostics.ComponentRenderTrace.Reasons.Escalated;
+                }
             }
 
             if (skipRender)
@@ -2209,6 +2214,7 @@ public sealed partial class Reconciler : IDisposable
     internal global::System.Runtime.ExceptionServices.ExceptionDispatchInfo? DisposeCollectingPropagation()
     {
         _pendingRender = null;
+        _recoveryPending = false;
         ReleasePendingRowRefreshes();
         _passTargets?.Clear();
         RetireContentDialogs();

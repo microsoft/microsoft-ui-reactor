@@ -23,15 +23,17 @@ internal static class ComponentRenderTrace
         /// renders, or report <see cref="Escalated"/> when Reactor has to render them. A host
         /// root reports it whenever it renders outside a forced or escalated pass, including
         /// the requests the host makes itself (theme, high-contrast or animation-setting
-        /// changes); a pass only components asked for doesn't render it.
+        /// changes).
         /// </summary>
         public const string State = "state";
 
         /// <summary>
-        /// Reactor rendered this component (or host root) only to reach one below it that
-        /// changed state: content the pass can't reach from the root control, such as a flyout
-        /// or popup, or a component a pass missed. Its own state didn't change; when that
-        /// changed too it reports <see cref="State"/>.
+        /// Reactor rendered this component (or host root) for a change below it, not for its own
+        /// state: to reach content the pass can't reach from the root control, such as a flyout
+        /// or popup, or a component a pass missed, or to retry a render that shows an error
+        /// fallback. When its own state changed too it reports <see cref="State"/>. It wins over
+        /// <see cref="Props"/>, <see cref="Context"/> and <see cref="Parent"/>: Reactor doesn't
+        /// check those for a component it renders anyway.
         /// </summary>
         public const string Escalated = "escalated";
 

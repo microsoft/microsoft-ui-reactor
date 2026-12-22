@@ -151,20 +151,23 @@ answer *why did this render?*:
 
 `state` means the component asked for the update itself: its own hook changed
 state, or a control or resource it renders asked for a re-render. The components
-above it skip their `Render()` and report nothing. A host's root component also
+above it, including the host's root, skip their `Render()` and report nothing,
+unless Reactor has to render them (`escalated`). A host's root component also
 reports `state` for a request the host makes itself (theme, high-contrast or
-animation-setting changes). A pass that only components asked for doesn't render
-the root.
-`escalated` means Reactor rendered the component, or the host's root, only to
-reach one below it: a component in flyout or popup content, which the pass can't
-reach from the root, or one a pass missed. Its own state didn't change; if that
-changed too, it reports `state`.
+animation-setting changes).
+`escalated` means Reactor rendered the component, or the host's root, for a
+change below it and not for its own state: to reach a component in flyout or
+popup content, which the pass can't reach from the root, or one a pass missed, or
+to retry a render that shows an error fallback. If its own state changed too, it
+reports `state`. Its props or context may have changed as well; Reactor doesn't
+check them for a component it renders anyway.
 `parent` means the parent re-rendered and nothing could skip this component (a
 function component, or a propless `Component` whose `ShouldUpdate()` is true). A
 function component whose consumed context changed reports `context` instead.
 `hotReload` covers every re-render of a hot-reload pass, whatever else changed,
 including the retry after a hook-order change. A component first created during
-the pass reports `mount`.
+the pass reports `mount`. Later versions may add reasons, so treat one you don't
+know as "other".
 
 In process, `ReactorTrace.GetComponentControl(componentId)` resolves an id to the
 control whose bounds are that component's, and `ReactorTrace.TryGetComponentId(control, out id)` goes the other way,
