@@ -178,15 +178,19 @@ function Clear-Candidate {
 }
 
 Clear-Candidate
-foreach ($template in 'reactor', 'reactor-mvu', 'reactor-navview', 'reactor-tabview', 'reactor-singlefile') {
-    $scratch = Join-Path $env:TEMP "reactor-template-smoke\$template"
-    Remove-Item $scratch -Recurse -Force -ErrorAction SilentlyContinue
-    dotnet new $template -n ReactorTemplateSmoke -o $scratch --no-restore --reactor-version $candidate
-    $project = if ($template -eq 'reactor-singlefile') { "$scratch\ReactorTemplateSmoke.cs" } else { "$scratch\ReactorTemplateSmoke.csproj" }
-    dotnet build $project -p:Platform=x64 -p:MSBuildTreatWarningsAsErrors=true "-p:RestoreAdditionalProjectSources=$feed"
-    if ($LASTEXITCODE -ne 0) { Write-Error "$template failed to build against $candidate" }
+try {
+    foreach ($template in 'reactor', 'reactor-mvu', 'reactor-navview', 'reactor-tabview', 'reactor-singlefile') {
+        $scratch = Join-Path $env:TEMP "reactor-template-smoke\$template"
+        Remove-Item $scratch -Recurse -Force -ErrorAction SilentlyContinue
+        dotnet new $template -n ReactorTemplateSmoke -o $scratch --no-restore --reactor-version $candidate
+        $project = if ($template -eq 'reactor-singlefile') { "$scratch\ReactorTemplateSmoke.cs" } else { "$scratch\ReactorTemplateSmoke.csproj" }
+        dotnet build $project -p:Platform=x64 -p:MSBuildTreatWarningsAsErrors=true "-p:RestoreAdditionalProjectSources=$feed"
+        if ($LASTEXITCODE -ne 0) { Write-Error "$template failed to build against $candidate" }
+    }
 }
-Clear-Candidate
+finally {
+    Clear-Candidate
+}
 ```
 
 Open the PR and wait for CI. Do not tag until the release PR is merged.
