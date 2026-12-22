@@ -182,7 +182,17 @@ public sealed partial class ElementFactory<T>
             WaitForActivation(repeater);
             return true;
         }
-        RestoreResetFocus(repeater);
+        // Focus that moved off the container it waited on (say the user clicked another row to
+        // activate the window) is newer than the Reset's: keep it.
+        if (_focusHolder is not null && !ReferenceEquals(FindFocusedChild(repeater), _focusHolder))
+        {
+            _resetFocus = null;
+            _focusHolder = null;
+        }
+        else
+        {
+            RestoreResetFocus(repeater);
+        }
         ParkUnparked();
         return true;
     }
