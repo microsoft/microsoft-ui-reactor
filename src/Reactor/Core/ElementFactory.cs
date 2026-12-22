@@ -817,14 +817,15 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
             : _keyByControl.Count + _recyclePool.Count < PoolBaseCapacity ? 1 : 3;
         // A Reset walks focus onto one of the containers it recycles (ElementFactory.ResetReuse.cs);
         // adopting that one for another row would unmount the focused element.
-        UIElement? focusHolder = passes == 3 && _afterResetRepeater is { } resetRepeater ? FindFocusedChild(resetRepeater) : null;
+        UIElement? focusHolder = _focusHolder
+            ?? (passes == 3 && _afterResetRepeater is { } resetRepeater ? FindFocusedChild(resetRepeater) : null);
         for (var pass = 0; pass < passes; pass++)
         {
             for (var i = _recyclePool.Count - 1; i >= 0; i--)
             {
                 var entry = _recyclePool[i];
                 if (pass == 1 && afterReset && entry.Unparked) continue;
-                if (pass == 2 && ReferenceEquals(entry.Control, focusHolder)) continue;
+                if (pass > 0 && ReferenceEquals(entry.Control, focusHolder)) continue;
                 if (!_lastElementByControl.TryGetValue(entry.Control, out var candidateElement))
                 {
                     // Untracked pool entry (its tracking was dropped elsewhere) can
@@ -1187,8 +1188,11 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
             worst = kv.Key;
         }
 
+        // The container holding focus while a Reset's focus restore waits is never evicted
+        // (ElementFactory.ResetReuse.cs).
         for (var i = 0; i < _recyclePool.Count; i++)
         {
+            if (ReferenceEquals(_recyclePool[i].Control, _focusHolder)) continue;
             if (!ShapeKeyOf(_recyclePool[i].Control).Equals(worst)) continue;
             RetireContainer(_recyclePool[i].Control);
             _recyclePool.RemoveAt(i);
@@ -1196,12 +1200,17 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
             return;
         }
 
-        // The census disagreed with the pool (it shouldn't). Fall back to plain
-        // oldest-first so trimming always makes progress, and drop the phantom
-        // bucket so the next call doesn't re-pick a victim that isn't there.
+        // The census disagreed with the pool (it shouldn't), or the shape's only entry is the
+        // focus holder. Fall back to plain oldest-first so trimming always makes progress, and
+        // drop the bucket so the next call doesn't re-pick a victim that isn't there.
         _shapeCounts.Remove(worst);
-        RetireContainer(_recyclePool[0].Control);
-        _recyclePool.RemoveAt(0);
+        for (var i = 0; i < _recyclePool.Count; i++)
+        {
+            if (ReferenceEquals(_recyclePool[i].Control, _focusHolder)) continue;
+            RetireContainer(_recyclePool[i].Control);
+            _recyclePool.RemoveAt(i);
+            return;
+        }
     }
 
 }

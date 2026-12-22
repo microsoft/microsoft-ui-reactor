@@ -321,11 +321,13 @@ internal static class RepeaterResetReuseFixtures
     // row stays on screen, and on an on-screen row of the list when it doesn't.
     private static async Task RunFocusedAsync(Harness h, string name, List<int> initial, List<int> changed,
         string focusLabel, string? expectFocusOn, bool editButton = false, bool whileInactive = false, Func<int, string>? keyOf = null,
-        List<int>? changedAgain = null)
+        IReadOnlyList<List<int>>? laterChanges = null, bool adoptable = true)
     {
-        var f = new Fixture(h, name, editButton: editButton, keyOf: keyOf);
-        if (!await f.MountAsync(changedAgain is null ? [initial, changed] : [initial, changed, changedAgain])) return;
-        var final = changedAgain ?? changed;
+        var f = new Fixture(h, name, editButton: editButton, keyOf: keyOf, adoptable: adoptable);
+        var phases = new List<IReadOnlyList<int>> { initial, changed };
+        phases.AddRange(laterChanges ?? []);
+        if (!await f.MountAsync(phases)) return;
+        var final = phases[^1];
 
         var target = h.FindControl<Button>(b => b.Content as string == focusLabel);
         h.Check(f.Name("FocusTaken"), target?.Focus(FocusState.Programmatic) == true);
@@ -350,7 +352,7 @@ internal static class RepeaterResetReuseFixtures
         }
 
         await f.NextAsync();
-        if (changedAgain is not null)
+        foreach (var _ in laterChanges ?? [])
             await f.NextAsync();
 
         if (otherWindow is not null)
@@ -419,7 +421,16 @@ internal static class RepeaterResetReuseFixtures
             internal class FocusedRowReorderedTwiceWhileWindowInactive_WaitsForActivation(Harness h) : SelfTestFixtureBase(h)
             {
                 public override Task RunAsync() => RunFocusedAsync(H, "FocusedInactiveTwice", Keys(40), ReverseFirst16(Keys(40)), "r8 g0", "r8 g0",
-                    whileInactive: true, changedAgain: Keys(40));
+                    whileInactive: true, laterChanges: [Keys(40)]);
+            }
+
+            // Resets to new items with rows that can't be adopted push the pool past its limit while the
+            // restore waits; the container holding focus must not be evicted (which collapses it).
+            internal class FocusedRowWhileInactive_PoolEvicting_WaitsForActivation(Harness h) : SelfTestFixtureBase(h)
+            {
+                public override Task RunAsync() => RunFocusedAsync(H, "FocusedInactiveEvicting", Keys(40), ReverseFirst16(Keys(40)), "r8 g0", "r8 g0",
+                    whileInactive: true, adoptable: false,
+                    laterChanges: [.. Enumerable.Range(1, 6).Select(i => Keys(40, from: i * 1000)), ReverseFirst16(Keys(40))]);
             }
 
             // Resets to new items alternating with ordinary recycles (scrolling): the containers a Reset

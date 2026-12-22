@@ -50,6 +50,9 @@ public sealed partial class ElementFactory<T>
     private int _focusProbedReset = -1;
     private UIElement? _resetFocusedChild;
     private ResetFocus? _resetFocus;
+    // The container holding focus while a restore waits for activation: it isn't parked, adopted
+    // or evicted until then, since collapsing or unmounting it would move focus.
+    private UIElement? _focusHolder;
     private sealed record ResetFocus(string? Key, WeakReference<UIElement>? Element, FocusState State);
 
     // Between a Reset's recycles and the end of the layout that realizes rows after it.
@@ -126,12 +129,11 @@ public sealed partial class ElementFactory<T>
         _resetFocusedChild = null;
 
         // Before parking: collapsing the container focus walked onto would move focus again.
-        UIElement? keepUnparked = null;
         if (_resetFocus is { Key: not null } && restoreFocus && repeater is not null)
         {
             if (FocusWouldStealActivation(repeater))
             {
-                keepUnparked = FindFocusedChild(repeater);
+                _focusHolder = FindFocusedChild(repeater);
                 WaitForActivation(repeater);
             }
             else
@@ -144,15 +146,15 @@ public sealed partial class ElementFactory<T>
             _resetFocus = null;
         }
 
-        ParkUnparked(keepUnparked);
+        ParkUnparked();
     }
 
-    private void ParkUnparked(UIElement? keep)
+    private void ParkUnparked()
     {
         for (var i = _recyclePool.Count - 1; i >= 0; i--)
         {
             var entry = _recyclePool[i];
-            if (!entry.Unparked || ReferenceEquals(entry.Control, keep)) continue;
+            if (!entry.Unparked || ReferenceEquals(entry.Control, _focusHolder)) continue;
             if (TryParkForPool(entry.Control, out var restore))
             {
                 _recyclePool[i] = entry with { ParkedVisibility = restore, Unparked = false };
@@ -181,7 +183,7 @@ public sealed partial class ElementFactory<T>
             return true;
         }
         RestoreResetFocus(repeater);
-        ParkUnparked(keep: null);
+        ParkUnparked();
         return true;
     }
 
@@ -190,6 +192,7 @@ public sealed partial class ElementFactory<T>
         var focus = _resetFocus!;
         var key = focus.Key!;
         _resetFocus = null;
+        _focusHolder = null;
         // Focus that has left the list was moved by someone else; leave it there.
         if (!ReferenceEquals(repeater.ItemTemplate, this) || FindFocusedChild(repeater) is not { } focused)
             return;
