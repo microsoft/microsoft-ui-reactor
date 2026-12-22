@@ -34,14 +34,15 @@ internal readonly record struct KeyedListAttribution(string? ComponentName, Sour
 ///   common "nothing structural changed" case.</description></item>
 ///   <item><description>Build a key→row map of the remaining old rows.</description></item>
 ///   <item><description>Keep in place the survivors on a longest increasing
-///   subsequence of their old positions (issue #1949). Walk the remaining new
-///   keys from the end, placing each row just before the row after it: emit
-///   <c>Source.Move</c> for a survivor outside the subsequence and
-///   <c>Source.Insert</c> with a new <see cref="ReactorRow"/> for a new key, so
-///   the move count is the minimum.</description></item>
+///   subsequence of their old positions (issue #1949). Walk the surviving new
+///   keys from the end, placing each just before the survivor after it, and
+///   emit <c>Source.Move</c> for each survivor outside the subsequence, so the
+///   move count is the minimum.</description></item>
 ///   <item><description>Whatever stayed in the map is unmatched old rows →
 ///   emit <c>Source.RemoveAt</c> in descending index order so earlier
 ///   indices stay stable.</description></item>
+///   <item><description>Emit <c>Source.Insert</c> with a new
+///   <see cref="ReactorRow"/> for each new key, in ascending index order.</description></item>
 /// </list>
 /// <para>
 /// Fast paths (no map allocation) short-circuit the common cases of
@@ -496,29 +497,21 @@ internal static class KeyedListDiff
             int survivors = prefix + suffix;
             var source = state.Source;
 
-            // 4) Walk the new diff range from its end, placing each row just before the row
-            // placed after it (the anchor; at first, the shared suffix). Rows to remove stay
-            // where they are until step 5, so positions are taken from the anchor's current
-            // Index rather than from the row's final index.
+            // 4) Moves. Walk the survivors of the new diff range from its end, placing each just
+            // before the survivor placed after it (the anchor; at first, the shared suffix). Rows
+            // to remove stay where they are until step 5, so positions come from the anchor's
+            // current Index rather than from the row's final index. This is the anchor rule of
+            // ChildReconciler.RunKeyedMiddleCore, but over ReactorRow.Index, and with new rows
+            // left for step 6: inserting each before the row inserted after it would shift and
+            // reindex the whole batch on every insert.
             ReactorRow? anchor = null;
             for (int k = newSpan - 1; k >= 0; k--)
             {
-                int anchorIndex = anchor?.Index ?? source.Count - suffix;
-                string key = newKeys[prefix + k];
-                if (newToOld[k] < 0)
-                {
-                    var row = new ReactorRow { Index = anchorIndex, Key = key, PendingEnterAnimation = enterKind };
-                    source.Insert(anchorIndex, row);
-                    state.ByKey[key] = row;
-                    RefreshIndices(state, anchorIndex + 1, source.Count - 1);
-                    inserts++;
-                    anchor = row;
-                    continue;
-                }
-
-                state.Scratch.Remove(key, out var survivor);
+                if (newToOld[k] < 0) continue;
+                state.Scratch.Remove(newKeys[prefix + k], out var survivor);
                 if (!inOrder && !inLis![k])
                 {
+                    int anchorIndex = anchor?.Index ?? source.Count - suffix;
                     int currentIndex = survivor!.Index;
                     // Move removes first, so a row left of the anchor lands one slot lower.
                     int to = currentIndex < anchorIndex ? anchorIndex - 1 : anchorIndex;
@@ -561,7 +554,21 @@ internal static class KeyedListDiff
 
             state.Scratch.Clear();
 
-            // 6) Sync LastKeys to match the final Source order in place (#10),
+            // 6) Inserts, in ascending final order. The survivors now sit in their new relative
+            // order with nothing else between them, so each new row goes straight to its index.
+            for (int k = 0; k < newSpan; k++)
+            {
+                if (newToOld[k] >= 0) continue;
+                int desired = prefix + k;
+                string key = newKeys[desired];
+                var row = new ReactorRow { Index = desired, Key = key, PendingEnterAnimation = enterKind };
+                source.Insert(desired, row);
+                state.ByKey[key] = row;
+                RefreshIndices(state, desired + 1, source.Count - 1);
+                inserts++;
+            }
+
+            // 7) Sync LastKeys to match the final Source order in place (#10),
             // overwriting shared slots and trimming/extending the tail rather
             // than Clear()+Add — which would null the whole backing array and
             // regrow it every diff.
@@ -585,10 +592,11 @@ internal static class KeyedListDiff
     }
 
     /// <summary>
-    /// The survivors the reorder displaced: those whose place among the surviving rows changed,
-    /// whether the walk moved them or they shifted because another row moved past them. Rows that
-    /// only shift because of an insert or a remove aren't included. Allocated only under an
-    /// ambient animation (#35), and <see langword="null"/> when no survivor was displaced.
+    /// The survivors the reorder displaced: those whose rank among the surviving rows changed,
+    /// whichever rows got a <c>Move</c>. A row a <c>Move</c> leaves in the same slot (the middle
+    /// row of an odd-length reverse) isn't included, and neither are rows that only shift because
+    /// of an insert or a remove. Allocated only under an ambient animation (#35), and
+    /// <see langword="null"/> when no survivor was displaced.
     /// </summary>
     /// <remarks>
     /// The minimal walk moves only the rows outside the LIS (issue #1949), so moving the first row

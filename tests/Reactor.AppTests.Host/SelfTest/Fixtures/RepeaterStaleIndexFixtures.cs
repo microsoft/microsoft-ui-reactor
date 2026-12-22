@@ -37,7 +37,8 @@ internal static class RepeaterStaleIndexFixtures
         bool ExpectEmpty = false,
         bool ExpectFocusKept = false,
         bool ChangeWhileInactive = false,
-        bool ExpectFocusOnItem = false);
+        bool ExpectFocusOnItem = false,
+        bool ExpectViewportKept = false);
 
     private static Element Row(int key, int gen, bool composite)
     {
@@ -172,6 +173,7 @@ internal static class RepeaterStaleIndexFixtures
             }
         }
 
+        var paintedBeforeChange = s.ExpectViewportKept ? Painted() : null;
         h.ClickButton("Change");
         await Harness.Render();
 
@@ -190,8 +192,17 @@ internal static class RepeaterStaleIndexFixtures
         // Moving focus off the stale row must not scroll the list: focusing a clipped or cached
         // row scrolls it into view. A removal is excluded because the scroller's own anchoring
         // moves the offset then.
-        if (s.ChangeWhileScrolledAway && changed.Count == initial.Count)
+        if (s.ChangeWhileScrolledAway && changed.Count == initial.Count && !s.ExpectViewportKept)
             h.Check(Name("NoScrollJump"), offset() >= scrollable() - 1, $"offset {offset():0} of {scrollable():0}");
+
+        // One Move from above the viewport to below it: the scroller's anchoring keeps the rows
+        // on screen where they were, so they are painted unchanged (issue #1949).
+        if (paintedBeforeChange is not null)
+        {
+            var paintedAfterChange = Painted();
+            h.Check(Name("ViewportKept"), paintedAfterChange.Count >= 5 && paintedAfterChange.SequenceEqual(paintedBeforeChange),
+                $"before [{string.Join(", ", paintedBeforeChange)}], after [{string.Join(", ", paintedAfterChange)}]");
+        }
 
         // Focus is on the moved item's row, painted in the viewport: the same control re-placed,
         // or the live one focus moved to. A stale pinned control sits outside the viewport.
@@ -252,6 +263,7 @@ internal static class RepeaterStaleIndexFixtures
     private static List<int> Move2ToTop(List<int> k) { k.RemoveAt(2); k.Insert(0, 2); return k; }
     private static List<int> Remove2(List<int> k) { k.RemoveAt(2); return k; }
     private static List<int> Swap2AndLast(List<int> k) { (k[2], k[^1]) = (k[^1], k[2]); return k; }
+    private static List<int> Move2ToEnd(List<int> k) { k.RemoveAt(2); k.Add(2); return k; }
     private static List<int> Clear(List<int> k) { k.Clear(); return k; }
     private static List<int> Move4To1(List<int> k) { var t = k[4]; k.RemoveAt(4); k.Insert(1, t); return k; }
     private static List<int> Reverse(List<int> k) { k.Reverse(); return k; }
@@ -353,6 +365,15 @@ internal static class RepeaterStaleIndexFixtures
     {
         public override Task RunAsync() => RepeaterStaleIndexFixtures.RunAsync(H,
             new("FocusedMovedIntoView", Swap2AndLast, Focus: true, ChangeWhileScrolledAway: true, StayScrolledAway: true));
+    }
+
+    // Issue #1949: moving the focused row to the end while scrolled there is one Move, so the
+    // visible rows stay put and the item lands just below the viewport. Focus has to leave the
+    // stale control for a visible row, and the rows must still match their keys afterwards.
+    internal class FocusedRowMovedBelowViewWhileScrolledAway_ViewportKept(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => RepeaterStaleIndexFixtures.RunAsync(H,
+            new("FocusedMovedBelowView", Move2ToEnd, Focus: true, ChangeWhileScrolledAway: true, ExpectViewportKept: true));
     }
 
     // Rows whose root can't take focus (a stack around the button): focus has to move to a

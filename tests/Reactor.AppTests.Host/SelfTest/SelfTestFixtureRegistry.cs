@@ -306,6 +306,7 @@ internal static class SelfTestFixtureRegistry
         ("RepeaterStale_FocusedRowMovedWhileScrolledAway_NoStaleRow", static harness => new RepeaterStaleIndexFixtures.FocusedRowMovedWhileScrolledAway_NoStaleRow(harness)),
         ("RepeaterStale_FocusedRowRemovedWhileScrolledAway_NoStaleRow", static harness => new RepeaterStaleIndexFixtures.FocusedRowRemovedWhileScrolledAway_NoStaleRow(harness)),
         ("RepeaterStale_FocusedRowMovedIntoViewWhileScrolledAway_FocusFollows", static harness => new RepeaterStaleIndexFixtures.FocusedRowMovedIntoViewWhileScrolledAway_FocusFollows(harness)),
+        ("RepeaterStale_FocusedRowMovedBelowViewWhileScrolledAway_ViewportKept", static harness => new RepeaterStaleIndexFixtures.FocusedRowMovedBelowViewWhileScrolledAway_ViewportKept(harness)),
         ("RepeaterStale_FocusedCompositeRowMovedWhileScrolledAway_NoStaleRow", static harness => new RepeaterStaleIndexFixtures.FocusedCompositeRowMovedWhileScrolledAway_NoStaleRow(harness)),
         ("RepeaterStale_FocusedAfterOnScreenSwapThenScrolled_NoStaleRow", static harness => new RepeaterStaleIndexFixtures.FocusedAfterOnScreenSwapThenScrolled_NoStaleRow(harness)),
         ("RepeaterStale_FocusedRowListClearedWhileScrolledAway_FocusLeavesList", static harness => new RepeaterStaleIndexFixtures.FocusedRowListClearedWhileScrolledAway_FocusLeavesList(harness)),

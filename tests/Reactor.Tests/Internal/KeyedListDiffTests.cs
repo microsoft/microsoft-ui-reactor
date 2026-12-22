@@ -291,6 +291,23 @@ public class KeyedListDiffTests
         AssertKeysMatch(s, next);
     }
 
+    [Fact]
+    public void Apply_Appended_Batch_Is_Inserted_In_Ascending_Order()
+    {
+        // Each new row goes straight to its index. Inserting each before the row inserted after
+        // it (a backward walk) would shift and reindex the whole batch on every insert.
+        var keys = Keys(100);
+        var s = Seed(keys);
+        var rec = new Recorder(s);
+        var next = keys.Concat(Keys(5, "n")).ToArray();
+
+        var stats = KeyedListDiff.Apply(s, Items(next), Key);
+
+        Assert.Equal(5, stats.Inserts);
+        Assert.Equal(new[] { 100, 101, 102, 103, 104 }, rec.Events.Select(e => e.NewStartingIndex));
+        AssertKeysMatch(s, next);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -330,8 +347,20 @@ public class KeyedListDiffTests
             var s = Seed(oldKeys);
             var rows = s.ByKey.ToDictionary(p => p.Key, p => p.Value);
             var rec = new Recorder(s);
-            var stats = KeyedListDiff.Apply(s, Items(newKeys), Key);
+            bool animate = round % 2 == 1;
+            var stats = KeyedListDiff.Apply(s, Items(newKeys), Key,
+                ambient: animate ? new AmbientAnimation(AnimationKind.Spring) : null);
             if (stats.Bailout) continue;
+
+            // Under an animation, MovedRows is the survivors whose rank among the survivors
+            // changed, in new order.
+            var survivorsNew = newKeys.Where(rows.ContainsKey).ToList();
+            var survivorsOld = oldKeys.Where(survivorsNew.Contains).ToList();
+            var displaced = survivorsNew.Where((k, i) => survivorsOld[i] != k).ToList();
+            if (animate && displaced.Count > 0)
+                Assert.Equal(displaced, stats.MovedRows!.Select(r => r.Key));
+            else
+                Assert.Null(stats.MovedRows);
 
             var oldPos = newKeys.Where(rows.ContainsKey).Select(k => global::System.Array.IndexOf(oldKeys, k)).ToArray();
             var best = new int[oldPos.Length];
@@ -644,7 +673,7 @@ public class KeyedListDiffTests
 
         Assert.Equal(0, rec.Count(NotifyCollectionChangedAction.Reset));
         Assert.Equal(stats.Moves, rec.Count(NotifyCollectionChangedAction.Move));
-        // Every row changes place in a reverse, so every row gets the move animation.
+        // Every row changes rank in an even-length reverse, so every row gets the move animation.
         Assert.Equal(keys.Length, stats.MovedRows?.Count);
     }
 

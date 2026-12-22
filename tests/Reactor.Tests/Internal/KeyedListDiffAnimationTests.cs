@@ -124,10 +124,9 @@ public class KeyedListDiffAnimationTests
 
         var stats = KeyedListDiff.Apply(state, items, Key, ambient: ambient);
 
-        Assert.True(stats.Moves >= 1);
-        Assert.NotNull(stats.MovedRows);
-        // At minimum, "c" moved from 2 → 1, so it must appear in MovedRows.
-        Assert.Contains(stats.MovedRows!, r => r.Key == "c");
+        Assert.Equal(1, stats.Moves);
+        // a and d are the shared prefix and suffix; b and c swap ranks among the rest.
+        Assert.Equal(new[] { "c", "b" }, stats.MovedRows!.Select(r => r.Key));
         // Survivors never carry an enter tag.
         Assert.All(state.Source, row => Assert.Null(row.PendingEnterAnimation));
     }
