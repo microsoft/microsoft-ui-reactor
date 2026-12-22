@@ -328,6 +328,7 @@ internal static class SelfTestFixtureRegistry
         ("ResetReuse_FocusedRowWithEmptyKey_FocusFollows", static harness => new RepeaterResetReuseFixtures.FocusedRowWithEmptyKey_FocusFollows(harness)),
         ("ResetReuse_FocusedInnerElementAcrossReorderReset_FocusReturns", static harness => new RepeaterResetReuseFixtures.FocusedInnerElementAcrossReorderReset_FocusReturns(harness)),
         ("ResetReuse_FocusedRowReversedOffScreen_FocusStaysOnScreen", static harness => new RepeaterResetReuseFixtures.FocusedRowReversedOffScreen_FocusStaysOnScreen(harness)),
+        ("ResetReuse_FocusedRowMovedIntoCacheRegion_FocusStaysOnScreen", static harness => new RepeaterResetReuseFixtures.FocusedRowMovedIntoCacheRegion_FocusStaysOnScreen(harness)),
         ("ResetReuse_FocusedRowRemovedByReset_FocusStaysOnScreen", static harness => new RepeaterResetReuseFixtures.FocusedRowRemovedByReset_FocusStaysOnScreen(harness)),
         ("ResetReuse_FocusedRowWithDuplicateKeys_FocusStaysOnScreen", static harness => new RepeaterResetReuseFixtures.FocusedRowWithDuplicateKeys_FocusStaysOnScreen(harness)),
         ("ResetReuse_FocusedRowReorderedWhileWindowInactive_WaitsForActivation", static harness => new RepeaterResetReuseFixtures.FocusedRowReorderedWhileWindowInactive_WaitsForActivation(harness)),

@@ -207,7 +207,7 @@ public sealed partial class ElementFactory<T>
                 && (ReferenceEquals(FocusManager.GetFocusedElement(repeater.XamlRoot), element)
                     || FocusWithoutScrolling(element, focus.State)))
                 return;
-            if (ReferenceEquals(focused, row))
+            if (ReferenceEquals(focused, row) && IsFullyInViewport(row, viewport))
                 return;
         }
         // The item left the list: any fully visible row focus walked onto is as good as another.

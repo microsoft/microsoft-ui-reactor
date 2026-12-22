@@ -396,6 +396,18 @@ internal static class RepeaterResetReuseFixtures
         public override Task RunAsync() => RunFocusedAsync(H, "FocusedOffScreen", Keys(40), Reversed(Keys(40)), "r3 g0", null);
     }
 
+    // Reversing the first 24 rows moves the focused row into the cache region just below the
+    // viewport: it's realized there, but focus has to land on a visible row.
+    internal class FocusedRowMovedIntoCacheRegion_FocusStaysOnScreen(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            var changed = Keys(40);
+            changed.Reverse(0, 24);
+            return RunFocusedAsync(H, "FocusedIntoCache", Keys(40), changed, "r8 g0", null);
+        }
+    }
+
     // Dropping 15 of 40 rows, the focused one among them, is a churn Reset of new rows.
     internal class FocusedRowRemovedByReset_FocusStaysOnScreen(Harness h) : SelfTestFixtureBase(h)
     {
