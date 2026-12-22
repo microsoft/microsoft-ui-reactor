@@ -676,6 +676,18 @@ overrides:
         Assert.Equal("1\\. First\n\n12\\) Second\n\n\\# x\n\n\\- y\n\nPlain 1. text.", text);
     }
 
+    /// <summary>The space a line break leaves before punctuation is dropped in prose, but not
+    /// inside a code span, where it can be part of a command.</summary>
+    [Fact]
+    public void SpaceBeforePunctuation_IsKeptInsideCodeSpans()
+    {
+        var md = new DocMarkdown(c => new CrefLink(null, c));
+        var text = md.Block(XElement.Parse(
+            "<summary>Use <c>winapp run . --devtools on</c>\n.</summary>"));
+
+        Assert.Equal("Use `winapp run . --devtools on`.", text);
+    }
+
     /// <summary>
     /// Modifiers land on area pages: by the first name glob, then by the one control
     /// area every extended type shares, then on the fallback area.

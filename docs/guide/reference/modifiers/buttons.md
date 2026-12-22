@@ -10,7 +10,7 @@ Modifiers are extension methods that return a changed copy of the element, so yo
 
 Applies the WinUI `AccentButtonStyle` — the accent-color primary-button look. The Style is resolved from `Application.Current.Resources` once; its colors still follow light/dark/contrast switches because the Style's own setters use `{ThemeResource}` values, which WinUI re-resolves on theme change.
 
-**Applied at mount only.** Like [`ApplyStyle`](appearance.md#applystyle) this runs through `OnMount`, which the reconciler gates on first mount — so conditionally chaining it (e.g. `isPrimary? btn.AccentButton(): btn`) will *not* apply or remove the style when the condition flips on an in-place update. Give the two variants different [`WithKey`](lifecycle.md#withkey) values to force a remount when the style must change.
+**Applied at mount only.** Like [`ApplyStyle`](appearance.md#applystyle) this runs through `OnMount`, which the reconciler gates on first mount — so conditionally chaining it (e.g. `isPrimary ? btn.AccentButton() : btn`) will *not* apply or remove the style when the condition flips on an in-place update. Give the two variants different [`WithKey`](lifecycle.md#withkey) values to force a remount when the style must change.
 
 ```csharp
 ButtonElement AccentButton(this ButtonElement el)

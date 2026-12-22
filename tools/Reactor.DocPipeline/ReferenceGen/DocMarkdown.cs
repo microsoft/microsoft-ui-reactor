@@ -19,6 +19,10 @@ internal readonly record struct CrefLink(string? Href, string Label);
 internal sealed class DocMarkdown
 {
     private static readonly Regex Whitespace = new(@"\s+", RegexOptions.CultureInvariant);
+    private static readonly Regex SpaceBeforePunctuation = new(@" (?=[.,;:!?)](\s|$))", RegexOptions.CultureInvariant);
+    // A Markdown code span: a run of backticks, its content, and a closing run of the same length.
+    // A backslash-escaped backtick (from EscapeProse) doesn't open one.
+    private static readonly Regex CodeSpanPattern = new(@"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)", RegexOptions.CultureInvariant);
     private static readonly Regex BlankLine = new(@"\r?\n[ \t]*\r?\n\s*", RegexOptions.CultureInvariant);
     private static readonly Regex SentenceEnd = new(@"(?<=[.!?])\s+(?=[A-Z`\[*])", RegexOptions.CultureInvariant);
 
@@ -362,7 +366,14 @@ internal sealed class DocMarkdown
     {
         var t = Whitespace.Replace(text, " ").Trim();
         // Prose renders punctuation right after a link or code span; drop the space the
-        // XML line break left in front of it.
-        return Regex.Replace(t, @" (?=[.,;:!?)](\s|$))", string.Empty);
+        // XML line break left in front of it. Code spans keep theirs: `winapp run .` is a command.
+        var sb = new StringBuilder(t.Length);
+        var last = 0;
+        foreach (Match code in CodeSpanPattern.Matches(t))
+        {
+            sb.Append(SpaceBeforePunctuation.Replace(t[last..code.Index], string.Empty)).Append(code.Value);
+            last = code.Index + code.Length;
+        }
+        return sb.Append(SpaceBeforePunctuation.Replace(t[last..], string.Empty)).ToString();
     }
 }
