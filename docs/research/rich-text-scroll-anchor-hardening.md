@@ -52,7 +52,9 @@ updates evaluate a dispatcher-deferred restore.
   only moves when the compositor's InteractionTracker reports back, and the tracker
   can clamp a `ScrollTo` against bounds that still reflect the shrunk extent. So each
   restore attempt keeps `RestorePending` until that `ScrollTo`'s `ScrollCompleted`,
-  then re-evaluates (issue #1935). `ScrollViewer` keeps the low-priority retry.
+  then re-evaluates (issue #1935). While it is pending, an offset short of the
+  intent is not recorded as the new intent, since it can only be that clamped
+  attempt. `ScrollViewer` keeps the low-priority retry.
 - Pool return forgets transient intent while preserving the state object and
   `Wired` guard. The single lifetime handler pair survives; a new renter cannot
   inherit old deferred work. The internal committed-event counter makes duplicate

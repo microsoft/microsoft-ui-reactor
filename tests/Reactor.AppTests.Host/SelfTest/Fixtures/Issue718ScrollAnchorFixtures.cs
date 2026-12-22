@@ -625,15 +625,28 @@ internal static class Issue718ScrollAnchorFixtures
             Reconciler.OnScrollViewRestoreCompleted(state, lastId - 1, read, queue, scrollTo);
             await Harness.Render();
             H.Check("Issue718_ScrollViewRetry_IgnoresOtherCompletion", issued.Count == 1 && state.RestorePending);
-            // The attempt completed but was clamped, so the offset is still short.
+            // Stale bounds stopped the attempt partway. Its ViewChanged must not
+            // become the intent, or the completion would see no drift.
+            offset = 180;
+            Reconciler.RecordScrollViewCommittedOffset(state, offset, 1000);
+            H.Check("Issue718_ScrollViewRetry_PartialClampNotRecorded", state.Intended == 300);
             Reconciler.OnScrollViewRestoreCompleted(state, lastId, read, queue, scrollTo);
             await Harness.Render();
             H.Check("Issue718_ScrollViewRetry_RetriesClampedAttempt", issued.Count == 2
                 && issued[1] == 300 && state.RestorePending);
+            // A rearm supersedes the pending attempt. Its late completion must not
+            // release the new arm's queued restore and issue a second ScrollTo.
+            int staleId = lastId;
+            Reconciler.ArmScrollAnchor(state, offset, 1000);
+            Reconciler.EvaluateScrollViewRestore(state, read, queue, scrollTo);
+            Reconciler.OnScrollViewRestoreCompleted(state, staleId, read, queue, scrollTo);
+            for (int i = 0; i < 3; i++) await Harness.Render();
+            H.Check("Issue718_ScrollViewRetry_StaleCompletionAfterRearmIgnored", issued.Count == 3
+                && state.RestorePending && state.Intended == 300);
             offset = 300;
             Reconciler.OnScrollViewRestoreCompleted(state, lastId, read, queue, scrollTo);
             await Harness.Render();
-            H.Check("Issue718_ScrollViewRetry_ReleasesOnceLanded", issued.Count == 2
+            H.Check("Issue718_ScrollViewRetry_ReleasesOnceLanded", issued.Count == 3
                 && !state.Armed && !state.RestorePending && state.Intended == 300);
         }
     }

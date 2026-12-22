@@ -375,7 +375,7 @@ public sealed partial class Reconciler
         }
     }
 
-    private static void ArmScrollAnchor(
+    internal static void ArmScrollAnchor(
         RichTextScrollAnchorState st, double verticalOffset, double scrollableHeight)
     {
         // Overlapping edits keep the filtered intent and its unreachable episode,
@@ -433,6 +433,8 @@ public sealed partial class Reconciler
     // clamped value. We only disarm once the offset has recovered with no drift, so
     // we never fight a later genuine user scroll (a real user scroll updates the
     // intent through the committed-ViewChanged path and lands here as "no drift").
+    // That per-pass re-deferral is the ScrollViewer path. ScrollView re-evaluates on
+    // each ScrollTo's ScrollCompleted instead (see EvaluateScrollViewRestore).
     //
     // Clamp-observed gate: we arm before yielding after mutation, but the silent clamp
     // only materializes once WinUI re-measures the inline UI in a later layout pass.
@@ -609,26 +611,39 @@ public sealed partial class Reconciler
         var st = GetAnchorState(sv);
         if (!st.Wired)
         {
+            var read = ReadScrollView(sv);
+            var scrollTo = ScrollViewTo(sv);
             // ScrollView's ViewChanged carries no intermediate flag; the
             // clamp-signature filter still protects the recorded intent.
-            sv.ViewChanged += (s, _) =>
-            {
-                if (s is not WinUI.ScrollView host) return;
-                RecordCommittedOffset(GetAnchorState(host), host.VerticalOffset, host.ScrollableHeight);
-            };
+            sv.ViewChanged += (_, _) =>
+                RecordScrollViewCommittedOffset(GetAnchorState(sv), sv.VerticalOffset, sv.ScrollableHeight);
             sv.LayoutUpdated += (_, _) =>
-                EvaluateScrollViewRestore(GetAnchorState(sv), ReadScrollView(sv), sv.DispatcherQueue, ScrollViewTo(sv));
+                EvaluateScrollViewRestore(GetAnchorState(sv), read, sv.DispatcherQueue, scrollTo);
             // Restore attempts advance on completion, not on the next dispatcher turn.
-            sv.ScrollCompleted += (s, e) =>
-            {
-                if (s is not WinUI.ScrollView host) return;
-                OnScrollViewRestoreCompleted(GetAnchorState(host), e.CorrelationId,
-                    ReadScrollView(host), host.DispatcherQueue, ScrollViewTo(host));
-            };
+            sv.ScrollCompleted += (_, e) =>
+                OnScrollViewRestoreCompleted(GetAnchorState(sv), e.CorrelationId, read, sv.DispatcherQueue, scrollTo);
             st.Wired = true;
         }
 
         ArmScrollAnchor(st, sv.VerticalOffset, sv.ScrollableHeight);
+    }
+
+    // While the restore's own ScrollTo is pending and the layout extent can hold the
+    // intent, an offset short of the intent can only be that ScrollTo clamped by stale
+    // compositor bounds. Recording it would make the completion see no drift and stop
+    // short. User input interrupts the pending ScrollTo first, which clears
+    // AwaitingScrollCompleted before its offsets arrive, so those are still recorded.
+    internal static void RecordScrollViewCommittedOffset(
+        RichTextScrollAnchorState st, double verticalOffset, double scrollableHeight)
+    {
+        if (st.AwaitingScrollCompleted
+            && scrollableHeight + ScrollAnchorEpsilon >= st.Intended
+            && verticalOffset + ScrollAnchorEpsilon < st.Intended)
+        {
+            st.CommittedOffsetEvents++;
+            return;
+        }
+        RecordCommittedOffset(st, verticalOffset, scrollableHeight);
     }
 
     private static Func<(double offset, double scrollableHeight)> ReadScrollView(WinUI.ScrollView sv)
