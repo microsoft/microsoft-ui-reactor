@@ -177,12 +177,22 @@ class SortFilterDemo : Component
 
 ![Sorted and filtered grid](images/data-system/sort-filter.png)
 
-When the source cannot sort or filter, the grid's client-side fallback reads
-values through the current declared columns' accessors, including hidden columns.
+The grid uses its fallback for sorting when the source lacks
+`DataSourceCapabilities.ServerSort`, and for filtering when it lacks
+`ServerFilter`. `ListDataSource` declares both and handles these operations
+using CLR property names.
+
+The fallback reads values through the current declared columns' `GetValue`
+accessors, including hidden columns.
 `SortDescriptor.Field` and `FilterDescriptor.Field` identify a column by its
 `Name`, so computed columns can participate without a matching CLR property.
 Fields with no declared column are ignored by this fallback. With explicit
 columns, it needs no reflection to read the values and supports Native AOT.
+
+Keep accessors returning raw values and use `format` for display formatting,
+as the `Price` column above does with `format: "C2"`. An accessor such as
+`p => p.Price.ToString("C2")` returns strings, so the fallback sorts them as
+text instead of numeric prices.
 
 Filtering uses `FilterDescriptor`, whose `FilterOperator` enum has 13
 operators: `Equals`, `NotEquals`, `Contains`, `StartsWith`, `EndsWith`,
