@@ -734,11 +734,11 @@ internal static class ComponentScopedRenderFixtures
         public override Element Render()
         {
             var (n, setN) = UseState(0);
-            var (_, setOther) = UseState(0);
+            var (other, setOther) = UseState(0);
             Props.Set[nameof(EffectRequester)] = setN;
             Props.Set["other"] = setOther;
             UseEffect(() => { if (n > 0) Props.InEffect!(n); }, n);
-            return TextBlock($"effect-requester:{n}");
+            return TextBlock($"effect-requester:{n}/{other}");
         }
     }
 
@@ -751,11 +751,11 @@ internal static class ComponentScopedRenderFixtures
     {
         public override async Task RunAsync()
         {
-            await Run("Component", "other", ComponentRenderTrace.Reasons.Escalated);
-            await Run("Root", nameof(TraceRoot), ComponentRenderTrace.Reasons.State);
+            await Run("Component", "other", "effect-requester:1/1", ComponentRenderTrace.Reasons.Escalated);
+            await Run("Root", nameof(TraceRoot), "trace-root:1", ComponentRenderTrace.Reasons.State);
         }
 
-        private async Task Run(string label, string effectTarget, string rootReason)
+        private async Task Run(string label, string effectTarget, string pendingText, string rootReason)
         {
             var log = new Log();
             var probe = new TraceProbe
@@ -789,6 +789,7 @@ internal static class ComponentScopedRenderFixtures
             H.Check($"ScopedRender_MissJoins{label}_Delivered",
                 log.LeafValue == 1 && host.Reconciler.DebugScopedRenderMisses == 1,
                 $"value={log.LeafValue} misses={host.Reconciler.DebugScopedRenderMisses}");
+            H.Check($"ScopedRender_MissJoins{label}_PendingApplied", H.FindText(pendingText) is not null);
             if (ComponentRenderTrace.IsEnabled)
                 H.Check($"ScopedRender_MissJoins{label}_RootReason", rootReasons.SequenceEqual([rootReason]), string.Join(",", rootReasons));
             else
