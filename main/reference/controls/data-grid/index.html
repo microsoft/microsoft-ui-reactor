@@ -1295,10 +1295,12 @@ SOFTWARE.
 <tr>
 <td><code>filter</code></td>
 <td><a href="/microsoft-ui-reactor/main/reference/data/descriptors#filterdescriptor"><code>FilterDescriptor</code></a></td>
-<td></td>
+<td>The filter whose <a href="/microsoft-ui-reactor/main/reference/data/descriptors#field"><code>FilterDescriptor.Field</code></a> identifies the column by <a href="/microsoft-ui-reactor/main/reference/data/descriptors#name"><code>FieldDescriptor.Name</code></a>.</td>
 </tr>
 </tbody>
 </table></div>
+<p><strong>Remarks</strong></p>
+<p>The grid’s client-side fallback ignores fields without a declared column; hidden columns remain filterable. Data sources with <a href="/microsoft-ui-reactor/main/reference/data/enums#values"><code>DataSourceCapabilities.ServerFilter</code></a> resolve fields themselves.</p>
 <h4 id="setfocus"><a class="blume-heading-anchor" href="#setfocus"><code>SetFocus</code></a></h4>
 <p>Set cell focus to a specific row and column index.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> void</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> SetFocus</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> rowIndex</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> colIndex</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>
@@ -1447,16 +1449,18 @@ SOFTWARE.
 <td><code>field</code></td>
 <td><code>string</code></td>
 <td></td>
-<td></td>
+<td>The column’s <a href="/microsoft-ui-reactor/main/reference/data/descriptors#name"><code>FieldDescriptor.Name</code></a>.</td>
 </tr>
 <tr>
 <td><code>additive</code></td>
 <td><code>bool</code></td>
 <td><code>false</code></td>
-<td></td>
+<td>Whether to preserve other sorted columns.</td>
 </tr>
 </tbody>
 </table></div>
+<p><strong>Remarks</strong></p>
+<p>The grid’s client-side fallback ignores fields without a declared column; hidden columns remain sortable. Data sources with <a href="/microsoft-ui-reactor/main/reference/data/enums#values"><code>DataSourceCapabilities.ServerSort</code></a> resolve fields themselves.</p>
 <h4 id="updateeditingvalue"><a class="blume-heading-anchor" href="#updateeditingvalue"><code>UpdateEditingValue</code></a></h4>
 <p>Update the pending value during editing.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> void</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> UpdateEditingValue</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">object</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">? </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">value</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>

@@ -264,6 +264,23 @@ implement server-side sorting:</p>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    }</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
 <p><img src="/microsoft-ui-reactor/main/images/data-system/sort-filter.png" alt="Sorted and filtered grid"></p>
+<p>The grid uses its fallback for sorting when the source lacks
+<code>DataSourceCapabilities.ServerSort</code>, and for filtering when it lacks
+<code>ServerFilter</code>. <code>ListDataSource</code> declares both and handles these operations
+using CLR property names.</p>
+<p>The fallback reads values through the current declared columns’ <code>GetValue</code>
+accessors, including hidden columns.
+<code>SortDescriptor.Field</code> and <code>FilterDescriptor.Field</code> identify a column by its
+<code>Name</code>, so computed columns can participate without a matching CLR property.
+Fields with no declared column are ignored by this fallback. With explicit
+columns, it needs no reflection to read the values and supports Native AOT.</p>
+<p>If an accessor or its captured state changes, the active client-side query
+doesn’t rerun on its own. Raise <code>DataChanged</code> from a source that implements
+<code>IObservableDataSource&lt;T&gt;</code>, or pass a new source instance, to rerun it.</p>
+<p>Keep accessors returning raw values and use <code>format</code> for display formatting,
+as the <code>Price</code> column above does with <code>format: "C2"</code>. An accessor such as
+<code>p =&gt; p.Price.ToString("C2")</code> returns strings, so the fallback sorts them as
+text instead of numeric prices.</p>
 <p>Filtering uses <code>FilterDescriptor</code>, whose <code>FilterOperator</code> enum has 13
 operators: <code>Equals</code>, <code>NotEquals</code>, <code>Contains</code>, <code>StartsWith</code>, <code>EndsWith</code>,
 <code>GreaterThan</code>, <code>GreaterThanOrEqual</code>, <code>LessThan</code>, <code>LessThanOrEqual</code>,
@@ -518,10 +535,12 @@ and selection clears (selection keys are interpreted against the
 <em>source</em>’s <code>GetRowKey</code>, not the items). The right shape is
 <code>UseMemo(() =&gt; new ListDataSource&lt;T&gt;(items, x =&gt; (RowKey)x.Id), items)</code>
 — the source is recreated only when the underlying list reference
-changes. The same rule applies to <code>AutoColumns&lt;T&gt;()</code> and explicit
-<code>Column&lt;T&gt;()</code> arrays: stable identity matters. The first failure mode
-is usually “selection disappears whenever I change anything” — that’s
-the source identity churning.</p>
+changes. The first failure mode is usually “selection disappears whenever
+I change anything” — that’s the source identity churning.
+Reuse <code>AutoColumns&lt;T&gt;()</code> results and explicit <code>Column&lt;T&gt;()</code> arrays when
+practical to avoid rebuilding descriptors. Recreating a column array or
+accessor alone does not restart the client-side query while its fields
+remain declared.</p>
 </blockquote>
 <h2 id="patterns"><a class="blume-heading-anchor" href="#patterns">Patterns</a></h2>
 <h3 id="master-detail-with-lifted-selection"><a class="blume-heading-anchor" href="#master-detail-with-lifted-selection">Master-detail with lifted selection</a></h3>

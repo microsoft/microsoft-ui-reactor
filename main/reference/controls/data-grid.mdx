@@ -1160,7 +1160,11 @@ public void SetFilter(FilterDescriptor filter)
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `filter` | [`FilterDescriptor`](/microsoft-ui-reactor/main/reference/data/descriptors#filterdescriptor) |  |
+| `filter` | [`FilterDescriptor`](/microsoft-ui-reactor/main/reference/data/descriptors#filterdescriptor) | The filter whose [`FilterDescriptor.Field`](/microsoft-ui-reactor/main/reference/data/descriptors#field) identifies the column by [`FieldDescriptor.Name`](/microsoft-ui-reactor/main/reference/data/descriptors#name). |
+
+**Remarks**
+
+The grid's client-side fallback ignores fields without a declared column; hidden columns remain filterable. Data sources with [`DataSourceCapabilities.ServerFilter`](/microsoft-ui-reactor/main/reference/data/enums#values) resolve fields themselves.
 
 #### `SetFocus` [#setfocus]
 
@@ -1264,8 +1268,12 @@ public void ToggleSort(string field, bool additive = false)
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `field` | `string` |  |  |
-| `additive` | `bool` | `false` |  |
+| `field` | `string` |  | The column's [`FieldDescriptor.Name`](/microsoft-ui-reactor/main/reference/data/descriptors#name). |
+| `additive` | `bool` | `false` | Whether to preserve other sorted columns. |
+
+**Remarks**
+
+The grid's client-side fallback ignores fields without a declared column; hidden columns remain sortable. Data sources with [`DataSourceCapabilities.ServerSort`](/microsoft-ui-reactor/main/reference/data/enums#values) resolve fields themselves.
 
 #### `UpdateEditingValue` [#updateeditingvalue]
 
