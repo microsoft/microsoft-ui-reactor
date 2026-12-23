@@ -371,6 +371,7 @@ internal static class OverlayLifecycle
         var liveDialog = new LiveContentDialog(dialog, theme, lifetime);
         // Publish before showing so the very next render can reach the dialog.
         s_liveDialogs.AddOrUpdate(anchor, liveDialog);
+        reconciler.NoteOverlayContent(anchor, Reconciler.OverlaySlots.Dialog);
         // The visible dialog describes the element too, not only its collapsed placeholder: an
         // out-of-process inspector sees the dialog. A deferred (Loaded) open finds the
         // placeholder already published; a mount-time open is covered by the reconciler, which
@@ -442,6 +443,19 @@ internal static class OverlayLifecycle
         s_flyoutOwnerProperty is { } property && flyout?.GetValue(property) is WeakReference<FrameworkElement> reference
         && reference.TryGetTarget(out var target) ? target : null;
 
+    /// <summary>
+    /// The flyout a decorator (<c>Flyout</c>, <c>MenuFlyout</c>, <c>CommandBarFlyout</c>) installed on
+    /// <paramref name="target"/>: the one in its slot or waiting for it, or the one a <c>.WithFlyout(...)</c> over the
+    /// decorator displaced there and hands back when it goes away.
+    /// </summary>
+    internal static WinPrim.FlyoutBase? DecoratorFlyout(Reconciler reconciler, FrameworkElement target)
+    {
+        if (s_flyoutOwnerProperty is null) return null;
+        if (reconciler.SeatedFlyout(target) is { } flyout && ReferenceEquals(FlyoutTarget(flyout), target)) return flyout;
+        return Reconciler.TryGetReactorState(target, out var state) && state.ModifierDisplacedFlyout is { } displaced
+            && ReferenceEquals(FlyoutTarget(displaced), target) ? displaced : null;
+    }
+
     /// <summary>Clears the installed flyout's owner when its target releases its identity.</summary>
     internal static void ForgetFlyoutOwner(FrameworkElement target)
     {
@@ -458,12 +472,8 @@ internal static class OverlayLifecycle
         if (oldElement is not null && (!Reconciler.TryGetReactorState(target, out var state)
             || state.ActiveFlyoutUpdates != 1)) return false;
 
-        existing = Reconciler.GetFlyoutOnControl(target);
-        if (existing is null || !ReferenceEquals(FlyoutTarget(existing), target))
-        {
-            existing = null;
-            return true;
-        }
+        existing = DecoratorFlyout(reconciler, target);
+        if (existing is null) return true;
         if (oldElement is not null) return true;
 
         ReleaseFlyout(reconciler, target, existing);
@@ -482,20 +492,25 @@ internal static class OverlayLifecycle
             contentFlyout.Opened += static (sender, _) => LiveFlyoutElement(sender)?.OnOpened?.Invoke();
             contentFlyout.Closed += static (sender, _) => LiveFlyoutElement(sender)?.OnClosed?.Invoke();
         }
-        reconciler.SetFlyoutOnControl(target, flyout);
+        // A button's own flyout never gets the slot back from a decorator.
+        reconciler.DropButtonFlyout(target);
+        reconciler.SeatFlyout(target, flyout);
+        if (flyout is WinUI.Flyout) reconciler.NoteOverlayContent(target, Reconciler.OverlaySlots.DecoratorFlyout);
     }
 
     /// <summary>Unmounts the native flyout attached to this decorator's target.</summary>
     internal static void ReleaseFlyout(Reconciler reconciler, FrameworkElement target, Element? element)
     {
         if (element is not null && ReferenceEquals(element, Reconciler.GetMountedElement(target))
-            && Reconciler.GetFlyoutOnControl(target) is { } flyout && ReferenceEquals(FlyoutTarget(flyout), target))
+            && DecoratorFlyout(reconciler, target) is { } flyout)
             ReleaseFlyout(reconciler, target, flyout);
     }
 
     private static void ReleaseFlyout(Reconciler reconciler, FrameworkElement target, WinPrim.FlyoutBase flyout)
     {
         flyout.ClearValue(FlyoutOwnerProperty);
+        // Left open, it would stay on screen after its target is gone.
+        if (flyout.IsOpen) flyout.Hide();
         if (flyout is WinUI.Flyout contentFlyout)
         {
             reconciler.UnmountFlyoutContent(contentFlyout);
@@ -504,6 +519,10 @@ internal static class OverlayLifecycle
         }
         if (ReferenceEquals(Reconciler.GetFlyoutOnControl(target), flyout))
             Reconciler.ClearFlyoutOnControl(target);
+        else if (ReferenceEquals(reconciler.SeatedFlyout(target), flyout))
+            reconciler.SeatFlyout(target, null);
+        else if (Reconciler.TryGetReactorState(target, out var state) && ReferenceEquals(state.ModifierDisplacedFlyout, flyout))
+            state.ModifierDisplacedFlyout = null;
     }
 
     private static FlyoutElement? LiveFlyoutElement(object? sender) =>
@@ -599,7 +618,7 @@ internal static class OverlayLifecycle
             // slot, and ShowAttachedFlyout on such a target throws ArgumentException
             // ("ShowAttached was called on an element without an attached FlyoutBase"),
             // which tore the whole tree down into a render-error screen.
-            if (n.IsOpen && !o.IsOpen && Reconciler.GetFlyoutOnControl(targetFe) is { } installed)
+            if (n.IsOpen && !o.IsOpen && reconciler.SeatedFlyout(targetFe) is { } installed)
                 ShowFlyoutWhenReady(targetFe, installed, IsFlyoutStillRequestingOpen);
         }
         return updated == targetControl ? null : updated;
@@ -768,6 +787,7 @@ internal static class OverlayLifecycle
         p.Closed += (s, _) => (Reconciler.GetElementTag(wrapper) as PopupElement)?.OnClosed?.Invoke();
         Reconciler.ApplySetters(popup.Setters, p);
         wrapper.Children.Add(p);
+        reconciler.NoteOverlayContent(wrapper, Reconciler.OverlaySlots.Popup);
         return wrapper;
     }
 

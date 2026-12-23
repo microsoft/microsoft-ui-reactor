@@ -274,6 +274,19 @@ public UIElement? Reconcile(
     UIElement? existingControl,
     Action requestRerender)
 {
+    // Component effects run once the outermost entry has applied the whole tree.
+    bool outermost = _entryDepth == 0 && _effectHold == 0;
+    var control = ReconcilePass(oldElement, newElement, existingControl, requestRerender);
+    if (outermost) RunQueuedEffects();
+    return control;
+}
+
+private UIElement? ReconcilePass(
+    Element? oldElement,
+    Element? newElement,
+    UIElement? existingControl,
+    Action requestRerender)
+{
     // A top-level pass is an outermost Reactor frame for render-error propagation
     // (issue #1291); see EnterFrame. Nested passes and mounts just count.
     using var entryFrame = EnterFrame(Diagnostics.ReactorPerfTrace.ReconcileEntries.Reconcile, newElement);
@@ -335,13 +348,9 @@ public UIElement? Reconcile(
         HotReloadRetryPending = false;
         _ambientRequestedTheme = theme;
 
-        // Build the dirty-ancestor path. For every component node
-        // whose SelfTriggered is true, walk up the realized visual
-        // tree and add each ancestor control. Consumed by Update's
-        // shallow-equality short-circuit so the walk can reach the
-        // self-triggered descendant even when its ancestor element
-        // records are structurally unchanged.
-        PopulateDirtyAncestorPath();
+        // The controls from each component that asked for a render up to the root. The skip
+        // checks let the pass through them, even when their elements are unchanged.
+        PopulateDirtyAncestorPath(existingControl);
     }
     try {
     try

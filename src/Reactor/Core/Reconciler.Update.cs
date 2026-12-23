@@ -617,11 +617,12 @@ public sealed partial class Reconciler
             // time to reconstruct the old tree (which would diff against the wrong "old" if the
             // factory reads mutable state by reference). Wrapper modifiers are still applied by
             // the post-dispatch ApplyModifiers below.
-            // The exceptions are a component inside the subtree that updated its own state, and
-            // a resource-refresh pass (Theme.NotifyResourcesChanged), which must reach every
+            // The exceptions are a component inside the subtree that updated its own state or reads
+            // a context that changed, and a resource-refresh pass (Theme.NotifyResourcesChanged), which must reach every
             // Theme.Ref value inside: returning null would leave them stale, so the pass walks the
             // subtree instead.
             (KeyedMemoElement, KeyedMemoElement memo, _) when _resourceRefreshActive || IsOnDirtyAncestorPath(control)
+                || ShouldDeclineSkip(control)
                 => UpdateKeyedMemoTowardDirtyDescendant(memo, control, requestRerender),
             // Issue #1784: a Memo (or a layer above it) dropping a property hands it to the element the
             // Memo wraps, so that element is reconciled (and declines its skip) to write what it declares.
@@ -2124,7 +2125,8 @@ public sealed partial class Reconciler
 
     private UIElement? UpdateErrorBoundary(
         ErrorBoundaryElement oldEb, ErrorBoundaryElement newEb,
-        UIElement control, Action requestRerender)
+        UIElement control, Action requestRerender,
+        global::System.Runtime.ExceptionServices.ExceptionDispatchInfo? effectFailure = null)
     {
         if (!_errorBoundaryNodes.TryGetValue(control, out var node))
             return Mount(newEb, requestRerender);
@@ -2139,9 +2141,11 @@ public sealed partial class Reconciler
         var record = BeginBoundaryMount();
         // See MountErrorBoundary: set once the wrapper holds the child or the fallback.
         bool settled = false;
-        _errorBoundaryDepth++;
+        var previousBoundary = EnterBoundary(node, newEb, wrapper, requestRerender);
         try
         {
+            // An effect inside threw after the pass (issue #1918): straight to the fallback.
+            effectFailure?.Throw();
             newRendered = newEb.Child;
             var newControl = Reconcile(node.RenderedElement, newEb.Child, existingChild, requestRerender);
             if (newControl != existingChild)
@@ -2160,13 +2164,14 @@ public sealed partial class Reconciler
             // leaks another set of live subscriptions and native registrations.
             _boundaryMountJournal = record.OuterJournal;
             RollBackBoundaryMount(record, existingChild);
+            _currentBoundary = node.Outer;
             newRendered = newEb.Fallback(ex);
             wrapper.Child = Mount(newRendered, requestRerender);
             settled = true;
         }
         finally
         {
-            _errorBoundaryDepth--;
+            ExitBoundary(node, previousBoundary);
             if (!settled && HasBoundaryMountLeftovers(record))
                 RollBackDiscardedBoundaryMount(record, existingChild);
             EndBoundaryMount(record);
@@ -2196,7 +2201,7 @@ public sealed partial class Reconciler
 
     /// <summary>
     /// A same-key <c>Memo(key, …)</c> whose subtree holds a component that updated its own
-    /// state, or any same-key memo during a resource-refresh pass (nothing skips there, so the
+    /// state or reads a changed context, or any same-key memo during a resource-refresh pass (nothing skips there, so the
     /// whole subtree is walked and its Theme.Ref values applied again; a brush the factory
     /// resolved eagerly is equal on both sides and stays as it is, as the styling guide documents).
     /// The mounted inner element is not kept, so re-run the factory — pure by contract,

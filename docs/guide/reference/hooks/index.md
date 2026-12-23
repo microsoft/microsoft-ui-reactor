@@ -29,7 +29,7 @@ Hooks that run side effects or cache values between renders.
 | Hook | Description |
 | --- | --- |
 | [`UseCallback`](UseCallback.md) | Returns a stable callback reference that doesn't change between renders. |
-| [`UseEffect`](UseEffect.md) | Runs a side effect after render. |
+| [`UseEffect`](UseEffect.md) | Runs a side effect after render, once the whole render pass is applied to WinUI. |
 | [`UseMemo`](UseMemo.md) | Memoizes a computed value, recomputing only when dependencies change. |
 | [`UseMemoCells`](UseMemoCells.md) | Memoize cell construction for `items`. |
 | [`UseMemoCellsByIndex`](UseMemoCellsByIndex.md) | Memoize cell construction when the data source already knows which indices changed. |

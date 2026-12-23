@@ -86,13 +86,24 @@ When you replace the list (immutable state in, immutable state out), Reactor
 walks the old and new key sequences and emits the minimum set of
 `Insert` / `Move` / `RemoveAt` operations to the underlying WinUI
 `ListView` / `GridView` / `ItemsRepeater`. A single insert at the front of
-a 100-item list animates one row instead of re-realizing 100 containers.
+a 100-item list animates one row instead of re-realizing 100 containers,
+and moving one row to the other end of the list is one move, however many
+rows it passes.
 A reorder that moves most of the rows of a `LazyVStack`, `LazyHStack` or
 `ItemsRepeater<T>` (a reverse or a sort) reaches the repeater as one reset
 instead.
-`ListView`, `GridView` and `ItemsView` keep one move per row, so their
-selection and scroll position survive, and so does a reorder inside
-`Animate(...)`.
+`ListView`, `GridView` and `ItemsView` keep per-row moves, so their
+scroll position survives, and so does a reorder inside `Animate(...)`.
+A `ListView` or `GridView` selection stays on the same rows: Reactor reads
+the selected rows by key before a reorder or filter and selects them again
+after it. The item-list `SelectionChanged` callback isn't raised, since the
+same rows are selected, while `SelectedIndexChanged` reports the selected
+row's new index. A controlled `SelectedIndex` is still an index: pass the
+new index back (from that callback, or by looking up the selected key) or
+the selection moves to whatever row now sits at the old one.
+An `ItemsView` tracks its selection by position in WinUI, so after a
+reorder its `SelectedItems` can name a different row than the one
+highlighted.
 You get this for free as long as `keySelector` returns a value that is:
 
 - **Stable** across re-renders for the lifetime of the item — using a
@@ -467,8 +478,9 @@ instance the old one built.
 wrapper: a re-render with the same key is a no-op (the factory is not re-invoked
 and the subtree is not diffed), and a changed key replaces the inner (unmount +
 fresh mount of a new `factory()` result). The one exception is a component
-inside the subtree that updates its own state: the factory runs again so the
-reconciler can walk down to that component, which is why it has to stay pure.
+inside the subtree that updates its own state or reads a context that changed:
+the factory runs again so the reconciler can walk down to that component, which
+is why it has to stay pure.
 The cross-recycle cache only happens when a virtualized list's factory owns the
 cache; as a plain child (say, a `VStack` child) it is a safe, keyed no-op.
 

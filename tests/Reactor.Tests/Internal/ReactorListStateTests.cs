@@ -326,4 +326,30 @@ public class ReactorListStateTests
 
         Assert.False(state.StructureChanged);
     }
+
+    // Issue #1950: ElementFactory tells a Reset's recycles apart by ResetInProgress, which must
+    // hold for exactly the Reset raised by ReplaceAll, even when a handler throws.
+    [Fact]
+    public void ResetInProgress_Holds_Only_During_The_Reset_Event()
+    {
+        var state = new ReactorListState();
+        var seen = new List<(string Action, bool InProgress)>();
+        state.Source.CollectionChanged += (_, e) => seen.Add((e.Action.ToString(), state.Source.ResetInProgress));
+
+        state.Reset([(0, "a"), (1, "b")]);
+        state.Source.Add(new ReactorRow { Index = 2, Key = "c" });
+
+        Assert.Equal([("Reset", true), ("Add", false)], seen);
+        Assert.False(state.Source.ResetInProgress);
+    }
+
+    [Fact]
+    public void ResetInProgress_Cleared_When_A_Reset_Handler_Throws()
+    {
+        var state = new ReactorListState();
+        state.Source.CollectionChanged += (_, _) => throw new global::System.InvalidOperationException("handler");
+
+        Assert.Throws<global::System.InvalidOperationException>(() => state.Reset([(0, "a")]));
+        Assert.False(state.Source.ResetInProgress);
+    }
 }

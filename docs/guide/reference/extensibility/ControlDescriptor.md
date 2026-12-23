@@ -387,7 +387,7 @@ public ControlDescriptor<TElement, TControl> OneWay<TValue>(Func<TElement, Optio
 
 ### `OneWayBridged`
 
-§14 Phase 3-final — engine-bridged one-way property. Same diff-and-write contract as [`ControlDescriptor.OneWayConditional`](#onewayconditional), but the set lambda receives the [`Reconciler`](Reconciler.md) and the rerender callback so it can call engine-internal helpers like `Reconciler.CreateFlyoutForDescriptor`. Used by the button-family Flyout port.
+§14 Phase 3-final — engine-bridged one-way property. Same diff-and-write contract as [`ControlDescriptor.OneWayConditional`](#onewayconditional), but the set lambda receives the [`Reconciler`](Reconciler.md) and the rerender callback so it can call engine-internal helpers. For a binding that must see the previous value too, use [`ControlDescriptor.ImperativeBridged`](#imperativebridgedactionmountcontext-tcontrol-telement-actionupdatecontext-tcontrol-telement-telement).
 
 ```csharp
 public ControlDescriptor<TElement, TControl> OneWayBridged<TValue>(Func<TElement, TValue> get, OneWayBridgedSetter<TControl, TValue> set, Func<TElement, bool> shouldWrite, IEqualityComparer<TValue>? comparer = null)

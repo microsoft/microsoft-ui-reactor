@@ -379,7 +379,8 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
                 var newChildren = newList as Element[] ?? global::System.Linq.Enumerable.ToArray(newList);
                 var oldChildren = oldList as Element[] ?? global::System.Linq.Enumerable.ToArray(oldList);
 
-                bool keptInPlace = reconciler.ReconcilePanelChildrenInto(oldChildren, newChildren, collection, requestRerender, control);
+                bool keptInPlace = reconciler.ReconcilePanelChildrenInto(
+                    oldChildren, newChildren, collection, requestRerender, control, out var onlyVisited);
 
                 var attached = panel.PerChildAttached;
                 var afterAll = panel.PerChildAttachedAfterAll;
@@ -390,7 +391,9 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
                     && keptInPlace
                     && !reconciler.HasExitingControls
                     && !reconciler.ForceFullRenderActive
-                    && ApplyChangedAttached(attached, control, collection, oldChildren, newChildren))
+                    && (onlyVisited is not null && newChildren.Length == collection.Count
+                        ? ReapplyAttached(attached, control, collection, newChildren, onlyVisited, reconciler)
+                        : ApplyChangedAttached(attached, control, collection, oldChildren, newChildren, reconciler)))
                     return;
 
                 // Re-apply per-child attached props by walking filtered-new
@@ -469,7 +472,7 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
     /// </summary>
     private static bool ApplyChangedAttached(
         Action<TControl, UIElement, Element> attached, TControl control,
-        UIElementCollection collection, Element[] oldChildren, Element[] newChildren)
+        UIElementCollection collection, Element[] oldChildren, Element[] newChildren, Reconciler reconciler)
     {
         int kept = CountKept(newChildren);
         if (kept != CountKept(oldChildren) || kept != collection.Count)
@@ -486,8 +489,7 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
             // DPs the hook owns, so it is rewritten as the full walk would. That includes a reused
             // (reference-equal) child, which still updates when it leads to a self-triggered component.
             if ((!ReferenceEquals(oldEl, newEl) && !Element.AttachedEqual(oldEl.Attached, newEl.Attached))
-                || Reconciler.HasSetters(newEl)
-                || newEl.Modifiers?.OnUpdateAction is not null)
+                || MayWriteAttached(newEl, reconciler))
                 attached(control, collection[live], newEl);
             live++;
         }
@@ -501,6 +503,29 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
             return n;
         }
     }
+
+    /// <summary>
+    /// As <see cref="ApplyChangedAttached"/>, after a pass that visited only the children at
+    /// <paramref name="visited"/> and whose elements are all the ones the previous pass mounted.
+    /// </summary>
+    private static bool ReapplyAttached(
+        Action<TControl, UIElement, Element> attached, TControl control,
+        UIElementCollection collection, Element[] children, int[] visited, Reconciler reconciler)
+    {
+        foreach (int i in visited)
+            if (MayWriteAttached(children[i], reconciler))
+                attached(control, collection[i], children[i]);
+        return true;
+    }
+
+    // Whether updating the child can run app code that writes its control's attached DPs. A component
+    // has no setters: those of its output run on the controls inside its wrapper. A record derived
+    // from one can have its own handler, and then its own setters.
+    private static bool MayWriteAttached(Element child, Reconciler reconciler) =>
+        child.Modifiers?.OnUpdateAction is not null
+        || (child is ComponentElement or FuncElement or MemoElement
+            ? reconciler.DispatchesToHandler(child.GetType())
+            : Reconciler.HasSetters(child));
 
     // ── Unmount strategy dispatch (issue #375) ───────────────────────
     //

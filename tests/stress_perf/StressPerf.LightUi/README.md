@@ -42,6 +42,14 @@ once as warmup and then `--cycles` times. 1100x750 DIP client area.
 | `mean_calls` | `n/a`: .NET has no allocation-call counter (the Rust port counts allocator calls) |
 | `mean_views` | Workspace, list, detail, status and row `Render()` calls through the following tick |
 
+A second table, with rows starting `layout`, times forced `UpdateLayout()` passes on the window
+content right after each commit (`median_ms`, `p95_ms`) and adds them to the commit time
+(`commit+layout_median_ms`). It covers the rows the list realizes after a change, which the
+commit interval excludes, without the idle wait for the next frame. There are two passes because
+`LayoutUpdated` handlers run inside the first and can invalidate layout again (the list parks
+recycled containers there). The Rust port has no such table, and `Read-LightUiReport`'s column
+pattern skips these rows (`PerfLib.Tests.ps1` checks that).
+
 ## `--workload contexts`
 
 `--count` retained leaf components, each reading all `--contexts` values. The root provides
@@ -61,11 +69,11 @@ The tree, sizes, script, warmup and timing boundaries follow the Rust files. The
 differ, because the frameworks do:
 
 - **The interval ends at the end of the render pass.** The Rust port stops the clock in the
-  target's post-commit effect, after its native property writes. Reactor flushes a nested
-  component's effects right after its `Render()`, before its output is reconciled onto WinUI,
-  so stopping there would leave those writes out (#1918). The effect only marks the action; the clock
-  stops in `ReactorHost.OnRenderComplete` for that pass. Layout, virtualized row realization
-  and presentation still come after.
+  target's post-commit effect, after its native property writes. Reactor also runs effects after
+  the commit since #1918, but a build from before that ran a nested component's effects right
+  after its `Render()`, and `/perf` can measure one. So the effect only marks the action, and the
+  clock stops in `ReactorHost.OnRenderComplete` for that pass, a few effects later. Layout,
+  virtualized row realization and presentation still come after.
 - **Messages are reducer dispatches.** A Rust component handles a message in `update` on a
   later dispatcher turn. Here each component's message is its `UseReducer` dispatch, which runs
   the reducer at once and queues the render. Both are inside the measured interval.

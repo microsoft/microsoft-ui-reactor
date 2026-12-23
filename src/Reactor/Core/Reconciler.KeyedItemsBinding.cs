@@ -357,18 +357,9 @@ public sealed partial class Reconciler
             lvb.SelectionChanged += (s, _) =>
             {
                 var c = (WinUI.ListViewBase)s!;
-                if (GetElementTag(c) is not TemplatedListElementBase tel) return;
-                tel.InvokeSelectionChanged(c.SelectedIndex);
-                if (tel.HasMultiSelectionCallback)
-                {
-                    var snapshot = new List<int>(c.SelectedItems.Count);
-                    foreach (var item in c.SelectedItems)
-                    {
-                        if (item is ReactorRow row) snapshot.Add(row.Index);
-                        else if (item is int i) snapshot.Add(i);
-                    }
-                    tel.InvokeMultiSelectionChanged(snapshot);
-                }
+                if (!TryGetReactorState(c, out var st) || st.ListState is { KeepingSelection: true }) return;
+                if (st.Element is not TemplatedListElementBase tel) return;
+                KeyedListSelection.Dispatch(c, tel);
             };
             // ItemClick is on Selector via the per-type events. ListView
             // and GridView expose it as a typed event; cast and subscribe
@@ -425,15 +416,32 @@ public sealed partial class Reconciler
         {
             var ambient = AnimationAmbient.Current;
             var keyAdapter = new KeyedSourceKeyAdapter(source);
-            var stats = KeyedListDiff.Apply(
-                existing,
-                keyAdapter,
-                static (k, _) => k,
-                _logger,
-                lvb.GetType().Name,
-                ambient,
-                controlInstance: lvb,
-                attribution: KeyedListAttributionFor(source as Element));
+            // Issue #1955 — a Move clears the ListViewBase selection; put it back on its rows. Only
+            // for a templated list, whose SelectionChanged handler above can be held off.
+            var owner = source as TemplatedListElementBase;
+            // The adapter stamps the new element after the update, so the tag is still the old one.
+            int previousIndex = (GetElementTag(lvb) as TemplatedListElementBase)?.GetSelectedIndex() ?? -1;
+            var selection = owner is not null ? KeyedListSelection.Capture(lvb, existing) : default;
+            KeyedListDiff.DiffStats stats;
+            bool selectedRowLeft;
+            try
+            {
+                stats = KeyedListDiff.Apply(
+                    existing,
+                    keyAdapter,
+                    static (k, _) => k,
+                    _logger,
+                    lvb.GetType().Name,
+                    ambient,
+                    controlInstance: lvb,
+                    attribution: KeyedListAttributionFor(source as Element));
+                selectedRowLeft = selection.Restore(lvb, reordered: stats.Moves > 0 || stats.Bailout);
+            }
+            finally
+            {
+                selection.End();
+            }
+            if (owner is not null) selection.Report(lvb, owner, previousIndex, selectedRowLeft);
 
             if (ambient is { HasEffect: true } && stats.MovedRows is { Count: > 0 } movedRows)
             {

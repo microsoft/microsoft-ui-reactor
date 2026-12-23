@@ -32,7 +32,7 @@ class ElementRefsPage : Component
                         .Width(280)
                         .Ref(inputRef),
                     Button("Focus the field", requestFocus),
-                    Caption("RequestFocus schedules the focus on the UI dispatcher, so it is safe to call from an effect that runs before the element has mounted.")
+                    Caption("RequestFocus schedules the focus on the UI dispatcher, so called from an effect it runs once the current render pass is done.")
                         .Foreground(Theme.SecondaryText)),
                 sourceCode: @"
 var (inputRef, requestFocus) = this.UseElementFocus();

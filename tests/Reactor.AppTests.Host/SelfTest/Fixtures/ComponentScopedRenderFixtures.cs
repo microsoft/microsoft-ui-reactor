@@ -1,8 +1,11 @@
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.Diagnostics;
 using Microsoft.UI.Reactor.Core.V1Protocol;
+using Microsoft.UI.Reactor.Diagnostics;
 using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Reactor.AppTests.Host.SelfTest;
+using Reactor.Tests.Shared;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
@@ -445,6 +448,539 @@ internal static class ComponentScopedRenderFixtures
             H.Check("ScopedRender_Flyout_Updated", log.LeafValue == 1 && passes == 1
                 && host.Reconciler.DebugScopedRenderMisses == 0,
                 $"passes={passes} {Describe(log, host.Reconciler)}");
+        }
+    }
+
+    // ── What the pass reports (ComponentRendered and the perf provider) ──────────────────
+
+    // Setters the trace components below hand out, by component name.
+    private sealed class TraceProbe
+    {
+        public Dictionary<string, Action<int>> Set { get; init; } = new();
+        public required Func<TraceProbe, Element> Content;
+        public required Func<TraceProbe, Element> MiddleContent;
+        public Action<int>? InEffect;
+
+        // Unequal to this probe (compared by reference) but sharing its setters: changed props.
+        public TraceProbe Copy() => new() { Set = Set, Content = Content, MiddleContent = MiddleContent };
+    }
+
+    private sealed class TraceRoot(TraceProbe probe) : Component
+    {
+        public override Element Render()
+        {
+            var (n, setN) = UseState(0);
+            probe.Set[nameof(TraceRoot)] = setN;
+            return VStack(TextBlock($"trace-root:{n}"), probe.Content(probe)).Provide(Value, n);
+        }
+    }
+
+    private sealed class TraceMiddle : Component<TraceProbe>
+    {
+        public override Element Render()
+        {
+            var (_, setN) = UseState(0);
+            Props.Set[nameof(TraceMiddle)] = setN;
+            return Props.MiddleContent(Props);
+        }
+    }
+
+    private sealed class TraceTicker : Component<TraceProbe>
+    {
+        public override Element Render()
+        {
+            var (n, setN) = UseState(0);
+            Props.Set[nameof(TraceTicker)] = setN;
+            // A new array each time: equal content, but the child's memo gate sees a change.
+            return VStack(TextBlock($"trace-ticker:{n}"), Component<TraceCard, int[]>([1, 2]));
+        }
+    }
+
+    private sealed class TraceCard : Component<int[]>
+    {
+        public override Element Render() => TextBlock($"trace-card:{Props.Length}");
+    }
+
+    private sealed class CachedConsumer : Component
+    {
+        public override Element Render() => TextBlock($"cached:{UseContext(Value)}");
+    }
+
+    private sealed class FreshConsumer : Component
+    {
+        public override Element Render() => TextBlock($"fresh:{UseContext(Value)}");
+    }
+
+    private static string PerfName(CapturedEtwEvent e) => (string)e.Fields["name"];
+
+    /// <summary>
+    /// Only a memo gate writes a hit or a miss. A state change in Ticker walks through
+    /// Root &gt; Middle &gt; function component without a gate running, so those write no
+    /// <c>ComponentSkip</c>, while Ticker's child, handed a new array, is a miss each time. The
+    /// same for a reused element that renders because of a context. A root render, which creates
+    /// Middle's element again, is the control: its gate runs and the skip is written.
+    /// </summary>
+    internal sealed class TraceCountsOnlyMemoGates(Harness h) : SelfTestFixtureBase(h)
+    {
+        private const int Ticks = 5;
+
+        public override async Task RunAsync()
+        {
+            var cached = Component<CachedConsumer>();
+            var probe = new TraceProbe
+            {
+                Content = p => VStack(Component<TraceMiddle, TraceProbe>(p), cached, Component<FreshConsumer>()),
+                MiddleContent = p => RenderEachTime(_ => Border(Component<TraceTicker, TraceProbe>(p))),
+            };
+            ReactorHost? host = null;
+            var run = await PerfTraceScenario.CaptureAsync(H, level: 4, ReactorPerfTrace.Keywords.Component,
+                async () =>
+                {
+                    host = H.CreateHost();
+                    host.Mount(new TraceRoot(probe));
+                    await host.WaitForIdleAsync();
+                    for (int i = 1; i <= Ticks; i++)
+                    {
+                        probe.Set[nameof(TraceTicker)](i);
+                        await host.WaitForIdleAsync();
+                    }
+                    H.Check("ScopedRender_Trace_Ticked", H.FindText($"trace-ticker:{Ticks}") is not null);
+                    probe.Set[nameof(TraceRoot)](1);
+                    await host.WaitForIdleAsync();
+                    H.Check("ScopedRender_Trace_ContextDelivered",
+                        H.FindText("cached:1") is not null && H.FindText("fresh:1") is not null);
+                },
+                () => host?.Dispose());
+            if (run is null)
+            {
+                foreach (var check in new[] { "WalkedThroughIsNoSkip", "GateSkipIsWritten", "NewPropsAreMisses", "ReusedElementIsNoMiss" })
+                    H.Skip("ScopedRender_Trace_" + check, PerfTraceScenario.SkipReason);
+                return;
+            }
+
+            var skips = run.Value.Events.Where(e => e.Name == "ComponentSkip").OrderBy(e => e.Timestamp).ToList();
+            var updates = run.Value.Events.Where(e => e.Name == "ComponentRender" && e.Opcode == 1
+                && (string)e.Fields["reason"] != "mount").ToList();
+            var rootRender = updates.Single(e => PerfName(e) == nameof(TraceRoot));
+            string detail = "skips=" + string.Join(",", skips.Select(PerfName)) + " renders="
+                + string.Join(",", updates.Select(e => $"{PerfName(e)}:{e.Fields["reason"]}:{e.Fields["memoMiss"]}"));
+
+            H.Check("ScopedRender_Trace_WalkedThroughIsNoSkip", skips.All(e => e.Timestamp > rootRender.Timestamp), detail);
+            H.Check("ScopedRender_Trace_GateSkipIsWritten",
+                skips.Select(PerfName).SequenceEqual([nameof(TraceMiddle)]), detail);
+            var card = updates.Where(e => PerfName(e) == nameof(TraceCard)).ToList();
+            H.Check("ScopedRender_Trace_NewPropsAreMisses",
+                card.Count == Ticks && card.All(e => (bool)e.Fields["memoMiss"]), detail);
+            // Both consumers render for the context; only the one whose element is new had a gate.
+            H.Check("ScopedRender_Trace_ReusedElementIsNoMiss",
+                updates.Where(e => PerfName(e) is nameof(CachedConsumer) or nameof(FreshConsumer))
+                    .Select(e => (PerfName(e), (string)e.Fields["reason"], (bool)e.Fields["memoMiss"]))
+                    .SequenceEqual([(nameof(CachedConsumer), "context", false), (nameof(FreshConsumer), "context", true)]),
+                detail);
+        }
+    }
+
+    /// <summary>
+    /// Ancestors rendered for a change below them report <c>escalated</c> and no memo miss, on both
+    /// providers and both hosts: for closed flyout content (marked before the pass), for a
+    /// component a pass missed (marked for the recovery pass), and for a component or root that
+    /// shows an app error fallback and retries. One that set its own state too reports <c>state</c>.
+    /// </summary>
+    internal sealed class EscalatedAncestorsSaySo(Harness h) : SelfTestFixtureBase(h)
+    {
+        private const string Root = nameof(TraceRoot), Middle = nameof(TraceMiddle), Ticker = nameof(TraceTicker);
+
+        // Each round sets these components' state in one batch.
+        private static readonly string[][] Requests = [[Ticker], [Middle, Ticker], [Root, Ticker]];
+
+        private sealed record Shape(string Name, Func<TraceProbe, Element>? RootContent, Func<TraceProbe, Element> MiddleContent, string[] Expected);
+
+        private static Element Throw(TraceProbe _) => throw new InvalidOperationException("trace boom");
+
+        private static readonly Shape[] Shapes =
+        [
+            new("Flyout", null, p => Border(TextBlock("trace-carrier")).WithFlyout(Component<TraceTicker, TraceProbe>(p)),
+            [
+                $"{Root}:escalated {Middle}:escalated {Ticker}:state",
+                $"{Root}:escalated {Middle}:state {Ticker}:state",
+                $"{Root}:state {Middle}:escalated {Ticker}:state",
+            ]),
+            // The miss recovers in a second pass. When Middle set state itself, its render creates
+            // the container's element again, so the first pass reaches the ticker. When only the
+            // root did, Middle's memo gate skips, so the ticker is still missed.
+            new("Miss", null, p => new LazyHostElement(Component<TraceTicker, TraceProbe>(p), NeverReconcile: false),
+            [
+                $"{Root}:escalated {Middle}:escalated {Ticker}:state",
+                $"{Middle}:state {Ticker}:state",
+                $"{Root}:state {Root}:escalated {Middle}:escalated {Ticker}:state",
+            ]),
+            // Middle always throws and the ticker sits in its fallback.
+            new("Fallback", null, Throw,
+            [
+                $"{Middle}:escalated {Ticker}:state",
+                $"{Middle}:state {Ticker}:state",
+                $"{Root}:state {Middle}:escalated {Ticker}:state",
+            ]),
+            // The same, but each root render passes Middle new props: its memo gate lets that retry
+            // through, so it keeps the gate's reason and counts as a miss.
+            new("FallbackNewProps", p => Component<TraceMiddle, TraceProbe>(p.Copy()), Throw,
+            [
+                $"{Middle}:escalated {Ticker}:state",
+                $"{Middle}:state {Ticker}:state",
+                $"{Root}:state {Middle}:props:miss {Ticker}:state",
+            ]),
+            // The root throws, so there is no Middle.
+            new("RootFallback", Throw, Throw,
+            [
+                $"{Root}:escalated {Ticker}:state",
+                $"{Root}:escalated {Ticker}:state",
+                $"{Root}:state {Ticker}:state",
+            ]),
+        ];
+
+        public override async Task RunAsync()
+        {
+            foreach (var shape in Shapes)
+            {
+                await Run(shape, "Host", hostControl: false);
+                await Run(shape, "HostControl", hostControl: true);
+            }
+        }
+
+        private async Task Run(Shape shape, string hostName, bool hostControl)
+        {
+            var probe = new TraceProbe
+            {
+                Content = shape.RootContent ?? (p => Component<TraceMiddle, TraceProbe>(p)),
+                MiddleContent = shape.MiddleContent,
+            };
+            RenderErrorHandler fallback = _ => Component<TraceTicker, TraceProbe>(probe);
+            var events = new List<string>();
+            var rounds = new List<string>();
+            using var subscription = ReactorTrace.Subscribe(
+                e =>
+                {
+                    if (e.EventName == nameof(ReactorEventSource.ComponentRendered)
+                        && (string)e.Payload[0]! is nameof(TraceRoot) or nameof(TraceMiddle) or nameof(TraceTicker))
+                        lock (events) events.Add($"{e.Payload[0]}:{e.Payload[2]}");
+                },
+                global::System.Diagnostics.Tracing.EventLevel.Verbose,
+                ReactorEventSource.Keywords.RenderDetail);
+            bool eventSource = ComponentRenderTrace.IsEnabled;
+
+            string Take()
+            {
+                lock (events)
+                {
+                    var taken = string.Join(" ", events);
+                    events.Clear();
+                    return taken;
+                }
+            }
+
+            Action? dispose = null;
+            async Task Drive()
+            {
+                Func<Task> idle;
+                Reconciler reconciler;
+                if (hostControl)
+                {
+                    var control = new ReactorHostControl { RenderErrorHandler = fallback };
+                    (idle, reconciler, dispose) = (() => control.WaitForIdleAsync(), control.Reconciler, control.Dispose);
+                    reconciler.RegisterHandler<LazyHostElement, Microsoft.UI.Xaml.Controls.Border>(new LazyHostHandler());
+                    control.Mount(new TraceRoot(probe));
+                    H.SetContent(control);
+                }
+                else
+                {
+                    var host = H.CreateHost();
+                    host.RenderErrorHandler = fallback;
+                    (idle, reconciler, dispose) = (() => host.WaitForIdleAsync(), host.Reconciler, host.Dispose);
+                    reconciler.RegisterHandler<LazyHostElement, Microsoft.UI.Xaml.Controls.Border>(new LazyHostHandler());
+                    host.Mount(new TraceRoot(probe));
+                }
+                await Harness.WaitFor(() => probe.Set.ContainsKey(nameof(TraceTicker)), maxPasses: 32, perPassMs: 10);
+                await idle();
+                Take();
+
+                for (int i = 0; i < Requests.Length; i++)
+                {
+                    foreach (var name in Requests[i].Where(probe.Set.ContainsKey)) probe.Set[name](i + 1);
+                    await idle();
+                    await Harness.Render();
+                    rounds.Add(Take());
+                }
+            }
+
+            string prefix = $"ScopedRender_Escalated_{shape.Name}_{hostName}";
+            var run = await PerfTraceScenario.CaptureAsync(H, level: 4, ReactorPerfTrace.Keywords.Component, Drive, () => dispose?.Invoke());
+            if (run is null)
+            {
+                try { await Drive(); }
+                finally { dispose?.Invoke(); H.SetContent(null); }
+            }
+
+            string detail = string.Join(" | ", rounds);
+            if (eventSource)
+                H.Check(prefix + "_EventSource", rounds.SequenceEqual(shape.Expected.Select(e => e.Replace(":miss", ""))), detail);
+            else
+                H.Skip(prefix + "_EventSource", "EventSource disabled (NativeAOT)");
+
+            if (run is null)
+            {
+                H.Skip(prefix + "_Perf", PerfTraceScenario.SkipReason);
+                return;
+            }
+            var perf = string.Join(" ", run.Value.Events
+                .Where(e => e.Name == "ComponentRender" && e.Opcode == 1 && (string)e.Fields["reason"] != "mount"
+                    && PerfName(e) is nameof(TraceRoot) or nameof(TraceMiddle) or nameof(TraceTicker))
+                .OrderBy(e => e.Timestamp).Select(e => $"{PerfName(e)}:{e.Fields["reason"]}{((bool)e.Fields["memoMiss"] ? ":miss" : "")}"));
+            H.Check(prefix + "_Perf", perf == string.Join(" ", shape.Expected), perf);
+        }
+    }
+
+    // Runs the probe's action from its effect after each state change, so during the pass.
+    private sealed class EffectRequester : Component<TraceProbe>
+    {
+        public override Element Render()
+        {
+            var (n, setN) = UseState(0);
+            var (other, setOther) = UseState(0);
+            Props.Set[nameof(EffectRequester)] = setN;
+            Props.Set["other"] = setOther;
+            UseEffect(() => { if (n > 0) Props.InEffect!(n); }, n);
+            return TextBlock($"effect-requester:{n}/{other}");
+        }
+    }
+
+    /// <summary>
+    /// A request already pending when a pass finds it missed a component: the recovery still
+    /// renders the root, which creates the container's element again, and the component updates.
+    /// The root reports <c>escalated</c> beside a component's request and <c>state</c> beside its own.
+    /// </summary>
+    internal sealed class MissRecoveryJoinsPendingRequest(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            await Run("Component", "other", "effect-requester:1/1", ComponentRenderTrace.Reasons.Escalated);
+            await Run("Root", nameof(TraceRoot), "trace-root:1", ComponentRenderTrace.Reasons.State);
+        }
+
+        private async Task Run(string label, string effectTarget, string pendingText, string rootReason)
+        {
+            var log = new Log();
+            var probe = new TraceProbe
+            {
+                Content = p => VStack(Component<EffectRequester, TraceProbe>(p),
+                    new LazyHostElement(Component<FlyoutCounter, LogProps>(new LogProps(log)), NeverReconcile: false)),
+                MiddleContent = _ => Empty(),
+            };
+            probe.InEffect = n => probe.Set[effectTarget](n);
+            var rootReasons = new List<string>();
+            using var subscription = ReactorTrace.Subscribe(
+                e =>
+                {
+                    if (e.EventName == nameof(ReactorEventSource.ComponentRendered) && (string)e.Payload[0]! == nameof(TraceRoot))
+                        lock (rootReasons) rootReasons.Add((string)e.Payload[2]!);
+                },
+                global::System.Diagnostics.Tracing.EventLevel.Verbose,
+                ReactorEventSource.Keywords.RenderDetail);
+
+            using var host = H.CreateHost();
+            host.Reconciler.RegisterHandler<LazyHostElement, Microsoft.UI.Xaml.Controls.Border>(new LazyHostHandler());
+            host.Mount(new TraceRoot(probe));
+            await host.WaitForIdleAsync();
+            lock (rootReasons) rootReasons.Clear();
+
+            probe.Set[nameof(EffectRequester)](1);
+            log.SetLeaf!(1);
+            await host.WaitForIdleAsync();
+            await Harness.Render();
+
+            H.Check($"ScopedRender_MissJoins{label}_Delivered",
+                log.LeafValue == 1 && host.Reconciler.DebugScopedRenderMisses == 1,
+                $"value={log.LeafValue} misses={host.Reconciler.DebugScopedRenderMisses}");
+            H.Check($"ScopedRender_MissJoins{label}_PendingApplied", H.FindText(pendingText) is not null);
+            if (ComponentRenderTrace.IsEnabled)
+                H.Check($"ScopedRender_MissJoins{label}_RootReason", rootReasons.SequenceEqual([rootReason]), string.Join(",", rootReasons));
+            else
+                H.Skip($"ScopedRender_MissJoins{label}_RootReason", "EventSource disabled (NativeAOT)");
+        }
+    }
+
+    private sealed record CounterProps(string Name, Dictionary<string, Action<int>> Setters, List<string> Rendered, Element? Below = null);
+
+    private sealed class Counter : Component<CounterProps>
+    {
+        public override Element Render()
+        {
+            var (count, setCount) = UseState(0);
+            Props.Setters[Props.Name] = setCount;
+            Props.Rendered.Add($"{Props.Name}:{count}");
+            return VStack(TextBlock($"{Props.Name}:{count}"), Props.Below);
+        }
+    }
+
+    /// <summary>
+    /// Several components set state before one pass: a parent and a child on one path (either
+    /// order), two in an open flyout one above the other, and one in the tree. All of them render
+    /// in that pass, whichever was marked first, and nothing stays queued afterwards. Only the
+    /// flyout's components, which are not under the root control, make the root render.
+    /// </summary>
+    internal sealed class SeveralRequestsInOnePass(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var setters = new Dictionary<string, Action<int>>();
+            var rendered = new List<string>();
+            Element Make(string name, Element? below = null) =>
+                Component<Counter, CounterProps>(new CounterProps(name, setters, rendered, below));
+            var inner = Make("inner");
+            var outer = Make("outer", Border(inner));
+            var flyInner = Make("fly-inner");
+            var flyOuter = Make("fly-outer", Border(flyInner));
+
+            var host = H.CreateHost();
+            Microsoft.UI.Xaml.Controls.Border? carrier = null;
+            int roots = 0;
+            host.Mount(_ =>
+            {
+                roots++;
+                return VStack(outer,
+                    Border(TextBlock("carrier")).Set(b => carrier = b).WithFlyout(flyOuter), Make("last"));
+            });
+            await host.WaitForIdleAsync();
+            Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.ShowAttachedFlyout(carrier!);
+            await Harness.Render();
+            await host.WaitForIdleAsync();
+            var flyout = Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.GetAttachedFlyout(carrier!);
+            H.Check("ScopedRender_Several_FlyoutOpen", flyout.IsOpen);
+
+            int passes = 0;
+            host.OnRenderComplete = (_, _, _) => passes++;
+            string[][] orders =
+            [
+                ["inner", "outer"],
+                ["outer", "inner"],
+                ["last", "fly-outer", "fly-inner"],
+                ["fly-inner", "fly-outer", "inner"],
+            ];
+            for (int i = 0; i < orders.Length; i++)
+            {
+                rendered.Clear();
+                passes = roots = 0;
+                int expectedRoots = orders[i].Any(name => name.StartsWith("fly", StringComparison.Ordinal)) ? 1 : 0;
+                foreach (var name in orders[i]) setters[name](i + 1);
+                await host.WaitForIdleAsync();
+                H.Check($"ScopedRender_Several_{string.Join("_", orders[i])}",
+                    orders[i].All(name => rendered.Contains($"{name}:{i + 1}")) && passes == 1 && roots == expectedRoots
+                        && host.Reconciler.DebugScopedRenderMisses == 0 && host.Reconciler.SelfTriggeredCountForTest == 0,
+                    $"passes={passes} roots={roots} rendered={string.Join(",", rendered)} misses={host.Reconciler.DebugScopedRenderMisses} " +
+                    $"queued={host.Reconciler.SelfTriggeredCountForTest}");
+            }
+            flyout.Hide();
+        }
+    }
+
+    /// <summary>
+    /// A component that sets state and is removed by the pass that follows is not kept as pending,
+    /// and neither is one whose setter is called after it unmounted.
+    /// </summary>
+    internal sealed class RemovedComponentIsNotKeptPending(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var setters = new Dictionary<string, Action<int>>();
+            var rendered = new List<string>();
+            Action<bool>? setShown = null;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (shown, set) = ctx.UseState(true);
+                setShown = set;
+                return VStack(TextBlock("kept"),
+                    shown ? Component<Counter, CounterProps>(new CounterProps("removed", setters, rendered)) : null);
+            });
+            await host.WaitForIdleAsync();
+
+            setters["removed"](1);
+            setShown!(false);
+            await host.WaitForIdleAsync();
+            H.Check("ScopedRender_RemovedWhilePending", H.FindText("removed:0") is null && H.FindText("removed:1") is null
+                && host.Reconciler.SelfTriggeredCountForTest == 0, $"queued={host.Reconciler.SelfTriggeredCountForTest}");
+
+            setters["removed"](2);
+            await host.WaitForIdleAsync();
+            H.Check("ScopedRender_SetAfterUnmount", !rendered.Contains("removed:2")
+                && host.Reconciler.SelfTriggeredCountForTest == 0, $"queued={host.Reconciler.SelfTriggeredCountForTest}");
+
+            host.Mount(_ => Component<Counter, CounterProps>(new CounterProps("disposed", setters, rendered)));
+            await host.WaitForIdleAsync();
+            setters["disposed"](1);
+            H.Check("ScopedRender_PendingBeforeDispose", host.Reconciler.SelfTriggeredCountForTest == 1);
+            host.Dispose();
+            int atDispose = host.Reconciler.SelfTriggeredCountForTest;
+            setters["disposed"](2);
+            H.Check("ScopedRender_NotKeptAfterDispose", atDispose == 0 && host.Reconciler.SelfTriggeredCountForTest == 0,
+                $"atDispose={atDispose} later={host.Reconciler.SelfTriggeredCountForTest}");
+        }
+    }
+
+    /// <summary>
+    /// The owner of a closed flyout is one reused element, which a full render skips: its component
+    /// inside the flyout still updates in one pass, through the ancestors the pass marked.
+    /// </summary>
+    internal sealed class ClosedFlyoutUnderReusedOwner(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var log = new Log();
+            var owner = Border(Memo(_ => Border(TextBlock("reused-carrier"))
+                .WithFlyout(Component<FlyoutCounter, LogProps>(new LogProps(log)))));
+            var host = H.CreateHost();
+            host.Mount(_ => VStack(TextBlock("header"), owner));
+            await host.WaitForIdleAsync();
+
+            int passes = 0;
+            host.OnRenderComplete = (_, _, _) => passes++;
+            log.SetLeaf!(1);
+            await host.WaitForIdleAsync();
+            H.Check("ScopedRender_FlyoutReusedOwner", log.LeafValue == 1 && passes == 1
+                && host.Reconciler.DebugScopedRenderMisses == 0, $"passes={passes} {Describe(log, host.Reconciler)}");
+        }
+    }
+
+    /// <summary>
+    /// The cleanup of a component a pass removes sets the state of a sibling that pass has already
+    /// gone by: the request outlives the pass and the next one renders the sibling.
+    /// </summary>
+    internal sealed class RequestMadeWhileThePassRuns(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var setters = new Dictionary<string, Action<int>>();
+            var rendered = new List<string>();
+            Action<bool>? setShown = null;
+            var stays = Component<Counter, CounterProps>(new CounterProps("stays", setters, rendered));
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (shown, set) = ctx.UseState(true);
+                setShown = set;
+                return VStack(stays, shown
+                    ? Memo(leaving =>
+                    {
+                        leaving.UseEffect(() => () => setters["stays"](5), Array.Empty<object>());
+                        return TextBlock("leaving");
+                    })
+                    : null);
+            });
+            await host.WaitForIdleAsync();
+            setShown!(false);
+            await host.WaitForIdleAsync();
+            H.Check("ScopedRender_RequestDuringPass", H.FindText("stays:5") is not null && H.FindText("leaving") is null
+                && host.Reconciler.SelfTriggeredCountForTest == 0,
+                $"rendered={string.Join(",", rendered)} queued={host.Reconciler.SelfTriggeredCountForTest}");
         }
     }
 }

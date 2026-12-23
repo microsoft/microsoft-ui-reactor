@@ -46,6 +46,14 @@ internal static class TemplatedListOrphanContainerFixtures
     // Rows also render a RegisteredProbe (its host registers the type) when set.
     private static bool s_withRegisteredProbe;
     private static ParkedCleanup s_parkedCleanup;
+    // Sweeps run when s_parkedCleanup was armed. WinUI sometimes recycles the moved row's container
+    // instead of parking it, during the list edit and with the container already offscreen. That is
+    // the ordinary unmount path, so the armed cleanup waits for a sweep.
+    private static int s_armedAtSweep;
+
+    private static bool InParkedContainer(DependencyObject? control) =>
+        Reconciler.ParkedContainerSweepCount != s_armedAtSweep && ContainerOf(control) is { ActualOffset.X: <= -10000 };
+
     private static Window? s_nestedWindow;
     private static ReactorHost? s_nestedHost;
     private const string ParkedCleanupMessage = "orphan-row parked cleanup boom";
@@ -62,7 +70,7 @@ internal static class TemplatedListOrphanContainerFixtures
             // Before the effect below, so a throw that stopped the cleanups would skip its own.
             UseEffect(() => () =>
             {
-                if (s_parkedCleanup is not (ParkedCleanup.Throw or ParkedCleanup.NestedDeclined) || ContainerOf(root.Current) is not { ActualOffset.X: <= -10000 })
+                if (s_parkedCleanup is not (ParkedCleanup.Throw or ParkedCleanup.NestedDeclined) || !InParkedContainer(root.Current))
                     return;
                 var mode = s_parkedCleanup;
                 s_parkedCleanup = ParkedCleanup.None;
@@ -134,7 +142,7 @@ internal static class TemplatedListOrphanContainerFixtures
             new ControlDescriptor<TeardownProbe, TextBlock>()
                 .WithUnmount(static (in UnmountContext _, TextBlock probe) =>
                 {
-                    if (s_parkedCleanup != ParkedCleanup.DescriptorThrows || ContainerOf(probe) is not { ActualOffset.X: <= -10000 })
+                    if (s_parkedCleanup != ParkedCleanup.DescriptorThrows || !InParkedContainer(probe))
                         return;
                     s_parkedCleanup = ParkedCleanup.None;
                     throw new InvalidOperationException(ParkedCleanupMessage);
@@ -152,7 +160,7 @@ internal static class TemplatedListOrphanContainerFixtures
             static (_, _, _, control, _) => control,
             static (r, probe) =>
             {
-                if (s_parkedCleanup == ParkedCleanup.RegisteredThrows && ContainerOf(probe) is { ActualOffset.X: <= -10000 })
+                if (s_parkedCleanup == ParkedCleanup.RegisteredThrows && InParkedContainer(probe))
                 {
                     s_parkedCleanup = ParkedCleanup.None;
                     throw new InvalidOperationException(ParkedCleanupMessage);
@@ -188,7 +196,7 @@ internal static class TemplatedListOrphanContainerFixtures
 
         public V1UnmountDisposition Unmount(UnmountContext ctx, DecoratorProbe? element, UIElement control)
         {
-            if (s_parkedCleanup == ParkedCleanup.DecoratorThrows && ContainerOf(control) is { ActualOffset.X: <= -10000 })
+            if (s_parkedCleanup == ParkedCleanup.DecoratorThrows && InParkedContainer(control))
             {
                 s_parkedCleanup = ParkedCleanup.None;
                 throw new InvalidOperationException(ParkedCleanupMessage);
@@ -705,6 +713,7 @@ internal static class TemplatedListOrphanContainerFixtures
                 if (collapseWithLastSwap && i == swaps.Length - 1) s_setVisible!(false);
                 if (reinsertWithLastSwap && i == swaps.Length - 1) s_setReordered!(true);
                 if (inUnselectedTab && i == swaps.Length - 1) s_selectTab!(0);
+                if (i == swaps.Length - 1) s_armedAtSweep = Reconciler.ParkedContainerSweepCount;
                 if (throwingParkedCleanup && i == swaps.Length - 1) s_parkedCleanup = ParkedCleanup.Throw;
                 if (nestedDeclinedParkedCleanup && i == swaps.Length - 1) s_parkedCleanup = ParkedCleanup.NestedDeclined;
                 if (throwingDescriptorTeardown && i == swaps.Length - 1) s_parkedCleanup = ParkedCleanup.DescriptorThrows;

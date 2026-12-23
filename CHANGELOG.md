@@ -285,6 +285,18 @@ Conventions for contributors:
 
 ### Changed
 
+- **A nested component's effects run after the commit (spec 009, #1918).** `UseEffect` callbacks and
+  cleanups of a component below the root ran right after its `Render()`, before its output reached
+  WinUI, so an effect that read a control saw the previous render. They now run once the whole pass
+  is applied and attached, in the order the components rendered, with the root's effects last as
+  before. **Behavior change:** a component's children now render and mount before its effects run.
+  A value they read while rendering can't be prepared in an effect any more: compute it during
+  render (`UseMemo`), or set state. An effect that subscribes to a source should read it once more
+  after subscribing, in case a child changed it, or use `UseExternalStore`. `UseObservable`,
+  `UseCollection`, `UseValidationContext`, `Pending` and the window hooks still subscribe right after
+  the render. The effects of a component that an `ErrorBoundary` discards before the commit no
+  longer run. In the `Microsoft-UI-Reactor-Perf` trace nested effects have their own `Effects`
+  spans, and `ComponentRendered` no longer counts their time.
 - **A state change renders only the component that owns it (#1921).** Before, a setter in
   any component also re-rendered every component above it and the root, and each of them
   reconciled all of its children, even when their props were unchanged. Now only the
@@ -297,7 +309,11 @@ Conventions for contributors:
   Ancestors' effects don't run. **Behavior change:** a parent or root `Render()` that read
   shared mutable state and relied on a child's setState to refresh it won't run for that
   update any more. Move that value into state or a context. A component in flyout or popup
-  content, which isn't in the root's visual tree, still makes its ancestors render.
+  content, which isn't in the root's visual tree, still makes its ancestors render. Those
+  ancestors, and the root, now report the new render reason `escalated` instead of `state`
+  on `ComponentRendered` and the perf provider's `ComponentRender`, as does one that retries
+  its render while it shows an error fallback. A component handed the same element again
+  writes no `ComponentSkip`, so an ancestor the pass walks through isn't counted as a memo hit.
 
 - **A Context provider no longer slows down skipped children (spec 009, #1920).** While any
   provider was active, every child the reconciler skipped paid a native read plus a walk of its
@@ -312,6 +328,12 @@ Conventions for contributors:
   compare, so they keep the previous check below them, and that handler's next update counts as
   a provider change.
 
+- **A component's own state change costs less in a large tree (spec 009, #1921).** Reactor used to
+  scan every mounted component twice to find the ones that asked for a render, and walk up the
+  native tree twice from each. It now keeps a list of them and walks once. A panel on the way to
+  the change whose children array is unchanged no longer looks for keys among its children, and a
+  `Grid`, `Canvas` or `VariableSizedWrapGrid` no longer writes the positions of its component
+  children, or of children the pass didn't visit, again.
 - **Fewer allocations when updating mounted controls (spec 047 §3).** A control
   carrying `ReactorState` now keeps its managed WinRT wrapper until unmount, detach
   or pool return, so reading it back from a panel reuses the wrapper instead of
@@ -548,6 +570,24 @@ Conventions for contributors:
   and allocates ~24 KB instead of ~500 KB. `ListView`, `GridView` and `ItemsView` keep per-row moves so their
   selection and scroll position survive, and so do reorders inside an `Animate(...)`
   (spec 042 §4, issue #1919).
+
+- After that `Reset`, the list keeps the rows it had realized instead of collapsing and
+  re-realizing them. A row still in view keeps its control without being re-measured, and the
+  rows a reorder brings into view no longer take over the containers of the rows that just left,
+  so reordering back finds most rows' own containers instead of re-rendering them. Keyboard focus that the `Reset` took from a row
+  comes back to the element that had it when the row stays on screen, and otherwise to the
+  nearest visible row. On the light-UI benchmark, reversing 1,000 rows takes ~4.4 ms of commit
+  plus layout instead of ~10.2 ms, and re-renders about 8 rows instead of 26
+  (spec 042 §4, issue #1950).
+
+- A keyed list now moves only the rows that change place in a reorder: the rows on a longest
+  increasing subsequence of their old positions stay put (spec 042 §4, issue #1949). Moving one
+  row to the other end of the list is one `Move` instead of one per row it passes. On a live
+  1,000-row `ListView` that took ~370 ms and now takes ~7 ms, and on a `LazyVStack` it takes
+  ~0.8 ms instead of ~5 ms. Under `Animate(...)`, every row the reorder displaced still gets the
+  move animation. On a `LazyVStack`, when a row moves from above the viewport to below it, the
+  visible rows now stay in place instead of shifting up a slot. If that row had focus while
+  scrolled out of view, focus goes to a visible row rather than following it below the viewport.
 
 - `UseState` setters and both `UseReducer` callbacks defer marshaling closures
   until an off-thread call needs the UI dispatcher. UI-thread and `threadSafe: true`
@@ -902,6 +942,14 @@ Conventions for contributors:
 
 ### Fixed
 
+- **A keyed `ListView<T>` or `GridView<T>` keeps its selection when the list is reordered or
+  filtered (#1955, spec 042 §4).** WinUI clears the whole selection on any `CollectionChanged`
+  `Move`, even when the moved row isn't selected. Reactor now reads the selected rows by key before
+  the keyed diff and selects them again after it. The item-list `SelectionChanged` callback stays
+  quiet while the same rows are selected; `SelectedIndexChanged` reports the selected row's new
+  index, and a selected row that leaves the list is reported once, after the diff. A controlled
+  `SelectedIndex` still wins, so pass the new index back. `ItemsView` is unchanged.
+
 - `--devtools run <Name>` in a `ReactorApp.Run<T>()` app now mounts `<Name>`.
   The preview host used `Run<T>`'s own root factory whenever there was one, so it mounted `T` while
   the window title said `<Name>`. `Run<T>`'s root, and its mount site, are used only when no
@@ -917,7 +965,23 @@ Conventions for contributors:
   skipped its whole subtree, so the consumers kept the old value until something else rendered
   that component. The skipped component now walks down to them, whether the provider sits on its
   element or on a wrapper above it (spec 009, "context changes must bypass memoization").
-  Consumers in flyout content below it aren't covered yet (#1927).
+  That includes consumers in content a control holds outside its children: `.WithFlyout`,
+  `.WithContextFlyout`, `.WithToolTip(element)`, `Flyout(...)`, a drop-down or split button's
+  `flyout:`, `Popup` and an open `ContentDialog` (#1927).
+
+- **A context change also reaches consumers below a `Memo(key, …)` whose key is unchanged (#1927).**
+
+- **A drop-down or split button's `flyout:` content is updated in place (#1927).** `flyout:` written
+  inline is a new element every render, and each one built a new flyout: an open flyout or menu
+  stopped updating, and components in it lost their state. It now behaves like `.WithFlyout`.
+  Dropping `flyout:` removes the flyout, which used to stay.
+
+- **Context flyout, element tooltip and button `flyout:` content is unmounted when it is replaced,
+  dropped or its control goes away (#1927).** It used to be left without running effect cleanups or
+  `.OnUnmount`, and its components stayed registered until the window closed. Changing a
+  `.WithFlyout` or `.WithContextFlyout` between content and `MenuItems(...)` now replaces the
+  flyout, and `.ToolTip("text")` comes back when a `.WithToolTip(element)` over it is dropped.
+  An open flyout or menu is closed when it is replaced by another kind, dropped or its control is removed.
 
 - Line/Bar/Area and Tree charts whose size is at or below their own margins (40/20 by 20/30
   for line, bar and area charts; 40 on every side for trees) draw an empty canvas instead of

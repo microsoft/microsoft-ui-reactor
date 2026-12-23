@@ -50,7 +50,7 @@ public static class UseDrawStateHook
             holder.Current = new Ref<T>(init());
 
         var drawState = holder.Current;
-        ctx.UseEffect(() => () =>
+        ctx.UseRenderEffect(() => () =>
         {
             if (drawState.Current is IDisposable disposable)
                 disposable.Dispose();

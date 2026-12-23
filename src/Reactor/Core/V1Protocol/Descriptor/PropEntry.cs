@@ -1022,15 +1022,12 @@ internal sealed class ImperativeBridgedPropEntry<TElement, TControl> : PropEntry
 /// diff-and-write contract as
 /// <see cref="OneWayConditionalPropEntry{TElement,TControl,TValue}"/>, but
 /// the set lambda receives the <see cref="MountContext"/> / <see cref="UpdateContext"/>
-/// so it can reach engine-internal helpers — primarily
-/// <c>Reconciler.CreateFlyoutForDescriptor</c> for the button-family
-/// Flyout port, but reusable for any future bridged transform that needs
+/// so it can reach engine-internal helpers, for a bridged transform that needs
 /// reconciler / rerender access.
 ///
 /// <para><b>Why a separate entry shape:</b> the parameterless set lambda on
 /// <c>.OneWay</c> / <c>.OneWayConditional</c> cannot call
-/// <c>ctx.Reconciler.CreateFlyoutForDescriptor(v, ctx.RequestRerender)</c>
-/// because it has no context. Threading a thread-static <c>Reconciler.Current</c>
+/// an engine helper that takes the reconciler because it has no context. Threading a thread-static <c>Reconciler.Current</c>
 /// would work but makes the bridge contract undiscoverable from the
 /// descriptor surface. This entry surfaces it explicitly.</para></summary>
 internal sealed class OneWayBridgedPropEntry<TElement, TControl, TValue> : PropEntry<TElement, TControl>

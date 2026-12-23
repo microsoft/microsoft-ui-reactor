@@ -3266,7 +3266,7 @@ public partial record ToggleButtonElement(string Label, bool IsChecked = false, 
 }
 
 // Text/Element content uses the shared ContentControl strategy. Flyout remains
-// a separate OneWayBridged slot with a reference-identity comparer.
+// a separate slot, updated in place by Reconciler.ApplyButtonFlyout.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.DropDownButton))]
 [global::Microsoft.UI.Reactor.Wrappers.WrapElementSlot("ContentElement", ControlProperty = "Content", TextProperty = "Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Flyout")]
@@ -3279,15 +3279,13 @@ public partial record DropDownButtonElement(string Label, Element? Flyout = null
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<DropDownButtonElement, WinUI.DropDownButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<DropDownButtonElement, WinUI.DropDownButton> d)
         => d
-            .OneWayBridged<Element?>(
-            get:         static e => e.Flyout,
-            set:         static (c, v, rec, rr) => c.Flyout = rec.CreateFlyoutForDescriptor(v, rr),
-            shouldWrite: static e => e.Flyout is not null,
-            comparer:    global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.ElementReferenceComparer.Instance);
+            .ImperativeBridged(
+                mount:  static (ctx, c, e) => ctx.Reconciler.ApplyButtonFlyout(c, null, e.Flyout, ctx.RequestRerender),
+                update: static (ctx, c, o, n) => ctx.Reconciler.ApplyButtonFlyout(c, o.Flyout, n.Flyout, ctx.RequestRerender));
 }
 
 // Text/Element content uses the shared strategy. Click and Flyout retain their
-// hand-coded event and OneWayBridged paths.
+// hand-coded event and Reconciler.ApplyButtonFlyout paths.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.SplitButton), Exclude = new[] { "Click" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapElementSlot("ContentElement", ControlProperty = "Content", TextProperty = "Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Flyout")]
@@ -3322,16 +3320,14 @@ public partial record SplitButtonElement(string Label, Action? OnClick = null, E
                 trampoline:       __ClickTrampoline,
                 slotIsNull:       static p => p.ClickTrampoline is null,
                 setSlot:          static (p, h) => p.ClickTrampoline = h)
-            .OneWayBridged<Element?>(
-                get:         static e => e.Flyout,
-                set:         static (c, v, rec, rr) => c.Flyout = rec.CreateFlyoutForDescriptor(v, rr),
-                shouldWrite: static e => e.Flyout is not null,
-                comparer:    global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.ElementReferenceComparer.Instance)
+            .ImperativeBridged(
+                mount:  static (ctx, c, e) => ctx.Reconciler.ApplyButtonFlyout(c, null, e.Flyout, ctx.RequestRerender),
+                update: static (ctx, c, o, n) => ctx.Reconciler.ApplyButtonFlyout(c, o.Flyout, n.Flyout, ctx.RequestRerender))
             .OneWayCommand(static e => e.Command);  // issue #153 — command metadata + IsEnabled applied field-aware
 }
 
 // Text/Element content uses the shared strategy. IsChecked remains controlled
-// via IsCheckedChanged, with Flyout in its separate OneWayBridged slot.
+// via IsCheckedChanged, with Flyout in its separate slot (Reconciler.ApplyButtonFlyout).
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.ToggleSplitButton), Exclude = new[] { "IsCheckedChanged" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapElementSlot("ContentElement", ControlProperty = "Content", TextProperty = "Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsChecked")]
@@ -3392,11 +3388,9 @@ public partial record ToggleSplitButtonElement(string Label, Optional<bool> IsCh
                 slotIsNull:  static p => p.IsCheckedChangedTrampoline is null,
                 setSlot:     static (p, h) => p.IsCheckedChangedTrampoline = h,
                 valueDiffEcho: true)
-            .OneWayBridged<Element?>(
-                get:         static e => e.Flyout,
-                set:         static (c, v, rec, rr) => c.Flyout = rec.CreateFlyoutForDescriptor(v, rr),
-                shouldWrite: static e => e.Flyout is not null,
-                comparer:    global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.ElementReferenceComparer.Instance)
+            .ImperativeBridged(
+                mount:  static (ctx, c, e) => ctx.Reconciler.ApplyButtonFlyout(c, null, e.Flyout, ctx.RequestRerender),
+                update: static (ctx, c, o, n) => ctx.Reconciler.ApplyButtonFlyout(c, o.Flyout, n.Flyout, ctx.RequestRerender))
             .OneWayCommand(static e => e.Command);  // issue #153 — command metadata + IsEnabled applied field-aware
 }
 

@@ -135,7 +135,7 @@ public static class UseMutationExtensions
         state.Mutator = mutator;
         state.Options = options;
 
-        ctx.UseEffect(() => () => state.Dispose());
+        ctx.UseRenderEffect(() => () => state.Dispose());
 
         return state.Handle;
     }
