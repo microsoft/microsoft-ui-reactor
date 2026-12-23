@@ -118,6 +118,16 @@ internal sealed class ContextScope
     /// <summary>Appends the live stack to <paramref name="target"/>.</summary>
     internal void CopyTo(List<(ContextBase Context, object? Value)> target) => target.AddRange(_stack);
 
+    /// <summary>Makes the live stack a copy of <paramref name="count"/> entries of <paramref name="source"/>.</summary>
+    internal void Load(List<(ContextBase Context, object? Value)> source, int start, int count)
+    {
+        _stack.Clear();
+        _stack.AddRange(global::System.Runtime.InteropServices.CollectionsMarshal.AsSpan(source).Slice(start, count));
+        _version++;
+    }
+
+    internal void Clear() => _stack.Clear();
+
     internal (ContextBase Context, object? Value)[] Snapshot()
         => _stack.Count == 0 ? [] : _stack.ToArray();
 

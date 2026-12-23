@@ -138,7 +138,7 @@ public sealed partial class Reconciler
         t_componentRequest = componentOwner;
         // A callback that reconciles before it returns starts again at the root: outside the
         // providers, the ErrorBoundaries and the theme of the traversal that is under way.
-        using var frame = componentOwner._entryDepth > 0
+        using var frame = componentOwner.IsInsideTraversal
             ? new RealizationFrame(componentOwner,
                 ContextCapture.Of([], componentOwner._contextScope.ProviderGeneration), componentOwner._renderedHostTheme)
             : default;
@@ -151,6 +151,10 @@ public sealed partial class Reconciler
             t_componentRequest = previous;
         }
     }
+
+    // Not only during an entry: a fallback for a failed effect is mounted between them.
+    private bool IsInsideTraversal => _entryDepth > 0 || _errorBoundaryDepth > 0 || _currentBoundary is not null
+        || _contextScope.HasEntries || _ambientRequestedTheme != ElementTheme.Default;
 
     // For the recovery of a missed component: a component asked for it, not the root or the host.
     private static void InvokeAsComponentRequest(Action requestRender, Reconciler componentOwner)

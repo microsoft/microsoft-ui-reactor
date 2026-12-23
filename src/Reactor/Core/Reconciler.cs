@@ -1423,6 +1423,7 @@ public sealed partial class Reconciler : IDisposable
         while (true)
         {
             inEffects = false;
+            int render = BeginNodeRender(node);
             try
             {
                 if (node.Component is not null)
@@ -1468,7 +1469,7 @@ public sealed partial class Reconciler : IDisposable
                         Diagnostics.ReactorEventSource.Log.ComponentRenderStop(componentName!, 0);
                     return;
                 }
-                QueueEffects(node);
+                QueueEffects(node, render);
             }
             // Tree-wide hot-reload hook-order recovery: when an edit reorders or
             // retypes hooks in a *non-root* child, its Render() throws here.
@@ -2120,8 +2121,10 @@ public sealed partial class Reconciler : IDisposable
         /// </summary>
         private volatile bool _escalated;
         public bool Escalated { get => _escalated; set => _escalated = value; }
-        /// <summary>Index of this node's latest entry in <c>_queuedEffects</c>, while it has one.</summary>
-        public int QueuedEffect { get; set; }
+        /// <summary>Index of the entry its latest render has in <c>_queuedEffects</c>, or -1.</summary>
+        public int QueuedEffect { get; set; } = -1;
+        /// <summary>How many times it has started to render.</summary>
+        public int Renders { get; set; }
         /// <summary>The control this node is registered under in <c>_componentNodes</c>.</summary>
         public WinUI.Border? Wrapper { get; set; }
         /// <summary>The node's own rerender callback, cached while its parent's callback is unchanged.</summary>
@@ -2263,8 +2266,9 @@ public sealed partial class Reconciler : IDisposable
         _recoveryPending = false;
         ReleasePendingRowRefreshes();
         _passTargets?.Clear();
+        // Not the failures an effect of this batch already had when a later one disposed the host:
+        // the loop that is running them still reports them.
         ClearQueuedEffects();
-        _failedEffects.Clear();
         RetireContentDialogs();
         // Hosts dispose through here rather than Dispose(); a disposed reconciler's nodes are dead.
         _disposedForDiagnostics = true;

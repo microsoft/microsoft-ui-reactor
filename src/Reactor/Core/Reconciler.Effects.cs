@@ -17,13 +17,15 @@ public sealed partial class Reconciler
 {
     /// <summary>A component whose effects wait for the commit, and what surrounded it when it rendered.</summary>
     private readonly record struct QueuedEffect(
-        ComponentNode Node, ErrorBoundaryNode? Boundary, ElementTheme Theme,
+        ComponentNode Node, int Render, ErrorBoundaryNode? Boundary, ElementTheme Theme,
         int ContextStart, int ContextCount, long ContextGeneration);
 
     private readonly List<QueuedEffect> _queuedEffects = new();
     // The context values of the queued effects, one run per provider stack.
     private readonly List<(ContextBase Context, object? Value)> _queuedContexts = new();
     private long _queuedContextVersion;
+    // The context values of the component whose effects run, for the built-in strings they read.
+    private readonly ContextScope _effectScope = new();
     // Removed: the component was gone before any failure was delivered.
     private readonly List<(QueuedEffect Effect, ExceptionDispatchInfo Failure, bool Removed)> _failedEffects = new();
     // Above zero while something further up the stack will run the queue.
@@ -33,10 +35,24 @@ public sealed partial class Reconciler
     // its fallback this is the one outside it.
     private ErrorBoundaryNode? _currentBoundary;
 
-    /// <summary>Called when <paramref name="node"/> has rendered and its output is about to be reconciled.</summary>
-    private void QueueEffects(ComponentNode node)
+    /// <summary>
+    /// Called when <paramref name="node"/> starts to render. The effects an earlier render queued
+    /// don't run any more: this one's do, unless it fails.
+    /// </summary>
+    private static int BeginNodeRender(ComponentNode node)
     {
-        if (node.RenderContext is not { HasPendingEffects: true }) return;
+        node.QueuedEffect = -1;
+        return ++node.Renders;
+    }
+
+    /// <summary>
+    /// Called when <paramref name="node"/> has rendered and its output is about to be reconciled.
+    /// <paramref name="render"/> is what <see cref="BeginNodeRender"/> returned: a render effect can
+    /// have rendered the component again, and then the effects belong to that render.
+    /// </summary>
+    private void QueueEffects(ComponentNode node, int render)
+    {
+        if (node.Renders != render || node.RenderContext is not { HasPendingEffects: true }) return;
         global::System.Diagnostics.Debug.Assert(_entryDepth > 0 || _effectHold > 0, "Nothing will run these effects.");
         int count = _contextScope.Count;
         int start = _queuedContexts.Count - count;
@@ -47,9 +63,8 @@ public sealed partial class Reconciler
             _contextScope.CopyTo(_queuedContexts);
             _queuedContextVersion = _contextScope.Version;
         }
-        // Rendered again before its effects ran: the entry of this render replaces the earlier one.
         node.QueuedEffect = _queuedEffects.Count;
-        _queuedEffects.Add(new(node, _currentBoundary, _ambientRequestedTheme, start, count, _contextScope.SnapshotGeneration));
+        _queuedEffects.Add(new(node, render, _currentBoundary, _ambientRequestedTheme, start, count, _contextScope.SnapshotGeneration));
     }
 
     // Also releases the values and boundaries it recorded.
@@ -58,6 +73,7 @@ public sealed partial class Reconciler
         const int KeptCapacity = 1024;
         _queuedEffects.Clear();
         _queuedContexts.Clear();
+        _effectScope.Clear();
         if (_queuedEffects.Capacity > KeptCapacity) _queuedEffects.Capacity = 0;
         if (_queuedContexts.Capacity > KeptCapacity) _queuedContexts.Capacity = 0;
     }
@@ -107,7 +123,7 @@ public sealed partial class Reconciler
         try
         {
             // Effects queued by effects, by the generation before them.
-            int generation = 0, generationEnd = _queuedEffects.Count;
+            int generation = 0, inARow = 0, generationEnd = _queuedEffects.Count;
             for (int next = 0; next < _queuedEffects.Count;)
             {
                 for (; next < _queuedEffects.Count; next++)
@@ -118,11 +134,12 @@ public sealed partial class Reconciler
                         // SECURITY (TASK-059): with a rerender callback that reconciles before it
                         // returns, an effect that always sets state would keep this loop going. It
                         // fails like any other effect, and if even the fallbacks do it, so does this.
-                        if (++generation >= 2 * MaxRerenderReentrancy)
+                        inARow++;
+                        if (++generation >= 4 * MaxRerenderReentrancy)
                             throw EffectLoopDetected();
                     }
                     if (_queuedEffects[next].Node.QueuedEffect == next)
-                        RunEffects(_queuedEffects[next], generation >= MaxRerenderReentrancy, ref propagated);
+                        RunEffects(_queuedEffects[next], inARow >= MaxRerenderReentrancy, ref propagated);
                 }
                 // An effect of the batch can have removed the component, its own included.
                 for (int i = 0; i < _failedEffects.Count; i++)
@@ -144,6 +161,8 @@ public sealed partial class Reconciler
                             _logger?.LogError(ex, "Delivering a component's effect failure threw");
                     }
                 }
+                // What the fallbacks queued is not part of the loop that failed.
+                if (_failedEffects.Count > 0) inARow = 0;
                 _failedEffects.Clear();
             }
         }
@@ -171,7 +190,10 @@ public sealed partial class Reconciler
                 ? Diagnostics.ReactorPerfTrace.EffectsSpan.Begin(node.EnsureDiagnosticId())
                 : default;
             if (looping) throw EffectLoopDetected();
-            FlushEffectsTraced(context, node);
+            _effectScope.Load(_queuedContexts, queued.ContextStart, queued.ContextCount);
+            var strings = Localization.ReactorStrings.SwapRenderScope(_effectScope);
+            try { FlushEffectsTraced(context, node); }
+            finally { Localization.ReactorStrings.SwapRenderScope(strings); }
         }
         // An exception the app declined via RenderError.Propagate() (issue #1291) leaves once the
         // other components' effects have run.
@@ -192,21 +214,24 @@ public sealed partial class Reconciler
     /// Shows the outcome of an effect that threw, as if <see cref="ReconcileComponent"/> had thrown
     /// it: the enclosing <c>ErrorBoundary</c> switches to its fallback, or the component's output is
     /// replaced with the error fallback. A boundary whose fallback fails to mount passes that
-    /// failure outward, and past the outermost one it goes to the host. For a component that is
-    /// already gone nothing is shown, but the app's handler still hears about it.
+    /// failure outward, and past the outermost one it goes to the host. For a component that is gone
+    /// or has rendered again since, nothing is shown, but the app's handler still hears about it.
     /// </summary>
     private void DeliverEffectFailure(in QueuedEffect queued, ExceptionDispatchInfo failure, bool removed)
     {
         var node = queued.Node;
-        if (removed)
+        bool live = node.Wrapper is { } mounted && _componentNodes.TryGetValue(mounted, out var current) && ReferenceEquals(current, node);
+        if (!live || node.Renders != queued.Render)
         {
-            if (failure.SourceException is OutOfMemoryException) failure.Throw();
-            _ = BuildInTreeFallback(failure.SourceException, inEffects: true, node.Component?.GetType().Name);
+            // Unless its boundary shows an earlier failure of the batch: that stands for this one too.
+            if (live || removed || queued.Boundary is null)
+            {
+                if (failure.SourceException is OutOfMemoryException) failure.Throw();
+                _ = BuildInTreeFallback(failure.SourceException, inEffects: true, node.Component?.GetType().Name);
+            }
             return;
         }
-        // An earlier failure of the batch can have replaced this component.
-        if (node.Wrapper is not { } wrapper || !_componentNodes.TryGetValue(wrapper, out var live) || !ReferenceEquals(live, node))
-            return;
+        var wrapper = node.Wrapper!;
         var context = ContextCapture.Of(
             queued.ContextCount == 0 ? [] : [.. _queuedContexts.GetRange(queued.ContextStart, queued.ContextCount)],
             queued.ContextGeneration);

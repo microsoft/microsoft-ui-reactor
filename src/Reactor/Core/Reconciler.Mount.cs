@@ -966,6 +966,7 @@ public sealed partial class Reconciler
         bool renderReported = false;
         Element childElement;
         bool inEffects = false;
+        int render = BeginNodeRender(node);
         try
         {
             component.Context.BeginRender(componentRerender, _contextScope, Owner);
@@ -975,7 +976,7 @@ public sealed partial class Reconciler
             }
             inEffects = true;
             component.Context.FlushRenderEffects();
-            QueueEffects(node);
+            QueueEffects(node, render);
         }
         // Inside an ErrorBoundary — or a fatal exception the fallback arm below won't take:
         // name the failing component, then rethrow unchanged (see ReconcileComponent). An
@@ -1055,6 +1056,7 @@ public sealed partial class Reconciler
         bool renderReported = false;
         Element childElement;
         bool inEffects = false;
+        int render = BeginNodeRender(node);
         try
         {
             ctx.BeginRender(componentRerender, _contextScope, Owner);
@@ -1064,7 +1066,7 @@ public sealed partial class Reconciler
             }
             inEffects = true;
             ctx.FlushRenderEffects();
-            QueueEffects(node);
+            QueueEffects(node, render);
         }
         // Inside an ErrorBoundary — or a fatal exception the fallback arm below won't take:
         // name the failing component, then rethrow unchanged (see ReconcileComponent). An
@@ -1143,6 +1145,7 @@ public sealed partial class Reconciler
         bool renderReported = false;
         Element childElement;
         bool inEffects = false;
+        int render = BeginNodeRender(node);
         try
         {
             ctx.BeginRender(componentRerender, _contextScope, Owner);
@@ -1152,7 +1155,7 @@ public sealed partial class Reconciler
             }
             inEffects = true;
             ctx.FlushRenderEffects();
-            QueueEffects(node);
+            QueueEffects(node, render);
         }
         // Inside an ErrorBoundary — or a fatal exception the fallback arm below won't take:
         // name the failing component, then rethrow unchanged (see ReconcileComponent). An

@@ -1068,6 +1068,240 @@ internal static class EffectTimingFixtures
         }
     }
 
+    // A standalone reconciler that builds its tree again and reconciles it before Render returns.
+    // Version is what the tree reads; app code raises it and calls Render from inside a pass.
+    private sealed class SyncRig(Harness h, Func<SyncRig, Element> tree) : IDisposable
+    {
+        private readonly Reconciler _reconciler = new();
+        private Element? _tree;
+        private UIElement? _control;
+
+        public int Version;
+        public readonly List<string> Errors = new(), Log = new();
+
+        public SyncRig Start()
+        {
+            _reconciler.RenderErrorHandlerProvider = () => e =>
+            {
+                Errors.Add($"{e.Source} {e.Exception.Message}");
+                return TextBlock($"handled {e.Exception.Message}");
+            };
+            Render();
+            h.SetContent(_control);
+            return this;
+        }
+
+        public void Render()
+        {
+            var previous = _tree;
+            _tree = tree(this);
+            _control = _reconciler.Reconcile(previous, _tree, _control, Render);
+        }
+
+        public void RenderVersion(int version)
+        {
+            Version = version;
+            Render();
+        }
+
+        public void Dispose()
+        {
+            h.SetContent(null);
+            _reconciler.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// App code that renders the tree again from inside a pass. Effects and failures go with the
+    /// render they came from: a newer one replaces them, and an older one never replaces it.
+    /// </summary>
+    internal sealed class RendersInsideAPass(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            // A fails, then its sibling's effect renders it again without failing.
+            using (var rig = new SyncRig(H, rig => VStack(
+                RenderEachTime(ctx =>
+                {
+                    int v = rig.Version;
+                    ctx.UseEffect(() => { if (v == 1) throw new InvalidOperationException("stale"); }, v);
+                    return TextBlock($"recovered {v}");
+                }),
+                RenderEachTime(ctx =>
+                {
+                    int v = rig.Version;
+                    ctx.UseEffect(() => { if (v == 1) rig.RenderVersion(2); }, v);
+                    return TextBlock("sibling");
+                }))).Start())
+            {
+                rig.RenderVersion(1);
+                Check("EffectTiming_FailureOfAnOlderRender", rig, rig.Errors is ["Effects stale"] && H.FindText("recovered 2") is not null);
+            }
+
+            // The render that would have run version 2's effect fails.
+            using (var rig = new SyncRig(H, rig => VStack(
+                RenderEachTime(ctx =>
+                {
+                    int v = rig.Version;
+                    ctx.UseEffect(() => rig.Log.Add($"effect {v}"), v);
+                    if (v == 2) throw new InvalidOperationException("render");
+                    return TextBlock($"output {v}");
+                }),
+                TextBlock($"after {rig.Version}").Set(_ => { if (rig.Version == 1) rig.RenderVersion(2); }))).Start())
+            {
+                rig.RenderVersion(1);
+                Check("EffectTiming_FailedRenderRunsNoEffect", rig, rig.Errors is ["ComponentRender render"] && !rig.Log.Contains("effect 2"));
+            }
+
+            // The component's own render effect starts the newer render, under another provider value.
+            using (var rig = new SyncRig(H, rig => ErrorBoundary(
+                RenderEachTime(ctx =>
+                {
+                    int v = rig.Version;
+                    var value = ctx.UseContext(Loaded);
+                    ctx.UseRenderEffect(() =>
+                    {
+                        if (v == 1) rig.RenderVersion(2);
+                        return () => { };
+                    }, v);
+                    ctx.UseEffect(() => { if (value == "value 2") throw new InvalidOperationException("late"); }, value ?? "");
+                    return TextBlock($"own {v}");
+                }),
+                _ => Component<ReadsContext, string>("own fallback")).Provide(Loaded, $"value {rig.Version}")).Start())
+            {
+                rig.RenderVersion(1);
+                Check("EffectTiming_OwnRenderEffectRendersAgain", rig, H.FindText("own fallback value 2") is not null);
+            }
+
+            // The boundary's fallback unmounts a component whose cleanup changes one outside it.
+            Action<int>? setOutside = null;
+            using (var rig = new SyncRig(H, rig => VStack(
+                ErrorBoundary(
+                    RenderEachTime(ctx =>
+                    {
+                        int v = rig.Version;
+                        ctx.UseEffect(() => () => { if (rig.Version == 1) setOutside!(1); }, Array.Empty<object>());
+                        ctx.UseEffect(() => { if (v == 1) throw new InvalidOperationException("inside"); }, v);
+                        return TextBlock("inside output");
+                    }),
+                    ex => TextBlock($"boundary {ex.Message}")),
+                RenderEachTime(ctx =>
+                {
+                    var (n, setN) = ctx.UseState(0);
+                    setOutside = setN;
+                    ctx.UseEffect(() => { if (n == 1) throw new InvalidOperationException("outside"); }, n);
+                    return TextBlock($"outside {n}");
+                }))).Start())
+            {
+                rig.RenderVersion(1);
+                Check("EffectTiming_CleanupDuringFallback", rig, rig.Errors.Contains("Effects outside")
+                    && H.FindText("boundary inside") is not null && H.FindText("boundary outside") is null);
+            }
+
+            // A fallback's own effect is not part of the loop it replaces.
+            Action<int>? setLooping = null;
+            using (var rig = new SyncRig(H, rig => ErrorBoundary(
+                Memo(ctx =>
+                {
+                    var (n, setN) = ctx.UseState(0);
+                    setLooping = setN;
+                    ctx.UseEffect(() => { if (n > 0) setN(n + 1); }, n);
+                    return TextBlock($"looping {n}");
+                }),
+                _ => Memo(ctx =>
+                {
+                    ctx.UseEffect(() => rig.Log.Add("fallback effect"), Array.Empty<object>());
+                    return TextBlock("loop ended");
+                }))).Start())
+            {
+                setLooping!(1);
+                Check("EffectTiming_FallbackOfALoop", rig, rig.Log is ["fallback effect"] && H.FindText("loop ended") is not null);
+            }
+            return Task.CompletedTask;
+        }
+
+        private void Check(string name, SyncRig rig, bool condition) =>
+            H.Check(name, condition, $"errors={string.Join(";", rig.Errors)} log={string.Join(";", rig.Log)} text={H.FindTextContaining("")?.Text}");
+    }
+
+    /// <summary>
+    /// Several effects of one pass in a window: each failure reaches the app's handler once, also
+    /// when another one's fallback removed the component or an effect disposed the host.
+    /// </summary>
+    internal sealed class EveryFailureIsReported(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var errors = new List<string>();
+            Action<int>? setRoot = null;
+            Element Fails(string name, int n, Element? below = null) => RenderEachTime(ctx =>
+            {
+                ctx.UseEffect(() => { if (n == 1) throw new InvalidOperationException(name); }, n);
+                return Border(below ?? TextBlock(name));
+            });
+
+            var host = H.CreateHost();
+            host.RenderErrorHandler = e => { errors.Add(e.Exception.Message); return TextBlock($"handled {e.Exception.Message}"); };
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(0);
+                setRoot = setN;
+                return Fails("parent", n, Fails("child", n));
+            });
+            await host.WaitForIdleAsync();
+            setRoot!(1);
+            await host.WaitForIdleAsync();
+            H.Check("EffectTiming_ParentAndChildFail", errors is ["parent", "child"]
+                && H.FindText("handled parent") is not null && H.FindText("handled child") is null, string.Join(",", errors));
+
+            errors.Clear();
+            var disposed = H.CreateHost();
+            disposed.RenderErrorHandler = e => { errors.Add(e.Exception.Message); return null; };
+            disposed.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(0);
+                setRoot = setN;
+                return VStack(Fails("before", n), RenderEachTime(last =>
+                {
+                    last.UseEffect(() => { if (n == 1) disposed.Dispose(); }, n);
+                    return TextBlock("last");
+                }));
+            });
+            await disposed.WaitForIdleAsync();
+            setRoot!(1);
+            await Harness.Render();
+            H.Check("EffectTiming_FailureBeforeDispose", errors is ["before"], string.Join(",", errors));
+        }
+    }
+
+    /// <summary>
+    /// Built-in strings an effect reads are in the locale around its component, as while it renders.
+    /// </summary>
+    internal sealed class EffectReadsLocale(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            const string Key = Microsoft.UI.Reactor.Localization.ReactorStringKeys.CommandCut;
+            string? rendered = null, inEffect = null, outside = null;
+            var host = H.CreateHost();
+            host.Mount(_ => VStack(
+                LocaleProvider("en-US", Memo(ctx =>
+                {
+                    rendered = Microsoft.UI.Reactor.Localization.ReactorStrings.Get(Key);
+                    ctx.UseEffect(() => { inEffect = Microsoft.UI.Reactor.Localization.ReactorStrings.Get(Key); }, Array.Empty<object>());
+                    return TextBlock("localized");
+                }), pseudoLocalize: true),
+                Memo(ctx =>
+                {
+                    ctx.UseEffect(() => { outside = Microsoft.UI.Reactor.Localization.ReactorStrings.Get(Key); }, Array.Empty<object>());
+                    return TextBlock("not localized");
+                })));
+            await host.WaitForIdleAsync();
+            H.Check("EffectTiming_EffectReadsLocale", rendered is not null && rendered == inEffect && outside is not null && outside != rendered,
+                $"rendered={rendered} effect={inEffect} outside={outside}");
+        }
+    }
+
     private enum Page { First, Second }
 
     /// <summary>
