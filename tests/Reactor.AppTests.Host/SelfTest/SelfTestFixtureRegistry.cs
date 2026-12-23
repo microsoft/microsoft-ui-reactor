@@ -518,6 +518,11 @@ internal static class SelfTestFixtureRegistry
         ("OverlayTeardown_Flyout_Unmount_RunsFlyoutContentCleanup", static harness => new OverlayTeardownFixtures.Flyout_Unmount_RunsFlyoutContentCleanup(harness)),
         ("OverlayTeardown_Flyout_Unmount_RunsPassThroughCleanup", static harness => new OverlayTeardownFixtures.Flyout_Unmount_RunsPassThroughCleanup(harness)),
         ("OverlayTeardown_Popup_Unmount_RunsChildCleanup", static harness => new OverlayTeardownFixtures.Popup_Unmount_RunsChildCleanup(harness)),
+        ("PopupOpenMount_FirstRender", static harness => new PopupOpenOnMountFixtures.FirstRender(harness)),
+        ("PopupOpenMount_AddedByLaterRender", static harness => new PopupOpenOnMountFixtures.AddedByLaterRender(harness)),
+        ("PopupOpenMount_UpdatedBeforeLoad", static harness => new PopupOpenOnMountFixtures.UpdatedBeforeLoad(harness)),
+        ("PopupOpenMount_ClosedOrUnmountedBeforeLoad", static harness => new PopupOpenOnMountFixtures.ClosedOrUnmountedBeforeLoad(harness)),
+        ("PopupOpenMount_OpenedBeforeLoad", static harness => new PopupOpenOnMountFixtures.OpenedBeforeLoad(harness)),
         // #1069 — a ContentDialog's content is side-mounted into the WinUI dialog;
         // it must keep reconciling while the dialog is open (and #948's falling
         // edge + owner-unmount teardown ride on the same back-reference).
