@@ -26,8 +26,7 @@ public sealed partial class Reconciler
     private long _queuedContextVersion;
     // The context values of the component whose effects run, for the built-in strings they read.
     private readonly ContextScope _effectScope = new();
-    // Removed: the component was gone before any failure was delivered.
-    private readonly List<(QueuedEffect Effect, ExceptionDispatchInfo Failure, bool Removed)> _failedEffects = new();
+    private readonly List<(QueuedEffect Effect, ExceptionDispatchInfo Failure)> _failedEffects = new();
     // Above zero while something further up the stack will run the queue.
     private int _effectHold;
     private bool _hostHoldsEffects;
@@ -141,16 +140,12 @@ public sealed partial class Reconciler
                     if (_queuedEffects[next].Node.QueuedEffect == next)
                         RunEffects(_queuedEffects[next], inARow >= MaxRerenderReentrancy, ref propagated);
                 }
-                // An effect of the batch can have removed the component, its own included.
-                for (int i = 0; i < _failedEffects.Count; i++)
-                    if (_failedEffects[i].Effect.Node.Wrapper is null)
-                        _failedEffects[i] = _failedEffects[i] with { Removed = true };
                 // After every effect of the batch, so a failure doesn't cancel its siblings' effects.
                 for (int i = 0; i < _failedEffects.Count; i++)
                 {
                     try
                     {
-                        DeliverEffectFailure(_failedEffects[i].Effect, _failedEffects[i].Failure, _failedEffects[i].Removed);
+                        DeliverEffectFailure(_failedEffects[i].Effect, _failedEffects[i].Failure);
                     }
                     // The first exception the app declined is the one that leaves.
                     catch (Exception ex) when (propagated is not null || RenderErrorDispatch.IsPropagating(ex))
@@ -206,7 +201,7 @@ public sealed partial class Reconciler
             var name = Diagnostics.ComponentNames.For(node.Component, node.Element);
             _logger?.LogError(ex, "Component effect threw: {ComponentName}", name);
             EmitRenderError(name, ex);
-            _failedEffects.Add((queued, ExceptionDispatchInfo.Capture(ex), Removed: false));
+            _failedEffects.Add((queued, ExceptionDispatchInfo.Capture(ex)));
         }
     }
 
@@ -217,17 +212,14 @@ public sealed partial class Reconciler
     /// failure outward, and past the outermost one it goes to the host. For a component that is gone
     /// or has rendered again since, nothing is shown, but the app's handler still hears about it.
     /// </summary>
-    private void DeliverEffectFailure(in QueuedEffect queued, ExceptionDispatchInfo failure, bool removed)
+    private void DeliverEffectFailure(in QueuedEffect queued, ExceptionDispatchInfo failure)
     {
         var node = queued.Node;
         bool live = node.Wrapper is { } mounted && _componentNodes.TryGetValue(mounted, out var current) && ReferenceEquals(current, node);
         // A disposed host shows nothing, and its captures are gone.
-        removed |= _disposedForDiagnostics;
-        if (removed || !live || node.Renders != queued.Render)
+        if (_disposedForDiagnostics || !live || node.Renders != queued.Render)
         {
-            // Unless its boundary shows an earlier failure of the batch, which stands for this one
-            // too. The app's own fallback must not reach the handler that built it.
-            if ((live || removed || queued.Boundary is null) && !IsInsideAppFallback(queued.Boundary))
+            if (!IsHandledByBoundary(queued.Boundary))
             {
                 if (failure.SourceException is OutOfMemoryException) failure.Throw();
                 _ = BuildInTreeFallback(failure.SourceException, inEffects: true, node.Component?.GetType().Name);
@@ -254,10 +246,13 @@ public sealed partial class Reconciler
         teardown.RethrowPropagated();
     }
 
-    private static bool IsInsideAppFallback(ErrorBoundaryNode? boundary)
+    // Whether a boundary around a component already shows an earlier failure of the batch, which
+    // stands for the component's own too. Inside the app's own fallback nothing may reach the
+    // handler that built it either.
+    private static bool IsHandledByBoundary(ErrorBoundaryNode? boundary)
     {
         for (; boundary is not null; boundary = boundary.Outer)
-            if (RenderErrorDispatch.IsAppFallback(boundary.Element)) return true;
+            if (boundary.CaughtException is not null || RenderErrorDispatch.IsAppFallback(boundary.Element)) return true;
         return false;
     }
 

@@ -1254,6 +1254,25 @@ internal static class EffectTimingFixtures
             H.Check("EffectTiming_ParentAndChildFail", errors is ["parent", "child"]
                 && H.FindText("handled parent") is not null && H.FindText("handled child") is null, string.Join(",", errors));
 
+            // The child's own boundary goes away with the parent's output, so it can't show the failure.
+            // Two failures in one boundary are one fallback, and the handler hears of neither.
+            errors.Clear();
+            var bounded = H.CreateHost();
+            bounded.RenderErrorHandler = e => { errors.Add(e.Exception.Message); return TextBlock($"handled {e.Exception.Message}"); };
+            bounded.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(0);
+                setRoot = setN;
+                return VStack(
+                    Fails("parent", n, ErrorBoundary(Fails("child", n), ex => TextBlock($"child boundary {ex.Message}"))),
+                    ErrorBoundary(VStack(Fails("first", n), Fails("second", n)), ex => TextBlock($"both {ex.Message}")));
+            });
+            await bounded.WaitForIdleAsync();
+            setRoot!(1);
+            await bounded.WaitForIdleAsync();
+            H.Check("EffectTiming_BoundaryRemovedByParent", errors is ["parent", "child"] && H.FindText("both first") is not null
+                && H.FindTextContaining("child boundary") is null, string.Join(",", errors));
+
             errors.Clear();
             var disposed = H.CreateHost();
             disposed.RenderErrorHandler = e => { errors.Add(e.Exception.Message); return null; };
