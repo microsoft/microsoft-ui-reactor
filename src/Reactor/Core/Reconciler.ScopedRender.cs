@@ -75,6 +75,7 @@ public sealed partial class Reconciler
         private void Request()
         {
             Node.SelfTriggered = true;
+            Node.Escalated = false;
             // A fresh state change may need recovery again even if an earlier one was missed and
             // escalated; only the host's own recovery request (which doesn't come through here)
             // must not retry.
@@ -98,6 +99,10 @@ public sealed partial class Reconciler
     private static readonly object OrdinaryRequestMarker = new();
     private object? _pendingRender;
     internal bool HasPendingRenderRequestForTest => Volatile.Read(ref _pendingRender) is not null;
+
+    // The next root pass recovers a component the last one missed, so it renders the root even
+    // though only components asked. UI thread only.
+    private bool _recoveryPending;
 
     // The self-triggered nodes a root pass set out to reach, checked by FinishRootPassRequests.
     private List<(UIElement Control, ComponentNode Node)>? _passTargets;
@@ -146,6 +151,15 @@ public sealed partial class Reconciler
         }
     }
 
+    // For the recovery of a missed component: a component asked for it, not the root or the host.
+    private static void InvokeAsComponentRequest(Action requestRender, Reconciler componentOwner)
+    {
+        var previous = t_componentRequest;
+        t_componentRequest = componentOwner;
+        try { requestRender(); }
+        finally { t_componentRequest = previous; }
+    }
+
     /// <summary>Called by the host for every render request.</summary>
     internal void NoteRenderRequest()
     {
@@ -168,7 +182,8 @@ public sealed partial class Reconciler
     /// Marks every component above <paramref name="node"/> self-triggered, through the
     /// rerender chain it was mounted with: the walk a request made before component-scoped
     /// rendering. Used for a node the pass can't reach from the root control (open flyout or
-    /// popup content), and for one a pass missed. UI thread only.
+    /// popup content), and for one a pass missed. An ancestor with no request of its own is also
+    /// marked <see cref="ComponentNode.Escalated"/>. UI thread only.
     /// </summary>
     internal void EscalateAncestors(ComponentNode node)
     {
@@ -176,9 +191,16 @@ public sealed partial class Reconciler
              parent?.Target is ComponentRerender above && above.Owner == this;
              parent = above.Parent)
         {
+            if (!above.Node.SelfTriggered) above.Node.Escalated = true;
             above.Node.SelfTriggered = true;
         }
     }
+
+    /// <summary>
+    /// Whether the root renders in the current pass although only components asked for it: one of
+    /// them had its ancestors escalated, or the host shows error content and retries the root.
+    /// </summary>
+    internal bool RootEscalated { get; private set; }
 
     /// <summary>
     /// Called by a host before its root render. Collects the self-triggered nodes the pass must
@@ -190,10 +212,13 @@ public sealed partial class Reconciler
     {
         _rootPassId++;
         bool componentOnly = ReferenceEquals(Interlocked.Exchange(ref _pendingRender, null), ComponentRequestMarker);
+        bool escalated = _recoveryPending;
+        _recoveryPending = false;
+        // Holds unless the root is reused below.
+        RootEscalated = componentOnly && !_resourceRefreshArmed;
         _passTargets?.Clear();
         if (_componentRequestsSinceRootPass == 0) return false;
         _componentRequestsSinceRootPass = 0;
-        bool escalated = false;
         foreach (var (control, node) in _componentNodes)
         {
             if (!node.SelfTriggered) continue;
@@ -205,8 +230,10 @@ public sealed partial class Reconciler
             }
         }
 
-        return componentOnly && allow && !escalated && rootControl is not null
+        bool reuseRoot = componentOnly && allow && !escalated && rootControl is not null
             && !ForceFullRenderPending && !HotReloadRetryPending && !_resourceRefreshArmed;
+        if (reuseRoot) RootEscalated = false;
+        return reuseRoot;
     }
 
     private static bool IsUnder(UIElement control, UIElement root)
@@ -221,11 +248,12 @@ public sealed partial class Reconciler
     /// <summary>
     /// Called by a host after its root reconcile. A node the pass set out to reach that is still
     /// mounted and was never reconciled (a container that kept it off the dirty path) has its
-    /// ancestors marked, once, and the host must request a full render. Returns whether it must.
+    /// ancestors marked, once, and <paramref name="requestRender"/> (the host's request) is
+    /// called for the full render that reaches it.
     /// </summary>
-    internal bool FinishRootPassRequests()
+    internal void FinishRootPassRequests(Action requestRender)
     {
-        if (_passTargets is not { Count: > 0 } targets) return false;
+        if (_passTargets is not { Count: > 0 } targets) return;
         bool missed = false;
         foreach (var (control, node) in targets)
         {
@@ -238,6 +266,9 @@ public sealed partial class Reconciler
             missed = true;
         }
         targets.Clear();
-        return missed;
+        if (!missed) return;
+
+        _recoveryPending = true;
+        InvokeAsComponentRequest(requestRender, this);
     }
 }
