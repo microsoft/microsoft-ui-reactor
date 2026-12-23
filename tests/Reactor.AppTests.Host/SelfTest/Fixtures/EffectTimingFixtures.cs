@@ -986,6 +986,83 @@ internal static class EffectTimingFixtures
             H.Check("EffectTiming_BoundaryEnteredTwice", renders == "0.0 | 1.0 | 2.1" && H.FindText("inside 1") is not null
                 && H.FindTextContaining("wrong boundary") is null && H.FindText("step 1") is null,
                 $"{renders} / {H.FindTextContaining("inside")?.Text} / {H.FindTextContaining("wrong boundary")?.Text} / {H.FindTextContaining("step")?.Text}");
+
+            // The interrupting pass also changes the provider around the boundary. A component in the
+            // boundary that it renders fails, and the fallback gets the new value.
+            Element Provided(int step) => ErrorBoundary(
+                VStack(
+                    Component<ThrowsAfterMount, Step>(new(step == 2 ? 2 : 0)),
+                    Component<RendersAgainWhileRendering, LogProps>(new(log, step))),
+                _ => Component<ReadsContext, string>("fallback")).Provide(Loaded, $"value {step}");
+            using var second = new Reconciler();
+            current = Provided(0);
+            void AgainProvided()
+            {
+                var mounted = current;
+                current = Provided(2);
+                control = second.Reconcile(mounted, current, control, AgainProvided);
+            }
+            control = second.Reconcile(null, current, null, AgainProvided);
+            H.SetContent(control);
+            control = second.Reconcile(current, Provided(1), control, AgainProvided);
+            H.Check("EffectTiming_BoundaryEnteredTwiceContext", H.FindText("fallback value 2") is not null,
+                H.FindTextContaining("fallback")?.Text ?? H.FindTextContaining("step")?.Text ?? "nothing");
+            H.SetContent(null);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RemovesItselfAndThrows : Component<Log>
+    {
+        public override Element Render()
+        {
+            var log = Props;
+            var (n, setN) = UseState(0);
+            log.SetChild = setN;
+            UseEffect(() =>
+            {
+                if (n == 0) return;
+                log.SetRoot!(0);
+                throw new InvalidOperationException("removed boom");
+            }, n);
+            return TextBlock("removes itself");
+        }
+    }
+
+    /// <summary>
+    /// An effect whose synchronous rerender removes its own component and which then throws: the
+    /// app's handler gets the failure, and nothing is put back.
+    /// </summary>
+    internal sealed class FailsAfterRemovingItself(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            var log = new Log();
+            var errors = new List<string>();
+            using var reconciler = new Reconciler
+            {
+                RenderErrorHandlerProvider = () => e =>
+                {
+                    errors.Add($"{e.Source}:{e.ComponentName}:{e.Exception.Message}");
+                    return TextBlock("handler fallback");
+                },
+            };
+            Element At(bool shown) => VStack(TextBlock("kept"), shown ? Component<RemovesItselfAndThrows, Log>(log) : null);
+            var current = At(true);
+            UIElement? control = null;
+            void Again() => control = reconciler.Reconcile(current, current, control, Again);
+            log.SetRoot = _ =>
+            {
+                var mounted = current;
+                current = At(false);
+                control = reconciler.Reconcile(mounted, current, control, Again);
+            };
+            control = reconciler.Reconcile(null, current, null, Again);
+            H.SetContent(control);
+            log.SetChild!(1);
+            H.Check("EffectTiming_RemovedItself", errors is ["Effects:RemovesItselfAndThrows:removed boom"]
+                && H.FindText("kept") is not null && H.FindText("removes itself") is null && H.FindText("handler fallback") is null,
+                string.Join(";", errors));
             H.SetContent(null);
             return Task.CompletedTask;
         }

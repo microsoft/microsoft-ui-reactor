@@ -24,7 +24,8 @@ public sealed partial class Reconciler
     // The context values of the queued effects, one run per provider stack.
     private readonly List<(ContextBase Context, object? Value)> _queuedContexts = new();
     private long _queuedContextVersion;
-    private readonly List<(QueuedEffect Effect, ExceptionDispatchInfo Failure)> _failedEffects = new();
+    // Removed: the component was gone before any failure was delivered.
+    private readonly List<(QueuedEffect Effect, ExceptionDispatchInfo Failure, bool Removed)> _failedEffects = new();
     // Above zero while something further up the stack will run the queue.
     private int _effectHold;
     private bool _hostHoldsEffects;
@@ -123,12 +124,16 @@ public sealed partial class Reconciler
                     if (_queuedEffects[next].Node.QueuedEffect == next)
                         RunEffects(_queuedEffects[next], generation >= MaxRerenderReentrancy, ref propagated);
                 }
+                // An effect of the batch can have removed the component, its own included.
+                for (int i = 0; i < _failedEffects.Count; i++)
+                    if (_failedEffects[i].Effect.Node.Wrapper is null)
+                        _failedEffects[i] = _failedEffects[i] with { Removed = true };
                 // After every effect of the batch, so a failure doesn't cancel its siblings' effects.
                 for (int i = 0; i < _failedEffects.Count; i++)
                 {
                     try
                     {
-                        DeliverEffectFailure(_failedEffects[i].Effect, _failedEffects[i].Failure);
+                        DeliverEffectFailure(_failedEffects[i].Effect, _failedEffects[i].Failure, _failedEffects[i].Removed);
                     }
                     // The first exception the app declined is the one that leaves.
                     catch (Exception ex) when (propagated is not null || RenderErrorDispatch.IsPropagating(ex))
@@ -179,7 +184,7 @@ public sealed partial class Reconciler
             var name = Diagnostics.ComponentNames.For(node.Component, node.Element);
             _logger?.LogError(ex, "Component effect threw: {ComponentName}", name);
             EmitRenderError(name, ex);
-            _failedEffects.Add((queued, ExceptionDispatchInfo.Capture(ex)));
+            _failedEffects.Add((queued, ExceptionDispatchInfo.Capture(ex), Removed: false));
         }
     }
 
@@ -187,11 +192,18 @@ public sealed partial class Reconciler
     /// Shows the outcome of an effect that threw, as if <see cref="ReconcileComponent"/> had thrown
     /// it: the enclosing <c>ErrorBoundary</c> switches to its fallback, or the component's output is
     /// replaced with the error fallback. A boundary whose fallback fails to mount passes that
-    /// failure outward, and past the outermost one it goes to the host.
+    /// failure outward, and past the outermost one it goes to the host. For a component that is
+    /// already gone nothing is shown, but the app's handler still hears about it.
     /// </summary>
-    private void DeliverEffectFailure(in QueuedEffect queued, ExceptionDispatchInfo failure)
+    private void DeliverEffectFailure(in QueuedEffect queued, ExceptionDispatchInfo failure, bool removed)
     {
         var node = queued.Node;
+        if (removed)
+        {
+            if (failure.SourceException is OutOfMemoryException) failure.Throw();
+            _ = BuildInTreeFallback(failure.SourceException, inEffects: true, node.Component?.GetType().Name);
+            return;
+        }
         // An earlier failure of the batch can have replaced this component.
         if (node.Wrapper is not { } wrapper || !_componentNodes.TryGetValue(wrapper, out var live) || !ReferenceEquals(live, node))
             return;

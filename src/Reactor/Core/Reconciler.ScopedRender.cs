@@ -136,17 +136,18 @@ public sealed partial class Reconciler
     {
         var previous = t_componentRequest;
         t_componentRequest = componentOwner;
-        // A callback that reconciles before it returns starts again at the root, outside every
-        // ErrorBoundary the traversal that is under way is in.
-        var boundary = componentOwner._currentBoundary;
-        componentOwner._currentBoundary = null;
+        // A callback that reconciles before it returns starts again at the root: outside the
+        // providers, the ErrorBoundaries and the theme of the traversal that is under way.
+        using var frame = componentOwner._entryDepth > 0
+            ? new RealizationFrame(componentOwner,
+                ContextCapture.Of([], componentOwner._contextScope.ProviderGeneration), componentOwner._renderedHostTheme)
+            : default;
         t_rerenderDepth++;
         // The perf RenderPass names the component that asked.
         try { Diagnostics.RenderPassRequests.InvokeAs(requester, requestRerender); }
         finally
         {
             t_rerenderDepth--;
-            componentOwner._currentBoundary = boundary;
             t_componentRequest = previous;
         }
     }

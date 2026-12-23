@@ -60,14 +60,11 @@ public sealed partial class Reconciler
         boundary.Wrapper = wrapper;
         boundary.RequestRerender = requestRerender;
         var previous = _currentBoundary;
-        // A rerender callback that reconciles before it returns can come back through a boundary
-        // that is still being updated. Where the boundary sits is what the first entry saw.
-        if (boundary.Entries++ == 0)
-        {
-            boundary.ContextDepth = _contextScope.Count;
-            boundary.Theme = _ambientRequestedTheme;
-            boundary.Outer = previous;
-        }
+        boundary.ContextDepth = _contextScope.Count;
+        boundary.Theme = _ambientRequestedTheme;
+        // App code that reconciles the tree from inside a pass can come back through a boundary
+        // that is still being updated, which must not end up outside itself.
+        if (boundary.Entries++ == 0) boundary.Outer = previous;
         _currentBoundary = boundary;
         _errorBoundaryDepth++;
         return previous;
