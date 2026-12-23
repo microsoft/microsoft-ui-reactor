@@ -32,7 +32,8 @@ internal static class OverlayContextFixtures
             Props.Renders++;
             Props.Value = UseContext(Value);
             var probe = Props;
-            UseEffect(() => { probe.Mounts++; return () => probe.Cleanups++; }, Array.Empty<object>());
+            // Not UseEffect: content a pass discards before its commit never runs those (issue #1918).
+            Context.UseRenderEffect(() => { probe.Mounts++; return () => probe.Cleanups++; }, Array.Empty<object>());
             return TextBlock($"overlay-ctx:{Props.Value}");
         }
     }

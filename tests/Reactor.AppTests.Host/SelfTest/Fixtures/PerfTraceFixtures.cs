@@ -973,8 +973,8 @@ internal class PerfTrace_RequestsRecordedOnlyWhileTraced(Harness h) : SelfTestFi
 /// (<c>Pass|Component</c> at level 4). A memo component reports a <c>ComponentSkip</c> (memo hit)
 /// when its parent re-renders with equal props and a <c>memoMiss</c> render when they changed; a
 /// render whose output reconciled to nothing reports <c>changes</c> 0 (inclusive of nested
-/// components); and the setState calls a component's effects make are its own <c>stateSets</c>
-/// (exclusive), with the root's effects reported on the <c>Effects</c> span.
+/// components); and the setState calls a component's effects make are reported on its own
+/// <c>Effects</c> span, after the pass that rendered it.
 /// </summary>
 internal class PerfTrace_RenderOutcomes(Harness h) : SelfTestFixtureBase(h)
 {
@@ -1165,17 +1165,27 @@ internal class PerfTrace_RenderOutcomes(Harness h) : SelfTestFixtureBase(h)
             labelRender.Start is not null && (uint)labelRender.Stop.Fields["changes"] >= 1
             && labelRoot.Start is not null && (uint)labelRoot.Stop.Fields["changes"] >= (uint)labelRender.Stop.Fields["changes"]);
 
-        // The fan-out child's mount effects made three setState calls; they are its own, not the
-        // enclosing root's (whose own effects run after its span, on the Effects span).
+        // The fan-out child's mount effects made three setState calls. Effects run after the commit
+        // (#1918), so they are on its Effects span, which follows the root's render span, and not
+        // on any render span.
+        List<(ulong Id, long At, uint Sets)> effectsStops = events.Where(e => e.Name == "Effects" && e.Opcode == 2)
+            .OrderBy(e => e.Timestamp)
+            .Select(e => ((ulong)e.Fields["componentId"], e.Timestamp, (uint)e.Fields["ownStateSets"])).ToList();
+        List<(ulong Id, long At, uint Sets)> EffectsOf(List<(CapturedEtwEvent Start, CapturedEtwEvent Stop)> spans)
+            => spans.Count == 0 ? [] : effectsStops.Where(s => s.Id == (ulong)spans[0].Start.Fields["componentId"]).ToList();
+        var fanOutEffects = EffectsOf(fanOut);
+        var rootEffects = EffectsOf(root);
+        Console.WriteLine("# perf outcomes: effects stateSets child=" + string.Join(",", fanOutEffects.Select(s => s.Sets))
+            + " root=" + string.Join(",", rootEffects.Select(s => s.Sets)));
         H.Check("PerfTrace_Outcome_StateSets",
-            fanOut.Count >= 1 && (string)fanOut[0].Start.Fields["reason"] == "mount" && (uint)fanOut[0].Stop.Fields["ownStateSets"] == 3
-            && fanOut.Skip(1).All(r => (uint)r.Stop.Fields["ownStateSets"] == 0)
-            && root.Count > 0 && (uint)root[0].Stop.Fields["ownStateSets"] == 0);
+            fanOutEffects.Count >= 1 && fanOutEffects[0].Sets == 3 && fanOutEffects.Skip(1).All(s => s.Sets == 0)
+            && root.Count > 0 && fanOutEffects[0].At > root[0].Stop.Timestamp
+            && renders.All(r => (uint)r.Stop.Fields["ownStateSets"] == 0));
 
-        var effectsStops = events.Where(e => e.Name == "Effects" && e.Opcode == 2).Select(e => (uint)e.Fields["ownStateSets"]).ToList();
-        Console.WriteLine("# perf outcomes: root effects stateSets " + string.Join(",", effectsStops));
+        // The root's effects come last.
         H.Check("PerfTrace_Outcome_RootEffectsStateSets",
-            effectsStops.Count >= 2 && effectsStops[0] == 2 && effectsStops.Skip(1).All(s => s == 0));
+            rootEffects.Count >= 2 && rootEffects[0].Sets == 2 && rootEffects.Skip(1).All(s => s.Sets == 0)
+            && fanOutEffects.Count >= 1 && rootEffects[0].At > fanOutEffects[0].At);
 
         H.Check("PerfTrace_Outcome_TallyClosed", ComponentPerfTally.OpenScopesForTests == 0);
 

@@ -37,7 +37,12 @@ internal sealed class LocaleProviderComponent : Component<LocaleProviderElement>
             locale, defaultLocale, pseudoLocalize);
 
         // Drop cached formatters on mount and on every locale switch.
-        Context.UseEffect(() => SharedMessageCache.Flush(), locale);
+        // Before the children format with the new one, so not after the commit.
+        Context.UseRenderEffect(() =>
+        {
+            SharedMessageCache.Flush();
+            return static () => { };
+        }, locale);
 
         // Wrap the child in a Border that sets FlowDirection on the visual tree.
         // WinUI inherits FlowDirection down the tree, so all descendants get RTL/LTR

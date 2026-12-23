@@ -13,7 +13,7 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 /// <summary>
 /// Issue #1386 — a virtualized host builds rows from WinUI layout callbacks, which can
 /// run re-entrantly in the middle of an unrelated Reactor update (any synchronous
-/// <c>UpdateLayout()</c>: an app effect, a control's own property setter). Row building
+/// <c>UpdateLayout()</c>: an app's .Set callback, a control's own property setter). Row building
 /// must not join that update's bookkeeping: its ErrorBoundary rollback lists, its
 /// boundary depth (error routing), its window host. And a host's provider snapshot must
 /// go stale on a provider change even when the host is only reached in a later pass.
@@ -24,6 +24,7 @@ internal static class RealizationIsolationFixtures
 
     // ── Re-entrant realization during a failing ErrorBoundary mount ──────────
 
+    private static int s_rowRenders;
     private static int s_rowEffects;
     private static int s_rowCleanups;
     private static Action? s_forceLayout;
@@ -34,6 +35,7 @@ internal static class RealizationIsolationFixtures
     {
         public override Element Render()
         {
+            s_rowRenders++;
             UseEffect(() =>
             {
                 s_rowEffects++;
@@ -55,8 +57,8 @@ internal static class RealizationIsolationFixtures
     {
         public override Element Render()
         {
-            UseEffect(() => s_forceLayout?.Invoke());
-            return TextBlock("forcer");
+            // A setter, not an effect: effects wait for the whole pass (#1918).
+            return TextBlock("forcer").Set(_ => s_forceLayout?.Invoke());
         }
     }
 
@@ -75,7 +77,7 @@ internal static class RealizationIsolationFixtures
     {
         public override async Task RunAsync()
         {
-            s_rowEffects = s_rowCleanups = 0;
+            s_rowRenders = s_rowEffects = s_rowCleanups = 0;
             s_forceLayout = null;
             var host = H.CreateHost();
             host.Mount(ctx =>
@@ -94,10 +96,10 @@ internal static class RealizationIsolationFixtures
             });
             await Harness.Render();
 
-            int before = s_rowEffects;
+            int before = s_rowRenders;
             int realizedDuringPass = -1;
             var force = ForceLayoutOf(H);
-            s_forceLayout = () => { force(); realizedDuringPass = s_rowEffects - before; };
+            s_forceLayout = () => { force(); realizedDuringPass = s_rowRenders - before; };
 
             H.ClickButton("IsoBoundaryGo");
             await Harness.Render();
@@ -108,7 +110,7 @@ internal static class RealizationIsolationFixtures
             H.Check("Iso_Boundary_FallbackShown", H.FindText("iso-fallback") is not null);
             // Precondition: the scenario really realized rows inside the failing pass.
             H.Check("Iso_Boundary_RowsRealizedReentrantly", realizedDuringPass > 0, detail);
-            H.Check("Iso_Boundary_LiveRowsNotTornDown", s_rowCleanups == 0 && visible > 0, detail);
+            H.Check("Iso_Boundary_LiveRowsNotTornDown", s_rowCleanups == 0 && visible > 0 && s_rowEffects == s_rowRenders, detail);
         }
     }
 
@@ -390,8 +392,7 @@ internal static class RealizationIsolationFixtures
     {
         public override Element Render()
         {
-            UseEffect(() => s_forceLayout?.Invoke(), Props.Index);
-            return TextBlock("forcer-dep");
+            return TextBlock($"forcer-dep {Props.Index}").Set(_ => s_forceLayout?.Invoke());
         }
     }
 
@@ -469,7 +470,7 @@ internal static class RealizationIsolationFixtures
     // ── Stable list below an ancestor theme change, realized in the same pass ─
 
     // The list element is reference-stable (child-level skip) and its items do not
-    // change; a later sibling's effect scrolls it and forces layout during the same
+    // change; a later sibling's setter scrolls it and forces layout during the same
     // update that flips the ancestor's RequestedTheme. Newly realized rows must resolve
     // against the new theme, not the host's still-old ActualTheme.
     internal sealed class StableListRealizedDuringThemeChangingPass_UsesPendingTheme(Harness h) : SelfTestFixtureBase(h)

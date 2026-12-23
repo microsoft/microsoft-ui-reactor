@@ -2125,7 +2125,8 @@ public sealed partial class Reconciler
 
     private UIElement? UpdateErrorBoundary(
         ErrorBoundaryElement oldEb, ErrorBoundaryElement newEb,
-        UIElement control, Action requestRerender)
+        UIElement control, Action requestRerender,
+        global::System.Runtime.ExceptionServices.ExceptionDispatchInfo? effectFailure = null)
     {
         if (!_errorBoundaryNodes.TryGetValue(control, out var node))
             return Mount(newEb, requestRerender);
@@ -2140,9 +2141,11 @@ public sealed partial class Reconciler
         var record = BeginBoundaryMount();
         // See MountErrorBoundary: set once the wrapper holds the child or the fallback.
         bool settled = false;
-        _errorBoundaryDepth++;
+        var previousBoundary = EnterBoundary(node, newEb, wrapper, requestRerender);
         try
         {
+            // An effect inside threw after the pass (issue #1918): straight to the fallback.
+            effectFailure?.Throw();
             newRendered = newEb.Child;
             var newControl = Reconcile(node.RenderedElement, newEb.Child, existingChild, requestRerender);
             if (newControl != existingChild)
@@ -2161,13 +2164,14 @@ public sealed partial class Reconciler
             // leaks another set of live subscriptions and native registrations.
             _boundaryMountJournal = record.OuterJournal;
             RollBackBoundaryMount(record, existingChild);
+            _currentBoundary = node.Outer;
             newRendered = newEb.Fallback(ex);
             wrapper.Child = Mount(newRendered, requestRerender);
             settled = true;
         }
         finally
         {
-            _errorBoundaryDepth--;
+            ExitBoundary(node, previousBoundary);
             if (!settled && HasBoundaryMountLeftovers(record))
                 RollBackDiscardedBoundaryMount(record, existingChild);
             EndBoundaryMount(record);

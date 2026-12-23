@@ -49,6 +49,34 @@ public sealed partial class Reconciler
     /// </summary>
     private List<UIElement>? _boundaryMountRoots;
 
+    /// <summary>
+    /// Makes <paramref name="boundary"/> the innermost one while its child is mounted or updated,
+    /// and records what a failure delivered after the traversal needs. Returns the one it
+    /// replaces, for <see cref="ExitBoundary"/>.
+    /// </summary>
+    private ErrorBoundaryNode? EnterBoundary(ErrorBoundaryNode boundary, ErrorBoundaryElement element, Border wrapper, Action requestRerender)
+    {
+        boundary.Element = element;
+        boundary.Wrapper = wrapper;
+        boundary.RequestRerender = requestRerender;
+        var previous = _currentBoundary;
+        boundary.ContextDepth = _contextScope.Count;
+        boundary.Theme = _ambientRequestedTheme;
+        // App code that reconciles the tree from inside a pass can come back through a boundary
+        // that is still being updated, which must not end up outside itself.
+        if (boundary.Entries++ == 0) boundary.Outer = previous;
+        _currentBoundary = boundary;
+        _errorBoundaryDepth++;
+        return previous;
+    }
+
+    private void ExitBoundary(ErrorBoundaryNode boundary, ErrorBoundaryNode? previous)
+    {
+        boundary.Entries--;
+        _currentBoundary = previous;
+        _errorBoundaryDepth--;
+    }
+
     /// <summary>What <see cref="BeginBoundaryMount"/> started and <see cref="EndBoundaryMount"/> restores.</summary>
     private readonly record struct BoundaryMountRecord(
         List<UIElement>? OuterJournal, List<UIElement> Journal, int RootsStart, bool OwnsRoots);
@@ -215,6 +243,8 @@ public sealed partial class Reconciler
 
     private void RunUnmountCleanups(ComponentNode node)
     {
+        // A state setter the app holds on to reaches this node, so it must not keep the control.
+        node.Wrapper = null;
         if (_unmountCleanupErrorSink is { } sink)
         {
             node.Component?.Context.RunCleanupsIsolated(sink);

@@ -636,7 +636,9 @@ internal static class FlyoutTargetCallbacksFixtures
     {
         public override Element Render()
         {
-            UseEffect(() => Props.Cleanup, []);
+            // Runs at render, so its cleanup proves the unmount of content another flyout displaced
+            // before the commit. A UseEffect of such content never starts (#1918).
+            Context.UseRenderEffect(() => Props.Cleanup, []);
             return TextBlock(Props.Text).Foreground(Theme.Ref(Props.ResourceKey));
         }
     }
@@ -653,7 +655,7 @@ internal static class FlyoutTargetCallbacksFixtures
     {
         public override Element Render()
         {
-            UseEffect(() => Props.Cleanup, []);
+            Context.UseRenderEffect(() => Props.Cleanup, []);
             return TextBlock(Props.Text);
         }
     }
@@ -1256,7 +1258,7 @@ internal static class FlyoutTargetCallbacksFixtures
     {
         public override Element Render()
         {
-            UseEffect(() => Props, []);
+            Context.UseRenderEffect(() => Props, []);
             return TextBlock("cleanup probe");
         }
     }

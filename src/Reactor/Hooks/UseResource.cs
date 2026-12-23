@@ -157,7 +157,7 @@ public static class UseResourceExtensions
 
         // Run-once-on-unmount cleanup. Deps-change is driven synchronously below rather than
         // via UseEffect, because we need the updated value inside this same render.
-        ctx.UseEffect(() => () => state.Dispose());
+        ctx.UseRenderEffect(() => () => state.Dispose());
 
         string newKey = options.CacheKey ?? $"{hookIdRef.Current}/{DepsHash(deps)}";
         bool firstRender = state.LastDeps is null;

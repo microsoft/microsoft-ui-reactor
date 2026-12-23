@@ -324,8 +324,10 @@ public class CommandDebounceTests
     //  and re-arming a window never leaks timers
     // ════════════════════════════════════════════════════════════════
 
-    [Fact]
-    public void Debounce_Timer_Is_Disposed_On_Unmount()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // the render is discarded before its commit (issue #1918)
+    public void Debounce_Timer_Is_Disposed_On_Unmount(bool committed)
     {
         var time = new FakeTimeProvider();
         var ctx = new RenderContext { TimeProvider = time };
@@ -333,7 +335,8 @@ public class CommandDebounceTests
         var cmd = new Command { Label = "x", Execute = () => { }, DebounceMs = 1000 };
 
         var result = ctx.UseCommand(cmd);
-        ctx.FlushEffects();          // register the unmount cleanup effect
+        ctx.FlushRenderEffects();    // register the unmount cleanup effect
+        if (committed) ctx.FlushEffects();
 
         result.Execute!();           // arms a window → one live timer
         Assert.Equal(1, time.ActiveTimerCount);

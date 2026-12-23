@@ -50,7 +50,7 @@ public class VirtualListComponent : Component<VirtualListElement>
         var rangeRef = UseRef<VisibleRangeSubscription?>(null);
         var range = rangeRef.Current ??= new VisibleRangeSubscription();
         range.Current = (el.OnVisibleRangeChanged, el.ItemHeight, el.EstimatedItemHeight, el.Spacing);
-        UseEffect(() => range.Dispose, []);
+        Context.UseRenderEffect(() => range.Dispose, []);
         var elRef = el.Ref;
         var elOnRange = el.OnVisibleRangeChanged;
         var elHeight = el.ItemHeight;
