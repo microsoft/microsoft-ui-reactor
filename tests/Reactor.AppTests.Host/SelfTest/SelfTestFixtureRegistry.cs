@@ -1045,6 +1045,7 @@ internal static class SelfTestFixtureRegistry
         ("DetachedState_InTreeUnderAnotherControl", static harness => new DetachedStateFixtures.InTreeUnderAnotherControl(harness)),
         ("DetachedState_SearchThatThrows", static harness => new DetachedStateFixtures.SearchThatThrows(harness)),
         ("DetachedState_VisitKeepsTreeViewNodes", static harness => new DetachedStateFixtures.VisitKeepsTreeViewNodes(harness)),
+        ("DetachedState_CachedPage", static harness => new DetachedStateFixtures.CachedPage(harness)),
         ("DetachedState_OverlaysScannedOnce", static harness => new DetachedStateFixtures.OverlaysScannedOnce(harness)),
         ("OverlayContext_BelowSkippedComponent", static harness => new OverlayContextFixtures.BelowSkippedComponent(harness)),
         ("OverlayContext_BelowReusedElement", static harness => new OverlayContextFixtures.BelowReusedElement(harness)),

@@ -262,10 +262,11 @@ public sealed partial class Reconciler
         RootEscalated = componentOnly && !_resourceRefreshArmed;
         ClearPassTargets();
         ClearDirtyPath();
-        // A recovery has a component to find even when nothing asked since.
+        CachedPageRestored = false;
+        // A recovery has a component to find even when nothing asked since, and a new root output can
+        // hold one that an earlier search gave up on.
         bool recovering = escalated;
-        if (!componentOnly) _rootOutputVersion++;
-        if (_componentRequestsSinceRootPass == 0 && !recovering) return false;
+        if (_componentRequestsSinceRootPass == 0 && !recovering && (componentOnly || _selfTriggeredNodes.Count == 0)) return false;
         _componentRequestsSinceRootPass = 0;
         lock (_selfTriggeredGate)
         {
@@ -278,9 +279,12 @@ public sealed partial class Reconciler
                 var control = node.Wrapper!;
                 (_passTargets ??= new()).Add((control, node));
                 bool underRoot = rootControl is null || AddDirtyPath(control, rootControl);
-                if (underRoot && !recovering && node.Search is DetachedSearch.None or DetachedSearch.Outputs)
+                bool again = !componentOnly && node.Search == DetachedSearch.GaveUp;
+                if (again) node.Search = DetachedSearch.Outputs;
+                bool searchUnderRoot = again || (recovering && (node.MissEscalated || node.Search == DetachedSearch.Outputs));
+                if (underRoot && !searchUnderRoot && node.Search is DetachedSearch.None or DetachedSearch.Outputs)
                     node.Search = DetachedSearch.Overlays;
-                if (!underRoot || (recovering && (node.MissEscalated || node.Search == DetachedSearch.Outputs)))
+                if (!underRoot || searchUnderRoot)
                 {
                     EscalateAncestors(node);
                     (_detachedTargets ??= new()).Add((control, node, underRoot));
@@ -388,12 +392,15 @@ public sealed partial class Reconciler
             if (!node.SelfTriggered || node.ReconciledPass == _rootPassId) continue;
             if (!_componentNodes.TryGetValue(control, out var live) || !ReferenceEquals(live, node)) continue;
             int version = AncestorOutputVersion(node);
-            if (node.Search == DetachedSearch.GaveUp && node.GaveUpAt != version)
+            if (CachedPageRestored || (node.Search == DetachedSearch.GaveUp && node.GaveUpAt != version))
             {
-                node.Search = DetachedSearch.Overlays;
+                node.Search = DetachedSearch.Outputs;
                 node.MissEscalated = false;
             }
-            node.Search = node.Search is DetachedSearch.Overlays or DetachedSearch.None ? DetachedSearch.Outputs : DetachedSearch.GaveUp;
+            else
+            {
+                node.Search = node.Search is DetachedSearch.Overlays or DetachedSearch.None ? DetachedSearch.Outputs : DetachedSearch.GaveUp;
+            }
             node.GaveUpAt = version;
             if (node.MissEscalated) continue;
             node.MissEscalated = true;
@@ -422,7 +429,10 @@ public sealed partial class Reconciler
     {
         /// <summary>In the content of flyouts, tooltips, popups and dialogs.</summary>
         Overlays,
-        /// <summary>No overlay holds it. Passes reach it anyway, as long as nothing above it is reused.</summary>
+        /// <summary>
+        /// Nowhere: no overlay on a control in the visual tree leads to it. Passes reach it anyway,
+        /// as long as nothing above it is reused.
+        /// </summary>
         None,
         /// <summary>
         /// Everywhere in the outputs of the components above it. A pass has missed it, so a reused
@@ -437,26 +447,33 @@ public sealed partial class Reconciler
         GaveUp,
     }
 
+    /// <summary>
+    /// A NavigationHost put a cached page back in the tree in this pass, after the pass looked for the
+    /// components that set state while it was away.
+    /// </summary>
+    internal bool CachedPageRestored { get; set; }
+
     // While set, nothing in the output being reconciled is skipped. Holds for one component's
     // output, or the root's (see ComponentNode.VisitOutput).
     private bool _visitOutput;
 
-    // Counts the renders of the root that weren't made only to reach a component below it, as
-    // ComponentNode.OutputVersion does for a component.
-    private int _rootOutputVersion;
-
     /// <summary>Passes that looked at the content of every overlay for a component.</summary>
     internal int DebugOverlayScans { get; set; }
 
+    // Changes when a component above the node renders for a reason of its own. The root isn't
+    // counted: BeginRootPassRequests looks again when it renders.
     private int AncestorOutputVersion(ComponentNode node)
     {
-        int version = _rootOutputVersion;
+        int version = 0;
         for (var parent = node.Rerender?.Parent;
              parent?.Target is ComponentRerender above && above.Owner == this;
              parent = above.Parent)
             version += above.Node.OutputVersion;
         return version;
     }
+
+    // For a control with an overlay that is itself in overlay content: the control holding that one.
+    private Dictionary<UIElement, UIElement>? _outerAnchors;
 
     /// <summary>
     /// Completes the dirty-ancestor path of the components that aren't under
@@ -468,6 +485,7 @@ public sealed partial class Reconciler
     private void AddDetachedPaths(UIElement root)
     {
         var visited = new HashSet<UIElement>();
+        _outerAnchors?.Clear();
         // A page can have an overlay on every row, so look at all of them only for a component not
         // found in one before.
         bool scan = false;
@@ -489,7 +507,12 @@ public sealed partial class Reconciler
             }
             foreach (var (control, node, _) in _detachedTargets)
             {
-                if (node.Search == DetachedSearch.Overlays && !visited.Contains(control)) node.Search = DetachedSearch.None;
+                if (node.Search != DetachedSearch.Overlays) continue;
+                // A flyout in a flyout is reached through the outer one.
+                var anchor = visited.Contains(control) ? node.OverlayAnchor : null;
+                while (anchor is not null && _outerAnchors is { } outer && outer.TryGetValue(anchor, out var next)) anchor = next;
+                if (anchor is not null && AddDirtyPath(anchor, root)) node.OverlayAnchor = anchor;
+                else node.Search = DetachedSearch.None;
             }
         }
 
@@ -527,8 +550,12 @@ public sealed partial class Reconciler
         }
 
         // Overlay content is not a child of its control, so it adds no edge.
-        bool leads = _overlayAnchors.TryGetValue(control, out var overlays)
-            && OverlaysLeadToDirtyPath((FrameworkElement)control, overlays, visited, anchor);
+        bool leads = false;
+        if (_overlayAnchors.TryGetValue(control, out var overlays))
+        {
+            if (anchor is not null) (_outerAnchors ??= new())[control] = anchor;
+            leads = OverlaysLeadToDirtyPath((FrameworkElement)control, overlays, visited, anchor);
+        }
         VisitMountedChildControls(control, VisitChild);
         switch (control)
         {
@@ -536,13 +563,11 @@ public sealed partial class Reconciler
                 VisitInlineUIChildren(richText, VisitChild);
                 break;
             case WinUI.TabView tabs:
-                foreach (var tab in tabs.TabItems)
-                    if (tab is UIElement item) VisitChild(item);
+                foreach (var tab in tabs.TabItems.OfType<UIElement>()) VisitChild(tab);
                 break;
             // Pivot, FlipView. With an ItemsSource, the items are data.
             case WinUI.ItemsControl { ItemsSource: null } items:
-                foreach (var element in items.Items)
-                    if (element is UIElement item) VisitChild(item);
+                foreach (var item in items.Items.OfType<UIElement>()) VisitChild(item);
                 break;
         }
         if (leads) path.Add(control);

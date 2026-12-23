@@ -2,6 +2,7 @@ using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Hosting;
+using Microsoft.UI.Reactor.Navigation;
 using Microsoft.UI.Reactor.AppTests.Host.SelfTest;
 using Microsoft.UI.Xaml;
 using static Microsoft.UI.Reactor.Factories;
@@ -318,28 +319,33 @@ internal static class DetachedStateFixtures
     {
         public override async Task RunAsync()
         {
-            var probe = new Probe();
-            Action<bool>? setReconciles = null;
-            var host = CreateOpaqueHost(H);
-            host.Mount(_ => VStack(Memo(ctx =>
+            foreach (bool inRoot in new[] { false, true })
             {
-                var (reconciles, set) = ctx.UseState(false);
-                setReconciles = set;
-                var child = ctx.UseMemo(() => Border(Count(probe)), Array.Empty<object>());
-                return Border(TextBlock("anchor")).WithFlyout(ctx.UseMemo(() => new OpaqueHostElement(child, reconciles), reconciles));
-            })));
-            await Harness.Render();
-            for (int value = 1; value <= 2; value++)
-            {
-                probe.Set!(value);
-                await host.WaitForIdleAsync();
-            }
-            H.Check("DetachedState_FoundAgain_Unreachable", probe.Renders == 1, probe.ToString());
+                string name = $"DetachedState_FoundAgain_{(inRoot ? "Root" : "Component")}";
+                var probe = new Probe();
+                Action<bool>? setReconciles = null;
+                var host = CreateOpaqueHost(H);
+                Element Page(RenderContext ctx)
+                {
+                    var (reconciles, set) = ctx.UseState(false);
+                    setReconciles = set;
+                    var child = ctx.UseMemo(() => Border(Count(probe)), Array.Empty<object>());
+                    return Border(TextBlock("anchor")).WithFlyout(ctx.UseMemo(() => new OpaqueHostElement(child, reconciles), reconciles));
+                }
+                host.Mount(ctx => inRoot ? VStack(Page(ctx)) : VStack(Memo(Page)));
+                await Harness.Render();
+                for (int value = 1; value <= 2; value++)
+                {
+                    probe.Set!(value);
+                    await host.WaitForIdleAsync();
+                }
+                H.Check($"{name}_Unreachable", probe.Renders == 1, probe.ToString());
 
-            setReconciles!(true);
-            await host.WaitForIdleAsync();
-            H.Check("DetachedState_FoundAgain_PendingDelivered", probe is { Text.Text: "count 2", Renders: 2 }, probe.ToString());
-            await Update(H, host, "DetachedState_FoundAgain_Next", probe, 3, passes: 1);
+                setReconciles!(true);
+                await host.WaitForIdleAsync();
+                H.Check($"{name}_PendingDelivered", probe is { Text.Text: "count 2", Renders: 2 }, probe.ToString());
+                await Update(H, host, $"{name}_Next", probe, 3, passes: 1);
+            }
         }
     }
 
@@ -455,6 +461,54 @@ internal static class DetachedStateFixtures
     }
 
     /// <summary>
+    /// A component on a page a NavigationHost keeps cached sets state while its page is hidden. It
+    /// shows the new state once the page is back, in the visual tree or in content that isn't.
+    /// </summary>
+    internal sealed class CachedPage(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (var (kind, wrap) in new (string, Func<Element, Element>)[]
+            {
+                ("Visible", static c => Border(c)),
+                ("CollapsedExpander", static c => Expander("header", Border(c), isExpanded: false)),
+            })
+            foreach (bool inRoot in new[] { false, true })
+            {
+                string name = $"DetachedState_CachedPage_{kind}_{(inRoot ? "Root" : "Component")}";
+                var probe = new Probe();
+                NavigationHandle<string>? nav = null;
+                var host = H.CreateHost();
+                Element Pages(RenderContext ctx)
+                {
+                    nav = ctx.UseNavigation("a");
+                    var page = ctx.UseMemo(() => wrap(Count(probe)), Array.Empty<object>());
+                    return NavigationHost(nav, route => route == "a" ? page : TextBlock("other")) with
+                    {
+                        CacheMode = NavigationCacheMode.Enabled,
+                        Transition = NavigationTransition.None,
+                    };
+                }
+                host.Mount(ctx => inRoot ? VStack(Pages(ctx)) : VStack(Memo(Pages)));
+                await Harness.Render();
+                nav!.Navigate("b");
+                await host.WaitForIdleAsync();
+                await Harness.Render(400);
+                probe.Set!(1);
+                await host.WaitForIdleAsync();
+                H.Check($"{name}_NotReachedWhileCached", probe.Renders == 1, probe.ToString());
+                nav.GoBack();
+                await host.WaitForIdleAsync();
+                await Harness.Render(400);
+                H.Check($"{name}_ShownWhenBack", probe is { Text.Text: "count 1", Renders: 2 }, $"{probe} loaded={probe.Text?.IsLoaded}");
+                probe.Set!(2);
+                await host.WaitForIdleAsync();
+                H.Check($"{name}_Next", probe.Text?.Text == "count 2", probe.ToString());
+            }
+        }
+    }
+
+    /// <summary>
     /// Looking at every overlay costs as much as the page has of them, so only a component's first
     /// update does it: a later one goes to the overlay that held it, or skips it when none did.
     /// </summary>
@@ -465,7 +519,10 @@ internal static class DetachedStateFixtures
             foreach (var (kind, build) in new (string, Func<Element, Element>)[]
             {
                 ("InFlyout", static c => Border(TextBlock("anchor")).WithFlyout(Border(c))),
+                ("InNestedFlyout", static c => Border(TextBlock("anchor"))
+                    .WithFlyout(VStack(TextBlock("inner"), Border(TextBlock("inner anchor")).WithContextFlyout(Border(c))))),
                 ("InCollapsedExpander", static c => Expander("header", Border(c), isExpanded: false)),
+                ("InFlyoutInCollapsedExpander", static c => Expander("header", Border(TextBlock("anchor")).WithFlyout(c), isExpanded: false)),
             })
             {
                 var probe = new Probe();
