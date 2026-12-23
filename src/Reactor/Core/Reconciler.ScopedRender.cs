@@ -556,7 +556,13 @@ public sealed partial class Reconciler
             if (anchor is not null) (_outerAnchors ??= new())[control] = anchor;
             leads = OverlaysLeadToDirtyPath((FrameworkElement)control, overlays, visited, anchor);
         }
-        VisitMountedChildControls(control, VisitChild);
+        try { VisitMountedChildControls(control, VisitChild); }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            // Runs a custom handler's child accessors, outside any ErrorBoundary around the control.
+            // One that keeps failing fails the control's update too, where the boundary catches it.
+            _logger?.LogDebug(ex, "Could not read the children of a {Control} while looking for a component", control.GetType().Name);
+        }
         switch (control)
         {
             case WinUI.RichTextBlock richText:

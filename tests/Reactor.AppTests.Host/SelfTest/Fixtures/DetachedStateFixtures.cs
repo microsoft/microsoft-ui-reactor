@@ -410,31 +410,44 @@ internal static class DetachedStateFixtures
     }
 
     /// <summary>
-    /// The search runs a custom handler's child accessor. When that throws, the pass fails, and the
-    /// next tree's updates under a reused element still arrive.
+    /// The search runs a custom handler's child accessor. One failure there is only a component not
+    /// found. One that still fails when the control is updated shows the fallback of the ErrorBoundary
+    /// around it. Either way the host's next tree updates as usual.
     /// </summary>
     internal sealed class SearchThatThrows(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
-            bool throws = false, thrown = false;
-            Probe before = new(), after = new();
-            var host = H.CreateHost();
-            host.Reconciler.RegisterHandler<ThrowingHostElement, WinUI.InfoBar>(new ThrowingHostHandler());
-            host.Mount(ctx => VStack(ctx.UseMemo(() => Border(TextBlock("anchor")).WithFlyout(new ThrowingHostElement(
-                Count(before), () => { thrown |= throws; return throws; }).WithKey("tagged")), Array.Empty<object>())));
-            await Harness.Render();
-            throws = true;
-            before.Set!(1);
-            await host.WaitForIdleAsync();
-            throws = false;
-            H.Check("DetachedState_SearchThrew", thrown);
+            // Three failures: the look at the overlays, the search of the outputs, and the update.
+            foreach (int failures in new[] { 1, 3 })
+            {
+                string name = $"DetachedState_SearchThrows_{failures}";
+                int left = 0, fallbacks = 0;
+                Probe before = new(), after = new();
+                var host = H.CreateHost();
+                host.Reconciler.RegisterHandler<ThrowingHostElement, WinUI.InfoBar>(new ThrowingHostHandler());
+                host.Mount(ctx => VStack(ctx.UseMemo(() => Border(TextBlock("anchor")).WithFlyout(ErrorBoundary(
+                    new ThrowingHostElement(Count(before), () =>
+                    {
+                        if (left == 0) return false;
+                        left--;
+                        return true;
+                    }).WithKey("tagged"),
+                    _ => { fallbacks++; return TextBlock("fallback"); })), Array.Empty<object>())));
+                await Harness.Render();
+                left = failures;
+                before.Set!(1);
+                await host.WaitForIdleAsync();
+                H.Check(name, left == 0 && H.FindText("anchor") is not null
+                    && (failures == 1 ? fallbacks == 0 && before.Text?.Text == "count 1" : fallbacks == 1),
+                    $"left={left} fallbacks={fallbacks} {before}");
 
-            host.Mount(ctx => VStack(ctx.UseMemo(() => Border(Count(after)), Array.Empty<object>())));
-            await host.WaitForIdleAsync();
-            after.Set!(1);
-            await host.WaitForIdleAsync();
-            H.Check("DetachedState_AfterSearchThrew", after is { Text.Text: "count 1", Renders: 2 }, after.ToString());
+                host.Mount(ctx => VStack(ctx.UseMemo(() => Border(Count(after)), Array.Empty<object>())));
+                await host.WaitForIdleAsync();
+                after.Set!(1);
+                await host.WaitForIdleAsync();
+                H.Check($"{name}_NextTree", after is { Text.Text: "count 1", Renders: 2 }, after.ToString());
+            }
         }
     }
 
