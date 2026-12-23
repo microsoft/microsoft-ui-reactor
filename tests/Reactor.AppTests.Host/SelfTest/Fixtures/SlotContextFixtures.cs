@@ -15,7 +15,7 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 /// Issue #1965: a control's own child slots (a NavigationView header, a tab's content, a list's items)
 /// hold context consumers too, and a provider change must reach them when everything above them skips.
 /// </summary>
-internal static class SlotContextFixtures
+internal static partial class SlotContextFixtures
 {
     private static readonly Context<int> Value = new(0);
 
