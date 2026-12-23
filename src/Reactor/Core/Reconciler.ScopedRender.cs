@@ -308,6 +308,7 @@ public sealed partial class Reconciler
         _dirtyAncestorPath?.Clear();
         _dirtyPathChildren?.Clear();
         _dirtyPathOffRoot?.Clear();
+        _outerAnchors?.Clear();
         _visitOutput = false;
     }
 
@@ -485,7 +486,6 @@ public sealed partial class Reconciler
     private void AddDetachedPaths(UIElement root)
     {
         var visited = new HashSet<UIElement>();
-        _outerAnchors?.Clear();
         // A page can have an overlay on every row, so look at all of them only for a component not
         // found in one before.
         bool scan = false;

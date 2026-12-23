@@ -509,6 +509,48 @@ internal static class DetachedStateFixtures
     }
 
     /// <summary>
+    /// The cached page's own guard refuses to come back while a component on it has new state. The
+    /// host tries again on every pass, so the pending component must not ask for another one.
+    /// </summary>
+    internal sealed class CachedPageThatStaysAway(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var probe = new Probe();
+            bool refuse = false;
+            NavigationHandle<string>? nav = null;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                nav = ctx.UseNavigation("a");
+                return NavigationHost(nav, route => route != "a" ? TextBlock("other") : Memo(page =>
+                {
+                    page.UseNavigationLifecycle(onNavigatingTo: to => { if (refuse) to.Cancel(); });
+                    return Border(Count(probe));
+                })) with
+                {
+                    CacheMode = NavigationCacheMode.Enabled,
+                    Transition = NavigationTransition.None,
+                };
+            });
+            await Harness.Render();
+            nav!.Navigate("b");
+            await host.WaitForIdleAsync();
+            await Harness.Render();
+            probe.Set!(1);
+            await host.WaitForIdleAsync();
+
+            refuse = true;
+            int passes = 0;
+            host.OnRenderComplete = (_, _, _) => passes++;
+            nav.GoBack();
+            await Harness.Render(300);
+            H.Check("DetachedState_CachedPageRefused_NoLoop", passes is > 0 and <= 3 && probe.Renders == 1, $"passes={passes} {probe}");
+            host.OnRenderComplete = null;
+        }
+    }
+
+    /// <summary>
     /// Looking at every overlay costs as much as the page has of them, so only a component's first
     /// update does it: a later one goes to the overlay that held it, or skips it when none did.
     /// </summary>

@@ -2297,6 +2297,7 @@ public sealed partial class Reconciler : IDisposable
             RenderErrorDispatch.RunCleanups(node.Context, cleanupHandler, name, isHostLevel: false, _logger, ref pendingPropagation);
             RenderErrorDispatch.RunCleanups(node.Component?.Context, cleanupHandler, name, isHostLevel: false, _logger, ref pendingPropagation);
             node.Wrapper = null;
+            node.OverlayAnchor = null;
         }
         _componentNodes.Clear();
         // After the cleanups, which can set state.

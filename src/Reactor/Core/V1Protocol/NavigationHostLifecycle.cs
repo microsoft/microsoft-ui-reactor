@@ -213,7 +213,6 @@ internal static class NavigationHostLifecycle
                 newChildElement = cached.LastElement;
                 node.Cache.Remove(currentRoute);
                 wasCacheHit = true;
-                reconciler.CachedPageRestored = true;
                 reconciler.ResumePendingRowRefreshes(cached.SuspendedRowRefreshes);
                 // Issue #1920: skip checks only look for stale consumers below a provider that
                 // changed in the current pass, and the cached page missed every pass since it
@@ -276,6 +275,9 @@ internal static class NavigationHostLifecycle
                 }
                 return null;
             }
+
+            // Only now: a cancelled restore is tried again on every pass, and this can ask for one.
+            if (wasCacheHit) reconciler.CachedPageRestored = true;
 
             // Update node state immediately
             node.CurrentChildElement = newChildElement;
