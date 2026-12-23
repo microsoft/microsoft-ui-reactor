@@ -477,8 +477,9 @@ instance the old one built.
 wrapper: a re-render with the same key is a no-op (the factory is not re-invoked
 and the subtree is not diffed), and a changed key replaces the inner (unmount +
 fresh mount of a new `factory()` result). The one exception is a component
-inside the subtree that updates its own state: the factory runs again so the
-reconciler can walk down to that component, which is why it has to stay pure.
+inside the subtree that updates its own state or reads a context that changed:
+the factory runs again so the reconciler can walk down to that component, which
+is why it has to stay pure.
 The cross-recycle cache only happens when a virtualized list's factory owns the
 cache; as a plain child (say, a `VStack` child) it is a safe, keyed no-op.
 

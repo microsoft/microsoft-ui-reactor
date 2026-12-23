@@ -27036,8 +27036,9 @@ instance the old one built.
 wrapper: a re-render with the same key is a no-op (the factory is not re-invoked
 and the subtree is not diffed), and a changed key replaces the inner (unmount +
 fresh mount of a new `factory()` result). The one exception is a component
-inside the subtree that updates its own state: the factory runs again so the
-reconciler can walk down to that component, which is why it has to stay pure.
+inside the subtree that updates its own state or reads a context that changed:
+the factory runs again so the reconciler can walk down to that component, which
+is why it has to stay pure.
 The cross-recycle cache only happens when a virtualized list's factory owns the
 cache; as a plain child (say, a `VStack` child) it is a safe, keyed no-op.
 
@@ -82146,7 +82147,7 @@ public ControlDescriptor<TElement, TControl> OneWay<TValue>(Func<TElement, Optio
 
 ### `OneWayBridged` [#onewaybridged]
 
-§14 Phase 3-final — engine-bridged one-way property. Same diff-and-write contract as [`ControlDescriptor.OneWayConditional`](#onewayconditional), but the set lambda receives the [`Reconciler`](/microsoft-ui-reactor/main/reference/extensibility/Reconciler) and the rerender callback so it can call engine-internal helpers like `Reconciler.CreateFlyoutForDescriptor`. Used by the button-family Flyout port.
+§14 Phase 3-final — engine-bridged one-way property. Same diff-and-write contract as [`ControlDescriptor.OneWayConditional`](#onewayconditional), but the set lambda receives the [`Reconciler`](/microsoft-ui-reactor/main/reference/extensibility/Reconciler) and the rerender callback so it can call engine-internal helpers. For a binding that must see the previous value too, use [`ControlDescriptor.ImperativeBridged`](#imperativebridgedactionmountcontext-tcontrol-telement-actionupdatecontext-tcontrol-telement-telement).
 
 ```csharp
 public ControlDescriptor<TElement, TControl> OneWayBridged<TValue>(Func<TElement, TValue> get, OneWayBridgedSetter<TControl, TValue> set, Func<TElement, bool> shouldWrite, IEqualityComparer<TValue>? comparer = null)
@@ -102824,7 +102825,7 @@ hatches a hand-coded handler would otherwise need:
 | `.CollectionDiffControlled<…>` | Two-way prop whose value is an `IReadOnlyList<TItem>` round-tripped against a control-side `IList<TItem>` (`CalendarView.SelectedDates`). |
 | `.Reference<TTarget>(get, set)` | One-way reference prop whose value comes from an `ElementRef<TTarget>` cell; rewrites on target mount/unmount and clears when unresolved. |
 | `.ReferenceList<TTarget>(get, apply)` | One-way list of reference props; resolves currently-mounted cells in declaration order and rebuilds the control list. |
-| `.OneWayBridged(get, set, shouldWrite)` | One-way prop whose `set` lambda needs access to the reconciler (used by the button-family flyout port). |
+| `.OneWayBridged(get, set, shouldWrite)` | One-way prop whose `set` lambda needs access to the reconciler. |
 | `.Imperative(mount, update)` | Property-level escape hatch — the lambdas receive `(control, element)` and `(control, oldEl, newEl)` so an entry can express a diff the standard builders cannot. |
 | `.ImperativeBridged(mount, update)` | Same shape with `MountContext` / `UpdateContext` available, for bindings without owned child lifetime. |
 | `.ImperativeBridged(mount, update, unmount)` | Adds property-owned teardown with an `UnmountContext`; unmount a secondary Element slot while parented, then detach it. Runs before descriptor `OnUnmount` and roots per-control ReactorState. The two-callback overload remains available for bindings without owned child lifetime. |
