@@ -60,6 +60,43 @@ public class RenderEffectPhaseTests
         Assert.Equal("early 1 | early cleanup 1", Take());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_Second_Render_Before_The_Flush_Keeps_The_Staged_Cleanup(bool unmount)
+    {
+        Render(1);
+        _ctx.FlushEffects();
+        Take();
+
+        Render(2);
+        Render(3);
+        if (unmount) _ctx.RunCleanups();
+        else _ctx.FlushEffects();
+        Assert.Equal(
+            unmount
+                ? "effect cleanup 1 | early cleanup 1"
+                : "effect cleanup 1 | early cleanup 1 | effect 3 | early 3",
+            Take());
+    }
+
+    [Fact]
+    public void A_Throwing_Cleanup_Runs_Once()
+    {
+        int runs = 0;
+        void RenderThrowing(int dep)
+        {
+            _ctx.BeginRender(static () => { });
+            _ctx.UseEffect(() => () => { runs++; throw new InvalidOperationException("boom"); }, dep);
+        }
+        RenderThrowing(1);
+        _ctx.FlushEffects();
+        RenderThrowing(2);
+        Assert.Throws<InvalidOperationException>(_ctx.FlushEffects);
+        _ctx.FlushEffects();
+        Assert.Equal(1, runs);
+    }
+
     [Fact]
     public void Effects_After_A_Throwing_One_Stay_Pending()
     {

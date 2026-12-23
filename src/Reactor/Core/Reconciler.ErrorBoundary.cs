@@ -236,7 +236,8 @@ public sealed partial class Reconciler
 
     private void RunUnmountCleanups(ComponentNode node)
     {
-        node.Detach();
+        // A state setter the app holds on to reaches this node, so it must not keep the control.
+        node.Wrapper = null;
         if (_unmountCleanupErrorSink is { } sink)
         {
             node.Component?.Context.RunCleanupsIsolated(sink);

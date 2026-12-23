@@ -994,6 +994,7 @@ internal static class SelfTestFixtureRegistry
         ("SelfTrigReuse_KeyedMemoChild", static harness => new SelfTriggeredReusedChildFixtures.KeyedMemoChild(harness)),
         ("SelfTrigReuse_DockManagerReusedPanelChild", static harness => new SelfTriggeredReusedChildFixtures.DockManagerReusedPanelChild(harness)),
         ("EffectTiming_SeesCommittedOutput", static harness => new EffectTimingFixtures.SeesCommittedOutput(harness)),
+        ("EffectTiming_ReleasesContextValues", static harness => new EffectTimingFixtures.ReleasesContextValues(harness)),
         ("EffectTiming_SubscriptionsHearTheirOwnCommit", static harness => new EffectTimingFixtures.SubscriptionsHearTheirOwnCommit(harness)),
         ("EffectTiming_DiscardedRenderRunsNoEffect", static harness => new EffectTimingFixtures.DiscardedRenderRunsNoEffect(harness)),
         ("EffectTiming_FailureShowsBeforeTheDispatcherTurns", static harness => new EffectTimingFixtures.FailureShowsBeforeTheDispatcherTurns(harness)),

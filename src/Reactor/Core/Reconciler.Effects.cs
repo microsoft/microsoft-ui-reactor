@@ -15,8 +15,16 @@ namespace Microsoft.UI.Reactor.Core;
 // is queued.
 public sealed partial class Reconciler
 {
-    private readonly List<ComponentNode> _queuedEffects = new();
-    private readonly List<(ComponentNode Node, ExceptionDispatchInfo Failure)> _failedEffects = new();
+    /// <summary>A component whose effects wait for the commit, and what surrounded it when it rendered.</summary>
+    private readonly record struct QueuedEffect(
+        ComponentNode Node, ErrorBoundaryNode? Boundary, ElementTheme Theme,
+        int ContextStart, int ContextCount, long ContextGeneration);
+
+    private readonly List<QueuedEffect> _queuedEffects = new();
+    // The context values of the queued effects, one run per provider stack.
+    private readonly List<(ContextBase Context, object? Value)> _queuedContexts = new();
+    private long _queuedContextVersion;
+    private readonly List<(QueuedEffect Effect, ExceptionDispatchInfo Failure)> _failedEffects = new();
     // Above zero while something further up the stack will run the queue.
     private int _effectHold;
     private bool _hostHoldsEffects;
@@ -29,13 +37,26 @@ public sealed partial class Reconciler
     {
         if (node.RenderContext is not { HasPendingEffects: true }) return;
         global::System.Diagnostics.Debug.Assert(_entryDepth > 0 || _effectHold > 0, "Nothing will run these effects.");
-        node.EffectBoundary = _currentBoundary;
-        node.EffectTheme = _ambientRequestedTheme;
-        if (_contextScope.HasEntries)
-            (node.EffectContext ??= new ContextCapture()).Refresh(_contextScope);
-        else
-            node.EffectContext = null;
-        _queuedEffects.Add(node);
+        int count = _contextScope.Count;
+        int start = _queuedContexts.Count - count;
+        // A component inside the last queued one, with no provider between them, shares its values.
+        if (count > 0 && (start < 0 || _queuedContextVersion != _contextScope.Version))
+        {
+            start = _queuedContexts.Count;
+            _contextScope.CopyTo(_queuedContexts);
+            _queuedContextVersion = _contextScope.Version;
+        }
+        _queuedEffects.Add(new(node, _currentBoundary, _ambientRequestedTheme, start, count, _contextScope.SnapshotGeneration));
+    }
+
+    // Also releases the values and boundaries it recorded.
+    private void ClearQueuedEffects()
+    {
+        const int KeptCapacity = 1024;
+        _queuedEffects.Clear();
+        _queuedContexts.Clear();
+        if (_queuedEffects.Capacity > KeptCapacity) _queuedEffects.Capacity = 0;
+        if (_queuedContexts.Capacity > KeptCapacity) _queuedContexts.Capacity = 0;
     }
 
     /// <summary>
@@ -47,7 +68,7 @@ public sealed partial class Reconciler
         if (_hostHoldsEffects) return;
         _hostHoldsEffects = true;
         _effectHold++;
-        _queuedEffects.Clear();
+        ClearQueuedEffects();
     }
 
     /// <summary>Called by a host once the new content is attached: runs the held effects.</summary>
@@ -68,7 +89,7 @@ public sealed partial class Reconciler
         if (!_hostHoldsEffects) return;
         _hostHoldsEffects = false;
         _effectHold--;
-        _queuedEffects.Clear();
+        ClearQueuedEffects();
     }
 
     private void RunQueuedEffects()
@@ -91,7 +112,7 @@ public sealed partial class Reconciler
                 {
                     try
                     {
-                        DeliverEffectFailure(_failedEffects[i].Node, _failedEffects[i].Failure);
+                        DeliverEffectFailure(_failedEffects[i].Effect, _failedEffects[i].Failure);
                     }
                     // The first exception the app declined is the one that leaves.
                     catch (Exception ex) when (propagated is not null || RenderErrorDispatch.IsPropagating(ex))
@@ -107,15 +128,16 @@ public sealed partial class Reconciler
         }
         finally
         {
-            _queuedEffects.Clear();
+            ClearQueuedEffects();
             _failedEffects.Clear();
             _effectHold--;
         }
         propagated?.Throw();
     }
 
-    private void RunEffects(ComponentNode node, ref ExceptionDispatchInfo? propagated)
+    private void RunEffects(in QueuedEffect queued, ref ExceptionDispatchInfo? propagated)
     {
+        var node = queued.Node;
         // Unmounted since it rendered: its cleanups already dropped the pending effects.
         if (node.RenderContext is not { HasPendingEffects: true } context) return;
         try
@@ -136,7 +158,7 @@ public sealed partial class Reconciler
             var name = Diagnostics.ComponentNames.For(node.Component, node.Element);
             _logger?.LogError(ex, "Component effect threw: {ComponentName}", name);
             EmitRenderError(name, ex);
-            _failedEffects.Add((node, ExceptionDispatchInfo.Capture(ex)));
+            _failedEffects.Add((queued, ExceptionDispatchInfo.Capture(ex)));
         }
     }
 
@@ -146,23 +168,26 @@ public sealed partial class Reconciler
     /// replaced with the error fallback. A boundary whose fallback fails to mount passes that
     /// failure outward, and past the outermost one it goes to the host.
     /// </summary>
-    private void DeliverEffectFailure(ComponentNode node, ExceptionDispatchInfo failure)
+    private void DeliverEffectFailure(in QueuedEffect queued, ExceptionDispatchInfo failure)
     {
+        var node = queued.Node;
         // An earlier failure of the batch can have replaced this component.
         if (node.Wrapper is not { } wrapper || !_componentNodes.TryGetValue(wrapper, out var live) || !ReferenceEquals(live, node))
             return;
-        var context = node.EffectContext ?? new ContextCapture();
+        var context = ContextCapture.Of(
+            queued.ContextCount == 0 ? [] : [.. _queuedContexts.GetRange(queued.ContextStart, queued.ContextCount)],
+            queued.ContextGeneration);
         // The teardown of what is replaced must finish, whatever its cleanups do.
         var teardown = new RenderErrorDispatch.TeardownErrors(_logger);
         using (IsolateUnmountCleanupFailures(teardown.Add))
         {
-            if (node.EffectBoundary is { } boundary)
+            if (queued.Boundary is { } boundary)
                 ShowBoundaryFallback(boundary, context, failure);
             // Out of memory skips the fallback and goes to the host, as for a failing Render().
             else if (failure.SourceException is OutOfMemoryException)
                 failure.Throw();
             else
-                using (new RealizationFrame(this, context, node.EffectTheme))
+                using (new RealizationFrame(this, context, queued.Theme))
                     ReplaceWithEffectFallback(node, wrapper, failure.SourceException);
         }
         teardown.RethrowPropagated();

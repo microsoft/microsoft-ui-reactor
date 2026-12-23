@@ -781,8 +781,12 @@ public sealed partial class RenderContext
     private void ScheduleEffect(EffectHookState hook, Action? effect, Func<Action>? withCleanup, object[] dependencies)
     {
         _effectsPending = true;
-        hook.PendingCleanup = hook.Cleanup;
-        hook.Cleanup = null;
+        // Rendered again before the flush: the cleanup the earlier render staged is still due.
+        if (hook.Cleanup is not null)
+        {
+            hook.PendingCleanup = hook.Cleanup;
+            hook.Cleanup = null;
+        }
         hook.Dependencies = dependencies;
         hook.Effect = effect;
         hook.EffectWithCleanup = withCleanup;
@@ -2640,11 +2644,12 @@ public sealed partial class RenderContext
         // Phase 1: Run all pending cleanups from previous effects
         for (int i = 0; i < _hooks.Count; i++)
         {
-            if (_hooks[i] is EffectHookState hook && hook.PendingCleanup is not null
+            if (_hooks[i] is EffectHookState { PendingCleanup: { } cleanup } hook
                 && (!renderEffectsOnly || hook.IsRenderEffect))
             {
-                hook.PendingCleanup();
+                // Cleared first: one that throws must not run again on the next flush.
                 hook.PendingCleanup = null;
+                cleanup();
             }
         }
 

@@ -216,7 +216,7 @@ public sealed partial class Reconciler : IDisposable
         {
             _passId++;
             // Left by an entry that threw before it could run them.
-            if (_effectHold == 0) _queuedEffects.Clear();
+            if (_effectHold == 0) ClearQueuedEffects();
             // The perf Reconcile span covers each outermost entry: a host pass's reconcile, and
             // a row an ItemsRepeater / ListView realizes or updates during layout, which runs
             // outside any host pass. Stopped in EntryFrame.Dispose, after the whole entry.
@@ -1750,7 +1750,7 @@ public sealed partial class Reconciler : IDisposable
             return Update(oldEl, newEl, control, requestRerender);
         // Called outside any pass: this is the outermost entry, as in Reconcile.
         UIElement? replacement;
-        _queuedEffects.Clear();
+        ClearQueuedEffects();
         _effectHold++;
         try { replacement = Update(oldEl, newEl, control, requestRerender); }
         finally { _effectHold--; }
@@ -2109,23 +2109,6 @@ public sealed partial class Reconciler : IDisposable
         public bool SelfTriggered { get => _selfTriggered; set => _selfTriggered = value; }
         /// <summary>The control this node is registered under in <c>_componentNodes</c>.</summary>
         public WinUI.Border? Wrapper { get; set; }
-        /// <summary>The <c>ErrorBoundary</c> around this component when its effects were last queued.</summary>
-        public ErrorBoundaryNode? EffectBoundary { get; set; }
-        /// <summary>The context values around this component at that point; null for none.</summary>
-        public ContextCapture? EffectContext { get; set; }
-        /// <summary>The requested theme around this component at that point.</summary>
-        public ElementTheme EffectTheme { get; set; }
-
-        /// <summary>
-        /// Drops the references a component that left the tree must not keep: a state setter the app
-        /// holds on to reaches this node.
-        /// </summary>
-        public void Detach()
-        {
-            Wrapper = null;
-            EffectBoundary = null;
-            EffectContext = null;
-        }
         /// <summary>The node's own rerender callback, cached while its parent's callback is unchanged.</summary>
         public ComponentRerender? Rerender { get; set; }
         /// <summary>The root pass that last reconciled this node (see <c>BeginRootPassRequests</c>).</summary>
@@ -2262,7 +2245,7 @@ public sealed partial class Reconciler : IDisposable
         _pendingRender = null;
         ReleasePendingRowRefreshes();
         _passTargets?.Clear();
-        _queuedEffects.Clear();
+        ClearQueuedEffects();
         _failedEffects.Clear();
         RetireContentDialogs();
         // Hosts dispose through here rather than Dispose(); a disposed reconciler's nodes are dead.
@@ -2280,7 +2263,7 @@ public sealed partial class Reconciler : IDisposable
             var name = node.Component?.GetType().Name;
             RenderErrorDispatch.RunCleanups(node.Context, cleanupHandler, name, isHostLevel: false, _logger, ref pendingPropagation);
             RenderErrorDispatch.RunCleanups(node.Component?.Context, cleanupHandler, name, isHostLevel: false, _logger, ref pendingPropagation);
-            node.Detach();
+            node.Wrapper = null;
         }
         _componentNodes.Clear();
         _errorBoundaryNodes.Clear();

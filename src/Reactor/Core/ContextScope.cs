@@ -115,6 +115,9 @@ internal sealed class ContextScope
     internal long SnapshotGeneration
         => _replayGenerations.Count > 0 ? _replayGenerations[^1] : ProviderGeneration;
 
+    /// <summary>Appends the live stack to <paramref name="target"/>.</summary>
+    internal void CopyTo(List<(ContextBase Context, object? Value)> target) => target.AddRange(_stack);
+
     internal (ContextBase Context, object? Value)[] Snapshot()
         => _stack.Count == 0 ? [] : _stack.ToArray();
 
@@ -226,12 +229,15 @@ internal sealed class ContextCapture
         Generation = scope.SnapshotGeneration;
     }
 
+    internal static ContextCapture Of((ContextBase Context, object? Value)[] entries, long generation)
+        => new() { Entries = entries, Generation = generation };
+
     /// <summary>
     /// This capture cut back to its outermost <paramref name="count"/> entries: the stack as it
     /// stood at an ancestor, since the traversal pushes providers along the path.
     /// </summary>
     internal ContextCapture Prefix(int count)
-        => count >= Entries.Length ? this : new ContextCapture { Entries = Entries[..count], Generation = Generation };
+        => count >= Entries.Length ? this : Of(Entries[..count], Generation);
 
     /// <summary>Reconcile pass in which the host was last reached (see <see cref="PassTheme"/>).</summary>
     internal long PassId { get; private set; } = -1;

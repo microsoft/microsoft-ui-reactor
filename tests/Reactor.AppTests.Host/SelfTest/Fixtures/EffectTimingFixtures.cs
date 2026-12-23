@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
@@ -156,6 +157,66 @@ internal static class EffectTimingFixtures
         {
             var actual = log.Take();
             H.Check(name, actual == expected, actual);
+        }
+    }
+
+    /// <summary>
+    /// What a failing effect would need is recorded only until the effects have run: a component
+    /// with a mount-only effect doesn't keep a context value its provider has since replaced.
+    /// </summary>
+    internal sealed class ReleasesContextValues(Harness h) : SelfTestFixtureBase(h)
+    {
+        private static readonly Context<object?> Ambient = new(null);
+
+        private sealed class Payload
+        {
+            public readonly byte[] Bytes = new byte[64];
+        }
+
+        private sealed class MountOnly : Component
+        {
+            public override Element Render()
+            {
+                UseEffect(() => { }, Array.Empty<object>());
+                return TextBlock("mount only");
+            }
+        }
+
+        public override async Task RunAsync()
+        {
+            var values = new List<WeakReference>();
+            Action<int>? set = null;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(0);
+                set = setN;
+                return Border(Component<MountOnly>()).Provide(Ambient, NewValue(values));
+            });
+            await host.WaitForIdleAsync();
+            for (int n = 1; n <= 2; n++)
+            {
+                set!(n);
+                await host.WaitForIdleAsync();
+            }
+
+            for (int attempt = 0; attempt < 20 && values[0].IsAlive; attempt++)
+            {
+                await Harness.Render();
+                GC.Collect(); // CodeQL[cs/call-to-gc]: the fixture asserts collectibility.
+                GC.WaitForPendingFinalizers();
+                GC.Collect(); // CodeQL[cs/call-to-gc]: the fixture asserts collectibility.
+            }
+            H.Check("EffectTiming_ContextValueReleased", values.Count >= 3 && !values[0].IsAlive && values[^1].IsAlive,
+                string.Join(",", values.Select(v => v.IsAlive)));
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static object NewValue(List<WeakReference> values)
+        {
+            var value = new Payload();
+            values.Add(new WeakReference(value));
+            return value;
         }
     }
 
