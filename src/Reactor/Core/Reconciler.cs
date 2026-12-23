@@ -1630,23 +1630,20 @@ public sealed partial class Reconciler : IDisposable
         _slotHostTypes.Add(control.GetType());
     }
 
-    // Slot children the current context walk has visited and the child walk may reach again, further
-    // down the same control. Without it, nested controls would double the work at every level.
+    // Slot children the current context walk has visited and the child walk may reach again, as the
+    // same control's content or further down it. Without it, nested controls would double the work
+    // at every level.
     private readonly HashSet<UIElement> _slotChildrenWalked = new();
 
     private bool HasConsumedContextChangedInSlots(FrameworkElement control)
     {
         if (!TryGetReactorState(control, out var state) || state.VisitSlots is not { } visitSlots) return false;
-        // The child walk that follows visits this one.
-        var walked = (control as WinUI.ContentControl)?.Content;
-        // In a WinUI control it reaches nothing else a slot holds. In another library's, a slot can
-        // be an inner panel that is also part of the content.
-        bool mayOverlap = control is WinUI.Panel or WinUI.ContentControl or WinUI.UserControl
-            && control.GetType().Assembly != typeof(WinUI.Control).Assembly;
+        // The child walk that follows enters these.
+        bool mayOverlap = control is WinUI.Panel or WinUI.ContentControl or WinUI.UserControl;
         bool found = false;
         visitSlots(control, child =>
         {
-            if (found || ReferenceEquals(child, walked) || mayOverlap && !_slotChildrenWalked.Add(child)) return;
+            if (found || mayOverlap && !_slotChildrenWalked.Add(child)) return;
             found = HasConsumedContextChangedInSubtree(child);
         });
         return found;

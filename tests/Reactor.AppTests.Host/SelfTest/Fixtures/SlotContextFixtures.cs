@@ -458,7 +458,15 @@ internal static partial class SlotContextFixtures
         private const int Depth = 10;
         private static readonly Context<int> Unrelated = new(0);
 
+        private sealed record UserControlCardElement(Element Body) : Element;
+
         public override async Task RunAsync()
+        {
+            await Check("InnerPanel", static inner => new ShownInnerPanelCardElement([inner]));
+            await Check("UserControl", static inner => new UserControlCardElement(inner));
+        }
+
+        private async Task Check(string kind, Func<Element, Element> card)
         {
             int reads = 0;
             Probe probe = new();
@@ -472,6 +480,18 @@ internal static partial class SlotContextFixtures
                     return c.Inner.Children;
                 }),
             }));
+            // A control type that is WinUI's own, with a slot that is its content.
+            host.Reconciler.RegisterHandler(new DescriptorHandler<UserControlCardElement, WinUI.UserControl>(new()
+            {
+                Children = new SingleContent<UserControlCardElement, WinUI.UserControl>(static e => e.Body, static (c, ui) => c.Content = ui)
+                {
+                    GetCurrentChild = c =>
+                    {
+                        reads++;
+                        return c.Content;
+                    },
+                },
+            }));
             host.Mount(ctx =>
             {
                 var (unrelated, setU) = ctx.UseState(0);
@@ -479,17 +499,17 @@ internal static partial class SlotContextFixtures
                 setUnrelated = setU;
                 setValue = setV;
                 var tree = ctx.UseMemo(() => Enumerable.Range(0, Depth).Aggregate(Consume(probe),
-                    static (inner, _) => new ShownInnerPanelCardElement([inner])), Array.Empty<object>());
+                    (inner, _) => card(inner)), Array.Empty<object>());
                 return Border(tree).Provide(Unrelated, unrelated).Provide(Value, value);
             });
             await Harness.Render();
             reads = 0;
             setUnrelated!(1);
             await host.WaitForIdleAsync();
-            H.Check("SlotCtx_NestedOverlap_VisitedOnce", reads is >= Depth and <= 4 * Depth && probe.Renders == 1, $"reads={reads} {probe}");
+            H.Check($"SlotCtx_NestedOverlap_{kind}_VisitedOnce", reads is >= Depth and <= 4 * Depth && probe.Renders == 1, $"reads={reads} {probe}");
             setValue!(1);
             await host.WaitForIdleAsync();
-            H.Check("SlotCtx_NestedOverlap_StillFound", probe is { Value: 1, Renders: 2 }, probe.ToString());
+            H.Check($"SlotCtx_NestedOverlap_{kind}_StillFound", probe is { Value: 1, Renders: 2 }, probe.ToString());
         }
     }
 
