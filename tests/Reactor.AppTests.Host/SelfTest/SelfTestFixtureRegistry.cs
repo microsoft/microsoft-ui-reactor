@@ -1056,6 +1056,7 @@ internal static class SelfTestFixtureRegistry
         ("SlotContext_RemovedFromPanel", static harness => new SlotContextFixtures.RemovedFromPanel(harness)),
         ("SlotContext_SlotFilledLater", static harness => new SlotContextFixtures.SlotFilledLater(harness)),
         ("SlotContext_UnrelatedProviderKeepsSkip", static harness => new SlotContextFixtures.UnrelatedProviderKeepsSkip(harness)),
+        ("SlotContext_NestedOverlapVisitedOnce", static harness => new SlotContextFixtures.NestedOverlapVisitedOnce(harness)),
         ("SlotContext_AppOwnedRichTextKeepsInlineUI", static harness => new SlotContextFixtures.AppOwnedRichTextKeepsInlineUI(harness)),
         ("SlotContext_ListItemsFollowTheme", static harness => new SlotContextFixtures.ListItemsFollowTheme(harness)),
         ("PanelPostPass_ReadsAttachedOnlyRevisitsChangedHints", static harness => new PanelAttachedPostPassFixtures.ReadsAttachedOnlyRevisitsChangedHints(harness)),

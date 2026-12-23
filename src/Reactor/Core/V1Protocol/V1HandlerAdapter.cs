@@ -351,10 +351,11 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
                 collection.Clear();
                 return;
             case NamedSlots<TElement, TControl> ns:
-                foreach (var slot in ns.Slots)
+                foreach (var (slot, child) in ns.Slots
+                    .Select(slot => (slot, child: slot.GetCurrentChild?.Invoke(control)))
+                    .Where(static s => s.child is not null))
                 {
-                    if (slot.GetCurrentChild?.Invoke(control) is not { } child) continue;
-                    reconciler.UnmountChild(child);
+                    reconciler.UnmountChild(child!);
                     slot.SetChild(control, null);
                 }
                 return;

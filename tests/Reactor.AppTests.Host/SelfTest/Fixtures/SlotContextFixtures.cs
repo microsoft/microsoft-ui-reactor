@@ -199,6 +199,7 @@ internal static partial class SlotContextFixtures
         ("ThirdPartySlotBesideWriteOnly", static c => new MixedCardElement(c, TextBlock("body"))),
         // The setter wins the property, but the slot keeps its child mounted and updated.
         ("Button_ContentBehindSetter", static c => Button(c).Set(static b => b.Content = "override")),
+        ("Button_ContentBehindOnMount", static c => Button(c).OnMount(static b => ((WinUI.Button)b).Content = "override")),
         ("ThirdPartySlot", static c => new BridgedCardElement(c, TextBlock("body"))),
         ("ThirdPartyImperativeContent", static c => new BridgedCardElement(TextBlock("side"), c)),
         ("SlotInSlot", static c => Nav() with { Header = InfoBar("title", "message") with { Content = ScrollView(c) } }),
@@ -448,6 +449,47 @@ internal static partial class SlotContextFixtures
             await host.WaitForIdleAsync();
             H.Check("SlotCtx_UnrelatedProviderSkips", atMount == 3 && updates == atMount && probe.Renders == 3,
                 $"updates={updates - atMount} {probe}");
+        }
+    }
+
+    /// <summary>Nested controls whose slot the child walk also reaches are each visited once, not twice per level.</summary>
+    internal sealed class NestedOverlapVisitedOnce(Harness h) : SelfTestFixtureBase(h)
+    {
+        private const int Depth = 10;
+        private static readonly Context<int> Unrelated = new(0);
+
+        public override async Task RunAsync()
+        {
+            int reads = 0;
+            Probe probe = new();
+            Action<int>? setUnrelated = null, setValue = null;
+            var host = H.CreateHost();
+            host.Reconciler.RegisterHandler(new DescriptorHandler<ShownInnerPanelCardElement, ShownInnerPanelCard>(new()
+            {
+                Children = new Panel<ShownInnerPanelCardElement, ShownInnerPanelCard>(static e => e.Items, c =>
+                {
+                    reads++;
+                    return c.Inner.Children;
+                }),
+            }));
+            host.Mount(ctx =>
+            {
+                var (unrelated, setU) = ctx.UseState(0);
+                var (value, setV) = ctx.UseState(0);
+                setUnrelated = setU;
+                setValue = setV;
+                var tree = ctx.UseMemo(() => Enumerable.Range(0, Depth).Aggregate(Consume(probe),
+                    static (inner, _) => new ShownInnerPanelCardElement([inner])), Array.Empty<object>());
+                return Border(tree).Provide(Unrelated, unrelated).Provide(Value, value);
+            });
+            await Harness.Render();
+            reads = 0;
+            setUnrelated!(1);
+            await host.WaitForIdleAsync();
+            H.Check("SlotCtx_NestedOverlap_VisitedOnce", reads is >= Depth and <= 4 * Depth && probe.Renders == 1, $"reads={reads} {probe}");
+            setValue!(1);
+            await host.WaitForIdleAsync();
+            H.Check("SlotCtx_NestedOverlap_StillFound", probe is { Value: 1, Renders: 2 }, probe.ToString());
         }
     }
 

@@ -1599,6 +1599,7 @@ public sealed partial class Reconciler : IDisposable
         bool found = false;
         ForEachReactorChildControl(control, child =>
         {
+            if (_slotChildrenWalked.Count > 0 && _slotChildrenWalked.Contains(child)) return true;
             if (HasConsumedContextChangedInSubtree(child))
             {
                 found = true;
@@ -1629,15 +1630,24 @@ public sealed partial class Reconciler : IDisposable
         _slotHostTypes.Add(control.GetType());
     }
 
+    // Slot children the current context walk has visited and the child walk may reach again, further
+    // down the same control. Without it, nested controls would double the work at every level.
+    private readonly HashSet<UIElement> _slotChildrenWalked = new();
+
     private bool HasConsumedContextChangedInSlots(FrameworkElement control)
     {
         if (!TryGetReactorState(control, out var state) || state.VisitSlots is not { } visitSlots) return false;
         // The child walk that follows visits this one.
         var walked = (control as WinUI.ContentControl)?.Content;
+        // In a WinUI control it reaches nothing else a slot holds. In another library's, a slot can
+        // be an inner panel that is also part of the content.
+        bool mayOverlap = control is WinUI.Panel or WinUI.ContentControl or WinUI.UserControl
+            && control.GetType().Assembly != typeof(WinUI.Control).Assembly;
         bool found = false;
         visitSlots(control, child =>
         {
-            if (!found && !ReferenceEquals(child, walked)) found = HasConsumedContextChangedInSubtree(child);
+            if (found || ReferenceEquals(child, walked) || mayOverlap && !_slotChildrenWalked.Add(child)) return;
+            found = HasConsumedContextChangedInSubtree(child);
         });
         return found;
     }
@@ -1663,11 +1673,14 @@ public sealed partial class Reconciler : IDisposable
     internal bool ShouldDeclineSkip(UIElement control, Element? skipped = null)
     {
         if (!MayHaveChangedContext) return false;
-        if (skipped?.ContextValues is not { Count: > 0 } own)
-            return HasConsumedContextChangedInSubtree(control);
-        _contextScope.Push(own);
+        var own = skipped?.ContextValues;
+        if (own is { Count: > 0 }) _contextScope.Push(own);
         try { return HasConsumedContextChangedInSubtree(control); }
-        finally { _contextScope.Pop(own.Count); }
+        finally
+        {
+            if (own is { Count: > 0 }) _contextScope.Pop(own.Count);
+            if (_slotChildrenWalked.Count > 0) _slotChildrenWalked.Clear();
+        }
     }
 
     /// <summary>

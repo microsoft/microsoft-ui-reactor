@@ -138,10 +138,11 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
 
     // Asked after Mount or Update. An update that wrote nothing may not have resolved the slot yet,
     // and then it shows no child either.
-    // A setter can put something else in Content while the slot still owns and updates its child.
+    // A setter can put something else in Content while the slot still owns and updates its child. So
+    // can a lifecycle action, which hasn't run yet when this is asked.
     internal override bool HidesChild(TControl ctrl, TElement el)
         => _getChild(el) is not null
-            && (!_walkReachesContent
+            && (!_walkReachesContent || HasLifecycle(el)
                 || Reconciler.HasSetters(el) && _ownedProperty is { } p && ctrl.GetValue(p) is UIElement owned && !ReferenceEquals(Value(ctrl), owned));
 
     internal override void VisitChild(TControl ctrl, Action<UIElement> visit)
