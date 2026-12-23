@@ -143,6 +143,11 @@ internal static partial class SlotContextFixtures
 
     private sealed record WriteOnlyCardElement(Element Body) : Element;
 
+    /// <summary>A third-party SplitView: the child walk enters it, but only WinUI's own type is known to be covered.</summary>
+    internal sealed partial class SplitCard : WinUI.SplitView;
+
+    private sealed record SplitCardElement(Element Body) : Element;
+
     private static readonly ControlDescriptor<WriteOnlyCardElement, WriteOnlyCard> s_writeOnlyCard = new()
     {
         Children = new SingleContent<WriteOnlyCardElement, WriteOnlyCard>(static e => e.Body, static (c, ui) => c.Content = ui),
@@ -464,6 +469,7 @@ internal static partial class SlotContextFixtures
         {
             await Check("InnerPanel", static inner => new ShownInnerPanelCardElement([inner]));
             await Check("UserControl", static inner => new UserControlCardElement(inner));
+            await Check("SplitView", static inner => new SplitCardElement(inner));
         }
 
         private async Task Check(string kind, Func<Element, Element> card)
@@ -484,6 +490,17 @@ internal static partial class SlotContextFixtures
             host.Reconciler.RegisterHandler(new DescriptorHandler<UserControlCardElement, WinUI.UserControl>(new()
             {
                 Children = new SingleContent<UserControlCardElement, WinUI.UserControl>(static e => e.Body, static (c, ui) => c.Content = ui)
+                {
+                    GetCurrentChild = c =>
+                    {
+                        reads++;
+                        return c.Content;
+                    },
+                },
+            }));
+            host.Reconciler.RegisterHandler(new DescriptorHandler<SplitCardElement, SplitCard>(new()
+            {
+                Children = new SingleContent<SplitCardElement, SplitCard>(static e => e.Body, static (c, ui) => c.Content = ui)
                 {
                     GetCurrentChild = c =>
                     {

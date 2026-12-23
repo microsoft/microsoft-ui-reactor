@@ -1638,12 +1638,10 @@ public sealed partial class Reconciler : IDisposable
     private bool HasConsumedContextChangedInSlots(FrameworkElement control)
     {
         if (!TryGetReactorState(control, out var state) || state.VisitSlots is not { } visitSlots) return false;
-        // The child walk that follows enters these.
-        bool mayOverlap = control is WinUI.Panel or WinUI.ContentControl or WinUI.UserControl;
         bool found = false;
         visitSlots(control, child =>
         {
-            if (found || mayOverlap && !_slotChildrenWalked.Add(child)) return;
+            if (found || !_slotChildrenWalked.Add(child)) return;
             found = HasConsumedContextChangedInSubtree(child);
         });
         return found;
