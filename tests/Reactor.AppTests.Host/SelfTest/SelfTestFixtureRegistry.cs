@@ -1009,6 +1009,7 @@ internal static class SelfTestFixtureRegistry
         ("OverlayContext_BelowKeyedMemo", static harness => new OverlayContextFixtures.BelowKeyedMemo(harness)),
         ("OverlayContext_RemovedFromPanel", static harness => new OverlayContextFixtures.RemovedFromPanel(harness)),
         ("OverlayContext_OpenButtonFlyoutSurvivesRerender", static harness => new OverlayContextFixtures.OpenButtonFlyoutSurvivesRerender(harness)),
+        ("OverlayContext_FlyoutComesBack", static harness => new OverlayContextFixtures.FlyoutComesBack(harness)),
         ("OverlayContext_FlyoutKindChange", static harness => new OverlayContextFixtures.FlyoutKindChange(harness)),
         ("OverlayContext_ToolTipSharesSlotWithText", static harness => new OverlayContextFixtures.ToolTipSharesSlotWithText(harness)),
         ("OverlayContext_DecoratorDropsButtonFlyout", static harness => new OverlayContextFixtures.DecoratorDropsButtonFlyout(harness)),

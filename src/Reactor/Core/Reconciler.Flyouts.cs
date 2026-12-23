@@ -48,23 +48,22 @@ public sealed partial class Reconciler
             }
             // A change between content and menu items needs another flyout, which inherits this
             // one's place: the slot if it held it, or behind the writer that took it.
-            if (installed.IsOpen) installed.Hide();
             replaces = true;
             takesSlot = UnmountFlyoutAttachmentContent(fe, oldFlyoutEl, ownsControl, out displaced);
+            if (takesSlot) SeatFlyout(fe, displaced);
+            if (installed.IsOpen) installed.Hide();
         }
 
         var flyout = CreateFlyoutFromElement(newFlyoutEl, requestRerender);
-        if (flyout is null)
-        {
-            if (replaces && takesSlot) RestoreFlyoutSlot(fe, displaced);
-            return;
-        }
+        if (flyout is null) return;
 
         // What this replaces is the slot's fallback once the modifier is dropped. Only a local
         // value is kept: a Style-supplied flyout comes back by itself when the slot is cleared,
         // and restoring it locally would pin it.
-        if (!replaces) displaced = fe.ReadLocalValue(FlyoutSlotProperty(fe)) as WinPrim.FlyoutBase;
-        if (takesSlot) SetFlyoutOnControl(fe, flyout);
+        if (!replaces)
+            displaced = _overlayAnchors.TryGetValue(fe, out var overlays) && overlays.Seat is { } pending
+                ? pending.Next : fe.ReadLocalValue(FlyoutSlotProperty(fe)) as WinPrim.FlyoutBase;
+        if (takesSlot) SeatFlyout(fe, flyout);
         var installedState = GetOrCreateReactorState(fe);
         installedState.ModifierFlyout = flyout;
         installedState.ModifierDisplacedFlyout = displaced;
@@ -146,9 +145,10 @@ public sealed partial class Reconciler
         }
 
         // Fallback: plain element → reconcile inside existing Flyout
-        if (existingFlyout is WinUI.Flyout plainFlyout && plainFlyout.Content is UIElement existingCtrl)
+        if (existingFlyout is WinUI.Flyout plainFlyout)
         {
-            if (CanUpdate(oldEl, newEl))
+            // An Empty() element left the flyout without content, so there may be nothing to patch.
+            if (plainFlyout.Content is UIElement existingCtrl && CanUpdate(oldEl, newEl))
             {
                 var replacement = UpdateHostedChild(oldEl, newEl, existingCtrl, requestRerender);
                 if (replacement is not null && !ReferenceEquals(plainFlyout.Content, replacement))
@@ -268,7 +268,7 @@ public sealed partial class Reconciler
         state.ModifierDisplacedFlyout = null;
         state.ModifierFlyoutLayer = null;
         if (flyout is WinUI.Flyout contentFlyout) UnmountFlyoutContent(contentFlyout);
-        return ReferenceEquals(GetFlyoutOnControl(fe), flyout);
+        return ReferenceEquals(SeatedFlyout(fe), flyout);
     }
 
     /// <summary>Puts <paramref name="displaced"/> back in the slot, or clears it when there is none.</summary>
@@ -276,6 +276,48 @@ public sealed partial class Reconciler
     {
         if (displaced is null) fe.ClearValue(FlyoutSlotProperty(fe));
         else SetFlyoutOnControl(fe, displaced);
+    }
+
+    /// <summary>
+    /// Puts <paramref name="next"/> in the slot, or clears it. A split button leaves its FlyoutOpen
+    /// visual state only on the <c>Closed</c> event of the flyout in its slot, which comes after
+    /// <c>Hide</c> returns, so a flyout open there is closed first and replaced once it has closed.
+    /// </summary>
+    private void SeatFlyout(FrameworkElement fe, WinPrim.FlyoutBase? next)
+    {
+        if (fe is WinUI.SplitButton splitButton)
+        {
+            if (_overlayAnchors.TryGetValue(fe, out var overlays) && overlays.Seat is { } pending)
+            {
+                pending.Next = next;
+                return;
+            }
+            if (splitButton.Flyout is { IsOpen: true } closing && !ReferenceEquals(closing, next))
+            {
+                var seat = new PendingSeat { Next = next };
+                OverlaysOf(fe).Seat = seat;
+                closing.Closed += OnClosed;
+                closing.Hide();
+                return;
+
+                void OnClosed(object? sender, object args)
+                {
+                    closing.Closed -= OnClosed;
+                    if (_overlayAnchors.TryGetValue(fe, out var current) && ReferenceEquals(current.Seat, seat)) current.Seat = null;
+                    if (ReferenceEquals(splitButton.Flyout, closing)) RestoreFlyoutSlot(fe, seat.Next);
+                }
+            }
+        }
+        RestoreFlyoutSlot(fe, next);
+    }
+
+    /// <summary>The flyout in the slot, or the one that will be once the flyout closing there has closed.</summary>
+    private WinPrim.FlyoutBase? SeatedFlyout(FrameworkElement fe) =>
+        _overlayAnchors.TryGetValue(fe, out var overlays) && overlays.Seat is { } pending ? pending.Next : GetFlyoutOnControl(fe);
+
+    private sealed class PendingSeat
+    {
+        internal WinPrim.FlyoutBase? Next;
     }
 
     /// <summary>
@@ -348,21 +390,21 @@ public sealed partial class Reconciler
         if (V1Protocol.OverlayLifecycle.DecoratorFlyout(button) is not null) return;
         DropButtonFlyout(button);
         if (newFlyoutEl is null || CreateFlyoutFromElement(newFlyoutEl, requestRerender) is not { } flyout) return;
-        SetFlyoutOnControl(button, flyout);
+        SeatFlyout(button, flyout);
         OverlaysOf(button).ButtonFlyout = flyout;
     }
 
     /// <summary>
-    /// Unmounts a button's own flyout and clears the slot, or makes the <c>.WithFlyout</c> modifier
-    /// that displaced it forget it.
+    /// Unmounts a button's own flyout and gives the slot to the <c>.WithFlyout</c> modifier it had
+    /// displaced, if any, or makes the modifier that displaced it forget it.
     /// </summary>
     internal void DropButtonFlyout(FrameworkElement button)
     {
         if (!_overlayAnchors.TryGetValue(button, out var overlays) || overlays.ButtonFlyout is not { } flyout) return;
         overlays.ButtonFlyout = null;
-        if (ReferenceEquals(GetFlyoutOnControl(button), flyout)) button.ClearValue(FlyoutSlotProperty(button));
-        else if (TryGetReactorState(button, out var state) && ReferenceEquals(state.ModifierDisplacedFlyout, flyout))
-            state.ModifierDisplacedFlyout = null;
+        TryGetReactorState(button, out var state);
+        if (ReferenceEquals(SeatedFlyout(button), flyout)) SeatFlyout(button, state?.ModifierFlyout);
+        else if (state is not null && ReferenceEquals(state.ModifierDisplacedFlyout, flyout)) state.ModifierDisplacedFlyout = null;
         CloseAndUnmount(flyout);
     }
 
@@ -378,6 +420,8 @@ public sealed partial class Reconciler
         internal WinUI.Flyout? ContextFlyout;
         internal UIElement? ToolTip;
         internal OverlaySlots Slots;
+        // Set while a split button's flyout is closing to make room for another (see SeatFlyout).
+        internal PendingSeat? Seat;
     }
 
     /// <summary>Overlay content that already has an owner to find and unmount it.</summary>
@@ -433,9 +477,8 @@ public sealed partial class Reconciler
     // Closed first: a flyout left open would stay on screen with nothing in it.
     private void CloseAndUnmount(WinPrim.FlyoutBase flyout)
     {
-        if (flyout is not WinUI.Flyout content) return;
-        if (content.IsOpen) content.Hide();
-        UnmountFlyoutContent(content);
+        if (flyout.IsOpen) flyout.Hide();
+        if (flyout is WinUI.Flyout content) UnmountFlyoutContent(content);
     }
 
     /// <summary>
@@ -447,6 +490,7 @@ public sealed partial class Reconciler
         if (_overlayAnchors.Count == 0 || !_overlayAnchors.TryGetValue(control, out var overlays)) return;
         try
         {
+            if (overlays.Seat is { } pending) pending.Next = null;
             if (overlays.ButtonFlyout is { } own) CloseAndUnmount(own);
             ReleaseContextFlyoutContent((FrameworkElement)control);
             ReleaseToolTipContent((FrameworkElement)control);

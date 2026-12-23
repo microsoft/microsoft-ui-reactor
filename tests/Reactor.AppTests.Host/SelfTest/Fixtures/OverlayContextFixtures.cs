@@ -225,9 +225,106 @@ internal static class OverlayContextFixtures
 
                 setPhase!(2);
                 await host.WaitForIdleAsync();
-                H.Check($"OverlayCtx_OpenFlyout_{kind}_Dropped", Reconciler.GetFlyoutOnControl(control) is null
-                    && probe.Cleanups == 1 && await Harness.WaitFor(() => !flyout.IsOpen), probe.ToString());
+                H.Check($"OverlayCtx_OpenFlyout_{kind}_Dropped", probe.Cleanups == 1
+                    && await Harness.WaitFor(() => !flyout.IsOpen && Reconciler.GetFlyoutOnControl(control) is null), probe.ToString());
+                H.Check($"OverlayCtx_OpenFlyout_{kind}_NotStuckOpen", CommonState(control) != "FlyoutOpen", $"state={CommonState(control)}");
             }
+
+            // The same for an open menu, and for one flyout kind making room for the other.
+            foreach (var (kind, first, second) in new (string, Element, Element?)[]
+            {
+                ("MenuDropped", MenuItems(MenuItem("Copy")), null),
+                ("MenuToContent", MenuItems(MenuItem("Copy")), TextBlock("content")),
+                ("ContentToMenu", TextBlock("content"), MenuItems(MenuItem("Copy"))),
+            })
+            foreach (var (api, button) in new (string, Func<Element?, Element>)[]
+            {
+                ("Own", static flyout => SplitButton("anchor", flyout: flyout)),
+                ("Modifier", static flyout => flyout is null ? SplitButton("anchor") : SplitButton("anchor").WithFlyout(flyout)),
+            })
+            {
+                if (api == "Modifier" && second is null) continue;
+                Action<int>? setPhase = null;
+                var host = H.CreateHost();
+                host.Mount(ctx =>
+                {
+                    var (phase, setP) = ctx.UseState(0);
+                    setPhase = setP;
+                    return VStack(button(phase == 0 ? first : second));
+                });
+                await Harness.Render();
+                var control = H.FindControl<WinUI.SplitButton>(static _ => true)!;
+                var open = control.Flyout;
+                open.ShowAt(control);
+                bool opened = await Harness.WaitFor(() => open.IsOpen && CommonState(control) == "FlyoutOpen");
+                setPhase!(1);
+                await host.WaitForIdleAsync();
+                bool settled = await Harness.WaitFor(() => !open.IsOpen && !ReferenceEquals(control.Flyout, open));
+                H.Check($"OverlayCtx_SplitButton_{api}_{kind}", opened && settled && CommonState(control) != "FlyoutOpen"
+                    && (second is null ? control.Flyout is null : control.Flyout is WinUI.MenuFlyout == second is MenuFlyoutContentElement),
+                    $"opened={opened} settled={settled} state={CommonState(control)} flyout={control.Flyout?.GetType().Name}");
+            }
+        }
+
+        private static string? CommonState(Microsoft.UI.Xaml.Controls.Control control) =>
+            Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(control) == 0 ? null
+                : Microsoft.UI.Xaml.VisualStateManager.GetVisualStateGroups(
+                    (Microsoft.UI.Xaml.FrameworkElement)Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(control, 0))
+                    .FirstOrDefault(static g => g.Name == "CommonStates")?.CurrentState?.Name;
+    }
+
+    /// <summary>
+    /// A flyout whose content becomes <c>Empty()</c> takes content again later, and a button's own
+    /// flyout that took the slot from <c>.WithFlyout</c> gives it back when it is dropped.
+    /// </summary>
+    internal sealed class FlyoutComesBack(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (var (kind, anchor) in new (string, Func<Element, Element>)[]
+            {
+                ("ButtonFlyout", static f => DropDownButton("anchor", f)),
+                ("WithFlyout", static f => DropDownButton("anchor").WithFlyout(f)),
+                ("Configured", static f => DropDownButton("anchor", ContentFlyout(f))),
+            })
+            {
+                var probe = new Probe();
+                Action<int>? setPhase = null;
+                var host = H.CreateHost();
+                host.Mount(ctx =>
+                {
+                    var (phase, setP) = ctx.UseState(0);
+                    setPhase = setP;
+                    return VStack(anchor(phase == 1 ? Empty() : Consume(probe)));
+                });
+                await Harness.Render();
+                setPhase!(1);
+                await host.WaitForIdleAsync();
+                setPhase!(2);
+                await host.WaitForIdleAsync();
+                H.Check($"OverlayCtx_EmptyAndBack_{kind}", FindDropDown(H)!.Flyout is WinUI.Flyout { Content: not null }
+                    && probe is { Mounts: 2, Cleanups: 1 }, probe.ToString());
+            }
+
+            Probe modifier = new(), own = new();
+            Action<int>? setOwn = null;
+            var both = H.CreateHost();
+            both.Mount(ctx =>
+            {
+                var (phase, setP) = ctx.UseState(0);
+                setOwn = setP;
+                return VStack(DropDownButton("anchor", phase == 1 ? Consume(own) : null).WithFlyout(Consume(modifier)));
+            });
+            await Harness.Render();
+            var button = FindDropDown(H)!;
+            var modifierFlyout = button.Flyout;
+            setOwn!(1);
+            await both.WaitForIdleAsync();
+            bool ownTookSlot = !ReferenceEquals(button.Flyout, modifierFlyout);
+            setOwn!(2);
+            await both.WaitForIdleAsync();
+            H.Check("OverlayCtx_ModifierGetsSlotBack", ownTookSlot && modifierFlyout is not null && ReferenceEquals(button.Flyout, modifierFlyout)
+                && own is { Mounts: 1, Cleanups: 1 } && modifier is { Mounts: 1, Cleanups: 0 }, $"own: {own}; modifier: {modifier}");
         }
     }
 
@@ -402,6 +499,7 @@ internal static class OverlayContextFixtures
             {
                 ("ModifierUnderDecorator", static a => Flyout(Border(TextBlock("anchor")).WithFlyout(a), TextBlock("plain"))),
                 ("ModifierOverButtonFlyout", static a => DropDownButton("anchor", a).WithFlyout(TextBlock("plain"))),
+                ("ModifierOverDecorator", static a => Flyout(Border(TextBlock("anchor")), a).WithFlyout(TextBlock("plain"))),
             })
                 await CheckReachesConsumer(H, $"OverlayCtx_Displaced_{kind}", (_, n, probe) =>
                     Memo(_ => { probe.MiddleRenders++; return anchor(Consume(probe)); }).Provide(Value, n));

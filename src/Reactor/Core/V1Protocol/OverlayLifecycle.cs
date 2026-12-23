@@ -443,10 +443,18 @@ internal static class OverlayLifecycle
         s_flyoutOwnerProperty is { } property && flyout?.GetValue(property) is WeakReference<FrameworkElement> reference
         && reference.TryGetTarget(out var target) ? target : null;
 
-    /// <summary>The flyout a decorator (<c>Flyout</c>, <c>MenuFlyout</c>, <c>CommandBarFlyout</c>) installed on <paramref name="target"/>, while it holds the slot.</summary>
-    internal static WinPrim.FlyoutBase? DecoratorFlyout(FrameworkElement target) =>
-        s_flyoutOwnerProperty is not null && Reconciler.GetFlyoutOnControl(target) is { } flyout
-        && ReferenceEquals(FlyoutTarget(flyout), target) ? flyout : null;
+    /// <summary>
+    /// The flyout a decorator (<c>Flyout</c>, <c>MenuFlyout</c>, <c>CommandBarFlyout</c>) installed on
+    /// <paramref name="target"/>: the one in its slot, or the one a <c>.WithFlyout(...)</c> over the
+    /// decorator displaced there and hands back when it goes away.
+    /// </summary>
+    internal static WinPrim.FlyoutBase? DecoratorFlyout(FrameworkElement target)
+    {
+        if (s_flyoutOwnerProperty is null) return null;
+        if (Reconciler.GetFlyoutOnControl(target) is { } flyout && ReferenceEquals(FlyoutTarget(flyout), target)) return flyout;
+        return Reconciler.TryGetReactorState(target, out var state) && state.ModifierDisplacedFlyout is { } displaced
+            && ReferenceEquals(FlyoutTarget(displaced), target) ? displaced : null;
+    }
 
     /// <summary>Clears the installed flyout's owner when its target releases its identity.</summary>
     internal static void ForgetFlyoutOwner(FrameworkElement target)
@@ -464,12 +472,8 @@ internal static class OverlayLifecycle
         if (oldElement is not null && (!Reconciler.TryGetReactorState(target, out var state)
             || state.ActiveFlyoutUpdates != 1)) return false;
 
-        existing = Reconciler.GetFlyoutOnControl(target);
-        if (existing is null || !ReferenceEquals(FlyoutTarget(existing), target))
-        {
-            existing = null;
-            return true;
-        }
+        existing = DecoratorFlyout(target);
+        if (existing is null) return true;
         if (oldElement is not null) return true;
 
         ReleaseFlyout(reconciler, target, existing);
@@ -498,7 +502,7 @@ internal static class OverlayLifecycle
     internal static void ReleaseFlyout(Reconciler reconciler, FrameworkElement target, Element? element)
     {
         if (element is not null && ReferenceEquals(element, Reconciler.GetMountedElement(target))
-            && Reconciler.GetFlyoutOnControl(target) is { } flyout && ReferenceEquals(FlyoutTarget(flyout), target))
+            && DecoratorFlyout(target) is { } flyout)
             ReleaseFlyout(reconciler, target, flyout);
     }
 
@@ -513,6 +517,8 @@ internal static class OverlayLifecycle
         }
         if (ReferenceEquals(Reconciler.GetFlyoutOnControl(target), flyout))
             Reconciler.ClearFlyoutOnControl(target);
+        else if (Reconciler.TryGetReactorState(target, out var state) && ReferenceEquals(state.ModifierDisplacedFlyout, flyout))
+            state.ModifierDisplacedFlyout = null;
     }
 
     private static FlyoutElement? LiveFlyoutElement(object? sender) =>
