@@ -103,6 +103,10 @@ public sealed partial class Reconciler
         internal (float? Value, bool Deferred) DeclaredOpacity;
         // A navigation transition's completion can still reach the control after it leaves the tree.
         internal bool PoolExcluded;
+        // Visits the children the control holds in slots the engine's child walk doesn't know (see
+        // Reconciler.NoteSlotChildren). Kept here, not in a table of controls: a row of a list that
+        // goes away isn't unmounted, and a table would keep it alive.
+        internal Action<UIElement, Action<UIElement>>? VisitSlots;
         // A connected-animation source: an excluded return still drops the element it hosted.
         internal bool ReleaseWhenExcluded;
         internal ElementTheme? RealizationTheme;
@@ -416,7 +420,9 @@ public sealed partial class Reconciler
     /// downstream code actually reads the element back via
     /// <see cref="GetElementTag(FrameworkElement)"/>.
     ///
-    /// <para>Three things require a live element pointer on the control:</para>
+    /// <para>Three things on the element require a live element pointer on the control (a V1 handler
+    /// also tags one that holds a child only the handler can tear down, see
+    /// <see cref="NoteSlotChildren"/>):</para>
     /// <list type="bullet">
     ///   <item>
     ///     <b>Event trampolines</b> — <see cref="Element.HasCallbacks"/>.

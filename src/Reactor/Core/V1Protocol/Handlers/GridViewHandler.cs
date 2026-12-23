@@ -171,8 +171,8 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
         }
         else
         {
-            // Theme.NotifyResourcesChanged: the kept items still need their theme values
-            // re-applied; reconcile the realized ones in place.
+            // Theme.NotifyResourcesChanged, or a provider or theme change above: the kept items
+            // still need the new values; reconcile the realized ones in place.
             ctx.Reconciler.RefreshRealizedItemContainers(gv, n.Items, ctx.RequestRerender);
         }
 

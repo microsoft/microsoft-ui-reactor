@@ -96,6 +96,7 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
     private readonly Lock _gate = new();
 
     private DependencyProperty? _property;
+    private bool _walkReachesContent; // the property is ContentControl.Content
     private bool _contentSlot;
     private volatile bool _resolved;
     // Registered under _gate and published with Volatile.Read; a control only ever reads them on
@@ -131,6 +132,23 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
     internal override bool ForcesTagAtMount => !_builtIn;
 
     internal override bool ObservesSetters => _builtIn;
+
+    // An icon is built from data, so it has no components in it.
+    internal override bool OwnsChild => _getIcon is null;
+
+    // Asked after Mount or Update. An update that wrote nothing may not have resolved the slot yet,
+    // and then it shows no child either.
+    // A setter can put something else in Content while the slot still owns and updates its child. So
+    // can a lifecycle action, which hasn't run yet when this is asked.
+    internal override bool HidesChild(TControl ctrl, TElement el)
+        => _getChild(el) is not null
+            && (!_walkReachesContent || HasLifecycle(el)
+                || Reconciler.HasSetters(el) && _ownedProperty is { } p && ctrl.GetValue(p) is UIElement owned && !ReferenceEquals(Value(ctrl), owned));
+
+    internal override void VisitChild(TControl ctrl, Action<UIElement> visit)
+    {
+        if (_ownedProperty is { } p && ctrl.GetValue(p) is UIElement owned) visit(owned);
+    }
 
     public override void Mount(TControl ctrl, TElement el)
         => throw new InvalidOperationException("ElementSlot entry requires MountContext.");
@@ -382,8 +400,9 @@ internal sealed class ElementSlotPropEntry<TElement, TControl> : PropEntry<TElem
         {
             var property = _getProperty();
             _property = property;
-            _contentSlot = _builtIn && typeof(Microsoft.UI.Xaml.Controls.ContentControl).IsAssignableFrom(typeof(TControl))
+            _walkReachesContent = typeof(Microsoft.UI.Xaml.Controls.ContentControl).IsAssignableFrom(typeof(TControl))
                 && property.Equals(Microsoft.UI.Xaml.Controls.ContentControl.ContentProperty);
+            _contentSlot = _builtIn && _walkReachesContent;
         }
         _resolved = true;
     }

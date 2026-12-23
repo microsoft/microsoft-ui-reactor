@@ -57,6 +57,16 @@ internal static class NativeDockingTearOffFixtures
         DockTabTearOff.ThresholdDipForTest = 1.0;
     }
 
+    /// <summary>
+    /// The machine's real cursor can sit over a drop button when the overlay appears, which latches a
+    /// hover and turns a simulated "release outside every target" into a drop on that button.
+    /// </summary>
+    private static void ClearRealHover(Harness h)
+    {
+        foreach (var overlay in h.FindAllControls<DockDropTargetOverlayControl>(static _ => true))
+            overlay.ClearHover();
+    }
+
     private static TabView? FirstTabView(Harness h) =>
         h.FindAllControls<TabView>(_ => true).FirstOrDefault();
 
@@ -470,6 +480,7 @@ internal static class NativeDockingTearOffFixtures
 
                 // No overlay has a hovered target — release-without-target
                 // → drop-outside semantics. Window stays at opacity 1.0.
+                ClearRealHover(H);
                 DockTabTearOffTracker.SimulateReleaseForTest(commit: true);
                 await Harness.Render();
 
@@ -1256,6 +1267,7 @@ internal static class NativeDockingTearOffFixtures
                 H.Check("T13_TrackerActiveBeforeRelease", DockTabTearOffTracker.IsActive);
 
                 // No host overlay confirmed → drop-outside.
+                ClearRealHover(H);
                 DockTabTearOffTracker.SimulateReleaseForTest(commit: true);
                 await Harness.Render();
 

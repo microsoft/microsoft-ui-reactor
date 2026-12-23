@@ -63,6 +63,7 @@ public UIElement Mount(Element element, Action requestRerender, Reconciler recon
     // subscribe events that must wire after children-add. Default no-op
     // for handlers that don't override it.
     _handler.AfterChildrenMount(ctx, typedEl, control);
+    NoteSlotChildren(reconciler, typedEl, control);
 
     return control;
 }
@@ -675,7 +676,11 @@ Handler authors get the tag wiring for free — the adapter writes it
 after `Mount` returns and after every `Update`. The write is
 allocation-gated by `SetElementTagIfNeeded`: an element with no
 callbacks, no `Key`, no `Extensions`, and no reference modifiers is
-never tagged, because nothing downstream would read it back.
+not tagged, because nothing downstream would read it back. The
+exception is a control that holds a child where the engine's generic
+child walk doesn't look, such as a `NavigationView` header: `NoteSlotChildren`
+tags it so unmount reaches the handler that tears the child down, and
+records the slots so a context change finds consumers in them.
 Hand-authored trampolines
 that need to read the tag (e.g. `ButtonElement`'s static
 `__ClickTrampoline`) call `GetElementTag` and pattern-match

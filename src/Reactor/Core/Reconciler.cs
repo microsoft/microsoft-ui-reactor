@@ -500,16 +500,17 @@ public sealed partial class Reconciler : IDisposable
 
     /// <summary>
     /// For a ListView/GridView whose item array was kept (same reference) during a resource
-    /// refresh: reconcile each realized container's item in place, so theme values inside
-    /// kept items are re-applied without swapping ItemsSource (which would reset selection
-    /// and scroll). Unrealized items mount later against the already-cleared cache. Walks
+    /// refresh, or below a provider or theme change: reconcile each realized container's item in
+    /// place, so theme values and context consumers inside kept items are updated without swapping
+    /// ItemsSource (which would reset selection and scroll). Unrealized items mount later against
+    /// the already-cleared cache and the host's refreshed context snapshot. Walks
     /// the realized panel children (O(realized)), as <c>RefreshRealizedContainers</c> does,
     /// rather than probing every index of a virtualized list.
     /// </summary>
     internal void RefreshRealizedItemContainers(
         WinUI.ListViewBase list, Element[] items, Action requestRerender)
     {
-        if (!_resourceRefreshActive || list.ItemsPanelRoot is not { } panel) return;
+        if (!(_resourceRefreshActive || MayHaveChangedContext) || list.ItemsPanelRoot is not { } panel) return;
         // Snapshot: reconciling may mount controls, and Children can't change mid-enumeration.
         var realized = panel.Children
             .OfType<WinUI.Primitives.SelectorItem>()
@@ -1607,9 +1608,14 @@ public sealed partial class Reconciler : IDisposable
             && AnyOverlayContent((FrameworkElement)control, overlays, _consumedContextChangedInSubtree ??= HasConsumedContextChangedInSubtree))
             return true;
 
+        if (_slotHostTypes.Count > 0 && _slotHostTypes.Contains(control.GetType())
+            && HasConsumedContextChangedInSlots((FrameworkElement)control))
+            return true;
+
         bool found = false;
         ForEachReactorChildControl(control, child =>
         {
+            if (_slotChildrenWalked.Count > 0 && _slotChildrenWalked.Contains(child)) return true;
             if (HasConsumedContextChangedInSubtree(child))
             {
                 found = true;
@@ -1620,6 +1626,51 @@ public sealed partial class Reconciler : IDisposable
         });
 
         return found;
+    }
+
+    // The control types that have recorded slot children. The walk asks about every control below a
+    // skip, and reading attached state for each made it 40-100% slower, so it reads it for these only.
+    private readonly HashSet<Type> _slotHostTypes = new();
+
+    /// <summary>
+    /// Records how to visit the children <paramref name="control"/> holds in slots that
+    /// <see cref="ForEachReactorChildControl(UIElement, Func{UIElement, bool})"/> doesn't know, such as
+    /// a NavigationView header or a tab's content, so the context walk reaches them (issue #1965).
+    /// Unmount and pooling don't use it: tearing those children down is up to the control's handler.
+    /// </summary>
+    /// <param name="control">The control that holds the children.</param>
+    /// <param name="visit">Visits the children that updating the control's element reconciles.</param>
+    internal void NoteSlotChildren(FrameworkElement control, Action<UIElement, Action<UIElement>> visit)
+    {
+        GetOrCreateReactorState(control).VisitSlots = visit;
+        _slotHostTypes.Add(control.GetType());
+    }
+
+    // Slot children the current context walk has visited and the child walk may reach again, as the
+    // same control's content or further down it. Without it, nested controls would double the work
+    // at every level.
+    private readonly HashSet<UIElement> _slotChildrenWalked = new();
+
+    private bool HasConsumedContextChangedInSlots(FrameworkElement control)
+    {
+        if (!TryGetReactorState(control, out var state) || state.VisitSlots is not { } visitSlots) return false;
+        bool found = false;
+        visitSlots(control, child =>
+        {
+            if (found || !_slotChildrenWalked.Add(child)) return;
+            found = HasConsumedContextChangedInSubtree(child);
+        });
+        return found;
+    }
+
+    /// <summary>Forgets a control's slot children as it leaves the tree.</summary>
+    private void ReleaseSlotChildren(UIElement control, ReactorState state)
+    {
+        state.VisitSlots = null;
+        // A RichTextBlock's inline UI is in its document, where no child walk looks, and its handler
+        // is a descriptor with no children of its own. Only a block Reactor put inline UI in has the
+        // record: one the app owns (XamlHost) keeps its document.
+        if (control is WinUI.RichTextBlock block) UnmountInlineUIChildren(block);
     }
 
     /// <summary>
@@ -1633,11 +1684,14 @@ public sealed partial class Reconciler : IDisposable
     internal bool ShouldDeclineSkip(UIElement control, Element? skipped = null)
     {
         if (!MayHaveChangedContext) return false;
-        if (skipped?.ContextValues is not { Count: > 0 } own)
-            return HasConsumedContextChangedInSubtree(control);
-        _contextScope.Push(own);
+        var own = skipped?.ContextValues;
+        if (own is { Count: > 0 }) _contextScope.Push(own);
         try { return HasConsumedContextChangedInSubtree(control); }
-        finally { _contextScope.Pop(own.Count); }
+        finally
+        {
+            if (own is { Count: > 0 }) _contextScope.Pop(own.Count);
+            if (_slotChildrenWalked.Count > 0) _slotChildrenWalked.Clear();
+        }
     }
 
     /// <summary>

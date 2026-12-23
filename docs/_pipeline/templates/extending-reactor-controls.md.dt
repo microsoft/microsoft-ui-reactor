@@ -433,6 +433,14 @@ where that walk finds them (a `ContentControl`'s `Content`, a panel's
 `Children`). That walk also tears down and pools anything else in those
 slots, so when a slot can hold UI the handler does not own, tag the
 control with `Reconciler.SetElementTag` to keep the callback in charge.
+The same holds for context: when a provider changes above a component
+that skips its render, Reactor looks for consumers through the standard
+strategies, `.ElementSlot` and that generic walk, so a consumer in an
+`Imperative` or `.ImperativeBridged` slot anywhere else keeps the old
+value until its control is updated for another reason. A `SingleContent`
+or `NamedSlot` without `GetCurrentChild` can't be read back either: only
+that walk finds its child, for context and for teardown, so set it unless
+the slot is one that walk reaches.
 
 ## Step 6 — Wrap the constructor in a factory holder, then use it
 

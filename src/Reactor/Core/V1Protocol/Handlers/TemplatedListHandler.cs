@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using WinUI = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol.Handlers;
 
@@ -39,5 +40,12 @@ internal sealed class TemplatedListHandler : IDecoratorElementHandler<TemplatedL
         => TemplatedListLifecycle.Update(ctx.Reconciler, oldEl, newEl, control, ctx.RequestRerender) ?? control;
 
     public V1UnmountDisposition Unmount(UnmountContext ctx, TemplatedListElementBase? element, UIElement control)
-        => V1UnmountDisposition.ContinueDefaultTraversal;
+    {
+        // A FlipView's pages are mounted up front, so no container recycle tears them down. Copied,
+        // because a cleanup may change Items.
+        if (control is WinUI.FlipView flipView)
+            foreach (var page in flipView.Items.OfType<UIElement>().ToArray())
+                ctx.Reconciler.UnmountChild(page);
+        return V1UnmountDisposition.ContinueDefaultTraversal;
+    }
 }

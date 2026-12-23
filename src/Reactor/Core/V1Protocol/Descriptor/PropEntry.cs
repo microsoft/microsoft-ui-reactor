@@ -69,6 +69,12 @@ public abstract class PropEntry<TElement, TControl>
     internal virtual bool ObservesSetters => false;
     internal virtual void AfterSetters(TControl ctrl, TElement el) { }
 
+    // Whether the entry owns a child element, and for a given element whether that child sits where
+    // the engine's child walk doesn't find it. VisitChild visits the mounted child.
+    internal virtual bool OwnsChild => false;
+    internal virtual bool HidesChild(TControl ctrl, TElement el) => false;
+    internal virtual void VisitChild(TControl ctrl, Action<UIElement> visit) { }
+
     /// <summary>Event subscription hook. Default = no-op (one-way / initial
     /// entries do not subscribe to events). Controlled entries override.
     ///

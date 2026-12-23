@@ -65,7 +65,26 @@ public sealed partial class Reconciler
         _navigationHostNodes.Remove(control);
     }
 
+    // The controls being unmounted now. An effect cleanup or unmount hook can unmount a control its
+    // component is in; that one is already on its way out, so its teardown must not start over.
+    private readonly HashSet<UIElement> _unmounting = new();
+
+    private bool BeginUnmount(UIElement control, out bool nested)
+    {
+        nested = !_unmounting.Add(control);
+        // A RegisterType callback may unmount its own control to reach the children it mounted.
+        return !nested || _registeredUnmountsRunning is { Count: > 0 } running
+            && control is FrameworkElement fe && TryGetReactorState(fe, out var state) && running.Contains(state);
+    }
+
     private void UnmountRecursive(UIElement control)
+    {
+        if (!BeginUnmount(control, out bool nested)) return;
+        try { UnmountRecursiveCore(control); }
+        finally { if (!nested) _unmounting.Remove(control); }
+    }
+
+    private void UnmountRecursiveCore(UIElement control)
     {
         if (SkipOrTrackIsolatedTeardown(control)) return;
         CountPerfChanges();
@@ -137,6 +156,7 @@ public sealed partial class Reconciler
         // Issue #1753: a .WithFlyout(...) flyout's content is unmounted with its host.
         if (unmountState?.ModifierFlyout is not null) ReleaseFlyoutAttachment((FrameworkElement)control);
         ReleaseOverlayContent(control);
+        if (unmountState?.VisitSlots is not null) ReleaseSlotChildren(control, unmountState);
         // Finish the saved flyout decorator before the existing target dispatch.
         if (unmountState?.DecoratorElement is { } decoratorElement
             && _v1Handlers.TryGet(decoratorElement.GetType(), out var decoratorEntry)
@@ -462,6 +482,13 @@ public sealed partial class Reconciler
         }
     }
 
+    /// <summary>Whether <see cref="ForEachReactorChildControl(UIElement, Func{UIElement, bool})"/> visits
+    /// the content or named slots Reactor fills on this control type.</summary>
+    internal static bool ChildWalkReachesContent(Type controlType)
+        => controlType == typeof(WinUI.Border) || controlType == typeof(WinUI.ScrollViewer)
+            || controlType == typeof(WinUI.Viewbox) || controlType == typeof(WinUI.SplitView)
+            || controlType == typeof(global::Microsoft.UI.Reactor.Accessibility.SemanticPanel);
+
     private static void ForEachReactorChildControl(UIElement control, Func<UIElement, bool> visit)
     {
         if (control is WinUI.Panel panel)
@@ -499,10 +526,10 @@ public sealed partial class Reconciler
         // must descend into them or a consumer under one goes stale behind a
         // reference-stable skip. SplitView is checked before the ContentControl arm
         // because it is a plain Control (not a ContentControl) with two slots.
-        // The authoritative child slots live on each control's V1 children strategy
-        // (SingleContent.GetCurrentChild / NamedSlots); a fully strategy-driven walk is
-        // the principled generalization for the long tail (NavigationView, TitleBar,
-        // TeachingTip, SemanticZoom, …) and is tracked as a follow-up.
+        // The long tail (NavigationView, TitleBar, TeachingTip, SemanticZoom, …) is not listed
+        // here: the context walk reaches those slots through each control's own children
+        // strategy (NoteSlotChildren), and unmount leaves them to the control's handler.
+        // ChildWalkReachesContent must agree with the arms below.
         else if (control is WinUI.SplitView splitView)
         {
             if (splitView.Content is UIElement splitContent && !visit(splitContent)) return;
@@ -590,6 +617,13 @@ public sealed partial class Reconciler
 
     private void UnmountAndCollect(UIElement control, List<FrameworkElement> toPool)
     {
+        if (!BeginUnmount(control, out bool nested)) return;
+        try { UnmountAndCollectCore(control, toPool); }
+        finally { if (!nested) _unmounting.Remove(control); }
+    }
+
+    private void UnmountAndCollectCore(UIElement control, List<FrameworkElement> toPool)
+    {
         if (SkipOrTrackIsolatedTeardown(control)) return;
         CountPerfChanges();
         NoteUnmountDuringSlotUpdate(control);
@@ -656,6 +690,7 @@ public sealed partial class Reconciler
         // Issue #1753: a .WithFlyout(...) flyout's content is unmounted with its host.
         if (unmountState?.ModifierFlyout is not null) ReleaseFlyoutAttachment((FrameworkElement)control);
         ReleaseOverlayContent(control);
+        if (unmountState?.VisitSlots is not null) ReleaseSlotChildren(control, unmountState);
         // Finish the saved flyout decorator before the existing target dispatch.
         if (unmountState?.DecoratorElement is { } decoratorElement
             && _v1Handlers.TryGet(decoratorElement.GetType(), out var decoratorEntry)

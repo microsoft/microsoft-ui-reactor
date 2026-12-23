@@ -1093,6 +1093,9 @@ public sealed partial class Reconciler
         {
             foreach (var para in n.Paragraphs)
                 rtb.Blocks.Add(MountParagraph(para, requestRerender));
+            // Only a rebuild can add inline UI: the incremental path keeps the document's shape.
+            if (HasInlineUi(n))
+                NoteSlotChildren(rtb, static (c, visit) => VisitInlineUIChildren((WinUI.RichTextBlock)c, visit));
         }
         else
         {

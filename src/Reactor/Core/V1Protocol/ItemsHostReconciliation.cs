@@ -255,6 +255,16 @@ internal static class ItemsHostReconciliation
         itemsState.AnyThemeSensitive = themeSensitive;
     }
 
+    /// <summary>Visits the mounted element items, read from the tracked list rather than the host's collection.</summary>
+    internal static void VisitElements(FrameworkElement control, Action<UIElement> visit)
+    {
+        if (!Reconciler.TryGetReactorState(control, out var state)
+            || state.ItemsHostState is not { HasElements: true } itemsState)
+            return;
+        foreach (var child in itemsState.Items.Where(static item => item.Source is Element).Select(static item => item.Value).OfType<UIElement>())
+            visit(child);
+    }
+
     private static bool HasChangedItemContext(ItemsHostState state, Reconciler reconciler)
     {
         if (!reconciler.MayHaveChangedContext) return false;
