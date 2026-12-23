@@ -791,6 +791,7 @@ public sealed partial class RenderContext
         hook.Effect = effect;
         hook.EffectWithCleanup = withCleanup;
         hook.Pending = true;
+        hook.ScheduledDuring = _effectFlush;
     }
 
     // An effect was scheduled and no complete flush has run since.
@@ -2656,8 +2657,14 @@ public sealed partial class RenderContext
         return false;
     }
 
+    // Counts the flushes, so an effect can tell whether it was scheduled while one was running.
+    private int _effectFlush;
+
+    // Runs what was pending when it started. An effect that renders the component again (see
+    // FlushEffects) schedules the rest for the next flush, which goes with that render.
     private void FlushEffectHooks(bool renderEffectsOnly)
     {
+        int flush = ++_effectFlush;
         // Phase 1: Run all pending cleanups from previous effects
         for (int i = 0; i < _hooks.Count; i++)
         {
@@ -2673,7 +2680,7 @@ public sealed partial class RenderContext
         // Phase 2: Run all pending new effects
         for (int i = 0; i < _hooks.Count; i++)
         {
-            if (_hooks[i] is not EffectHookState hook || !hook.Pending) continue;
+            if (_hooks[i] is not EffectHookState hook || !hook.Pending || hook.ScheduledDuring >= flush) continue;
             if (renderEffectsOnly && !hook.IsRenderEffect) continue;
             hook.Pending = false;
             // Taken off the hook first: running it can schedule the hook's next effect.
@@ -2681,13 +2688,6 @@ public sealed partial class RenderContext
             var effect = hook.Effect;
             hook.EffectWithCleanup = null;
             hook.Effect = null;
-
-            // Staged by a render an earlier effect of this flush caused.
-            if (hook.PendingCleanup is { } staged)
-            {
-                hook.PendingCleanup = null;
-                staged();
-            }
 
             if (withCleanup is not null)
             {
@@ -3161,6 +3161,8 @@ public sealed partial class RenderContext
         public Action? Cleanup;
         public Action? PendingCleanup;
         public bool Pending;
+        // The number of the last flush that had started when the effect was scheduled.
+        public int ScheduledDuring;
         // Runs right after the render instead of after the commit (UseRenderEffect).
         public bool IsRenderEffect;
     }

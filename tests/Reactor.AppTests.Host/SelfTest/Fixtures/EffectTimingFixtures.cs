@@ -864,8 +864,26 @@ internal static class EffectTimingFixtures
             {
                 log.Entries.Add($"effect {n}");
                 if (n == 1) setN(2);
+                if (n >= 10) setN(n + 1);
             }, n);
             return TextBlock($"count {n}");
+        }
+    }
+
+    private sealed class FailsAfterSiblingEffect : Component<Log>
+    {
+        public override Element Render()
+        {
+            var log = Props;
+            var (n, setN) = UseState(0);
+            log.SetChild = setN;
+            var value = UseContext(Loaded);
+            UseEffect(() => { if (n == 1) log.SetRoot!(2); }, n);
+            UseEffect(() =>
+            {
+                if (value == "value 2") throw new InvalidOperationException("second effect");
+            }, value ?? "");
+            return TextBlock($"fails {n}");
         }
     }
 
@@ -888,6 +906,34 @@ internal static class EffectTimingFixtures
             var entries = log.Take();
             H.Check("EffectTiming_SynchronousRerender", entries == "effect 0 | effect 1 | effect 2"
                 && H.FindText("count 2") is not null, entries);
+
+            // An effect that always sets state ends in the component's fallback.
+            log.SetChild!(10);
+            int runs = log.Entries.Count;
+            log.Take();
+            H.Check("EffectTiming_SynchronousLoopEnds", runs is > 10 and < 200 && H.FindTextContaining("count ") is null,
+                $"runs={runs} text={H.FindTextContaining("count ")?.Text}");
+
+            // The first effect provides another value, and the second one fails in the render that
+            // reads it: its fallback gets that value, not the one from before.
+            var failing = new Log();
+            Element At(int value) => ErrorBoundary(Component<FailsAfterSiblingEffect, Log>(failing),
+                ex => Component<ReadsContext, string>($"caught {ex.Message}")).Provide(Loaded, $"value {value}");
+            using var second = new Reconciler();
+            var current = At(1);
+            UIElement? shown = null;
+            void Again() => shown = second.Reconcile(current, current, shown, Again);
+            shown = second.Reconcile(null, current, null, Again);
+            H.SetContent(shown);
+            failing.SetRoot = value =>
+            {
+                var next = At(value);
+                shown = second.Reconcile(current, next, shown, Again);
+                current = next;
+            };
+            failing.SetChild!(1);
+            H.Check("EffectTiming_SynchronousFailureContext", H.FindText("caught second effect value 2") is not null,
+                H.FindTextContaining("caught")?.Text ?? H.FindTextContaining("fails")?.Text ?? "nothing");
             H.SetContent(null);
             return Task.CompletedTask;
         }

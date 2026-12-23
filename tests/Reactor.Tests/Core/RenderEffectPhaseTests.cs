@@ -101,10 +101,10 @@ public class RenderEffectPhaseTests
 
         RenderTwoHooks(1, 0);
         _ctx.FlushEffects();
-        Assert.Equal("a0 cleanup | a1 | b0 cleanup | b2", Take());
+        Assert.Equal("a0 cleanup | a1", Take());
         Assert.True(_ctx.HasPendingEffects);
         _ctx.FlushEffects();
-        Assert.Equal("a1 cleanup | a2", Take());
+        Assert.Equal("a1 cleanup | b0 cleanup | a2 | b2", Take());
         Assert.False(_ctx.HasPendingEffects);
         _ctx.RunCleanups();
         Assert.Equal("a2 cleanup | b2 cleanup", Take());

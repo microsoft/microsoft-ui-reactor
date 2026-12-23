@@ -105,11 +105,24 @@ public sealed partial class Reconciler
         _effectHold++;
         try
         {
+            // Effects queued by effects, by the generation before them.
+            int generation = 0, generationEnd = _queuedEffects.Count;
             for (int next = 0; next < _queuedEffects.Count;)
             {
                 for (; next < _queuedEffects.Count; next++)
+                {
+                    if (next == generationEnd)
+                    {
+                        generationEnd = _queuedEffects.Count;
+                        // SECURITY (TASK-059): with a rerender callback that reconciles before it
+                        // returns, an effect that always sets state would keep this loop going. It
+                        // fails like any other effect, and if even the fallbacks do it, so does this.
+                        if (++generation >= 2 * MaxRerenderReentrancy)
+                            throw EffectLoopDetected();
+                    }
                     if (_queuedEffects[next].Node.QueuedEffect == next)
-                        RunEffects(_queuedEffects[next], ref propagated);
+                        RunEffects(_queuedEffects[next], generation >= MaxRerenderReentrancy, ref propagated);
+                }
                 // After every effect of the batch, so a failure doesn't cancel its siblings' effects.
                 for (int i = 0; i < _failedEffects.Count; i++)
                 {
@@ -138,7 +151,11 @@ public sealed partial class Reconciler
         propagated?.Throw();
     }
 
-    private void RunEffects(in QueuedEffect queued, ref ExceptionDispatchInfo? propagated)
+    private static InvalidOperationException EffectLoopDetected() => new(
+        $"Render loop detected: effects caused {MaxRerenderReentrancy} renders in a row. Likely cause: an effect that " +
+        "sets state every time it runs.");
+
+    private void RunEffects(in QueuedEffect queued, bool looping, ref ExceptionDispatchInfo? propagated)
     {
         var node = queued.Node;
         // Unmounted since it rendered: its cleanups already dropped the pending effects.
@@ -148,6 +165,7 @@ public sealed partial class Reconciler
             using var span = Diagnostics.ReactorPerfTrace.PassEnabled
                 ? Diagnostics.ReactorPerfTrace.EffectsSpan.Begin(node.EnsureDiagnosticId())
                 : default;
+            if (looping) throw EffectLoopDetected();
             FlushEffectsTraced(context, node);
         }
         // An exception the app declined via RenderError.Propagate() (issue #1291) leaves once the
