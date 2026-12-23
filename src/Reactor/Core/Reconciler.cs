@@ -1626,7 +1626,9 @@ public sealed partial class Reconciler : IDisposable
     /// <param name="visit">Visits the children that updating the control's element reconciles.</param>
     internal void NoteSlotChildren(FrameworkElement control, Action<UIElement, Action<UIElement>> visit)
     {
-        GetOrCreateReactorState(control).VisitSlots = visit;
+        var state = GetOrCreateReactorState(control);
+        state.VisitSlots = visit;
+        state.SlotTeardownStarted = false;
         _slotHostTypes.Add(control.GetType());
     }
 
@@ -1649,14 +1651,22 @@ public sealed partial class Reconciler : IDisposable
         return found;
     }
 
-    /// <summary>Forgets a control's slot children as it leaves the tree.</summary>
-    private void ReleaseSlotChildren(UIElement control, ReactorState state)
+    /// <summary>
+    /// Forgets a control's slot children as it leaves the tree. False when their teardown already
+    /// started: a cleanup in a slot that unmounts the control it is in must not find its own
+    /// component still there and run again.
+    /// </summary>
+    private bool BeginSlotTeardown(UIElement control, ReactorState state)
     {
+        if (state.SlotTeardownStarted) return false;
+        if (state.VisitSlots is null) return true;
         state.VisitSlots = null;
+        state.SlotTeardownStarted = true;
         // A RichTextBlock's inline UI is in its document, where no child walk looks, and its handler
         // is a descriptor with no children of its own. Only a block Reactor put inline UI in has the
         // record: one the app owns (XamlHost) keeps its document.
         if (control is WinUI.RichTextBlock block) UnmountInlineUIChildren(block);
+        return true;
     }
 
     /// <summary>

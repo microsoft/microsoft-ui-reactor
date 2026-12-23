@@ -513,6 +513,58 @@ internal static partial class SlotContextFixtures
         }
     }
 
+    /// <summary>A cleanup that unmounts the control its component is in runs once, and the rest of the control still goes.</summary>
+    internal sealed class CleanupUnmountsItsHost(Harness h) : SelfTestFixtureBase(h)
+    {
+        private sealed class HostUnmounter
+        {
+            public int Cleanups;
+            public Action? UnmountHost;
+        }
+
+        private sealed class UnmountingChild : Component<HostUnmounter>
+        {
+            public override Element Render()
+            {
+                var props = Props;
+                UseEffect(() => () =>
+                {
+                    // Bounded, so a missing guard fails the check instead of overflowing the stack.
+                    if (++props.Cleanups < 5) props.UnmountHost?.Invoke();
+                }, Array.Empty<object>());
+                return TextBlock("unmounts its host");
+            }
+        }
+
+        public override async Task RunAsync()
+        {
+            // Expander content and Semantics have no slot of their own: the engine's child walk tears them
+            // down, as it does a Border's child.
+            foreach (var (kind, slot) in s_slots.Where(static s => !HoldsListRow(s.Kind)
+                && s.Kind is not ("Expander_CollapsedContent" or "Semantics")))
+            {
+                Probe sibling = new();
+                HostUnmounter unmounter = new();
+                Action<bool>? setShown = null;
+                UIElement? control = null;
+                var host = CreateHost(H, kind);
+                unmounter.UnmountHost = () => host.Reconciler.UnmountChild(control!);
+                host.Mount(ctx =>
+                {
+                    var (shown, setS) = ctx.UseState(true);
+                    setShown = setS;
+                    var content = VStack(Component<UnmountingChild, HostUnmounter>(unmounter), Consume(sibling));
+                    return VStack(TextBlock("stays"), shown ? Border(slot(content)).OnMount(b => control = ((WinUI.Border)b).Child) : null);
+                });
+                await Harness.Render();
+                setShown!(false);
+                await host.WaitForIdleAsync();
+                H.Check($"SlotCtx_CleanupUnmountsHost_{kind}", control is not null && unmounter.Cleanups == 1 && sibling.Cleanups == 1,
+                    $"cleanups={unmounter.Cleanups} sibling: {sibling}");
+            }
+        }
+    }
+
     /// <summary>A RichTextBlock the app owns keeps its inline UI when the host that shows it goes away.</summary>
     internal sealed class AppOwnedRichTextKeepsInlineUI(Harness h) : SelfTestFixtureBase(h)
     {

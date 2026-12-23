@@ -107,6 +107,8 @@ public sealed partial class Reconciler
         // Reconciler.NoteSlotChildren). Kept here, not in a table of controls: a row of a list that
         // goes away isn't unmounted, and a table would keep it alive.
         internal Action<UIElement, Action<UIElement>>? VisitSlots;
+        // Unmount took VisitSlots and is tearing the slots down, or has (see Reconciler.BeginSlotTeardown).
+        internal bool SlotTeardownStarted;
         // A connected-animation source: an excluded return still drops the element it hosted.
         internal bool ReleaseWhenExcluded;
         internal ElementTheme? RealizationTheme;
@@ -762,6 +764,7 @@ public sealed partial class Reconciler
             state.ModifierTargets = null;
             state.MemoTransition = null;
             state.MemoWrapsDecorator = false;
+            state.SlotTeardownStarted = false;
             if (state.Composition?.ImplicitClaims is not null) Animation.ImplicitAnimationSlots.ReleaseAll(fe);
         }
         ClearDetachedProperties(fe);
