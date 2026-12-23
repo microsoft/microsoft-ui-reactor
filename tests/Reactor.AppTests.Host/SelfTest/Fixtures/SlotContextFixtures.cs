@@ -210,9 +210,6 @@ internal static partial class SlotContextFixtures
         ("SlotInSlot", static c => Nav() with { Header = InfoBar("title", "message") with { Content = ScrollView(c) } }),
     ];
 
-    // A ListView or GridView tears a row down when its container is recycled, not with the list.
-    private static bool HoldsListRow(string kind) => kind is "ListView_Item" or "GridView_Item" or "SemanticZoom_In" or "SemanticZoom_Out";
-
     private static Element TypedList(Element row) => ListView(new[] { "row" }, static s => s, (_, _) => row);
 
     private static ReactorHost CreateHost(Harness h, string kind)
@@ -270,7 +267,7 @@ internal static partial class SlotContextFixtures
 
             host.Mount(static _ => TextBlock("gone"));
             await host.WaitForIdleAsync();
-            h.Check($"{name}_Released", (HoldsListRow(kind) || probe.Cleanups == 1) && host.Reconciler.OverlayAnchorCount == 0,
+            h.Check($"{name}_Released", probe.Cleanups == 1 && host.Reconciler.OverlayAnchorCount == 0,
                 $"anchors={host.Reconciler.OverlayAnchorCount} {probe}");
         }
     }
@@ -363,7 +360,7 @@ internal static partial class SlotContextFixtures
     {
         public override async Task RunAsync()
         {
-            foreach (var (kind, slot) in s_slots.Where(static s => !HoldsListRow(s.Kind))
+            foreach (var (kind, slot) in s_slots
                 .Append(("ThirdPartyWriteOnlySlot", static c => new WriteOnlyCardElement(c)))
                 .Append(("ThirdPartyWriteOnlySlotKeyed", static c => new WriteOnlyCardElement(c) { Key = "card" }))
                 .Append(("ThirdPartyWriteOnlyBesideSlot", static c => new MixedCardElement(TextBlock("side"), c))))
@@ -577,7 +574,7 @@ internal static partial class SlotContextFixtures
 
         public override async Task RunAsync()
         {
-            foreach (var (kind, slot) in s_slots.Where(static s => !HoldsListRow(s.Kind))
+            foreach (var (kind, slot) in s_slots
                 .Append(("ThirdPartyWriteOnlySlot", static c => new WriteOnlyCardElement(c)))
                 .Append(("ThirdPartyWriteOnlySlotKeyed", static c => new WriteOnlyCardElement(c) { Key = "card" }))
                 .Append(("Border", static c => Border(c)))

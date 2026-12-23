@@ -21,8 +21,8 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol.Handlers;
 // MountTemplatedList (which switches on TemplatedControlKind to produce the
 // right WinUI control); Update dispatches to the matching legacy update body
 // by control type (mirrors the legacy reconcile switch). Identical to V1 OFF.
-// ContinueDefaultTraversal on unmount; ListViewBase container recycling is
-// owned by the legacy recycle path, same as V1 OFF. Descriptors retained for
+// ContinueDefaultTraversal on unmount; the recycle path tears down single rows,
+// and Unmount the ones a ListViewBase still holds. Descriptors retained for
 // isolated selftests.
 
 /// <summary>§14 prelude — typed templated lists (ListView/GridView/FlipView&lt;T&gt;).</summary>
@@ -46,6 +46,8 @@ internal sealed class TemplatedListHandler : IDecoratorElementHandler<TemplatedL
         if (control is WinUI.FlipView flipView)
             foreach (var page in flipView.Items.OfType<UIElement>().ToArray())
                 ctx.Reconciler.UnmountChild(page);
+        else if (control is WinUI.ListViewBase list)
+            ctx.Reconciler.UnmountListRows(list);
         return V1UnmountDisposition.ContinueDefaultTraversal;
     }
 }

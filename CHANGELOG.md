@@ -950,6 +950,11 @@ Conventions for contributors:
 
 ### Fixed
 
+- **Removing a whole `ListView`, `GridView`, `ItemsView` or `ItemsRepeater` unmounts its rows (issue #1970).**
+  WinUI recycles a container when its item leaves a list that stays, but not when the list itself goes
+  away, so the rows' effect cleanups never ran and their components stayed in memory until the host was
+  disposed.
+
 - **A state change under a reused element isn't lost outside the visual tree (spec 009, #1964).**
   A component in flyout, tooltip, popup or dialog content kept showing its old state when the
   control holding that content, or an element between two components in it, was the same instance as

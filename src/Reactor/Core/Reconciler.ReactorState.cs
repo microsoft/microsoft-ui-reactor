@@ -104,8 +104,8 @@ public sealed partial class Reconciler
         // A navigation transition's completion can still reach the control after it leaves the tree.
         internal bool PoolExcluded;
         // Visits the children the control holds in slots the engine's child walk doesn't know (see
-        // Reconciler.NoteSlotChildren). Kept here, not in a table of controls: a row of a list that
-        // goes away isn't unmounted, and a table would keep it alive.
+        // Reconciler.NoteSlotChildren). Kept here, not in a table of controls: a table would keep a
+        // control alive that is dropped without being unmounted.
         internal Action<UIElement, Action<UIElement>>? VisitSlots;
         // A connected-animation source: an excluded return still drops the element it hosted.
         internal bool ReleaseWhenExcluded;
@@ -183,6 +183,8 @@ public sealed partial class Reconciler
         // ops translate into container-level animations rather than full
         // re-realization.
         public Internal.ReactorListState? ListState;
+        // A ListView or GridView whose rows were unmounted with it (see Reconciler.UnmountListRows).
+        internal bool ListRowsUnmounted;
         // Flat item state shares the native control's existing attached state.
         public V1Protocol.ItemsHostState? ItemsHostState;
 

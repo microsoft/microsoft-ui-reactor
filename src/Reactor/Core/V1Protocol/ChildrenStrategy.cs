@@ -214,12 +214,9 @@ internal interface IItemsBinderStrategy
     /// iterate their realized children and call
     /// <see cref="Reconciler.UnmountChild"/> on each so descendant
     /// Component <c>UseEffect</c> cleanups fire. Keyed-state binders
-    /// (templated lists) no-op here because the reconciler-side keyed
-    /// pipeline (<c>BindKeyedItemsSource</c>) owns container teardown.
-    /// Default no-op is reserved for binders whose realized children are
-    /// torn down elsewhere; positional / hierarchical binders that own
-    /// realization (TabItemsHost, PreMountedItems) override
-    /// it.</summary>
+    /// (templated lists) unmount the rows the control still holds: container
+    /// recycling only covers a row that leaves a list that stays.
+    /// The default no-op is for binders that mount no children.</summary>
     void Unbind(FrameworkElement control, Reconciler reconciler) { }
 
     /// <summary>Whether <see cref="VisitMountedItems"/> visits anything. A keyed list answers false:
@@ -276,6 +273,8 @@ public sealed record TemplatedItemsErased<TElement, TControl>(
         var source = GetSource(typedEl);
         reconciler.BindErasedKeyedItemsSource(typedCtrl, source, requestRerender, isMount);
     }
+
+    void IItemsBinderStrategy.Unbind(FrameworkElement control, Reconciler reconciler) => reconciler.UnmountKeyedItems(control);
 }
 
 /// <summary>Keyed templated-items host for descriptor-driven typed lists
@@ -320,6 +319,8 @@ public sealed record TemplatedItems<TItem, TElement, TControl>(
         var items = GetItems(typedEl);
         reconciler.BindKeyedItemsSource(typedCtrl, items, KeySelector, BuildItemView, requestRerender, isMount, element);
     }
+
+    void IItemsBinderStrategy.Unbind(FrameworkElement control, Reconciler reconciler) => reconciler.UnmountKeyedItems(control);
 }
 
 /// <summary>Escape hatch — the handler drives child reconciliation

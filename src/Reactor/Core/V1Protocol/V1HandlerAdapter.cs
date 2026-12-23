@@ -681,9 +681,7 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
         // owned by the reconciler-side BindKeyedItemsSource pipeline) plus
         // TabItemsHost / PreMountedItems (positional containers whose
         // realized content lives in TabViewItem / PivotItem / FlipViewItem
-        // ContentControl slots). Keyed-templated strategies tear down their
-        // realized containers via the reconciler-side pipeline; the
-        // positional binder strategies need explicit per-container teardown.
+        // ContentControl slots).
         //
         // Issue #375 — dispatch through the strategy's own Unbind hook
         // rather than iterating ItemsControl.Items. TabView populates
@@ -692,13 +690,6 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
         // GetCollection (TabView.TabItems / FlipView.Items / etc).
         if (strategy is IItemsBinderStrategy binder)
         {
-            if (strategy is ITemplatedItemsStrategy or IErasedTemplatedItemsStrategy)
-            {
-                // Keyed templated strategies — reconciler-side teardown of
-                // the realization channel runs out-of-band on container
-                // recycle; nothing to do here.
-                return;
-            }
             if (control is FrameworkElement fe)
                 binder.Unbind(fe, reconciler);
             return;
