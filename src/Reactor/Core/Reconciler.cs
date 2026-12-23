@@ -37,6 +37,8 @@ public sealed partial class Reconciler : IDisposable
     private readonly Dictionary<UIElement, ErrorBoundaryNode> _errorBoundaryNodes = new();
     // Test seam: boundaries still registered, so a teardown path that leaks one is observable.
     internal int ErrorBoundaryNodeCount => _errorBoundaryNodes.Count;
+    // Test seam: controls still registered as holding overlay content (Reconciler.Flyouts.cs).
+    internal int OverlayAnchorCount => _overlayAnchors.Count;
     // internal so NavigationHostLifecycle (V1-owned mount/update) can record and
     // look up per-instance navigation state; teardown stays here (Dispose loop +
     // CleanupNavigationHostNode).
@@ -1592,6 +1594,10 @@ public sealed partial class Reconciler : IDisposable
                 || capture.PendingRowRefreshOwner is not null))
             return true;
 
+        if (_overlayAnchors.Count > 0 && _overlayAnchors.TryGetValue(control, out var overlays)
+            && HasConsumedContextChangedInOverlays((FrameworkElement)control, overlays))
+            return true;
+
         bool found = false;
         ForEachReactorChildControl(control, child =>
         {
@@ -2236,6 +2242,7 @@ public sealed partial class Reconciler : IDisposable
         }
         _componentNodes.Clear();
         _errorBoundaryNodes.Clear();
+        _overlayAnchors.Clear();
         foreach (var node in _navigationHostNodes.Values)
         {
             node.TransitionGeneration++;

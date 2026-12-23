@@ -803,25 +803,31 @@ public sealed partial class Reconciler
     /// <summary>ToolTip and RichToolTip.</summary>
     private void ApplyToolTipModifiers(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m, Action requestRerender)
     {
+        bool droppedElement = m.RichToolTip is null && oldM?.RichToolTip is not null;
         if (m.RichToolTip is not null)
         {
-            var oldTipEl = oldM?.RichToolTip;
-            var existingTip = WinUI.ToolTipService.GetToolTip(fe) as UIElement;
-            if (oldTipEl is not null && existingTip is not null && CanUpdate(oldTipEl, m.RichToolTip))
-            {
-                var replacement = UpdateHostedChild(oldTipEl, m.RichToolTip, existingTip, requestRerender);
-                if (replacement is not null)
-                    WinUI.ToolTipService.SetToolTip(fe, replacement);
-            }
+            var tip = _overlayAnchors.TryGetValue(fe, out var overlays) ? overlays.ToolTip : null;
+            if (oldM?.RichToolTip is { } oldTipEl && tip is not null && CanUpdate(oldTipEl, m.RichToolTip))
+                tip = UpdateHostedChild(oldTipEl, m.RichToolTip, tip, requestRerender) ?? tip;
             else
             {
-                WinUI.ToolTipService.SetToolTip(fe, Mount(m.RichToolTip, requestRerender));
+                ReleaseToolTipContent(fe);
+                tip = Mount(m.RichToolTip, requestRerender);
             }
+            if (tip is not null) OverlaysOf(fe).ToolTip = tip;
+            // A command's description, written by the control's own update, may have taken the slot.
+            if (!ReferenceEquals(WinUI.ToolTipService.GetToolTip(fe), tip)) WinUI.ToolTipService.SetToolTip(fe, tip);
         }
-        else if (m.ToolTip is not null && m.ToolTip != oldM?.ToolTip)
+        else if (m.ToolTip is not null && (m.ToolTip != oldM?.ToolTip || droppedElement))
+        {
+            ReleaseToolTipContent(fe, droppedElement);
             WinUI.ToolTipService.SetToolTip(fe, m.ToolTip);
+        }
         else if (m.RichToolTip is null && m.ToolTip is null && (oldM?.RichToolTip is not null || oldM?.ToolTip is not null))
+        {
+            ReleaseToolTipContent(fe, droppedElement);
             fe.ClearValue(WinUI.ToolTipService.ToolTipProperty);
+        }
     }
 
     /// <summary>AttachedFlyout and ContextFlyout.</summary>
@@ -831,21 +837,30 @@ public sealed partial class Reconciler
             ApplyFlyoutAttachment(fe, oldM?.AttachedFlyout, m.AttachedFlyout, ownsControl, requestRerender);
         else if (oldM?.AttachedFlyout is not null && UnmountFlyoutAttachmentContent(fe, oldM.AttachedFlyout, ownsControl, out var displaced))
         {
-            fe.ClearValue(FlyoutSlotProperty(fe));
-            // A button's own flyout: argument the modifier displaced takes the slot back.
-            if (displaced is not null) SetFlyoutOnControl(fe, displaced);
+            // A button's own flyout: argument the modifier displaced takes the slot back. A split
+            // button's slot may have to wait for the flyout in it to close.
+            if (displaced is null && fe is not WinUI.SplitButton) fe.ClearValue(FlyoutSlotProperty(fe));
+            else SeatFlyout(fe, displaced);
         }
 
         if (m.ContextFlyout is not null)
         {
-            var oldContextEl = oldM?.ContextFlyout;
-            if (oldContextEl is not null && fe.ContextFlyout is WinPrim.FlyoutBase existingCtx)
-                UpdateFlyoutInPlace(existingCtx, oldContextEl, m.ContextFlyout, requestRerender);
+            var existing = (_overlayAnchors.TryGetValue(fe, out var overlays) ? overlays.ContextFlyout : null) ?? fe.ContextFlyout;
+            if (oldM?.ContextFlyout is { } oldContextEl && existing is not null && CanUpdateFlyout(existing, m.ContextFlyout))
+                UpdateFlyoutInPlace(existing, oldContextEl, m.ContextFlyout, requestRerender);
             else
-                fe.ContextFlyout = CreateFlyoutFromElement(m.ContextFlyout, requestRerender);
+            {
+                ReleaseContextFlyoutContent(fe);
+                var created = CreateFlyoutFromElement(m.ContextFlyout, requestRerender);
+                fe.ContextFlyout = created;
+                if (created is not null) OverlaysOf(fe).ContextFlyout = created;
+            }
         }
         else if (oldM?.ContextFlyout is not null)
+        {
+            ReleaseContextFlyoutContent(fe);
             fe.ClearValue(UIElement.ContextFlyoutProperty);
+        }
     }
 
     /// <summary>BorderBrush and BorderThickness with its BiDi-aware inline overlay (BorderInlineStart).</summary>

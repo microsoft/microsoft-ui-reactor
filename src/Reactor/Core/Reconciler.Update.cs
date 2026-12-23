@@ -617,11 +617,12 @@ public sealed partial class Reconciler
             // time to reconstruct the old tree (which would diff against the wrong "old" if the
             // factory reads mutable state by reference). Wrapper modifiers are still applied by
             // the post-dispatch ApplyModifiers below.
-            // The exceptions are a component inside the subtree that updated its own state, and
-            // a resource-refresh pass (Theme.NotifyResourcesChanged), which must reach every
+            // The exceptions are a component inside the subtree that updated its own state or reads
+            // a context that changed, and a resource-refresh pass (Theme.NotifyResourcesChanged), which must reach every
             // Theme.Ref value inside: returning null would leave them stale, so the pass walks the
             // subtree instead.
             (KeyedMemoElement, KeyedMemoElement memo, _) when _resourceRefreshActive || IsOnDirtyAncestorPath(control)
+                || ShouldDeclineSkip(control)
                 => UpdateKeyedMemoTowardDirtyDescendant(memo, control, requestRerender),
             // Issue #1784: a Memo (or a layer above it) dropping a property hands it to the element the
             // Memo wraps, so that element is reconciled (and declines its skip) to write what it declares.
@@ -2196,7 +2197,7 @@ public sealed partial class Reconciler
 
     /// <summary>
     /// A same-key <c>Memo(key, …)</c> whose subtree holds a component that updated its own
-    /// state, or any same-key memo during a resource-refresh pass (nothing skips there, so the
+    /// state or reads a changed context, or any same-key memo during a resource-refresh pass (nothing skips there, so the
     /// whole subtree is walked and its Theme.Ref values applied again; a brush the factory
     /// resolved eagerly is equal on both sides and stays as it is, as the styling guide documents).
     /// The mounted inner element is not kept, so re-run the factory — pure by contract,

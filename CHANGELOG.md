@@ -947,7 +947,23 @@ Conventions for contributors:
   skipped its whole subtree, so the consumers kept the old value until something else rendered
   that component. The skipped component now walks down to them, whether the provider sits on its
   element or on a wrapper above it (spec 009, "context changes must bypass memoization").
-  Consumers in flyout content below it aren't covered yet (#1927).
+  That includes consumers in content a control holds outside its children: `.WithFlyout`,
+  `.WithContextFlyout`, `.WithToolTip(element)`, `Flyout(...)`, a drop-down or split button's
+  `flyout:`, `Popup` and an open `ContentDialog` (#1927).
+
+- **A context change also reaches consumers below a `Memo(key, …)` whose key is unchanged (#1927).**
+
+- **A drop-down or split button's `flyout:` content is updated in place (#1927).** `flyout:` written
+  inline is a new element every render, and each one built a new flyout: an open flyout or menu
+  stopped updating, and components in it lost their state. It now behaves like `.WithFlyout`.
+  Dropping `flyout:` removes the flyout, which used to stay.
+
+- **Context flyout, element tooltip and button `flyout:` content is unmounted when it is replaced,
+  dropped or its control goes away (#1927).** It used to be left without running effect cleanups or
+  `.OnUnmount`, and its components stayed registered until the window closed. Changing a
+  `.WithFlyout` or `.WithContextFlyout` between content and `MenuItems(...)` now replaces the
+  flyout, and `.ToolTip("text")` comes back when a `.WithToolTip(element)` over it is dropped.
+  An open flyout or menu is closed when it is replaced by another kind, dropped or its control is removed.
 
 - Line/Bar/Area and Tree charts whose size is at or below their own margins (40/20 by 20/30
   for line, bar and area charts; 40 on every side for trees) draw an empty canvas instead of
