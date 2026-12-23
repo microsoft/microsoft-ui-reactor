@@ -125,13 +125,9 @@ private UIElement? ReconcilePass(
         HotReloadRetryPending = false;
         _ambientRequestedTheme = theme;
 
-        // Build the dirty-ancestor path. For every component node
-        // whose SelfTriggered is true, walk up the realized visual
-        // tree and add each ancestor control. Consumed by Update's
-        // shallow-equality short-circuit so the walk can reach the
-        // self-triggered descendant even when its ancestor element
-        // records are structurally unchanged.
-        PopulateDirtyAncestorPath();
+        // The controls from each component that asked for a render up to the root. The skip
+        // checks let the pass through them, even when their elements are unchanged.
+        PopulateDirtyAncestorPath(existingControl);
     }
     try {
     try
@@ -269,7 +265,7 @@ swap forces unmount + mount.
 ## Child reconciler — keyed vs positional [#child-reconciler-keyed-vs-positional]
 
 ```csharp
-internal static void Reconcile(
+internal static int[]? Reconcile(
     Element[] oldChildren,
     Element[] newChildren,
     IChildCollection children,
@@ -279,7 +275,28 @@ internal static void Reconcile(
 {
     // Filter out nulls and EmptyElements, keeping each kept child's slot (ChildSlots)
     var oldFiltered = Filter(oldChildren, out var oldSlots);
-    var newFiltered = Filter(newChildren, out var newSlots);
+
+    // Children that lead to a component which updated its own state. Their elements can be
+    // unchanged — a reused instance, a memoized wrapper, a reused children array — and the
+    // skip arms below must still descend into them, or the pass never reaches the
+    // component. Resolved once here (default when nothing in the pass self-triggered).
+    var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
+
+    // Spec 042 §6 — read the active Animations.Animate ambient once
+    // per reconcile so insert / move / unmount paths can apply the
+    // same kind without re-reading AsyncLocal for every child. Stays
+    // null in the overwhelmingly common no-ambient case.
+    var ambient = AnimationAmbient.Current;
+    AnimationKind? ambientKind = ambient is { HasEffect: true } ? ambient.Kind : null;
+
+    // Before the key scan, which reads every sibling of an unkeyed list.
+    bool sameChildren = ReferenceEquals(oldChildren, newChildren);
+    if (sameChildren
+        && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty) is { } visited)
+        return visited;
+
+    var newSlots = oldSlots;
+    var newFiltered = sameChildren ? oldFiltered : Filter(newChildren, out newSlots);
 
     bool hasKeys = HasAnyKeys(oldFiltered) || HasAnyKeys(newFiltered);
 
@@ -291,23 +308,6 @@ internal static void Reconcile(
     if (hasKeys && newFiltered.Length > 1 && !SameKeys(oldFiltered, newFiltered))
         KeyedListDiff.ReportDuplicateSiblingKeys(newFiltered, reconciler, parentControl);
 
-    // Spec 042 §6 — read the active Animations.Animate ambient once
-    // per reconcile so insert / move / unmount paths can apply the
-    // same kind without re-reading AsyncLocal for every child. Stays
-    // null in the overwhelmingly common no-ambient case.
-    var ambient = AnimationAmbient.Current;
-    AnimationKind? ambientKind = ambient is { HasEffect: true } ? ambient.Kind : null;
-
-    // Children that lead to a component which updated its own state. Their elements can be
-    // unchanged — a reused instance, a memoized wrapper, a reused children array — and the
-    // skip arms below must still descend into them, or the pass never reaches the
-    // component. Resolved once here (default when nothing in the pass self-triggered).
-    var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
-
-    if (ReferenceEquals(oldChildren, newChildren)
-        && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
-        return;
-
     if (hasKeys)
         ReconcileKeyed(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, dirty);
     // The slot walk also steps past controls an earlier pass left playing an exit
@@ -318,6 +318,7 @@ internal static void Reconcile(
         ReconcileSlotted(oldFiltered, oldSlots, newFiltered, newSlots, children, reconciler, requestRerender, ambientKind, dirty);
     else
         ReconcilePositional(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, parentControl, dirty);
+    return null;
 }
 ```
 
@@ -554,7 +555,7 @@ ForEach(items.Select((item, i) => (item, i)),
 ```
 
 ```csharp
-internal static void Reconcile(
+internal static int[]? Reconcile(
     Element[] oldChildren,
     Element[] newChildren,
     IChildCollection children,
@@ -564,7 +565,28 @@ internal static void Reconcile(
 {
     // Filter out nulls and EmptyElements, keeping each kept child's slot (ChildSlots)
     var oldFiltered = Filter(oldChildren, out var oldSlots);
-    var newFiltered = Filter(newChildren, out var newSlots);
+
+    // Children that lead to a component which updated its own state. Their elements can be
+    // unchanged — a reused instance, a memoized wrapper, a reused children array — and the
+    // skip arms below must still descend into them, or the pass never reaches the
+    // component. Resolved once here (default when nothing in the pass self-triggered).
+    var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
+
+    // Spec 042 §6 — read the active Animations.Animate ambient once
+    // per reconcile so insert / move / unmount paths can apply the
+    // same kind without re-reading AsyncLocal for every child. Stays
+    // null in the overwhelmingly common no-ambient case.
+    var ambient = AnimationAmbient.Current;
+    AnimationKind? ambientKind = ambient is { HasEffect: true } ? ambient.Kind : null;
+
+    // Before the key scan, which reads every sibling of an unkeyed list.
+    bool sameChildren = ReferenceEquals(oldChildren, newChildren);
+    if (sameChildren
+        && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty) is { } visited)
+        return visited;
+
+    var newSlots = oldSlots;
+    var newFiltered = sameChildren ? oldFiltered : Filter(newChildren, out newSlots);
 
     bool hasKeys = HasAnyKeys(oldFiltered) || HasAnyKeys(newFiltered);
 
@@ -576,23 +598,6 @@ internal static void Reconcile(
     if (hasKeys && newFiltered.Length > 1 && !SameKeys(oldFiltered, newFiltered))
         KeyedListDiff.ReportDuplicateSiblingKeys(newFiltered, reconciler, parentControl);
 
-    // Spec 042 §6 — read the active Animations.Animate ambient once
-    // per reconcile so insert / move / unmount paths can apply the
-    // same kind without re-reading AsyncLocal for every child. Stays
-    // null in the overwhelmingly common no-ambient case.
-    var ambient = AnimationAmbient.Current;
-    AnimationKind? ambientKind = ambient is { HasEffect: true } ? ambient.Kind : null;
-
-    // Children that lead to a component which updated its own state. Their elements can be
-    // unchanged — a reused instance, a memoized wrapper, a reused children array — and the
-    // skip arms below must still descend into them, or the pass never reaches the
-    // component. Resolved once here (default when nothing in the pass self-triggered).
-    var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
-
-    if (ReferenceEquals(oldChildren, newChildren)
-        && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
-        return;
-
     if (hasKeys)
         ReconcileKeyed(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, dirty);
     // The slot walk also steps past controls an earlier pass left playing an exit
@@ -603,6 +608,7 @@ internal static void Reconcile(
         ReconcileSlotted(oldFiltered, oldSlots, newFiltered, newSlots, children, reconciler, requestRerender, ambientKind, dirty);
     else
         ReconcilePositional(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, parentControl, dirty);
+    return null;
 }
 ```
 
