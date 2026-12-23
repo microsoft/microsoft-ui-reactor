@@ -1192,7 +1192,6 @@ public sealed partial class Reconciler : IDisposable
         // Border.Child detaches it from `replacementWrapper` first (and detaches the
         // old, already-unmounted subtree from `realizedWrapper`), leaving the
         // replacement wrapper empty + unreferenced.
-        ReleaseOverlayContent(replacementWrapper);
         var freshChild = replacementWrapper.Child;
         replacementWrapper.Child = null;
         realizedWrapper.Child = freshChild;

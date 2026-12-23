@@ -4,6 +4,8 @@ using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Reactor.AppTests.Host.SelfTest;
 using static Microsoft.UI.Reactor.Factories;
+using WinUI = Microsoft.UI.Xaml.Controls;
+using WinPrim = Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 
@@ -66,6 +68,8 @@ internal static class OverlayContextFixtures
             .WithFlyout(Border(TextBlock("inner anchor")).WithContextFlyout(content))),
     ];
 
+    private static WinUI.DropDownButton? FindDropDown(Harness h) => h.FindControl<WinUI.DropDownButton>(static _ => true);
+
     private static async Task CheckReachesConsumer(Harness h, string prefix, Func<RenderContext, int, Probe, Element> render)
     {
         var probe = new Probe();
@@ -116,6 +120,184 @@ internal static class OverlayContextFixtures
                         TextBlock($"tick {n}"),
                         ctx.UseMemo(() => { probe.MiddleRenders++; return Border(anchor(Consume(probe))); }, Array.Empty<object>()))
                     .Provide(Value, n));
+        }
+    }
+
+    /// <summary>
+    /// A same-key <c>Memo(key, …)</c> leaves its output alone, so it has to walk to a consumer
+    /// below it, in overlay content or among its visual children.
+    /// </summary>
+    internal sealed class BelowKeyedMemo(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (var (kind, anchor) in s_kinds.Append(("Visual", static content => Border(content))))
+                await CheckReachesConsumer(H, $"OverlayCtx_KeyedMemo_{kind}", (_, n, probe) =>
+                {
+                    probe.MiddleRenders = 1;
+                    return Border(Memo("stable", () => VStack(anchor(Consume(probe))))).Provide(Value, n);
+                });
+
+            int factoryRuns = 0;
+            var unrelated = new Probe();
+            Action<int>? setValue = null;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(0);
+                setValue = setN;
+                return Border(Memo("stable", () =>
+                {
+                    factoryRuns++;
+                    return TextBlock("anchor").WithToolTip(Component<UnrelatedConsumer, Probe>(unrelated));
+                })).Provide(Value, n);
+            });
+            await Harness.Render();
+            int before = factoryRuns;
+            setValue!(1);
+            await host.WaitForIdleAsync();
+            H.Check("OverlayCtx_KeyedMemo_UnrelatedProviderSkips", factoryRuns == before && unrelated.Renders == 1,
+                $"factory={factoryRuns - before} {unrelated}");
+        }
+    }
+
+    /// <summary>Removing one child of a panel that stays goes through the pooling unmount.</summary>
+    internal sealed class RemovedFromPanel(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (var (kind, anchor) in s_kinds)
+            {
+                var probe = new Probe();
+                Action<bool>? setShown = null;
+                var host = H.CreateHost();
+                host.Mount(ctx =>
+                {
+                    var (shown, setS) = ctx.UseState(true);
+                    setShown = setS;
+                    return VStack(TextBlock("keep"), shown ? anchor(Consume(probe)) : null);
+                });
+                await Harness.Render();
+                setShown!(false);
+                await host.WaitForIdleAsync();
+                H.Check($"OverlayCtx_Removed_{kind}", probe is { Mounts: 1, Cleanups: 1 } && host.Reconciler.OverlayAnchorCount == 0,
+                    $"{probe} anchors={host.Reconciler.OverlayAnchorCount}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// A button's <c>flyout:</c> written inline is a new element every render. Re-rendering while it
+    /// is open keeps it open with the same live content; dropping the argument closes and removes it.
+    /// </summary>
+    internal sealed class OpenButtonFlyoutSurvivesRerender(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (var (kind, button) in new (string, Func<Element?, Element>)[]
+            {
+                ("DropDownButton", static flyout => DropDownButton("anchor", flyout)),
+                ("SplitButton", static flyout => SplitButton("anchor", flyout: flyout)),
+                ("ToggleSplitButton", static flyout => ToggleSplitButton("anchor", flyout: flyout)),
+            })
+            {
+                var probe = new Probe();
+                Action<int>? setPhase = null;
+                var host = H.CreateHost();
+                host.Mount(ctx =>
+                {
+                    var (phase, setP) = ctx.UseState(0);
+                    setPhase = setP;
+                    return VStack(button(phase < 2 ? ContentFlyout(VStack(TextBlock($"phase {phase}"), Consume(probe))) : null));
+                });
+                await Harness.Render();
+                var control = H.FindControl<WinUI.ContentControl>(static c => c is WinUI.DropDownButton or WinUI.SplitButton)!;
+                var flyout = (WinUI.Flyout)Reconciler.GetFlyoutOnControl(control)!;
+                flyout.ShowAt(control);
+                H.Check($"OverlayCtx_OpenFlyout_{kind}_Opened", await Harness.WaitFor(() => flyout.IsOpen));
+
+                setPhase!(1);
+                await host.WaitForIdleAsync();
+                H.Check($"OverlayCtx_OpenFlyout_{kind}_KeptOpen", flyout.IsOpen
+                    && ReferenceEquals(Reconciler.GetFlyoutOnControl(control), flyout)
+                    && flyout.Content is WinUI.StackPanel { Children: [WinUI.TextBlock { Text: "phase 1" }, ..] }
+                    && probe is { Mounts: 1, Cleanups: 0 }, probe.ToString());
+
+                setPhase!(2);
+                await host.WaitForIdleAsync();
+                H.Check($"OverlayCtx_OpenFlyout_{kind}_Dropped", Reconciler.GetFlyoutOnControl(control) is null
+                    && probe.Cleanups == 1 && await Harness.WaitFor(() => !flyout.IsOpen), probe.ToString());
+            }
+        }
+    }
+
+    /// <summary>Content and menu items need different native flyouts, so a change between them replaces it.</summary>
+    internal sealed class FlyoutKindChange(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (var (kind, anchor, read) in new (string, Func<Element, Element>, Func<Microsoft.UI.Xaml.FrameworkElement, WinPrim.FlyoutBase?>)[]
+            {
+                ("WithFlyout", static f => DropDownButton("anchor").WithFlyout(f), Reconciler.GetFlyoutOnControl),
+                ("WithContextFlyout", static f => DropDownButton("anchor").WithContextFlyout(f), static c => c.ContextFlyout),
+                ("ButtonFlyout", static f => DropDownButton("anchor", f), Reconciler.GetFlyoutOnControl),
+            })
+            {
+                var probe = new Probe();
+                Action<int>? setPhase = null;
+                var host = H.CreateHost();
+                host.Mount(ctx =>
+                {
+                    var (phase, setP) = ctx.UseState(0);
+                    setPhase = setP;
+                    return VStack(anchor(phase == 1 ? MenuItems(MenuItem("Copy")) : Consume(probe)));
+                });
+                await Harness.Render();
+                var control = FindDropDown(H)!;
+                setPhase!(1);
+                await host.WaitForIdleAsync();
+                H.Check($"OverlayCtx_KindChange_{kind}_ToMenu", ReferenceEquals(control, FindDropDown(H))
+                    && read(control) is WinUI.MenuFlyout { Items.Count: 1 } && probe is { Mounts: 1, Cleanups: 1 }, probe.ToString());
+                setPhase!(2);
+                await host.WaitForIdleAsync();
+                H.Check($"OverlayCtx_KindChange_{kind}_ToContent", read(control) is WinUI.Flyout { Content: not null }
+                    && probe is { Mounts: 2, Cleanups: 1 }, probe.ToString());
+            }
+        }
+    }
+
+    /// <summary>
+    /// Text also writes the tooltip slot: a command's description, and <c>.ToolTip("text")</c>
+    /// under an element tooltip.
+    /// </summary>
+    internal sealed class ToolTipSharesSlotWithText(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            Probe command = new(), overText = new();
+            Action<int>? setPhase = null;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (phase, setP) = ctx.UseState(0);
+                setPhase = setP;
+                var text = TextBlock("text anchor").ToolTip("text");
+                return VStack(
+                    Button(new Microsoft.UI.Reactor.Core.Command { Label = "command anchor", Execute = static () => { }, Description = $"description {phase}" })
+                        .WithToolTip(Consume(command)),
+                    phase < 2 ? text.WithToolTip(Consume(overText)) : text).Provide(Value, phase);
+            });
+            await Harness.Render();
+            for (int phase = 1; phase <= 2; phase++)
+            {
+                setPhase!(phase);
+                await host.WaitForIdleAsync();
+                var button = H.FindControl<WinUI.Button>(static b => b is not WinUI.DropDownButton);
+                H.Check($"OverlayCtx_ToolTip_CommandUpdate{phase}", command is { Mounts: 1, Cleanups: 0 } && command.Value == phase
+                    && button is not null && WinUI.ToolTipService.GetToolTip(button) is Microsoft.UI.Xaml.UIElement, command.ToString());
+            }
+            H.Check("OverlayCtx_ToolTip_TextComesBack", overText.Cleanups == 1
+                && WinUI.ToolTipService.GetToolTip(H.FindText("text anchor")!) is "text", overText.ToString());
         }
     }
 
@@ -191,6 +373,52 @@ internal static class OverlayContextFixtures
                 H.Check($"OverlayCtx_Two_{kind}",
                     first is { Value: 1, Mounts: 1 } && second is { Value: 1, Mounts: 1 }, $"first: {first}; second: {second}");
             }
+
+            // Only the flyout that lost the slot holds a consumer, so nothing else declines the skip.
+            foreach (var (kind, anchor) in new (string, Func<Element, Element>)[]
+            {
+                ("ModifierUnderDecorator", static a => Flyout(Border(TextBlock("anchor")).WithFlyout(a), TextBlock("plain"))),
+                ("ModifierOverButtonFlyout", static a => DropDownButton("anchor", a).WithFlyout(TextBlock("plain"))),
+            })
+                await CheckReachesConsumer(H, $"OverlayCtx_Displaced_{kind}", (_, n, probe) =>
+                    Memo(_ => { probe.MiddleRenders++; return anchor(Consume(probe)); }).Provide(Value, n));
+        }
+    }
+
+    /// <summary>
+    /// A flyout decorator takes a button's slot for good, so the button's own flyout is unmounted
+    /// then and never built again, also when a modifier sits between the two.
+    /// </summary>
+    internal sealed class DecoratorDropsButtonFlyout(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (bool modifier in new[] { false, true })
+            {
+                Probe own = new(), decorator = new();
+                Action<int>? setValue = null;
+                var host = H.CreateHost();
+                host.Mount(ctx =>
+                {
+                    var (n, setN) = ctx.UseState(0);
+                    setValue = setN;
+                    var button = DropDownButton("anchor", ContentFlyout(Consume(own)));
+                    return Border(Flyout(modifier ? button.WithFlyout(TextBlock("modifier")) : button, Consume(decorator))).Provide(Value, n);
+                });
+                await Harness.Render();
+                var installed = FindDropDown(H)?.Flyout;
+                setValue!(1);
+                await host.WaitForIdleAsync();
+                H.Check($"OverlayCtx_DecoratorOverButton_{(modifier ? "WithModifier" : "Plain")}",
+                    own is { Mounts: 1, Cleanups: 1 } && decorator is { Value: 1, Mounts: 1, Cleanups: 0 }
+                    && installed is not null && ReferenceEquals(installed, FindDropDown(H)?.Flyout),
+                    $"own: {own}; decorator: {decorator}");
+                host.Mount(static _ => TextBlock("gone"));
+                await host.WaitForIdleAsync();
+                H.Check($"OverlayCtx_DecoratorOverButton_{(modifier ? "WithModifier" : "Plain")}_Released",
+                    own.Cleanups == 1 && decorator.Cleanups == 1 && host.Reconciler.OverlayAnchorCount == 0,
+                    $"own: {own}; decorator: {decorator} anchors={host.Reconciler.OverlayAnchorCount}");
+            }
         }
     }
 
@@ -208,7 +436,7 @@ internal static class OverlayContextFixtures
                 ("WithContextFlyout", static content => WithOptional(Border(TextBlock("anchor")), content, static (e, c) => e.WithContextFlyout(c))),
                 ("WithContextFlyoutConfigured", static content => WithOptional(Border(TextBlock("anchor")), content, static (e, c) => e.WithContextFlyout(ContentFlyout(c)))),
                 ("WithToolTip", static content => WithOptional(Border(TextBlock("anchor")), content, static (e, c) => e.WithToolTip(c))),
-                ("DropDownButton", static content => DropDownButton("anchor", content ?? TextBlock("other"))),
+                ("DropDownButton", static content => DropDownButton("anchor", content)),
             })
             {
                 Probe first = new(), second = new();
@@ -256,6 +484,19 @@ internal static class OverlayContextFixtures
                 static _ => TextBlock("overlay-fallback")));
             await Harness.Render();
             H.Check("OverlayCtx_Boundary_Forgotten", H.FindText("overlay-fallback") is not null
+                && probe is { Mounts: 1, Cleanups: 1 } && host.Reconciler.OverlayAnchorCount == 0,
+                $"{probe} anchors={host.Reconciler.OverlayAnchorCount}");
+
+            // The anchor's own mount fails, after its tooltip was mounted. A new host, so the anchor is
+            // mounted rather than patched over the previous fallback.
+            probe = new Probe();
+            host = H.CreateHost();
+            host.Mount(_ => ErrorBoundary(
+                TextBlock("anchor").WithToolTip(Consume(probe))
+                    .WithContextFlyout(Memo(static _ => throw new InvalidOperationException("overlay-ctx anchor"))),
+                static _ => TextBlock("overlay-anchor-fallback")));
+            await Harness.Render();
+            H.Check("OverlayCtx_Boundary_HalfBuiltAnchorForgotten", H.FindText("overlay-anchor-fallback") is not null
                 && probe is { Mounts: 1, Cleanups: 1 } && host.Reconciler.OverlayAnchorCount == 0,
                 $"{probe} anchors={host.Reconciler.OverlayAnchorCount}");
         }

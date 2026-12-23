@@ -443,6 +443,11 @@ internal static class OverlayLifecycle
         s_flyoutOwnerProperty is { } property && flyout?.GetValue(property) is WeakReference<FrameworkElement> reference
         && reference.TryGetTarget(out var target) ? target : null;
 
+    /// <summary>The flyout a decorator (<c>Flyout</c>, <c>MenuFlyout</c>, <c>CommandBarFlyout</c>) installed on <paramref name="target"/>, while it holds the slot.</summary>
+    internal static WinPrim.FlyoutBase? DecoratorFlyout(FrameworkElement target) =>
+        s_flyoutOwnerProperty is not null && Reconciler.GetFlyoutOnControl(target) is { } flyout
+        && ReferenceEquals(FlyoutTarget(flyout), target) ? flyout : null;
+
     /// <summary>Clears the installed flyout's owner when its target releases its identity.</summary>
     internal static void ForgetFlyoutOwner(FrameworkElement target)
     {
@@ -484,9 +489,9 @@ internal static class OverlayLifecycle
             contentFlyout.Closed += static (sender, _) => LiveFlyoutElement(sender)?.OnClosed?.Invoke();
         }
         // A button's own flyout never gets the slot back from a decorator.
-        reconciler.ReleaseButtonFlyoutContent(target);
+        reconciler.DropButtonFlyout(target);
         reconciler.SetFlyoutOnControl(target, flyout);
-        reconciler.NoteFlyoutContent(target, flyout, Reconciler.OverlaySlots.Flyout);
+        if (flyout is WinUI.Flyout) reconciler.NoteOverlayContent(target, Reconciler.OverlaySlots.DecoratorFlyout);
     }
 
     /// <summary>Unmounts the native flyout attached to this decorator's target.</summary>

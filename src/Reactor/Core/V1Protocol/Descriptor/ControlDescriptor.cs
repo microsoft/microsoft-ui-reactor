@@ -513,9 +513,9 @@ public sealed class ControlDescriptor<TElement, TControl>
     /// <summary>§14 Phase 3-final — engine-bridged one-way property. Same
     /// diff-and-write contract as <see cref="OneWayConditional{TValue}"/>,
     /// but the set lambda receives the <see cref="Reconciler"/> and the
-    /// rerender callback so it can call engine-internal helpers like
-    /// <c>Reconciler.CreateFlyoutForDescriptor</c>. Used by the
-    /// button-family Flyout port.</summary>
+    /// rerender callback so it can call engine-internal helpers. For a
+    /// binding that must see the previous value too, use
+    /// <see cref="ImperativeBridged(Action{MountContext, TControl, TElement}, Action{UpdateContext, TControl, TElement, TElement})"/>.</summary>
     public ControlDescriptor<TElement, TControl> OneWayBridged<TValue>(
         Func<TElement, TValue> get,
         OneWayBridgedSetter<TControl, TValue> set,
@@ -523,20 +523,6 @@ public sealed class ControlDescriptor<TElement, TControl>
         IEqualityComparer<TValue>? comparer = null)
     {
         _properties.Add(new OneWayBridgedPropEntry<TElement, TControl, TValue>(get, set, shouldWrite, comparer));
-        return this;
-    }
-
-    /// <summary><see cref="OneWayBridged{TValue}(Func{TElement, TValue}, OneWayBridgedSetter{TControl, TValue}, Func{TElement, bool}, IEqualityComparer{TValue}?)"/>
-    /// with a callback for an update whose value compares equal, for a value whose mounted content
-    /// can have work of its own (issue #1927).</summary>
-    internal ControlDescriptor<TElement, TControl> OneWayBridged<TValue>(
-        Func<TElement, TValue> get,
-        OneWayBridgedSetter<TControl, TValue> set,
-        Func<TElement, bool> shouldWrite,
-        IEqualityComparer<TValue>? comparer,
-        OneWayBridgedSetter<TControl, TValue> unchanged)
-    {
-        _properties.Add(new OneWayBridgedPropEntry<TElement, TControl, TValue>(get, set, shouldWrite, comparer, unchanged));
         return this;
     }
 

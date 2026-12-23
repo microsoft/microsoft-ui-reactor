@@ -1022,15 +1022,12 @@ internal sealed class ImperativeBridgedPropEntry<TElement, TControl> : PropEntry
 /// diff-and-write contract as
 /// <see cref="OneWayConditionalPropEntry{TElement,TControl,TValue}"/>, but
 /// the set lambda receives the <see cref="MountContext"/> / <see cref="UpdateContext"/>
-/// so it can reach engine-internal helpers — primarily
-/// <c>Reconciler.CreateFlyoutForDescriptor</c> for the button-family
-/// Flyout port, but reusable for any future bridged transform that needs
+/// so it can reach engine-internal helpers, for a bridged transform that needs
 /// reconciler / rerender access.
 ///
 /// <para><b>Why a separate entry shape:</b> the parameterless set lambda on
 /// <c>.OneWay</c> / <c>.OneWayConditional</c> cannot call
-/// <c>ctx.Reconciler.CreateFlyoutForDescriptor(v, ctx.RequestRerender)</c>
-/// because it has no context. Threading a thread-static <c>Reconciler.Current</c>
+/// an engine helper that takes the reconciler because it has no context. Threading a thread-static <c>Reconciler.Current</c>
 /// would work but makes the bridge contract undiscoverable from the
 /// descriptor surface. This entry surfaces it explicitly.</para></summary>
 internal sealed class OneWayBridgedPropEntry<TElement, TControl, TValue> : PropEntry<TElement, TControl>
@@ -1039,7 +1036,6 @@ internal sealed class OneWayBridgedPropEntry<TElement, TControl, TValue> : PropE
 {
     private readonly Func<TElement, TValue> _get;
     private readonly OneWayBridgedSetter<TControl, TValue> _set;
-    private readonly OneWayBridgedSetter<TControl, TValue>? _unchanged;
     private readonly Func<TElement, bool> _shouldWrite;
     private readonly IEqualityComparer<TValue> _comparer;
 
@@ -1047,12 +1043,10 @@ internal sealed class OneWayBridgedPropEntry<TElement, TControl, TValue> : PropE
         Func<TElement, TValue> get,
         OneWayBridgedSetter<TControl, TValue> set,
         Func<TElement, bool> shouldWrite,
-        IEqualityComparer<TValue>? comparer = null,
-        OneWayBridgedSetter<TControl, TValue>? unchanged = null)
+        IEqualityComparer<TValue>? comparer = null)
     {
         _get = get;
         _set = set;
-        _unchanged = unchanged;
         _shouldWrite = shouldWrite;
         _comparer = comparer ?? EqualityComparer<TValue>.Default;
     }
@@ -1079,8 +1073,6 @@ internal sealed class OneWayBridgedPropEntry<TElement, TControl, TValue> : PropE
         var nv = _get(newEl);
         if (!_shouldWrite(oldEl) || !_comparer.Equals(_get(oldEl), nv))
             _set(ctrl, nv, ctx.Reconciler, ctx.RequestRerender);
-        else
-            _unchanged?.Invoke(ctrl, nv, ctx.Reconciler, ctx.RequestRerender);
     }
 }
 
