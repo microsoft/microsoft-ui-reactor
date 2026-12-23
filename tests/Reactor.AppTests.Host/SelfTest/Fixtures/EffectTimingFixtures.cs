@@ -939,6 +939,58 @@ internal static class EffectTimingFixtures
         }
     }
 
+    private sealed class RendersAgainWhileRendering : Component<LogProps>
+    {
+        public override Element Render()
+        {
+            int step = Props.Value;
+            var (again, setAgain) = UseState(0);
+            Props.Log.Entries.Add($"{step}.{again}");
+            Context.UseRenderEffect(() =>
+            {
+                if (step == 1) setAgain(1);
+                return () => { };
+            }, step);
+            return TextBlock($"inside {step}");
+        }
+    }
+
+    /// <summary>
+    /// A synchronous rerender goes through a boundary that is still being updated. The effects of the
+    /// components next to the boundary, which that pass and the one it interrupted render, fail
+    /// without reaching the boundary.
+    /// </summary>
+    internal sealed class BoundaryEnteredTwice(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            var log = new Log();
+            Element At(int step) => VStack(
+                ErrorBoundary(Component<RendersAgainWhileRendering, LogProps>(new(log, step)), ex => TextBlock($"wrong boundary {ex.Message}")),
+                Component<ThrowsAfterMount, Step>(new(Math.Min(step, 1))),
+                Component<ThrowsAfterMount, Step>(new(step == 2 ? 0 : step)));
+
+            using var reconciler = new Reconciler();
+            var current = At(0);
+            UIElement? control = null;
+            void Again()
+            {
+                var mounted = current;
+                current = At(2);
+                control = reconciler.Reconcile(mounted, current, control, Again);
+            }
+            control = reconciler.Reconcile(null, current, null, Again);
+            H.SetContent(control);
+            control = reconciler.Reconcile(current, At(1), control, Again);
+            var renders = log.Take();
+            H.Check("EffectTiming_BoundaryEnteredTwice", renders == "0.0 | 1.0 | 2.1" && H.FindText("inside 1") is not null
+                && H.FindTextContaining("wrong boundary") is null && H.FindText("step 1") is null,
+                $"{renders} / {H.FindTextContaining("inside")?.Text} / {H.FindTextContaining("wrong boundary")?.Text} / {H.FindTextContaining("step")?.Text}");
+            H.SetContent(null);
+            return Task.CompletedTask;
+        }
+    }
+
     private enum Page { First, Second }
 
     /// <summary>

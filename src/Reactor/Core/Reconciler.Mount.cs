@@ -886,7 +886,7 @@ public sealed partial class Reconciler
         // mount that escapes before then leaves something to discard in the finally.
         bool settled = false;
         var node = new ErrorBoundaryNode();
-        EnterBoundary(node, eb, wrapper, requestRerender);
+        var previousBoundary = EnterBoundary(node, eb, wrapper, requestRerender);
         try
         {
             renderedElement = eb.Child;
@@ -910,7 +910,7 @@ public sealed partial class Reconciler
         }
         finally
         {
-            ExitBoundary(node);
+            ExitBoundary(node, previousBoundary);
             // An exception escaping the boundary (a declined propagation, or a failing
             // fallback) discards what it left as well. Best effort: the escaping exception wins.
             if (!settled && HasBoundaryMountLeftovers(record))

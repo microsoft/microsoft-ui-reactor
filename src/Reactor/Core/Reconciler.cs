@@ -2152,6 +2152,8 @@ public sealed partial class Reconciler : IDisposable
         public Action RequestRerender { get; set; } = null!;
         /// <summary>The boundary outside this one.</summary>
         public ErrorBoundaryNode? Outer { get; set; }
+        /// <summary>How many traversals are inside this boundary; above one only in a re-entrant pass.</summary>
+        public int Entries { get; set; }
         /// <summary>How many context entries were on the stack at this boundary.</summary>
         public int ContextDepth { get; set; }
         /// <summary>The requested theme around this boundary.</summary>

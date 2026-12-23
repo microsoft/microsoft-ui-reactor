@@ -51,24 +51,32 @@ public sealed partial class Reconciler
 
     /// <summary>
     /// Makes <paramref name="boundary"/> the innermost one while its child is mounted or updated,
-    /// and records what a failure delivered after the traversal needs. Pair with
-    /// <see cref="ExitBoundary"/>.
+    /// and records what a failure delivered after the traversal needs. Returns the one it
+    /// replaces, for <see cref="ExitBoundary"/>.
     /// </summary>
-    private void EnterBoundary(ErrorBoundaryNode boundary, ErrorBoundaryElement element, Border wrapper, Action requestRerender)
+    private ErrorBoundaryNode? EnterBoundary(ErrorBoundaryNode boundary, ErrorBoundaryElement element, Border wrapper, Action requestRerender)
     {
         boundary.Element = element;
         boundary.Wrapper = wrapper;
         boundary.RequestRerender = requestRerender;
-        boundary.ContextDepth = _contextScope.Count;
-        boundary.Theme = _ambientRequestedTheme;
-        boundary.Outer = _currentBoundary;
+        var previous = _currentBoundary;
+        // A rerender callback that reconciles before it returns can come back through a boundary
+        // that is still being updated. Where the boundary sits is what the first entry saw.
+        if (boundary.Entries++ == 0)
+        {
+            boundary.ContextDepth = _contextScope.Count;
+            boundary.Theme = _ambientRequestedTheme;
+            boundary.Outer = previous;
+        }
         _currentBoundary = boundary;
         _errorBoundaryDepth++;
+        return previous;
     }
 
-    private void ExitBoundary(ErrorBoundaryNode boundary)
+    private void ExitBoundary(ErrorBoundaryNode boundary, ErrorBoundaryNode? previous)
     {
-        _currentBoundary = boundary.Outer;
+        boundary.Entries--;
+        _currentBoundary = previous;
         _errorBoundaryDepth--;
     }
 

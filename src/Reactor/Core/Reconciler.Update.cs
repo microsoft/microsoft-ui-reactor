@@ -2140,7 +2140,7 @@ public sealed partial class Reconciler
         var record = BeginBoundaryMount();
         // See MountErrorBoundary: set once the wrapper holds the child or the fallback.
         bool settled = false;
-        EnterBoundary(node, newEb, wrapper, requestRerender);
+        var previousBoundary = EnterBoundary(node, newEb, wrapper, requestRerender);
         try
         {
             // An effect inside threw after the pass (issue #1918): straight to the fallback.
@@ -2170,7 +2170,7 @@ public sealed partial class Reconciler
         }
         finally
         {
-            ExitBoundary(node);
+            ExitBoundary(node, previousBoundary);
             if (!settled && HasBoundaryMountLeftovers(record))
                 RollBackDiscardedBoundaryMount(record, existingChild);
             EndBoundaryMount(record);
