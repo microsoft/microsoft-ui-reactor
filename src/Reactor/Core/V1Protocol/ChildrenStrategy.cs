@@ -383,8 +383,9 @@ public sealed record TreeChildren<TElement, TControl>(
         // unchanged TreeView that is otherwise skipped. When the node tree has the same shape
         // (the same array, or a fresh but equivalent one from the DSL), keep it rather than
         // rebuilding, which would reset expansion and selection. Text nodes hold no themed content.
-        if (!isMount && reconciler.ResourceRefreshActive
-            && oldElement is TElement oldTyped && SameShape(GetNodes(oldTyped), nodes))
+        // A reused element is also updated when a pass has to look everywhere for a component.
+        if (!isMount && (ReferenceEquals(oldElement, element) || (reconciler.ResourceRefreshActive
+            && oldElement is TElement oldTyped && SameShape(GetNodes(oldTyped), nodes))))
             return;
 
         if (!isMount)

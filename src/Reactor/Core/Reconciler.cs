@@ -475,7 +475,7 @@ public sealed partial class Reconciler : IDisposable
     {
         // A pass that threw before FinishRootPassRequests must not keep the controls and nodes
         // it set out to reach (an error fallback may have unmounted them).
-        _passTargets?.Clear();
+        ClearPassTargets();
         ClearDirtyPath();
         if (!_resourceRefreshArmed) return;
         _resourceRefreshArmed = false;
@@ -533,7 +533,8 @@ public sealed partial class Reconciler : IDisposable
     // Set of realized UIElements that lie on the path from the root to a
     // ComponentNode whose <see cref="ComponentNode.SelfTriggered"/> is true.
     // Filled by walking up the visual tree from each self-triggered node
-    // (AddDirtyPath) before a top-level Reconcile updates anything, emptied
+    // (AddDirtyPath), and down to the ones outside it (AddDetachedPaths),
+    // before a top-level Reconcile updates anything, emptied
     // when it ends (ClearDirtyPath), and consumed by
     // <see cref="Update"/> to bypass its shallow-equality short-circuit
     // so the render-pass can reach the self-triggered descendant.
@@ -548,7 +549,7 @@ public sealed partial class Reconciler : IDisposable
     // node.SelfTriggered, but the TextBlock never advances past 0).
     private HashSet<UIElement>? _dirtyAncestorPath;
     internal bool IsOnDirtyAncestorPath(UIElement? control) =>
-        control is not null && _dirtyAncestorPath is { } set && set.Contains(control);
+        control is not null && (_visitOutput || (_dirtyAncestorPath is { } set && set.Contains(control)));
 
     // For each control on the dirty-ancestor path, the child (a UIElement) or children (a
     // List<UIElement>, when two self-triggered nodes share an ancestor) the path continues
@@ -573,14 +574,16 @@ public sealed partial class Reconciler : IDisposable
     /// </remarks>
     internal DirtyChildIndices ResolveDirtyChildIndices(UIElement? parentControl, IChildCollection children)
     {
+        if (_visitOutput)
+            return DirtyChildIndices.ProbeEachChild;
         if (_dirtyAncestorPath is not { Count: > 0 } path)
             return default;
         if (parentControl is null)
             return DirtyChildIndices.ProbeEachChild;
         if (!path.Contains(parentControl))
             return default;
-        // On the path with no recorded child: the parent is itself a self-triggered control,
-        // and nothing below it is pending.
+        // On the path with no recorded child: the parent is itself a self-triggered control, or
+        // holds overlay content that leads to one, and none of its children do.
         if (_dirtyPathChildren is null || !_dirtyPathChildren.TryGetValue(parentControl, out var recorded))
             return default;
 
@@ -885,14 +888,15 @@ public sealed partial class Reconciler : IDisposable
             _hotReloadRetryActive = HotReloadRetryPending;
             HotReloadRetryPending = false;
             _ambientRequestedTheme = theme;
-
-            // The controls from each component that asked for a render up to the root. The skip
-            // checks let the pass through them, even when their elements are unchanged.
-            PopulateDirtyAncestorPath(existingControl);
         }
         try {
         try
         {
+            // The controls from each component that asked for a render up to the root. The skip
+            // checks let the pass through them, even when their elements are unchanged. Inside the
+            // try: it can run a custom handler's child accessors.
+            if (_debugReconcileDepth == 1)
+                PopulateDirtyAncestorPath(existingControl);
             UIElement? result;
             if (newElement is null or EmptyElement)
             {
@@ -1208,6 +1212,7 @@ public sealed partial class Reconciler : IDisposable
         node.Escalated = false;
         node.ReconciledPass = _rootPassId;
         node.MissEscalated = false;
+        if (node.Search == DetachedSearch.GaveUp) node.Search = DetachedSearch.Overlays;
 
         // ComponentRendered bookkeeping: what forced or let this render through. Plain
         // locals holding interned constants, so they cost nothing when tracing is off.
@@ -1354,6 +1359,7 @@ public sealed partial class Reconciler : IDisposable
         }
 
         // ── Render the component ──
+        if (!escalated) node.OutputVersion++;
         // Perf span: Render() and the subtree reconcile below (closes on every exit).
         using var perfSpan = Diagnostics.ReactorPerfTrace.ComponentEnabled
             ? BeginPerfComponentSpan(node, newEl, Diagnostics.ComponentRenderTrace.ClassifyUpdate(
@@ -1541,10 +1547,18 @@ public sealed partial class Reconciler : IDisposable
         // Each component is wrapped in a Border as an identity anchor, so we
         // reconcile the child inside the wrapper, not the wrapper itself.
         var existingChild = (control as Border)?.Child;
-        var newControl = global::Microsoft.UI.Reactor.Hosting.ReactorFeatures.DevtoolsSupported && Diagnostics.ReactorSourcePublisher.IsEnabled
-            ? ReconcileUnderOwner(node.RenderedElement, newChildElement, existingChild, componentRerender,
-                Diagnostics.ReactorSourceFormat.ComponentName(node.Component, newEl))
-            : Reconcile(node.RenderedElement, newChildElement, existingChild, componentRerender);
+        bool visitOuter = _visitOutput;
+        _visitOutput = node.VisitOutput;
+        node.VisitOutput = false;
+        UIElement? newControl;
+        try
+        {
+            newControl = global::Microsoft.UI.Reactor.Hosting.ReactorFeatures.DevtoolsSupported && Diagnostics.ReactorSourcePublisher.IsEnabled
+                ? ReconcileUnderOwner(node.RenderedElement, newChildElement, existingChild, componentRerender,
+                    Diagnostics.ReactorSourceFormat.ComponentName(node.Component, newEl))
+                : Reconcile(node.RenderedElement, newChildElement, existingChild, componentRerender);
+        }
+        finally { _visitOutput = visitOuter; }
         if (control is Border border)
         {
             if (newControl != existingChild)
@@ -1571,6 +1585,8 @@ public sealed partial class Reconciler : IDisposable
         return false;
     }
 
+    private Func<UIElement, bool>? _consumedContextChangedInSubtree;
+
     internal bool HasConsumedContextChangedInSubtree(UIElement control)
     {
         if (_componentNodes.TryGetValue(control, out var node)
@@ -1588,7 +1604,7 @@ public sealed partial class Reconciler : IDisposable
             return true;
 
         if (_overlayAnchors.Count > 0 && _overlayAnchors.TryGetValue(control, out var overlays)
-            && HasConsumedContextChangedInOverlays((FrameworkElement)control, overlays))
+            && AnyOverlayContent((FrameworkElement)control, overlays, _consumedContextChangedInSubtree ??= HasConsumedContextChangedInSubtree))
             return true;
 
         bool found = false;
@@ -2118,6 +2134,16 @@ public sealed partial class Reconciler : IDisposable
         public int ReconciledPass { get; set; }
         /// <summary>A pass missed this node and escalated its ancestors; not repeated until it is reached.</summary>
         public bool MissEscalated { get; set; }
+        /// <summary>Where a pass looks for this node while it isn't under the root control.</summary>
+        public DetachedSearch Search { get; set; }
+        /// <summary>The control whose overlay content this node was last found in.</summary>
+        public UIElement? OverlayAnchor { get; set; }
+        /// <summary>The <see cref="AncestorOutputVersion"/> at the last miss.</summary>
+        public int GaveUpAt { get; set; }
+        /// <summary>Counts the renders it didn't make only to reach a component below it.</summary>
+        public int OutputVersion { get; set; }
+        /// <summary>Its next reconcile skips nothing in its own output, which leads to a component the pass couldn't find.</summary>
+        public bool VisitOutput { get; set; }
         /// <summary>
         /// <c>componentId</c> of this node in <c>ReactorEventSource.ComponentRendered</c> and the
         /// <c>Microsoft-UI-Reactor-Perf</c> events; 0 until first assigned
@@ -2250,7 +2276,7 @@ public sealed partial class Reconciler : IDisposable
         _pendingRender = null;
         _recoveryPending = false;
         ReleasePendingRowRefreshes();
-        _passTargets?.Clear();
+        ClearPassTargets();
         // Not the failures an effect of this batch already had when a later one disposed the host:
         // the loop that is running them still reports them.
         ClearQueuedEffects();

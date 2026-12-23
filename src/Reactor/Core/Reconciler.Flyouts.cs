@@ -515,11 +515,11 @@ public sealed partial class Reconciler
     }
 
     /// <summary>
-    /// <see cref="HasConsumedContextChangedInSubtree"/> for the content <paramref name="fe"/> holds
-    /// outside its visual children. Looks only at content that updating the control's element
-    /// reconciles: declining a skip for any other would do nothing for its consumers.
+    /// Whether <paramref name="match"/> holds for any content <paramref name="fe"/> has outside its
+    /// visual children. Looks only at content that updating the control's element reconciles:
+    /// declining a skip for any other would do nothing for the components in it.
     /// </summary>
-    private bool HasConsumedContextChangedInOverlays(FrameworkElement fe, OverlayContent overlays)
+    private bool AnyOverlayContent(FrameworkElement fe, OverlayContent overlays, Func<UIElement, bool> match)
     {
         if (InFlyout(overlays.ButtonFlyout) || InFlyout(overlays.ContextFlyout) || InContent(overlays.ToolTip)) return true;
         var slots = overlays.Slots;
@@ -529,6 +529,6 @@ public sealed partial class Reconciler
             || (slots & OverlaySlots.Dialog) != 0 && InContent(V1Protocol.OverlayLifecycle.PeekLiveContentDialog(fe)?.Content as UIElement);
 
         bool InFlyout(WinPrim.FlyoutBase? flyout) => InContent((flyout as WinUI.Flyout)?.Content);
-        bool InContent(UIElement? content) => content is not null && HasConsumedContextChangedInSubtree(content);
+        bool InContent(UIElement? content) => content is not null && match(content);
     }
 }

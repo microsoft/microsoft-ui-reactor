@@ -84,7 +84,12 @@ top-level pass logs. `PopulateDirtyAncestorPath()` runs once per
 top-level pass and marks the realized ancestors of every self-triggered
 component so `Update`'s shallow-equality short-circuit, and the child
 reconciler's per-child skip, still descend to a component whose own
-state changed under structurally unchanged parents.
+state changed under structurally unchanged parents. A component in
+flyout, tooltip, popup or dialog content has no visual path to the root,
+so the pass looks for it from the controls that hold such content. Content a
+control hasn't put in the visual tree yet, such as an unselected tab, is
+looked for only after a pass has missed it, which costs its first update a
+second pass.
 
 The reconciler holds debug counters (`DebugElementsDiffed`,
 `DebugElementsSkipped`, `DebugUIElementsCreated`,
