@@ -315,6 +315,14 @@ Conventions for contributors:
   its render while it shows an error fallback. A component handed the same element again
   writes no `ComponentSkip`, so an ancestor the pass walks through isn't counted as a memo hit.
 
+- **Breaking: DataGrid's client-side sort and filter use declared column accessors instead of
+  reflection (spec 020 §11.3, issue #1873).** Hidden and computed columns participate through
+  `FieldDescriptor.GetValue`, removing the two trimming suppressions from this path. A sort or
+  filter field that does not name a declared column is ignored by the grid's fallback, even
+  when a public CLR property has that name; requests handled by the data source are unchanged.
+  **Migration:** declare a column whose `GetValue` reads that property, then hide the column
+  with `HideColumn` if it should not be displayed. Hidden columns remain available to the fallback.
+
 - **A Context provider no longer slows down skipped children (spec 009, #1920).** While any
   provider was active, every child the reconciler skipped paid a native read plus a walk of its
   subtree to look for a consumer whose value changed, even in passes where no provided value

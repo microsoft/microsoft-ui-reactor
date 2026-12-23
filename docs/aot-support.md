@@ -15,6 +15,10 @@ This page enumerates what works, what doesn't, and what's planned. **If you publ
 - **Charting (D3)** — algorithm port is pure C#.
 - **Markdown** — md4c-backed parser and renderer.
 - **Commanding** — command records, focus-scoped accelerators.
+- **DataGrid client-side sort and filter with explicit columns** — values are read through
+  each column's `GetValue` accessor, including hidden and computed columns. Fields without
+  a matching declared column are ignored by the grid's fallback. This does not change the
+  reflection requirements of `AutoColumns<T>` or of a data source's own query implementation.
 - **Unpackaged jump lists** — source-generated COM, including removal queries
   and transaction removal results. The backend uses explicit, transaction-scoped
   interface ownership and a balanced COM apartment scope (thread-pool threads
