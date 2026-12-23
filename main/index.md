@@ -142,7 +142,7 @@
 #### Effects and memoization
 
 - [UseCallback](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseCallback): Returns a stable callback reference that doesn't change between renders.
-- [UseEffect](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseEffect): Runs a side effect after render. The effect re-runs when any dependency changes. Pass an empty array for "run once on mount" semantics. Returns a cleanup action that runs before the next effect or on unmount.
+- [UseEffect](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseEffect): Runs a side effect after render, once the whole render pass is applied to WinUI. The effect re-runs when any dependency changes. Pass no dependencies for "run once on mount" semantics.
 - [UseMemo](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseMemo): Memoizes a computed value, recomputing only when dependencies change.
 - [UseMemoCells](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseMemoCells): Memoize cell construction for items. On the first render the builder runs for every index; on subsequent renders, an item that compares Object.Equals against the previous render's value at the same index reuses the previous element. Any change to dependencies invalidates the entire cache and rebuilds every cell.
 - [UseMemoCellsByIndex](https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseMemoCellsByIndex)

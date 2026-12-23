@@ -129,7 +129,7 @@ answer *why did this render?*:
 | `componentName` | Component type name — `Counter`, or `ItemList<Int32>` for a generic component (`FuncElement` / `MemoElement` for function and memo components); the same name `RenderError` reports |
 | `componentId` | Process-unique id of the mounted instance; stable across its re-renders |
 | `reason` | `mount`, `state`, `escalated`, `props`, `context`, `parent`, `hotReload` or `forced` |
-| `elapsedMicroseconds` | Time in `Render()` (plus the synchronous effect flush for non-root components) |
+| `elapsedMicroseconds` | Time in `Render()`. `UseEffect` callbacks run after the commit and aren't included |
 
 `state` means the component asked for the update itself: its own hook changed
 state, or a control or resource it renders asked for a re-render. The components

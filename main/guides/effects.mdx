@@ -241,8 +241,8 @@ loop forever. Always guard state updates with a condition, or remove the
 changing value from the dependency array.
 
 > **Caveat:** Cleanup runs **before** the next effect body, not after. When a dependency
-> changes, the sequence on the next commit is: cleanup of the previous effect
-> instance, then a render with the new dep set, then the new effect body
+> changes, the sequence is: a render with the new dep set, the commit to WinUI,
+> cleanup of the previous effect instance, then the new effect body
 > running. So if your effect subscribes to channel A and the dep changes to
 > channel B, you'll see `unsubscribe(A) → subscribe(B)` in that order — never
 > two simultaneous subscriptions, never a missing unsubscribe between them.

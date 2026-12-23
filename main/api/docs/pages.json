@@ -2905,7 +2905,7 @@
       "route": "/reference/hooks/UseEffect",
       "title": "UseEffect",
       "url": "https://microsoft.github.io/microsoft-ui-reactor/main/reference/hooks/UseEffect",
-      "description": "Runs a side effect after render. The effect re-runs when any dependency changes. Pass an empty array for \"run once on mount\" semantics. Returns a cleanup action that runs before the next effect or on unmount."
+      "description": "Runs a side effect after render, once the whole render pass is applied to WinUI. The effect re-runs when any dependency changes. Pass no dependencies for \"run once on mount\" semantics."
     },
     {
       "contentType": "doc",

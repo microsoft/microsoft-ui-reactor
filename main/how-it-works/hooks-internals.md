@@ -221,8 +221,8 @@ previous render's deps (`RenderContext.DepsEqual`
 uses `object.Equals` element-wise),
 and if they differ — or if this is the first render — it stashes the
 old cleanup as `PendingCleanup`, replaces the deps and body, and
-flips `Pending = true`. The reconciler calls `FlushEffectsTraced`
-after commit; flush runs all `PendingCleanup` callbacks first, then
+flips `Pending = true`. The reconciler queues the component and calls
+`FlushEffectsTraced` after the whole pass has committed; flush runs all `PendingCleanup` callbacks first, then
 all `Effect` bodies, both in slot order.
 
 The cleanup-before-body ordering is load-bearing: a `cts.Cancel()` /
@@ -323,11 +323,15 @@ public sealed class PendingScope
 
 `UseObservable<T>(T source)` subscribes the current component to an
 `INotifyPropertyChanged` source and returns *that same instance* back.
-It consumes two slots, not one: a `UseReducer(false)` toggle plus a
-`UseEffect` keyed on `source` that attaches `PropertyChanged` and flips
+It consumes two slots, not one: a `UseReducer(false)` toggle plus an
+effect keyed on `source` that attaches `PropertyChanged` and flips
 the toggle on every notification. Flipping the toggle is what schedules
 the re-render; the component then reads the source's properties
-directly. Cleanup unsubscribes.
+directly. Cleanup unsubscribes. Below the root component that effect is an
+internal kind that runs right after `Render()`, so a change the children
+raise while they mount is heard. A custom hook that subscribes from
+`UseEffect` starts after the commit, so it should read the source once
+more after subscribing, or build on `UseExternalStore`, which does.
 
 `UseExternalStore<TSnapshot>` follows the same ownership model for non-INPC
 stores that expose `subscribe` plus `getSnapshot`. The hook reads the snapshot

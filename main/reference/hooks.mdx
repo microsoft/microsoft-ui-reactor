@@ -32,7 +32,7 @@ Hooks that run side effects or cache values between renders.
 | Hook | Description |
 | --- | --- |
 | [`UseCallback`](/microsoft-ui-reactor/main/reference/hooks/UseCallback) | Returns a stable callback reference that doesn't change between renders. |
-| [`UseEffect`](/microsoft-ui-reactor/main/reference/hooks/UseEffect) | Runs a side effect after render. |
+| [`UseEffect`](/microsoft-ui-reactor/main/reference/hooks/UseEffect) | Runs a side effect after render, once the whole render pass is applied to WinUI. |
 | [`UseMemo`](/microsoft-ui-reactor/main/reference/hooks/UseMemo) | Memoizes a computed value, recomputing only when dependencies change. |
 | [`UseMemoCells`](/microsoft-ui-reactor/main/reference/hooks/UseMemoCells) | Memoize cell construction for `items`. |
 | [`UseMemoCellsByIndex`](/microsoft-ui-reactor/main/reference/hooks/UseMemoCellsByIndex) | Memoize cell construction when the data source already knows which indices changed. |

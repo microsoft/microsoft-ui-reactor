@@ -8413,8 +8413,8 @@ loop forever. Always guard state updates with a condition, or remove the
 changing value from the dependency array.
 
 > **Caveat:** Cleanup runs **before** the next effect body, not after. When a dependency
-> changes, the sequence on the next commit is: cleanup of the previous effect
-> instance, then a render with the new dep set, then the new effect body
+> changes, the sequence is: a render with the new dep set, the commit to WinUI,
+> cleanup of the previous effect instance, then the new effect body
 > running. So if your effect subscribes to channel A and the dep changes to
 > channel B, you'll see `unsubscribe(A) → subscribe(B)` in that order — never
 > two simultaneous subscriptions, never a missing unsubscribe between them.
@@ -34029,7 +34029,7 @@ answer *why did this render?*:
 | `componentName` | Component type name — `Counter`, or `ItemList<Int32>` for a generic component (`FuncElement` / `MemoElement` for function and memo components); the same name `RenderError` reports |
 | `componentId` | Process-unique id of the mounted instance; stable across its re-renders |
 | `reason` | `mount`, `state`, `escalated`, `props`, `context`, `parent`, `hotReload` or `forced` |
-| `elapsedMicroseconds` | Time in `Render()` (plus the synchronous effect flush for non-root components) |
+| `elapsedMicroseconds` | Time in `Render()`. `UseEffect` callbacks run after the commit and aren't included |
 
 `state` means the component asked for the update itself: its own hook changed
 state, or a control or resource it renders asked for a re-render. The components
@@ -34496,7 +34496,7 @@ Hooks that run side effects or cache values between renders.
 | Hook | Description |
 | --- | --- |
 | [`UseCallback`](/microsoft-ui-reactor/main/reference/hooks/UseCallback) | Returns a stable callback reference that doesn't change between renders. |
-| [`UseEffect`](/microsoft-ui-reactor/main/reference/hooks/UseEffect) | Runs a side effect after render. |
+| [`UseEffect`](/microsoft-ui-reactor/main/reference/hooks/UseEffect) | Runs a side effect after render, once the whole render pass is applied to WinUI. |
 | [`UseMemo`](/microsoft-ui-reactor/main/reference/hooks/UseMemo) | Memoizes a computed value, recomputing only when dependencies change. |
 | [`UseMemoCells`](/microsoft-ui-reactor/main/reference/hooks/UseMemoCells) | Memoize cell construction for `items`. |
 | [`UseMemoCellsByIndex`](/microsoft-ui-reactor/main/reference/hooks/UseMemoCellsByIndex) | Memoize cell construction when the data source already knows which indices changed. |
@@ -35088,8 +35088,8 @@ Declared on [`RenderContext`](/microsoft-ui-reactor/main/reference/components/Re
 
 | Overload | Description |
 | --- | --- |
-| [`UseEffect(Action, object[])`](#useeffectaction-object) | Runs a side effect after render. |
-| [`UseEffect(Func<Action>, object[])`](#useeffectfuncaction-object) | Like UseEffect but the effect returns a cleanup function. |
+| [`UseEffect(Action, object[])`](#useeffectaction-object) | Runs a side effect after render, once the whole render pass is applied to WinUI. |
+| [`UseEffect(Func<Action>, object[])`](#useeffectfuncaction-object) | Like `UseEffect`, but the effect returns a cleanup action that runs before the next effect body, or on unmount. |
 | [`UseEffect<T1>(Action, T1)`](#useeffectt1action-t1) | Single-dependency `UseEffect` overload that avoids the `params object[]` allocation (and value-type boxing) on the deps-unchanged path. |
 | [`UseEffect<T1>(Func<Action>, T1)`](#useeffectt1funcaction-t1) | Single-dependency cleanup-flavor `UseEffect` overload that avoids the `params object[]` allocation on the deps-unchanged path. |
 | [`UseEffect<T1, T2>(Action, T1, T2)`](#useeffectt1-t2action-t1-t2) | Two-dependency `UseEffect` overload that avoids the `params object[]` allocation on the deps-unchanged path. |
@@ -35099,7 +35099,7 @@ Declared on [`RenderContext`](/microsoft-ui-reactor/main/reference/components/Re
 
 ### `UseEffect(Action, object[])` [#useeffectaction-object]
 
-Runs a side effect after render. The effect re-runs when any dependency changes. Pass an empty array for "run once on mount" semantics. Returns a cleanup action that runs before the next effect or on unmount.
+Runs a side effect after render, once the whole render pass is applied to WinUI. The effect re-runs when any dependency changes. Pass no dependencies for "run once on mount" semantics.
 
 ```csharp
 public void UseEffect(Action effect, params object[] dependencies)
@@ -35112,9 +35112,13 @@ public void UseEffect(Action effect, params object[] dependencies)
 | `effect` | `Action` |  |
 | `dependencies` | `object[]` |  |
 
+**Remarks**
+
+The effect sees the controls the pass just created or updated, attached to the window. Components run their effects in the order they rendered, a parent before its children, and the root component runs last. By then the component's children have rendered and mounted, so an effect can't prepare a value they read while rendering, and one that subscribes to a source should read it again in case a child changed it. A list row realized during layout runs its effects as soon as it is built, before WinUI attaches it.
+
 ### `UseEffect(Func<Action>, object[])` [#useeffectfuncaction-object]
 
-Like UseEffect but the effect returns a cleanup function.
+Like [`UseEffect`](#useeffectaction-object), but the effect returns a cleanup action that runs before the next effect body, or on unmount.
 
 ```csharp
 public void UseEffect(Func<Action> effectWithCleanup, params object[] dependencies)
@@ -99173,6 +99177,19 @@ public UIElement? Reconcile(
     UIElement? existingControl,
     Action requestRerender)
 {
+    // Component effects run once the outermost entry has applied the whole tree.
+    bool outermost = _entryDepth == 0 && _effectHold == 0;
+    var control = ReconcilePass(oldElement, newElement, existingControl, requestRerender);
+    if (outermost) RunQueuedEffects();
+    return control;
+}
+
+private UIElement? ReconcilePass(
+    Element? oldElement,
+    Element? newElement,
+    UIElement? existingControl,
+    Action requestRerender)
+{
     // A top-level pass is an outermost Reactor frame for render-error propagation
     // (issue #1291); see EnterFrame. Nested passes and mounts just count.
     using var entryFrame = EnterFrame(Diagnostics.ReactorPerfTrace.ReconcileEntries.Reconcile, newElement);
@@ -100120,8 +100137,8 @@ previous render's deps (`RenderContext.DepsEqual`
 uses `object.Equals` element-wise),
 and if they differ — or if this is the first render — it stashes the
 old cleanup as `PendingCleanup`, replaces the deps and body, and
-flips `Pending = true`. The reconciler calls `FlushEffectsTraced`
-after commit; flush runs all `PendingCleanup` callbacks first, then
+flips `Pending = true`. The reconciler queues the component and calls
+`FlushEffectsTraced` after the whole pass has committed; flush runs all `PendingCleanup` callbacks first, then
 all `Effect` bodies, both in slot order.
 
 The cleanup-before-body ordering is load-bearing: a `cts.Cancel()` /
@@ -100222,11 +100239,15 @@ public sealed class PendingScope
 
 `UseObservable<T>(T source)` subscribes the current component to an
 `INotifyPropertyChanged` source and returns *that same instance* back.
-It consumes two slots, not one: a `UseReducer(false)` toggle plus a
-`UseEffect` keyed on `source` that attaches `PropertyChanged` and flips
+It consumes two slots, not one: a `UseReducer(false)` toggle plus an
+effect keyed on `source` that attaches `PropertyChanged` and flips
 the toggle on every notification. Flipping the toggle is what schedules
 the re-render; the component then reads the source's properties
-directly. Cleanup unsubscribes.
+directly. Cleanup unsubscribes. Below the root component that effect is an
+internal kind that runs right after `Render()`, so a change the children
+raise while they mount is heard. A custom hook that subscribes from
+`UseEffect` starts after the commit, so it should read the source once
+more after subscribing, or build on `UseExternalStore`, which does.
 
 `UseExternalStore<TSnapshot>` follows the same ownership model for non-INPC
 stores that expose `subscribe` plus `getSnapshot`. The hook reads the snapshot
@@ -100507,6 +100528,19 @@ public UIElement? Reconcile(
     UIElement? existingControl,
     Action requestRerender)
 {
+    // Component effects run once the outermost entry has applied the whole tree.
+    bool outermost = _entryDepth == 0 && _effectHold == 0;
+    var control = ReconcilePass(oldElement, newElement, existingControl, requestRerender);
+    if (outermost) RunQueuedEffects();
+    return control;
+}
+
+private UIElement? ReconcilePass(
+    Element? oldElement,
+    Element? newElement,
+    UIElement? existingControl,
+    Action requestRerender)
+{
     // A top-level pass is an outermost Reactor frame for render-error propagation
     // (issue #1291); see EnterFrame. Nested passes and mounts just count.
     using var entryFrame = EnterFrame(Diagnostics.ReactorPerfTrace.ReconcileEntries.Reconcile, newElement);
@@ -100636,6 +100670,15 @@ reads these.
 
 ```csharp
 public UIElement? Mount(Element element, Action requestRerender)
+{
+    // Component effects run once the outermost entry has applied the whole tree.
+    bool outermost = _entryDepth == 0 && _effectHold == 0;
+    var control = MountTree(element, requestRerender);
+    if (outermost) RunQueuedEffects();
+    return control;
+}
+
+private UIElement? MountTree(Element element, Action requestRerender)
 {
     ElementModifiers? modifiers = element.Modifiers;
 ```
@@ -101135,8 +101178,32 @@ the hook `Pending = true` and stashes the previous cleanup. The
 reconciler's commit pass — see
 [Reconciliation](/microsoft-ui-reactor/main/how-it-works/reconciliation) — calls
 `FlushEffectsTraced(ctx, …)` after every component's controls are in
-place. Flush then runs all pending cleanups before any pending effect
-bodies, both in hook-declaration order.
+place and attached to the window. Flush then runs all pending cleanups
+before any pending effect bodies, both in hook-declaration order.
+
+Components flush one after another, in the order they rendered: a parent
+before the components it renders, and the root component last. So an effect
+can read any control the pass changed, a later sibling's included. A few
+cases are worth knowing:
+
+- **Children render first.** By the time an effect runs, its component's
+  children have rendered and mounted. Don't prepare a value for them in an
+  effect: compute it while rendering (`UseMemo`), or set state. If the effect
+  subscribes to a source, read the source once more after subscribing in case
+  a child changed it, or use `UseExternalStore`, which does that. The built-in
+  subscriptions (`UseObservable`, `UseCollection`, `UseWindowSize`, …) start
+  right after their component renders.
+
+- **A render that is thrown away runs no effects.** When an
+  `ErrorBoundary` discards a half-built subtree, the effects of the
+  components in it never start.
+- **An effect that throws** still ends up in the nearest `ErrorBoundary`,
+  or in the error fallback when there is none. The control already shows the
+  component's normal output at that point, so Reactor replaces it right away,
+  before the root's effects run and before anything is painted.
+- **A list row realized while scrolling** is built during layout, outside any
+  render pass. Its effects run as soon as the row is built, before WinUI puts
+  it in the list, so read sizes from `Loaded` or `SizeChanged` there.
 
 ![Render → commit → flush sequence: Component.Render returns an Element tree, Reconciler diffs and commits to WinUI, then FlushEffects runs prior cleanups before new effect bodies](/microsoft-ui-reactor/main/images/effects-scheduling/effect-timing.svg)
 
@@ -101150,7 +101217,7 @@ second, the cleanup would dispose the timer the body just created.
 | Render | `Component.Render()`, hook slots register | `Component.cs` `Render` override |
 | Reconcile | Diff against previous tree, mount/update controls | `Reconciler.cs` `Reconcile` |
 | Commit | WinUI tree visible | end of `Reconciler.Mount` / `Update` |
-| Flush — phase 1 | Run all `PendingCleanup` callbacks (in slot order) | `RenderContext.FlushEffects` |
+| Flush — phase 1 | Per component, in render order: run all `PendingCleanup` callbacks (in slot order) | `RenderContext.FlushEffects` |
 | Flush — phase 2 | Run pending effect bodies (in slot order) | `RenderContext.FlushEffects` |
 | Unmount | `Cleanup` runs once, then hook list is dropped | `RenderContext.RunCleanups` |
 
@@ -101300,9 +101367,8 @@ is your only chance to cancel the in-flight task — capture a
 ### Subscribe in mount, unsubscribe in cleanup [#subscribe-in-mount-unsubscribe-in-cleanup]
 
 The single most useful effect shape is "talk to something outside the
-component for as long as I'm on screen, then release it". Reactor's own
-[`Observable<T>` bridge](/microsoft-ui-reactor/main/how-it-works/reactivity-model) follows this shape; so
-does any timer, event subscription, or background task.
+component for as long as I'm on screen, then release it". Any timer,
+event subscription or background task fits it.
 
 ```csharp
 var (seconds, updateSeconds) = UseReducer(0);

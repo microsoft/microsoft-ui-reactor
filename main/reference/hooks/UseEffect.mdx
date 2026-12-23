@@ -1,6 +1,6 @@
 ---
 title: "UseEffect"
-description: "Runs a side effect after render. The effect re-runs when any dependency changes. Pass an empty array for \"run once on mount\" semantics. Returns a cleanup action that runs before the next effect or on unmount."
+description: "Runs a side effect after render, once the whole render pass is applied to WinUI. The effect re-runs when any dependency changes. Pass no dependencies for \"run once on mount\" semantics."
 ---
 
 ```csharp
@@ -22,8 +22,8 @@ Declared on [`RenderContext`](/microsoft-ui-reactor/main/reference/components/Re
 
 | Overload | Description |
 | --- | --- |
-| [`UseEffect(Action, object[])`](#useeffectaction-object) | Runs a side effect after render. |
-| [`UseEffect(Func<Action>, object[])`](#useeffectfuncaction-object) | Like UseEffect but the effect returns a cleanup function. |
+| [`UseEffect(Action, object[])`](#useeffectaction-object) | Runs a side effect after render, once the whole render pass is applied to WinUI. |
+| [`UseEffect(Func<Action>, object[])`](#useeffectfuncaction-object) | Like `UseEffect`, but the effect returns a cleanup action that runs before the next effect body, or on unmount. |
 | [`UseEffect<T1>(Action, T1)`](#useeffectt1action-t1) | Single-dependency `UseEffect` overload that avoids the `params object[]` allocation (and value-type boxing) on the deps-unchanged path. |
 | [`UseEffect<T1>(Func<Action>, T1)`](#useeffectt1funcaction-t1) | Single-dependency cleanup-flavor `UseEffect` overload that avoids the `params object[]` allocation on the deps-unchanged path. |
 | [`UseEffect<T1, T2>(Action, T1, T2)`](#useeffectt1-t2action-t1-t2) | Two-dependency `UseEffect` overload that avoids the `params object[]` allocation on the deps-unchanged path. |
@@ -33,7 +33,7 @@ Declared on [`RenderContext`](/microsoft-ui-reactor/main/reference/components/Re
 
 ### `UseEffect(Action, object[])` [#useeffectaction-object]
 
-Runs a side effect after render. The effect re-runs when any dependency changes. Pass an empty array for "run once on mount" semantics. Returns a cleanup action that runs before the next effect or on unmount.
+Runs a side effect after render, once the whole render pass is applied to WinUI. The effect re-runs when any dependency changes. Pass no dependencies for "run once on mount" semantics.
 
 ```csharp
 public void UseEffect(Action effect, params object[] dependencies)
@@ -46,9 +46,13 @@ public void UseEffect(Action effect, params object[] dependencies)
 | `effect` | `Action` |  |
 | `dependencies` | `object[]` |  |
 
+**Remarks**
+
+The effect sees the controls the pass just created or updated, attached to the window. Components run their effects in the order they rendered, a parent before its children, and the root component runs last. By then the component's children have rendered and mounted, so an effect can't prepare a value they read while rendering, and one that subscribes to a source should read it again in case a child changed it. A list row realized during layout runs its effects as soon as it is built, before WinUI attaches it.
+
 ### `UseEffect(Func<Action>, object[])` [#useeffectfuncaction-object]
 
-Like UseEffect but the effect returns a cleanup function.
+Like [`UseEffect`](#useeffectaction-object), but the effect returns a cleanup action that runs before the next effect body, or on unmount.
 
 ```csharp
 public void UseEffect(Func<Action> effectWithCleanup, params object[] dependencies)
