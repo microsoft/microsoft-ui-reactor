@@ -348,14 +348,15 @@ private UIElement? ReconcilePass(
         _hotReloadRetryActive = HotReloadRetryPending;
         HotReloadRetryPending = false;
         _ambientRequestedTheme = theme;
-
-        // The controls from each component that asked for a render up to the root. The skip
-        // checks let the pass through them, even when their elements are unchanged.
-        PopulateDirtyAncestorPath(existingControl);
     }
     try {
     try
     {
+        // The controls from each component that asked for a render up to the root. The skip
+        // checks let the pass through them, even when their elements are unchanged. Inside the
+        // try: it can run a custom handler's child accessors.
+        if (_debugReconcileDepth == 1)
+            PopulateDirtyAncestorPath(existingControl);
         UIElement? result;
         if (newElement is null or EmptyElement)
         {

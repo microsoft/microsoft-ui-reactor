@@ -124,14 +124,15 @@ private UIElement? ReconcilePass(
         _hotReloadRetryActive = HotReloadRetryPending;
         HotReloadRetryPending = false;
         _ambientRequestedTheme = theme;
-
-        // The controls from each component that asked for a render up to the root. The skip
-        // checks let the pass through them, even when their elements are unchanged.
-        PopulateDirtyAncestorPath(existingControl);
     }
     try {
     try
     {
+        // The controls from each component that asked for a render up to the root. The skip
+        // checks let the pass through them, even when their elements are unchanged. Inside the
+        // try: it can run a custom handler's child accessors.
+        if (_debugReconcileDepth == 1)
+            PopulateDirtyAncestorPath(existingControl);
         UIElement? result;
         if (newElement is null or EmptyElement)
         {
@@ -166,7 +167,12 @@ top-level pass logs. `PopulateDirtyAncestorPath()` runs once per
 top-level pass and marks the realized ancestors of every self-triggered
 component so `Update`'s shallow-equality short-circuit, and the child
 reconciler's per-child skip, still descend to a component whose own
-state changed under structurally unchanged parents.
+state changed under structurally unchanged parents. A component in
+flyout, tooltip, popup or dialog content has no visual path to the root,
+so the pass looks for it from the controls that hold such content. Content a
+control hasn't put in the visual tree yet, such as an unselected tab, is
+looked for only after a pass has missed it, which costs its first update a
+second pass.
 
 The reconciler holds debug counters (`DebugElementsDiffed`,
 `DebugElementsSkipped`, `DebugUIElementsCreated`,
