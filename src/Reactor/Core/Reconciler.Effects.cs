@@ -115,7 +115,7 @@ public sealed partial class Reconciler
         if (_queuedEffects.Count == 0) return;
         // Its own frame for RenderError.Propagate (issue #1291): the entry's has closed.
         using var propagationScope = RenderErrorDispatch.EnterPropagationScope();
-        ExceptionDispatchInfo? propagated = null;
+        ExceptionDispatchInfo? propagated = null, escaped = null;
         // Effects can mount more components (one forces a layout that realizes a row, a failure
         // mounts a fallback): those join the queue this loop is reading.
         _effectHold++;
@@ -147,13 +147,13 @@ public sealed partial class Reconciler
                     {
                         DeliverEffectFailure(_failedEffects[i].Effect, _failedEffects[i].Failure);
                     }
-                    // The first exception the app declined is the one that leaves.
-                    catch (Exception ex) when (propagated is not null || RenderErrorDispatch.IsPropagating(ex))
+                    // Leaves once the others are delivered: the first one the app declined, or else
+                    // the first a fallback threw past every boundary.
+                    catch (Exception ex)
                     {
-                        if (propagated is null)
-                            propagated = ExceptionDispatchInfo.Capture(ex);
-                        else
-                            _logger?.LogError(ex, "Delivering a component's effect failure threw");
+                        ref var slot = ref RenderErrorDispatch.IsPropagating(ex) ? ref propagated : ref escaped;
+                        if (slot is null) slot = ExceptionDispatchInfo.Capture(ex);
+                        else _logger?.LogError(ex, "Delivering a component's effect failure threw");
                     }
                 }
                 // What the fallbacks queued is not part of the loop that failed.
@@ -167,7 +167,9 @@ public sealed partial class Reconciler
             _failedEffects.Clear();
             _effectHold--;
         }
-        propagated?.Throw();
+        if (propagated is not null && escaped is not null)
+            _logger?.LogError(escaped.SourceException, "Delivering a component's effect failure threw");
+        (propagated ?? escaped)?.Throw();
     }
 
     private static InvalidOperationException EffectLoopDetected() => new(
