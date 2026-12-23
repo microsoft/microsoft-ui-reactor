@@ -133,6 +133,7 @@
       "files": [
         "src/Reactor/Core/Reconciler.cs",
         "src/Reactor/Core/Reconciler.ScopedRender.cs",
+        "src/Reactor/Core/Reconciler.Effects.cs",
         "src/Reactor/Core/Reconciler.Mount.cs",
         "src/Reactor/Core/Reconciler.Update.cs",
         "src/Reactor/Core/ChildReconciler.cs",

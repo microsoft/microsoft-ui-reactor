@@ -62,8 +62,8 @@ internal static class ContextsWorkload
         }
 
         /// <summary>
-        /// Ends the interval at the end of the render pass whose effect matched: Reactor flushes a
-        /// nested component's effects before its output is reconciled onto WinUI (see TaskViewer).
+        /// Ends the interval at the end of the render pass whose effect matched, for the reason
+        /// TaskViewer's PassComplete gives.
         /// </summary>
         public void PassComplete()
         {

@@ -99,6 +99,15 @@ internal static class RenderErrorHandlerFixtures
         public override Element Render() => throw Instance;
     }
 
+    private sealed class SameInstanceEffectThrower : Component
+    {
+        public override Element Render()
+        {
+            UseEffect(() => throw SameInstanceThrower.Instance);
+            return TextBlock("SameInstanceEffect");
+        }
+    }
+
     // Counts live instances via mount/unmount effects.
     private sealed class CountingFallback : Component
     {
@@ -674,6 +683,15 @@ internal static class RenderErrorHandlerFixtures
                     H.FindTextContaining(BuiltInMarker) is null && H.FindText("IgnoredBecausePropagated") is null);
                 H.Check("RenderErrorHandler_Propagate_InTree_SiblingIntact", H.FindText("PropagateSibling") is not null);
 
+                // A child's effect runs after the commit, and its failure still goes the same way.
+                unhandled.Clear();
+                host.Mount(_ => VStack(Component<ThrowingEffectComponent>(), TextBlock("PropagateEffectSibling")));
+                await Harness.Render();
+                H.Check("RenderErrorHandler_Propagate_ChildEffect",
+                    unhandled.Count == 1 && unhandled[0].Message == "child effect boom"
+                    && H.FindText("EffectChildRendered") is null && H.FindText("IgnoredBecausePropagated") is null
+                    && H.FindText("PropagateEffectSibling") is not null, $"count={unhandled.Count}");
+
                 unhandled.Clear();
                 var root = H.CreateHost();
                 root.RenderErrorHandler = e => { e.Propagate(); return null; };
@@ -1205,6 +1223,20 @@ internal static class RenderErrorHandlerFixtures
                     }
                 }
                 H.Check("RenderErrorHandler_StandaloneMount_HandlerSawBothPasses", handled == 2, $"handled={handled}");
+
+                // From an effect, which runs after the entry's own frame has closed.
+                handled = 0;
+                using (var effects = new Reconciler())
+                {
+                    int escapes = 0;
+                    for (int pass = 1; pass <= 2; pass++)
+                    {
+                        try { effects.Mount(VStack(Component<SameInstanceEffectThrower>()), () => { }); }
+                        catch (InvalidOperationException ex) when (ReferenceEquals(ex, SameInstanceThrower.Instance)) { escapes++; }
+                    }
+                    H.Check("RenderErrorHandler_StandaloneEffect_HandlerSawBothPasses", handled == 2 && escapes == 2,
+                        $"handled={handled} escapes={escapes}");
+                }
                 return Task.CompletedTask;
             });
         });

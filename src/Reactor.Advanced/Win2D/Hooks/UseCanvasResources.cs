@@ -44,7 +44,7 @@ public static class UseCanvasResourcesHook
         disposeRef.Current = dispose;
         var disposeDependency = (object?)dispose ?? NoCustomDisposeSentinel.Instance;
 
-        ctx.UseEffect(() =>
+        ctx.UseRenderEffect(() =>
         {
             var disposed = false;
             var gate = new Lock();

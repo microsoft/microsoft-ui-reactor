@@ -352,7 +352,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 
         // Drop the grid's cached pages on unmount right away rather than at the next eviction
         // sweep; a client-side sorted or filtered page can hold MaxClientFallbackPageSize rows.
-        UseEffect(() => () => queryCache.InvalidatePattern(cacheKeyPrefix + "/"));
+        Context.UseRenderEffect(() => () => queryCache.InvalidatePattern(cacheKeyPrefix + "/"));
 
         // Attach (or re-attach on deps-change) the latest resource reference. The
         // state reads data from this resource in its accessors.
@@ -380,7 +380,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         // Subscribe to observable data sources (e.g. ObservableListDataSource)
         // so the grid refreshes when items are added, removed, or modified via INPC.
         // Cancel any active edit first — the underlying data changed externally.
-        UseEffect(() =>
+        Context.UseRenderEffect(() =>
         {
             if (source is IObservableDataSource<T> observable)
             {

@@ -91,7 +91,7 @@ public static class ValidationContextHookExtensions
         var (revision, setRevision) = ctx.UseState(0);
         _ = revision;
 
-        ctx.UseEffect(() =>
+        ctx.UseRenderEffect(() =>
         {
             void OnChanged() => setRevision(global::System.Threading.Interlocked.Increment(ref ticket.Value));
             context.Changed += OnChanged;

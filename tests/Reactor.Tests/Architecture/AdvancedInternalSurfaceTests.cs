@@ -126,6 +126,10 @@ public class AdvancedInternalSurfaceTests
         // check can't do for value-type rows, and scans only loaded rows for a key (#1819).
         "member: Microsoft.UI.Reactor.Core.InfiniteResource`1::IsRowLoaded",
         "member: Microsoft.UI.Reactor.Core.InfiniteResource`1::LoadedRows",
+        // The DataGrid and Win2D hooks acquire while rendering (cached pages, draw state) or subscribe
+        // to a source outside the tree, so their cleanup and subscription can't wait for the commit
+        // like UseEffect's (issue #1918). App code has no equivalent; UseEffect covers its needs.
+        "member: Microsoft.UI.Reactor.Core.RenderContext::UseRenderEffect",
 
         // ── Performance hooks ─────────────────────────────────────────────────
         "member: Microsoft.UI.Reactor.Core.ElementFactory`1::ShouldSkipRefresh",
