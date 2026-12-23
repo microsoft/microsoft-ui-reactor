@@ -476,6 +476,7 @@ public sealed partial class Reconciler : IDisposable
         // A pass that threw before FinishRootPassRequests must not keep the controls and nodes
         // it set out to reach (an error fallback may have unmounted them).
         _passTargets?.Clear();
+        ClearDirtyPath();
         if (!_resourceRefreshArmed) return;
         _resourceRefreshArmed = false;
         Interlocked.Exchange(ref _resourceRefreshPending, 1);
@@ -532,8 +533,9 @@ public sealed partial class Reconciler : IDisposable
 
     // Set of realized UIElements that lie on the path from the root to a
     // ComponentNode whose <see cref="ComponentNode.SelfTriggered"/> is true.
-    // Populated at the start of each top-level Reconcile pass by walking
-    // up the visual tree from each self-triggered node, and consumed by
+    // Filled by walking up the visual tree from each self-triggered node
+    // (AddDirtyPath) before a top-level Reconcile updates anything, emptied
+    // when it ends (ClearDirtyPath), and consumed by
     // <see cref="Update"/> to bypass its shallow-equality short-circuit
     // so the render-pass can reach the self-triggered descendant.
     //
@@ -704,6 +706,14 @@ public sealed partial class Reconciler : IDisposable
     /// </summary>
     internal bool IsElementTypeRegistered(Type elementType)
         => _v1Handlers.ContainsKey(elementType) || _typeRegistry.ContainsKey(elementType);
+
+    /// <summary>
+    /// Whether elements of this type go to a handler, one registered for a base type included, rather
+    /// than to the built-in component path. For a type that is already mounted: a global registration
+    /// is in the per-host table by then.
+    /// </summary>
+    internal bool DispatchesToHandler(Type elementType)
+        => _v1Handlers.TryGet(elementType, out _) || _typeRegistry.ContainsKey(elementType);
 
     // ── V1 handler registry (spec 047 §14 Phase 1, Q1.1) ──────────────
     // Keyed by exact element type, separate from _typeRegistry so that
@@ -877,13 +887,9 @@ public sealed partial class Reconciler : IDisposable
             HotReloadRetryPending = false;
             _ambientRequestedTheme = theme;
 
-            // Build the dirty-ancestor path. For every component node
-            // whose SelfTriggered is true, walk up the realized visual
-            // tree and add each ancestor control. Consumed by Update's
-            // shallow-equality short-circuit so the walk can reach the
-            // self-triggered descendant even when its ancestor element
-            // records are structurally unchanged.
-            PopulateDirtyAncestorPath();
+            // The controls from each component that asked for a render up to the root. The skip
+            // checks let the pass through them, even when their elements are unchanged.
+            PopulateDirtyAncestorPath(existingControl);
         }
         try {
         try
@@ -927,8 +933,8 @@ public sealed partial class Reconciler : IDisposable
                 _resourceRefreshActive = false;
                 _hotReloadRetryActive = false;
                 _ambientRequestedTheme = ElementTheme.Default;
-                _dirtyAncestorPath?.Clear();
-                _dirtyPathChildren?.Clear();
+                ClearDirtyPath();
+                PruneSelfTriggeredNodes();
             }
         }
         }
@@ -936,38 +942,6 @@ public sealed partial class Reconciler : IDisposable
         {
             ReferenceDirtySet.EndCommitAndFlush();
         }
-    }
-
-    private void PopulateDirtyAncestorPath()
-    {
-        // Hot path — most renders have zero self-triggered nodes (the
-        // pass was triggered by a prop change higher up). Avoid the
-        // HashSet allocation entirely until we find one.
-        HashSet<UIElement>? set = null;
-        Dictionary<UIElement, object>? edges = null;
-        foreach (var (control, node) in _componentNodes)
-        {
-            if (!node.SelfTriggered) continue;
-            set ??= _dirtyAncestorPath ?? new HashSet<UIElement>();
-            edges ??= _dirtyPathChildren ?? new Dictionary<UIElement, object>();
-            // Add the control itself first — Update on the wrapper
-            // element that owns this control needs to bypass too so it
-            // reaches the Component's UpdateComponent path.
-            set.Add(control);
-            var child = control;
-            var cursor = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(control) as UIElement;
-            while (cursor is not null)
-            {
-                // Record the edge before the early-out: a second self-triggered node joining
-                // an already-walked path still enters it through a child of its own.
-                AddDirtyPathChild(edges, cursor, child);
-                if (!set.Add(cursor)) break; // already on a previously-walked path
-                child = cursor;
-                cursor = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(cursor) as UIElement;
-            }
-        }
-        _dirtyAncestorPath = set;
-        _dirtyPathChildren = edges;
     }
 
     // Tracks top-level Reconcile() entries so trace start/stop only fires once
@@ -1725,21 +1699,23 @@ public sealed partial class Reconciler : IDisposable
     // descriptor panels match the legacy hand-coded Update* methods byte-for-byte.
     // Returns true when the pass made no insert, remove, move or replace in the collection, so
     // every kept control sits at its child's index and is the control the previous pass placed there.
+    // onlyVisited: see ChildReconciler.Reconcile.
     internal bool ReconcilePanelChildrenInto(
         Element[] oldChildren, Element[] newChildren,
         UIElementCollection collection, Action requestRerender,
-        UIElement? parentControl = null)
+        UIElement? parentControl, out int[]? onlyVisited)
     {
         var childCollection = new PanelChildCollection(collection);
-        ReconcileChildrenTraced(oldChildren, newChildren, childCollection, requestRerender, parentControl);
+        onlyVisited = ReconcileChildrenTraced(oldChildren, newChildren, childCollection, requestRerender, parentControl);
         return (childCollection.InsertCount | childCollection.RemoveCount
             | childCollection.MoveCount | childCollection.ReplaceCount) == 0;
     }
 
-    private void ReconcileChildrenTraced(
+    private int[]? ReconcileChildrenTraced(
         Element[] oldChildren, Element[] newChildren,
         PanelChildCollection childCollection, Action requestRerender, UIElement? parentControl)
     {
+        int[]? onlyVisited;
         // Skip the try/finally and event emits when neither provider wants the span.
         bool traceSource = Diagnostics.ReactorEventSource.Log.IsEnabled(
             global::System.Diagnostics.Tracing.EventLevel.Informational,
@@ -1749,21 +1725,21 @@ public sealed partial class Reconciler : IDisposable
         {
             if (!_perfTally)
             {
-                ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl);
+                onlyVisited = ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl);
                 CountPerfMoves(childCollection);
-                return;
+                return onlyVisited;
             }
             // Only the enclosing Reconcile span's edit tally wants this container's counts.
-            try { ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl); }
+            try { onlyVisited = ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl); }
             finally { _perfEdits.Add(childCollection); }
             CountPerfMoves(childCollection);
-            return;
+            return onlyVisited;
         }
         if (traceSource)
             Diagnostics.ReactorEventSource.Log.ChildReconcileStart(oldChildren.Length, newChildren.Length);
         if (tracePerf)
             Diagnostics.ReactorPerfTrace.ChildReconcileStart((uint)oldChildren.Length, (uint)newChildren.Length);
-        try { ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl); }
+        try { onlyVisited = ChildReconciler.Reconcile(oldChildren, newChildren, childCollection, this, requestRerender, parentControl); }
         finally
         {
             if (traceSource)
@@ -1778,6 +1754,7 @@ public sealed partial class Reconciler : IDisposable
                 _perfEdits.Add(childCollection);
         }
         CountPerfMoves(childCollection);
+        return onlyVisited;
     }
 
     // A repositioned child is a change the mount and unmount counts do not see (inserts,
@@ -2177,6 +2154,8 @@ public sealed partial class Reconciler : IDisposable
         public int QueuedEffect { get; set; } = -1;
         /// <summary>How many times it has started to render.</summary>
         public int Renders { get; set; }
+        /// <summary>Whether <c>_selfTriggeredNodes</c> holds this node.</summary>
+        public bool InSelfTriggeredList { get; set; }
         /// <summary>The control this node is registered under in <c>_componentNodes</c>.</summary>
         public WinUI.Border? Wrapper { get; set; }
         /// <summary>The node's own rerender callback, cached while its parent's callback is unchanged.</summary>
@@ -2340,6 +2319,8 @@ public sealed partial class Reconciler : IDisposable
             node.Wrapper = null;
         }
         _componentNodes.Clear();
+        // After the cleanups, which can set state.
+        PruneSelfTriggeredNodes();
         _errorBoundaryNodes.Clear();
         _overlayAnchors.Clear();
         foreach (var node in _navigationHostNodes.Values)
