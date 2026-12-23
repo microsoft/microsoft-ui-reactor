@@ -690,7 +690,6 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
         // GetCollection (TabView.TabItems / FlipView.Items / etc).
         if (strategy is IItemsBinderStrategy binder)
         {
-
             if (control is FrameworkElement fe)
                 binder.Unbind(fe, reconciler);
             return;
