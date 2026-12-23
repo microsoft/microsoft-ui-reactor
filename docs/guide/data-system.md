@@ -189,8 +189,9 @@ accessors, including hidden columns.
 Fields with no declared column are ignored by this fallback. With explicit
 columns, it needs no reflection to read the values and supports Native AOT.
 
-If an accessor or its captured state changes, explicitly refresh the data
-source to rerun an active client-side query.
+If an accessor or its captured state changes, the active client-side query
+doesn't rerun on its own. Raise `DataChanged` from a source that implements
+`IObservableDataSource<T>`, or pass a new source instance, to rerun it.
 
 Keep accessors returning raw values and use `format` for display formatting,
 as the `Price` column above does with `format: "C2"`. An accessor such as
