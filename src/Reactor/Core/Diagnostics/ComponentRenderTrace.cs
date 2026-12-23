@@ -31,7 +31,8 @@ internal static class ComponentRenderTrace
         /// Reactor rendered this component (or host root) for a change below it, not for its own
         /// state: to reach content the pass can't reach from the root control, such as a flyout
         /// or popup, or a component a pass missed, or to retry a render that shows an error
-        /// fallback. When its own state changed too it reports <see cref="State"/>. It wins over
+        /// fallback and would otherwise be skipped. When its own state changed too it reports
+        /// <see cref="State"/>. Except for that retry, which follows the memo gate, it wins over
         /// <see cref="Props"/>, <see cref="Context"/> and <see cref="Parent"/>: Reactor doesn't
         /// check those for a component it renders anyway.
         /// </summary>

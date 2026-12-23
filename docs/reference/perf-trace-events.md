@@ -124,10 +124,12 @@ always follow the earlier revisions' fields of the same event.
     a request the host made itself), `escalated` (Reactor rendered it for a change below it,
     not for its own state: to reach a component the pass can't reach from the root, such as
     one in a flyout or popup, or one a pass missed, or to retry a render that shows an error
-    fallback), `props`, `context`, `parent` (no memo gate could skip it), `hotReload`,
-    `forced`. `escalated` wins over `props`, `context` and `parent`: Reactor doesn't check
-    those for a component it renders anyway, so they may have changed too. Treat a value you
-    don't know as "other": new ones may be added.
+    fallback and would otherwise be skipped), `props`, `context`, `parent` (no memo gate could skip it), `hotReload`,
+    `forced`. When Reactor renders a component to reach one below it, `escalated` wins over
+    `props`, `context` and `parent`: it doesn't check those for a component it renders anyway,
+    so they may have changed too. A component that shows an error fallback is checked first,
+    and reports `props` or `context` when one of those changed. Treat a value you don't know
+    as "other": new ones may be added.
   - `callSiteFile`, `callSiteLine`, `callSiteColumn` — where the C# that created the component
     is: the `Component<T>()`, `RenderEachTime(…)` or `Memo(…)` call for a child, and the
     `ReactorApp.Run` / `OpenWindow` / `Mount` call for a host root. The line is 1-based; the

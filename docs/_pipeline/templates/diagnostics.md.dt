@@ -158,9 +158,11 @@ animation-setting changes).
 `escalated` means Reactor rendered the component, or the host's root, for a
 change below it and not for its own state: to reach a component in flyout or
 popup content, which the pass can't reach from the root, or one a pass missed, or
-to retry a render that shows an error fallback. If its own state changed too, it
-reports `state`. Its props or context may have changed as well; Reactor doesn't
-check them for a component it renders anyway.
+to retry a render that shows an error fallback and would otherwise be skipped. If
+its own state changed too, it reports `state`. When Reactor renders a component to
+reach one below it, it doesn't check that component's props or context, so those
+may have changed as well. A component that shows an error fallback is checked
+first, and reports `props` or `context` when one of those changed.
 `parent` means the parent re-rendered and nothing could skip this component (a
 function component, or a propless `Component` whose `ShouldUpdate()` is true). A
 function component whose consumed context changed reports `context` instead.
