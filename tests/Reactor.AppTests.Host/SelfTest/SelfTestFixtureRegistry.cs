@@ -885,6 +885,12 @@ internal static class SelfTestFixtureRegistry
         ("ToolkitSettings_CardCommand", static harness => new ToolkitSettingsCardCommandFixture(harness)),
         ("ToolkitSettings_CardLayout", static harness => new ToolkitSettingsCardLayoutFixture(harness)),
         ("ToolkitSettings_Expander", static harness => new ToolkitSettingsExpanderFixture(harness)),
+        // Issue #1505 — the SettingsCard / SettingsExpander that Microsoft.UI.Reactor.Advanced ships.
+        ("AdvancedSettings_CardMount", static harness => new AdvancedSettingsCardMountFixture(harness)),
+        ("AdvancedSettings_CardClickable", static harness => new AdvancedSettingsCardClickableFixture(harness)),
+        ("AdvancedSettings_CardCommand", static harness => new AdvancedSettingsCardCommandFixture(harness)),
+        ("AdvancedSettings_CardLayout", static harness => new AdvancedSettingsCardLayoutFixture(harness)),
+        ("AdvancedSettings_Expander", static harness => new AdvancedSettingsExpanderFixture(harness)),
         // Modifier and event handler tests
         ("ModifierEvent_EventHandlers", static harness => new ModifierEventFixtures.EventHandlerModifiers(harness)),
         ("ModifierEvent_Brushes", static harness => new ModifierEventFixtures.BrushModifiers(harness)),

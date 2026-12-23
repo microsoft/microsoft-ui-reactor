@@ -248,6 +248,25 @@ public class WrapperMetadataRegistrationTests
     }
 
     [Fact]
+    public void FullWrapper_OfAnInternalSubclass_KeepsTheControlTypedMembersInternal()
+    {
+        // Run() fails on any compile error, so this also proves the public record compiles while
+        // its Setters, Set and factory name an internal control.
+        var result = Run("""
+            internal sealed class LocalControl : Lib.TestControl {}
+            [Microsoft.UI.Reactor.Wrappers.GenerateReactorWrapper(typeof(LocalControl), RegisterAssembly = false)]
+            public partial record LocalElement;
+            """, Library("Lib", ""));
+
+        var source = Wrapper(result, "LocalElement");
+        Assert.Contains("internal global::System.Action<global::LocalControl>[] Setters { get; init; }", source);
+        Assert.Contains("internal LocalElement Set(", source);
+        Assert.Contains("internal static LocalElement LocalControl(", source);
+        Assert.Contains("internal static readonly", source);
+        Assert.DoesNotContain("public static LocalElement LocalControl(", source);
+    }
+
+    [Fact]
     public void SourceSubclass_InAnApp_RegistersOnlyTheBaseLibrarysProvider()
     {
         // An app's own provider is registered by its Application, so only the base library's is added.

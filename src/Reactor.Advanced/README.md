@@ -1,6 +1,6 @@
 # Microsoft.UI.Reactor.Advanced
 
-**Optional Reactor components with heavier native and graphics dependencies — a Win2D canvas family for immediate-mode drawing, the D3-derived charting subsystem, the docking / dock-layout subsystem, a CommonMark markdown renderer, and a virtualized data grid, all inside a Reactor element tree.**
+**Optional Reactor components with heavier native and graphics dependencies — a Win2D canvas family for immediate-mode drawing, the D3-derived charting subsystem, the docking / dock-layout subsystem, a CommonMark markdown renderer, a virtualized data grid, and the Windows Community Toolkit's settings cards, all inside a Reactor element tree.**
 
 ## About
 
@@ -58,6 +58,7 @@ When `radius` changes, the new `redrawKey` tells Reactor to invalidate the canva
 - **Docking (`Microsoft.UI.Reactor.Docking`)** — a Visual-Studio-style docking host: dockable tool windows and documents, floating windows, tear-off tabs, splitters, keyboard navigation, and JSON layout persistence. Register the native renderer with `DockingNativeInterop.Register(reconciler)`.
 - **Markdown (`Microsoft.UI.Reactor.Markdown`)** — a CommonMark renderer (C# port of the md4c parser) that turns a markdown string into a Reactor element tree. The `Markdown(...)` factory ships in `Microsoft.UI.Reactor.Advanced.Factories`, so add `using static Microsoft.UI.Reactor.Advanced.Factories;`.
 - **Data grid (`Microsoft.UI.Reactor.Controls` `DataGrid`)** — a virtualized, editable data grid with typed columns, sorting/filtering, paging, and column resize/reorder. The `DataGrid(...)` / `Column(...)` / `AutoColumns(...)` factories ship in `Microsoft.UI.Reactor.Advanced.Factories`, so add `using static Microsoft.UI.Reactor.Advanced.Factories;`; the element/column records keep their `Microsoft.UI.Reactor.Controls` namespace.
+- **Settings cards (`Microsoft.UI.Reactor.Advanced`)** — the Windows Community Toolkit's `SettingsCard` and `SettingsExpander` (issue #1505), with string or rich headers, `IconData` icons, `Command`-driven cards and controlled expansion. Add `using Microsoft.UI.Reactor.Advanced;` and `using static Microsoft.UI.Reactor.Advanced.Factories;`, then write `SettingsCard("Notifications", description: "Alerts", icon: FontIcon("\uE7E7"), content: ToggleSwitch(on, setOn))`. This brings in the `CommunityToolkit.WinUI.Controls.SettingsControls` package.
 
 ## Main Types
 

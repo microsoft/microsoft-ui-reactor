@@ -486,6 +486,19 @@ public partial record PillElement : Element
     public static PillElement Pill(string label = null, Element badge = null, Element labelContent = null, Element content = null) => null;
 }
 
+namespace Microsoft.UI.Reactor.Advanced
+{
+    public static class Factories
+    {
+        [Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""header"")]
+        public static Element SettingsCard(string header, string description = null, object icon = null, Element content = null) => null;
+        [Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""header"")]
+        public static Element SettingsCard(Element header, Element description = null, object icon = null, Element content = null) => null;
+        [Microsoft.UI.Reactor.Wrappers.NamesContentFrom(""header"")]
+        public static Element SettingsExpander(string header, string description = null, object icon = null, Element content = null) => null;
+    }
+}
+
 public static class F
 {
     public static Element ComboBox(string[] items, int selectedIndex = 0, Action<int> onSelectedIndexChanged = null) => new();
@@ -674,6 +687,16 @@ class C
         SettingsCardElement.SettingsCard(header: ""Wi-Fi"", headerContent: TextBlock(""Rich""), content: ToggleSwitch()) with { HeaderContent = null },
         SettingsCardElement.SettingsCard(headerContent: TextBlock(""Rich""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}).HeaderContent(null),
         SettingsCardElement.SettingsCard(description: ""No header"", content: ToggleSwitch()).Header(""Wi-Fi""));
+}");
+
+    [Fact]
+    public Task Advanced_SettingsCard_And_Expander_String_Header_Names_Their_Content() => VerifyAsync(@"
+class C
+{
+    Element M(string[] items) => VStack(
+        Microsoft.UI.Reactor.Advanced.Factories.SettingsCard(""Wi-Fi"", content: ToggleSwitch()),
+        Microsoft.UI.Reactor.Advanced.Factories.SettingsExpander(""Display"", content: ComboBox(items)),
+        Microsoft.UI.Reactor.Advanced.Factories.SettingsCard(TextBlock(""Wi-Fi""), content: {|REACTOR_A11Y_003:ToggleSwitch()|}));
 }");
 
     /// <summary>

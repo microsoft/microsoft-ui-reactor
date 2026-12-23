@@ -28,6 +28,22 @@ Conventions for contributors:
 
 ### Added
 
+- **`SettingsCard` and `SettingsExpander` ship in `Microsoft.UI.Reactor.Advanced` (issue
+  #1505).** `using static Microsoft.UI.Reactor.Advanced.Factories;` gives
+  `SettingsCard(header, description, icon, content, onClick)`, its `Element` and `Command`
+  overloads, and `SettingsExpander(header, description, icon, content, isExpanded,
+  onIsExpandedChanged, items)`, with `.ContentAlignment`, `.ActionIcon`, `.ActionIconToolTip`,
+  `.ActionIconVisible`, `.Click`, `.ItemsHeader`, `.ItemsFooter`, `.IsExpandedChanged` and `.Set`.
+  They render the Windows Community Toolkit's own controls, so `Microsoft.UI.Reactor.Advanced` now
+  depends on `CommunityToolkit.WinUI.Controls.SettingsControls` 8.3.261208 or later (apps that
+  reference the Toolkit's 8.2 packages must move to 8.3). The core
+  package does not depend on the Toolkit. A
+  clickable card also gets the UI Automation Invoke pattern the Toolkit's peer is missing
+  (CommunityToolkit/Windows#391). The elements are generated wrappers (`[GenerateReactorWrapper]`)
+  of the Toolkit controls, so they also carry the generated properties and modifiers, such as
+  `HeaderIcon`, `.Header(...)` and `.ClickMode(...)`. A card made from a `Command` behaves as
+  `Button(Command)`, including its accelerator and access key.
+
 - **`ControlDescriptor.ElementSlot(ElementSlotOptions)` — one runtime primitive for owned
   text-or-element slots (spec 058, issue #1801).** The options say where a slot's values are
   (`GetChild`, `GetIcon` for an icon slot, `GetText`, `GetProperty`, `Read`, `Write`); Reactor mounts the child,
@@ -174,7 +190,8 @@ Conventions for contributors:
   record). `[GenerateReactorDescriptor(..., RegisterAssembly = true)]` registers a third-party
   control's XAML metadata, including for a library's own subclass of that control, and
   `REACTORGEN019` warns when such a descriptor sets neither value. A descriptor for a non-public
-  control is generated `internal`, and a nullable `Items` record member maps to an empty list
+  control is generated `internal`, as are a full wrapper's `Setters`, `.Set(...)` and factory for
+  one, so a library can wrap its own internal subclass and ship public factories over it, and a nullable `Items` record member maps to an empty list
   (issue #1505).
 
 - **Wrapper generator: icon slots take `IconData` (spec 058, issue #1795).** A
