@@ -285,7 +285,7 @@ public sealed partial class Reconciler
     /// visual state only on the <c>Closed</c> event of the flyout in its slot, which comes after
     /// <c>Hide</c> returns, so a flyout open there is closed first and replaced once it has closed.
     /// </summary>
-    private void SeatFlyout(FrameworkElement fe, WinPrim.FlyoutBase? next)
+    internal void SeatFlyout(FrameworkElement fe, WinPrim.FlyoutBase? next)
     {
         if (fe is WinUI.SplitButton splitButton)
         {
@@ -314,8 +314,19 @@ public sealed partial class Reconciler
     }
 
     /// <summary>The flyout in the slot, or the one that will be once the flyout closing there has closed.</summary>
-    private WinPrim.FlyoutBase? SeatedFlyout(FrameworkElement fe) =>
+    internal WinPrim.FlyoutBase? SeatedFlyout(FrameworkElement fe) =>
         _overlayAnchors.TryGetValue(fe, out var overlays) && overlays.Seat is { } pending ? pending.Next : GetFlyoutOnControl(fe);
+
+    /// <summary>
+    /// Fills the slot now with the flyout waiting for it. For a control leaving the tree: its teardown
+    /// finds the flyouts it releases through the slot.
+    /// </summary>
+    private void SettleSeat(FrameworkElement fe)
+    {
+        if (!_overlayAnchors.TryGetValue(fe, out var overlays) || overlays.Seat is not { } pending) return;
+        overlays.Seat = null;
+        RestoreFlyoutSlot(fe, pending.Next);
+    }
 
     private sealed class PendingSeat
     {
@@ -330,6 +341,7 @@ public sealed partial class Reconciler
     /// </summary>
     private void ReleaseFlyoutAttachment(FrameworkElement fe)
     {
+        SettleSeat(fe);
         if (UnmountFlyoutAttachmentContent(fe, dropped: null, ownsControl: false, out var displaced)) RestoreFlyoutSlot(fe, displaced);
     }
 
@@ -389,7 +401,7 @@ public sealed partial class Reconciler
             if (ReferenceEquals(oldFlyoutEl, newFlyoutEl)) return;
         }
         // A flyout decorator over the button dropped this flyout and keeps the slot.
-        if (V1Protocol.OverlayLifecycle.DecoratorFlyout(button) is not null) return;
+        if (V1Protocol.OverlayLifecycle.DecoratorFlyout(this, button) is not null) return;
         DropButtonFlyout(button);
         if (newFlyoutEl is null || CreateFlyoutFromElement(newFlyoutEl, requestRerender) is not { } flyout) return;
         SeatFlyout(button, flyout);
@@ -492,7 +504,7 @@ public sealed partial class Reconciler
         if (_overlayAnchors.Count == 0 || !_overlayAnchors.TryGetValue(control, out var overlays)) return;
         try
         {
-            if (overlays.Seat is { } pending) pending.Next = null;
+            SettleSeat((FrameworkElement)control);
             if (overlays.ButtonFlyout is { } own) CloseAndUnmount(own);
             ReleaseContextFlyoutContent((FrameworkElement)control);
             ReleaseToolTipContent((FrameworkElement)control);
@@ -510,7 +522,7 @@ public sealed partial class Reconciler
         if (InFlyout(overlays.ButtonFlyout) || InFlyout(overlays.ContextFlyout) || InContent(overlays.ToolTip)) return true;
         var slots = overlays.Slots;
         return (slots & OverlaySlots.ModifierFlyout) != 0 && TryGetReactorState(fe, out var state) && InFlyout(state.ModifierFlyout)
-            || (slots & OverlaySlots.DecoratorFlyout) != 0 && InFlyout(V1Protocol.OverlayLifecycle.DecoratorFlyout(fe))
+            || (slots & OverlaySlots.DecoratorFlyout) != 0 && InFlyout(V1Protocol.OverlayLifecycle.DecoratorFlyout(this, fe))
             || (slots & OverlaySlots.Popup) != 0 && fe is WinUI.Panel { Children: [WinPrim.Popup popup, ..] } && InContent(popup.Child)
             || (slots & OverlaySlots.Dialog) != 0 && InContent(V1Protocol.OverlayLifecycle.PeekLiveContentDialog(fe)?.Content as UIElement);
 

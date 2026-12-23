@@ -265,6 +265,8 @@ internal static class OverlayContextFixtures
             }
 
             await CheckModifierDroppedWhileClosing();
+            await CheckDecoratorWaitsForSlot(unmountWhileClosing: false);
+            await CheckDecoratorWaitsForSlot(unmountWhileClosing: true);
         }
 
         // .WithFlyout added and dropped again before the flyout it displaced has finished closing.
@@ -306,6 +308,63 @@ internal static class OverlayContextFixtures
             {
                 H.SetContent(null);
                 reconciler.UnmountChild(control);
+            }
+        }
+
+        // .WithFlyout dropped from a decorator while its own flyout is open: the decorator's flyout
+        // waits for the slot, and an update or an unmount in between must still find it.
+        private async Task CheckDecoratorWaitsForSlot(bool unmountWhileClosing)
+        {
+            Probe decorator = new(), modifier = new();
+            Element Build(string label, bool withModifier)
+            {
+                var flyout = Flyout(SplitButton(label), Consume(decorator));
+                return withModifier ? flyout.WithFlyout(Consume(modifier)) : flyout;
+            }
+
+            using var reconciler = new Reconciler();
+            var layered = Build("one", true);
+            var control = (WinUI.SplitButton)reconciler.Mount(layered, static () => { })!;
+            H.SetContent(control);
+            bool mounted = true;
+            try
+            {
+                await Harness.Render();
+                var open = control.Flyout;
+                bool closed = false;
+                open.Closed += (_, _) => closed = true;
+                open.ShowAt(control);
+                bool opened = await Harness.WaitFor(() => open.IsOpen);
+
+                var plain = Build("one", false);
+                reconciler.Update(layered, plain, control, static () => { });
+                if (unmountWhileClosing)
+                {
+                    bool closing = !closed;
+                    H.SetContent(null);
+                    reconciler.UnmountChild(control);
+                    mounted = false;
+                    H.Check("OverlayCtx_SplitButton_UnmountedWhileClosing", opened && closing
+                        && decorator is { Mounts: 1, Cleanups: 1 } && modifier is { Mounts: 1, Cleanups: 1 } && reconciler.OverlayAnchorCount == 0,
+                        $"opened={opened} closing={closing} decorator: {decorator}; modifier: {modifier} anchors={reconciler.OverlayAnchorCount}");
+                    return;
+                }
+                reconciler.Update(plain, Build("two", false), control, static () => { });
+                bool stillClosing = !closed;
+                await Harness.WaitFor(() => closed);
+                await Harness.Render();
+                H.Check("OverlayCtx_SplitButton_DecoratorUpdatedWhileClosing", opened && stillClosing
+                    && !ReferenceEquals(control.Flyout, open) && control.Flyout is WinUI.Flyout { Content: not null }
+                    && decorator is { Mounts: 1, Cleanups: 0 } && modifier is { Mounts: 1, Cleanups: 1 } && CommonState(control) != "FlyoutOpen",
+                    $"opened={opened} stillClosing={stillClosing} decorator: {decorator}; modifier: {modifier}; state={CommonState(control)}");
+            }
+            finally
+            {
+                if (mounted)
+                {
+                    H.SetContent(null);
+                    reconciler.UnmountChild(control);
+                }
             }
         }
 
