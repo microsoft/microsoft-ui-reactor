@@ -688,7 +688,15 @@ by the engine’s generic child walk instead, so keep owned children
 where that walk finds them (a <code>ContentControl</code>’s <code>Content</code>, a panel’s
 <code>Children</code>). That walk also tears down and pools anything else in those
 slots, so when a slot can hold UI the handler does not own, tag the
-control with <code>Reconciler.SetElementTag</code> to keep the callback in charge.</p>
+control with <code>Reconciler.SetElementTag</code> to keep the callback in charge.
+The same holds for context: when a provider changes above a component
+that skips its render, Reactor looks for consumers through the standard
+strategies, <code>.ElementSlot</code> and that generic walk, so a consumer in an
+<code>Imperative</code> or <code>.ImperativeBridged</code> slot anywhere else keeps the old
+value until its control is updated for another reason. A <code>SingleContent</code>
+or <code>NamedSlot</code> without <code>GetCurrentChild</code> can’t be read back either: only
+that walk finds its child, for context and for teardown, so set it unless
+the slot is one that walk reaches.</p>
 <h2 id="step-6-wrap-the-constructor-in-a-factory-holder-then-use-it"><a class="blume-heading-anchor" href="#step-6-wrap-the-constructor-in-a-factory-holder-then-use-it">Step 6 — Wrap the constructor in a factory holder, then use it</a></h2>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// Spec 048 §6 Pattern A — the factory holder *is* the registration trigger.</span></span>
 <span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// The static cctor runs the first time any member of `StarMeter` is touched</span></span>

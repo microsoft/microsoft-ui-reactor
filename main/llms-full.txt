@@ -102185,6 +102185,7 @@ public UIElement Mount(Element element, Action requestRerender, Reconciler recon
     // subscribe events that must wire after children-add. Default no-op
     // for handlers that don't override it.
     _handler.AfterChildrenMount(ctx, typedEl, control);
+    NoteSlotChildren(reconciler, typedEl, control);
 
     return control;
 }
@@ -102797,7 +102798,11 @@ Handler authors get the tag wiring for free — the adapter writes it
 after `Mount` returns and after every `Update`. The write is
 allocation-gated by `SetElementTagIfNeeded`: an element with no
 callbacks, no `Key`, no `Extensions`, and no reference modifiers is
-never tagged, because nothing downstream would read it back.
+not tagged, because nothing downstream would read it back. The
+exception is a control that holds a child where the engine's generic
+child walk doesn't look, such as a `NavigationView` header: `NoteSlotChildren`
+tags it so unmount reaches the handler that tears the child down, and
+records the slots so a context change finds consumers in them.
 Hand-authored trampolines
 that need to read the tag (e.g. `ButtonElement`'s static
 `__ClickTrampoline`) call `GetElementTag` and pattern-match
@@ -103684,6 +103689,14 @@ where that walk finds them (a `ContentControl`'s `Content`, a panel's
 `Children`). That walk also tears down and pools anything else in those
 slots, so when a slot can hold UI the handler does not own, tag the
 control with `Reconciler.SetElementTag` to keep the callback in charge.
+The same holds for context: when a provider changes above a component
+that skips its render, Reactor looks for consumers through the standard
+strategies, `.ElementSlot` and that generic walk, so a consumer in an
+`Imperative` or `.ImperativeBridged` slot anywhere else keeps the old
+value until its control is updated for another reason. A `SingleContent`
+or `NamedSlot` without `GetCurrentChild` can't be read back either: only
+that walk finds its child, for context and for teardown, so set it unless
+the slot is one that walk reaches.
 
 ## Step 6 — Wrap the constructor in a factory holder, then use it [#step-6-wrap-the-constructor-in-a-factory-holder-then-use-it]
 

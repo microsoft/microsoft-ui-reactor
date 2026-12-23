@@ -146,6 +146,7 @@ T-erased templated-list family and is called out explicitly below.)</p>
 <span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    // subscribe events that must wire after children-add. Default no-op</span></span>
 <span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    // for handlers that don't override it.</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    _handler.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">AfterChildrenMount</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(ctx, typedEl, control);</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    NoteSlotChildren</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(reconciler, typedEl, control);</span></span>
 <span class="line"></span>
 <span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    return</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> control;</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
@@ -810,7 +811,11 @@ intervening prop changes.</p>
 after <code>Mount</code> returns and after every <code>Update</code>. The write is
 allocation-gated by <code>SetElementTagIfNeeded</code>: an element with no
 callbacks, no <code>Key</code>, no <code>Extensions</code>, and no reference modifiers is
-never tagged, because nothing downstream would read it back.
+not tagged, because nothing downstream would read it back. The
+exception is a control that holds a child where the engine’s generic
+child walk doesn’t look, such as a <code>NavigationView</code> header: <code>NoteSlotChildren</code>
+tags it so unmount reaches the handler that tears the child down, and
+records the slots so a context change finds consumers in them.
 Hand-authored trampolines
 that need to read the tag (e.g. <code>ButtonElement</code>’s static
 <code>__ClickTrampoline</code>) call <code>GetElementTag</code> and pattern-match
